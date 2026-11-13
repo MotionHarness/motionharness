@@ -115,6 +115,16 @@ fn resolve_executable(
     bail!("Chrome/Chromium was not found. Install it on PATH or set MH_BROWSER_PATH to its executable.")
 }
 
+/// Chromium's POSIX process singleton binds `$TMPDIR/<vendor>.XXXXXX/SingletonSocket`
+/// and aborts when that exceeds `sockaddr_un.sun_path`, so deep TMPDIRs fall back to `/tmp`.
+#[cfg(unix)]
+fn chrome_temporary_directory(inherited: &Path) -> Option<&'static Path> {
+    const SOCKET_SUFFIX: &str = "/org.chromium.Chromium.XXXXXX/SingletonSocket";
+    let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    (inherited.as_os_str().len() + SOCKET_SUFFIX.len() >= address.sun_path.len())
+        .then_some(Path::new("/tmp"))
+}
+
 impl Chrome {
     pub async fn launch(scratch: &Path, cancel: &CancellationToken) -> Result<Self> {
         Self::launch_with_capture(scratch, cancel, false).await
@@ -158,6 +168,10 @@ impl Chrome {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
+        #[cfg(unix)]
+        if let Some(temporary) = chrome_temporary_directory(&std::env::temp_dir()) {
+            command.env("TMPDIR", temporary);
+        }
         if capture {
             // Chromium's initial headless-window tile budget can be too small
             // for 4K perspective layers and both presentation buffers. Running
@@ -299,6 +313,15 @@ impl Drop for Chrome {
 mod capture_tests {
     use super::*;
     use std::io::Write;
+
+    #[cfg(unix)]
+    #[test]
+    fn deep_temporary_directories_keep_the_chrome_singleton_socket_bindable() {
+        assert_eq!(chrome_temporary_directory(Path::new("/tmp")), None);
+        assert_eq!(chrome_temporary_directory(Path::new("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/")), None);
+        let deep = Path::new("/home/runner/work/motionharness/motionharness/.tmp/contribution-checks/tmp");
+        assert_eq!(chrome_temporary_directory(deep), Some(Path::new("/tmp")));
+    }
 
     #[test]
     fn refuses_incomplete_raster_even_when_the_warning_arrives_in_parts() -> Result<()> {
