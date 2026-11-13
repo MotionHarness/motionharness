@@ -65,12 +65,12 @@ try {
   await command('pnpm', ['install', '--ignore-workspace', '--ignore-scripts'], project);
   await launch(project);
   const state = await run(["inspect", "--view", "full", "--project", project]);
-  const main = state.document.rootInstanceId;
+  const main = state.document.instances[state.document.rootInstanceId].values.main.$instance;
   const a = (await run(["checkpoint", 'create', 'Initial', "--project", project])).checkpoint.id;
-  await run(["param", "set", main, 'color', "--value", JSON.stringify('#ef4444'), "--project", project]);
+  await run(["param", "set", main, 'text', "--value", JSON.stringify('Installed candidate'), "--project", project]);
   await run(["checkpoint", 'create', 'Edited', "--project", project]);
   await run(["checkpoint", "restore", a, "--project", project]);
-  assert.equal((await run(["inspect", "--view", "full", "--project", project])).document.instances[main].values.color, '#2563eb');
+  assert.equal((await run(["inspect", "--view", "full", "--project", project])).document.instances[main].values.text, '新品发布');
   await run(["preview", "--time", '.8', "--output", join(root, 'preview.png'), "--project", project]);
   const rendered = await run(["render", join(root, 'render.png'), "--json", JSON.stringify({ start: .8 }), "--project", project]);
   assert.equal(rendered.saved, true);
@@ -86,8 +86,8 @@ try {
   assert.deepEqual(await readFile(join(root,'reopened.png')),await readFile(join(root,'render.png')));
   const restored = await run(["inspect", "--view", "full", "--project", opened]);
   assert.equal(restored.history.entries.length, 0);
-  assert.equal(restored.document.instances[main].values.color, '#2563eb');
-  await run(["param", "set", main, 'color', "--value", JSON.stringify('#22c55e'), "--project", opened]);
+  assert.equal(restored.document.instances[main].values.text, '新品发布');
+  await run(["param", "set", main, 'text', "--value", JSON.stringify('Continue elsewhere'), "--project", opened]);
   report.steps.push('embedded native release created a portable SDK-backed project outside the repository, edited and restored Checkpoints, produced preview, real PNG and a full-duration MP4, packaged and reopened with frozen dependencies and no history, then continued editing');
   const sourcePath = join(opened, 'src/project.ts'), source = await readFile(sourcePath);
   const broken = 'export default <unfinished';
