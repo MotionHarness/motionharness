@@ -1,0 +1,44 @@
+/* ---------------- the community dialog on the website: the same admission tickets, dressed up ----------------
+   Studio's dialog keeps its own look; these rules only ship with the website (and outrank Studio's by :root). */
+:root :has(> [data-slot=dialog-content].studio-community-dialog) > [data-slot=dialog-overlay],
+:root [data-slot=dialog-overlay]:has(+ .studio-community-dialog) { background: #0b0c0e8c; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+:root [data-slot=dialog-content].studio-community-dialog {
+  border: 1px solid #14141922; border-radius: 14px;
+  background: linear-gradient(90deg, #14141908 1px, transparent 1px) 0 0/32px 32px, linear-gradient(#14141908 1px, transparent 1px) 0 0/32px 32px, #f7f6f2;
+  box-shadow: 0 1px 0 #fff inset, 0 50px 100px -40px #0009, 0 0 0 1px #ffffff40;
+}
+:root .studio-community-intro::before { content: "MOTION HARNESS · BETA"; display: flex; align-items: center; gap: 8px; font: 500 10.5px ui-monospace, "SF Mono", monospace; letter-spacing: .2em; color: #ed6415; }
+:root .studio-community-dialog [data-slot=dialog-title] { font-weight: 600; letter-spacing: -.01em; }
+
+/* each ticket carries its platform's colour: a band across the top, the stamp, the corners of the code */
+:root .studio-community-card { --accent: #ed6415; transition: transform .35s cubic-bezier(.2, .8, .2, 1), filter .35s; filter: drop-shadow(0 10px 14px #332c201f) drop-shadow(0 2px 2px #332c2014); }
+:root .studio-community-card[data-community=wechat] { --accent: #07c160; }
+:root .studio-community-card[data-community=discord] { --accent: #5865f2; }
+:root .studio-community-card[data-community=qq] { --accent: #12b7f5; }
+:root .studio-community-card:hover { transform: translateY(-4px) rotate(-.5deg); filter: drop-shadow(0 18px 22px #332c2029) drop-shadow(0 3px 3px #332c2014); }
+:root .studio-community-ticket-body, :root .studio-community-ticket-stub { --community-card-bg: #f6f5f1; }
+/* plain white card with the platform's colour across the top (no paper grain on the website) */
+:root .studio-community-ticket-body { background-color: #f6f5f1; background-image: linear-gradient(var(--accent), var(--accent)); background-size: 100% 4px; background-repeat: no-repeat; background-position: top; background-blend-mode: normal; }
+:root .studio-community-ticket-heading { align-items: flex-start; }
+:root .studio-community-ticket-heading::after { content: "ADMIT ONE"; flex: none; margin-top: 4px; padding: 3px 6px; border: 1.5px solid var(--accent); border-radius: 3px; font: 700 8.5px ui-monospace, monospace; letter-spacing: .18em; color: var(--accent); transform: rotate(-6deg); opacity: .85; }
+:root .studio-community-platform::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: .55em; box-shadow: 0 0 8px var(--accent); }
+:root .studio-community-qr-frame { position: relative; border: 0; box-shadow: none; background: none; }
+/* the code is printed on the ticket: the paper shows through its light modules */
+:root .studio-community-qr-frame img { mix-blend-mode: multiply; filter: contrast(1.05); }
+/* the stub: a faint foil sheen that passes when the ticket is lifted */
+:root .studio-community-ticket-stub { --community-stub-bg: #f1ece4; background-color: #f1ece4;
+  background-image: linear-gradient(115deg, transparent 35%, #ffffff8c 48%, transparent 60%); background-size: 260% 100%; background-position: 120% 0; background-blend-mode: normal; transition: background-position .9s ease; }
+:root .studio-community-card:hover .studio-community-ticket-stub { background-position: -60% 0; }
+:root .studio-community-stub-caption > span:last-child { color: var(--accent); }
+
+/* torn: the stub takes its half of the rip; the round notches of the perforation go with the seam */
+:root .studio-community-card :is(.studio-community-ticket-body, .studio-community-ticket-stub)::before,
+:root .studio-community-card :is(.studio-community-ticket-body, .studio-community-ticket-stub)::after { transition: opacity .25s ease .1s; }
+:root .studio-community-card[data-torn=true] :is(.studio-community-ticket-body, .studio-community-ticket-stub)::before,
+:root .studio-community-card[data-torn=true] :is(.studio-community-ticket-body, .studio-community-ticket-stub)::after { opacity: 0; transition-delay: 0s; }
+
+/* the close button: the cross in the very middle of its ring */
+:root .studio-community-dialog > [data-slot=dialog-close] { display: grid; place-items: center; padding: 0; line-height: 0; }
+:root .studio-community-dialog > [data-slot=dialog-close] svg { display: block; margin: 0; }
+@media (prefers-reduced-motion: reduce) { :root .studio-community-card, :root .studio-community-ticket-stub { transition: none; } :root .studio-community-card:hover { transform: none; } }
+

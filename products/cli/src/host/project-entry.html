@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="STUDIO_THEME"><title>MotionHarness Studio</title>
+<style>
+/* STUDIO_RECOVERY_STYLES */
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;padding:20px;display:grid;place-items:center;background:var(--studio-void)}
+</style></head><body data-studio-chrome data-studio-theme="STUDIO_THEME"><main class="studio-reconnect-card" aria-live="polite"><div class="studio-reconnect-brand">MotionHarness</div><h1 id="title">正在打开工程…</h1><p id="description">工程准备完成后，将自动回到编辑页面。</p><button class="studio-reconnect-button" id="reopen" disabled>正在打开工程…</button><details id="details" hidden><summary id="summary">错误详情</summary><pre id="error"></pre></details></main>
+<script>
+(() => {
+  const entry = location.pathname.replace(/\/$/, '');
+  const clientId = crypto.randomUUID();
+  const page = released => fetch(entry + '/page', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({clientId,released}), keepalive:released, signal:AbortSignal.timeout(10000)}).catch(() => {});
+  page(false);
+  const heartbeat = setInterval(() => page(false), 30000);
+  window.addEventListener('pagehide', () => { clearInterval(heartbeat); page(true); }, {once:true});
+  const button = document.getElementById('reopen');
+  const english = (() => { try { return localStorage.getItem('mh.ui.locale') === 'en'; } catch { return false; } })();
+  const label = (zh,en) => english ? en : zh;
+  let pending = false;
+  document.documentElement.lang = english ? 'en' : 'zh-CN';
+  document.getElementById('summary').textContent = label('错误详情','Error details');
+  async function open() {
+    if (pending) return;
+    pending = true; button.disabled = true;
+    document.getElementById('description').textContent = label('工程准备完成后，将自动回到编辑页面。','The editor will return when the project is ready.');
+    button.textContent = label('正在打开工程…','Opening project…');
+    document.getElementById('title').textContent = button.textContent;
+    document.getElementById('details').hidden = true;
+    try {
+      const response = await fetch(entry + '/open', {method:'POST', signal:AbortSignal.timeout(180000)});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not open project');
+      const query = new URLSearchParams(location.search); query.delete('recover');
+      location.replace(entry + '/' + (query.size ? '?' + query : '') + location.hash);
+    } catch (error) {
+      document.getElementById('title').textContent = label('暂时无法打开工程','Unable to open project');
+      document.getElementById('description').textContent = label('请检查本地服务和工程目录，然后重试。','Check the local service and project folder, then try again.');
+      document.getElementById('error').textContent = String(error);
+      document.getElementById('details').hidden = false;
+      button.textContent = label('重新打开工程','Reopen project');
+      button.disabled = false; pending = false;
+    }
+  }
+  button.addEventListener('click', open);
+  window.addEventListener('online', open);
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { page(false); open(); } });
+  open();
+})();
+</script></body></html>

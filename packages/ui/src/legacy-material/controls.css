@@ -1,0 +1,81 @@
+/* Composite controls own their edges and material; hosts own their placement. */
+[data-mh-ui-theme="dark"] {
+ --mh-ui-notice-shadow:0 4px 14px #0006;
+ --mh-ui-control-selected:#2e2820;--mh-ui-control-selected-text:#f0e2ce;
+ --mh-ui-fader-top:#e1d6c2;--mh-ui-fader-bottom:#b2a58d;--mh-ui-fader-edge:#746b5c;--mh-ui-fader-groove:#34332e;--mh-ui-fader-shadow:#0008;
+ --mh-ui-slider-well:#3a3832;--mh-ui-fader-readout:#aaa092;
+ --mh-ui-adjust-accent:#d3a982;--mh-ui-adjust-glow:#d3a98266;
+}
+[data-mh-ui-theme="dark"]:is([data-mh-ui-skin="flat"],[data-mh-ui-skin="flat"] *) {
+ --mh-ui-notice-shadow:0 14px 36px rgba(0,0,0,.5);
+ --mh-ui-control-selected:rgba(255,106,26,.13);--mh-ui-control-selected-text:#ffc29b;
+ --mh-ui-fader-top:#eceeef;--mh-ui-fader-bottom:#eceeef;--mh-ui-fader-edge:rgba(0,0,0,.55);--mh-ui-fader-groove:rgba(0,0,0,.28);--mh-ui-fader-shadow:rgba(0,0,0,.5);
+ --mh-ui-slider-well:rgba(255,255,255,.07);--mh-ui-fader-readout:#8b8e96;
+ --mh-ui-adjust-accent:#ff6a1a;--mh-ui-adjust-glow:rgba(255,106,26,.35);
+}
+[data-mh-ui-theme="light"] {
+ --mh-ui-notice-shadow:0 3px 12px color-mix(in srgb,var(--mh-ui-foreground) 10%,transparent);
+ --mh-ui-control-selected:#ddd;--mh-ui-control-selected-text:#484848;
+ --mh-ui-fader-top:#fff;--mh-ui-fader-bottom:#d6d6d6;--mh-ui-fader-edge:#a9a9a9;--mh-ui-fader-groove:#333;--mh-ui-fader-shadow:#0003;
+ --mh-ui-slider-well:#d9d9d9;--mh-ui-fader-readout:#5a5a5a;
+ --mh-ui-adjust-accent:#d85a0c;--mh-ui-adjust-glow:#ed641530;
+}
+[data-mh-ui] {
+ --mh-ui-control-radius:6px;
+ --mh-ui-fader-surface:linear-gradient(var(--mh-ui-fader-groove),var(--mh-ui-fader-groove)) center/10px 3px no-repeat,linear-gradient(var(--mh-ui-fader-top),var(--mh-ui-fader-bottom));
+ --mh-ui-fader-cap-shadow:inset 0 1px #ffffff80,0 2px 3px var(--mh-ui-fader-shadow);
+}
+@scope ([data-mh-ui]) to ([data-mh-scene]) {
+ /* Keep clearance outside Radix's root, which positions the thumb against its own edges. */
+ [data-slot="fader"]{display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:32px;padding-inline:12px}
+ [data-slot="fader"][data-density="compact"]{height:26px}
+ [data-slot="fader"]>[data-slot="slider"]{flex:1;min-width:0;height:100%}
+ [data-slot="fader-readout"]{flex:none;width:32px;min-width:32px;text-align:center;color:var(--mh-ui-fader-readout);font:10px/1 "Courier New",monospace;font-variant-numeric:tabular-nums}
+ [data-slot="fader"][data-track="well"]{--mh-ui-slider-well-size:19.44px;width:80px;min-width:80px;padding:0}
+ [data-slot="fader"][data-track="well"][data-has-readout]{width:fit-content;min-width:0;padding-inline:2px}
+ [data-slot="fader"][data-track="well"][data-has-readout]>[data-slot="slider"]{flex:none;width:80px;min-width:80px}
+ [data-slot="fader"][data-orientation="vertical"]{flex-direction:column;width:32px;min-width:0;height:200px;padding:12px 0}
+ [data-slot="fader"][data-orientation="vertical"][data-density="compact"]{width:26px}
+ [data-slot="fader"][data-orientation="vertical"]>[data-slot="slider"]{min-height:0}
+ [data-slot="fader"][data-track="well"][data-orientation="vertical"]{height:80px;padding:0}
+ [data-slot="fader"][data-track="well"][data-orientation="vertical"][data-has-readout]{width:32px;height:fit-content;padding-block:2px}
+ [data-slot="fader"][data-track="well"][data-orientation="vertical"][data-has-readout]>[data-slot="slider"]{width:100%;min-width:0;height:80px;min-height:80px}
+ /* A composite stretches the fader to its native buttons, rather than adding a second height. */
+ [data-slot="button-group"][data-orientation="horizontal"]>[data-slot="fader"][data-orientation="horizontal"]{flex:1;width:112px;min-width:112px;height:auto}
+ [data-slot="button-group"][data-orientation="horizontal"]>[data-slot="fader"][data-track="well"][data-has-readout]{flex:none;width:max-content;min-width:max-content}
+ [data-slot="button-group"]{display:inline-flex;width:fit-content;max-width:100%;flex:none;align-items:center;flex-wrap:nowrap;min-width:0;gap:4px}
+ [data-slot="button-group"][data-tone="action"]{--mh-ui-group-edge:var(--mh-ui-action-edge)}
+ [data-slot="button-group"][data-orientation="vertical"]{flex-direction:column;align-items:stretch}
+ [data-slot="button-group"][data-variant="joined"]{position:relative;gap:0;border:0;border-radius:var(--mh-ui-control-radius);background:var(--mh-ui-panel);box-shadow:inset 0 1px var(--mh-ui-control-highlight),0 1px 2px var(--mh-ui-control-shadow)}
+ /* Paint the enclosure over its contents without adding to native button dimensions. */
+ [data-slot="button-group"][data-variant="joined"]::after{content:"";position:absolute;inset:0;z-index:2;border:1px solid var(--mh-ui-group-edge,var(--mh-ui-control-edge));border-radius:inherit;pointer-events:none}
+ [data-slot="button-group"][data-variant="joined"]>*{align-self:stretch}
+ [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]{position:relative;flex:none;align-self:stretch;border:0;border-radius:0;box-shadow:inset 0 1px var(--mh-ui-control-highlight),inset 0 -1px var(--mh-ui-control-shadow)}
+ [data-slot="button-group"][data-variant="joined"]>:not(:first-child){border-inline-start:1px solid var(--mh-ui-group-edge,var(--mh-ui-control-edge))}
+ [data-slot="button-group"][data-variant="joined"]>:first-child{border-radius:var(--mh-ui-control-radius) 0 0 var(--mh-ui-control-radius)}
+ [data-slot="button-group"][data-variant="joined"]>:last-child{border-radius:0 var(--mh-ui-control-radius) var(--mh-ui-control-radius) 0}
+ [data-slot="button-group"][data-variant="joined"][data-orientation="vertical"]>:not(:first-child){border-inline-start:0;border-block-start:1px solid var(--mh-ui-group-edge,var(--mh-ui-control-edge))}
+ [data-slot="button-group"][data-variant="joined"][data-orientation="vertical"]>:first-child{border-radius:var(--mh-ui-control-radius) var(--mh-ui-control-radius) 0 0}
+ [data-slot="button-group"][data-variant="joined"][data-orientation="vertical"]>:last-child{border-radius:0 0 var(--mh-ui-control-radius) var(--mh-ui-control-radius)}
+ [data-slot="button-group"][data-variant="joined"]>:first-child:last-child{border-radius:var(--mh-ui-control-radius)}
+ [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]:active:not(:disabled){background:linear-gradient(var(--mh-ui-control-bottom),var(--mh-ui-control-top));box-shadow:inset 0 1px 3px var(--mh-ui-recess-shadow);transform:none}
+ [data-slot="button-group"][data-variant="joined"]>[data-slot="button"][aria-pressed="true"]:active:not(:disabled){background:var(--mh-ui-control-selected)}
+ [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]:focus-visible{z-index:1;outline-offset:-2px}
+ [data-slot="button"][data-variant="outline"][aria-pressed="true"]{color:var(--mh-ui-control-selected-text);border-color:var(--mh-ui-focus);background:var(--mh-ui-control-selected);box-shadow:inset 0 1px 3px var(--mh-ui-recess-shadow)}
+ [data-slot="button-group"][data-tone="action"]>[data-slot="button"]:active:not(:disabled){background:linear-gradient(var(--mh-ui-action-bottom),var(--mh-ui-action-top));box-shadow:inset 0 1px 3px var(--mh-ui-action-shadow)}
+ [data-slot="slider"][data-appearance="fader"],[data-slot="range-input"]{--mh-ui-cap-width:14px;--mh-ui-cap-height:14px;--mh-ui-cap-radius:50%;--mh-ui-cap-edge:var(--mh-ui-action-highlight);--mh-ui-cap-surface:linear-gradient(var(--mh-ui-action-top),var(--mh-ui-action-bottom));--mh-ui-cap-shadow:inset 0 1px var(--mh-ui-action-highlight),0 1px 4px var(--mh-ui-action-shadow)}
+ [data-appearance="fader"]:is([data-slot="slider"],[data-slot="range-input"]){--mh-ui-cap-width:20px;--mh-ui-cap-height:12px;--mh-ui-cap-radius:5px;--mh-ui-cap-edge:var(--mh-ui-fader-edge);--mh-ui-cap-surface:var(--mh-ui-fader-surface);--mh-ui-cap-shadow:var(--mh-ui-fader-cap-shadow)}
+ [data-slot="slider"][data-appearance="fader"] [data-slot="slider-thumb"]{position:relative;width:var(--mh-ui-cap-width);height:var(--mh-ui-cap-height);border:1px solid var(--mh-ui-cap-edge);border-radius:var(--mh-ui-cap-radius);background:var(--mh-ui-cap-surface);box-shadow:var(--mh-ui-cap-shadow)}
+ [data-slot="slider"][data-appearance="fader"] [data-slot="slider-thumb"]::before{content:"";position:absolute;inset:-8px -6px}
+ [data-slot="slider"][data-track-appearance="well"] [data-slot="slider-track"]{border:0;border-radius:3px;background:var(--mh-ui-slider-well);box-shadow:none}
+ [data-slot="slider"][data-track-appearance="well"][data-orientation="horizontal"] [data-slot="slider-track"]{height:var(--mh-ui-slider-well-size,20px)}
+ [data-slot="slider"][data-track-appearance="well"][data-orientation="vertical"] [data-slot="slider-track"]{width:var(--mh-ui-slider-well-size,20px)}
+ [data-slot="slider"][data-track-appearance="well"] [data-slot="slider-range"]{background:transparent}
+ [data-slot="range-input"]{appearance:none;min-width:0;height:4px;margin:0;padding:0;border:1px solid var(--mh-ui-recess-edge);border-radius:3px;background:var(--mh-ui-recess);box-shadow:inset 0 1px 2px var(--mh-ui-recess-shadow);cursor:ew-resize;touch-action:none}
+ [data-slot="range-input"]::-webkit-slider-thumb{appearance:none;box-sizing:border-box;width:var(--mh-ui-cap-width);height:var(--mh-ui-cap-height);border:1px solid var(--mh-ui-cap-edge);border-radius:var(--mh-ui-cap-radius);background:var(--mh-ui-cap-surface);box-shadow:var(--mh-ui-cap-shadow)}
+ [data-slot="range-input"]::-moz-range-thumb{box-sizing:border-box;width:var(--mh-ui-cap-width);height:var(--mh-ui-cap-height);border:1px solid var(--mh-ui-cap-edge);border-radius:var(--mh-ui-cap-radius);background:var(--mh-ui-cap-surface);box-shadow:var(--mh-ui-cap-shadow)}
+ [data-slot="range-input"]:disabled{opacity:.5;cursor:not-allowed}
+ [data-slot="range-input"]:focus-visible{outline:2px solid var(--mh-ui-focus);outline-offset:3px}
+ [data-slot="slider"][data-appearance="fader"]:not([data-disabled]):is(:hover,:focus-within) [data-slot="slider-thumb"]{border-color:var(--mh-ui-adjust-accent);box-shadow:var(--mh-ui-fader-cap-shadow),0 0 0 2px var(--mh-ui-panel),0 0 7px var(--mh-ui-adjust-glow)}
+ [data-slot="range-input"][data-appearance="fader"]:not(:disabled):is(:hover,:focus-visible){--mh-ui-cap-edge:var(--mh-ui-adjust-accent);--mh-ui-cap-shadow:var(--mh-ui-fader-cap-shadow),0 0 7px var(--mh-ui-adjust-glow)}
+}

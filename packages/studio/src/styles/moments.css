@@ -1,0 +1,48 @@
+/* MotionHarness monitor feedback and marker confirmation. */
+@scope ([data-studio-shell]) to ([data-mh-scene]) {
+ .studio-opening-ball{position:absolute;inset:0;width:100%;height:100%;z-index:45;pointer-events:none}
+
+ /* a confirmed request: a light runs to its marker, the tick draws in */
+ .studio-confirm-dot{position:absolute;z-index:41;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff1e4;box-shadow:0 0 6px 2px rgba(255,106,26,.9),0 0 20px 6px rgba(255,106,26,.35);pointer-events:none}
+ .studio-marker-token-check path{stroke-dasharray:12;stroke-dashoffset:0;animation:studio-tick .5s var(--studio-ease) .1s both}
+ @keyframes studio-tick{from{stroke-dashoffset:12}}
+ @media (prefers-reduced-motion: reduce){
+  .studio-marker-token-check path{animation:none!important}
+ }
+}
+
+@scope ([data-studio-shell]) to ([data-mh-scene]) {
+ /* The background covers the whole monitor; only its artwork follows the picture's insets. */
+ .studio-preview-loading{position:absolute;inset:0;z-index:44;pointer-events:none;background:var(--studio-bg)}
+ .studio-preview-loading-art{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px)}
+ .studio-topbar-export{appearance:none;border:0;background:transparent;color:var(--studio-orange-label);cursor:pointer;display:grid;gap:2px;margin-right:var(--studio-action-group-gap);padding:4px 10px;min-width:0;max-width:min(320px,30cqw);text-align:left;font:500 11px/1.35 var(--studio-sans)}
+ .studio-topbar-export>span,.studio-topbar-export>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .studio-topbar-export>small{font-size:10px;color:var(--studio-ink-2)}
+ .studio-topbar-export:focus-visible{outline:2px solid var(--studio-orange);outline-offset:-2px}
+ .studio-export-line{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;background:rgb(var(--studio-neutral) / .08);pointer-events:none}
+ .studio-export-line>b{display:block;height:100%;background:var(--studio-orange);transition:width .2s linear}
+ .studio-export-line[data-indeterminate]>b{width:25%;animation:studio-topbar-export 1.4s ease-in-out infinite}
+ @keyframes studio-topbar-export{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
+ @media(prefers-reduced-motion:reduce){.studio-export-line[data-indeterminate]>b{animation:none;width:100%;opacity:.5}}
+}
+
+@container studio-workspace (max-width:1100px) {
+ @scope ([data-studio-shell]) to ([data-mh-scene]) {
+  .studio-topbar:has(.studio-topbar-export) .studio-project-annot{display:none}
+  .studio-topbar:has(.studio-topbar-export) .studio-software-update-trigger{width:26px;padding:0}
+  .studio-topbar:has(.studio-topbar-export) .studio-software-update-trigger>span{display:none}
+  .studio-topbar:has(.studio-topbar-export) .studio-top-actions>.studio-community-pill[data-slot="button"][data-variant]{width:30px;padding:0;justify-content:center}
+  .studio-topbar:has(.studio-topbar-export) .studio-community-pill>span{display:none}
+ }
+}
+
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
+ .studio-monitor-feedback{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px);z-index:44;pointer-events:none}
+ .studio-monitor-status{position:absolute;right:12px;bottom:-28px;z-index:46;display:flex;align-items:center;gap:7px;max-width:min(460px,calc(100% - 24px));min-height:24px;color:var(--studio-ink-2);font:500 11px/1.4 var(--studio-sans);pointer-events:auto}
+ .studio-monitor-status[data-tone="error"]{color:var(--studio-danger,#e16d63)}
+ .studio-monitor-status-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+ .studio-monitor-status>svg,.studio-monitor-status>details,.studio-monitor-status>button{flex:none}
+ .studio-monitor-status summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+ .studio-monitor-status pre{position:absolute;right:0;bottom:100%;max-height:260px;width:min(520px,calc(100cqw - 40px));overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--studio-line-2);background:var(--studio-plane);color:var(--studio-ink);font:11px/1.6 var(--studio-mono)}
+ .studio-monitor-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--studio-ink-2);font:12px var(--studio-sans);pointer-events:none}
+}

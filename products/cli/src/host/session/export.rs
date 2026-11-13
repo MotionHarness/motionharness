@@ -1,0 +1,516 @@
+use super::*;
+use chromiumoxide::cdp::browser_protocol::{
+    emulation::{SetPageScaleFactorParams, SetDefaultBackgroundColorOverrideParams},
+    dom::Rgba,
+    target::CreateTargetParams,
+};
+use futures::StreamExt;
+use std::time::Instant;
+use tokio::io::AsyncWriteExt;
+
+const DEFAULT_WORKERS: usize = 2;
+/// Total output pixels of all worker windows (two 4K frames). The coordinator
+/// queue additionally holds up to MAX_CAPTURE_QUEUE_DEPTH decoded frames.
+const WORKER_PIXEL_BUDGET: f64 = 3840.0 * 2160.0 * 2.0;
+
+/// The caller has already joined the renderer process and all file writers.
+/// Persistence failures cannot make those completed workers busy again.
+fn finish_supervised_export(exports: &mut super::super::exports::Exports, exporting: &AtomicBool,
+    id: &str, result: &Value, verification: Result<()>) -> Result<Value> {
+    let finished = exports.finish(id, result, verification);
+    exporting.store(false, Ordering::SeqCst);
+    finished
+}
+
+// A preview is an ordinary immutable export job with the same renderer, export slot,
+// cancellation and artifact lifecycle. Keep the original shutter bounds when
+// selecting one frame or a short interval from the middle of an export range.
+fn preview_request(settings: &Value, request: &Value, preview: &Value) -> Result<(Value, Value)> {
+    let plan = domain::export_plan::plan(settings, request)?;
+    let mut request = plan["request"].clone();
+    if preview.is_null() { return Ok((request, Value::Null)); }
+    if !preview.as_object().is_some_and(|object| object.len() == 2 && object.keys().all(|key| ["kind", "time"].contains(&key.as_str()))) {
+        bail!("Export preview requires kind and time");
+    }
+    let kind = preview["kind"].as_str().context("Invalid export preview kind")?;
+    if !["frame", "clip"].contains(&kind) { bail!("Export preview kind must be frame or clip"); }
+    let duration = domain::number(&settings["duration"])?;
+    let (lower, upper) = if request["format"] == "png" { (0.0, duration) }
+        else { (domain::number(&request["start"])? , (domain::number(&request["start"])? + domain::number(&request["duration"])?).min(duration)) };
+    let time = domain::number(&preview["time"])?;
+    if time < lower || time > upper || kind == "clip" && time >= upper { bail!("Preview time must lie inside the selected export range"); }
+    let original=request["format"].as_str().context("Missing format")?.to_owned();
+    if original=="wav" && kind=="frame" { bail!("Audio-only output has no frame preview"); }
+    let target=if kind=="frame" {"png"} else {match original.as_str() {
+        "gif"=>"gif","webp"=>"webp","apng"|"png-sequence"=>"apng","wav"=>"wav",_=>"mp4",
+    }};
+    request["format"]=json!(target);
+    if target=="mp4" {
+        if original!="mp4" {request["codec"]=json!("h264");}
+        request["alpha"]=json!("none");
+    } else {request.as_object_mut().unwrap().remove("codec");}
+    request["start"] = json!(time);
+    request["duration"] = json!(if kind == "frame" {1.0 / domain::number(&request["fps"])?} else {(upper - time).min(1.0)});
+    Ok((request, json!({"kind":kind,"time":time,"rangeStart":lower,"rangeEnd":upper})))
+}
+
+impl Session {
+    pub(super) async fn verify_export(&self, id: &str) -> Result<()> {
+        let inputs = self.exports.lock().await.job(id)?.inputs.originals.clone();
+        let assets = self.assets.lock().await;
+        for reference in &inputs {
+            assets.verify(reference).context("Original asset is unavailable for export")?;
+        }
+        Ok(())
+    }
+    pub(super) async fn export_route(
+        self: &Arc<Self>,
+        path: &str,
+        request: Request<Body>,
+    ) -> Result<Response> {
+        let method = request.method().as_str().to_owned();
+        if path == "/api/exports/capabilities" {
+            if method != "GET" { bail!("GET required"); }
+            return Ok(Json(super::super::encoders::capabilities(self.scratch.path()).await).into_response());
+        }
+        if let Some(route) = path.strip_prefix("/export/") {
+            let worker = route.ends_with("/frame");
+            let id = route.strip_suffix("/frame").unwrap_or(route);
+            let (snapshot, runner) = {
+                let exports = self.exports.lock().await;
+                let job = exports.job(id)?;
+                (job.snapshot.clone(), job.runner.clone().context("Export renderer is not initialized")?)
+            };
+            return Ok(content(
+                "text/html",
+                self.html(
+                    Some(&snapshot),
+                    Some("export"),
+                    &format!("<meta name=\"mh-export\" content=\"{id}\"><meta name=\"mh-runner\" content=\"{runner}\">{}", if worker {"<meta name=\"mh-export-worker\">"} else {""}),
+                )
+                .await?
+                .into_bytes(),
+            ));
+        }
+        if path == "/api/exports/prepare" {
+            if method != "POST" { bail!("POST required"); }
+            // Even this control request carries a body. Dropping it before a
+            // fast response can reset the Windows loopback connection.
+            let _ = tokio::select! { result = to_bytes(request.into_body(), 64 * 1024) => result?, _ = self.cancel.cancelled() => bail!("Session is closing") };
+            return Ok(Json(self.prepare_current().await?).into_response());
+        }
+        if path == "/api/exports/start" || path == "/api/exports/plan" {
+            let request_started=Instant::now();
+            if method != "POST" {
+                bail!("POST required");
+            }
+            let source = if request.headers().get("x-mh-source").is_some_and(|value| value == "cli") { "cli" } else { "studio" };
+            let bytes = tokio::select! { result = to_bytes(request.into_body(), 1024 * 1024) => result?, _ = self.cancel.cancelled() => bail!("Session is closing") };
+            let input: Value = serde_json::from_slice(&bytes)?;
+            let telemetry_parent = input["parentOperationId"].as_str().filter(|id| uuid::Uuid::parse_str(id).is_ok()).map(str::to_owned);
+            let _guard = self.mutation.lock().await;
+            if self.cancel.is_cancelled() { bail!("Session is closing"); }
+            self.assert_writer().await?;
+            let active = {
+                let guard = self.active.read().await;
+                let active = guard.as_ref().context("Composition is preparing")?;
+                if input["expectedRevision"] != active.state["document"]["revision"]
+                    || input["expectedBuildId"] != active.state["buildId"]
+                    || input.get("expectedSourceHash").is_some_and(|hash| *hash != active.state["sourceHash"]) {
+                    bail!("Work changed before export");
+                }
+                if path.ends_with("/plan") {
+                    return Ok(Json(domain::export_plan::plan(&active.state["document"]["settings"], &input["request"])?).into_response());
+                }
+                active.clone()
+            };
+            self.studios.lock().await.assert_idle()?;
+            self.current_runtime(&active).await.context("Work changed before export; retry against the current workspace")?;
+            if active.state["recovered"] == true { bail!("Export requires the current runnable workspace"); }
+            recovery::verified_document_stamp(&self.root, &active.document_hash, None)?
+                .context("Export requires the current runnable workspace")?;
+            let mut snapshot = active.state;
+            let (export_request, preview) = preview_request(&snapshot["document"]["settings"], &input["request"], &input["preview"])?;
+            let inputs = if export_request["format"] == "wav" && snapshot["schema"]["projectType"] != "standard" {
+                Vec::new() // The Pro mixer reports the originals it actually opened.
+            } else {
+                domain::library::runtime_references(&snapshot["document"], &snapshot["schema"],
+                    snapshot["sourceAssets"].as_array().context("Missing source assets")?)?
+            };
+            {
+                let assets = self.assets.lock().await;
+                for reference in &inputs { assets.verify(reference).context("Original asset is unavailable for export")?; }
+            }
+            snapshot["exportPreview"] = preview;
+            snapshot["recordPerformance"] = json!(input["recordPerformance"] == true);
+            let job =
+                self.exports
+                    .lock()
+                    .await
+                    .begin(snapshot, &export_request, &input["owner"], input.get("initiator").unwrap_or(&json!({"kind":"user"})), super::super::exports::ExportInputs { originals: inputs })?;
+            if input["recordPerformance"] == true {
+                let metadata_started=Instant::now();
+                let id=job["id"].as_str().unwrap();
+                static BINARY_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+                let binary_hash=BINARY_HASH.get_or_init(||std::env::current_exe().ok().and_then(|p|fs::read(p).ok()).map(|b|files::hash(&b)).unwrap_or_default());
+                let generation=self.exports.lock().await.job(id)?.snapshot["generation"].as_str().unwrap_or("").to_owned();
+                let export_build=if let Some(directory)=self.builds.read().await.get(&generation){super::super::export_performance::code_hash(&[directory,&self.scratch.path().join("platform")]).ok()}else{None};
+                #[cfg(windows)]
+                let machine=std::env::var("COMPUTERNAME").ok().map(|name|files::hash(name.as_bytes())).unwrap_or_default();
+                #[cfg(unix)]
+                let machine = {
+                    let mut hostname = [0u8; 256];
+                    if unsafe { libc::gethostname(hostname.as_mut_ptr().cast(), hostname.len()) } == 0 {
+                        files::hash(&hostname[..hostname.iter().position(|b| *b == 0).unwrap_or(hostname.len())])
+                    } else { String::new() }
+                };
+                let sdk=fs::read(self.root.join("node_modules/@motionharness/sdk/package.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
+                if let Some(perf)=self.exports.lock().await.performance_mut(id) {
+                    perf.started=request_started;
+                    perf.report["stages"]["hostValidationMs"]=json!(metadata_started.duration_since(request_started).as_secs_f64()*1000.0);
+                    perf.report["environment"]=json!({"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"machine":machine,"cpuCount":std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1),"cli":env!("CARGO_PKG_VERSION"),"cliBuild":binary_hash,"exportBuild":export_build,"sdk":sdk["version"],"browserPath":browser::executable().ok(),"debug":cfg!(debug_assertions)});
+                    perf.report["context"]["lockfileHash"]=json!(fs::read(self.root.join("pnpm-lock.yaml")).ok().map(|b|files::hash(&b)));
+                    perf.stage("hostMetadataMs",metadata_started);
+                }
+            }
+            self.exporting.store(true, Ordering::SeqCst);
+            let id = job["id"].as_str().unwrap().to_owned();
+            let purpose = match input["preview"]["kind"].as_str() { Some("frame") => "preview_frame", Some("clip") => "preview_clip", _ if input["owner"].as_str().is_some_and(|owner| owner.starts_with("bridge-davinci:")) => "bridge", _ => "delivery" };
+            let mut telemetry = json!({"source":source,"operation_id":id,"parent_operation_id":telemetry_parent,"purpose":purpose,"export_format":job["request"]["format"],"codec":job["request"]["codec"],"alpha":job["request"]["alpha"],"width":job["request"]["width"],"height":job["request"]["height"],"fps":job["request"]["fps"],"frame_count":job["plan"]["frameCount"]});
+            if source == "cli" { if let Some(agent) = input["initiator"]["name"].as_str().filter(|agent| ["codex","claude-code","gemini-cli","github-copilot","cursor","opencode","pi","qwen-code","kimi-code","trae","codebuddy","workbuddy","doubao-work","qwen-office"].contains(agent)) { telemetry["agent_name"] = json!(agent); } }
+            crate::telemetry::record_project(&self.root, &self.id, "export.started", telemetry.clone());
+            let session = self.clone();
+            self.jobs.spawn(async move {
+                let started = Instant::now();
+                if let Err(error) = session.run_export(&id, &mut telemetry).await {
+                    telemetry["error_code"] = json!(crate::telemetry::error_code(&error));
+                    if telemetry.get("error_stage").is_none() { telemetry["error_stage"] = json!("cleanup"); }
+                    eprintln!("Export {id}: {error:#}");
+                }
+                let state = session.exports.lock().await.read(&id).unwrap_or(Value::Null);
+                let phase = state["phase"].as_str().filter(|phase| ["completed","failed","cancelled"].contains(phase)).unwrap_or("failed");
+                if phase == "failed" && telemetry.get("error_code").is_none() { telemetry["error_code"] = json!("operation_error"); telemetry["error_stage"] = json!("finalizing"); }
+                telemetry["duration_ms"] = json!(started.elapsed().as_millis() as u64);
+                crate::telemetry::record_project(&session.root, &session.id, &format!("export.{phase}"), telemetry);
+            });
+            return Ok(Json(job).into_response());
+        }
+        let route = path
+            .strip_prefix("/api/exports/")
+            .context("Unknown export route")?;
+        let (id, operation) = route.split_once('/').context("Unknown export operation")?;
+        let query = url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect::<HashMap<_, _>>();
+        if method == "GET" {
+            match operation {
+                "performance" => return Ok(Json(self.exports.lock().await.performance(id)?).into_response()),
+                "state" => return Ok(Json(self.exports.lock().await.read(id)?).into_response()),
+                "snapshot" => {
+                    return Ok(Json(
+                        self.exports
+                            .lock()
+                            .await
+                            .claim(id, query.get("runner").map(String::as_str).unwrap_or(""))?,
+                    )
+                    .into_response())
+                }
+                "artifact" => {
+                    let (path, mime, size) = self.exports.lock().await.artifact(id)?;
+                    let stream =
+                        tokio_util::io::ReaderStream::new(tokio::fs::File::open(path).await?);
+                    let mut response = Body::from_stream(stream).into_response();
+                    response
+                        .headers_mut()
+                        .insert(header::CONTENT_TYPE, mime.parse()?);
+                    response
+                        .headers_mut()
+                        .insert(header::CONTENT_LENGTH, size.to_string().parse()?);
+                    response
+                        .headers_mut()
+                        .insert(header::CACHE_CONTROL, "no-store".parse()?);
+                    return Ok(response);
+                }
+                _ => bail!("Unknown export operation"),
+            }
+        }
+        if method != "POST" {
+            bail!("POST required");
+        }
+        if operation == "artifact" {
+            let runner = request
+                .headers()
+                .get("x-mh-runner")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            return Ok(
+                Json(self.upload_export(id, &runner, request.into_body()).await?).into_response(),
+            );
+        }
+        let bytes = tokio::select! { result = to_bytes(request.into_body(), 1024 * 1024) => result?, _ = self.cancel.cancelled() => bail!("Session is closing") };
+        let input: Value = serde_json::from_slice(&bytes)?;
+        let runner = input["runner"].as_str().unwrap_or("");
+        if operation == "frame" {
+            let captured: Result<super::super::exports::CapturedFrame> = async {
+                let frame = self.exports.lock().await.capture_frame(id, runner, &input["frame"])?;
+                tokio::select! {
+                    result = frame => result.context("Export browser closed before capture")?,
+                    _ = self.cancel.cancelled() => Err(anyhow::anyhow!("Export capture cancelled")),
+                }
+            }.await;
+            if captured.is_err() && self.exports.lock().await.read(id)?["cancelRequested"] == true {
+                // Cancellation can reach the host before the page's polling timer.
+                return Ok((StatusCode::CONFLICT, Json(json!({"error":"Export capture cancelled","cancelled":true}))).into_response());
+            }
+            let (png, metrics) = captured?;
+            let mut response = content("image/png", png);
+            response.headers_mut().insert("x-mh-frame-metrics", metrics.to_string().parse()?);
+            return Ok(response);
+        }
+        let result = match operation {
+            "performance" => { self.exports.lock().await.record_performance(id,runner,&input)?; json!({"recorded":true}) },
+            "progress" => self.exports.lock().await.update(id, runner, &input)?,
+            "preview" => self.exports.lock().await.preview(id, runner, &input)?,
+            "cancel" => self.exports.lock().await.cancel(id, None)?,
+            "finish" => self.exports.lock().await.report(id, runner, &input)?,
+            "save" => {
+                let (path, mime, _) = self.exports.lock().await.artifact(id)?;
+                super::super::exports::save_artifact(
+                    &path,
+                    mime,
+                    Path::new(input["output"].as_str().context("Output path required")?),
+                )?
+            }
+            _ => bail!("Unknown export operation"),
+        };
+        Ok(Json(result).into_response())
+    }
+
+    async fn upload_export(&self, id: &str, runner: &str, body: Body) -> Result<Value> {
+        let upload_started=Instant::now();
+        let (path, temporary) = self.exports.lock().await.begin_upload(id, runner)?;
+        let work=async{
+            let mut file=tokio::fs::OpenOptions::new().create_new(true).write(true).open(&temporary).await?;
+            let mut stream=body.into_data_stream();let mut size=0usize;
+            loop{
+                let chunk=tokio::select!{
+                    _ = self.cancel.cancelled()=>bail!("Export upload cancelled"),
+                    chunk=stream.next()=>chunk,
+                    _ = tokio::time::sleep(Duration::from_millis(100))=>{
+                        if self.exports.lock().await.read(id)?["cancelRequested"]==true{bail!("Export upload cancelled");}continue;
+                    },
+                };
+                let Some(chunk)=chunk else{break};let chunk=chunk?;size+=chunk.len();
+                if size>1024*1024*1024||self.exports.lock().await.read(id)?["cancelRequested"]==true{bail!("Export upload cancelled or exceeds its limit");}
+                file.write_all(&chunk).await?;
+            }
+            if size==0{bail!("Export artifact is empty");}file.sync_all().await?;drop(file);
+            self.verify_export(id).await?;
+            if self.exports.lock().await.read(id)?["cancelRequested"]==true{bail!("Export cancelled before saving");}
+            tokio::fs::rename(&temporary,&path).await?;Ok(())
+        }.await;
+        if let Err(error) = work {
+            let _ = tokio::fs::remove_file(&temporary).await;
+            self.exports.lock().await.end_upload(id, None)?;
+            return Err(error);
+        }
+        self.exports.lock().await.performance_stage(id,"hostWriteMs",upload_started);
+        self.exports.lock().await.end_upload(id, Some(path))
+    }
+
+    async fn run_export(self: &Arc<Self>, id: &str, telemetry: &mut Value) -> Result<()> {
+        let mut chrome = None;
+        let mut error_stage = "initialization";
+        let outcome: Result<Value> = async {
+            let launch_started=Instant::now();
+            chrome = Some(Chrome::launch_export(self.scratch.path(), &self.cancel).await.context("Cannot launch export browser")?);
+            self.exports.lock().await.performance_stage(id,"hostBrowserMs",launch_started);
+            let mut capture_diagnostics = chrome.as_ref().unwrap().capture_diagnostics()?;
+            let browser = &chrome.as_ref().unwrap().browser;
+            let request = self.exports.lock().await.read(id)?["request"].clone();
+            let audio_only = request["format"] == "wav";
+            let width = domain::number(&request["width"])?;
+            let height = domain::number(&request["height"])?;
+            let settings = self.exports.lock().await.job(id)?.snapshot["document"]["settings"].clone();
+            // Page scale raises Chromium's raster-density floor for perspective
+            // layers without CSS zoom's layout rounding. The shared surface maps
+            // physical target pixels through the actual visualViewport scale.
+            // Keep a 2x sampling margin, within Chromium's page-scale range.
+            let raster_scale = (2.0 * (width / domain::number(&settings["width"])? )
+                .max(height / domain::number(&settings["height"])?)).clamp(1.0, 4.0);
+            let count = self.exports.lock().await.read(id)?["plan"]["frameCount"].as_u64().unwrap_or(1);
+            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            let concurrency = if matches!(request["format"].as_str(),Some("mp4"|"gif"|"webp"|"apng"|"png-sequence")) && count > 1 {
+                std::env::var("MH_EXPORT_WORKERS").ok().and_then(|v| v.parse().ok())
+                    .unwrap_or(DEFAULT_WORKERS)
+                    .min(cores)
+                    .min(crate::host::exports::MAX_CAPTURE_CONCURRENCY)
+                    .min((WORKER_PIXEL_BUDGET / (width * height).max(1.0)) as usize)
+                    .min(count as usize)
+                    .max(1)
+            } else { 1usize };
+            {
+                let mut exports = self.exports.lock().await;
+                // Cancellation can arrive while Chrome starts. Observe it under
+                // the same lock as claim, before claim rejects the inactive job.
+                let job = exports.job(id)?;
+                if job.state["cancelRequested"] == true {
+                    return Ok(json!({"status":if job.state.get("error").is_some(){"failed"}else{"cancelled"},"cleaned":true,"forcedTermination":true}));
+                }
+                exports.configure_capture(id, concurrency)?;
+                exports.claim(id, &uuid::Uuid::new_v4().to_string())?;
+                if let Some(perf) = exports.performance_mut(id) { perf.report["environment"]["renderWorkers"] = json!(concurrency); }
+            }
+            let page_started = Instant::now();
+            let mut workers = Vec::new();
+            for worker in 0..concurrency {
+                // A separate window per worker keeps every worker visible, so
+                // each one is composited and can capture without taking turns.
+                let page = browser.new_page(CreateTargetParams::builder().url("about:blank").new_window(true).build()
+                    .map_err(anyhow::Error::msg)?).await.with_context(|| format!("Cannot create export window {}", worker + 1))?;
+                if !audio_only { browser::viewport(&page, width as i64, height as i64).await.with_context(|| format!("Cannot size export window {}", worker + 1))?; }
+                page.goto(format!("{}/export/{id}/frame", self.url)).await.with_context(|| format!("Cannot load export scene in window {}", worker + 1))?;
+                if !audio_only { page.execute(SetPageScaleFactorParams::new(raster_scale)).await.context("Cannot configure export raster scale")?; }
+                if request["alpha"] == "straight" {
+                    page.execute(SetDefaultBackgroundColorOverrideParams { color: Some(Rgba { r: 0, g: 0, b: 0, a: Some(0.0) }) }).await.context("Cannot configure transparent export background")?;
+                }
+                workers.push(Arc::new(Mutex::new(page)));
+            }
+            self.exports.lock().await.performance_stage(id, "hostPageMs", page_started);
+            error_stage = "rendering";
+            let result = self.run_native_export(id, &workers).await.context("Native media rendering failed");
+            let cleanup = futures::future::join_all(workers.iter().map(|page| async move {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    page.lock().await.evaluate("(async () => { await window.__mhExportDispose?.(); return true; })()").await
+                }).await
+            }));
+            let cleaned = cleanup.await.into_iter().all(|result| matches!(result, Ok(Ok(_))));
+            let mut result = result?;
+            error_stage = "cleanup";
+            if !cleaned { result["forcedTermination"] = json!(true); }
+            capture_diagnostics.check()?;
+            Ok(result)
+        }.await;
+        // No completion can release the project while a renderer is alive.
+        let cleanup_started=Instant::now();
+        if let Some(chrome) = chrome {
+            chrome.close().await?;
+        }
+        while self.exports.lock().await.job(id)?.uploading {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        self.exports.lock().await.performance_stage(id,"hostCleanupMs",cleanup_started);
+        let result = match outcome {
+            Ok(result) => result,
+            Err(error) => {
+                telemetry["error_code"]=json!(crate::telemetry::error_code(&error));
+                telemetry["error_stage"]=json!(error_stage);
+                let state = self.exports.lock().await.read(id)?;
+                json!({"status":if state["cancelRequested"] == true && state.get("error").is_none() { "cancelled" } else { "failed" },"error":format!("{error:#}"),"cleaned":true,"forcedTermination":true})
+            }
+        };
+        let verification = if result["status"] == "completed" { self.verify_export(id).await } else { Ok(()) };
+        if let Err(error) = &verification { telemetry["error_code"]=json!(crate::telemetry::error_code(error));telemetry["error_stage"]=json!("verification"); }
+        let finished = {
+            let mut exports = self.exports.lock().await;
+            finish_supervised_export(&mut exports, &self.exporting, id, &result, verification)
+        };
+        self.retry_latest().await;
+        if let Err(error) = &finished { if telemetry.get("error_code").is_none() { telemetry["error_code"]=json!(crate::telemetry::error_code(error));telemetry["error_stage"]=json!("finalizing"); } }
+        finished?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod finalization_tests {
+    use super::*;
+
+    #[test]
+    fn failed_completion_journal_does_not_retain_a_finished_worker() -> Result<()> {
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/export-cleanup-tests");
+        fs::create_dir_all(&temporary)?;
+        for outcome in ["failed", "cancelled"] {
+        let root = tempfile::tempdir_in(&temporary)?;
+        let mut exports = super::super::super::exports::Exports::open(root.path(), root.path())?;
+        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
+        let id = state["id"].as_str().unwrap();
+        exports.claim(id, "runner")?;
+        let (path, _) = exports.begin_upload(id, "runner")?;
+        fs::write(&path, b"owned artifact")?;
+        exports.end_upload(id, Some(path.clone()))?;
+        if outcome == "cancelled" { exports.cancel(id, None)?; }
+        let journal = root.path().join(".mh/export-state.json");
+        let previous = fs::read(&journal)?;
+        fs::remove_file(&journal)?;
+        fs::create_dir(&journal)?;
+        let exporting = AtomicBool::new(true);
+        assert!(finish_supervised_export(&mut exports, &exporting, id, &json!({"status":outcome,"cleaned":true,"error":"renderer stopped"}), Ok(())).is_err());
+        assert!(!exporting.load(Ordering::SeqCst));
+        assert!(!exports.locked());
+        assert_eq!(exports.read(id)?["phase"], "failed");
+        assert_eq!(exports.read(id)?["saved"], false);
+        assert!(exports.read(id)?["error"].as_str().unwrap().contains("completion journal"));
+        assert!(!path.exists());
+        fs::remove_dir(&journal)?;
+        fs::write(&journal, previous)?;
+        let reopened = super::super::super::exports::Exports::open(root.path(), root.path())?;
+        assert!(reopened.artifact(id).is_err());
+        assert!(!reopened.locked());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn successful_render_requires_a_durable_completion_and_retains_failed_cleanup() -> Result<()> {
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/export-cleanup-tests");
+        fs::create_dir_all(&temporary)?;
+        for start_another in [false, true] {
+            let root = tempfile::tempdir_in(&temporary)?;
+            let mut exports = super::super::super::exports::Exports::open(root.path(), root.path())?;
+            let snapshot = json!({"recordPerformance":true,"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}});
+            let state = exports.begin(snapshot.clone(), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
+            let id = state["id"].as_str().unwrap();
+            exports.claim(id, "runner")?;
+            let (path, _) = exports.begin_upload(id, "runner")?;
+            fs::write(&path, b"rendered successfully")?;
+            exports.end_upload(id, Some(path.clone()))?;
+            let journal = root.path().join(".mh/export-state.json");
+            let previous = fs::read(&journal)?;
+            fs::remove_file(&journal)?;
+            fs::create_dir(&journal)?;
+            let exporting = AtomicBool::new(true);
+            assert!(finish_supervised_export(&mut exports, &exporting, id, &json!({"status":"completed","cleaned":true}), Ok(())).is_err());
+            let state = exports.read(id)?;
+            assert_eq!(state["phase"], "failed");
+            assert_eq!(state["saved"], false);
+            assert!(state["error"].as_str().unwrap().contains("completion journal"));
+            assert!(!exports.locked() && !exporting.load(Ordering::SeqCst));
+            assert!(exports.artifact(id).is_err());
+            assert_eq!(exports.job(id)?.artifact.as_ref(), Some(&path));
+            assert_eq!(exports.performance(id)?["status"], "failed");
+            assert_eq!(files::json(&root.path().join(".mh/exports").join(format!("{id}.performance.json")))?["status"], "failed");
+
+            // Restore the last durable journal, then make deletion fail so the
+            // next admission/restart must retain ownership rather than forget it.
+            fs::remove_dir(&journal)?;
+            fs::write(&journal, previous)?;
+            fs::remove_file(&path)?;
+            fs::create_dir(&path)?;
+            if start_another {
+                exports.begin(snapshot, &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
+            }
+            let reopened = super::super::super::exports::Exports::open(root.path(), root.path())?;
+            assert!(reopened.artifact(id).is_err());
+            assert!(!reopened.locked());
+            assert!(files::json(&journal)?["pendingCleanup"].get(id).is_some());
+            fs::remove_dir(&path)?;
+            fs::write(&path, b"owned leftover")?;
+            let _recovered = super::super::super::exports::Exports::open(root.path(), root.path())?;
+            assert!(!path.exists());
+            assert!(files::json(&journal)?["pendingCleanup"].get(id).is_none());
+        }
+        Ok(())
+    }
+}

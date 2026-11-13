@@ -1,0 +1,67 @@
+import {useMemo} from 'react';
+import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {CompositionDocument} from '@motionharness/core/composition';
+import {editCompositionMarkers} from '@motionharness/core/composition-markers';
+import {studioMarkerData,markerTimelineLane,markerLayerInstanceId} from './marker-data.js';
+import {instanceTree} from './instance-tree.js';
+import type {ProDestination} from './pro-navigation.js';
+import {TimeMarkerLane} from '../components/timeline/TimeMarkerLane.js';
+import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
+import type {createStudioSession,MarkerSelection} from './session.js';
+import {createMarkerDragModel} from './marker-drag.js';
+import type {AiMarkerServices} from './ai-markers.js';
+import {useMarkerInteraction} from './useMarkerInteraction.js';
+
+type Options = {
+  contextKey?:string; document:CompositionDocument; schema:CompositionSchema;
+  hiddenTimelineInstances?:readonly string[];
+  composition?:Composition<any>;
+  session:ReturnType<typeof createStudioSession>; selected:readonly MarkerSelection[];
+  locked:boolean; label:string;
+  reveal?(target:ProDestination,time?:number):void;
+  pause():void; seek(time:number):void; error(message:string):void;
+  command(body:Record<string,unknown>):Promise<{document:CompositionDocument}>;
+  /** A To Agent note being written, shown on the project lane until it is sent. */
+  draft?:{time:number;number:number;color:string};
+  pendingMarkers?:readonly import('@motionharness/core/composition-markers').ListedTimeMarker[];
+  /** Opens a clicked marker; by default the shared marker editor. */
+  open?:AiMarkerServices['open'];
+};
+const noHiddenInstances:readonly string[]=[];
+const noPendingMarkers:NonNullable<Options['pendingMarkers']>=[];
+export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,contextKey, document, schema, composition, session, selected, locked, label, pause, seek, error, command,reveal,hiddenTimelineInstances=noHiddenInstances}:Options) {
+  const marker=useMarkerInteraction({document,buildId:session.read().buildId,contextKey:contextKey??document.rootInstanceId,
+    model:{list:document=>studioMarkerData(document,schema),
+      update:(document,markers)=>editCompositionMarkers(document,schema,{operation:'upsert',markers,expectedRevision:document.revision}),
+      drag:(document,selection,mode)=>createMarkerDragModel(document,schema,selection,composition,mode)},
+    selection:{read:()=>session.read().selection.markers,write:markers=>{const selection=session.read().selection;session.dispatch({type:'select',instances:[...selection.instances],keyframes:{keys:selection.keys},markers});}},
+    selected,locked,label,pause,seek,getTime:()=>session.read().playback.time,error,command,
+    onCreate:(marker,location,at)=>{if(marker.intent?.kind==='pro-edit')return;const instanceId=markerLayerInstanceId(marker);if(instanceId&&document.instances[instanceId])reveal?.({instanceId,...(location.target?.kind==='parameter'?{parameter:location.target.parameter}:{})},at);},
+  });
+  const {displaySelection,showTimeline,selectMarker,showMarker,leaveMarker,drag,moving,markerCreation}=marker;
+  const timeMarkers=useMemo(()=>pendingMarkers.length?[...marker.timeMarkers,...pendingMarkers.filter(item=>!document.timeMarkers?.[item.id])]:marker.timeMarkers,[marker.timeMarkers,pendingMarkers,document]);
+  const displayMarkers=useMemo(()=>pendingMarkers.length?[...marker.displayMarkers,...pendingMarkers.filter(item=>!document.timeMarkers?.[item.id])]:marker.displayMarkers,[marker.displayMarkers,pendingMarkers,document]);
+  const markerLanes=useMemo(()=>{
+    const lanes=new Map<string|undefined,typeof timeMarkers>(),ruler:typeof timeMarkers=[];
+    for(const item of displayMarkers){if(item.timeSpace==='object')continue;ruler.push(item);const id=markerTimelineLane(document,item);if(id){const lane=lanes.get(id)??[];lane.push(item);lanes.set(id,lane);}}
+    lanes.set(undefined,ruler);return lanes;
+  },[displayMarkers,document.rootInstanceId,document.instances]);
+  const layerNames=useMemo(()=>{const names=new Map<string,string>();const visit=(node:ReturnType<typeof instanceTree>)=>{names.set(node.id,node.label);node.children.forEach(visit);};visit(instanceTree(document,schema));return names;},[document,schema]);
+  const emptyLane=useMemo(()=>[] as typeof timeMarkers,[]);
+  const compactMarkers=useMemo(()=>displayMarkers.filter(marker=>marker.timeSpace!=='object'&&marker.origin!=='agent'),[displayMarkers]);
+  const addFocusedMarker=()=>{const {markerInstanceId,playback}=session.read();return marker.addMarker({time:playback.time,...(markerInstanceId?{target:{kind:'instance' as const,instanceId:markerInstanceId}}:{})});};
+  const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps=false)=>
+    <TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
+      layerNames={layerNames} revealLayer={reveal}
+      select={selectMarker} open={open??showMarker} leave={leaveMarker} drag={drag} locked={locked||moving||Boolean(markerCreation)} resolveOverlaps={resolveOverlaps}
+      revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>;
+  const renderMarkerLane = (view:TimelineGeometry, instanceId?:string,visible?:ReadonlySet<string>,includeHidden=false) =>{
+    if(!showTimeline)return <></>;
+    // Search can temporarily show unchecked rows without changing other timeline views.
+    const hidden=instanceId!==undefined&&((visible&&!visible.has(instanceId))||!includeHidden&&hiddenTimelineInstances.includes(instanceId));
+    return renderMarkers(hidden?emptyLane:markerLanes.get(instanceId)??emptyLane,view,instanceId===undefined);
+  };
+  const renderCompactMarkers=(view:TimelineGeometry)=>renderMarkers(compactMarkers,view,true);
+  return {...marker,timeMarkers,displayMarkers,addFocusedMarker,renderMarkerLane,renderCompactMarkers,
+    renderProjectMarkers:showTimeline&&(draft||timeMarkers.some(marker=>marker.timeSpace!=='object'))?(view:TimelineGeometry,visible?:ReadonlySet<string>)=>renderMarkerLane(view,undefined,visible):undefined};
+}

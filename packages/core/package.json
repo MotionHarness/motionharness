@@ -1,0 +1,173 @@
+{
+  "name": "@motionharness/core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Internal MotionHarness document and animation engine implementations",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n/index.d.ts",
+      "import": "./dist/i18n/index.js"
+    },
+    "./composition": {
+      "types": "./dist/composition/document.d.ts",
+      "import": "./dist/composition/document.js"
+    },
+    "./composition-runtime": {
+      "types": "./dist/composition/runtime.d.ts",
+      "import": "./dist/composition/runtime.js"
+    },
+    "./composition-assets": {
+      "types": "./dist/composition/assets.d.ts",
+      "import": "./dist/composition/assets.js"
+    },
+    "./composition-resources": {
+      "types": "./dist/composition/resources.d.ts",
+      "import": "./dist/composition/resources.js"
+    },
+    "./composition-frames": {
+      "types": "./dist/composition/frames.d.ts",
+      "import": "./dist/composition/frames.js"
+    },
+    "./graphics/resolution": {
+      "types": "./dist/graphics/resolution.d.ts",
+      "import": "./dist/graphics/resolution.js"
+    },
+    "./runtime/media-frame": {
+      "types": "./dist/runtime/media-frame.d.ts",
+      "import": "./dist/runtime/media-frame.js"
+    },
+    "./runtime/video-failure": {
+      "types": "./dist/runtime/video-failure.d.ts",
+      "import": "./dist/runtime/video-failure.js"
+    },
+    "./composition-images": {
+      "types": "./dist/composition/image-original.d.ts",
+      "import": "./dist/composition/image-original.js"
+    },
+    "./composition-gif": {
+      "types": "./dist/composition/gif-timing.d.ts",
+      "import": "./dist/composition/gif-timing.js"
+    },
+    "./composition-commands": {
+      "types": "./dist/composition/batch.d.ts",
+      "import": "./dist/composition/batch.js"
+    },
+    "./composition-keyframes": {
+      "types": "./dist/composition/keyframe-selection.d.ts",
+      "import": "./dist/composition/keyframe-selection.js"
+    },
+    "./composition-bake": {
+      "types": "./dist/composition/bake.d.ts",
+      "import": "./dist/composition/bake.js"
+    },
+    "./composition-editor": {
+      "types": "./dist/composition/component-editor.d.ts",
+      "import": "./dist/composition/component-editor.js"
+    },
+    "./composition-library": {
+      "types": "./dist/composition/asset-library.d.ts",
+      "import": "./dist/composition/asset-library.js"
+    },
+    "./composition-dom-texture": {
+      "types": "./dist/composition/dom-texture.d.ts",
+      "import": "./dist/composition/dom-texture.js"
+    },
+    "./performance": {
+      "types": "./dist/performance.d.ts",
+      "import": "./dist/performance.js"
+    },
+    "./composition-history": {
+      "types": "./dist/composition/history.d.ts",
+      "import": "./dist/composition/history.js"
+    },
+    "./composition-audio": {
+      "types": "./dist/composition/audio.d.ts",
+      "import": "./dist/composition/audio.js"
+    },
+    "./composition-audio-media": {
+      "types": "./dist/composition/audio-media.d.ts",
+      "import": "./dist/composition/audio-media.js"
+    },
+    "./composition-markers": {
+      "types": "./dist/composition/markers.d.ts",
+      "import": "./dist/composition/markers.js"
+    },
+    "./export-performance": {
+      "types": "./dist/export-performance.d.ts",
+      "import": "./dist/export-performance.js"
+    },
+    "./composition-surface": {
+      "types": "./dist/composition/surface.d.ts",
+      "import": "./dist/composition/surface.js"
+    },
+    "./standard-scene": {
+      "types": "./dist/standard/scene.d.ts",
+      "import": "./dist/standard/scene.js"
+    },
+    "./standard-audio": {
+      "types": "./dist/standard/audio.d.ts",
+      "import": "./dist/standard/audio.js"
+    },
+    "./standard-preview": {
+      "types": "./dist/standard/preview-client.d.ts",
+      "import": "./dist/standard/preview-client.js"
+    },
+    "./standard-preview-host": {
+      "types": "./dist/standard/preview-host.d.ts",
+      "import": "./dist/standard/preview-host.js"
+    },
+    "./standard-viewport": {
+      "types": "./dist/standard/viewport.d.ts",
+      "import": "./dist/standard/viewport.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "pnpm run build:kernel && node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "pnpm run test:run",
+    "pretest": "pnpm --filter @motionharness/sdk run build && pnpm run build",
+    "test:run": "vitest run tests",
+    "build:kernel": "node scripts/build-edit-kernel.mjs"
+  },
+  "dependencies": {
+    "@motionharness/sdk": "workspace:*",
+    "@soundtouchjs/core": "2.1.1",
+    "mediabunny": "1.60.0",
+    "@motionharness/project-format": "workspace:*"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.2",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "jsdom": "26.1.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  },
+  "license": "GPL-3.0-only",
+  "peerDependencies": {
+    "react": ">=19 <20",
+    "react-dom": ">=19 <20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "packages/core"
+  }
+}

@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { setLocale } from '@motionharness/core/i18n';
+import { StudioThemeProvider } from '@motionharness/studio/local';
+import type { StudioRequest } from '@motionharness/studio';
+import { SoftwareUpdateButton, updateHandoffUrl, type SoftwareUpdateStatus } from '../node/software-update.js';
+
+afterEach(() => { cleanup(); setLocale('zh-CN'); });
+const ready: SoftwareUpdateStatus = { phase: 'ready', currentVersion: '0.0.22', latestVersion: '0.0.23', updateAvailable: true, prepared: true, installSupported: true,
+  preferences: { autoCheck: true, autoDownload: true, autoInstall: false } };
+
+it('shows a prominent update control without opening the project dropdown or a modal on startup', async () => {
+  const request = vi.fn(async () => ready) as unknown as StudioRequest;
+  const view = render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  const trigger = await screen.findByRole('button', { name: '发现新版本' });
+  expect(trigger.getAttribute('data-update-available')).toBe('true');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(trigger);
+  expect(await screen.findByRole('button', { name: '更新并重新打开' })).toBeTruthy();
+  expect(view.container.querySelector('[data-telemetry-id="topbar.software-update"]')).toBe(trigger);
+  expect((request as ReturnType<typeof vi.fn>).mock.calls.some(([path]) => path === 'software-update/start')).toBe(false);
+});
+
+it('uses the host handoff only after the update action and preserves the current tab identity', async () => {
+  const handoffUrl = 'http://127.0.0.1:12345/' + 'a'.repeat(64), navigate = vi.fn();
+  const request = vi.fn(async (path: string) => path === 'software-update/start' ? { ...ready, phase: 'restarting', handoffUrl } : ready) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="current-tab" navigate={navigate}/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  fireEvent.click(screen.getByRole('button', { name: '更新并重新打开' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(handoffUrl + '?client=current-tab'));
+});
+
+it('persists the automatic install preference at the host and leaves unsupported installations actionable', async () => {
+  const request = vi.fn(async (path: string, body?: Record<string, unknown>) => path === 'software-update/preferences' ? { ...ready, preferences: { ...ready.preferences, ...body } } : ready) as unknown as StudioRequest;
+  const view = render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  const automatic = screen.getByRole('checkbox', { name: '所有工程会话结束后自动安装' });
+  expect(automatic.getAttribute('aria-checked')).toBe('false'); fireEvent.click(automatic);
+  await waitFor(() => expect((request as ReturnType<typeof vi.fn>).mock.calls).toContainEqual(['software-update/preferences', { autoInstall: true }]));
+  view.unmount();
+  const unsupported = vi.fn(async () => ({ ...ready, prepared: false, installSupported: false })) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={unsupported} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  expect((screen.getByRole('button', { name: '更新并重新打开' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText('此安装来源请使用原包管理器更新。应用内更新支持 npm 全局安装。')).toBeTruthy();
+});
+
+it('does not interrupt editing when the background host check fails', async () => {
+  const request = vi.fn(async () => { throw new Error('Offline'); }) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  await waitFor(() => expect(request).toHaveBeenCalled());
+  expect(screen.queryByRole('alert')).toBeNull(); expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: '软件更新' })).toBeTruthy();
+});
+
+it('rejects remote or malformed restart addresses', () => {
+  for (const url of ['https://example.com/' + 'a'.repeat(64), 'http://localhost:1234/' + 'a'.repeat(64), 'http://127.0.0.1:1234/invalid', 'http://name:password@127.0.0.1:1234/' + 'a'.repeat(64)]) expect(() => updateHandoffUrl(url, 'tab')).toThrow();
+});

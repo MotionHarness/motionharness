@@ -1,0 +1,129 @@
+# npm 发布 CI
+
+`.github/workflows/release.yml` 仅由正式版本 tag（`vMAJOR.MINOR.PATCH`）触发，没有手动入口。SDK、CLI、可选达芬奇桥接组件的包版本、桥接运行时版本，以及 CLI 的 Cargo.toml/Cargo.lock 版本必须先在本地同步并提交。CLI 按自身版本安装对应桥接组件。CI 校验版本，不改写源码；桥接组件从 `0.0.22` 起加入同一发布流程。
+
+```mermaid
+flowchart TD
+    A["本地工作区<br/>同步全部版本并提交"] --> B["推送 annotated tag：vX.Y.Z"]
+    B --> C["ubuntu-24.04 / Node.js 22.15.0<br/>校验 tag 与源码版本"]
+    C --> M["macos-15 / arm64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>CLI 依赖类型检查、构建、审计"]
+    C --> I["macos-15-intel / x64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
+    C --> W["windows-2022 / x64 + MSVC<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
+    C --> U["ubuntu-24.04 / x64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
+    M --> MA["上传 SDK、Mac arm64 平台包、入口包、达芬奇桥接包<br/>构建报告、包清单与校验和"]
+    I --> IA["上传 Mac Intel 平台包<br/>构建报告、包清单与校验和"]
+    W --> WA["上传 Windows 平台包<br/>构建报告、包清单与校验和"]
+    U --> UA["上传 Linux 平台包<br/>构建报告、包清单与校验和"]
+    subgraph LINUX["最终任务：同一个 ubuntu-24.04 runner / Node.js 22.15.0 + npm 11.21.0"]
+        V["下载全部产物<br/>校验提交、版本、平台、实际包内容、校验和和 registry 状态"] --> G{"全部校验通过？"}
+        G -- 是 --> P["并行发布 SDK、四个平台 CLI 和桥接包"]
+        P --> S["SDK"]
+        P --> D["Mac arm64 平台包"]
+        P --> J["Mac Intel 平台包"]
+        P --> N["Windows 平台包"]
+        P --> L["Linux 平台包"]
+        P --> H["达芬奇桥接包"]
+        S --> Q{"依赖包均可下载<br/>且 SHA-512 一致？"}
+        D --> Q
+        J --> Q
+        N --> Q
+        L --> Q
+        H --> Q
+        Q -- 是 --> E["发布 CLI 入口包"]
+        Q -- 否 --> R["跳过 CLI 入口发布"]
+        E --> F{"汇总七包结果"}
+        R --> F
+    end
+    MA --> V
+    IA --> V
+    WA --> V
+    UA --> V
+    G -- 否 --> X["整批停止"]
+    T["GitHub Actions OIDC<br/>npm Trusted Publisher"] -. 短期凭证 .-> P
+    F -- 成功 --> OK["等待入口可下载<br/>核验全部 npm latest"]
+    F -- 失败 --> FAIL["保留成功包<br/>报告失败包，续跑未完成包"]
+```
+
+## 构建与校验
+
+正式构建和候选包验证复用 `.github/actions/prepare-native-build`，准备锁定的 pnpm 和 Rust/WASM。macOS、Windows 构建还安装 CMake、Ninja、Meson 和原生 C/C++ 工具链（Windows 使用 MinGW-w64，Intel Mac 和 Windows 需要 NASM）。这些平台按 `products/cli/release/media/sources.json` 构建 FFmpeg／ffprobe，工具和对应源码、补丁及许可一起进入内嵌资源。Linux 包使用系统 FFmpeg／ffprobe，验收机通过 Ubuntu 软件仓库安装。各包的资源审计均拒绝浏览器 Renderer／AAC WASM。
+
+`.github/workflows/media-validation.yml` 在相关发布脚本、媒体工具、编码器或原生导出实现变动的 PR 和 `main` 推送时运行 Windows 候选包检查，也可手动执行。它构建并验证独立媒体工具、候选包和定向导出链路；诊断文件只保留为 Actions 附件，不发布 npm 包。
+
+各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。Apple Silicon 任务对 SDK、project-format、core、builder、ui、studio 执行类型检查。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖四个平台的同一版本。正式发布任务不运行全仓测试或浏览器端到端测试。
+
+Apple Silicon 任务同时构建完整达芬奇桥接包，供两种 Mac 共用。OpenFX 1.4 头文件从官方仓库锁定提交 `a35599143c1b9b3b3e0c66eceaec7a3fd1b5c3e8` 获取，无需在 CI 安装 Resolve。包内包含 arm64/x86_64 的状态窗口、OFX 和权限程序，以及 OpenFX 许可；Linux 发布前再次核对三份 universal Mach-O、所有运行时脚本、组件与 CLI 版本、文件摘要及可执行权限。桥接包仍为可选安装，不并入主 CLI 负载。
+
+构建任务限时 90 分钟；包含媒体源码编译的原生发行构建限时 75 分钟，其中 JavaScript 依赖构建与 Rust 编译各限时 30 分钟。首次构建会从锁定源码编译独立 FFmpeg／ffprobe，这部分时间也包含在发行构建上限内。CI 使用 runner 默认的工具安装目录、缓存和系统临时目录；发行产物与逐包发布日志集中写入工作区的 `.tmp/`，常规模块构建使用已有 dist/WASM 生成路径。各平台仅上传选定的 tarball、SHA-256 文件和构建报告，保留 30 天。
+
+pnpm 固定为 10.33.0，通过 `npm install --global pnpm@10.33.0` 在远程 runner 中正常安装。Windows 的 JavaScript 构建脚本和 Rust 进程守卫都能解析标准启动脚本布局。资源审计在所有文件中拒绝实际项目路径，在项目自己的资源和包中额外拒绝用户目录路径；第三方原生依赖可保留自身公开构建目录，二进制内容不做改写。本地开发临时文件仍遵守项目 `.tmp/` 约定。
+
+最终任务在同一个 Ubuntu runner 内读取实际 tarball，校验包清单、源码提交、版本、平台与二进制架构、SDK 导出、CLI 文件清单、SHA-256、SHA-512 integrity 及入口包的精确平台依赖。发布前查询每个包的指定版本与 `latest`，只有 HTTP 404 表示缺失；其他查询错误、已有版本内容冲突或会降低 `latest` 的版本都会阻止整批发布。已存在且 integrity 相同的包跳过。
+
+## OIDC 发布授权
+
+各包分别配置 npm **Trusted Publisher → GitHub Actions**：Organization or user 填 `MotionHarness`，Repository 填 `motionharness`，Workflow filename 填 `release.yml`，Environment name 留空，并启用 **Allow npm publish**。该身份与 `scripts/public-repository-policy.json` 的 `repository` 一致。不需要额外的 `npm dist-tag` 权限，发布命令会为本次版本设置 `latest`。直接发布仍由 tag 自动触发；暂存后人工批准不是日常 CI 流程。详见 [npm 官方配置说明](https://docs.npmjs.com/trusted-publishers/)。
+
+已有包从其他仓库迁移发布时，逐包把 Trusted Publisher 改为上述仓库，并在新仓库完成下一次正式发布后核对全部包；迁移期间不要从旧仓库推送正式 tag。
+
+仅最终 Ubuntu 任务具有 `id-token: write` 权限，构建任务只有源码读取权限。该任务在 runner 中全局安装固定的 npm **11.21.0**，兼容 Node.js **22.15.0**，辅助脚本核对实际 npm 包的名称和版本。每个发布进程通过 GitHub OIDC 获取包专属短期凭证，各自使用独立缓存和日志；没有 `NPM_TOKEN` Secret。辅助脚本清理继承的长期 npm 凭证，并使用空的 npm 配置文件，日志对请求凭证、JWT 和 npm token 脱敏。
+
+发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 发行包由现有正式打包接口审计后添加仓库元数据，重新打包并再次核对文件清单和二进制、资源字节。
+
+发布步骤从 `github.event.repository.visibility` 读取仓库可见性：公开仓库使用 `--provenance=true`，私有或 internal 仓库使用 `--provenance=false`，取值缺失或未知时在任何包发布前停止。npm 只为公开仓库和公开包生成 provenance；私有仓库关闭 provenance 不影响 OIDC 认证。[npm provenance 说明](https://docs.npmjs.com/generating-provenance-statements/)
+
+新的 Trusted Publisher 配置需在 **48 小时内完成首次成功发布**，之后绑定仓库身份且不再受首次验证时限影响。准备好构建流程后再保存配置，并立即执行首版验收。
+
+## 新包首次初始化
+
+Trusted Publisher 只能配置在已经存在的 npm 包上。首次发布 Linux 版前，维护者需临时交互登录 npm，使用 `npm stage publish` 为 `@motionharness/cli-linux-x64` 暂存一个初始化包，再为新包配置信任。
+
+初始化包使用独立的 `0.0.0-ci-bootstrap.0` 版本与 `ci-bootstrap` tag，只包含用途说明，不批准为可安装发行版，也不占用本次正式版本。npm 创建 `0.0.0-stage` 条目后，即可配置 Trusted Publisher。实际 Linux 包由正式 tag 对应的流水线发布；已有包不重新初始化。此步骤使用 npm 的[暂存新包能力](https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/)。
+
+新包的授权命令（需要维护者完成 npm 的浏览器身份验证）：
+
+```text
+npm trust github @motionharness/cli-linux-x64 --repository MotionHarness/motionharness --file release.yml --allow-publish --yes
+```
+
+临时交互登录的 npm 配置和缓存只放在项目 `.tmp/`，完成初始化与授权配置后登出并清理；不要存为 Actions Secret。日常发布不需要本地 npm 登录，也不创建 bypass 2FA token。[npm trust 文档](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+
+## 发布与续跑
+
+本地同步全部版本，提交本次发版内容，再推送源码与 annotated tag。例如：
+
+```powershell
+git tag -a v<version> -m "Release <version>"
+git push origin main refs/tags/v<version>
+```
+
+日常版本准备和发布等待使用 `products/cli/release/maintainer-release.mjs`，将占位符替换为实际版本：
+
+```text
+node products/cli/release/maintainer-release.mjs prepare <version>
+# 提交发版改动，推送对应 annotated tag 后：
+node products/cli/release/maintainer-release.mjs wait v<version>
+```
+
+`prepare` 更新 SDK、CLI、桥接组件的 package.json、CLI Cargo.toml 和桥接运行时版本，调用 pnpm 与 Cargo 更新锁文件，再校验版本及 Git 差异。`wait` 通过 GitHub REST API 匹配 tag 与提交，自行等待 Actions 和 npm 扫描，核对发布报告、各包的公开版本与 latest，并按 CI 的 SHA-512 逐个校验 npm 实际提供下载的压缩包；默认每 30 秒检查，最多等待 180 分钟，仅打印状态变化和最终汇总。发布报告包含每个包的预期 integrity，脚本只需下载这份小报告。读取私有仓库使用已有 GitHub CLI 登录或具有 Actions 读取权限的 `GH_TOKEN`，该凭证只用于读取 GitHub；npm 发布仍使用 CI OIDC。汇总存入 `.tmp/mh-release/v<version>/result.json`，仅全部验证通过退出 0。可用 `--run-id <id>` 等待指定的续跑，`--repo owner/repo` 指定仓库，`--timeout-minutes <n>` 调整超时。详见 [GitHub workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs)。
+
+同一时刻仅运行一个版本的发布工作流，运行中的任务不会因新 tag 被取消。GitHub concurrency 只保留一个待运行任务，新 tag 可能替换尚未开始的待运行任务，因此应等当前版本完成后再推下一版本。
+
+先并行发布 SDK、各平台 CLI 和达芬奇桥接包，一个进程失败不取消同批其余进程。这些包发布成功或已存在后，最多等 20 分钟，从 npm 实际安装地址下载各压缩包并核对 SHA-512。未通过校验时不发布 CLI 入口，默认安装仍使用前一个版本。续跑时不重复上传已成功的包，但仍验证各依赖包可下载。任务将逐包结果写入 Actions summary 与 `publication-results` artifact，失败时保留已发布的包。
+
+npm 在新版本公开可用前执行自动扫描。`npm publish` 退出成功表示提交已接收，不保证版本立即可安装；维护者在 npm 版本页可看到 `Validating` 状态。通常等待约 5 分钟，包的内容、大小或高峰负载可能使等待超过 15 分钟。有时版本和 `latest` 已可见，但压缩包地址仍返回 404。入口最后发布也有自己的可用延迟；验收脚本会继续等待全部压缩包可下载且通过校验。扫描期间不要重复发布已提交的版本，续跑前应等待成功包完成扫描。[npm 官方说明](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+
+发布步骤失败时，在原 Actions run 中选择 **Re-run failed jobs**，复用保留的平台产物：完整校验后跳过 integrity 相同的成功包，仅重试未完成包。不要重建已发布包来绕过内容冲突；非确定性的原生构建可能产生不同 tarball。构建阶段失败且尚未发布时，可以重跑失败的构建任务。产物超过 30 天不可继续按原产物续跑；若需重建且原版本已有包，应先核对内容，冲突必须以新版本处理。
+
+## 本地定向验证
+
+```powershell
+New-Item -ItemType Directory -Force .tmp/release-ci/npm-cli | Out-Null
+npm install --prefix .tmp/release-ci/npm-cli --no-save --no-package-lock --ignore-scripts --cache .tmp/release-ci/npm-cli-cache npm@11.21.0
+$env:MH_RELEASE_NPM_CLI = (Resolve-Path .tmp/release-ci/npm-cli/node_modules/npm/bin/npm-cli.js).Path
+node --test products/cli/release/ci-release.test.mjs
+node --test products/cli/release/maintainer-release.test.mjs
+node products/cli/release/ci-release.mjs check v<version>
+```
+
+测试使用 `.tmp/release-ci/tests/` 内的发行包与本地模拟 GitHub OIDC/registry，覆盖版本与产物校验、并行 npm OIDC 发布、按仓库可见性选择 provenance、单包失败续跑、下载延迟与内容冲突阻止入口发布、`latest` 降级保护和长期凭证隔离。未指定 `MH_RELEASE_NPM_CLI` 时，仅跳过真实 OIDC 进程测试，其余检查仍运行。`maintainer-release.test.mjs` 以离线 pnpm 与 Cargo 更新模拟工程的锁文件，并用本地模拟的 GitHub API 和 registry 验证等待与汇总。验收记录保留在本地，不提交测试产物。真实 Actions 构建与 npm 发布结果应另外核对；本流程没有覆盖安装、Studio 预览或导出链路。

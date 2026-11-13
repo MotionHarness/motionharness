@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {join} from 'node:path';
+import {chromium} from 'playwright-core';
+import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture} from './native-harness.mjs';
+import {acceptTelemetryBatch} from './fixtures/telemetry-receiver.mjs';
+
+test('Standard reports real controls, one right click, first frame and separate export purposes',{timeout:120000},async t=>{
+ const f=await nativeFixture(t,'standard-telemetry'),batches=[];
+ const server=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));batches.push(body);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await acceptTelemetryBatch(body)));});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ f.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${server.address().port}/v1/events`;
+ const project=join(f.root,'project');await f.run('new',project);const session=await f.run('open',project);
+ const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const events=()=>batches.flatMap(batch=>batch.events);
+ await f.until(()=>events().some(event=>event.event_name==='preview.ready'),'first complete Standard frame telemetry',15000);
+ const play=page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').first();
+ await play.click();await play.click();await page.locator('.standard-monitor').focus();await page.keyboard.press('Space');await page.keyboard.press('Space');await play.click({button:'right'});
+ await f.until(()=>events().some(event=>event.event_name==='ui.keydown'&&event.key==='Space')&&events().some(event=>event.event_name==='ui.click'&&event.button==='right'),'actual Standard interactions',15000);
+ assert.equal(events().filter(event=>event.event_name==='ui.click'&&event.button==='right').length,1);
+ const ready=events().find(event=>event.event_name==='preview.ready');assert.equal(ready.project_type,'standard');assert.match(ready.client_id,/^[0-9a-f-]{36}$/);
+ await f.run('render',join(f.root,'result.png'),'--owner','custom-agent-owner','--project',project);
+ const state=await(await fetch(session.sessionUrl+'/api/state')).json();
+ const response=await fetch(session.sessionUrl+'/api/exports/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:'studio-preview',request:{format:'mp4'},preview:{kind:'frame',time:0},expectedRevision:state.document.revision,expectedBuildId:state.buildId})});
+ assert.equal(response.status,200);const preview=await response.json();
+ await f.until(()=>events().some(event=>event.event_name==='export.completed'&&event.operation_id===preview.id),'export preview telemetry',15000);
+ const delivery=events().find(event=>event.event_name==='export.completed'&&event.operation_id!==preview.id);assert.equal(delivery.source,'cli');assert.equal(delivery.purpose,'delivery');
+ const previewEvent=events().find(event=>event.event_name==='export.completed'&&event.operation_id===preview.id);assert.equal(previewEvent.source,'studio');assert.equal(previewEvent.purpose,'preview_frame');
+ await page.close();assert.deepEqual(errors,[]);
+});

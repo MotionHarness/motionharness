@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {join} from 'node:path';
+import {readFile,mkdir} from 'node:fs/promises';
+import {chromium} from 'playwright-core';
+import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture} from './native-harness.mjs';
+
+test('Standard shares canvas selection/drag and timeline geometry; edits survive undo, package and direct rendering', {timeout:120000},async t=>{
+ const f=await nativeFixture(t,'standard-shared-controls'),project=join(f.root,'project');await f.run('new',project);
+ const session=await f.run('open',project),api=session.sessionUrl+'/api';
+ const state=async()=>await(await fetch(api+'/state')).json();
+ const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1360,height:900},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const timeUnit=page.getByRole('combobox',{name:'时间显示单位'}),play=page.locator('.studio-transport-play:visible');
+ const frames=page.getByRole('option',{name:'帧',exact:true});
+ const unitFocused=()=>timeUnit.evaluate(node=>node===document.activeElement&&node.getAttribute('aria-expanded')==='false');
+ await timeUnit.click();await frames.click();await f.until(unitFocused,'the mouse selection restores focus to the time unit');
+ await page.keyboard.press('Space');await f.until(async()=>await play.getAttribute('data-playing')==='true','Space plays after a mouse selection');
+ assert.equal(await timeUnit.getAttribute('aria-expanded'),'false');
+ await page.keyboard.press('Space');await f.until(async()=>await play.getAttribute('data-playing')===null,'Space pauses after a mouse selection');
+ await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert(await unitFocused());
+ await page.keyboard.press('Space');await frames.waitFor();assert.equal(await play.getAttribute('data-playing'),null,'Space opens the select after keyboard focus');
+ await page.keyboard.press('Escape');await f.until(unitFocused,'the keyboard menu closes');
+ const before=await state(),config=await readFile(join(project,'mh.json'),'utf8'),source=await readFile(join(project,'src/scene.js'),'utf8');
+ await page.locator('[data-telemetry-id="markers.point"]').click();
+ const stage=page.getByTestId('composition-stage'),box=await stage.boundingBox();await page.mouse.click(box.x+box.width*.4,box.y+box.height*.4);
+ const compose=page.locator('[data-telemetry-id="markers.compose"]');await compose.fill('Move this');await compose.press('Enter');
+ await f.until(async()=>Object.keys((await state()).document.timeMarkers??{}).length===1,'the point is saved with its note');
+ const marker=Object.values((await state()).document.timeMarkers)[0],pin=page.locator(`.studio-canvas-marker[data-time-marker-id="${marker.id}"]`),flag=page.locator(`.studio-standard-timeline [data-time-marker-id="${marker.id}"]`);
+ await pin.waitFor();assert.equal(await page.locator('.standard-canvas-marks').count(),0);
+ assert.equal(await pin.locator('.studio-mark').count(),1);assert.equal(await pin.getAttribute('aria-pressed'),'true');assert.equal(await flag.getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator(`.studio-note[data-note-id="${marker.id}"]`).getAttribute('data-selected'),'true');
+ // A click elsewhere on the picture clears the selection, everywhere at once.
+ await page.mouse.click(box.x+box.width*.8,box.y+box.height*.8);
+ assert.equal(await pin.getAttribute('aria-pressed'),'false');assert.equal(await flag.getAttribute('aria-pressed'),'false');
+ assert.equal(await page.locator('.studio-time-marker[aria-pressed="true"],.studio-canvas-marker[aria-pressed="true"]').count(),0);
+ await flag.click();await page.keyboard.press('Escape');assert.equal(await pin.getAttribute('aria-pressed'),'true');
+ const pinBox=await pin.boundingBox();await page.mouse.move(pinBox.x+pinBox.width/2,pinBox.y+pinBox.height/2);await page.mouse.down();await page.waitForTimeout(230);await page.mouse.move(pinBox.x+pinBox.width/2+40,pinBox.y+pinBox.height/2+20);await page.mouse.up();
+ await f.until(async()=>{const next=(await state()).document.timeMarkers[marker.id];return next.anchor.x>marker.anchor.x+1&&next.anchor.y>marker.anchor.y+1;},'shared canvas drag commits coordinates');
+ const moved=(await state()).document.timeMarkers[marker.id];
+ await page.locator('[data-telemetry-id="toolbar.undo"]').click();await f.until(async()=>JSON.stringify((await state()).document.timeMarkers[marker.id].anchor)===JSON.stringify(marker.anchor),'undo restores anchor');
+ await page.locator('[data-telemetry-id="toolbar.redo"]').click();await f.until(async()=>JSON.stringify((await state()).document.timeMarkers[marker.id].anchor)===JSON.stringify(moved.anchor),'redo restores dragged anchor');
+ await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.005"]:visible').click();
+ const surface=page.locator('.studio-standard-timeline-surface'),surfaceBox=await surface.boundingBox();
+ // The scene spans the whole duration, so the scrolled content is the scene's width.
+ const scroll=page.getByRole('region',{name:'时间轴横向滚动',exact:true});
+ const sceneWidth=await scroll.evaluate(node=>node.scrollWidth);
+ assert(Math.abs(sceneWidth/surfaceBox.width-1.25)<.01,'timeline geometry uses the same zoom as the toolbar');await scroll.evaluate(node=>{node.scrollLeft=100;node.dispatchEvent(new Event('scroll',{bubbles:true}));});
+ const ruler=page.locator('.studio-standard-ruler');await ruler.click({position:{x:surfaceBox.width*.4,y:8}});
+ const expected=(100+surfaceBox.width*.4)/sceneWidth*before.document.settings.duration;
+ await f.until(async()=>Math.abs(Number(await page.locator('main').getAttribute('data-preview-time'))-expected)<.02,'zoomed and scrolled ruler seeks the matching scene time');
+ await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.006"]:visible').click();assert.equal(await scroll.count(),0);
+ await page.setViewportSize({width:1000,height:800});await f.until(async()=>{const w=await surface.evaluate(node=>node.clientWidth),end=await page.locator('.studio-standard-ruler>span[data-end]').evaluate(node=>parseFloat(node.style.left));return Math.abs(w-end)<1;},'fit follows the measured width after resizing');
+ assert.equal(await readFile(join(project,'mh.json'),'utf8'),config);assert.equal(await readFile(join(project,'src/scene.js'),'utf8'),source);
+ if(process.env.MH_TEST_ARTIFACTS){await mkdir(process.env.MH_TEST_ARTIFACTS,{recursive:true});await ruler.press('Home');await f.until(async()=>await pin.isVisible(),'canvas marker visible at its frame');await page.screenshot({path:join(process.env.MH_TEST_ARTIFACTS,'standard-shared-controls.png')});}
+ const packed=await f.run('pack',join(f.root,'edited.vmg'),'--project',project);assert(packed);
+ const reopened=join(f.root,'reopened');await f.run('unpack',join(f.root,'edited.vmg'),reopened);
+ const saved=JSON.parse(await readFile(join(reopened,'document.json'),'utf8'));assert.deepEqual(saved.timeMarkers[marker.id].anchor,moved.anchor);
+ const render=await f.run('render',join(f.root,'reopened.png'),'--project',reopened);
+ assert.equal(render.saved,true);assert(!JSON.stringify(render).includes('base64'));
+ assert.deepEqual(errors,[]);
+});

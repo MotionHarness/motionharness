@@ -1,0 +1,11 @@
+MotionHarness (@motionharness/cli)
+Copyright 2026 MH contributors
+
+MotionHarness-authored material included in public distributions is licensed
+under GPL-3.0-only. Internal templates, examples and vendor archives are outside
+this grant. The repository root LICENSE defines the source checkout scope.
+The complete license is included in LICENSE.
+
+Third-party material retains its original licenses and notices.
+Rights already granted for previously distributed versions, including under
+the Apache License, Version 2.0, are unaffected.

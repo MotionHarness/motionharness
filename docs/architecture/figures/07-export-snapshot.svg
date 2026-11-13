@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560">
+<title>导出期间锁定编辑，结束后继续创作</title><desc>协调已有写入，暂停预览并锁定修改，使用固定输入导出；完成、失败或取消后，清理资源并恢复编辑。</desc>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="560" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">07</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">导出期间锁定编辑，结束后继续创作</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">暂停预览与工程修改；完成、失败或取消后，清理资源并恢复编辑。</text>
+<rect x="56" y="144" width="330" height="274" rx="16" fill="#E8F7F3" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="160" width="5" height="242" rx="2" fill="#087F79" stroke="none" stroke-width="1.5"/>
+<text x="78" y="190" font-size="23" fill="#087F79" font-weight="650" text-anchor="start">1. 锁定当前工程</text>
+<text x="78" y="239" font-size="20" fill="#182840" font-weight="400" text-anchor="start">协调完成已有写入</text>
+<text x="78" y="276" font-size="20" fill="#182840" font-weight="400" text-anchor="start">暂停预览播放与渲染</text>
+<text x="78" y="313" font-size="20" fill="#182840" font-weight="400" text-anchor="start">锁定用户与 Agent 的修改</text>
+<text x="78" y="350" font-size="20" fill="#182840" font-weight="400" text-anchor="start">固定本次导出所需输入</text>
+<path d="M 386 281 L 475 281 M 462 271 L 475 281 L 462 291" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<rect x="475" y="144" width="330" height="274" rx="16" fill="#F2ECFA" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="475" y="160" width="5" height="242" rx="2" fill="#7650B1" stroke="none" stroke-width="1.5"/>
+<text x="497" y="190" font-size="23" fill="#7650B1" font-weight="650" text-anchor="start">2. 渲染并输出</text>
+<text x="497" y="239" font-size="20" fill="#182840" font-weight="400" text-anchor="start">独立 Scene 按 MotionHarness 时间</text>
+<text x="497" y="276" font-size="20" fill="#182840" font-weight="400" text-anchor="start">准备帧 → 捕获 → 编码</text>
+<text x="497" y="313" font-size="20" fill="#182840" font-weight="400" text-anchor="start">进度界面保持打开</text>
+<text x="497" y="350" font-size="20" fill="#182840" font-weight="400" text-anchor="start">可查看进度或取消任务</text>
+<path d="M 805 281 L 894 281 M 881 271 L 894 281 L 881 291" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<rect x="894" y="144" width="330" height="274" rx="16" fill="#EAF7EF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="894" y="160" width="5" height="242" rx="2" fill="#287B49" stroke="none" stroke-width="1.5"/>
+<text x="916" y="190" font-size="23" fill="#287B49" font-weight="650" text-anchor="start">3. 清理后恢复编辑</text>
+<text x="916" y="239" font-size="20" fill="#182840" font-weight="400" text-anchor="start">完成 / 失败 / 取消</text>
+<text x="916" y="276" font-size="20" fill="#182840" font-weight="400" text-anchor="start">停止任务并释放运行资源</text>
+<text x="916" y="313" font-size="20" fill="#182840" font-weight="400" text-anchor="start">解除当前工程锁定</text>
+<text x="916" y="350" font-size="20" fill="#182840" font-weight="400" text-anchor="start">恢复编辑与预览能力</text>
+<text x="56" y="476" font-size="20" fill="#182840" font-weight="550" text-anchor="start">导出期间不能修改参数、源码、素材或创建、恢复 Checkpoint。</text>
+<text x="56" y="513" font-size="18" fill="#516176" font-weight="400" text-anchor="start">不提供收起后继续编辑；需要调整时先取消导出，等待清理完成。</text>
+</svg>

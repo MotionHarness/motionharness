@@ -1,0 +1,351 @@
+import {ProWorkflowProvider,proRequestIds} from '../components/workspace/ProWorkflow.js';
+import {ProSplitEditor} from '../components/canvas/ProSplitMarkers.js';
+import {createRoot} from 'react-dom/client';
+import {flushSync,createPortal} from 'react-dom';
+import {useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
+import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
+import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
+import {PerformancePanel} from '../components/performance/PerformancePanel.js';
+declare const __MH_PERF__:boolean;
+import {monitorState} from '../studio/monitor-state.js';
+import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
+import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
+import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
+import {Button} from '@motionharness/ui/button';
+import {getLocale,initializeBrowserI18n,setLocale,subscribeLocale} from '@motionharness/core/i18n';
+import type {StandardState} from '@motionharness/core/standard-viewport';
+import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
+import {StudioThemeProvider,StudioChrome} from '../lib/theme.js';
+import {StudioScopeProvider} from '../studio/scope.js';
+import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
+import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
+import {ProjectLaunchDialog,type ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
+import {TimelineTransport} from '../components/timeline/TimelineTransport.js';
+import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
+import {createTimelineController,type TimelineOperation} from '../studio/timeline.js';
+import {CanvasMarkers} from '../components/canvas/CanvasMarkers.js';
+import type {ViewportState} from '../studio/viewport.js';
+import {usePreviewPlayback} from '../studio/usePreviewPlayback.js';
+import type {createPlaybackController} from '../studio/playback.js';
+import type {DisplayedFrame} from '../studio/CompositionPreview.js';
+import type {PlaybackOperation} from '../studio/playback.js';
+import {SceneTimeline,SceneMarkerLane} from './scene-timeline.js';
+import {TimelineView,type TimelineViewSource} from '../studio/TimelineView.js';
+import {useStudioShortcuts} from '../studio/useStudioShortcuts.js';
+import {useStandardAudioEditor,type StandardAudioEditor} from './useAudioEditor.js';
+import {StandardAudioControls} from './AudioControls.js';
+import {useStandardTimelineAudio,type StandardTimelineAudio} from './useTimelineAudio.js';
+import {createStandardAudioLayout,placeStandardAudio} from './audio-layout.js';
+import {useStandardAudioLayout} from './useAudioLayout.js';
+import {standardAudioRange} from './audio-timeline.js';
+import {PointerMenu} from '../components/common/PointerMenu.js';
+import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown-menu';
+import {AiMarkerProvider} from '../studio/ai-markers.js';
+import {useStandardDialogs} from './dialogs.js';
+import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
+import {AgentInput,type PendingAnchor} from '../components/agent/AgentInput.js';
+import {timecode} from '../lib/timecode.js';
+import {PointingGuide,PendingPoint} from '../components/agent/PointOverlay.js';
+import {NotesPanel} from '../components/notes/NotesPanel.js';
+import {MarkerCard} from '../components/markers/MarkerCard.js';
+import {ViewportControls} from '../components/canvas/ViewportControls.js';
+import {PreviewSettingsMenu} from '../components/canvas/PreviewSettingsMenu.js';
+import {previewFramesPerSecond,type PreviewSettings} from '../studio/preview-settings.js';
+import {Annot} from '../components/common/Annot.js';
+import {CanvasDrawing} from '../components/common/Constructs.js';
+import {ExportStatus} from '../components/workspace/ExportStatus.js';
+import type {StudioRequest,StudioSaveState} from '../studio/transport.js';
+import type {createExportTask} from '../studio/export-task.js';
+import type {createCompositionAudioPlayer,createStandardAudio} from '@motionharness/core/standard-audio';
+import type {StandardAudioTrack} from '@motionharness/sdk/standard';
+import type {MarkerAnchor} from '@motionharness/sdk';
+import {MarkerRegion} from '../components/markers/MarkerRegion.js';
+import {markerAnchorFrom} from '../studio/canvas-marker-picker.js';
+import {MarkerRangeProvider} from '../studio/marker-range.js';
+import {editStandardMarkers,listStandardMarkerData} from '@motionharness/core/composition-markers';
+import {saveProjectFile} from '../studio/project-download.js';
+import {TelemetryControls} from '../studio/TelemetryControls.js';
+import type {StudioTelemetryController} from '../studio/telemetry-controller.js';
+
+export interface StandardWorkspaceView {
+  state:StandardState; locked:boolean; disconnected:boolean; localError:string; save:StudioSaveState; zoom:number; hand:boolean;
+  recovery?:{pending:boolean;error?:string};
+  player:ReturnType<typeof createCompositionAudioPlayer>; monitorMuted:boolean; pointMode:boolean; proMode:boolean;
+  previewSettings:PreviewSettings;
+}
+interface Actions {
+  request:StudioRequest;
+  telemetry:StudioTelemetryController;
+  acknowledgeWelcome?():Promise<void>;
+  track?(work:Promise<void>):Promise<void>;
+  flushWrites():Promise<void>;
+  command(path:string,body:Record<string,unknown>):Promise<StandardState>;
+  exports:ReturnType<typeof createExportTask<StandardState>>;
+  loadAudio():Promise<ReturnType<typeof createStandardAudio>|undefined>;
+  audioTracks():Promise<readonly StandardAudioTrack[]>;
+  rename(title:string):Promise<void>;
+  undoRedo(operation:'undo'|'redo'):Promise<void>;
+  checkpoint(label:string):Promise<void>;
+  restore(id:string):Promise<void>;
+  seekHistory(id:string):Promise<void>;
+  preferences(value:Record<string,unknown>):Promise<void>;
+  launch(value:{operation:ProjectLaunchMode;directory:string;packagePath?:string;projectType?:'standard'|'pro'}):Promise<{url:string;directory:string}>;
+  downloadProject():Promise<Blob>; exportVideo():void; addMarker():void; reopen():Promise<void>;
+  setZoom(value:number):void; fit():void; hand():void; fail(error:unknown):void;
+  monitorMute(value:boolean):void;
+  previewSettings(value:PreviewSettings):void;
+  playback(operation:PlaybackOperation):void; pointMarker(active:boolean):void;
+  proMarker(active:boolean):void;
+  annotate(x:number,y:number):void;
+}
+interface Nodes {area:HTMLElement}
+// Keep the frame renderer and its DOM mounted through chrome updates, dock
+// resizing and language changes. React only owns the surrounding UI.
+const Slot=memo(function Slot({node,className}:{node:HTMLElement;className?:string}) {
+  const ref=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{const parent=ref.current!;parent.append(node);return()=>node.remove();},[node]);
+  return <div ref={ref} className={className}/>;
+});
+
+export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial:StandardWorkspaceView,actions:Actions,runtime:{playback:ReturnType<typeof createPlaybackController>;displayed:{current:DisplayedFrame|undefined};displayedAt:{current:number}}) {
+  initializeBrowserI18n();
+  const audioLayout=createStandardAudioLayout(layout=>actions.request('studio/audio-layout',layout));
+  let current=initial;
+  const listeners=new Set<()=>void>();
+  const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
+  const read=()=>current;
+  let clock={time:0,playing:false,starting:false};const clockListeners=new Set<()=>void>();
+  const readClock=()=>clock;const subscribeClock=(listener:()=>void)=>{clockListeners.add(listener);return()=>{clockListeners.delete(listener);};};
+  const timeline=createTimelineController({...initial.state.document.settings,width:1});
+  const timelineOperation=(operation:TimelineOperation)=>{
+    if(current.locked&&operation.type!=='resize'&&operation.type!=='configure')return;
+    const previous=timeline.read().view;
+    const fitted=Math.abs(previous.pixelsPerSecond*previous.duration-previous.width)<1e-7;
+    const next=timeline.dispatch(operation).view;
+    if(operation.type==='resize'&&fitted)timeline.dispatch({type:'fit'});
+    if(operation.type==='seek'||operation.type==='step')actions.playback({type:'seek',time:next.time});
+  };
+  const timelineSource:TimelineViewSource={
+    read:()=>timeline.read().view,isPlaying:()=>clock.playing&&!current.locked,dispatch:timelineOperation,
+    subscribe(listener){const offTimeline=timeline.subscribe(listener),offClock=subscribeClock(listener);return()=>{offTimeline();offClock();};},
+  };
+  let canvas:{document:StandardState['document'];generation?:string;time:number;viewport:ViewportState}|undefined;
+  const canvasListeners=new Set<()=>void>();
+  const readCanvas=()=>canvas,subscribeCanvas=(listener:()=>void)=>{canvasListeners.add(listener);return()=>{canvasListeners.delete(listener);};};
+  let pointSelection:MarkerAnchor|undefined;const pointListeners=new Set<()=>void>();
+  const readPoint=()=>pointSelection,subscribePoint=(listener:()=>void)=>{pointListeners.add(listener);return()=>{pointListeners.delete(listener);};};
+  const root=createRoot(container);
+  let interactions:ReturnType<typeof useStandardDialogs>|undefined;
+  let audioSaving=false;
+  const changeTheme=(theme:'dark'|'light')=>actions.preferences({theme}).catch(actions.fail);
+  function Application() {
+    const view=useSyncExternalStore(subscribe,read,read);
+    const locale=useSyncExternalStore(subscribeLocale,getLocale,getLocale);
+    const scope=useRef<HTMLElement|null>(container);
+    return <StudioScopeProvider root={scope}><StudioI18nProvider locale={locale} onLocaleChange={setLocale}>
+      <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><Workspace view={view}/></StudioThemeProvider>
+    </StudioI18nProvider></StudioScopeProvider>;
+  }
+  function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
+  function MonitorFeedback({view:{state,localError,disconnected,recovery}}:{view:StandardWorkspaceView}){
+    const error=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.error);
+    const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
+    const frame=useSyncExternalStore(subscribeCanvas,readCanvas,readCanvas);
+    const status=monitorState({hasFrame:Boolean(frame&&frame.generation===state.generation),
+      preparing:Boolean(state.preparing||!state.sourceCurrent||state.historyOperation?.kind==='restore'),
+      disconnected,error:recovery?.error||state.error||localError||error});
+    return <MonitorStatus state={status} busy={recovery?.pending||starting}
+      retry={disconnected?actions.reopen:()=>actions.playback(error&&!state.error&&!localError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
+  }
+  function Workspace({view}:{view:StandardWorkspaceView}) {
+    const {state,locked}=view,{text,locale}=useStudioI18n();
+    // The transport may retain a play intent while reconnecting. The playback
+    // effect follows the actual controller and shares Pro's local preferences.
+    const playing=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.playing);
+    const audioKey=JSON.stringify(state.document.audio);
+    const playbackAudio=useMemo(()=>view.monitorMuted||!state.document.audio.length?undefined:actions.loadAudio,[view.monitorMuted,state.generation,audioKey]);
+    const {sequential,changeSequential,slow}=usePreviewPlayback({playing,playback:runtime.playback,audio:playbackAudio,audioPlayer:view.player,
+      fps:previewFramesPerSecond(state.document.settings.fps,view.previewSettings.frameRate),
+      buildId:state.buildId,generation:state.generation,revision:state.document.revision,
+      displayed:runtime.displayed,displayedAt:runtime.displayedAt,failed:actions.fail,once:true});
+    const audio=useStandardTimelineAudio(actions.audioTracks,state.generation,audioKey);
+    useStandardAudioLayout(audioLayout,state,audio);
+    const audioEditor=useStandardAudioEditor({state,locked,
+      editAudio:async(index,patch,expectedRevision)=>{
+        if(!audioLayout.read().busy){
+          const tracks=state.document.audio as readonly StandardAudioTrack[],next=tracks.map((track,i)=>i===index?{...track,...patch}:track);
+          const duration=audio.durations.get(index),current=audioLayout.read();
+          const placed=duration===undefined?current:placeStandardAudio(current.clips,index,standardAudioRange(next[index],duration,state.document.settings.duration),current.clips.find(clip=>clip.index===index)?.lane??0);
+          audioLayout.stage(next,placed);
+        }
+        try{const result=await actions.command('audio/config',{index,patch,expectedRevision});audioLayout.settle(true);return result;}
+        catch(error){audioLayout.settle(false);throw error;}
+      },
+      deleteAudio:async(index,expectedRevision)=>{
+        const before=audioLayout.read(),result=await actions.command('audio/config',{operation:'delete',index,expectedRevision});
+        audioLayout.stage(result.document.audio,before);audioLayout.settle(true);return result;
+      },
+      cancelDelete:async(id,expectedRevision)=>{
+        const before=audioLayout.read(),result=await actions.command('markers',{operation:'remove',ids:[id],expectedRevision});
+        audioLayout.stage(result.document.audio,before);audioLayout.settle(true);return result;
+      },
+    });
+    useLayoutEffect(()=>{audioSaving=audioEditor.saving;},[audioEditor.saving]);
+    const [launch,setLaunch]=useState<{mode:ProjectLaunchMode;type:'standard'|'pro';opener:HTMLElement|null}|null>(null);
+    const [canvasMenu,setCanvasMenu]=useState<{x:number;y:number}>();
+    const [recordExportPerformance,setRecordExportPerformance]=useState(false);
+    const diagnostic=typeof __MH_PERF__!=='undefined'&&__MH_PERF__;
+    const dialogActions=diagnostic?{...actions,exports:{...actions.exports,start:(options:Parameters<Actions['exports']['start']>[0],extra?:Record<string,unknown>)=>actions.exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
+    const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,base:document.querySelector<HTMLMetaElement>('meta[name="mh-base"]')!.content,api:document.querySelector<HTMLMetaElement>('meta[name="mh-api"]')!.content});
+    useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
+    const invoke=(work:()=>Promise<void>)=>void work().catch(actions.fail);
+    useStudioShortcuts({locked,
+      toggle:()=>actions.playback({type:clock.playing||clock.starting?'pause':'play'}),
+      step:direction=>timelineOperation({type:'step',direction}),
+      addMarker:()=>{if(!view.proMode)actions.pointMarker(!view.pointMode);},
+      undo:state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined,
+      redo:state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined,
+      zoom:direction=>{
+        const view=timeline.read().view,pixel=view.time*view.pixelsPerSecond-view.scroll;
+        timelineOperation(direction==='fit'?{type:'fit'}:{type:'zoom',pixelsPerSecond:view.pixelsPerSecond*(direction==='in'?1.25:1/1.25),anchorPixel:pixel>=0&&pixel<=view.width?pixel:view.width/2});
+      },
+    });
+    const settings=state.document.settings;
+    const settingsPanel=<><CanvasDrawing width={settings.width} height={settings.height} fps={settings.fps} duration={settings.duration}/><dl className="standard-project-facts">
+      <dt>{text('画布尺寸')}</dt><dd>{settings.width} × {settings.height}</dd>
+      <dt>{text('时长（秒）')}</dt><dd>{settings.duration} s</dd>
+      <dt>FPS</dt><dd>{settings.fps}</dd>
+      <dt>{text('场景入口')}</dt><dd>{state.schema.entry}</dd>
+      <dt>{text('声音轨道')}</dt><dd>{state.document.audio.length}</dd>
+    </dl></>;
+    const history=<ProjectHistoryPanel edits={state.editHistory??[]} entries={state.history?.entries??[]} cursor={state.history?.cursor??null}
+      locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
+      create={actions.checkpoint} restore={actions.restore} seek={actions.seekHistory}/>;
+    const complete=!state.documentConflict&&!['saving','error','conflict'].includes(view.save.phase);
+    const saveLabel=view.save.phase==='saving'?text('正在保存'):['error','conflict'].includes(view.save.phase)?(view.save.error??text('保存失败')):state.documentConflict?text('文件有外部修改'):text('已保存');
+    const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
+    const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
+    const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
+    return <ProWorkflowProvider projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
+      onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
+      onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
+      editor={splitMarker?{id:splitMarker.id,close:dialogs.closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={dialogs.types} revision={state.document.revision} locked={locked} creation={dialogs.marker.markerCreation} registerSave={dialogs.marker.registerMarkerSave} select={time=>actions.playback({type:'seek',time})} close={close} command={actions.command} {...dialogs.access}/>} : undefined}
+    ><AiMarkerProvider value={dialogs.aiMarkers}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
+      hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
+      hostActions={<TelemetryControls controller={actions.telemetry}/>}
+      acknowledgeWelcome={actions.acknowledgeWelcome}
+      locked={locked} projectBusy={locked} onExportProject={()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
+      onLaunchProject={(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'})}
+      onReopenProject={()=>invoke(actions.reopen)} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
+      saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={view.save.phase} tone={tone}/>}
+      exportStatus={<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>}
+      actions={<>
+       {diagnostic&&<PerformancePanel context={{projectType:'standard',buildId:state.buildId,revision:state.document.revision,...settings}} locked={locked||view.disconnected||!state.sourceCurrent}
+        currentTime={()=>readClock().time} startPlayback={time=>{actions.playback({type:'seek',time:time??0});actions.playback({type:'play'});}}
+        exportService={{request:actions.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>invoke(dialogs.openExport)}}/>}
+       <WorkspaceActions
+        undo={!locked&&state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined}
+        redo={!locked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined}
+        openExport={locked?undefined:actions.exportVideo} exportLabel="导出视频"/>
+      </>}
+      inspector={null} settings={settingsPanel} history={history}
+      notes={<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
+        locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
+        creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access} request={actions.request}/>}
+      notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
+      canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}
+      canvasNotice={<><MonitorFeedback view={view}/>
+        {playing&&slow&&<PlaybackNotice sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}</>}
+      stageBusy={Boolean(state.preparing)}
+      stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
+        <ViewportControls scale={view.zoom} hand={view.hand} onHand={actions.hand} onFit={actions.fit} onScale={actions.setZoom}
+          settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}
+            sequential={sequential} changeSequential={changeSequential} locked={locked} canMuteAudio={Boolean(playbackAudio)}/>}/>
+      </StudioChrome>}
+      agentInput={<AgentInput locked={locked} pointing={view.pointMode} onPointingChange={actions.pointMarker} pending={dialogs.pending} onCancelPending={dialogs.cancelPending}
+        onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={dialogs.createNote} timeLabel={<TimeLabel/>} focusRequest={dialogs.focusRequest} access={dialogs.access}/>}
+      transport={timelineOpen=><Transport view={view} audio={audio} editor={audioEditor} timelineOpen={timelineOpen}/>}
+      standardTimeline={<Timeline view={view} dialogs={dialogs} audio={audio} editor={audioEditor}/>}
+      timeline={null}
+      compactTimeline={<CompactTimeline view={view} dialogs={dialogs}/>}
+      overlays={<>{dialogs.overlays}
+        {launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} launch={actions.launch} navigate={url=>location.assign(url)}/>}
+        {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
+          <DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/>
+          <DropdownMenuItem data-telemetry-id="canvas.menu.fit" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('适合窗口')}</DropdownMenuItem>
+          {[.5,1,2].map(scale=><DropdownMenuItem data-telemetry-id="canvas.menu.zoom" key={scale} onSelect={()=>{actions.setZoom(scale);setCanvasMenu(undefined);}}>{scale*100}%</DropdownMenuItem>)}
+          <DropdownMenuItem data-telemetry-id="canvas.menu.reset" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('重置视野')}</DropdownMenuItem>
+        </PointerMenu>}</>}
+    /></MarkerRangeProvider></AiMarkerProvider></ProWorkflowProvider>;
+  }
+  function Transport({view,audio,editor,timelineOpen}:{view:StandardWorkspaceView;audio:StandardTimelineAudio;editor:StandardAudioEditor;timelineOpen:boolean}){
+    const playback=useSyncExternalStore(subscribeClock,readClock,readClock),settings=view.state.document.settings;
+    const timelineView=useSyncExternalStore(timeline.subscribe,timeline.read,timeline.read).view;
+    return <TimelineTransport state={{...playback,starting:playback.starting?true:undefined,duration:settings.duration}} timeline={timelineView} timelineOpen={timelineOpen} fps={settings.fps} locked={view.locked}
+      playback={actions.playback} operation={timelineOperation}
+      audioControls={editor.hasAudio?<StandardAudioControls editor={editor} audio={audio} revision={view.state.document.revision} locked={view.locked}/>:undefined}
+      monitor={view.state.document.audio.length>0?<AudioMonitor player={view.player} muted={view.monitorMuted} onMutedChange={actions.monitorMute}/>:undefined}/>;
+  }
+  function Timeline({view,dialogs,audio,editor}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>;audio:StandardTimelineAudio;editor:StandardAudioEditor}){
+    return <TimelineView source={timelineSource} centerPlayheadOnShow followPlayback rememberPosition>{timelineView=><SceneTimeline audioLayout={audioLayout} editor={editor} audio={audio} state={view.state} view={timelineView} locked={view.locked} operation={timelineOperation} seek={time=>actions.playback({type:'seek',time})}
+      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
+  }
+  function CompactTimeline({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
+    const clock=useSyncExternalStore(subscribeClock,readClock,readClock);
+    return <PlaybackProgress state={{...clock,starting:clock.starting?true:undefined,duration:view.state.document.settings.duration}} fps={view.state.document.settings.fps} locked={view.locked} playback={actions.playback}
+      renderMarkers={geometry=><SceneMarkerLane draft={dialogs.pending} state={view.state} view={geometry} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>;
+  }
+  /** Gate marks, picture markers, the pointing guide and the point waiting for its note. */
+  function CanvasOverlay({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
+    const pending=dialogs.pending;
+    const value=useSyncExternalStore(subscribeCanvas,readCanvas,readCanvas);
+    const selection=useSyncExternalStore(subscribePoint,readPoint,readPoint);
+    const playing=useSyncExternalStore(subscribeClock,()=>readClock().playing,()=>false);
+    if(!value)return null;
+    const {width,height}=value.document.settings,{x,y,scale}=value.viewport;
+    return createPortal(<>
+      <div className="studio-canvas-gate" style={{left:x,top:y,width:width*scale,height:height*scale}}><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
+        <span className="studio-gate-annot" data-at="tl" aria-hidden="true"><Annot en="VIEWER" zh="监视器"/><b>{width} × {height}</b></span>
+        <span className="studio-gate-annot" data-at="tr" aria-hidden="true"><b>{value.document.settings.fps}</b><Annot en="FPS" zh="帧"/></span>
+        <span className="studio-gate-annot" data-at="bl" aria-hidden="true"><Annot en="FRAME" zh="帧号"/><b>{String(Math.round(value.time*value.document.settings.fps)).padStart(4,'0')} / {String(Math.round(value.document.settings.duration*value.document.settings.fps)).padStart(4,'0')}</b></span>
+      </div>
+      <CanvasMarkers {...value} playing={playing}/>
+      <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection??markerAnchorFrom(pending)} viewport={value.viewport} color={pending?.color??dialogs.creationColor}/></StudioChrome>
+      {view.pointMode&&<PointingGuide/>}
+      {pending&&pending.x!==undefined&&<StandardPendingPoint key={`${pending.x}:${pending.y}:${pending.time}`} pending={pending} viewport={value.viewport} dialogs={dialogs} locked={view.locked}/>}
+    </>,nodes.area);
+  }
+  /** The picked place, written where it is. */
+  function StandardPendingPoint({pending,viewport,dialogs,locked}:{pending:PendingAnchor;viewport:ViewportState;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
+    return <PendingPoint viewport={viewport} locked={locked} pending={pending} types={dialogs.types} onTypeChange={dialogs.setType} onCancelPending={dialogs.cancelPending} submit={dialogs.createNote} access={dialogs.access}/>;
+  }
+  flushSync(()=>root.render(<Application/>));
+  return {
+    element:container.querySelector<HTMLElement>('main[data-studio-shell]')!,
+    updatePlayback(next:typeof clock){if(next.time===clock.time&&next.playing===clock.playing&&next.starting===clock.starting)return;clock=next;timeline.dispatch({type:'seek',time:clock.time});for(const listener of clockListeners)listener();},
+    update(next:StandardWorkspaceView){current=next;timeline.dispatch({type:'configure',...next.state.document.settings});for(const listener of listeners)listener();},
+    timelineOperation,
+    updateCanvas(next:typeof canvas){
+      if(canvas&&next&&canvas.document===next.document&&canvas.generation===next.generation&&canvas.time===next.time&&canvas.viewport.x===next.viewport.x&&canvas.viewport.y===next.viewport.y&&canvas.viewport.scale===next.viewport.scale)return;
+      canvas=next;for(const listener of canvasListeners)listener();
+    },
+    updatePointSelection(anchor?:MarkerAnchor){pointSelection=anchor;for(const listener of pointListeners)listener();},
+    editMarker(id?:string,anchor?:MarkerAnchor,forPro?:boolean){void interactions?.editMarker(id,anchor,undefined,forPro).catch(actions.fail);},
+    cancelPending(){interactions?.cancelPending();},
+    clearSelection(){interactions?.clearSelection();},
+    hasPending(){return Boolean(interactions?.pending);},
+    async prepareProjectReopen(options?:{discardDraft?:boolean}){
+      const check=()=>{
+        if(!options?.discardDraft&&(interactions?.hasOpenInput()||container.querySelector('[data-gesture-active="true"]')))
+          throw new Error('请先确认或取消当前编辑，再重新打开工程。');
+      };
+      check();
+      try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}
+      check();
+    },
+    openMarkers(){interactions?.openManager();},
+    openExport(){void interactions?.openExport().catch(actions.fail);},
+    dialogsOpen(){return interactions?.open??false;},
+    dispose(){root.unmount();timeline.dispose();audioLayout.dispose();},
+  };
+}

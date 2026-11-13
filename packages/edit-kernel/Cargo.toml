@@ -1,0 +1,23 @@
+[package]
+name = "mh-edit-kernel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+repository = "https://github.com/MotionHarness/motionharness"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+anyhow = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true
+panic = "abort"

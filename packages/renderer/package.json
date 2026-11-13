@@ -1,0 +1,103 @@
+{
+  "name": "@motionharness/renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "description": "Independent MotionHarness browser capture and video encoding; excluded from native CLI distribution",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./element-capture": {
+      "types": "./dist/dom-video-export.d.ts",
+      "import": "./dist/dom-video-export.js"
+    },
+    "./capture-layout": {
+      "types": "./dist/capture-layout.d.ts",
+      "import": "./dist/capture-layout.js"
+    },
+    "./capture-session": {
+      "types": "./dist/capture-session.d.ts",
+      "import": "./dist/capture-session.js"
+    },
+    "./capture-frames": {
+      "types": "./dist/capture-frames.d.ts",
+      "import": "./dist/capture-frames.js"
+    },
+    "./profile": {
+      "types": "./dist/export-profile.d.ts",
+      "import": "./dist/export-profile.js"
+    },
+    "./types": {
+      "types": "./dist/export-types.d.ts"
+    },
+    "./contracts": {
+      "types": "./dist/render-contracts.d.ts"
+    },
+    "./jobs": {
+      "types": "./dist/render-job.d.ts",
+      "import": "./dist/render-job.js"
+    },
+    "./element-capture-renderer": {
+      "types": "./dist/element-capture-renderer.d.ts",
+      "import": "./dist/element-capture-renderer.js"
+    },
+    "./capture-surface": {
+      "types": "./dist/CaptureSurface.d.ts",
+      "import": "./dist/CaptureSurface.js"
+    },
+    "./screenshot-renderer": {
+      "types": "./dist/screenshot-renderer.d.ts",
+      "import": "./dist/screenshot-renderer.js"
+    },
+    "./export-performance": {
+      "types": "./dist/export-performance.d.ts",
+      "import": "./dist/export-performance.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses"
+  ],
+  "scripts": {
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "pnpm run test:run",
+    "pretest": "pnpm --filter @motionharness/sdk run build && pnpm --filter @motionharness/core run build && pnpm run build",
+    "test:run": "vitest run tests && node --test tests/package-entry.check.mjs tests/contracts-entry.check.mjs"
+  },
+  "dependencies": {
+    "@motionharness/sdk": "workspace:*",
+    "@mediabunny/aac-encoder": "1.60.0",
+    "@motionharness/core": "workspace:*",
+    "mediabunny": "1.60.0"
+  },
+  "peerDependencies": {
+    "react": ">=19 <20",
+    "react-dom": ">=19 <20"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.2",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "jsdom": "26.1.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "packages/renderer"
+  }
+}

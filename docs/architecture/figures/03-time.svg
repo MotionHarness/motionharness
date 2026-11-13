@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="650" viewBox="0 0 1280 650">
+<title>同一时刻，不同计时起点</title><desc>局部时间来自 MotionHarness 工程时间的换算；FPS 只决定采样密度。</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#71829A" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="650" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">03</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">同一时刻，不同计时起点</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">局部时间来自 MotionHarness 工程时间的换算；FPS 只决定采样密度。</text>
+<text x="56" y="146" font-size="21" fill="#182840" font-weight="600" text-anchor="start">工程时间</text>
+<path d="M 150 191 L 1170 191" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 150 183 L 150 202" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="150" y="174" font-size="19" fill="#516176" font-weight="400" text-anchor="middle">0 秒</text>
+<path d="M 390 183 L 390 202" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="390" y="174" font-size="19" fill="#516176" font-weight="400" text-anchor="middle">1 秒</text>
+<path d="M 630 183 L 630 202" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="630" y="174" font-size="19" fill="#516176" font-weight="400" text-anchor="middle">2 秒</text>
+<path d="M 870 183 L 870 202" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="870" y="174" font-size="19" fill="#516176" font-weight="400" text-anchor="middle">3 秒</text>
+<path d="M 1110 183 L 1110 202" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="1110" y="174" font-size="19" fill="#516176" font-weight="400" text-anchor="middle">4 秒</text>
+<rect x="630" y="228" width="480" height="64" rx="10" fill="#F2ECFA" stroke="#7650B1" stroke-width="1.5"/>
+<text x="870" y="267" font-size="21" fill="#7650B1" font-weight="550" text-anchor="middle">标题的显示区间：工程 2～4 秒</text>
+<text x="56" y="353" font-size="21" fill="#182840" font-weight="600" text-anchor="start">标题局部时间</text>
+<path d="M 630 359 L 1150 359" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 630 351 L 630 371" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="630" y="402" font-size="21" fill="#516176" font-weight="400" text-anchor="middle">0 秒</text>
+<path d="M 870 351 L 870 371" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="870" y="402" font-size="21" fill="#516176" font-weight="400" text-anchor="middle">1 秒</text>
+<path d="M 1110 351 L 1110 371" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="1110" y="402" font-size="21" fill="#516176" font-weight="400" text-anchor="middle">2 秒</text>
+<path d="M 870 195 L 870 359" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<rect x="910" y="310" width="287" height="38" rx="8" fill="#F2ECFA" stroke="none" stroke-width="1.5"/>
+<text x="1053" y="336" font-size="19" fill="#7650B1" font-weight="600" text-anchor="middle">工程 3 秒 = 局部 1 秒</text>
+<rect x="56" y="448" width="1168" height="153" rx="16" fill="#FFFFFF" stroke="#DCE4ED" stroke-width="1.5"/>
+<text x="83" y="489" font-size="25" fill="#7650B1" font-weight="600" text-anchor="start">局部时间 = 工程时间 − 起点</text>
+<text x="83" y="534" font-size="28" fill="#182840" font-weight="600" text-anchor="start">3 秒 − 2 秒 = 1 秒</text>
+<text x="735" y="486" font-size="22" fill="#182840" font-weight="600" text-anchor="start">同一段 3 秒动效</text>
+<text x="735" y="527" font-size="23" fill="#4263DB" font-weight="550" text-anchor="start">30 FPS → 90 帧</text>
+<text x="735" y="566" font-size="23" fill="#087F79" font-weight="550" text-anchor="start">60 FPS → 180 帧，时长不变</text>
+</svg>

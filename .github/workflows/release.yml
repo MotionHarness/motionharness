@@ -1,0 +1,148 @@
+name: Release npm packages
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.ref_name }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Check tag and source versions
+        run: node products/cli/release/ci-release.mjs check "$RELEASE_TAG"
+
+  build:
+    needs: preflight
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: darwin-x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - platform: win32-x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Prepare native build toolchains
+        uses: ./.github/actions/prepare-native-build
+        with:
+          target: ${{ matrix.target }}
+      - name: Typecheck CLI dependencies
+        if: matrix.platform == 'darwin-arm64'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck'
+      - name: Fetch pinned OpenFX 1.4 headers for the macOS bridge
+        if: matrix.platform == 'darwin-arm64'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          ref: a35599143c1b9b3b3e0c66eceaec7a3fd1b5c3e8 # OFX_Release_1_4_TAG
+          path: .tmp/bridge-davinci/openfx/OpenFX-1.4
+          persist-credentials: false
+      - name: Restore audited standalone media
+        if: matrix.platform == 'win32-x64'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/win32-x64/result
+          key: media-win32-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Build and audit release packages
+        env:
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          HOTION_OFX_SDK: ${{ github.workspace }}/.tmp/bridge-davinci/openfx
+        run: node products/cli/release/ci-release.mjs build "$RELEASE_TAG" ".tmp/release-artifacts/$RELEASE_PLATFORM"
+      - name: Upload packages and audit report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            .tmp/release-artifacts/${{ matrix.platform }}/*.tgz
+            .tmp/release-artifacts/${{ matrix.platform }}/*.sha256
+            .tmp/release-artifacts/${{ matrix.platform }}/release-artifact.json
+          retention-days: 30
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: darwin-arm64
+          path: .tmp/release-artifacts/darwin-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: darwin-x64
+          path: .tmp/release-artifacts/darwin-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: win32-x64
+          path: .tmp/release-artifacts/win32-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x64
+          path: .tmp/release-artifacts/linux-x64
+      - name: Validate all artifacts and registry state
+        run: node products/cli/release/ci-release.mjs verify "$RELEASE_TAG" .tmp/release-artifacts .tmp/release-publication
+      - name: Install pinned npm with OIDC support
+        run: |
+          npm install --global --ignore-scripts npm@11.21.0
+          echo "MH_RELEASE_NPM_CLI=$(npm root --global)/npm/bin/npm-cli.js" >> "$GITHUB_ENV"
+      - name: Publish and verify prerequisites, then publish CLI entry
+        env:
+          RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: node products/cli/release/ci-release.mjs publish "$RELEASE_TAG" .tmp/release-publication/publication-plan.json .tmp/release-publication
+      - name: Upload individual publication results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publication-results
+          path: .tmp/release-publication/publication-report.json
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: ignore

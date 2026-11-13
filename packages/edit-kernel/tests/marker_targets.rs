@@ -1,0 +1,182 @@
+use mh_edit_kernel::{commands, document, markers};
+use serde_json::{json, Value};
+
+fn fixture() -> (Value, Value) {
+    let fixture: Value = serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
+    let schema = fixture["schema"].clone();
+    let document = document::create(&schema, &json!({})).unwrap();
+    (schema, document)
+}
+fn edit(document: &Value, schema: &Value, input: Value) -> Value {
+    let mut input = input;
+    input["expectedRevision"] = document["revision"].clone();
+    commands::apply(document, schema, "markers", &input).unwrap()
+}
+
+#[test]
+fn timing_annotations_read_native_clip_time_and_speed_curve_without_fake_parameters() {
+    let (schema,document)=fixture();
+    let id=document["rootInstanceId"].as_str().unwrap();
+    let doc=edit(&document,&schema,json!({"operation":"upsert","markers":[{
+        "id":"speed","timeSpace":"object","label":"Adjust speed",
+        "target":{"kind":"timing","instanceId":id,"channel":"time-remap"}
+    }]}));
+    assert_eq!(doc["timeMarkers"]["speed"]["context"]["value"]["timing"],document["instances"][id]["timing"]);
+    let changed=commands::apply(&doc,&schema,"time-remap/retime",&json!({"instanceId":id,"operation":"speed","percent":50,"expectedRevision":doc["revision"]})).unwrap();
+    let listed=markers::list(&changed,&schema,&json!({})).unwrap();
+    assert_eq!(listed["markers"][0]["targetInfo"]["value"]["timeRemap"],changed["instances"][id]["timeRemap"]);
+    assert_eq!(listed["markers"][0]["context"],doc["timeMarkers"]["speed"]["context"]);
+    assert_eq!(listed["markers"][0]["targetStatus"],"valid");
+    assert!(commands::apply(&document,&schema,"markers",&json!({"operation":"upsert","markers":[{"start":0,"label":"Invalid","target":{"kind":"timing","instanceId":id,"channel":"speed"}}],"expectedRevision":document["revision"]})).is_err());
+}
+
+#[test]
+fn object_notes_capture_original_parameter_without_inventing_a_timeline_time() {
+    let (schema, document) = fixture();
+    let id = document["rootInstanceId"].as_str().unwrap();
+    let doc = edit(&document,&schema,json!({"operation":"upsert","markers":[{
+        "id":"note","timeSpace":"object","label":"Change progress","notes":"Increase it",
+        "target":{"kind":"parameter","instanceId":id,"parameter":"progress"}
+    }]}));
+    assert!(doc["timeMarkers"]["note"].get("start").is_none());
+    assert_eq!(doc["timeMarkers"]["note"]["context"]["value"], document["instances"][id]["values"]["progress"]);
+    let listed=markers::list(&doc,&schema,&json!({})).unwrap();
+    assert_eq!(listed["markers"][0]["occurrences"],json!([]));
+    assert_eq!(listed["markers"][0]["targetStatus"],"valid");
+    let changed=commands::apply(&doc,&schema,"edit",&json!({"instanceId":id,"parameter":"progress","value":0.5,"expectedRevision":doc["revision"]})).unwrap();
+    let listed=markers::list(&changed,&schema,&json!({})).unwrap();
+    assert_eq!(listed["markers"][0]["targetInfo"]["value"],0.5);
+    assert_eq!(listed["markers"][0]["context"],doc["timeMarkers"]["note"]["context"]);
+    document::validate(&serde_json::from_str::<Value>(&changed.to_string()).unwrap(),&schema).unwrap();
+}
+
+#[test]
+fn stable_targets_do_not_retarget_after_a_rename_or_disappearance() {
+    let (schema, document) = fixture();
+    let id=document["rootInstanceId"].as_str().unwrap();
+    let doc=edit(&document,&schema,json!({"operation":"upsert","markers":[{"id":"note","timeSpace":"object","label":"Change","target":{"kind":"instance","instanceId":id}}]}));
+    let original=doc["timeMarkers"]["note"]["context"].clone();
+    let mut renamed=doc.clone();renamed["instances"][id]["name"]=json!("Renamed");
+    let listed=markers::list(&renamed,&schema,&json!({})).unwrap();
+    assert_eq!(listed["markers"][0]["targetInfo"]["name"],"Renamed");
+    assert_eq!(listed["markers"][0]["context"],original);
+    renamed["instances"].as_object_mut().unwrap().shift_remove(id);
+    let listed=markers::list(&renamed,&schema,&json!({})).unwrap();
+    assert_eq!(listed["markers"][0]["targetStatus"],"missing");
+    assert_eq!(listed["markers"][0]["target"]["instanceId"],id);
+}
+
+#[test]
+fn completion_survives_animation_edits_and_presentation_changes_but_not_new_instructions() {
+    let (schema, document)=fixture();
+    let id=document["rootInstanceId"].as_str().unwrap();
+    let doc=edit(&document,&schema,json!({"operation":"upsert","markers":[{"id":"note","start":1,"label":"Change","notes":"Make progress larger","origin":"user"}]}));
+    let version=doc["timeMarkers"]["note"]["requestVersion"].clone();
+    let changed=commands::apply(&doc,&schema,"edit",&json!({"instanceId":id,"parameter":"progress","value":0.5,"expectedRevision":doc["revision"]})).unwrap();
+    let completed=edit(&changed,&schema,json!({"operation":"complete","completions":[{"id":"note","requestVersion":version,"summary":"Adjusted and checked"}]}));
+    assert_eq!(completed["timeMarkers"]["note"]["completion"]["requestVersion"],version);
+    assert_eq!(completed["timeMarkers"]["note"]["origin"],"user");
+    let recolored=edit(&completed,&schema,json!({"operation":"upsert","markers":[{"id":"note","color":"#ff0000"}],"types":{"#ff0000":"Review"}}));
+    assert_eq!(recolored["timeMarkers"]["note"]["completion"],completed["timeMarkers"]["note"]["completion"]);
+    let updated=edit(&recolored,&schema,json!({"operation":"upsert","markers":[{"id":"note","notes":"Actually make it smaller"}]}));
+    assert!(updated["timeMarkers"]["note"].get("completion").is_none());
+    assert_ne!(updated["timeMarkers"]["note"]["requestVersion"],version);
+    assert!(commands::apply(&updated,&schema,"markers",&json!({"operation":"complete","completions":[{"id":"note","requestVersion":version}],"expectedRevision":updated["revision"]})).unwrap_err().to_string().contains("instruction changed"));
+}
+
+#[test]
+fn automatic_deletion_is_explicit_and_batch_confirmation_is_atomic() {
+    let (schema,document)=fixture();
+    let doc=edit(&document,&schema,json!({"operation":"upsert","markers":[
+        {"id":"a","start":1,"label":"Delete after solving","onResolve":"delete"},
+        {"id":"b","start":2,"label":"Keep"}
+    ]}));
+    assert!(doc["timeMarkers"].get("a").is_some());
+    let version=doc["timeMarkers"]["a"]["requestVersion"].clone();
+    let bad=commands::apply(&doc,&schema,"markers",&json!({"operation":"complete","expectedRevision":doc["revision"],"completions":[
+        {"id":"a","requestVersion":version},{"id":"b","requestVersion":9999}
+    ]}));
+    assert!(bad.is_err());assert!(doc["timeMarkers"].get("a").is_some());
+    let done=edit(&doc,&schema,json!({"operation":"complete","completions":[
+        {"id":"a","requestVersion":version},{"id":"b","requestVersion":doc["timeMarkers"]["b"]["requestVersion"]}
+    ]}));
+    assert!(done["timeMarkers"].get("a").is_none());
+    assert!(done["timeMarkers"]["b"]["completion"].is_object());
+    let reopened=edit(&done,&schema,json!({"operation":"upsert","markers":[{"id":"b","completion":null}]}));
+    assert!(reopened["timeMarkers"]["b"].get("completion").is_none());
+    assert_ne!(reopened["timeMarkers"]["b"]["requestVersion"],done["timeMarkers"]["b"]["requestVersion"]);
+    assert!(commands::apply(&reopened,&schema,"markers",&json!({"operation":"complete","completions":[{"id":"b","requestVersion":done["timeMarkers"]["b"]["requestVersion"]}],"expectedRevision":reopened["revision"]})).is_err());
+}
+
+#[test]
+fn targets_and_kernel_owned_metadata_cannot_be_forged() {
+    let (schema,document)=fixture();
+    for update in [
+        json!({"id":"a","timeSpace":"object","label":"Missing","target":{"kind":"instance","instanceId":"missing"}}),
+        json!({"id":"a","start":1,"label":"Fake","completion":{"requestVersion":1}}),
+        json!({"id":"a","start":1,"label":"Fake","requestVersion":1}),
+        json!({"id":"a","start":1,"label":"Fake","context":{"name":"Fake","documentRevision":0}}),
+        json!({"id":"a","timeSpace":"object","start":1,"label":"Wrong","target":{"kind":"instance","instanceId":document["rootInstanceId"]}}),
+    ] {
+        assert!(commands::apply(&document,&schema,"markers",&json!({"operation":"upsert","markers":[update],"expectedRevision":document["revision"]})).is_err());
+    }
+}
+
+#[test]
+fn canvas_anchors_and_effect_parameter_context_are_persisted() {
+    let (schema,document)=fixture();
+    let root=document["rootInstanceId"].as_str().unwrap();
+    let effect=document["instances"][root]["values"]["effects"][0]["id"].clone();
+    let doc=edit(&document,&schema,json!({"operation":"upsert","markers":[{"id":"a","start":1,"label":"Radius","anchor":{"x":120,"y":80},"target":{"kind":"parameter","instanceId":root,"parameter":"effects","effectId":effect,"name":"radius"}}]}));
+    assert_eq!(doc["timeMarkers"]["a"]["context"]["value"],4);
+    assert_eq!(doc["timeMarkers"]["a"]["anchor"],json!({"x":120,"y":80}));
+    let moved=edit(&doc,&schema,json!({"operation":"upsert","markers":[{"id":"a","anchor":{"x":150,"y":90}}]}));
+    assert_ne!(moved["timeMarkers"]["a"]["requestVersion"],doc["timeMarkers"]["a"]["requestVersion"]);
+}
+
+#[test]
+fn agent_confirmation_and_auto_deletion_are_undoable_without_undoing_animation_edits() {
+    let (schema,document)=fixture();
+    let created=edit(&document,&schema,json!({"operation":"upsert","markers":[
+        {"id":"keep","start":1,"label":"Keep","notes":"Initial"},
+        {"id":"delete","start":2,"label":"Delete","onResolve":"delete"}
+    ]}));
+    let mut history=mh_edit_kernel::undo::History::default();
+    history.record(&document,&created,&schema,true).unwrap();
+    let revised=edit(&created,&schema,json!({"operation":"upsert","markers":[{"id":"keep","notes":"New instruction"}]}));
+    history.record(&created,&revised,&schema,true).unwrap();
+    let done=edit(&revised,&schema,json!({"operation":"complete","completions":[
+        {"id":"keep","requestVersion":revised["timeMarkers"]["keep"]["requestVersion"]},
+        {"id":"delete","requestVersion":revised["timeMarkers"]["delete"]["requestVersion"]}
+    ]}));
+    history.record_marker_completion(&revised,&done,&schema).unwrap();
+    assert_eq!(history.entries().as_array().unwrap().last().unwrap()["source"],"agent");
+    let prepared=history.prepare("undo",&done,&schema).unwrap();
+    let restored=prepared.document.clone();history.commit(prepared).unwrap();
+    assert_eq!(restored["timeMarkers"],revised["timeMarkers"]);
+    let redo=history.prepare("redo",&restored,&schema).unwrap().document;
+    assert_eq!(redo["timeMarkers"],done["timeMarkers"]);
+}
+
+#[test]
+fn later_agent_annotation_changes_invalidate_dependent_user_undo_entries() {
+    let (schema,document)=fixture();
+    let created=edit(&document,&schema,json!({"operation":"upsert","markers":[{"id":"keep","start":1,"label":"Keep","notes":"Initial"}]}));
+    let revised=edit(&created,&schema,json!({"operation":"upsert","markers":[{"id":"keep","notes":"User draft"}]}));
+    let mut history=mh_edit_kernel::undo::History::default();history.record(&created,&revised,&schema,true).unwrap();
+    let changed=edit(&revised,&schema,json!({"operation":"upsert","markers":[{"id":"keep","color":"#ff0000"}]}));
+    history.record(&revised,&changed,&schema,false).unwrap();
+    assert!(history.prepare("undo",&changed,&schema).is_err());
+}
+
+#[test]
+fn ordinary_agent_deletion_is_not_reported_as_confirmation() {
+    let (schema, document) = fixture();
+    let created = edit(&document, &schema, json!({"operation":"upsert","markers":[
+        {"id":"delete","start":1,"label":"Pending instruction","onResolve":"delete"}
+    ]}));
+    let removed = edit(&created, &schema, json!({"operation":"remove","ids":["delete"]}));
+    let mut history = mh_edit_kernel::undo::History::default();
+    history.record(&created, &removed, &schema, false).unwrap();
+    assert_eq!(history.entries(), json!([]));
+}

@@ -1,0 +1,39 @@
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+ :scope.studio-topbar .studio-top-actions>.studio-agent-hook-trigger[data-mh-button]{display:inline-flex;width:auto;height:30px;min-width:30px;flex:0 0 auto;margin-right:var(--studio-action-group-gap);gap:9px;padding:0 9px;border-radius:var(--studio-radius-control);font:500 12px/1 var(--studio-sans)}
+ .studio-agent-hook-trigger>svg{flex:none;color:var(--studio-muted)}
+ .studio-agent-hook-trigger[data-agent-ready=true]>svg{color:var(--studio-primary)}
+ .studio-agent-hook-logo{position:relative;display:inline-flex;flex:none;width:16px;height:16px;color:var(--studio-ink)}
+ .studio-agent-hook-logo>svg{width:100%;height:100%}
+ .studio-agent-hook-logo[data-slashed]>svg{opacity:.42}
+ .studio-agent-hook-logo[data-slashed]::after{content:"";position:absolute;top:50%;left:50%;width:20px;height:1.5px;transform:translate(-50%,-50%) rotate(-45deg);border-radius:2px;background:currentColor;box-shadow:0 0 0 1px var(--studio-panel)}
+ .studio-marker-sync-agents{color:var(--studio-foreground);overflow-wrap:anywhere}
+ [data-slot=dialog-content].studio-agent-hook-dialog{width:660px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);overflow-y:auto;padding:24px;gap:16px;color:var(--studio-foreground);background:var(--studio-panel);border-color:var(--studio-line-2);border-radius:var(--studio-radius-float)}
+ .studio-agent-hook-heading{display:flex;align-items:center;gap:9px;padding-right:24px}
+ .studio-agent-hook-heading>svg{color:var(--studio-primary)}
+ .studio-agent-hook-dialog [data-slot=dialog-description]{color:var(--studio-muted);font-size:12px;line-height:1.7}
+ .studio-agent-hook-global{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--studio-border)}
+ .studio-agent-hook-global>div:first-child{display:grid;gap:4px;font-size:12px}
+ .studio-agent-hook-global small{color:var(--studio-muted);font-size:11px}
+ .studio-agent-hook-global>div:last-child{display:flex;gap:6px}
+ .studio-agent-hook-list{display:grid}
+ .studio-agent-hook-item{padding:14px 0;display:grid;gap:8px;border-bottom:1px solid var(--studio-line)}
+ .studio-agent-hook-item-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .studio-agent-hook-item h3{font-size:14px;font-weight:600;margin:0}
+ .studio-agent-hook-item-heading>span{font-size:11px;display:inline-flex;align-items:center;gap:6px;color:var(--studio-ink-2)}
+ .studio-agent-hook-item-heading>span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--studio-faint)}
+ .studio-agent-hook-item-heading>[data-agent-hook-status="已运行"]::before{background:var(--studio-ok)}
+ .studio-agent-hook-item-heading>:is([data-agent-hook-status="未接通"],[data-agent-hook-status="等待运行"])::before{background:var(--studio-warn)}
+ .studio-agent-hook-item-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .studio-agent-hook-dialog [data-mh-button]{font-size:12px}
+ .studio-agent-hook-dialog p{margin:0;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+ .studio-agent-hook-item>p,.studio-agent-hook-notes{color:var(--studio-muted)}
+ .studio-agent-hook-dialog .studio-agent-hook-notice,.studio-agent-hook-dialog [role=alert]{color:var(--studio-primary)}
+ .studio-agent-hook-item details{font-size:11px;color:var(--studio-muted)}
+ .studio-agent-hook-item summary{cursor:pointer;width:fit-content}
+ .studio-agent-hook-manual{display:grid;gap:8px;margin-top:10px}
+ .studio-agent-hook-manual>button{justify-self:start}
+ .studio-agent-hook-path,.studio-agent-hook-command{font:11px/1.6 var(--studio-mono);overflow-wrap:anywhere;white-space:normal;user-select:text}
+ .studio-agent-hook-notes{display:grid;gap:7px;padding-top:4px}
+ @container studio-workspace (max-width:640px){:scope.studio-topbar .studio-top-actions>.studio-agent-hook-trigger[data-mh-button]{padding:0 7px;gap:7px}}
+ @media(max-width:540px){[data-slot=dialog-content].studio-agent-hook-dialog{padding:20px 16px}.studio-agent-hook-item{padding:12px 0}.studio-agent-hook-global>div:last-child{flex-wrap:wrap}}
+}

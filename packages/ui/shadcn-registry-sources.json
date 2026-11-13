@@ -1,0 +1,77 @@
+[
+  {
+    "component": "button",
+    "registryPath": "registry/new-york-v4/ui/button.tsx",
+    "sha256": "79dd6f75f8136394442202d6b8b922fb269eaad0a5dba579397c9d5b41f893bb"
+  },
+  {
+    "component": "input",
+    "registryPath": "registry/new-york-v4/ui/input.tsx",
+    "sha256": "0c9457181f6ddc80969bcf854e92c362903a55b6e889fbef3fd85343ecc4af5b"
+  },
+  {
+    "component": "textarea",
+    "registryPath": "registry/new-york-v4/ui/textarea.tsx",
+    "sha256": "5cafcfeeee29534f449387a16b585f5923d2faab1a0cdc50a874416b175f59ce"
+  },
+  {
+    "component": "label",
+    "registryPath": "registry/new-york-v4/ui/label.tsx",
+    "sha256": "344bde38b8531615dbf8e14af3895517c24d8ef6ce56ddeda7e2e6fe4b5d0c00"
+  },
+  {
+    "component": "badge",
+    "registryPath": "registry/new-york-v4/ui/badge.tsx",
+    "sha256": "13a9380dfff853ee730c14a52df49f22aecd31f40f2998d7c1e7ec458b6e1650"
+  },
+  {
+    "component": "separator",
+    "registryPath": "registry/new-york-v4/ui/separator.tsx",
+    "sha256": "ad7d5403fe337160e41dbf04147896e448ae3a747b8d06660d627d74d60021bc"
+  },
+  {
+    "component": "dialog",
+    "registryPath": "registry/new-york-v4/ui/dialog.tsx",
+    "sha256": "2ade6074e5fad0a4eb171ead44c43d3301a3c83d186d7236fb1fdbea80ee556b"
+  },
+  {
+    "component": "tooltip",
+    "registryPath": "registry/new-york-v4/ui/tooltip.tsx",
+    "sha256": "611e4305879b2773eafe76bf3c5caa69d8e47367fd97887a71634a27828f4433"
+  },
+  {
+    "component": "popover",
+    "registryPath": "registry/new-york-v4/ui/popover.tsx",
+    "sha256": "3f99d3add6c9fa4f03721e81297ee10e1310785ee1d9d9d4c82a114d84ab0757"
+  },
+  {
+    "component": "dropdown-menu",
+    "registryPath": "registry/new-york-v4/ui/dropdown-menu.tsx",
+    "sha256": "d954efb735f13734751207ad22cb0cddd7f6ec53c59d16675d103dae08cb61fb"
+  },
+  {
+    "component": "select",
+    "registryPath": "registry/new-york-v4/ui/select.tsx",
+    "sha256": "962830436bd0b7ee50e556f0747e277d6a86869ed27d167516346b15f26309d8"
+  },
+  {
+    "component": "checkbox",
+    "registryPath": "registry/new-york-v4/ui/checkbox.tsx",
+    "sha256": "ba0ac64064e2d8fa7299d53e9e84b9a4772fef8dd4cf6170c56d3030a1d69941"
+  },
+  {
+    "component": "switch",
+    "registryPath": "registry/new-york-v4/ui/switch.tsx",
+    "sha256": "743676f33f823ffa8008bbd5eb94cb68e227599447d60e132a202291a395f8e4"
+  },
+  {
+    "component": "tabs",
+    "registryPath": "registry/new-york-v4/ui/tabs.tsx",
+    "sha256": "e1df6e2f95ece373ca909c1d54b8ba8cf4c47dd425c1784bbb9a01c38dd0936b"
+  },
+  {
+    "component": "slider",
+    "registryPath": "registry/new-york-v4/ui/slider.tsx",
+    "sha256": "6a531f6182de6efec2c25d30a7626b66cbf11cf52d505e47f907124934f7188e"
+  }
+]

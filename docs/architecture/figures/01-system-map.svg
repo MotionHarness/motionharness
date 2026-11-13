@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="910" viewBox="0 0 1280 910">
+<title>从创作意图到画面</title><desc>这张图表示职责与数据流；CLI 在背后组织文件、运行服务和历史。</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#71829A" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="910" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">01</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">从创作意图到画面</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">这张图表示职责与数据流；CLI 在背后组织文件、运行服务和历史。</text>
+<rect x="360" y="120" width="560" height="95" rx="16" fill="#EEF2F7" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="360" y="136" width="5" height="63" rx="2" fill="#617189" stroke="none" stroke-width="1.5"/>
+<text x="382" y="157" font-size="23" fill="#617189" font-weight="650" text-anchor="start">后期人员 + AI Agent</text>
+<text x="382" y="192" font-size="20" fill="#182840" font-weight="400" text-anchor="start">表达意图、编写动效、调整参数与素材</text>
+<path d="M 640 215 L 640 241 L 216 241 L 216 275" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 640 215 L 640 275" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 640 241 L 1064 241 L 1064 275" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="56" y="275" width="320" height="118" rx="16" fill="#EEF2FF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="291" width="5" height="86" rx="2" fill="#4263DB" stroke="none" stroke-width="1.5"/>
+<text x="78" y="312" font-size="23" fill="#4263DB" font-weight="650" text-anchor="start">源码 + 组件契约</text>
+<text x="78" y="347" font-size="20" fill="#182840" font-weight="400" text-anchor="start">组件如何画</text>
+<text x="78" y="376" font-size="20" fill="#182840" font-weight="400" text-anchor="start">哪些内容允许编辑</text>
+<rect x="480" y="275" width="320" height="118" rx="16" fill="#E8F7F3" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="480" y="291" width="5" height="86" rx="2" fill="#087F79" stroke="none" stroke-width="1.5"/>
+<text x="502" y="312" font-size="23" fill="#087F79" font-weight="650" text-anchor="start">作品数据 Document</text>
+<text x="502" y="347" font-size="20" fill="#182840" font-weight="400" text-anchor="start">实例参数、结构和关键帧</text>
+<text x="502" y="376" font-size="20" fill="#182840" font-weight="400" text-anchor="start">描述这份作品的当前内容</text>
+<rect x="904" y="275" width="320" height="118" rx="16" fill="#FFF4DF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="904" y="291" width="5" height="86" rx="2" fill="#A76A17" stroke="none" stroke-width="1.5"/>
+<text x="926" y="312" font-size="23" fill="#A76A17" font-weight="650" text-anchor="start">素材原件</text>
+<text x="926" y="347" font-size="20" fill="#182840" font-weight="400" text-anchor="start">图片、视频、字体</text>
+<text x="926" y="376" font-size="20" fill="#182840" font-weight="400" text-anchor="start">每次使用明确的资源版本</text>
+<path d="M 216 393 L 216 463" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 640 393 L 640 463" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="56" y="463" width="320" height="118" rx="16" fill="#EEF2FF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="479" width="5" height="86" rx="2" fill="#4263DB" stroke="none" stroke-width="1.5"/>
+<text x="78" y="500" font-size="23" fill="#4263DB" font-weight="650" text-anchor="start">Builder 构建工具</text>
+<text x="78" y="535" font-size="20" fill="#182840" font-weight="400" text-anchor="start">编译代码</text>
+<text x="78" y="564" font-size="20" fill="#182840" font-weight="400" text-anchor="start">在浏览器中收集可编辑契约</text>
+<rect x="480" y="463" width="320" height="118" rx="16" fill="#F2ECFA" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="480" y="479" width="5" height="86" rx="2" fill="#7650B1" stroke="none" stroke-width="1.5"/>
+<text x="502" y="500" font-size="23" fill="#7650B1" font-weight="650" text-anchor="start">Runtime 运行引擎</text>
+<text x="502" y="535" font-size="20" fill="#182840" font-weight="400" text-anchor="start">组合代码、数据和资源</text>
+<text x="502" y="564" font-size="20" fill="#182840" font-weight="400" text-anchor="start">完全按 MotionHarness 时间生成画面</text>
+<path d="M 376 523 L 480 523" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="428" y="503" font-size="17" fill="#516176" font-weight="400" text-anchor="middle">代码</text>
+<path d="M 1064 393 L 1064 427 L 850 427 L 850 523 L 800 523" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="960" y="419" font-size="17" fill="#516176" font-weight="400" text-anchor="middle">按版本读取</text>
+<path d="M 640 581 L 640 626 L 388 626 L 388 663" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 640 626 L 960 626 L 960 663" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="192" y="663" width="392" height="112" rx="16" fill="#E8F7F3" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="192" y="679" width="5" height="80" rx="2" fill="#087F79" stroke="none" stroke-width="1.5"/>
+<text x="214" y="700" font-size="23" fill="#087F79" font-weight="650" text-anchor="start">Studio 创作界面 / Agent</text>
+<text x="214" y="735" font-size="20" fill="#182840" font-weight="400" text-anchor="start">查看预览，继续修改作品</text>
+<rect x="744" y="663" width="432" height="112" rx="16" fill="#F2ECFA" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="744" y="679" width="5" height="80" rx="2" fill="#7650B1" stroke="none" stroke-width="1.5"/>
+<text x="766" y="700" font-size="23" fill="#7650B1" font-weight="650" text-anchor="start">Renderer 导出器</text>
+<text x="766" y="735" font-size="20" fill="#182840" font-weight="400" text-anchor="start">捕获准备好的画面，输出 PNG / MP4</text>
+<rect x="56" y="813" width="1168" height="58" rx="16" fill="#E9EEF7" stroke="none" stroke-width="1.5"/>
+<text x="640" y="850" font-size="22" fill="#182840" font-weight="550" text-anchor="middle">CLI：管理工作区、文件、依赖、资源和 Checkpoint</text>
+</svg>

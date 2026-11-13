@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>MotionHarness background playback check</title>
+<style>body{margin:0;background:#222}video{display:block;width:100vw;height:90vh}button{height:36px}</style>
+<video id="media" preload="auto" playsinline></video><button id="play">Start playback check</button>
+<script>
+const media=document.getElementById('media');
+let error=null,started=false,observedFrames=0,lastTime=null,maxFrameGap=0;
+media.src=__MEDIA_URL__;
+media.addEventListener('error',()=>{error={code:media.error?.code??null,message:media.error?.message||'Media error'};});
+document.getElementById('play').onclick=()=>{media.play().then(()=>{started=true;},cause=>{error={name:cause.name,message:cause.message};});};
+if(media.requestVideoFrameCallback){
+ const frame=(_now,metadata)=>{observedFrames++;if(lastTime!==null)maxFrameGap=Math.max(maxFrameGap,metadata.mediaTime-lastTime);lastTime=metadata.mediaTime;if(!media.ended)media.requestVideoFrameCallback(frame);};
+ media.requestVideoFrameCallback(frame);
+}
+window.playbackReceipt=()=>{
+ const quality=media.getVideoPlaybackQuality?.();
+ return {completed:started&&media.ended,started,currentTime:media.currentTime,duration:Number.isFinite(media.duration)?media.duration:null,
+   totalVideoFrames:quality?.totalVideoFrames??null,droppedVideoFrames:quality?.droppedVideoFrames??null,
+   observedVideoFrameCallbacks:observedFrames,maxObservedMediaGap:maxFrameGap,error,
+   environment:'isolated-headless-browser',audioOutput:'suppressed',listeningVerified:false,visualQualityVerified:false};
+};
+</script>

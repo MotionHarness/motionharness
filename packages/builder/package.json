@@ -1,0 +1,53 @@
+{
+  "name": "@motionharness/builder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Controlled MotionHarness build configuration parsing and future host build tooling",
+  "license": "GPL-3.0-only",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "pnpm run test:run",
+    "test:run": "vitest run tests"
+  },
+  "dependencies": {
+    "@motionharness/sdk": "workspace:*",
+    "@motionharness/project-format": "workspace:*",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.180.0",
+    "@motionharness/core": "workspace:*",
+    "postcss": "8.5.26",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "8.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@motionharness/studio": "workspace:*",
+    "vitest": "4.1.11"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "packages/builder"
+  }
+}

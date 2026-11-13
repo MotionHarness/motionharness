@@ -1,0 +1,62 @@
+--- a/libavcodec/libkvazaar.c
++++ b/libavcodec/libkvazaar.c
+@@ -55,10 +55,10 @@
+     kvz_config *cfg = NULL;
+     kvz_encoder *enc = NULL;
+ 
+-    /* Kvazaar requires width and height to be multiples of eight. */
+-    if (avctx->width % 8 || avctx->height % 8) {
++    /* MotionHarness 2026-11-05: accept even output sizes; pad input below. */
++    if (avctx->width % 2 || avctx->height % 2) {
+         av_log(avctx, AV_LOG_ERROR,
+-               "Video dimensions are not a multiple of 8 (%dx%d).\n",
++               "Video dimensions are not even (%dx%d).\n",
+                avctx->width, avctx->height);
+         return AVERROR(ENOSYS);
+     }
+@@ -198,7 +198,11 @@
+         }
+ 
+         // Allocate input picture for kvazaar.
+-        input_pic = ctx->api->picture_alloc(frame->width, frame->height);
++        /* MotionHarness 2026-11-05: Kvazaar encodes 8-pixel blocks and its
++         * API requires padded input, as used by its own CLI. The config keeps
++         * the authored size, which becomes the HEVC conformance window. */
++        input_pic = ctx->api->picture_alloc(FFALIGN(frame->width, 8),
++                                             FFALIGN(frame->height, 8));
+         if (!input_pic) {
+             av_log(avctx, AV_LOG_ERROR, "Failed to allocate picture.\n");
+             retval = AVERROR(ENOMEM);
+@@ -214,14 +218,29 @@
+                 NULL,
+             };
+             int dst_linesizes[4] = {
+-              frame->width,
+-              frame->width / 2,
+-              frame->width / 2,
++              input_pic->stride,
++              input_pic->stride / 2,
++              input_pic->stride / 2,
+               0
+             };
+             av_image_copy2(dst, dst_linesizes,
+                            frame->data, frame->linesize,
+                            frame->format, frame->width, frame->height);
++            /* Replicate edge pixels into the internal block padding. */
++            for (int plane = 0; plane < 3; plane++) {
++                const int shift = plane != 0;
++                const int width = frame->width >> shift;
++                const int height = frame->height >> shift;
++                const int padded_height = input_pic->height >> shift;
++                const int stride = dst_linesizes[plane];
++                for (int y = 0; y < height; y++) {
++                    uint8_t *row = dst[plane] + y * stride;
++                    memset(row + width, row[width - 1], stride - width);
++                }
++                for (int y = height; y < padded_height; y++)
++                    memcpy(dst[plane] + y * stride,
++                           dst[plane] + (height - 1) * stride, stride);
++            }
+         }
+ 
+         input_pic->pts = frame->pts;

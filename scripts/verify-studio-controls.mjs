@@ -1,0 +1,437 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { chromium } from 'playwright-core';
+import { createServer } from 'node:http';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findBrowserExecutable } from './browser-executable.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = resolve(process.argv[2] ?? resolve(root, '.tmp/studio-controls'));
+await mkdir(output, { recursive: true });
+await build({
+  entryPoints: { controls: resolve(root, 'packages/studio/fixtures/controls.tsx'), ui: resolve(root, 'packages/ui/fixtures/foundation.tsx'), notices: resolve(root, 'packages/studio/fixtures/notices.tsx'), 'ui-notices': resolve(root, 'packages/ui/fixtures/notices.tsx'), glass: resolve(root, 'packages/studio/fixtures/glass.tsx') },
+  outdir: output, bundle: true, format: 'esm', jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"', __MH_PERF__: 'false' },
+});
+const studioHtml = (await readFile(resolve(root, 'packages/studio/fixtures/controls.html'), 'utf8'))
+  .replace('</head>', '<link rel="stylesheet" href="/controls.css"></head>').replace('src="./controls.tsx"', 'src="/controls.js"');
+const uiHtml = (await readFile(resolve(root, 'packages/ui/fixtures/index.html'), 'utf8'))
+  .replace('</head>', '<link rel="stylesheet" href="/ui.css"></head>').replace('src="./foundation.tsx"', 'src="/ui.js"');
+const noticeHtml = (await readFile(resolve(root, 'packages/studio/fixtures/notices.html'), 'utf8'))
+  .replace('</head>', '<link rel="stylesheet" href="/notices.css"></head>').replace('src="./notices.tsx"', 'src="/notices.js"');
+const uiNoticeHtml = (await readFile(resolve(root, 'packages/ui/fixtures/notices.html'), 'utf8'))
+  .replace('</head>', '<link rel="stylesheet" href="/ui-notices.css"></head>').replace('src="./notices.tsx"', 'src="/ui-notices.js"');
+const glassHtml='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/glass.css"><style>body{margin:0}</style></head><body><div id="root"></div><script type="module" src="/glass.js"></script></body></html>';
+const server = createServer(async (request, response) => {
+  try {
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (['/controls.js', '/controls.css', '/ui.js', '/ui.css', '/notices.js', '/notices.css', '/ui-notices.js', '/ui-notices.css', '/glass.js', '/glass.css'].includes(pathname)) {
+      response.setHeader('Content-Type', pathname.endsWith('.css') ? 'text/css' : 'text/javascript');
+      response.end(await readFile(resolve(output, pathname.slice(1))));
+    } else {
+      response.setHeader('Content-Type', 'text/html');
+      response.end(({ '/ui': uiHtml, '/notices': noticeHtml, '/ui-notices': uiNoticeHtml, '/glass': glassHtml })[pathname] ?? studioHtml);
+    }
+  } catch (error) { response.writeHead(500); response.end(String(error)); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}`;
+const report = { status: 'running', checks: [], geometry: [], errors: [] };
+let browser, page;
+const box = async locator => { const value = await locator.boundingBox(); assert(value, 'Expected a visible control'); return value; };
+const settle = locator => locator.evaluate(async element => { await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))); });
+const close = (actual, expected, label) => assert(Math.abs(actual - expected) < .1, `${label}: ${actual} versus ${expected}`);
+
+async function checkZoom(group, label) {
+  const thumb = group.getByRole('slider', { name: '时间线缩放', exact: true });
+  const measure = () => group.evaluate(element => {
+    // Floating menus can reposition between separate protocol calls.
+    const rect = selector => {
+      const { x, width } = (selector ? element.querySelector(selector) : element).getBoundingClientRect();
+      return { x, width };
+    };
+    return { group: rect(), thumb: rect('[role="slider"]'), minus: rect('[aria-label="缩小时间轴"]'), plus: rect('[aria-label="放大时间轴"]') };
+  });
+  await thumb.press('Home');
+  const first = await measure();
+  const left = first.thumb.x - first.minus.x - first.minus.width;
+  await thumb.press('End');
+  const last = await measure();
+  // The live scale label can reflow the toolbar; measure travel within the group.
+  const right = last.plus.x - last.thumb.x - last.thumb.width, travel = (last.thumb.x - last.group.x) - (first.thumb.x - first.group.x);
+  const grip = await thumb.evaluate(element => {
+    const style = getComputedStyle(element, '::before');
+    return { horizontal: -parseFloat(style.left), vertical: -parseFloat(style.top) };
+  });
+  report.geometry.push({ label, left, right, travel, grip });
+  assert(grip.horizontal >= 6 && grip.vertical >= 8 && Math.min(left, right) + .1 >= Math.max(8, grip.horizontal), label+': the full pointer grip must clear both adjacent buttons');
+  assert(travel >= 64, `${label}: preserve useful fader travel`);
+  await thumb.press('Home');
+  const start = await box(thumb), y = start.y + start.height / 2 + 8;
+  // Drag just outside the visible cap: the grip must remain easy to acquire.
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-slot'), { x: start.x + start.width / 2, y }), 'slider-thumb', `${label}: enlarged grip receives the pointer`);
+  await page.mouse.move(start.x + start.width / 2, y);
+  await page.mouse.down();
+  close(Number(await thumb.getAttribute('aria-valuenow')), 0, `${label}: acquiring the grip does not jump the scale`);
+  await page.mouse.move(start.x + start.width / 2 + 45, y, { steps: 6 });
+  await page.mouse.up();
+  assert(Number(await thumb.getAttribute('aria-valuenow')) > 0, `${label}: enlarged grip must drag`);
+  await group.getByRole('button', { name: '适配时间轴' }).click();
+  close(Number(await thumb.getAttribute('aria-valuenow')), 0, `${label}: fit resets scale`);
+}
+
+async function checkNotices(path, source) {
+  await page.goto(url + path);
+  for (const theme of ['light', 'dark']) for (const size of ['wide', 'narrow']) {
+    const fixture = page.getByTestId(`${theme}-${size}-notices`), frame = fixture.getByTestId('notice-frame');
+    const viewport = frame.locator('[data-slot="notice-viewport"]'), cards = viewport.locator('[data-slot="notice"]');
+    await cards.last().waitFor(); assert.equal(await cards.count(), 4);
+    const scene = await fixture.getByTestId('notice-scene').elementHandle();
+    assert.equal(await scene.evaluate(element => element.querySelectorAll('[data-slot="notice"]').length), 0);
+    const start = await box(viewport), bounds = await box(frame);
+    assert(start.x >= bounds.x + 11.9 && start.x + start.width <= bounds.x + bounds.width - 11.9, `${source} ${theme} ${size}: notices stay within monitor edges`);
+    const cardStyle = await cards.first().evaluate(element => ({ background: getComputedStyle(element).backgroundColor, font: getComputedStyle(element).fontSize }));
+    assert.equal(cardStyle.font, '12px');
+    await fixture.getByRole('button', { name: '缩放场景' }).click();
+    const scaled = await box(viewport); close(scaled.x, start.x, 'notice x after scene zoom'); close(scaled.width, start.width, 'notice width after scene zoom');
+    await fixture.getByRole('button', { name: '重试', exact: true }).click(); assert.equal(await frame.getAttribute('data-retries'), '1');
+    await fixture.getByRole('button', { name: '复制建议', exact: true }).click(); await fixture.getByText('已复制', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.__noticeCopied.at(-1)), '让这个元素的位置可以拖动调整。');
+    const error = fixture.getByRole('alert'); await error.locator('summary').click();
+    assert.match(await error.locator('pre').textContent(), /原始素材-29\.tsx:42:8/);
+    const scale = await frame.getAttribute('data-scale');
+    await error.locator('pre').hover(); await page.mouse.wheel(0, 140); await page.waitForTimeout(80);
+    assert.equal(await frame.getAttribute('data-scale'), scale, 'diagnostic scrolling must not zoom or pan the scene');
+    if (source === 'studio') {
+      const noticeBounds = await box(viewport), controls = await box(frame.locator('.studio-view-controls'));
+      report.geometry.push({ label: `${theme} ${size} notice layout`, notices: noticeBounds, controls, frame: bounds });
+      assert(noticeBounds.y + noticeBounds.height <= controls.y, 'scrolling notices must leave monitor controls available');
+      await frame.getByRole('button', { name: '适合画布', exact: true }).click({ timeout: 5000 });
+    }
+    await error.locator('summary').click();
+    await viewport.evaluate(element => { element.scrollTop = 0; });
+    await frame.screenshot({ path: resolve(output, `${source}-${theme}-${size}-notices.png`) });
+    await fixture.getByRole('button', { name: '切换主题', exact: true }).click();
+    const afterTheme = await cards.first().evaluate(element => ({
+      background: getComputedStyle(element).backgroundColor,
+      theme: element.closest('[data-mh-ui-theme]')?.getAttribute('data-mh-ui-theme'),
+    }));
+    assert.equal(afterTheme.theme, theme === 'dark' ? 'light' : 'dark');
+    assert.notEqual(afterTheme.background, cardStyle.background);
+    assert.equal(await frame.getAttribute('data-mounts'), '1'); assert.equal(await frame.getAttribute('data-interactions'), '0');
+    assert(await scene.evaluate(element => element.isConnected), 'theme and notice changes retain the scene');
+    await fixture.getByRole('button', { name: '关闭编辑提示', exact: true }).click(); assert.equal(await cards.count(), 3);
+    report.checks.push(`${source} ${theme} ${size}: themed unscaled stack, diagnostics/retry/copy/dismiss, scene identity and gesture isolation`);
+  }
+}
+
+async function checkGlassOwnership() {
+  const filter = locator => locator.evaluate(node => getComputedStyle(node).backdropFilter);
+  const audit = async label => {
+    const failures = await page.evaluate(() => {
+      const owners = '[data-mh-ui-backdrop],[data-mh-ui-glass],[data-slot="notice"],[data-slot="popover-content"],[data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="select-content"],[data-slot="tooltip-content"],[data-slot="dialog-overlay"]';
+      const active = node => getComputedStyle(node).backdropFilter !== 'none';
+      const name = node => node.getAttribute('data-testid') || node.getAttribute('data-slot') || node.className;
+      return [...document.querySelectorAll(owners)].filter(node => !node.closest('[data-mh-scene]') && node.getBoundingClientRect().width && node.getBoundingClientRect().height).flatMap(node => {
+        const errors = [];
+        for (const pseudo of ['::before', '::after']) if (getComputedStyle(node, pseudo).backdropFilter !== 'none') errors.push(`${name(node)} filters its ${pseudo}`);
+        if (active(node)) for (let parent = node.parentElement; parent; parent = parent.parentElement) if (active(parent)) errors.push(`${name(node)} filters inside ${name(parent)}`);
+        return errors;
+      });
+    });
+    assert.deepEqual(failures, [], label + ': filters belong to independent surfaces, with no filtered pseudo-elements');
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [1500, 640]) for (const mode of ['standard', 'pro']) for (const theme of ['dark', 'light']) {
+    const label = `${mode}/${theme}/${width}`;
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(url + '/glass?mode=' + mode);
+    if (theme === 'light') await page.getByRole('button', { name: '切换验收主题' }).click();
+    const dock = page.locator('.studio-right-dock');
+    if (!(await dock.isVisible())) await page.locator('[data-telemetry-id="dock.handle"]').click();
+    const scene = await page.getByTestId('authored-glass').elementHandle();
+    assert.equal(await filter(page.getByTestId('authored-glass')), 'blur(2px)', label + ': authored filters are unchanged');
+    assert.equal(await page.getByTestId('authored-glass').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', label + ': UI materials stop at the scene');
+    assert.equal(await filter(dock), width > 900 ? `blur(${theme === 'dark' ? 12 : 10}px) saturate(${theme === 'dark' ? 1.2 : 1.15})` : 'none');
+    assert.equal(await filter(page.getByTestId('dock-notice')), width > 900 ? 'none' : 'blur(7px)');
+    assert.equal(await filter(page.getByTestId('nested-glass')), width > 900 ? 'none' : `blur(${theme === 'dark' ? 12 : 10}px) saturate(${theme === 'dark' ? 1.2 : 1.15})`);
+    assert.equal(await filter(page.locator('.studio-agent-point')), 'none');
+    await audit(label);
+
+    await page.getByRole('button', { name: '玻璃浮层', exact: true }).click();
+    const popup = page.getByTestId('glass-popover');
+    await popup.waitFor();
+    assert.equal(await filter(popup), 'blur(10px) saturate(1.15)', label + ': portals retain their own blur');
+    assert.equal(await filter(popup.locator('[data-slot="notice"]')), 'none');
+    await audit(label + '/popover');
+    if (width === 1500 && mode === 'pro' && theme === 'dark') await page.screenshot({ path: resolve(output, 'glass-ownership.png') });
+    await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' });
+
+    await page.getByRole('button', { name: '玻璃菜单', exact: true }).click();
+    await page.getByRole('menuitem', { name: '玻璃子菜单', exact: true }).press('ArrowRight');
+    const submenu = page.locator('[data-slot="dropdown-menu-sub-content"]');
+    await submenu.waitFor();
+    assert.equal(await filter(submenu), 'blur(10px) saturate(1.15)');
+    assert.equal(await submenu.evaluate(node => Boolean(node.parentElement.closest('[data-slot="dropdown-menu-content"]'))), false, label + ': submenu is outside its parent glass');
+    await audit(label + '/submenu');
+    await page.getByRole('menuitem', { name: '子菜单操作', exact: true }).click();
+    await submenu.waitFor({ state: 'hidden' });
+    assert(await page.getByRole('button', { name: '玻璃菜单', exact: true }).evaluate(node => node === document.activeElement), label + ': submenu selection returns focus to its trigger');
+    assert.equal(await page.getByRole('combobox', { name: '玻璃选项' }).textContent(), '选项二', label + ': portalled submenu retains selection');
+
+    await page.getByRole('combobox', { name: '玻璃选项' }).click();
+    assert.equal(await filter(page.locator('[data-slot="select-content"]')), 'blur(10px) saturate(1.15)');
+    await audit(label + '/select');
+    await page.getByRole('option', { name: '选项一', exact: true }).click();
+    await page.getByRole('button', { name: '玻璃提示', exact: true }).hover();
+    const tooltip = page.getByTestId('glass-tooltip');
+    await tooltip.waitFor(); assert.equal(await filter(tooltip), 'blur(7px)');
+    await audit(label + '/tooltip');
+    await page.keyboard.press('Escape'); await tooltip.waitFor({ state: 'hidden' });
+
+    for (const glass of [true, false]) {
+      await page.getByRole('button', { name: glass ? '玻璃弹窗' : '普通弹窗', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: '材质弹窗' });
+      await dialog.waitFor();
+      assert.equal(await filter(page.locator('[data-slot="dialog-overlay"]')), glass ? 'none' : 'blur(3px)');
+      assert.equal(await filter(page.getByTestId('dialog-notice')), glass ? 'none' : 'blur(7px)');
+      await audit(label + '/dialog/' + glass);
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden' });
+    }
+    if (mode === 'pro' && width > 900) {
+      await page.getByRole('button', { name: '组件', exact: true }).click();
+      const panel = page.locator('.studio-tool-panel');
+      assert((await filter(panel)).includes('blur('));
+      await audit(label + '/tool-panel');
+      await page.getByRole('button', { name: '展开工具栏', exact: true }).click();
+      assert.equal(await filter(panel), 'none', label + ': an expanded solid panel has no filter');
+      await page.getByRole('button', { name: '收起工具栏', exact: true }).click();
+      await page.getByRole('button', { name: '选择', exact: true }).click();
+    }
+    assert(await scene.evaluate(node => node.isConnected), label + ': material changes preserve the scene');
+    report.checks.push(label + ': dock, nested tags/notes, portal/submenu/select/tooltip, glass/solid dialog and scene isolation');
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+}
+
+try {
+  browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
+  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  page.setDefaultTimeout(15000);
+  await page.addInitScript(() => {
+    window.__noticeCopied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.__noticeCopied.push(text); } } });
+  });
+  page.on('pageerror', error => report.errors.push(error.message));
+  await page.goto(url);
+  for (const theme of ['light', 'dark']) {
+    const fixture = page.getByTestId(`${theme}-wide`), transport = fixture.locator('.studio-transport');
+    const reference = await box(transport.getByRole('button', { name: '运动曲线' }));
+    const sizes = await transport.locator('[data-slot="button"], [data-slot="button-group"][data-variant="joined"]').evaluateAll(elements => elements.map(element => ({
+      label: element.getAttribute('aria-label') ?? element.textContent,
+      height: element.getBoundingClientRect().height,
+      role:element.closest('.studio-zoom-group')?'zoom':element.matches('.studio-transport-play')?'play':'tool',
+    })).filter(value => value.height > 0));
+    report.geometry.push({ label: `${theme} transport`, reference: reference.height, sizes });
+    close(reference.height,28,theme+' editing tool height');
+    for (const size of sizes) close(size.height, reference.height,theme+' '+size.label+' height');
+    await checkZoom(transport.locator('.studio-zoom-group'), `${theme} inline zoom`);
+    const viewport = fixture.locator('[data-studio-chrome].studio-view-controls');
+    const track = await box(viewport.locator('[data-slot="slider-track"]'));
+    close(track.height, 2, `${theme}: monitor zoom rail`);
+    assert.equal(await viewport.locator('[data-slot="slider-track"]').evaluate(element => getComputedStyle(element).backgroundColor), theme === 'light' ? 'rgba(30, 34, 40, 0.14)' : 'rgba(255, 255, 255, 0.14)');
+    const monitor = viewport.getByRole('slider', { name: '监视器画面缩放' });
+    await monitor.press('End'); assert.equal(await viewport.locator('[data-slot="fader-readout"]').textContent(), '250%');
+    await monitor.press('Home'); assert.equal(await viewport.locator('[data-slot="fader-readout"]').textContent(), '50%');
+    await viewport.getByRole('button', { name: '适合画布' }).click();
+    assert.equal(await viewport.locator('[data-slot="fader-readout"]').textContent(), '100%');
+    await transport.screenshot({ path: resolve(output, `${theme}-toolbar.png`) });
+    await viewport.screenshot({ path: resolve(output, `${theme}-monitor.png`) });
+    report.checks.push(`${theme}: toolbar button dimensions, fader clearance/travel/grip, and monitor rail/zoom`);
+
+    const compact = page.getByTestId(`${theme}-compact`);
+    await compact.getByRole('button', { name: '时间线缩放', exact: true }).click();
+    const popup = page.getByRole('dialog', { name: '时间线缩放', exact: true });
+    await settle(popup);
+    await checkZoom(popup.locator('.studio-zoom-group'), `${theme} popup zoom`);
+    await popup.screenshot({ path: resolve(output, `${theme}-zoom-popup.png`) });
+    await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' });
+    await compact.getByRole('button', { name: '更多工具' }).click();
+    const menu = page.getByRole('dialog', { name: '更多工具', exact: true });
+    await settle(menu);
+    const rows = await menu.locator('[data-slot="button"]').evaluateAll(elements => elements.map(element => element.getBoundingClientRect()).filter(rect => rect.height > 0).map(rect => ({ width: rect.width, height: rect.height })));
+    assert(rows.length >= 4);
+    for (const row of rows) { close(row.height, 36, `${theme} menu row height`); close(row.width, rows[0].width, `${theme} menu row width`); }
+    await menu.screenshot({ path: resolve(output, `${theme}-menu.png`) });
+    await compact.getByRole('button', { name: '更多工具' }).click(); await menu.waitFor({ state: 'hidden' });
+    report.checks.push(`${theme}: compact zoom popup and uniform overflow menu rows`);
+
+    // The current transport keeps zoom separate from the overflow tools.
+    // Exercise its real responsive presentation before opening that menu.
+    await fixture.locator('.fixture-workspace').evaluate(element => { element.style.width = '420px'; });
+    const zoomTrigger=transport.getByRole('button',{name:'时间线缩放',exact:true});
+    await zoomTrigger.waitFor({state:'visible'});await zoomTrigger.click();
+    const zoomPopup=page.getByRole('dialog',{name:'时间线缩放',exact:true});await settle(zoomPopup);
+    await checkZoom(zoomPopup.locator('.studio-zoom-group'),`${theme} narrow transport zoom`);
+    // Escape is covered by the dedicated compact popup above. Here close with
+    // its trigger so the just-used Fit button's tooltip cannot own that key.
+    await zoomTrigger.click();await zoomPopup.waitFor({state:'hidden'});
+    const more = transport.getByRole('button', { name: '更多时间线工具', exact: true });
+    await more.click();
+    const overflow = page.getByRole('dialog', { name: '更多时间线工具', exact: true });
+    await settle(overflow);
+    await overflow.screenshot({ path: resolve(output, `${theme}-transport-overflow.png`) });
+    await more.click(); await overflow.waitFor({ state: 'hidden' });
+    await fixture.locator('.fixture-workspace').evaluate(element => { element.style.width = '1200px'; });
+    report.checks.push(`${theme}: actual narrow transport retains usable zoom spacing`);
+  }
+
+  await page.goto(url + '/ui');
+  // A light surface must override a dark host, including its body-level portals.
+  await page.evaluate(() => { document.documentElement.style.colorScheme = 'dark'; });
+  await page.getByRole('tab', { name: '交互状态' }).click();
+  for (const theme of ['dark', 'light']) {
+    const standalone = await box(page.getByRole('button', { name: '打开菜单', exact: true }));
+    close(standalone.height, 30, `${theme}: standalone controls use the current dimensions without a skin opt-in`);
+    const compact=page.getByTestId('compact-instruments'),monitorFrame=compact.getByRole('group',{name:'紧凑监听栏',exact:true}),sizedGroup=compact.getByRole('group',{name:'紧凑音频控制',exact:true});
+    for(const control of [monitorFrame,sizedGroup,...await compact.getByRole('button').all()])close((await box(control)).height,28,`${theme}: compact controls share their native height`);
+    for(const control of [compact.getByRole('button',{name:'紧凑图标按钮',exact:true}),compact.getByRole('button',{name:'紧凑锁头',exact:true}),compact.getByRole('button',{name:'紧凑监听开关',exact:true})])close((await box(control)).width,28,`${theme}: compact icon buttons share their native width`);
+    assert.equal(await monitorFrame.evaluate(node=>getComputedStyle(node).borderRadius),await sizedGroup.evaluate(node=>getComputedStyle(node).borderRadius));
+    const expectedPrimary = theme === 'dark' ? '#ff6a1a' : '#e8621d';
+    for (const surface of await page.locator('[data-mh-ui]').all()) {
+      assert.equal(await surface.getAttribute('data-mh-ui-skin'), null);
+      assert.equal(await surface.evaluate(element => getComputedStyle(element).colorScheme), theme, `${theme}: surfaces and portals own their color scheme`);
+      assert.equal(await surface.evaluate(element => getComputedStyle(element).getPropertyValue('--mh-ui-primary').trim()), expectedPrimary);
+    }
+    for (const name of ['分段操作', '单个按钮', '带滑块的组合', '背景组合']) {
+      const group = await box(page.getByRole('group', { name, exact: true }));
+      close(group.height, standalone.height, `${theme} standalone UI group ${name}`);
+    }
+    const vertical = await box(page.getByRole('group', { name: '竖向分段', exact: true }));
+    close(vertical.height, standalone.height * 2, `${theme} vertical UI group`);
+    const fader = page.getByRole('slider', { name: '组合强度', exact: true });
+    const group = page.getByRole('group', { name: '带滑块的组合', exact: true });
+    await fader.press('Home');
+    const first = await box(fader), decrease = await box(group.getByRole('button', { name: '−', exact: true }));
+    await fader.press('End');
+    const last = await box(fader), increase = await box(group.getByRole('button', { name: '＋', exact: true }));
+    assert(first.x - decrease.x - decrease.width >= 11.9 && increase.x - last.x - last.width >= 11.9, `${theme}: library fader owns grouped endpoint clearance`);
+    const well = page.locator('[data-slot="fader"]').filter({ has: page.getByRole('slider', { name: '带背景滑帽', exact: true }) });
+    close((await box(well.locator('[data-slot="slider-track"]'))).height, 19.44, `${theme}: standalone fader retains its backplate`);
+    assert.equal(await well.locator('[data-slot="fader-readout"]').textContent(), '100%');
+    const wellGroup = page.getByRole('group', { name: '背景组合', exact: true });
+    const readout = await box(wellGroup.locator('[data-slot="fader-readout"]'));
+    assert(readout.x + readout.width <= (await box(wellGroup.getByRole('button', { name: '＋', exact: true }))).x, `${theme}: grouped readout stays clear of adjacent buttons`);
+    const upright = page.getByRole('slider', { name: '竖向滑帽', exact: true });
+    await upright.press('Home');
+    const low = await box(upright), frame = await box(page.locator('[data-slot="fader"][data-orientation="vertical"]'));
+    await upright.press('End');
+    const high = await box(upright);
+    assert(high.y - frame.y >= 11.9 && frame.y + frame.height - low.y - low.height >= 11.9, `${theme}: vertical faders retain endpoint clearance`);
+    await upright.press('Home');
+    const opener = page.getByRole('button', { name: '打开弹窗', exact: true });
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: '导出设置', exact: true });
+    await dialog.waitFor();
+    const dialogStyle = await dialog.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { primary: style.getPropertyValue('--mh-ui-primary').trim(), radius: style.borderRadius, animation: style.animationName,
+        titleFont: getComputedStyle(element.querySelector('[data-slot="dialog-title"]')).fontFamily };
+    });
+    assert.equal(dialogStyle.primary, expectedPrimary, `${theme}: body-level portals use the current palette`);
+    assert.equal(dialogStyle.radius, '14px');
+    assert.equal(dialogStyle.animation, 'mh-ui-dialog-unfold');
+    assert(!dialogStyle.titleFont.includes('Georgia'), `${theme}: standalone dialog uses current typography`);
+    await settle(dialog);
+    await dialog.screenshot({ path: resolve(output, `ui-${theme}-dialog.png`) });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(await opener.evaluate(element => element === document.activeElement), `${theme}: closing a dialog restores its opener`);
+    await page.getByRole('button', { name: '打开菜单', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    const menuStyle = await menu.evaluate(element => ({ radius: getComputedStyle(element).borderRadius, animation: getComputedStyle(element).animationName }));
+    assert.equal(menuStyle.radius, '10px');
+    assert.equal(menuStyle.animation, 'mh-ui-overlay-unfold');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: '编辑控件', exact: true }).click();
+    const dialFace = page.locator('[data-slot="dial-face"]');
+    assert.equal(await dialFace.evaluate(element => getComputedStyle(element).backgroundImage), 'none', `${theme}: dials use the current neutral surface`);
+    await settle(page.getByRole('tablist'));
+    await page.screenshot({ path: resolve(output, `ui-${theme}-editors.png`), fullPage: true });
+    await page.getByRole('tab', { name: '交互状态', exact: true }).click();
+    if (theme === 'dark') await page.getByRole('button', { name: '切换到亮色' }).click();
+  }
+  await page.evaluate(() => { document.documentElement.style.removeProperty('color-scheme'); });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: '打开弹窗', exact: true }).click();
+  const reducedDialog = page.getByRole('dialog', { name: '导出设置', exact: true });
+  assert.equal(await reducedDialog.evaluate(element => getComputedStyle(element).animationDuration), '0.001s');
+  await page.keyboard.press('Escape');
+  await reducedDialog.waitFor({ state: 'hidden' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  report.checks.push('standalone controls and body-level portals use the current skin in both themes without Studio; overlay motion, focus restoration and reduced motion');
+  report.checks.push('standalone UI groups preserve button dimensions; Fader owns endpoint clearance, vertical layout, backplate and readout in both themes');
+  await page.goto(url+'/ui');
+  for(const theme of ['dark','light']){
+    const toolbar=page.getByRole('group',{name:'毛玻璃预览工具栏'});
+    const material=await toolbar.evaluate(element=>({blur:getComputedStyle(element).backdropFilter,rim:getComputedStyle(element,'::before').backgroundImage,animation:getComputedStyle(element,'::before').animationName}));
+    assert(material.blur.includes(theme==='dark'?'blur(12px)':'blur(10px)'));
+    assert(material.rim.includes('radial-gradient'));
+    assert.equal(material.animation,'mh-ui-rim-flow');
+    const zoom=toolbar.getByRole('slider',{name:'毛玻璃工具栏缩放'});await zoom.press('End');
+    assert.equal(await toolbar.locator('[data-slot="fader-readout"]').textContent(),'250%');
+    await toolbar.getByRole('button',{name:'适合示例画面'}).click();
+    assert.equal(await toolbar.locator('[data-slot="fader-readout"]').textContent(),'100%');
+    await page.getByRole('button',{name:'切换示例标记'}).click();assert.equal(await page.locator('.material-stage [data-slot="connector-line"]').count(),0);
+    await page.getByRole('button',{name:'切换示例标记'}).click();assert.equal(await page.locator('.material-stage [data-slot="connector-line"]').count(),1);
+    await page.getByRole('slider',{name:'玻璃示例背景位置'}).press('End');
+    await page.getByRole('button',{name:'重播光线'}).click();
+    await page.locator('.material-gallery').evaluate(async element=>{await Promise.all(element.getAnimations({subtree:true}).filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})));});
+    await page.screenshot({path:resolve(output,`ui-${theme}-materials.png`),fullPage:true});
+    report.checks.push(`${theme}: standalone glass blur/rim, native zoom, selected corners, connectors and movable background`);
+    if(theme==='dark')await page.getByRole('button',{name:'切换到亮色'}).click();
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.locator('[data-slot="glass-toolbar"]').evaluate(element=>getComputedStyle(element,'::before').animationName),'none');
+  assert.equal(await page.locator('.material-stage [data-slot="connector-halo"]').evaluate(element=>getComputedStyle(element).display),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto(url+'/glass');
+  for(const theme of ['dark','light']){
+    await page.waitForFunction(theme=>document.querySelector('.studio-timeline-link')?.getAttribute('data-mh-ui-theme')===theme,theme);
+    const hud=page.locator('.studio-stage-hud');
+    assert((await hud.evaluate(element=>getComputedStyle(element).backdropFilter)).includes(theme==='dark'?'blur(12px)':'blur(10px)'));
+    const thread=page.locator('.studio-timeline-link [data-slot="connector-path"]');
+    assert.equal(await thread.evaluate(element=>getComputedStyle(element).stroke),theme==='dark'?'rgba(255, 255, 255, 0.55)':'rgb(149, 153, 159)');
+    const field=page.getByRole('textbox',{name:'写给 Agent 的修改要求'});
+    if(theme==='dark')await field.fill('玻璃在主题切换时保留输入');
+    assert.equal(await field.inputValue(),'玻璃在主题切换时保留输入');
+    await page.screenshot({path:resolve(output,`studio-${theme}-glass.png`),fullPage:true});
+    report.checks.push(`${theme}: actual WorkspaceShell HUD, To Agent glass and timeline thread share UI materials and retain the draft`);
+    if(theme==='dark')await page.getByRole('button',{name:'切换验收主题'}).click();
+  }
+  await page.setViewportSize({width:640,height:1000});
+  await page.screenshot({path:resolve(output,'studio-narrow-glass.png'),fullPage:true});
+  await page.goto(url+'/ui');
+  await page.setViewportSize({width:390,height:1100});
+  const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+  assert(widths.scroll<=widths.client+1,'material gallery fits a narrow viewport');
+  await page.screenshot({path:resolve(output,'ui-narrow-materials.png'),fullPage:true});
+  await page.setViewportSize({width:1500,height:1000});
+  await checkNotices('/ui-notices', 'ui');
+  await checkNotices('/notices', 'studio');
+  await checkGlassOwnership();
+  assert.deepEqual(report.errors, []);
+  report.status = 'passed';
+} catch (error) {
+  report.status = 'failed'; report.errors.push(String(error.stack ?? error));
+  await page?.screenshot({ path: resolve(output, 'failure.png'), fullPage: true }).catch(() => {});
+  throw error;
+} finally {
+  await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
+  await browser?.close(); await new Promise(resolve => server.close(resolve));
+  console.log(JSON.stringify(report, null, 2));
+}

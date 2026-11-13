@@ -1,0 +1,45 @@
+{
+  "name": "@motionharness/cli",
+  "version": "0.1.5",
+  "private": true,
+  "type": "module",
+  "description": "Rust MotionHarness daemon and transient JavaScript build tooling",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build:native": "cargo build --locked",
+    "test": "pnpm run test:run",
+    "release:local": "node release/build.mjs",
+    "test:release": "node --test release/media.test.mjs release/build-options.test.mjs release/release.test.mjs release/npm.test.mjs release/npm-update.test.mjs release/software-update.test.mjs release/windows.test.mjs",
+    "test:unit": "vitest run tests/composition-frame-host.test.tsx tests/bridge-export.test.tsx tests/software-update.test.tsx tests/project-recovery.test.ts tests/standard-scene.test.ts tests/standard-viewport.test.ts",
+    "test:run": "pnpm --filter @motionharness/bridge-davinci run build && pnpm run test:unit && cargo build --locked && cargo test --locked && node tests/run-native-tests.mjs",
+    "test:composition": "node tests/verify-composition.mjs"
+  },
+  "dependencies": {
+    "@motionharness/ui": "workspace:*",
+    "lucide-react": "1.47.0",
+    "@motionharness/studio": "workspace:*",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "vite": "8.2.2",
+    "@motionharness/builder": "workspace:*",
+    "@motionharness/core": "workspace:*",
+    "@motionharness/project-format": "workspace:*",
+    "@motionharness/sdk": "workspace:*",
+    "yaml": "2.8.2"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "devDependencies": {
+    "@motionharness/renderer": "workspace:*",
+    "@testing-library/react": "^16.3.0",
+    "jsdom": "^26.1.0",
+    "playwright-core": "1.62.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "products/cli"
+  }
+}

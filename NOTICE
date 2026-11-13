@@ -1,0 +1,13 @@
+MotionHarness
+Copyright 2026 MH contributors
+
+The SDK is MIT. The local application and selected supporting source are
+GPL-3.0-only. LICENSE defines the scope in this checkout. Each package includes
+its complete applicable license and its own third-party notices.
+
+Third-party code, fonts, assets and adapted components retain their licenses.
+Keep all third-party notices, including OpenFX, shadcn/ui and font notices.
+The media rebuild materials retain their scoped 0BSD license.
+
+Rights already granted for previously distributed versions, including under
+the Apache License, Version 2.0, are unaffected.

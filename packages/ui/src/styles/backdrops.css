@@ -1,0 +1,24 @@
+/* One filter on each surface, never on its clipped tint or reflected rim.
+   A child on glass keeps its fill and edges without filtering the same paint
+   again. Portalled menus remain independent surfaces outside that ancestry. */
+@scope ([data-mh-ui]) to ([data-mh-scene]) {
+ :where(:scope[data-mh-ui-backdrop],[data-mh-ui-backdrop],
+  :scope[data-mh-ui-glass]:not([data-mh-ui-glass="edge"]),[data-mh-ui-glass]:not([data-mh-ui-glass="edge"]),
+  [data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="select-content"],[data-slot="popover-content"],
+  [data-slot="tooltip-content"],[data-slot="notice"],[data-slot="dialog-overlay"]):where(:not([data-mh-ui-glass="edge"])){
+  --mh-ui-backdrop-filter:var(--mh-ui-glass-filter);
+  -webkit-backdrop-filter:var(--mh-ui-backdrop-filter);backdrop-filter:var(--mh-ui-backdrop-filter);
+  & :is([data-mh-ui-backdrop],[data-mh-ui-glass]:not([data-mh-ui-glass="edge"]),
+   [data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="select-content"],[data-slot="popover-content"],
+   [data-slot="tooltip-content"],[data-slot="notice"],[data-slot="dialog-overlay"]){
+   -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+ }
+ :where([data-mh-ui-backdrop="tag"]){--mh-ui-backdrop-filter:var(--mh-ui-tag-filter)}
+ :where([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="select-content"],[data-slot="popover-content"]){--mh-ui-backdrop-filter:var(--mh-ui-popover-filter)}
+ :where([data-slot="tooltip-content"],[data-slot="notice"]){--mh-ui-backdrop-filter:var(--mh-ui-soft-filter)}
+ :where([data-slot="dialog-overlay"]){--mh-ui-backdrop-filter:var(--mh-ui-veil-filter)}
+ :where(:scope[data-mh-ui-glass="edge"],[data-mh-ui-glass="edge"]){--mh-ui-backdrop-filter:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+ /* A glass dialog owns its blur; its sibling veil only dims the picture. */
+ :where([data-slot="dialog-overlay"]):has(+[data-slot="dialog-content"][data-mh-ui-glass]:not([data-mh-ui-glass="edge"])){--mh-ui-backdrop-filter:none}
+}

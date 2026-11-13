@@ -1,0 +1,149 @@
+//! Persistent, project-scoped browser entry points. Session credentials remain ephemeral.
+use super::files;
+use anyhow::{ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use base64::Engine;
+use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Instant};
+
+#[derive(Default)]
+pub struct ProjectEntries {
+    file: Option<PathBuf>,
+    projects: BTreeMap<String, PathBuf>,
+    pages: BTreeMap<(String, String), Instant>,
+    released_pages: BTreeMap<(String, String), Instant>,
+}
+#[derive(Serialize, Deserialize)]
+struct StoredEntries {
+    version: u32,
+    projects: BTreeMap<String, PathBuf>,
+}
+impl ProjectEntries {
+    pub fn load(file: PathBuf) -> Result<Self> {
+        let projects = match fs::read(&file) {
+            Ok(bytes) => {
+                let stored: StoredEntries = serde_json::from_slice(&bytes).context("Invalid project entry registry")?;
+                ensure!(stored.version == 1, "Unsupported project entry registry version");
+                ensure!(stored.projects.iter().all(|(token, path)| valid_token(token) && path.is_absolute()), "Invalid project entry registry");
+                stored.projects
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Self { file: Some(file), projects, pages: BTreeMap::new(), released_pages: BTreeMap::new() })
+    }
+    pub fn register(&mut self, directory: &Path) -> Result<String> {
+        let title = files::json(&directory.join("document.json")).ok().and_then(|value| value["title"].as_str().map(str::to_owned));
+        if let Some((token, _)) = self.projects.iter().find(|(_, path)| path.as_path() == directory) {
+            return Ok(entry_path(directory, token, title.as_deref()));
+        }
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes());
+        let mut projects = self.projects.clone();
+        projects.insert(token.clone(), directory.to_owned());
+        if let Some(file) = &self.file {
+            files::atomic_json(file, &StoredEntries { version: 1, projects: projects.clone() })?;
+        }
+        self.projects = projects;
+        Ok(entry_path(directory, &token, title.as_deref()))
+    }
+    pub fn directory(&self, token: &str) -> Option<PathBuf> {
+        self.projects.get(token).cloned()
+    }
+    pub fn retain_page(&mut self, token: &str, client: &str) -> Result<bool> {
+        let page = (token.to_owned(), client.to_owned());
+        self.has_pages();
+        self.released_pages.retain(|_, released| released.elapsed() < super::studio::SESSION_RETENTION);
+        if self.released_pages.contains_key(&page) { return Ok(false); }
+        ensure!(self.pages.len() < 4096 || self.pages.contains_key(&page), "Too many open project pages");
+        self.pages.insert(page, Instant::now());
+        Ok(true)
+    }
+    pub fn release_page(&mut self, token: &str, client: &str) -> bool {
+        let page = (token.to_owned(), client.to_owned());
+        let observed = self.pages.remove(&page).is_some();
+        // A heartbeat already in flight must not resurrect a closed page.
+        self.released_pages.insert(page, Instant::now());
+        observed
+    }
+    pub fn has_pages(&mut self) -> bool {
+        self.pages.retain(|_, seen| seen.elapsed() < super::studio::SESSION_RETENTION);
+        !self.pages.is_empty()
+    }
+}
+pub(super) fn valid_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || token.len() == 22 && token.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+/// The readable label is cosmetic. The capability remains the identity, so
+/// duplicate names and bookmarks made before a rename keep working.
+pub(super) fn entry_path(directory: &Path, token: &str, title: Option<&str>) -> String {
+    let name = title.filter(|name| !name.trim().is_empty())
+        .map(str::to_owned).unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let mut label = String::new();
+    for character in name.trim().chars().take(64) {
+        if character.is_alphanumeric() || character == '_' { label.push(character.to_ascii_lowercase()); }
+        else if !label.is_empty() && !label.ends_with('-') { label.push('-'); }
+    }
+    let label = label.trim_end_matches('-');
+    format!("/projects/{}/{token}", if label.is_empty() { "project" } else { label })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn entries_survive_restart_and_only_resolve_the_registered_project() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("projects.json");
+        let mut entries = ProjectEntries::load(file.clone())?;
+        let first = entries.register(root.path())?;
+        assert_eq!(entries.register(root.path())?, first);
+        let second = entries.register(&root.path().join("other"))?;
+        assert_ne!(first, second);
+        let restored = ProjectEntries::load(file)?;
+        assert_eq!(restored.directory(first.rsplit('/').next().unwrap()), Some(root.path().to_owned()));
+        assert_eq!(restored.directory("unknown"), None);
+        Ok(())
+    }
+    #[test]
+    fn names_are_readable_and_can_change_without_changing_identity() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut entries = ProjectEntries::default();
+        files::atomic_json(&root.path().join("document.json"), &serde_json::json!({"title":"新品发布 / 第一版"}))?;
+        let first = entries.register(root.path())?;
+        assert!(first.starts_with("/projects/新品发布-第一版/"));
+        let token = first.rsplit('/').next().unwrap();
+        assert_eq!(token.len(), 22);
+        files::atomic_json(&root.path().join("document.json"), &serde_json::json!({"title":"另一个名称"}))?;
+        let renamed = entries.register(root.path())?;
+        assert!(renamed.starts_with("/projects/另一个名称/"));
+        assert_eq!(renamed.rsplit('/').next().unwrap(), token);
+        assert_eq!(entries.directory(token), Some(root.path().to_owned()));
+        Ok(())
+    }
+    #[test]
+    fn releasing_a_page_wins_over_its_late_heartbeat_and_preserves_other_tabs() -> Result<()> {
+        let mut entries = ProjectEntries::default();
+        entries.retain_page("project", "first")?;
+        entries.retain_page("project", "second")?;
+        entries.release_page("project", "first");
+        assert!(entries.has_pages());
+        entries.release_page("project", "second");
+        entries.retain_page("project", "first")?;
+        assert!(!entries.has_pages());
+        entries.retain_page("other-project", "first")?;
+        assert!(entries.has_pages());
+        Ok(())
+    }
+    #[test]
+    fn crashed_page_leases_expire_without_pinning_an_empty_daemon() -> Result<()> {
+        let mut entries = ProjectEntries::default();
+        entries.retain_page("project", "crashed-tab")?;
+        *entries.pages.values_mut().next().unwrap() = Instant::now() - super::super::studio::SESSION_RETENTION;
+        assert!(!entries.has_pages());
+        assert!(entries.retain_page("project", "returned-tab")?);
+        assert!(entries.release_page("project", "returned-tab"));
+        assert!(!entries.retain_page("project", "returned-tab")?);
+        Ok(())
+    }
+}

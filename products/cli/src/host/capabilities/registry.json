@@ -1,0 +1,4083 @@
+{
+  "version": 1,
+  "scope": "Availability reports current preconditions, not a reservation or a guarantee that arbitrary input will pass document rules. For entries with a route, requestSchema describes the HTTP payload; otherwise it describes CLI arguments. CLI injects version fields and translates named arguments and --json/--file/--stdin payloads. Projects default to the current directory; use --project to select another directory.",
+  "offlineCommands": [
+    {
+      "id": "new",
+      "cli": "new <directory> [--sdk <version-or-path>] [--no-install]",
+      "description": "Create a Standard browser scene by default, or a separate Pro React project with --type pro. Prepare Pro dependencies unless --no-install is given."
+    },
+    {
+      "id": "open",
+      "cli": "open [directory] [--browser]",
+      "description": "Start or reuse a session and return its Studio URL. Normal opening/editing commands automatically open or reuse Studio once per session, initially paused, without waiting for its connection. CLI preview, render and render plan stay in the background even on first preparation, preserving later normal one-time opening. Use mh open to present a new runnable project. Keep the user's Studio open after creation; edits and exports do not reopen a closed tab. With --browser, explicitly open or reuse Studio and wait for its connection; a single page returns browser.clientId and can be controlled immediately. If browser.status is multiple, use mh studio sessions to choose a clientId. Project operations also start sessions on demand."
+    },
+    {
+      "id": "unpack",
+      "cli": "unpack <input.vmg> <new-directory>",
+      "description": "Restore current work and prepare frozen dependencies."
+    },
+    {
+      "id": "pack",
+      "cli": "pack <output.vmg> [--project <directory>]",
+      "description": "Package current work without history, including when no session is running."
+    },
+    {
+      "id": "hook.context",
+      "cli": "hook context [--agent <codex|claude-code|kimi-code>] [--project <directory>]",
+      "description": "Read user marker context without starting a session. Installed hooks identify their Agent with --agent and pass event JSON on stdin. Respects global and per-Agent pauses; unidentified legacy commands stay quiet while any Agent is paused. Prints plain context text; no writes."
+    },
+    {
+      "id": "hook.config",
+      "cli": "hook config --agent <codex|claude-code|kimi-code>",
+      "description": "Print a Hook configuration template; no settings are installed or changed."
+    },
+    {
+      "id": "hook.install",
+      "cli": "hook install --agent <codex|claude-code|kimi-code>",
+      "description": "Install the shared user-level marker hook for the specified Agent. Preserve other settings and any previous MotionHarness opt-out; platform trust and session reload remain separate."
+    },
+    {
+      "id": "hook.status",
+      "cli": "hook status",
+      "description": "Read global and per-Agent synchronization preferences, configuration paths and legacy setup warnings. Does not certify hook execution or delivery."
+    },
+    {
+      "id": "hook.enable",
+      "cli": "hook enable [--agent <codex|claude-code|kimi-code>]",
+      "description": "Resume automatic marker delivery globally or for one Agent on this machine. Global enable preserves individual Agent pauses; enabling one Agent preserves the global switch. Does not install or trust hooks."
+    },
+    {
+      "id": "hook.disable",
+      "cli": "hook disable [--agent <codex|claude-code|kimi-code>]",
+      "description": "Stop automatic marker delivery globally or for one Agent on this machine. Keep markers and Agent hook definitions. Does not stop work already in progress or prevent manual marker reads."
+    }
+  ],
+  "schemas": {
+    "value": {
+      "description": "Validated against the selected component parameter and shared document rules."
+    },
+    "easing": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "linear",
+            "ease",
+            "quad-in",
+            "quad-out",
+            "ease-in",
+            "ease-out",
+            "ease-in-out",
+            "smooth",
+            "sine-in-out",
+            "power2-in-out",
+            "power4-out",
+            "power4-in-out",
+            "expo-in-out",
+            "step-start",
+            "step-end"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "cubic-bezier"
+            },
+            "x1": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y1": {
+              "type": "number"
+            },
+            "x2": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y2": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x1",
+            "y1",
+            "x2",
+            "y2"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "loop": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number"
+            },
+            "end": {
+              "type": "number"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "repeat",
+                "ping-pong"
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "mode"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "selectionKey": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string"
+        },
+        "parameter": {
+          "type": "string"
+        },
+        "keyframeId": {
+          "type": "string"
+        },
+        "effectId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "parameter",
+            "time-remap"
+          ]
+        },
+        "occurrenceTime": {
+          "type": "number",
+          "description": "Explicit project occurrence for a repeated or held source key."
+        }
+      },
+      "required": [
+        "instanceId",
+        "keyframeId"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "parameter"
+          ],
+          "properties": {
+            "channel": {
+              "enum": [
+                "parameter"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "channel"
+          ],
+          "properties": {
+            "channel": {
+              "const": "time-remap"
+            }
+          },
+          "not": {
+            "required": [
+              "parameter"
+            ]
+          }
+        }
+      ]
+    },
+    "exportRequest": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "png",
+            "mp4",
+            "mov",
+            "gif",
+            "webp",
+            "apng",
+            "png-sequence",
+            "wav"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "quality": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "high",
+            "master"
+          ]
+        },
+        "codec": {
+          "type": "string",
+          "enum": [
+            "h264",
+            "hevc",
+            "prores-422",
+            "prores-422-hq",
+            "prores-4444",
+            "prores-4444-xq"
+          ]
+        },
+        "alpha": {
+          "type": "string",
+          "enum": [
+            "none",
+            "straight"
+          ]
+        },
+        "motionBlur": {
+          "type": "object",
+          "description": "Optional native temporal supersampling; omit to disable. Existing authored motion blur should not be applied twice.",
+          "properties": {
+            "shutterAngle": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 360
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 32
+            }
+          },
+          "required": [
+            "shutterAngle",
+            "samples"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "timeCurveSlice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "easing": {
+          "$ref": "easing"
+        },
+        "from": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "to": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "scale": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "easing",
+        "from",
+        "to",
+        "scale"
+      ]
+    },
+    "audioAssetInput": {
+      "description": "Full audio/video asset reference, or the hash of an original already imported into this project.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "$asset": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "kind": {
+              "enum": [
+                "audio",
+                "video"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "$asset",
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "markerAttachmentReference": {
+      "type": "object",
+      "properties": {
+        "$asset": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "font",
+            "video",
+            "audio",
+            "file"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "$asset",
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "operations": [
+    {
+      "id": "assets.device",
+      "description": "List device favorites without modifying a project.",
+      "versioned": false,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "studio.list",
+      "description": "List connected Studio view states, including independent preview pages marked purpose=capture. Implicit Studio controls target interactive pages only. Includes inactive last-known views with connected, heartbeatAgeMs and visibility; only connected interactive views can be implicit control targets.",
+      "versioned": false,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "assets.list",
+      "description": "Search/filter library and current references; includeUnused reveals retained noncurrent originals.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "font",
+              "video",
+              "audio"
+            ]
+          },
+          "search": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "includeUnused": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "assets.usage",
+      "description": "List editable and source/default reference ownership.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "hash"
+        ]
+      }
+    },
+    {
+      "id": "assets.info",
+      "description": "Inspect original dimensions/duration on demand.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "hash"
+        ]
+      }
+    },
+    {
+      "id": "assets.thumbnail",
+      "description": "Create a derived PNG from an image, video first frame or font sample.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "output"
+        ]
+      }
+    },
+    {
+      "id": "render.plan",
+      "description": "CLI planning stays in the background without opening or controlling the user's Studio, even on first preparation. Read normalized export parameters, sample count, encoded duration and target bitrate/size without starting a job.",
+      "versioned": false,
+      "cliExamples": [
+        "mh render plan --json '{\"format\":\"mp4\",\"fps\":30,\"quality\":\"high\"}'"
+      ],
+      "request": {
+        "$ref": "exportRequest"
+      }
+    },
+    {
+      "id": "keyframes.list",
+      "cliExamples": [
+        "mh keyframe list --instance <id> --parameter <name>",
+        "mh keyframe list --limit 100 --offset 100"
+      ],
+      "description": "List ordinary, effect and native time-remap keys. LocalTime is source time; time is null when project occurrences are ambiguous or absent. occurrences lists every point/held interval. Native keys use channel=time-remap, with no parameter.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "inspect",
+      "cliExamples": [
+        "mh inspect --view summary",
+        "mh inspect --view instances --query phone",
+        "mh inspect --view parameters --instance <id> --parameter <name>"
+      ],
+      "description": "Read saved data, component schemas, source state and display receipts.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "full",
+              "summary",
+              "instances",
+              "parameters"
+            ]
+          },
+          "instance": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "preview",
+      "cliExamples": [
+        "mh preview --time 1.5 --output .tmp/frame.png",
+        "mh preview --times '[0,1.5,0]' --contact-sheet",
+        "mh preview --times '[0,1.5,0]' --output-dir .tmp/poses --contact-sheet --columns 2",
+        "mh preview --file .tmp/video.mp4",
+        "mh preview --file assets/music.wav",
+        "mh preview --file .tmp/video.mp4 --times '[0,1.5]' --contact-sheet",
+        "mh preview --file .tmp/video.mp4 --check-playback"
+      ],
+      "description": "CLI capture runs independently in the background without opening or controlling the user's Studio, even on first preparation. Capture current project frames, or use CLI --file <audio-or-video> to read file metadata and audio levels without opening a project. Pure audio returns duration and audio streams without video dimensions or frame counts; frame times require video. Project capture waits for current source preparation. Times are project seconds, or video-relative seconds with --file. Sequences contain 1–32 frames in request order, default to a fresh .tmp/previews directory, and can include a contact sheet labelled with requested times. Failed sequences retain an incomplete manifest and the underlying error. File metadata needs ffprobe; audio levels and frame extraction need FFmpeg, with drawtext and xstack filters for contact sheets. With --file, --check-playback optionally plays the saved media to completion in an isolated silent browser and reports errors and dropped video frames. It waits for completion; it does not judge visual or listening quality.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "time": {
+            "type": "number",
+            "minimum": 0
+          },
+          "output": {
+            "type": "string"
+          },
+          "times": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "outputDir": {
+            "type": "string"
+          },
+          "contactSheet": {
+            "type": "boolean",
+            "default": false
+          },
+          "columns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "default": 4
+          }
+        },
+        "required": [],
+        "oneOf": [
+          {
+            "required": [
+              "time",
+              "output"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "times"
+                  ]
+                },
+                {
+                  "required": [
+                    "outputDir"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "times"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "time"
+                  ]
+                },
+                {
+                  "required": [
+                    "output"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "contactSheet"
+              ],
+              "properties": {
+                "contactSheet": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "times"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "checkpoint.list",
+      "description": "Read the single Checkpoint history.",
+      "versioned": false,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "render.status",
+      "description": "Read the current render job.",
+      "versioned": false,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "render.cancel",
+      "description": "Cancel the current export; editing resumes after cleanup.",
+      "versioned": false,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "instance.rename",
+      "description": "Rename one layer by stable instance ID. The name persists across list order, content and animation edits; project names use rename.",
+      "route": "instance/rename",
+      "versioned": true,
+      "batchOrder": 1,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "instanceId",
+          "name"
+        ]
+      }
+    },
+    {
+      "id": "visibility",
+      "description": "Show or hide an instance in preview and export.",
+      "route": "visibility",
+      "versioned": true,
+      "batchOrder": 2,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "instanceId",
+          "visible"
+        ]
+      }
+    },
+    {
+      "id": "layer-order",
+      "description": "Reorder sibling layers; a group moves with its children and cannot cross ownership boundaries.",
+      "route": "layer-order",
+      "versioned": true,
+      "batchOrder": 3,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instanceId",
+          "targetId"
+        ]
+      }
+    },
+    {
+      "id": "asset.favorite",
+      "description": "Copy an immutable project original to the device favorites. This does not edit the project document.",
+      "route": "assets/device/favorite",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "assetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "id": "asset.unfavorite",
+      "description": "Remove a device favorite. Originals copied into projects remain independent.",
+      "route": "assets/device/remove",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "assetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "id": "asset.device-update",
+      "description": "Update a device favorite name or tags without editing any project.",
+      "route": "assets/device/update",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "assetId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "id": "asset.device-use",
+      "description": "Copy a device favorite original into this project library under the project version guard.",
+      "route": "assets/device/use",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "assetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "id": "asset.replace-all",
+      "description": "Validate and import an original, then replace all editable parameter/effect references atomically. Source/default references and history originals remain unchanged.",
+      "route": "assets/library-replace",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "assetId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "name",
+          "base64"
+        ]
+      }
+    },
+    {
+      "id": "camera",
+      "description": "Create or edit the output camera. Camera parameters affect preview and export, use project seconds and ordinary keyframe/history operations. Viewport zoom is separate.",
+      "route": "camera",
+      "versioned": true,
+      "batchOrder": 4,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "set",
+              "keyframe",
+              "reset"
+            ]
+          },
+          "parameter": {
+            "type": "string",
+            "enum": [
+              "zoom",
+              "x",
+              "y",
+              "rotation"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "time": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      }
+    },
+    {
+      "id": "library",
+      "description": "Organize pinned originals or replace editable parameter/effect references. Source/default references remain read-only; removal unpins unused originals and physical collection still honors history.",
+      "route": "library",
+      "versioned": true,
+      "batchOrder": 11,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "put",
+              "rename",
+              "tags",
+              "replace",
+              "remove"
+            ]
+          },
+          "assetId": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "object"
+          },
+          "replacement": {
+            "type": "object"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      }
+    },
+    {
+      "id": "asset.import",
+      "description": "Validate an original, deduplicate by hash and pin it in the project library.",
+      "route": "assets/import",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "base64"
+        ]
+      }
+    },
+    {
+      "id": "geometry",
+      "description": "Edit an explicit geometry field. Resize uses current position/size units; anchor coordinates are local pixels from the layer top-left and may preserve appearance. Unit/aspect-lock changes update the base and all keys without changing key IDs.",
+      "route": "geometry",
+      "versioned": true,
+      "batchOrder": 10,
+      "target": true,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "set",
+              "resize",
+              "anchor",
+              "unit",
+              "aspect-lock"
+            ]
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "rotation": {
+                "type": "number"
+              },
+              "scaleX": {
+                "type": "number"
+              },
+              "scaleY": {
+                "type": "number"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "lockAspect": {
+            "type": "boolean"
+          },
+          "fixedFraction": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "anchor": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false,
+            "description": "Local pixel pivot from the layer top-left, independent of the position/size unit."
+          },
+          "preserveAppearance": {
+            "type": "boolean",
+            "default": true
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "px",
+              "composition-percent"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "set"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "value"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "resize"
+                }
+              }
+            },
+            "then": {
+              "anyOf": [
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "height"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "anchor"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "anchor"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "unit"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "aspect-lock"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "enabled"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "component.action",
+      "description": "Execute a declared synchronous component action in Runtime and atomically apply its scoped data operations.",
+      "route": "component/action",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "instanceId",
+          "action",
+          "time"
+        ]
+      }
+    },
+    {
+      "id": "component.control",
+      "description": "Validate and atomically commit semantic operations proposed by a declared custom control. Writes stay within its bound parameters/subtrees; UI placement is deferred.",
+      "route": "component/control",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "control": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          },
+          "operations": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "object",
+              "required": [
+                "type"
+              ]
+            }
+          }
+        },
+        "required": [
+          "instanceId",
+          "control",
+          "time",
+          "operations"
+        ]
+      }
+    },
+    {
+      "id": "effects",
+      "description": "Edit a stable ordered effect stack: add/duplicate/remove/move, set static parameters or insert a key at project time when animated, manage keys and loops.",
+      "route": "effects",
+      "versioned": true,
+      "batchOrder": 9,
+      "target": true,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "duplicate",
+              "remove",
+              "move",
+              "set",
+              "keyframe-set",
+              "keyframe-remove",
+              "keyframe-edit",
+              "loop"
+            ]
+          },
+          "effectId": {
+            "type": "string"
+          },
+          "effect": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "blur",
+                  "backdrop-blur",
+                  "color-adjust",
+                  "shadow",
+                  "inner-shadow",
+                  "glow",
+                  "blend-mode",
+                  "effect-mask",
+                  "gradient-overlay",
+                  "vignette",
+                  "light",
+                  "grain",
+                  "texture-overlay",
+                  "svg-distortion",
+                  "frame"
+                ]
+              },
+              "params": {
+                "type": "object"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "intensity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "blend-mode"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "intensity"
+                    ]
+                  }
+                }
+              }
+            ],
+            "additionalProperties": false
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "value"
+          },
+          "time": {
+            "type": "number"
+          },
+          "keyframeId": {
+            "type": "string"
+          },
+          "easing": {
+            "$ref": "easing"
+          },
+          "loop": {
+            "$ref": "loop"
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "add"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "effect"
+              ]
+            },
+            "else": {
+              "required": [
+                "effectId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "set",
+                    "keyframe-set",
+                    "keyframe-remove",
+                    "keyframe-edit",
+                    "loop"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "name"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "set"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "value"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "move"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "index"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "keyframe-set",
+                    "keyframe-remove"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "keyframe-remove",
+                    "keyframe-edit"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframeId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "loop"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "loop"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "bake",
+      "description": "Convert explicitly named computed outputs to independent sampled keys in a fixed Runtime source/data snapshot, then atomically switch drivers. Use when independent keys are needed; preserve live formulas for routine revisions. Output FPS does not set sampling rate; reset an independent output before rebaking.",
+      "route": "bake",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instanceId",
+                "output"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "sampleRate": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 60
+          }
+        },
+        "required": [
+          "targets",
+          "start",
+          "end"
+        ]
+      }
+    },
+    {
+      "id": "undo",
+      "description": "Undo a Studio edit in this host session without undoing Agent edits. Checkpoint handles code/history restoration.",
+      "route": "undo",
+      "versioned": true,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "redo",
+      "description": "Redo an undone Studio edit if the session record remains valid.",
+      "route": "redo",
+      "versioned": true,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "reset",
+      "description": "Restore explicitly selected current source defaults. Parameters include default animation; structural parameters replace their subtrees with fresh identities. Timing reset respects explicit editableTiming:false locks. Overlapping subtree targets reject atomically.",
+      "route": "reset",
+      "versioned": true,
+      "batchOrder": 8,
+      "request": {
+        "properties": {
+          "parameters": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "instanceId": {
+                  "type": "string"
+                },
+                "parameter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instanceId",
+                "parameter"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "settings": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "width",
+                "height",
+                "fps",
+                "duration"
+              ]
+            }
+          },
+          "timings": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "anyOf": [
+          {
+            "required": [
+              "parameters"
+            ]
+          },
+          {
+            "required": [
+              "settings"
+            ]
+          },
+          {
+            "required": [
+              "timings"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sequence",
+      "description": "Sample the standard SDK Sequence mapping into missing component-list item progress tracks. Preserve existing tracks. Timing must match source Sequence props; use declared collection order. Sample rate is explicit and independent of output FPS.",
+      "route": "sequence",
+      "versioned": true,
+      "batchOrder": 7,
+      "target": true,
+      "request": {
+        "properties": {
+          "progress": {
+            "type": "string"
+          },
+          "itemProgress": {
+            "type": "string"
+          },
+          "modeParameter": {
+            "type": "string"
+          },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "spacing": {
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "fit"
+                ]
+              },
+              "stagger": {
+                "type": "number",
+                "minimum": 0
+              },
+              "easing": {
+                "$ref": "easing"
+              }
+            },
+            "required": [
+              "duration"
+            ],
+            "additionalProperties": false
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "sampleRate": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 60
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "progress",
+          "itemProgress",
+          "timing",
+          "start",
+          "end"
+        ]
+      }
+    },
+    {
+      "id": "table",
+      "description": "Replace a data table or component list by unique identity. Preserve matched IDs and unrelated animation; delete unmatched rows and create defaults for new rows. Reject ambiguous identities and animated-column overwrites. Text requires CSV/TSV headers.",
+      "route": "table",
+      "versioned": true,
+      "batchOrder": 6,
+      "target": true,
+      "request": {
+        "properties": {
+          "identity": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "delimiter": {
+            "type": "string",
+            "enum": [
+              ",",
+              "\t"
+            ]
+          },
+          "columns": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "rows"
+            ],
+            "not": {
+              "required": [
+                "text"
+              ]
+            }
+          },
+          {
+            "required": [
+              "text"
+            ],
+            "not": {
+              "required": [
+                "rows"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "stagger",
+      "description": "Set ordered instance starts as start + index * step, in each containing group local seconds. Respects explicit editableTiming:false locks; preserves durations, offsets, identities and local keys. Negative step reverses timing order. This is a one-time edit, not an automatic rule after list changes.",
+      "route": "stagger",
+      "versioned": true,
+      "batchOrder": 5,
+      "request": {
+        "properties": {
+          "instanceIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "start": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "instanceIds",
+          "start",
+          "step"
+        ]
+      }
+    },
+    {
+      "id": "edit",
+      "description": "Change a static value, or insert/update a key at explicit project time when animated.",
+      "route": "edit",
+      "versioned": true,
+      "batchOrder": 12,
+      "target": true,
+      "request": {
+        "properties": {
+          "value": {
+            "$ref": "value"
+          },
+          "time": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "value"
+        ]
+      }
+    },
+    {
+      "id": "keyframe.loop",
+      "description": "Set or clear a local-time repeat/ping-pong range on an existing track. Looping affects evaluation and playhead insertion, not base key positions.",
+      "route": "keyframe/loop",
+      "versioned": true,
+      "batchOrder": 14,
+      "target": true,
+      "request": {
+        "properties": {
+          "loop": {
+            "$ref": "loop"
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "loop"
+        ]
+      }
+    },
+    {
+      "id": "keyframe.set",
+      "description": "Set a key at project time; value may be sampled when omitted. Native time keys use channel=time-remap without parameter; batch supports these references. timeSpace=local addresses native input seconds or ordinary content seconds.",
+      "route": "keyframe/set",
+      "versioned": true,
+      "batchOrder": 15,
+      "target": true,
+      "request": {
+        "properties": {
+          "time": {
+            "type": "number"
+          },
+          "value": {
+            "$ref": "value"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "parameter",
+              "time-remap"
+            ]
+          },
+          "timeSpace": {
+            "type": "string",
+            "enum": [
+              "project",
+              "local"
+            ],
+            "default": "project"
+          }
+        },
+        "required": [
+          "instanceId",
+          "time"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "parameter"
+            ],
+            "properties": {
+              "channel": {
+                "enum": [
+                  "parameter"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "const": "time-remap"
+              }
+            },
+            "not": {
+              "required": [
+                "parameter"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "keyframe.remove",
+      "description": "Remove a key; removing the last key retains the value evaluated at the given project time. Native time keys use channel=time-remap without parameter; batch supports these references. timeSpace=local addresses native input seconds or ordinary content seconds.",
+      "route": "keyframe/remove",
+      "versioned": true,
+      "batchOrder": 16,
+      "target": true,
+      "request": {
+        "properties": {
+          "keyframeId": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "parameter",
+              "time-remap"
+            ]
+          },
+          "timeSpace": {
+            "type": "string",
+            "enum": [
+              "project",
+              "local"
+            ],
+            "default": "project"
+          }
+        },
+        "required": [
+          "instanceId",
+          "keyframeId",
+          "time"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "parameter"
+            ],
+            "properties": {
+              "channel": {
+                "enum": [
+                  "parameter"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "const": "time-remap"
+              }
+            },
+            "not": {
+              "required": [
+                "parameter"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "keyframe.edit",
+      "cliExamples": [
+        "mh keyframe edit <instance> <parameter> <key> --time 1.5"
+      ],
+      "description": "Move a key or change its easing without changing its identity. Native time keys use channel=time-remap without parameter; batch supports these references. timeSpace=local addresses native input seconds or ordinary content seconds.",
+      "route": "keyframe/edit",
+      "versioned": true,
+      "batchOrder": 17,
+      "target": true,
+      "request": {
+        "properties": {
+          "keyframeId": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          },
+          "easing": {
+            "$ref": "easing"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "parameter",
+              "time-remap"
+            ]
+          },
+          "timeSpace": {
+            "type": "string",
+            "enum": [
+              "project",
+              "local"
+            ],
+            "default": "project"
+          },
+          "value": {
+            "$ref": "value"
+          }
+        },
+        "required": [
+          "instanceId",
+          "keyframeId"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "parameter"
+            ],
+            "properties": {
+              "channel": {
+                "enum": [
+                  "parameter"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "const": "time-remap"
+              }
+            },
+            "not": {
+              "required": [
+                "parameter"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "keyframes.selection",
+      "cliExamples": [
+        "mh keyframe list --instance <id>",
+        "mh keyframe apply --json '{\"operation\":\"scale\",\"anchor\":0.8,\"factor\":0.5,\"keys\":[{\"instanceId\":\"<id>\",\"parameter\":\"<name>\",\"keyframeId\":\"<key>\"}]}'"
+      ],
+      "description": "Copy, move, scale, ease or remove explicitly selected source keys. Project moves require an explicit occurrenceTime for ambiguous projections. Local moves/scales require one instance and one clock domain. Simultaneous native remap and parameter edits use the resulting clock. Remove retains the value sampled in the declared timeSpace. Scaling loops under a remapped clock requires local time. Paste accepts copied key snapshots with offsets relative to the earliest copied key in the declared timeSpace; new key IDs are allocated, so deleted source keys are not required.",
+      "route": "keyframes/selection",
+      "versioned": true,
+      "batchOrder": 13,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "move",
+              "scale",
+              "easing",
+              "remove",
+              "copy",
+              "paste"
+            ]
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "selectionKey"
+            }
+          },
+          "delta": {
+            "type": "number"
+          },
+          "anchor": {
+            "type": "number",
+            "description": "Anchor in project seconds."
+          },
+          "factor": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "scaleLoopRanges": {
+            "type": "boolean",
+            "default": false
+          },
+          "time": {
+            "type": "number"
+          },
+          "easing": {
+            "$ref": "easing"
+          },
+          "timeSpace": {
+            "type": "string",
+            "enum": [
+              "project",
+              "local"
+            ],
+            "default": "project"
+          },
+          "keyframes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "instanceId": {
+                  "type": "string"
+                },
+                "channel": {
+                  "enum": [
+                    "parameter",
+                    "time-remap"
+                  ]
+                },
+                "parameter": {
+                  "type": "string"
+                },
+                "effectId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "value": {
+                  "$ref": "value"
+                },
+                "easing": {
+                  "$ref": "easing"
+                },
+                "loop": {
+                  "$ref": "loop"
+                },
+                "curveSlice": {
+                  "$ref": "timeCurveSlice"
+                }
+              },
+              "required": [
+                "instanceId",
+                "offset",
+                "value",
+                "easing"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "channel": {
+                        "const": "time-remap"
+                      }
+                    },
+                    "required": [
+                      "channel"
+                    ]
+                  },
+                  "else": {
+                    "required": [
+                      "parameter"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "keys"
+            ],
+            "properties": {
+              "keys": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "properties": {
+              "operation": {
+                "const": "paste"
+              }
+            },
+            "required": [
+              "keyframes",
+              "time"
+            ]
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "move",
+                    "copy"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "delta"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "scale"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "anchor",
+                "factor"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "easing"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "easing"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "remove"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "paste"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframes",
+                "time"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "list",
+      "description": "Add, duplicate, remove or reorder a declared component-list instance.",
+      "route": "list",
+      "versioned": true,
+      "batchOrder": 20,
+      "request": {
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "duplicate",
+              "remove",
+              "move"
+            ]
+          },
+          "preset": {
+            "type": "string"
+          },
+          "initialProps": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "ownerId",
+          "parameter",
+          "operation"
+        ]
+      }
+    },
+    {
+      "id": "timing",
+      "description": "Edit parent-time window fields, or move a clip edge to an explicit project/parent time while retaining its content keys and time curve.",
+      "route": "timing",
+      "versioned": true,
+      "batchOrder": 18,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "offset": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "start"
+            ],
+            "additionalProperties": false
+          },
+          "time": {
+            "type": "number"
+          },
+          "edge": {
+            "enum": [
+              "start",
+              "end"
+            ]
+          },
+          "timeSpace": {
+            "enum": [
+              "project",
+              "parent"
+            ]
+          }
+        },
+        "required": [
+          "instanceId"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "timing"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "time"
+                  ]
+                },
+                {
+                  "required": [
+                    "edge"
+                  ]
+                },
+                {
+                  "required": [
+                    "timeSpace"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "time",
+              "edge",
+              "timeSpace"
+            ],
+            "not": {
+              "required": [
+                "timing"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rename",
+      "description": "Change the display name without changing composition or instance identities.",
+      "route": "rename",
+      "versioned": true,
+      "batchOrder": 0,
+      "request": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "id": "settings",
+      "description": "Change canvas size, duration or sampling FPS.",
+      "route": "settings",
+      "versioned": true,
+      "batchOrder": 19,
+      "request": {
+        "properties": {
+          "settings": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "fps": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      }
+    },
+    {
+      "id": "asset.replace",
+      "description": "Import an original and replace the selected asset parameter after validation.",
+      "route": "assets/replace",
+      "versioned": true,
+      "target": true,
+      "request": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instanceId",
+          "parameter",
+          "name",
+          "base64"
+        ]
+      }
+    },
+    {
+      "id": "reload",
+      "description": "Explicitly adopt externally changed data after shared document validation.",
+      "route": "document/reload",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "fileHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileHash"
+        ]
+      }
+    },
+    {
+      "id": "migrate",
+      "description": "Resolve pending contract changes explicitly; validation applies to the final result.",
+      "route": "migrate",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "sourceHash": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "const": "split"
+                    },
+                    "componentId": {
+                      "type": "string"
+                    },
+                    "parameter": {
+                      "type": "string"
+                    },
+                    "targets": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "axis": {
+                            "type": "string"
+                          },
+                          "scale": {
+                            "type": "number"
+                          },
+                          "offset": {
+                            "type": "number"
+                          },
+                          "addToValue": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "componentId",
+                    "parameter",
+                    "targets"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "const": "rename"
+                    },
+                    "componentId": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "componentId",
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "drop",
+                        "reset",
+                        "accept"
+                      ]
+                    },
+                    "componentId": {
+                      "type": "string"
+                    },
+                    "parameter": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "componentId",
+                    "parameter"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "const": "convert"
+                    },
+                    "componentId": {
+                      "type": "string"
+                    },
+                    "parameter": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "componentId",
+                    "parameter",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "sourceHash",
+          "operations"
+        ]
+      }
+    },
+    {
+      "id": "checkpoint.create",
+      "description": "Create an explicit runnable Checkpoint; the CLI prepares current source first. Direct clients must supply the current version. Never automatic after edits.",
+      "route": "checkpoints/create",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ]
+      }
+    },
+    {
+      "id": "checkpoint.restore",
+      "description": "Restore editable source/data/originals; conflicts retain current materials.",
+      "route": "checkpoints/restore",
+      "versioned": true,
+      "request": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "checkpoint.collect",
+      "description": "Collect unreferenced history objects in a stable workspace.",
+      "route": "checkpoints/collect",
+      "versioned": true,
+      "request": {
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "checkpoint.recover-work",
+      "description": "Export the protected pre-restore unfinished work to a new directory.",
+      "route": "checkpoints/recover-work",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "directory": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory"
+        ]
+      }
+    },
+    {
+      "id": "project.pack",
+      "description": "Package actual current work, including unfinished source, without history.",
+      "route": "project/pack",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ]
+      }
+    },
+    {
+      "id": "render",
+      "description": "CLI rendering stays in the background without opening or controlling the user's Studio, even on first preparation. For routine motion/audio checks, render only the affected interval to a fresh .tmp clip or WAV and inspect it with capable tools. Render a snapshot of the current source, data and assets; editing and preview continue. One export runs per project until cleanup finishes. Existing output paths are not overwritten. MP4 uses FFmpeg H.264 (default) or HEVC. ProRes MOV supports 422/HQ and 4444/XQ. GIF and lossless animated WebP are silent loops. PNG, APNG, PNG sequences (.zip) and a stereo 48 kHz/24-bit WAV mix require no FFmpeg. After unpack, run mh render <output.mp4> --project <directory> directly to re-export; no open command or interactive Studio connection is required. Use mh open <directory> --browser for interactive editing.",
+      "route": "exports/start",
+      "versioned": true,
+      "cliExamples": [
+        "mh render out/video.mp4 --json '{\"fps\":30,\"quality\":\"high\"}'",
+        "mh render out/frame.png --json '{\"start\":1.5}'",
+        "mh render out/transition.mp4 --json '{\"start\":8,\"duration\":2}'"
+      ],
+      "request": {
+        "properties": {
+          "expectedSourceHash": {
+            "type": "string",
+            "description": "Optional prepared source snapshot identity; reject if workspace inputs changed before export."
+          },
+          "owner": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "exportRequest"
+          }
+        },
+        "required": [
+          "request"
+        ]
+      }
+    },
+    {
+      "id": "studio.seek",
+      "description": "Controls the user's real page for requested viewing/interaction or Studio-specific diagnostics; routine verification uses independent background preview/render. Pause and seek a connected Studio to project time in seconds, awaiting the actual frame. Uses the same control request as studio control. Run mh open --browser if no Studio is connected. With multiple pages, select one using --client from mh studio sessions. Timeout may mean execution occurred: inspect sessions before retrying.",
+      "versioned": false,
+      "cliExamples": [
+        "mh studio seek 2",
+        "mh studio seek 2 --client <clientId>"
+      ],
+      "request": {
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Studio client ID from mh studio sessions; optional when one page is connected."
+          }
+        },
+        "required": [
+          "seconds"
+        ]
+      }
+    },
+    {
+      "id": "studio.play",
+      "description": "Controls the user's real page for requested viewing or Studio-specific diagnostics; routine verification uses background preview/render and capable video/audio tools. A successful play command does not prove motion review or listening. After a diagnostic, stop playback you started in the same addressed page, including on failure, while respecting later user actions. Start playback in a connected Studio and await its acknowledgement; playback failures are returned as errors. Uses the same control request as studio control. Run mh open --browser if no Studio is connected. With multiple pages, select one using --client from mh studio sessions. Timeout may mean execution occurred: inspect sessions before retrying.",
+      "versioned": false,
+      "cliExamples": [
+        "mh studio play",
+        "mh studio play --client <clientId>"
+      ],
+      "request": {
+        "properties": {
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Studio client ID from mh studio sessions; optional when one page is connected."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "studio.pause",
+      "description": "Use for requested control or stopping diagnostic playback you started in that addressed page; preserve pre-existing playback and later user actions. Pause playback in a connected Studio and await its acknowledgement. Uses the same control request as studio control. Run mh open --browser if no Studio is connected. With multiple pages, select one using --client from mh studio sessions. Timeout may mean execution occurred: inspect sessions before retrying.",
+      "versioned": false,
+      "cliExamples": [
+        "mh studio pause",
+        "mh studio pause --client <clientId>"
+      ],
+      "request": {
+        "properties": {
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Studio client ID from mh studio sessions; optional when one page is connected."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "studio.control",
+      "description": "Controls the user's real page for requested viewing/interaction or Studio-specific diagnostics; routine verification uses independent background preview/render. Acknowledgement alone does not prove motion review or listening. Control a connected Studio session and await browser acknowledgement. If Studio is not connected, run mh open --browser; a single page needs no clientId. For multiple pages, use mh studio sessions and set clientId to the chosen page. Seek time is in seconds. No document/history mutation. Timeout may mean execution occurred: inspect sessions before retrying.",
+      "route": "studio/control",
+      "versioned": false,
+      "cliExamples": [
+        "mh studio control --json '{\"operation\":{\"type\":\"playback\",\"operation\":{\"type\":\"seek\",\"time\":2}}}'",
+        "mh studio control --json '{\"operation\":{\"type\":\"playback\",\"operation\":{\"type\":\"play\"}}}'",
+        "mh studio control --json '{\"operation\":{\"type\":\"playback\",\"operation\":{\"type\":\"pause\"}}}'",
+        "mh studio control --json '{\"clientId\":\"<clientId>\",\"operation\":{\"type\":\"playback\",\"operation\":{\"type\":\"seek\",\"time\":2}}}'"
+      ],
+      "request": {
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expectedBuildId": {
+            "type": "string"
+          },
+          "expectedDocumentRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operation": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "playback"
+                  },
+                  "operation": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "play",
+                              "pause"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "const": "seek"
+                          },
+                          "time": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "operation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "select"
+                  },
+                  "instances": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "keyframes": {
+                    "type": "object",
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "selectionKey"
+                        }
+                      }
+                    },
+                    "required": [
+                      "keys"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "markers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "occurrenceTime": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "viewport"
+                  },
+                  "operation": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "pan",
+                          "zoom",
+                          "fit",
+                          "reset"
+                        ]
+                      },
+                      "delta": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "scale": {
+                        "type": "number"
+                      },
+                      "anchor": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "limits": {
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "content": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "width": {
+                            "type": "number"
+                          },
+                          "height": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "width",
+                          "height"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "viewport": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "number"
+                          },
+                          "height": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "width",
+                          "height"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "padding": {
+                        "type": "number"
+                      },
+                      "allowUpscale": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "operation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "timeline"
+                  },
+                  "operation": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "seek",
+                          "step",
+                          "zoom",
+                          "scroll",
+                          "fit"
+                        ]
+                      },
+                      "time": {
+                        "type": "number"
+                      },
+                      "snap": {
+                        "type": "boolean"
+                      },
+                      "direction": {
+                        "enum": [
+                          -1,
+                          1
+                        ]
+                      },
+                      "pixelsPerSecond": {
+                        "type": "number"
+                      },
+                      "anchorPixel": {
+                        "type": "number"
+                      },
+                      "delta": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "operation"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      }
+    },
+    {
+      "id": "batch",
+      "cliExamples": [
+        "mh describe batch --type keyframe/edit",
+        "mh batch --json '[{\"type\":\"edit\",\"instanceId\":\"<id>\",\"parameter\":\"opacity\",\"value\":0.5}]'"
+      ],
+      "description": "Apply 1–128 operations atomically, validate the final stored document and save one revision. Agent edits do not enter ordinary undo.",
+      "route": "batch",
+      "versioned": true,
+      "request": {
+        "properties": {},
+        "required": [
+          "operations"
+        ]
+      }
+    },
+    {
+      "id": "elements",
+      "description": "Add, duplicate or remove canvas text without changing source. Text is mounted above authored content at the composition root. start defaults to project seconds; duration uses parent content seconds. Fonts are optional asset references; null uses the system default. Nested visual ownership is not supported. Use batch with type elements.",
+      "route": "elements",
+      "versioned": true,
+      "batchOrder": 28,
+      "request": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "add",
+              "duplicate",
+              "remove"
+            ]
+          },
+          "componentId": {
+            "enum": [
+              "mh.text"
+            ]
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "timeSpace": {
+            "enum": [
+              "project",
+              "parent"
+            ],
+            "default": "project"
+          },
+          "name": {
+            "type": "string"
+          },
+          "initialProps": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "duplicate",
+                    "remove"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "instanceId"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "audio",
+      "description": "Add and edit a native sound attached to any content instance. Start uses timeSpace (parent by default, or project with an unambiguous parent clock). Duration always uses parent seconds. Duplicate and trim ordinary timing windows to create separate portions. Reparent explicitly preserves content or project time. link-video creates sound using declared Video bindings; unlink-video makes its media timing independent while preserving the inherited clock.",
+      "route": "audio",
+      "versioned": true,
+      "batchOrder": 22,
+      "request": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "duplicate",
+              "reparent",
+              "link-video",
+              "unlink-video"
+            ]
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "asset": {
+            "$ref": "audioAssetInput"
+          },
+          "start": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "stream": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "preserve": {
+            "enum": [
+              "content",
+              "project"
+            ]
+          },
+          "timeSpace": {
+            "enum": [
+              "project",
+              "parent"
+            ],
+            "default": "parent"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "add"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "ownerId",
+                "asset"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "reparent"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "instanceId",
+                "ownerId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "remove",
+                    "duplicate",
+                    "link-video",
+                    "unlink-video"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "instanceId"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "time-remap",
+      "description": "Edit the native content-time curve on any instance. Prefer direct keys/timing for routine editable-animation revisions; see mh skill --reference time-remapping for media, whole-sequence and procedural cases. Key times use the input clock before remapping; values are content seconds. Null resets to identity.",
+      "route": "time-remap",
+      "versioned": true,
+      "batchOrder": 21,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "remap": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "keyframes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "time": {
+                          "type": "number"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "easing": {
+                          "$ref": "easing"
+                        },
+                        "curveSlice": {
+                          "$ref": "timeCurveSlice"
+                        }
+                      },
+                      "required": [
+                        "time",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "keyframes"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "timeSpace": {
+            "enum": [
+              "local"
+            ],
+            "default": "local",
+            "description": "Input seconds before this instance remaps its clock. Values always remain content seconds."
+          }
+        },
+        "required": [
+          "instanceId",
+          "remap"
+        ]
+      },
+      "cliExamples": [
+        "mh time remap --json '{\"instanceId\":\"...\",\"remap\":{\"keyframes\":[{\"time\":0,\"value\":0},{\"time\":2.8,\"value\":3}]}}'"
+      ]
+    },
+    {
+      "id": "audio.context",
+      "description": "Read sound clips (optionally --instance), originals with access URLs and metadata, and markers. timePath contains IDs into the shared clocks map; clock nodes contain only timing and media-time parameters. Analysis is provided by the Agent; analysis.code is stable and whenUnavailable is an English fallback message.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "instance": {
+            "type": "string",
+            "description": "Return only this sound instance and its source markers."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "markers.list",
+      "description": "Read unified AI markers in project, source or object space, notes, original context, target availability, completion and requestVersion. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Source markers retain the original asset hash and stream and report every projected occurrence. markerSnapshot identifies the current user-marker version; complete is false when this list is filtered. Use a complete current-turn snapshot without rereading an unchanged userMarkers reminder. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target.",
+      "versioned": false,
+      "request": {
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "markers",
+      "description": "Edit marker annotations and the project color/type palette. For Agent-created music cues, default to intended visual changes or significant musical changes/accents with meaningful labels. Detected onsets and BPM/bar grids are timing candidates; write every beat only when explicitly requested and within the requested range. Preserve user marks unless cleanup is requested. Types map #RRGGBB colors to user-defined names; a type edit affects every marker of that color. Animation changes are separate ordinary timing/keyframe edits. AI annotations can target stable instances, component definitions, parameter paths and native timing/time-remap channels. Object annotations have no time; project canvas anchors use composition pixels. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Listed requestVersion and original context are kernel-owned. After performing and verifying the requested edit, explicitly complete with the listed requestVersion; stale confirmations fail. onResolve=delete removes the annotation atomically on successful confirmation; otherwise completion is retained. Never confirm partially completed instructions. Use marker complete --json with completions containing id and requestVersion to acknowledge verified work. Deletion intent is kernel-owned. Removing a deletion marker cancels the request and restores prior visibility. Completing it requires the target instance to be absent; hiding alone does not complete deletion. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target. For intent.kind=pro-edit, controls are optional user-intent shortcuts. Follow the Pro conversion guide. Keep these requests and publish the prepared Pro destination using marker complete with handoff.project (absolute path), handoff.instanceIds and optional handoff.time. Handoff is supported by standalone marker complete, not batch.",
+      "route": "markers",
+      "versioned": true,
+      "batchOrder": 23,
+      "request": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "upsert",
+              "remove",
+              "replace",
+              "complete"
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "markers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "origin": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "instanceId": {
+                      "type": "string"
+                    },
+                    "asset": {
+                      "$ref": "audioAssetInput"
+                    },
+                    "stream": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "duration": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "instanceId",
+                    "asset",
+                    "stream",
+                    "duration"
+                  ],
+                  "additionalProperties": false
+                },
+                "notes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "timeSpace": {
+                  "enum": [
+                    "project",
+                    "source",
+                    "object"
+                  ],
+                  "default": "project"
+                },
+                "target": {
+                  "description": "Stable object reference. For canvas annotations with anchor it is a supplementary hit-object hint; without a canvas anchor an explicit target remains primary.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "instance",
+                        "component",
+                        "parameter",
+                        "timing"
+                      ]
+                    },
+                    "instanceId": {
+                      "type": "string"
+                    },
+                    "componentId": {
+                      "type": "string"
+                    },
+                    "parameter": {
+                      "type": "string"
+                    },
+                    "effectId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "rowId": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "channel": {
+                      "enum": [
+                        "timing",
+                        "time-remap"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                "anchor": {
+                  "description": "Global composition pixels. A point uses x/y. A pixel region adds positive width/height, with x/y at its top-left; the requested pixels are inside that rectangle. Together with project time, annotated screenshot and notes, this is the primary location of a canvas annotation.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false,
+                  "dependentRequired": {
+                    "width": [
+                      "height"
+                    ],
+                    "height": [
+                      "width"
+                    ]
+                  }
+                },
+                "onResolve": {
+                  "enum": [
+                    "keep",
+                    "delete"
+                  ]
+                },
+                "completion": {
+                  "type": "null"
+                },
+                "attachments": {
+                  "description": "Ordered user-added reference files. Any file type; at most 6 attachments, 10 MiB each. Automatic screenshots are stored separately. null clears attachments. Changing this list updates requestVersion.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "maxItems": 6,
+                  "items": {
+                    "$ref": "markerAttachmentReference"
+                  }
+                },
+                "screenshot": {
+                  "description": "Automatic frame context for the Agent, hidden in Studio. Separate from the user's numbered attachments. null clears the screenshot.",
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "markerAttachmentReference"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "const": "image"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "intent": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "pro-edit"
+                    },
+                    "controls": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "content",
+                          "transform",
+                          "appearance",
+                          "animation"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "types": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "completions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "requestVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "requestVersion"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "attachmentUploads": {
+            "description": "Optional originals imported atomically with this marker edit. Use the matching references in marker attachments or screenshot. File bytes are not stored in marker data or Hook context.",
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "object",
+              "properties": {
+                "reference": {
+                  "$ref": "markerAttachmentReference"
+                },
+                "base64": {
+                  "type": "string",
+                  "maxLength": 13981016
+                }
+              },
+              "required": [
+                "reference",
+                "base64"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "handoff": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "description": "Absolute path of the prepared Pro project."
+              },
+              "instanceIds": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "time": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "project",
+              "instanceIds"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "remove",
+                    "replace"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "ids"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "upsert",
+                    "replace"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "markers"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "complete"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "completions"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "time-stretch",
+      "description": "Stretch the parent-time window and remap input times by a positive factor. Prefer keyframes/selection scale for ordinary keyframe timing edits. Content keys remain unchanged; fade lengths remain clip-edge seconds. Stretching the root also changes project duration.",
+      "route": "time-remap/stretch",
+      "versioned": true,
+      "batchOrder": 25,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "factor": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "instanceId",
+          "factor"
+        ]
+      },
+      "cliExamples": [
+        "mh time stretch --json '{\"instanceId\":\"...\",\"factor\":2}'"
+      ]
+    },
+    {
+      "id": "time-retime",
+      "description": "Edit speed segments on the native timeRemap curve. Prefer direct keyframe edits for ordinary animation revisions. Add preserves the exact easing shape. Segment percentages are signed average content seconds per input second; speed keeps the existing direction, changes this clip duration and shifts later input anchors without moving independent clips. Project time selects an occurrence through its parent clock.",
+      "route": "time-remap/retime",
+      "versioned": true,
+      "batchOrder": 26,
+      "request": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "ensure",
+              "add",
+              "move",
+              "remove",
+              "speed",
+              "easing",
+              "reset"
+            ]
+          },
+          "keyframeId": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          },
+          "timeSpace": {
+            "enum": [
+              "project",
+              "local"
+            ],
+            "default": "project"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "easing": {
+            "$ref": "easing"
+          },
+          "boundary": {
+            "type": "string",
+            "enum": [
+              "start",
+              "end"
+            ]
+          }
+        },
+        "required": [
+          "instanceId",
+          "operation"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "add"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "move"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time"
+              ],
+              "oneOf": [
+                {
+                  "required": [
+                    "keyframeId"
+                  ]
+                },
+                {
+                  "required": [
+                    "boundary"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "remove"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframeId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "speed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "percent"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "easing"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "easing"
+              ]
+            }
+          }
+        ]
+      },
+      "cliExamples": [
+        "mh time retime --json '{\"instanceId\":\"...\",\"operation\":\"add\",\"time\":1.5}'",
+        "mh time retime --json '{\"instanceId\":\"...\",\"operation\":\"speed\",\"keyframeId\":\"...\",\"percent\":50}'"
+      ]
+    },
+    {
+      "id": "instances.delete",
+      "description": "Delete selected instanceIds in one operation. List items within minimum-count limits and native sounds are removed immediately. Source-owned instances are hidden and receive a kernel-owned delete-instance marker. Ancestor selection includes descendants; repeated requests do not create duplicate markers. Project root and camera are protected. Showing a pending layer cancels its request.",
+      "route": "instances/delete",
+      "versioned": true,
+      "batchOrder": 27,
+      "request": {
+        "properties": {
+          "instanceIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "instanceIds"
+        ]
+      }
+    },
+    {
+      "id": "audio.config",
+      "description": "Edit an existing Standard audio reference by array index. Writes mh.json and its document together; supports Studio undo/redo and rebuilds the shared preview/export configuration. Does not change scene source or Pro ownership. Delete mutes only that reference, assigns its identity at request time and creates a pending deletion marker; cancel via markers remove, complete only after the reference is removed and verified.",
+      "route": "audio/config",
+      "versioned": true,
+      "request": {
+        "required": [
+          "index"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "patch": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "offset": {
+                "type": "number",
+                "minimum": 0
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0
+              },
+              "volume": {
+                "type": "number"
+              },
+              "fadeIn": {
+                "type": "number",
+                "minimum": 0
+              },
+              "fadeOut": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "operation": {
+            "enum": [
+              "edit",
+              "delete"
+            ],
+            "default": "edit"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "delete"
+                }
+              },
+              "required": [
+                "operation"
+              ]
+            },
+            "else": {
+              "required": [
+                "patch"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
