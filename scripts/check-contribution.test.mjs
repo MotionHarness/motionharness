@@ -152,8 +152,10 @@ test('CLI telemetry regression always runs, while privacy controls smoke follows
 
 test('real Turbo graph orders SDK and core builds before their consumers', { skip: !existsSync(join(root, 'node_modules/turbo')) }, () => {
   const command = plan('packages/ui/src/button.tsx').commands.find(command => command.id === 'build:public');
-  const invocation = nodeCommand(command.argv[0], [...command.argv.slice(1), '--dry=json']);
-  const result = JSON.parse(execFileSync(invocation.program, invocation.args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+  // Nested pnpm prints workspace warnings, such as the bridge engine range, on the same stdout as Turbo's JSON.
+  const env = { ...process.env, npm_config_loglevel: 'error' };
+  const invocation = nodeCommand(command.argv[0], [...command.argv.slice(1), '--dry=json'], { env });
+  const result = JSON.parse(execFileSync(invocation.program, invocation.args, { cwd: root, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
   const tasks = new Map(result.tasks.map(task => [task.taskId, task]));
   assert(tasks.get('@motionharness/core#build').dependencies.includes(`${sdk}#build`));
   assert(tasks.get('@motionharness/studio#build').dependencies.includes('@motionharness/core#build'));

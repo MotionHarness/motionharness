@@ -12,8 +12,10 @@ test('Rust builds keep portable toolchain, network and temporary-directory confi
 });
 test('Turbo resolves actual new package builds before their checks', () => {
   const [program, ...args] = createPlan('check')[0].argv;
-  const invocation = nodeCommand(program, [...args, '--dry=json']);
-  const result = spawnSync(invocation.program, invocation.args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, windowsHide: true });
+  // Nested pnpm prints workspace warnings, such as the bridge engine range, on the same stdout as Turbo's JSON.
+  const env = { ...process.env, npm_config_loglevel: 'error' };
+  const invocation = nodeCommand(program, [...args, '--dry=json'], { env });
+  const result = spawnSync(invocation.program, invocation.args, { env, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, windowsHide: true });
   assert.equal(result.status, 0, result.stderr);
   const graph = JSON.parse(result.stdout), tasks = new Map(graph.tasks.map(task => [task.taskId, task]));
   assert.equal(tasks.size, graph.tasks.length);
