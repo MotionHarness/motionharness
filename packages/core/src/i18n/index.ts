@@ -76,6 +76,7 @@ export function formatDate(value: number | Date, options?: Intl.DateTimeFormatOp
 const escapePattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const messagePatterns = Object.entries(en).flatMap(([source, english]) => {
   if (!/\{\d+\}/.test(source)) return [];
+  if (!/\p{L}/u.test(source.replace(/\{\d+\}/g, ''))) return [];
   return [...new Set([source, english])].map(template => {
     const indexes: number[] = [];
     const pattern = template.split(/(\{\d+\})/g).map(part => {

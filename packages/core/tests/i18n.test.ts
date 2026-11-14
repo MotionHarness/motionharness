@@ -84,6 +84,8 @@ it('localizes runtime wrappers and native error prefixes without translating ide
  const translated=localizeMessage(message,'zh-CN');
  expect(translated).toBe('预览失败，已保留最后一帧有效画面：帧准备失败：Error: 素材原件不可用：Load failed.mp4（404）\r\n    at draw (Failed to fetch.tsx:12:3)');
  expect(localizeMessage(translated,'en')).toBe(message);
+ expect(localizeMessage('Load failed.mp4 (404)','zh-CN')).toBe('Load failed.mp4 (404)');
+ expect(t('{0}（{1}）',['Play / pause','Space'],'en')).toBe('Play / pause (Space)');
  expect(localizeMessage('Computed Load failed failed: WebGL2 is unavailable','zh-CN')).toBe('计算项 Load failed 执行失败：当前环境不支持 WebGL2');
  expect(localizeMessage('GPU shader compilation failed: Unknown instance: shaderSource','zh-CN')).toBe('GPU 着色器编译失败：Unknown instance: shaderSource');
 });
