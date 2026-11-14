@@ -57,6 +57,9 @@
  @container studio-workspace (max-width: 760px){.studio-project-identity>.studio-project-annot{display:none}}
  /* the open sheet of the dock, numbered like a drawing */
  .studio-dock-tabs>.studio-dock-annot{flex:none;align-self:center;margin-left:auto;padding-left:12px}
+ /* product notice, e.g. the online template Studio keeps work in this browser */
+ .studio-top-actions>.studio-product-notice{flex:0 1 auto;min-width:0;margin-right:var(--studio-action-group-gap);padding:0 10px;height:30px;display:inline-block;line-height:28px;border:1px dashed var(--studio-line-2);border-radius:var(--studio-radius-control);color:var(--studio-ink);font:500 12px/28px var(--studio-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ @container studio-workspace (max-width: 900px){.studio-top-actions>.studio-product-notice{max-width:160px}}
  /* the community: always in the bar, lit by the sun */
  .studio-top-actions>.studio-community-pill[data-slot="button"][data-variant]{width:auto;height:30px;margin-right:var(--studio-action-group-gap);padding:0 12px 0 10px;gap:7px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);background:rgb(var(--studio-neutral) / .025);color:var(--studio-ink);font:500 12px/1 var(--studio-sans);white-space:nowrap}
  .studio-top-actions>.studio-community-pill[data-slot="button"][data-variant]:hover:not(:disabled){border-color:var(--studio-line-3);background:rgb(var(--studio-neutral) / .07);color:var(--studio-highlight)}

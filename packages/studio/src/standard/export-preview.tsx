@@ -1,21 +1,18 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {createStandardViewport} from '@motionharness/core/standard-viewport';
-import type {ExportPreviewSource} from '../studio/ExportCompositionPreview.js';
+import type {StandardExportPreviewProps} from './runtime.js';
 import {useStudioI18n} from '../lib/i18n.js';
 
-/** The export monitor has its own scene and never seeks the editor canvas. */
-export function StandardExportPreview({input,time,maxHeight=270,playing=false,onReady,onFailed}:{
- input:Extract<ExportPreviewSource,{kind:'standard'}>;time:number;maxHeight?:number;playing?:boolean;
- onReady?(time:number):void;onFailed?():void;
-}){
+/** The export monitor has its own scene and never seeks the editor canvas. Direct runtime only. */
+export function StandardExportPreview({state,base,time,maxHeight=270,playing=false,onReady,onFailed}:StandardExportPreviewProps&{base:string}){
  const {text}=useStudioI18n(),host=useRef<HTMLDivElement>(null),scene=useRef<HTMLDivElement>(null);
  const [width,setWidth]=useState(0),[displayed,setDisplayed]=useState<{key:string;time:number}>(),[failure,setFailure]=useState<{key:string;time:number;message:string}>();
  const callbacks=useRef({onReady,onFailed});callbacks.current={onReady,onFailed};
- const key=JSON.stringify([input.buildId,input.generation,input.state.document.revision]);
+ const key=JSON.stringify([state.buildId,state.generation,state.document.revision]);
  const request=useRef({time,version:0}),prepare=useRef<(()=>void)|undefined>(undefined);
  useLayoutEffect(()=>{const node=host.current!;const measure=()=>setWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[]);
  useLayoutEffect(()=>{
-  const viewport=createStandardViewport(scene.current!,input.base,input.state);
+  const viewport=createStandardViewport(scene.current!,base,state);
   let disposed=false,busy=false,pending=true;
   const drain=async()=>{
    if(busy||disposed)return;busy=true;
@@ -26,9 +23,9 @@ export function StandardExportPreview({input,time,maxHeight=270,playing=false,on
   };
   prepare.current=()=>{pending=true;void drain();};prepare.current();
   return()=>{disposed=true;prepare.current=undefined;void viewport.dispose();};
- },[input.base,key]);
+ },[base,key]);
  useLayoutEffect(()=>{request.current={time,version:request.current.version+1};prepare.current?.();},[time,key]);
- const settings=input.state.document.settings,scale=Math.min(width/settings.width,maxHeight/settings.height);
+ const settings=state.document.settings,scale=Math.min(width/settings.width,maxHeight/settings.height);
  const ready=displayed?.key===key&&displayed.time===time,error=failure?.key===key&&failure.time===time?failure.message:undefined;
  return <div className="studio-export-live-preview">
   <div ref={host} className="studio-export-preview-viewport" style={{height:width?settings.height*scale:undefined,aspectRatio:width?undefined:`${settings.width} / ${settings.height}`}} aria-busy={!ready&&!error}>

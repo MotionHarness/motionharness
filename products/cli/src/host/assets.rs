@@ -3,6 +3,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -105,6 +106,44 @@ pub fn identify(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
         return Ok(("video", "video/webm"));
     }
     bail!("Unsupported original: expected PNG, JPEG, WebP, SVG, GIF, AVIF, WOFF/WOFF2, TTF, OTF, MP4, WebM, WAV, MP3 or M4A/AAC")
+}
+
+/// Same result as `identify` on the whole file, reading only its prefix and,
+/// for ISO media, the top-level `moov` boxes that `iso_tracks` inspects.
+pub fn identify_file(path: &Path) -> Result<(&'static str, &'static str)> {
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut prefix = Vec::new();
+    (&mut file).take(65536).read_to_end(&mut prefix)?;
+    if prefix.len() as u64 == len || prefix.len() < 16 || prefix.get(4..8) != Some(b"ftyp") {
+        return identify(&prefix);
+    }
+    let ftyp = u64::from(u32::from_be_bytes(prefix[..4].try_into().unwrap()));
+    if ftyp < 16 || ftyp > len {
+        return identify(&prefix);
+    }
+    let read = |file: &mut fs::File, at: u64, size: u64| -> Result<Vec<u8>> {
+        let mut bytes = vec![0; usize::try_from(size).context("ISO media box exceeds address space")?];
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(&mut bytes)?;
+        Ok(bytes)
+    };
+    let mut selected = read(&mut file, 0, ftyp)?;
+    let mut at = 0u64;
+    while at + 8 <= len {
+        let head = read(&mut file, at, 8)?;
+        let short = u32::from_be_bytes(head[..4].try_into().unwrap());
+        let mut header = 8;
+        let size = if short == 1 {
+            if at + 16 > len { bail!("Truncated ISO media box"); }
+            header = 16;
+            u64::from_be_bytes(read(&mut file, at + 8, 8)?.try_into().unwrap())
+        } else if short == 0 { len - at } else { u64::from(short) };
+        if size < header || size > len - at { bail!("Invalid ISO media box size"); }
+        if at > 0 && &head[4..8] == b"moov" { selected.extend(read(&mut file, at, size)?); }
+        at += size;
+    }
+    identify(&selected)
 }
 
 pub struct Assets {
@@ -378,6 +417,39 @@ impl Assets {
         self.verified.lock().unwrap().insert(hash.to_owned(), (stamp, kind));
         Ok((bytes, mime))
     }
+    /// Opens a known original for streaming. Callers must hash what they read
+    /// and reject content that differs from the reference.
+    pub fn open_original(&self, reference: &Value) -> Result<(fs::File, u64)> {
+        if !values::original(reference) {
+            bail!("Invalid original reference");
+        }
+        let hash = reference["$asset"].as_str().unwrap();
+        if self.entries.get(hash).is_none_or(|entry| entry["reference"]["kind"] != reference["kind"]) {
+            bail!("Unknown original: {}", reference["name"]);
+        }
+        let path = self.root.join(".mh/objects").join(hash);
+        let (kind, _) = identify_file(&path).unwrap_or(("file", "application/octet-stream"));
+        if reference["kind"] != kind {
+            bail!("Original kind differs");
+        }
+        let file = fs::File::open(&path)?;
+        let len = file.metadata()?.len();
+        Ok((file, len))
+    }
+    /// Records originals already placed at `.mh/objects/<hash>` after the caller
+    /// verified each SHA-256, without reading them into memory.
+    pub fn register_verified_originals(&mut self, originals: &[(String, u64)]) -> Result<()> {
+        let mut entries = self.entries.clone();
+        for (hash, len) in originals {
+            let (kind, mime) = identify_file(&self.root.join(".mh/objects").join(hash))
+                .unwrap_or(("file", "application/octet-stream"));
+            let reference = json!({"$asset":hash,"kind":kind,"name":hash});
+            entries.insert(hash.clone(), json!({"reference":reference,"mime":mime,"bytes":len}));
+        }
+        files::atomic_json(&self.root.join(".mh/resources.json"), &entries)?;
+        self.entries = entries;
+        Ok(())
+    }
     /// Editing needs integrity, not another copy of every original media file.
     pub fn verify(&self, reference: &Value) -> Result<()> {
         if !values::original(reference) {
@@ -440,6 +512,44 @@ impl Assets {
 #[cfg(test)]
 mod integrity_tests {
     use super::*;
+
+    fn iso_box(kind: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut bytes = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        bytes.extend(kind);
+        bytes.extend(body);
+        bytes
+    }
+
+    #[test]
+    fn file_identification_matches_whole_file_identification_beyond_the_prefix() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let ftyp = iso_box(b"ftyp", b"isom\0\0\0\0isom");
+        let mut padding = vec![0; 200_000];
+        padding[0] = 1;
+        let mut cases = Vec::new();
+        for handler in [b"soun", b"vide"] {
+            let mut hdlr = vec![0; 8];
+            hdlr.extend(handler);
+            hdlr.extend([0; 12]);
+            let moov = iso_box(b"moov", &iso_box(b"trak", &iso_box(b"mdia", &iso_box(b"hdlr", &hdlr))));
+            cases.push([ftyp.clone(), iso_box(b"mdat", &padding), moov].concat());
+        }
+        let mut broken = ftyp.clone();
+        broken.extend(iso_box(b"mdat", &padding));
+        broken.extend(&[0, 0, 0xff, 0xff, b'f', b'r', b'e', b'e']);
+        cases.push(broken);
+        cases.push(ftyp.clone());
+        cases.push([b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 100_000]].concat());
+        for (index, bytes) in cases.iter().enumerate() {
+            let path = root.path().join(index.to_string());
+            fs::write(&path, bytes)?;
+            assert_eq!(identify_file(&path).ok(), identify(bytes).ok(), "case {index}");
+        }
+        assert_eq!(identify(&cases[0])?, ("audio", "audio/mp4"), "moov after a large mdat still decides the kind");
+        assert_eq!(identify(&cases[1])?, ("video", "video/mp4"));
+        assert!(identify(&cases[2]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn annotation_files_preserve_arbitrary_and_empty_originals() -> Result<()> {

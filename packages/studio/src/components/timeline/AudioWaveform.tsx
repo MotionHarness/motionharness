@@ -1,5 +1,6 @@
 import {useContext,useMemo,useSyncExternalStore} from 'react';
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {AuthorComputed} from '../../studio/work-runtime.js';
+import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {createAudioWaveformReader,readAudioWaveform} from '@motionharness/core/composition-audio';
@@ -13,7 +14,7 @@ import type {WaveformPriority} from '../../studio/waveform-task-queue.js';
 
 /** Pro retains its real source clock and mapped peak cache behind the same
  * envelope renderer used by Standard. Navigation can translate a padded canvas. */
-export function AudioWaveform({document,schema,instanceId,resources,composition,view,priority='visible'}:{document:CompositionDocument;schema:CompositionSchema;instanceId:string;resources:CompositionResources;composition:Composition<any>;view:TimelineGeometry;priority?:WaveformPriority}){
+export function AudioWaveform({document,schema,instanceId,resources,composition,view,priority='visible'}:{document:CompositionDocument;schema:CompositionSchema;instanceId:string;resources:CompositionResources;composition:AuthorComputed|undefined;view:TimelineGeometry;priority?:WaveformPriority}){
  document=animationDocument(document,schema);
  const {text}=useStudioI18n(),actualAmplitude=useContext(WaveformActualAmplitude);
  const pad=Math.max(1,Math.ceil(view.width/4)),left=Math.max(0,(Math.floor(view.scroll/pad)-1)*pad),width=Math.max(1,Math.ceil(view.width))+2*pad;

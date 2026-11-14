@@ -4,6 +4,7 @@ import { defineComponent, defineComposition, discoverComposition, field, useTime
 import { createCompositionDocument } from '@motionharness/core/composition';
 import { applyCompositionBatch } from '@motionharness/core/composition-commands';
 import { Studio, createProjectSession, createOperationTransport, type ProjectState, type StudioHandle } from '@motionharness/studio';
+import { directRuntime } from './work-runtime.js';
 
 const makeComposition = (color: string) => defineComposition({
   id: 'embedded-proof', width: 640, height: 360, duration: 3, fps: 30,
@@ -35,7 +36,7 @@ const project = createProjectSession({ id: 'embedding-proof', pollInterval: 100,
     return {} as T;
   }),
   content: {
-    async loadBuild(next) { return { composition: builds.get(next.generation)!, activate() {}, dispose() { disposed.push(next.generation); } }; },
+    async loadBuild(next) { return { runtime: directRuntime(builds.get(next.generation)!), activate() {}, dispose() { disposed.push(next.generation); } }; },
     assetUrl: reference => `/assets/${reference.$asset}`,
     downloadProject: async () => new Blob(['fixture']), exportArtifactUrl: id => `/export/${id}`,
   },

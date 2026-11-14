@@ -1,4 +1,5 @@
-import type {Composition,CompositionSchema,MarkerUpdate} from '@motionharness/sdk';
+import type {CompositionSchema,MarkerUpdate} from '@motionharness/sdk';
+import type {AuthorComputed} from './work-runtime.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import {createAudioSourceClock} from '@motionharness/core/composition-audio';
 import {listCompositionMarkers,type ListedTimeMarker} from '@motionharness/core/composition-markers';
@@ -7,7 +8,7 @@ import {containsProjectTime,representativeTime} from './project-time-interval.js
 export type MarkerDragMode='move'|'end';
 
 /** A gesture changes authored markers once, even when one source has many occurrences. */
-export function createMarkerDragModel(document:CompositionDocument,schema:CompositionSchema,selection:readonly MarkerSelection[],composition?:Composition<any>,mode:MarkerDragMode='move'){
+export function createMarkerDragModel(document:CompositionDocument,schema:CompositionSchema,selection:readonly MarkerSelection[],composition?:AuthorComputed,mode:MarkerDragMode='move'){
  return createProjectedMarkerDrag(document.settings.duration,listCompositionMarkers(document,schema),selection,marker=>{
   if(marker.timeSpace!=='source')return;
   if(!composition)throw new Error('Source marker movement requires the composition');

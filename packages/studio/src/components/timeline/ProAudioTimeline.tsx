@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useContext,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
+import type {AuthorComputed} from '../../studio/work-runtime.js';
 import {compositionInstanceNames,compositionInstanceOwners,type CompositionDocument,type InstanceTimeRange} from '@motionharness/core/composition';
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import type {CompositionOperation} from '@motionharness/core/composition-commands';
 import {audioWaveformCache} from '../../studio/audio-waveform-cache.js';
@@ -19,7 +20,7 @@ const amplitudePreference='mh.studio.audio.actualAmplitude';
 
 function AudioPlayhead(){const left=useContext(PlayheadPosition);return <i className="studio-playhead-line" style={{left}}/>;}
 export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included}:{
- document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:Composition<any>;geometry:TimelineGeometry;grid:number;
+ document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
  selected:readonly string[];select?(id:string):void;renderAudio?(id:string,view:TimelineGeometry):ReactNode;renderDetails(id:string):ReactNode;
  soloIds?:ReadonlySet<string>;toggleSolo?(id:string):void;toggleMuted?(id:string):void;reorder?(id:string,target:string,revision:number):Promise<void>;

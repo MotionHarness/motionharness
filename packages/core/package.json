@@ -83,6 +83,10 @@
       "types": "./dist/performance.d.ts",
       "import": "./dist/performance.js"
     },
+    "./composition-kernel-host": {
+      "types": "./dist/composition/kernel-host.d.ts",
+      "import": "./dist/composition/kernel-host.js"
+    },
     "./composition-history": {
       "types": "./dist/composition/history.d.ts",
       "import": "./dist/composition/history.js"
@@ -122,6 +126,14 @@
     "./standard-preview-host": {
       "types": "./dist/standard/preview-host.d.ts",
       "import": "./dist/standard/preview-host.js"
+    },
+    "./standard-studio-runtime": {
+      "types": "./dist/standard/studio-runtime.d.ts",
+      "import": "./dist/standard/studio-runtime.js"
+    },
+    "./standard-preview-protocol": {
+      "types": "./dist/standard/preview-protocol.d.ts",
+      "import": "./dist/standard/preview-protocol.js"
     },
     "./standard-viewport": {
       "types": "./dist/standard/viewport.d.ts",

@@ -19,6 +19,7 @@ function failure(id, code, signal) {
 }
 
 /** Run one command, or a group of companion services. Any exit stops its companions.
+ * A command's own `stdio` (for example a log file descriptor) overrides the shared one.
  * Forward interrupts to owned process groups and wait for children to close before settling.
  * argv stays an array: callers never construct shell command strings.
  */
@@ -47,10 +48,10 @@ export async function runProcesses(commands, {
   signalSource.on('SIGTERM', terminate);
   const completions = [];
   try {
-    for (const { id, argv: [program, ...args] } of commands) {
+    for (const { id, argv: [program, ...args], stdio: own } of commands) {
       if (stopping) break;
       let child;
-      try { const invocation=nodeCommand(program,args,{env}); child = spawn(invocation.program, invocation.args, { cwd, env, stdio, detached: grouped,windowsHide:true }); }
+      try { const invocation=nodeCommand(program,args,{env}); child = spawn(invocation.program, invocation.args, { cwd, env, stdio: own ?? stdio, detached: grouped,windowsHide:true }); }
       catch (error) { stop(Object.assign(error, { exitCode: 1 })); break; }
       children.push(child);
       completions.push(new Promise(resolve => {

@@ -1,19 +1,21 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createCompositionFrameScope } from '@motionharness/core/composition-frames';
-import { CompositionPreview, type DisplayedFrame } from './CompositionPreview.js';
-import { StandardExportPreview } from '../standard/export-preview.js';
+import type { DisplayedFrame } from './CompositionPreview.js';
+import type { WorkRuntime, WorkViewportProps } from './work-runtime.js';
 import type {StandardState} from '@motionharness/core/standard-viewport';
+import type {StandardWorkRuntime} from '../standard/runtime.js';
 import { useStudioI18n } from '../lib/i18n.js';
 
-type PreviewProps = ComponentProps<typeof CompositionPreview>;
-export type ProExportPreviewSource = {kind?:'pro'} & Pick<PreviewProps, 'source' | 'buildId' | 'generation'> & {
-  frame: Omit<PreviewProps['frame'], 'time' | 'frames'>;
+export type ProExportPreviewSource = {kind?:'pro'; runtime: WorkRuntime} & Pick<WorkViewportProps, 'buildId' | 'generation'> & {
+  frame: Omit<WorkViewportProps['frame'], 'time' | 'frames'>;
 };
 
-export type ExportPreviewSource = ProExportPreviewSource | {kind:'standard';state:StandardState;base:string;buildId:string;generation:string};
+export type ExportPreviewSource = ProExportPreviewSource | {kind:'standard';state:StandardState;runtime:StandardWorkRuntime;buildId:string;generation:string};
 
 export function ExportCompositionPreview(props:{input:ExportPreviewSource;time:number;maxHeight?:number;playing?:boolean;onReady?(time:number):void;onFailed?():void}){
- return props.input.kind==='standard'?<StandardExportPreview {...props} input={props.input}/>:<ProExportPreview {...props} input={props.input}/>;
+ if(props.input.kind!=='standard')return <ProExportPreview {...props} input={props.input}/>;
+ const {input,...rest}=props,Preview=input.runtime.ExportPreview;
+ return Preview?<Preview {...rest} state={input.state}/>:null;
 }
 
 /** A read-only preview owns its frame barrier independently of the editor canvas. */
@@ -43,7 +45,7 @@ function ProExportPreview({ input, time, maxHeight = 270, playing = false, onRea
   return <div className="studio-export-live-preview">
     <div ref={host} className="studio-export-preview-viewport" style={{ height: width ? settings.height * scale : undefined, aspectRatio: width ? undefined : `${settings.width} / ${settings.height}` }} aria-busy={!ready && !error}>
       {width > 0 && <div className="studio-export-preview-scene" inert style={{ left: (width - settings.width * scale) / 2, width: settings.width, height: settings.height, transform: `scale(${scale})` }}>
-        <CompositionPreview {...input} frame={{ ...input.frame, time, frames }} draft={false} ready={receipt => { setDisplayed(receipt); onReady?.(receipt.time); }} failed={message => { setFailure({ key, message }); onFailed?.(); }} />
+        <input.runtime.Viewport buildId={input.buildId} generation={input.generation} frame={{ ...input.frame, time, frames }} draft={false} ready={receipt => { setDisplayed(receipt); onReady?.(receipt.time); }} failed={message => { setFailure({ key, message }); onFailed?.(); }} />
       </div>}
     </div>
     <small className={!error&&(ready||playing&&displayed)?'sr-only':'studio-export-preview-state'} role="status" aria-live={playing?'off':'polite'}>{error ? text(error) : !ready ? text('正在准备预览…') : text('画面时间：{0} 秒', [Number(displayed.time.toFixed(6))])}</small>

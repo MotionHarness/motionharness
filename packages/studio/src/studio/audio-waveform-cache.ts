@@ -1,4 +1,5 @@
-import type {Composition,CompositionSchema,AssetReference,AudioBinding,VideoBinding} from '@motionharness/sdk';
+import type {CompositionSchema,AssetReference,AudioBinding,VideoBinding} from '@motionharness/sdk';
+import type {AuthorComputed} from './work-runtime.js';
 import {compositionInstanceOwners,isComputedParameter,type CompositionDocument} from '@motionharness/core/composition';
 import {studioTimeRanges} from './time-range-cache.js';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
@@ -6,14 +7,14 @@ import {audioPlaybackIntervals,staticAudioPlaybackIntervals,type AudioPlaybackIn
 import {computeAudioWaveform,type WaveformWork,type WaveformWindow} from './audio-waveform-computation.js';
 import {createWaveformTaskQueue,type WaveformPriority,type WaveformTask} from './waveform-task-queue.js';
 
-type Input={document:CompositionDocument;schema:CompositionSchema;instanceId:string;composition:Composition<any>};
+type Input={document:CompositionDocument;schema:CompositionSchema;instanceId:string;composition:AuthorComputed|undefined};
 interface Dependency {key:string;neutralKey:string;gain:number;worker:boolean;reference:AssetReference;stream:number;start:number;end:number}
 type SourceData={waveform:AudioSourceWaveform;buffer:AudioBuffer;mediaDuration:number;backend:'worker'|'cooperative'};
 export interface WaveformSnapshot {intervals?:AudioPlaybackInterval[];status:'pending'|'ready'|'error';source?:SourceData;range?:{start:number;end:number};waveform?:MappedAudioWaveform;preview?:MappedAudioWaveform;gain:number;error?:string;backend?:'worker'|'cooperative'}
 export interface WaveformEntry {read():WaveformSnapshot;subscribe(listener:()=>void,priority?:WaveformPriority,view?:WaveformWindow):()=>void}
 export type AudioRangeSnapshot=Pick<WaveformSnapshot,'intervals'|'status'|'error'>;
 export interface AudioRangeEntry {read():AudioRangeSnapshot;subscribe(listener:()=>void):()=>void}
-type RangeEntry=AudioRangeEntry&{instanceId:string;dependency:string;composition:Composition<any>;listeners:Set<()=>void>;stop?():void};
+type RangeEntry=AudioRangeEntry&{instanceId:string;dependency:string;composition:AuthorComputed|undefined;listeners:Set<()=>void>;stop?():void};
 type Entry=WaveformEntry&{key:string;neutralKey:string;sourceGain:number;input:Input;dep:Dependency;view:WaveformWindow;snapshot:WaveformSnapshot;abort:AbortController;listeners:Map<()=>void,WaveformPriority>;bytes:number;started:boolean;task?:WaveformTask<unknown>;backend?:WaveformSnapshot['backend']};
 type SourceEntry={task:WaveformTask<SourceData>;promise:Promise<SourceData>;abort:AbortController;data?:SourceData;bytes:number};
 const scopes=new WeakMap<CompositionResources,ReturnType<typeof createAudioWaveformCache>>();
@@ -44,7 +45,7 @@ function dependency({document,schema,instanceId}:Input):Dependency{
  context.items.set(instanceId,result);return result;
 }
 
-type Compute=(work:WaveformWork,composition:Composition<any>,signal:AbortSignal,preview:(data:MappedAudioWaveform)=>void)=>Promise<MappedAudioWaveform>;
+type Compute=(work:WaveformWork,composition:AuthorComputed|undefined,signal:AbortSignal,preview:(data:MappedAudioWaveform)=>void)=>Promise<MappedAudioWaveform>;
 /** One project owns source peaks, complex mapped results and their bounded
  * queue. Original-media work survives row unmounts and constant gain/rate edits. */
 export function createAudioWaveformCache(resources:CompositionResources,options:{compute?:Compute;byteBudget?:number;concurrency?:number;timeoutMs?:number}={}){
@@ -234,7 +235,7 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
    // Reuse constant volume edits without waiting for either computation pass.
    const source=sources.get(sourceKey(dep))?.data;
    const direct=!options.compute&&canReadAudioSourceWaveform(input.document,input.schema,input.instanceId);
-   const reusable=!direct&&previous?.input.composition===input.composition&&previous.neutralKey===dep.neutralKey&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.sourceGain>0&&Number.isFinite(previous.sourceGain)&&Number.isFinite(dep.gain);
+   const reusable=!direct&&previous!==undefined&&previous.input.composition===input.composition&&previous.neutralKey===dep.neutralKey&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.sourceGain>0&&Number.isFinite(previous.sourceGain)&&Number.isFinite(dep.gain);
    if(direct&&source){const intervals=staticAudioPlaybackIntervals(input.document,input.schema,input.instanceId,{mediaDuration:source.mediaDuration,audioDuration:source.buffer.duration},input.composition);if(intervals)entry.snapshot={status:'ready',source,intervals,range:{start:dep.start,end:dep.end},gain:1,backend:source.backend};}
    else if(reusable){entry.snapshot={status:'ready',waveform:previous.snapshot.waveform,intervals:previous.snapshot.intervals,gain:previous.snapshot.gain*dep.gain/previous.sourceGain,backend:previous.snapshot.backend};entries.delete(previous!.key);entry.bytes=previous!.bytes;}
    entries.set(cacheKey,entry);

@@ -1,4 +1,3 @@
-import { viewportElements, viewportBounds } from '@motionharness/core/composition-surface';
 import { RotateCw } from "lucide-react";
 import { useStudioI18n } from "../lib/i18n.js";
 import {
@@ -10,6 +9,7 @@ import {
 import { Canvas3DTransformError, parentLinear, gestureDisabledReason, vector, layoutSize } from "./canvas-geometry.js";
 import {canvasEditVisible,canvasElementOwner,canvasOwnerSelector,canvasSurfaceSelector,canvasTransformTarget} from './canvas-menu.js';
 import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
+import {useWorkScene} from './work-runtime.js';
 export interface SelectionOutline {
   element: HTMLElement;
   points: { x: number; y: number }[];
@@ -38,6 +38,7 @@ export function SelectionOverlay({
   ): void;
 }) {
   const {text}=useStudioI18n();
+  const scene=useWorkScene();
   const [outlines, setOutlines] = useState<SelectionOutline[]>([]);
   useLayoutEffect(() => {
     const root = stage.current;
@@ -45,7 +46,7 @@ export function SelectionOverlay({
       setOutlines(current => current.length ? [] : current);
       return;
     }
-    const selectedElements = () => viewportElements<HTMLElement>(root, canvasOwnerSelector).flatMap(element => {
+    const selectedElements = () => scene.elements<HTMLElement>(root, canvasOwnerSelector).flatMap(element => {
       const owner = canvasElementOwner(element);
       return owner && selection.includes(owner) ? [{element, owner}] : [];
     });
@@ -54,7 +55,7 @@ export function SelectionOverlay({
         cssScale = (root.clientWidth && bounds.width / root.clientWidth) || 1;
       const next: SelectionOutline[] = [];
       // A zero-scale box still has a layout rect; display:none does not.
-      const visible = selectedElements().filter(({element})=>canvasEditVisible(element,root) && element.getClientRects().length);
+      const visible = selectedElements().filter(({element})=>canvasEditVisible(scene,element,root) && scene.layout(element).rendered);
       const boxes = new Set(visible.map(({element})=>element));
       const surfaces = new Set(visible.filter(({element})=>element.matches(canvasSurfaceSelector)).map(({owner})=>owner));
       for (const {element, owner} of visible) {
@@ -64,17 +65,17 @@ export function SelectionOverlay({
         // outline when it has no visible, same-owner transform boundary.
         if (surface && transform && boxes.has(transform)) continue;
         if (!surface && surfaces.has(owner) && transform !== element) continue;
-        const rect = viewportBounds(element);
+        const rect = scene.bounds(element);
         const fallback = (restriction:SelectionOutline['restriction']) => next.push({element,readonly:true,restriction,disabled:{},points:[
           {x:rect.left,y:rect.top},{x:rect.right,y:rect.top},{x:rect.right,y:rect.bottom},{x:rect.left,y:rect.bottom},
         ].map(point=>({x:(point.x-bounds.x)/cssScale,y:(point.y-bounds.y)/cssScale}))});
         try {
           if(surface){fallback(element.dataset.mhCanvas==='three'||element.dataset.mhCanvas==='webgl2'?'webgl':'surface');continue;}
-          const matrix = getComputedStyle(element).transform;
-          const parent = parentLinear(element),
+          const matrix = scene.style(element).transform;
+          const parent = parentLinear(scene, element),
             own = new DOMMatrixReadOnly(matrix === "none" ? undefined : matrix);
           if (!own.is2D) {fallback('spatial');continue;}
-          const size=layoutSize(element);
+          const size=layoutSize(scene,element);
           const points = [
             [-0.5, -0.5],
             [0.5, -0.5],
@@ -111,15 +112,8 @@ export function SelectionOverlay({
       setOutlines(next);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    for (const {element} of selectedElements()) observer.observe(element);
-    const changes: MutationObserverInit={subtree:true,attributes:true,attributeFilter:['data-mh-preview-buffer','data-mh-render-only'],childList:true};
-    const swaps=new MutationObserver(measure);swaps.observe(root,changes);
-    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe[data-mh-composition-viewport]')) if (frame.contentDocument) swaps.observe(frame.contentDocument,changes);
-    return () => {observer.disconnect();swaps.disconnect();};
-  }, [stage, selection, version, enabled]);
+    return scene.observe(root, selectedElements().map(({element}) => element), measure);
+  }, [stage, selection, version, enabled, scene]);
   const messages = {
     spatial:text('这是 3D 图层，虚线框表示选中范围。暂不支持 3D 拖动，请在右侧属性面板调整。'),
     webgl:text('这是 3D / WebGL 绘图画布，虚线框表示整体选中。暂不支持直接拖动，请在右侧属性面板调整。'),
@@ -132,7 +126,7 @@ export function SelectionOverlay({
     <div data-studio-canvas-overlay="" className="studio-selection-overlay" aria-label={text("画布选框")}>
       {restrictions.length>0&&<MonitorNotice tone="warning">{restrictions.map(reason=><p key={reason}>{messages[reason]}</p>)}</MonitorNotice>}
       {outlines.map(({ element, points, readonly, disabled }, index) => {
-        const size = layoutSize(element);
+        const size = layoutSize(scene, element);
         const anchorX = (Number(element.dataset.mhAnchorX) || 0) / (size.width || 1);
         const anchorY = (Number(element.dataset.mhAnchorY) || 0) / (size.height || 1);
         const center = {

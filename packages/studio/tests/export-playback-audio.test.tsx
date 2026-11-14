@@ -3,7 +3,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useExportPreviewPlayback } from '../src/studio/useExportPreviewPlayback.js';
-import type { ExportPreviewSource } from '../src/studio/ExportCompositionPreview.js';
+import type { ProExportPreviewSource } from '../src/studio/ExportCompositionPreview.js';
+import type { Composition } from '@motionharness/sdk';
+import { createDirectWorkRuntime } from '../src/studio/work-runtime-direct.js';
 const testState = vi.hoisted(() => ({ context: { currentTime: 0 },created:0,resumed:0,scheduled:0,gesture:false,requireGesture:false }));
 vi.mock('@motionharness/core/composition-audio', async importOriginal => {
   const { createCompositionAudioPlayer } = await importOriginal<typeof import('@motionharness/core/composition-audio')>();
@@ -12,7 +14,8 @@ vi.mock('@motionharness/core/composition-audio', async importOriginal => {
     render: async (_at: number, length: number) => ({ sampleRate: 48000, channels: [new Float32Array(Math.round(length * 48000)), new Float32Array(Math.round(length * 48000))] }),
   }) };
 });
-const input = { buildId: 'one', generation: '1', frame: { document: { revision: 0 }, schema: {}, composition: {}, resources: {} } } as unknown as ExportPreviewSource;
+const composition = {} as Composition<any>;
+const input = { buildId: 'one', generation: '1', runtime: createDirectWorkRuntime({ composition }), frame: { document: { revision: 0 }, schema: {}, resources: {} } } as unknown as ProExportPreviewSource;
 let frames: Map<number, FrameRequestCallback>, sequence: number;
 beforeEach(() => {
   frames = new Map(); sequence = 0;

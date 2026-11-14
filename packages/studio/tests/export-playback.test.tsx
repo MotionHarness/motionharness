@@ -4,13 +4,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { useExportPreviewPlayback } from '../src/studio/useExportPreviewPlayback.js';
 import type { ProExportPreviewSource as ExportPreviewSource } from '../src/studio/ExportCompositionPreview.js';
+import type { Composition } from '@motionharness/sdk';
+import { createDirectWorkRuntime } from '../src/studio/work-runtime-direct.js';
 const audio = vi.hoisted(() => ({ at: 0, activate:vi.fn(async()=>{}), play: vi.fn(), stop: vi.fn(), dispose: vi.fn(async () => {}), mix: vi.fn() }));
 vi.mock('@motionharness/core/composition-audio', () => ({
   hasCompositionAudio: () => true,
   createCompositionAudio: (...args: unknown[]) => { audio.mix(...args); return 'authored-mix'; },
   createCompositionAudioPlayer: () => ({ get time() { return audio.at; }, activate:audio.activate, play: audio.play, stop: audio.stop, dispose: audio.dispose }),
 }));
-const input = { buildId: 'one', generation: '1', frame: { document: { revision: 0 }, schema: {}, composition: {}, resources: {} } } as unknown as ExportPreviewSource;
+const composition = {} as Composition<any>;
+const input = { buildId: 'one', generation: '1', runtime: createDirectWorkRuntime({ composition }), frame: { document: { revision: 0 }, schema: {}, resources: {} } } as unknown as ExportPreviewSource;
 let frames: Map<number, FrameRequestCallback>, sequence: number;
 beforeEach(() => {
   vi.clearAllMocks(); frames = new Map(); sequence = 0;
@@ -34,7 +37,7 @@ it('waits for the first complete frame, plays the authored mix once and samples 
   await tick(); expect(audio.play).not.toHaveBeenCalled();
   act(() => result.current.ready(.415)); await tick();
   expect(audio.play).toHaveBeenCalledWith('authored-mix', .415, 1.325, expect.any(Function), { once: true });
-  expect(audio.mix).toHaveBeenCalledWith(input.frame.document, input.frame.schema, input.frame.resources, { composition: input.frame.composition });
+  expect(audio.mix).toHaveBeenCalledWith(input.frame.document, input.frame.schema, input.frame.resources, { composition });
   audio.at = .51; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30);
   audio.at = .7; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30); // Pending frame is not starved.
   act(() => result.current.ready(result.current.time)); await tick(); expect(result.current.time).toBeCloseTo(.415 + 8 / 30);

@@ -1,4 +1,4 @@
-import { viewportParent } from '@motionharness/core/composition-surface';
+import type { WorkScene } from './work-runtime.js';
 import type { TransformOffset } from '@motionharness/sdk/basic-properties';
 export interface LinearMatrix { a: number; b: number; c: number; d: number }
 export class Canvas3DTransformError extends Error {
@@ -33,10 +33,10 @@ export function vector(matrix: LinearMatrix, x: number, y: number) {
 }
 /** Translation deltas are expressed in the parent's CSS space, independently
  * of the Layer's own rotation/scale. Unsupported geometry never gets guessed. */
-export function parentLinear(element: HTMLElement): LinearMatrix {
+export function parentLinear(scene: WorkScene, element: HTMLElement): LinearMatrix {
   let matrix = new DOMMatrixReadOnly();
-  for (let parent = viewportParent(element); parent; parent = viewportParent(parent)) {
-    const style = getComputedStyle(parent);
+  for (let parent = scene.parent(element); parent; parent = scene.parent(parent)) {
+    const style = scene.style(parent);
     if (style.perspective !== "none") throw new Canvas3DTransformError();
     if ([style.rotate, style.scale, style.translate].some(value => value && value !== "none")) throw new Error("Canvas gestures require 2D matrix transforms on ancestors; edit this parameter in the panel instead");
     const transform = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform);
@@ -47,27 +47,22 @@ export function parentLinear(element: HTMLElement): LinearMatrix {
   }
   return matrix;
 }
-export function parentInverse(element: HTMLElement): LinearMatrix {
-  const parent = parentLinear(element);
+export function parentInverse(scene: WorkScene, element: HTMLElement): LinearMatrix {
+  const parent = parentLinear(scene, element);
   const reason = gestureDisabledReason(parent, parent, "move");
   if (reason) throw new Error(reason);
   return inverseLinear(parent);
 }
-export function assertLayerGeometry(element: HTMLElement, expected: { x: number; y: number; rotation: number; scaleX: number; scaleY: number; skew?: number }) {
-  const style = getComputedStyle(element);
+export function assertLayerGeometry(scene: WorkScene, element: HTMLElement, expected: { x: number; y: number; rotation: number; scaleX: number; scaleY: number; skew?: number }) {
+  const style = scene.style(element);
   if ([style.rotate, style.scale, style.translate].some(value => value && value !== "none")) throw new Error("Layer uses an additional CSS transform; edit its parameter in the panel instead");
   const actual = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform);
   const declared = new DOMMatrixReadOnly().translate(expected.x, expected.y).rotate(expected.rotation).skewX(expected.skew ?? 0).scale(expected.scaleX, expected.scaleY);
   if (!actual.is2D || (["a", "b", "c", "d", "e", "f"] as const).some(key => Math.abs(actual[key] - declared[key]) > 1e-4 * Math.max(1, Math.abs(declared[key])))) throw new Error("Layer CSS overrides its declared transform; canvas editing is unavailable");
 }
 
-/** offsetWidth rounds fractional CSS sizes; use the border box for accurate anchor compensation. */
-export function layoutSize(element:HTMLElement){
- const style=getComputedStyle(element),box=(axis:'width'|'height')=>{
-  const base=Number.parseFloat(style[axis]);if(!Number.isFinite(base))return axis==='width'?element.offsetWidth:element.offsetHeight;
-  if(style.boxSizing==='border-box')return base;
-  const sides=axis==='width'?['Left','Right']:['Top','Bottom'];
-  return base+sides.reduce((sum,side)=>sum+(Number.parseFloat(style.getPropertyValue(`padding-${side.toLowerCase()}`))||0)+(Number.parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`))||0),0);
- };
- return {width:box('width'),height:box('height')};
+/** Border-box layout size; offsetWidth rounds fractional CSS sizes. */
+export function layoutSize(scene: WorkScene, element: HTMLElement) {
+  const { width, height } = scene.layout(element);
+  return { width, height };
 }

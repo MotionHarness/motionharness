@@ -1,5 +1,5 @@
 import {waitForFrameCommit,isFrameNavigation} from './frame-commit.js';
-import type { AssetReference, Composition, CompositionSchema } from '@motionharness/sdk';
+import type { AssetReference, CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from '@motionharness/core/composition';
 import type { CompositionEditHistoryEntry } from '@motionharness/core/composition-history';
 import type { StudioExport } from './ExportDialog.js';
@@ -61,8 +61,8 @@ export interface StudioControlRequest {
   expiresAt: number;
 }
 export interface PreparedComposition {
-  composition: Composition<any>;
-  viewport?: import('@motionharness/core/composition-surface').CompositionViewportSource;
+  /** The only access to this build's author code (see work-runtime.ts). */
+  runtime: import('./work-runtime.js').WorkRuntime;
   /** Activate only after resources are ready. Releasing an old build must not affect a newer one. */
   activate(): void;
   dispose(): void;

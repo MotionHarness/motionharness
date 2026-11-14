@@ -1,9 +1,8 @@
 import type {StandardState} from '@motionharness/core/standard-viewport';
-import {createStandardPreview,type PreviewReceipt} from '@motionharness/core/standard-preview';
+import type {PreviewReceipt} from '@motionharness/core/standard-preview';
 import {createCompositionAudioPlayer,createStandardAudio,resolveStandardAudioTracks} from '@motionharness/core/standard-audio';
 import {initializeBrowserI18n,t} from '@motionharness/core/i18n';
 import type {StandardConfig} from '@motionharness/project-format';
-import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import type {MarkerAnchor} from '@motionharness/sdk';
 import type {ReactNode} from 'react';
 import {flushSync} from 'react-dom';
@@ -12,7 +11,8 @@ import uiStyle from '@motionharness/ui/styles.css?inline';
 import studioStyle from '@motionharness/studio/styles.css?inline';
 import {standardWorkspaceStyle} from './workspace-style.js';
 import {mountStandardWorkspace} from './workspace.js';
-import {createProjectSession,type ProjectView,type StandardViewState} from '../studio/project-session.js';
+import {studioFeatures,type StudioProduct} from '../studio/studio-product.js';
+import {createProjectSession,type HostProjectState,type ProjectSession,type ProjectView,type StandardViewState} from '../studio/project-session.js';
 import {createProjectRecovery} from '../studio/project-recovery.js';
 import {createStudioTransport,createStudioCommands,type StudioRequest} from '../studio/transport.js';
 import {createPlaybackController,type PlaybackOperation} from '../studio/playback.js';
@@ -21,19 +21,49 @@ import {createExportTask} from '../studio/export-task.js';
 import {requestProjectDownload} from '../studio/project-download.js';
 import type {DisplayedFrame} from '../studio/CompositionPreview.js';
 import {createViewportGestures} from '../studio/viewport-gestures.js';
+import {domWorkScene} from '../studio/work-scene-dom.js';
 import {applyViewportOperation,type ViewportOperation} from '../studio/viewport.js';
 import {installStudioTelemetry,emitStudioTelemetry} from '../studio/ui-telemetry.js';
-import {createStudioTelemetryController} from '../studio/telemetry-controller.js';
+import {createStudioTelemetryController,type StudioTelemetryController} from '../studio/telemetry-controller.js';
+import type {StandardWorkRuntime,StandardPreview} from './runtime.js';
+import type {StandardStudioUrls} from './dialogs.js';
+import {createDirectStandardRuntime} from './runtime-direct.js';
+
+export type {StandardWorkRuntime,StandardWorkRuntimeCapabilities,StandardPreview,StandardPreviewCallbacks,StandardPreviewOptions,StandardExportPreviewProps} from './runtime.js';
+export {createDirectStandardRuntime} from './runtime-direct.js';
+export {createIsolatedStandardRuntime,standardRuntimePage} from './runtime-isolated.js';
+export type {StandardStudioUrls} from './dialogs.js';
+
+/** An embedding host for Standard Studio (for example the web template Studio). */
+export interface StandardStudioOptions {
+  /** Element the workspace renders into. */
+  root:HTMLElement;
+  /** The authoritative project (local HTTP host or `createBrowserProjectSession`). */
+  project:ProjectSession<any,any>;
+  /** The only access to the template's code. */
+  runtime:StandardWorkRuntime;
+  clientId:string;
+  urls:StandardStudioUrls;
+  /** Feature set of the embedding product; `template` hides files, export, Checkpoints, assets, the Agent and host extensions. Default `local`. */
+  product?:StudioProduct;
+  hostActions?:ReactNode;
+}
+
+type Local={
+  api:string;base:string;stableEntry?:string;telemetry:StudioTelemetryController;stopTelemetry():void;
+  renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void})=>ReactNode;
+};
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
-export async function mountStandardStudio(_options:{config:StandardConfig;buildId:string},renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void})=>ReactNode){
+
+/** Local CLI entry: the page's project host, direct runtime and full feature set. */
+export async function mountStandardStudio(_options:{config:StandardConfig;buildId:string},renderHostActions?:Local['renderHostActions']){
   initializeBrowserI18n();
   const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
   const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
   const telemetry=createStudioTelemetryController(api);
   const stopCollecting=installStudioTelemetry(telemetry);
   const stopTelemetry=()=>{stopCollecting();telemetry.dispose();};
-  const telemetryStarted=performance.now();let firstFrame=false,recoveryStarted=0;
   const entry=document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content;
   const stableEntry=entry?.startsWith('/projects/')?entry:undefined;
   const transport=createStudioTransport(api);
@@ -46,16 +76,37 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     location.replace(stableEntry+'/?'+query+location.hash);return;
   }
   const project=createProjectSession({id:base,transport,content:{},initialState:state,clientId:client,pollInterval:400});
-  const restoreKey='mh-standard-project-recovery:'+(stableEntry?.split('/').at(-1)??base);
+  const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base}),clientId:client,
+    urls:{storageKey:base,asset:reference=>`${api}/assets/${reference.$asset}`,exportArtifact:id=>`${api}/exports/${id}/artifact`},
+    product:'local'},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions});
+  addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+  addEventListener('pagehide',()=>studio.dispose(),{once:true});
+}
+
+/** Mount Standard Studio for an embedding host. The host owns the project session's lifetime. */
+export function mountStandardWorkStudio(options:StandardStudioOptions):{dispose():void} {
+  initializeBrowserI18n();
+  return start(options);
+}
+
+function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
+  const {project,runtime,clientId:client}=host,features=studioFeatures(host.product);
+  const telemetryStarted=performance.now();let firstFrame=false,recoveryStarted=0;
+  const stableEntry=local?.stableEntry;
+  let state=project.getSnapshot().state as StandardState&HostProjectState;
+  if(!state)throw new Error('Project session has no state');
+  const restoreKey='mh-standard-project-recovery:'+(stableEntry?.split('/').at(-1)??local?.base);
   type ViewState=Partial<StandardViewState>&{time?:number};
   let restored:ViewState|undefined;
-  try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{/* Optional view state. */}
-  if(location.hash.startsWith('#mh-resume=')&&location.hash.length<512*1024){
-    try{
-      const view=JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))) as {playback?:{time?:number};standardView?:StandardViewState}|null;
-      restored={...view?.standardView,time:view?.playback?.time};
-    }catch{/* A malformed resume fragment cannot change project data. */}
-    history.replaceState(null,'',location.pathname+location.search);
+  if(local){
+    try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{/* Optional view state. */}
+    if(location.hash.startsWith('#mh-resume=')&&location.hash.length<512*1024){
+      try{
+        const view=JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))) as {playback?:{time?:number};standardView?:StandardViewState}|null;
+        restored={...view?.standardView,time:view?.playback?.time};
+      }catch{/* A malformed resume fragment cannot change project data. */}
+      history.replaceState(null,'',location.pathname+location.search);
+    }
   }
   const call=project.request,playback=createPlaybackController({duration:state.document.settings.duration,time:Number.isFinite(restored?.time)?restored!.time:0});
   const player=createCompositionAudioPlayer();
@@ -64,7 +115,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   let shown:StandardState|undefined,time=playback.read().view.time,displayedTime=0,seekVersion=0,closed=false;
   const displayKey=()=>[screen.width,screen.height,devicePixelRatio].join(':');
   let previewSettings=readPreviewSettings();
-  type Preview={generation:string;display:string;resolution:number;doubleBuffered:boolean;failed:boolean;layer:HTMLElement;renderer:ReturnType<typeof createStandardPreview>};
+  type Preview={generation:string;display:string;resolution:number;doubleBuffered:boolean;failed:boolean;layer:HTMLElement;renderer:StandardPreview};
   let activePreview:Preview|undefined,layer:HTMLElement|undefined;
   let previewRetried=false,resumeAfterPreview=false;
   let workspace:ReturnType<typeof mountStandardWorkspace>|undefined;
@@ -88,7 +139,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   const setLocalError=(value:string)=>{if(value!==localError){localError=value;updateWorkspace();}};
   const failure=(error:unknown)=>{const value=String(error instanceof Error?error.message:error);setLocalError(value===playback.read().view.error?'':value);};
   const pause=()=>{resumeAfterPreview=false;playback.dispatch({type:'pause'});player.stop();};
-  recovery=stableEntry?createProjectRecovery({project,entry:stableEntry,sessionUrl:new URL(base,location.href).href,events:window,
+  recovery=local&&stableEntry?createProjectRecovery({project,entry:stableEntry,sessionUrl:new URL(local.base,location.href).href,events:window,
     beforeReload:async manual=>{
       pause();
       try{await workspace?.prepareProjectReopen();}
@@ -140,7 +191,8 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
       // Cross-site hidden frames can defer Image.decode() indefinitely. Keep
       // the replacement laid out and transparent until its first complete frame.
       candidateLayer.style.opacity='0';stage.append(candidateLayer);
-      const candidate:Preview={generation:state.generation,display,resolution:previewSettings.resolution,doubleBuffered:previewSettings.doubleBuffered,failed:false,layer:candidateLayer,renderer:createStandardPreview(candidateLayer,base,state,{
+      let candidate:Preview;
+      const renderer=runtime.createPreview(candidateLayer,state,{
         presented(frame:PreviewReceipt){
           if(closed||activePreview!==candidate||candidate.failed||locked()||frame.epoch!==seekVersion||frame.revision!==state.document.revision)return;
           layer=candidateLayer;candidateLayer.style.opacity='1';
@@ -177,7 +229,8 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
             main.dataset.previewError=localError;updateReceipt();
           }
         },
-      },{doubleBuffered:previewSettings.doubleBuffered,drawingPixelRatio:previewSettings.resolution})};
+      },{doubleBuffered:previewSettings.doubleBuffered,drawingPixelRatio:previewSettings.resolution});
+      candidate={generation:state.generation,display,resolution:previewSettings.resolution,doubleBuffered:previewSettings.doubleBuffered,failed:false,layer:candidateLayer,renderer};
       activePreview=candidate;
     }
     activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision});
@@ -214,7 +267,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   });
   const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
   const mutate=commands.mutate;
-  function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
+  function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(features.agent&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
   // Outside pointing, a click on the picture or around it clears the marker selection.
   area.addEventListener('click',event=>{if(pointMode||isCanvasOverlay(event.target))return;workspace?.clearSelection();});
   const markerPicker=createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor));
@@ -243,7 +296,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     const readyAgain=wasRebuilding&&!rebuilding();wasRebuilding=rebuilding();
     if(!wasLocked&&locked()){seekVersion++;activePreview?.renderer.invalidate(seekVersion);}
     wasLocked=locked();
-    document.title=`${state.document.title??'MotionHarness'} · Standard`;
+    if(local)document.title=`${state.document.title??'MotionHarness'} · Standard`;
     if(locked())pause();
     viewGestures?.update();
     if(rebuilding()&&activePreview)clearPreview();
@@ -251,7 +304,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   }
   let disconnected=false;
   const unsubscribeProject=project.subscribe(()=>{
-    const next=project.getSnapshot().state;
+    const next=project.getSnapshot().state as typeof state|null;
     if(next&&next!==state){
       const changed=next.generation!==state.generation||next.document.revision!==state.document.revision;
       const audioChanged=JSON.stringify(next.document.audio)!==JSON.stringify(state.document.audio);
@@ -289,6 +342,9 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   viewGestures=createViewportGestures(area,{
     read:()=>({viewport:readViewport(),enabled:!closed&&Boolean(shown)&&!locked(),hand,limits:viewLimits()}),
     change:changeViewport,cancelEdit:()=>{},ownsKeyboard:event=>main.contains(event.target as Node),
+    // The Standard monitor holds no author DOM (its frames are cross-origin), so
+    // gestures query Studio's own page.
+    scene:domWorkScene,
   });
   area.addEventListener('pointerdown',event=>{if(!pointMode)viewGestures!.pointerDown(event);});
   area.addEventListener('pointermove',event=>viewGestures!.pointerMove(event));
@@ -296,15 +352,9 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   area.addEventListener('pointercancel',()=>viewGestures!.cancel());
   area.addEventListener('lostpointercapture',()=>viewGestures!.cancel());
   const sourceAction=async(path:string,body:Record<string,unknown>)=>{pause();await project.transport.flush();await call(path,{...preconditions(),...body});await project.refresh();};
-  const exports=createExportTask({request:call,transport:project.transport,read:()=>state,refresh:()=>project.refresh(),owner:client,artifactUrl:id=>`${api}/exports/${id}/artifact`});
+  const exports=createExportTask({request:call,transport:project.transport,read:()=>state,refresh:()=>project.refresh() as Promise<typeof state>,owner:client,artifactUrl:host.urls.exportArtifact});
   // The built scene's audio tracks (resolved sources), shared by playback and the waveform.
-  let built:{generation:string;tracks:Promise<readonly StandardAudioTrack[]>}|undefined;
-  const audioTracks=()=>{
-    const generation=state.generation;
-    const tracks=state.document.audio as readonly StandardAudioTrack[];
-    if(built?.generation!==generation)built={generation,tracks:import(/* @vite-ignore */ `${base}/build/${generation}/project.js`).then(module=>module.audio??[])};
-    return built.tracks.then(sources=>resolveStandardAudioTracks(tracks,sources));
-  };
+  const audioTracks=()=>runtime.audioSources(state.generation).then(sources=>resolveStandardAudioTracks(state.document.audio as Parameters<typeof resolveStandardAudioTracks>[0],sources));
   const loadAudio=async()=>{
     if(monitorMuted||!state.document.audio.length)return;
     if(audio)return audio;
@@ -313,20 +363,21 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     if(signal.aborted||state.generation!==generation)return;
     return audio=createStandardAudio(tracks,signal);
   };
-  workspace=mountStandardWorkspace(document.getElementById('root')!,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
-    request:call,command:mutate,exports,telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),
-    hostActions:renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,navigate:url=>{recovery?.dispose();location.assign(url);}}),
-    acknowledgeWelcome:document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{await call('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined,
+  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
+    request:call,command:mutate,exports,telemetry:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
+    hostActions:!features.hostExtensions?undefined:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,navigate:url=>{recovery?.dispose();location.assign(url);}}):host.hostActions,
+    acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{await call('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined,
     annotate:(x,y)=>{const bounds=stage.getBoundingClientRect();const inside=x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;editMarker(undefined,inside?{x:(x-bounds.left)*state.document.settings.width/bounds.width,y:(y-bounds.top)*state.document.settings.height/bounds.height}:undefined);},
     playback:controlPlayback,loadAudio,audioTracks,
-    proMarker:active=>{proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},
-    pointMarker:active=>{markerPicker.cancel();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
+    proMarker:active=>{if(active&&!features.agent)return;proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},
+    pointMarker:active=>{if(active&&!features.agent)return;markerPicker.cancel();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
     rename:async title=>{pause();await mutate('rename',{title});},undoRedo:async operation=>{pause();await mutate(operation,{});},
     checkpoint:label=>sourceAction('checkpoints/create',{label}),restore:id=>sourceAction('checkpoints/restore',{id}),seekHistory:id=>sourceAction('history/seek',{id}),
     preferences:async preferences=>{await call('studio/preferences',preferences);await project.refresh();},
     launch:async value=>{pause();await project.transport.flush();return call('project/launch',value);},
-    downloadProject:()=>requestProjectDownload(`${api}/project/download`),
-    exportVideo:()=>{pause();workspace?.openExport();},addMarker:()=>{proMode=false;pointMode=false;updateWorkspace();editMarker(undefined,undefined,false);},reopen:()=>recovery?recovery.reopen():Promise.resolve(location.assign(entry??base)),
+    downloadProject:()=>local?requestProjectDownload(`${local.api}/project/download`):Promise.reject(new Error('Project download is unavailable')),
+    exportVideo:()=>{if(!features.export)return;pause();workspace?.openExport();},addMarker:()=>{proMode=false;pointMode=false;updateWorkspace();editMarker(undefined,undefined,false);},
+    reopen:()=>recovery?recovery.reopen():local?Promise.resolve(location.assign(document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content??local.base)):project.reconnect(),
     monitorMute:value=>{monitorMuted=value;updateWorkspace();},
     previewSettings:value=>{
       if(locked())return;
@@ -339,7 +390,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   },{playback,displayed,displayedAt});
   main=workspace.element;
   const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:displayed.current,error:main.dataset.previewError},standardView:{zoom,pan,monitorMuted}});
-  project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:async command=>{
+  const detachView=project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:async command=>{
     const op=command.operation;
     if(op.type==='project-transition'){
       if(op.phase==='prepare'){
@@ -364,6 +415,11 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     if(event.key==='Escape'){markerPicker.cancel();if(proMode)return;if(pointMode){pointMode=false;updateWorkspace();}else workspace?.cancelPending();return;}
   };
   addEventListener('keydown',keydown);
-  addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-  addEventListener('pagehide',()=>{closed=true;stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();markerPicker.cancel();removeEventListener('blur',cancelPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();unsubscribeProject();unsubscribePlayback();project.dispose();workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;},{once:true});
+  return {dispose(){
+    if(closed)return;
+    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();markerPicker.cancel();removeEventListener('blur',cancelPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
+    // The local page owns its session; an embedding host keeps its own.
+    if(local)project.dispose();
+    workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;
+  }};
 }

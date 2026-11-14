@@ -3,6 +3,7 @@ import { createProjectSession, type ProjectSession, type ProjectState } from './
 import { createStudioTransport } from './transport.js';
 import { loadCompositionGeneration } from './source-update.js';
 import { requestProjectDownload } from './project-download.js';
+import { createDirectWorkRuntime } from './work-runtime-direct.js';
 
 /** HTTP is one connection adapter, not a dependency of the Studio React component. */
 export function createHttpProjectSession(options: {
@@ -40,10 +41,10 @@ export function createHttpProjectSession(options: {
           if (JSON.stringify(initial.schema) !== JSON.stringify(state.schema)) throw new Error('Component declarations changed between discovery and rendering; use deterministic contracts');
           const ownedStyles = [...initialStyles];
           initialStyles.clear();
-          return { composition: initial.composition, viewport, activate() {}, dispose() { for (const style of ownedStyles) style.remove(); } };
+          return { runtime: createDirectWorkRuntime({ composition: initial.composition, viewport }), activate() {}, dispose() { for (const style of ownedStyles) style.remove(); } };
         }
         const prepared = await loadCompositionGeneration(state, { ...context, base });
-        return { ...prepared, viewport, activate() { prepared.activate(); clearInitialStyles(); } };
+        return { runtime: createDirectWorkRuntime({ composition: prepared.composition, viewport }), activate() { prepared.activate(); clearInitialStyles(); }, dispose: () => prepared.dispose() };
       },
       assetUrl: reference => `${api}/assets/${encodeURIComponent(reference.$asset)}`,
       downloadProject: () => requestProjectDownload(`${api}/project/download`, fetcher),

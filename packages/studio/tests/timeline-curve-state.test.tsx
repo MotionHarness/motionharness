@@ -8,6 +8,7 @@ import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
 import { createProjectSession, type ProjectSession, type ProjectState } from '../src/studio/project-session.js';
 import { createOperationTransport } from '../src/studio/transport.js';
+import { directRuntime } from './fixtures/work-runtime.js';
 
 const projects: ProjectSession[] = [];
 beforeEach(() => {
@@ -51,7 +52,7 @@ function fixture(standard: boolean, animated = false, count = 4) {
   const calls: {path: string; body?: any}[] = [];
   const project = createProjectSession({ id: 'canvas-navigation', pollInterval: 60000,
     transport: createOperationTransport(async <T,>(path: string, body?: unknown) => { calls.push({path, body}); if(path==='batch'){state={...state,document:applyCompositionBatch(state.document,schema,body as Parameters<typeof applyCompositionBatch>[2])};return state as T;} return (path.startsWith('state') ? state : path === 'studio/report' ? { command: null } : {}) as T; }),
-    content: { loadBuild: async () => ({ composition, activate() {}, dispose() {} }), assetUrl: () => '', downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
+    content: { loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }), assetUrl: () => '', downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
   });
   projects.push(project);
   return { project, document, calls, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };

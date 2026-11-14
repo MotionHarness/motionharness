@@ -8,6 +8,7 @@ import {CanvasStage} from '../src/studio/CanvasStage.js';
 import {canvasHitInstances} from '../src/studio/canvas-menu.js';
 import {deleteSelectedInstances} from '../src/studio/delete-selection.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
+import { domWorkScene } from '../src/studio/work-scene-dom.js';
 
 beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}}));
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -70,7 +71,7 @@ it('uses the visible painted stack and selects an overlapping object without hit
   const hidden=document.createElement('div');hidden.dataset.mhPreviewBuffer='hidden';hidden.innerHTML=`<div data-mh-owner="${props.document.rootInstanceId}">Old frame</div>`;stage.append(hidden);
   Object.defineProperty(document,'elementsFromPoint',{configurable:true,value:()=>[front,hidden.firstElementChild,back,document.body]});
   try{
-    expect(canvasHitInstances(stage,{x:90,y:80},front,props.document)).toEqual(ids);open(front);
+    expect(canvasHitInstances(domWorkScene,stage,{x:90,y:80},front,props.document)).toEqual(ids);open(front);
     fireEvent.keyDown(screen.getByRole('menuitem',{name:'选择重叠对象'}),{key:'ArrowRight'});
     fireEvent.click(await screen.findByRole('menuitem',{name:'Back'}));expect(props.onSelect).toHaveBeenLastCalledWith([ids[1]]);
   }
@@ -100,11 +101,11 @@ it('includes a portaled drawing surface while restoring pointer events and exclu
    return [surface,front,back];
  }});
  try{
-  expect(canvasHitInstances(stage,{x:90,y:80},front,props.document)).toEqual([ids[1]]);
+  expect(canvasHitInstances(domWorkScene,stage,{x:90,y:80},front,props.document)).toEqual([ids[1]]);
   expect(surface.style.getPropertyValue('pointer-events')).toBe('none');
   expect(surface.style.getPropertyPriority('pointer-events')).toBe('important');
   Object.defineProperty(document,'elementsFromPoint',{configurable:true,value:()=>{throw new Error('hit failure');}});
-  expect(()=>canvasHitInstances(stage,{x:90,y:80},front,props.document)).toThrow('hit failure');
+  expect(()=>canvasHitInstances(domWorkScene,stage,{x:90,y:80},front,props.document)).toThrow('hit failure');
   expect(surface.style.getPropertyValue('pointer-events')).toBe('none');
  }finally{delete (document as unknown as {elementsFromPoint?:unknown}).elementsFromPoint;}
 });
@@ -117,9 +118,9 @@ it('retains Layer hit targets inside transparent compositing sources without ena
   expect(surface.style.pointerEvents).toBe('none');return [surface,front,back];
  }});
  try{
-  expect(canvasHitInstances(stage,{x:90,y:80},surface,props.document)).toEqual(ids);
-  front.style.opacity='0';expect(canvasHitInstances(stage,{x:90,y:80},surface,props.document)).toEqual([ids[1]]);
-  back.hidden=true;expect(canvasHitInstances(stage,{x:90,y:80},surface,props.document)).toEqual([]);
+  expect(canvasHitInstances(domWorkScene,stage,{x:90,y:80},surface,props.document)).toEqual(ids);
+  front.style.opacity='0';expect(canvasHitInstances(domWorkScene,stage,{x:90,y:80},surface,props.document)).toEqual([ids[1]]);
+  back.hidden=true;expect(canvasHitInstances(domWorkScene,stage,{x:90,y:80},surface,props.document)).toEqual([]);
  }finally{
   delete (document as unknown as {elementsFromPoint?:unknown}).elementsFromPoint;
   parent.appendChild(front);parent.appendChild(back);sources.remove();surface.remove();

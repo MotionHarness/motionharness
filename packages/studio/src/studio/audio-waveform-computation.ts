@@ -1,4 +1,5 @@
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {CompositionSchema} from '@motionharness/sdk';
+import type {AuthorComputed} from './work-runtime.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {mappedAudioPeaks,audioWaveformLevels,audioSourceWaveform,createAudioSourceClock,type AudioSourceWaveform,type MappedAudioWaveform} from '@motionharness/core/composition-audio';
@@ -17,7 +18,7 @@ export interface WaveformWork {
 export type WaveformResources=Pick<CompositionResources,'prepare'|'audio'>&Partial<Pick<CompositionResources,'mediaDuration'>>;
 /** Visible feedback starts immediately, before completing the view-independent
  * track. Neither pass waits for pointer release or an editor idle period. */
-export async function computeAudioWaveform(work:WaveformWork,resources:WaveformResources,composition:Composition<any>|undefined,signal:AbortSignal,preview:(data:DisplayAudioWaveform)=>void):Promise<DisplayAudioWaveform>{
+export async function computeAudioWaveform(work:WaveformWork,resources:WaveformResources,composition:AuthorComputed|undefined,signal:AbortSignal,preview:(data:DisplayAudioWaveform)=>void):Promise<DisplayAudioWaveform>{
  const {document,schema,instanceId,start,end,view}=work;
  if(end<=start)return audioWaveformLevels(new Float32Array(2),start,end);
  const source=createAudioSourceClock(document,schema,instanceId,composition);

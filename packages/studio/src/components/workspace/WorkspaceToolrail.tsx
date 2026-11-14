@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { StudioChrome } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
+import { useStudioFeatures } from "../../studio/studio-product.js";
 const tools = [
   ["select", "选择", Crosshair],
   ["assets", "素材", Plus],
@@ -44,6 +45,7 @@ export function WorkspaceToolrail({
   onDeleteSelection?():void;
 }) {
   const {text,locale}=useStudioI18n();
+  const features=useStudioFeatures();
   const compactEnglish: Partial<Record<(typeof tools)[number][0],string>> = {assets:"Assets",components:"Parts",effects:"Effects"};
   return (
     <StudioChrome
@@ -62,7 +64,7 @@ export function WorkspaceToolrail({
         {expanded ? <ChevronLeft /> : <ChevronRight />}
       </Button>
       <div className="studio-toolrail-buttons">
-        {tools.filter(([id])=>projectType === "pro" || id === "select" || id === "assets" || id === "agent").map(([id, label, Icon]) => (
+        {tools.filter(([id])=>(projectType === "pro" || id === "select" || id === "assets" || id === "agent") && (id !== "assets" || features.assets) && (id !== "agent" || features.agent)).map(([id, label, Icon]) => (
           <Button data-telemetry-id={`toolrail.${id}`}
             key={id}
             variant="outline"

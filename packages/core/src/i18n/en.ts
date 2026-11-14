@@ -3332,4 +3332,7 @@ export default {
   "详情": "Details",
   "正在重试…": "Retrying…",
   "预览恢复失败。点击重试、播放或重新定位可再次尝试。": "Preview recovery failed. Retry, play or seek to try again.",
+  "修改保存在本浏览器，仅用于预览": "Changes stay in this browser for preview only",
+  "编辑记录保留于本次会话，点击记录可撤回或重做到该位置。最近的记录显示在上方。": "Edits are kept for this session. Select one to undo or redo to that point. Newest first.",
+  "还没有创作记录。编辑作品后会显示在这里。": "No history yet. Edits will appear here.",
 } as const;

@@ -8,13 +8,14 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
-    io::{Cursor, Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
+#[cfg(test)]
+use std::io::Cursor;
+use sha2::{Digest, Sha256};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-const MAX_ARCHIVE: usize = 1024 * 1024 * 1024;
-const MAX_ENTRY: usize = 512 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 fn path_key(value: &str) -> Result<String> {
     // Match project-format's NFKC/uppercase/lowercase equivalence without a
@@ -119,11 +120,6 @@ fn u32(bytes: &[u8], at: usize) -> Result<usize> {
     Ok(u32::from_le_bytes(bytes.get(at..at + 4).context("Truncated ZIP")?.try_into()?) as usize)
 }
 
-pub struct Package {
-    pub manifest: Value,
-    pub files: BTreeMap<String, Vec<u8>>,
-}
-
 fn delivery_info(config_path: &str, config: &Value, dependencies: Option<&[u8]>, lock: Option<&[u8]>, created_with: Option<&str>) -> Result<Value> {
     domain::project::project_type(config)?;
     let dependencies = match super::workspace::dependency_requirement(config, dependencies) {
@@ -161,26 +157,88 @@ fn delivery_receipt(package: &Package) -> Result<Value> {
         package.manifest["delivery"]["createdWithMh"].as_str())
 }
 
-pub fn inspect(bytes: &[u8]) -> Result<Package> {
-    if bytes.len() > MAX_ARCHIVE || bytes.len() < 22 {
-        bail!("ZIP exceeds its size limit or is truncated");
+/// The manifest and the small work files that validation and receipts read.
+/// Every other payload file streams through the caller's sink and is never held whole.
+pub struct Package {
+    pub manifest: Value,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+const METADATA: [&str; 5] = ["manifest.json", "work/mh.json", "work/vmg.json", "work/package.json", "work/pnpm-lock.yaml"];
+// Bounds the in-memory central directory only; payload size stays unbounded.
+const MAX_DIRECTORY: usize = 64 * 1024 * 1024;
+
+struct Hashing<R> {
+    inner: R,
+    digest: Sha256,
+    len: u64,
+}
+impl<R> Hashing<R> {
+    fn new(inner: R) -> Self {
+        Self { inner, digest: Sha256::new(), len: 0 }
     }
-    let candidates = (bytes.len().saturating_sub(22 + 65535)..=bytes.len() - 22)
+    fn finish(self) -> (u64, String) {
+        (self.len, format!("{:x}", self.digest.finalize()))
+    }
+}
+impl<R: Read> Read for Hashing<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.digest.update(&buffer[..count]);
+        self.len += count as u64;
+        Ok(count)
+    }
+}
+fn read_at<R: Read + Seek>(reader: &mut R, len: u64, at: usize, size: usize) -> Result<Vec<u8>> {
+    if (at as u64).checked_add(size as u64).is_none_or(|end| end > len) {
+        bail!("Truncated ZIP");
+    }
+    reader.seek(SeekFrom::Start(at as u64))?;
+    let mut bytes = vec![0; size];
+    reader.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+struct Record {
+    central: usize,
+    offset: usize,
+    data: usize,
+    name: String,
+    name_bytes: Vec<u8>,
+    size: usize,
+    compressed: usize,
+}
+
+/// Validates a VMG, streaming each payload file once. Files outside METADATA go
+/// to `sink` (which may stop early; the rest is drained for CRC and SHA-256).
+/// Paths are validated before any sink call; contents only after all calls, so
+/// a sink must write to disposable staging.
+pub fn inspect_with<R: Read + Seek>(
+    mut reader: R,
+    sink: &mut dyn FnMut(&str, &mut dyn Read) -> Result<()>,
+) -> Result<Package> {
+    let len = reader.seek(SeekFrom::End(0))?;
+    if len < 22 {
+        bail!("ZIP is truncated");
+    }
+    let total = usize::try_from(len).context("ZIP exceeds the address space")?;
+    let tail_start = total.saturating_sub(22 + 65535);
+    let tail = read_at(&mut reader, len, tail_start, total - tail_start)?;
+    let candidates = (0..=tail.len() - 22)
         .rev()
         .filter(|offset| {
-            u32(bytes, *offset).ok() == Some(0x06054b50)
-                && u16(bytes, *offset + 20)
-                    .is_ok_and(|comment| offset + 22 + comment == bytes.len())
+            u32(&tail, *offset).ok() == Some(0x06054b50)
+                && u16(&tail, *offset + 20)
+                    .is_ok_and(|comment| offset + 22 + comment == tail.len())
         })
         .collect::<Vec<_>>();
     if candidates.len() != 1 {
         bail!("Missing or ambiguous ZIP end record / trailing data");
     }
-    let end = candidates[0];
-    let count = u16(bytes, end + 10)?;
-    let directory_size = u32(bytes, end + 12)?;
-    let directory = u32(bytes, end + 16)?;
-    if u16(bytes, end + 4)? != 0 || u16(bytes, end + 6)? != 0 || u16(bytes, end + 8)? != count {
+    let record = candidates[0];
+    let end = tail_start + record;
+    let count = u16(&tail, record + 10)?;
+    let directory_size = u32(&tail, record + 12)?;
+    let directory = u32(&tail, record + 16)?;
+    if u16(&tail, record + 4)? != 0 || u16(&tail, record + 6)? != 0 || u16(&tail, record + 8)? != count {
         bail!("Multi-volume ZIP is not supported");
     }
     if count == 0xffff || directory_size == 0xffffffff || directory == 0xffffffff {
@@ -189,39 +247,39 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
     if count > MAX_ENTRIES || directory.checked_add(directory_size) != Some(end) {
         bail!("Invalid ZIP directory or entry count");
     }
-    let mut archive = ZipArchive::new(Cursor::new(bytes))?;
-    if archive.len() != count {
-        bail!("ZIP entry count differs");
+    if directory_size > MAX_DIRECTORY {
+        bail!("ZIP central directory is too large");
     }
+    let central_bytes = read_at(&mut reader, len, directory, directory_size)?;
     let mut cursor = directory;
     let mut records = Vec::new();
-    let mut expanded = 0usize;
-    let mut output = BTreeMap::new();
-    for index in 0..count {
-        let mut file = archive.by_index(index)?;
-        let central = file.central_header_start() as usize;
-        if central != cursor || u32(bytes, central)? != 0x02014b50 {
+    let mut layout = Vec::new();
+    for _ in 0..count {
+        let central = cursor;
+        let at = central - directory;
+        let bytes = central_bytes.as_slice();
+        if u32(bytes, at)? != 0x02014b50 {
             bail!("Unindexed ZIP central records");
         }
-        let version = u16(bytes, central + 6)?;
-        let flags = u16(bytes, central + 8)?;
-        let method = u16(bytes, central + 10)?;
-        let made_by = u16(bytes, central + 4)? >> 8;
+        let version = u16(bytes, at + 6)?;
+        let flags = u16(bytes, at + 8)?;
+        let method = u16(bytes, at + 10)?;
+        let made_by = u16(bytes, at + 4)? >> 8;
         if ![10, 20, 45].contains(&version)
             || ![0, 8].contains(&method)
             || flags & !(0x808 | if method == 8 { 6 } else { 0 }) != 0
         {
             bail!("Unsupported ZIP version, compression or flags");
         }
-        let size = u32(bytes, central + 24)?;
-        let compressed = u32(bytes, central + 20)?;
-        let offset = u32(bytes, central + 42)?;
-        if [size, compressed, offset].contains(&0xffffffff) || u16(bytes, central + 34)? != 0 {
+        let size = u32(bytes, at + 24)?;
+        let compressed = u32(bytes, at + 20)?;
+        let offset = u32(bytes, at + 42)?;
+        if [size, compressed, offset].contains(&0xffffffff) || u16(bytes, at + 34)? != 0 {
             bail!("ZIP64 or multi-volume entry is unsupported");
         }
-        let name_len = u16(bytes, central + 28)?;
-        let extra = u16(bytes, central + 30)?;
-        let comment = u16(bytes, central + 32)?;
+        let name_len = u16(bytes, at + 28)?;
+        let extra = u16(bytes, at + 30)?;
+        let comment = u16(bytes, at + 32)?;
         cursor = central
             .checked_add(46 + name_len + extra + comment)
             .context("ZIP size overflow")?;
@@ -229,20 +287,14 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
             bail!("Unsupported/truncated ZIP extra data");
         }
         let name_bytes = bytes
-            .get(central + 46..central + 46 + name_len)
-            .context("Truncated ZIP name")?;
+            .get(at + 46..at + 46 + name_len)
+            .context("Truncated ZIP name")?
+            .to_vec();
         if flags & 0x800 == 0 && !name_bytes.is_ascii() {
             bail!("Non-ASCII ZIP names require the UTF-8 flag");
         }
-        let name = std::str::from_utf8(name_bytes)?.to_owned();
-        if file.name_raw() != name_bytes
-            || file.header_start() as usize != offset
-            || file.size() != size as u64
-            || file.compressed_size() != compressed as u64
-        {
-            bail!("ZIP metadata differs");
-        }
-        let attributes = u32(bytes, central + 38)?;
+        let name = std::str::from_utf8(&name_bytes)?.to_owned();
+        let attributes = u32(bytes, at + 38)?;
         let mode = attributes >> 16;
         let dos = attributes & 0xffff;
         let kind = mode & 0xf000;
@@ -251,74 +303,53 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
             || dos & 0x10 != 0
             || made_by == 0 && mode != 0
             || ![0, 0x8000].contains(&kind)
-            || !file.is_file()
         {
             bail!("ZIP links/directories/special files are not allowed");
-        }
-        if size > MAX_ENTRY {
-            bail!("ZIP entry size limit");
-        }
-        expanded = expanded
-            .checked_add(size)
-            .context("ZIP expansion overflow")?;
-        if expanded > MAX_ARCHIVE {
-            bail!("ZIP expanded size limit");
         }
         if method == 0 && compressed != size {
             bail!("Stored ZIP sizes disagree");
         }
-        if u32(bytes, offset)? != 0x04034b50
-            || u16(bytes, offset + 4)? != version
-            || u16(bytes, offset + 6)? != flags
-            || u16(bytes, offset + 8)? != method
-            || u16(bytes, offset + 10)? != u16(bytes, central + 12)?
-            || u16(bytes, offset + 12)? != u16(bytes, central + 14)?
+        let local = read_at(&mut reader, len, offset, 30 + name_len)?;
+        if u32(&local, 0)? != 0x04034b50
+            || u16(&local, 4)? != version
+            || u16(&local, 6)? != flags
+            || u16(&local, 8)? != method
+            || u16(&local, 10)? != u16(bytes, at + 12)?
+            || u16(&local, 12)? != u16(bytes, at + 14)?
         {
             bail!("ZIP local and central metadata disagree");
         }
-        if u16(bytes, offset + 26)? != name_len
-            || u16(bytes, offset + 28)? != 0
-            || bytes.get(offset + 30..offset + 30 + name_len) != Some(name_bytes)
-        {
+        if u16(&local, 26)? != name_len || u16(&local, 28)? != 0 || local[30..] != name_bytes[..] {
             bail!("ZIP local and central names/extra differ");
         }
         let data = offset + 30 + name_len;
         let data_end = data.checked_add(compressed).context("ZIP size overflow")?;
-        if data_end > directory || file.data_start() as usize != data {
+        if data_end > directory {
             bail!("ZIP data overlaps its directory");
         }
-        let values = [u32(bytes, central + 16)?, compressed, size];
+        let values = [u32(bytes, at + 16)?, compressed, size];
         for (i, value) in values.iter().enumerate() {
-            let local = u32(bytes, offset + 14 + i * 4)?;
+            let local = u32(&local, 14 + i * 4)?;
             if local != *value && !(flags & 8 != 0 && local == 0) {
                 bail!("ZIP local size/CRC differs");
             }
         }
-        records.push((offset, data_end, flags, values));
         if name == "manifest.json" && size > 4 * 1024 * 1024 {
             bail!("Oversized project manifest");
         }
-        let mut contents = Vec::with_capacity(size.min(1024 * 1024));
-        std::io::Read::by_ref(&mut file)
-            .take(size as u64 + 1)
-            .read_to_end(&mut contents)?;
-        if contents.len() != size {
-            bail!("ZIP inflated size differs");
-        }
-        if output.insert(name, contents).is_some() {
-            bail!("Duplicate archive path");
-        }
+        layout.push((offset, data_end, flags, values));
+        records.push(Record { central, offset, data, name, name_bytes, size, compressed });
     }
     if cursor != end {
         bail!("Unindexed ZIP directory bytes");
     }
-    records.sort_by_key(|record| record.0);
+    layout.sort_by_key(|record| record.0);
     let mut next = 0usize;
-    for (index, (offset, data_end, flags, values)) in records.iter().enumerate() {
+    for (index, (offset, data_end, flags, values)) in layout.iter().enumerate() {
         if *offset != next {
             bail!("ZIP prefix, gap, overlap or orphan record");
         }
-        next = records
+        next = layout
             .get(index + 1)
             .map(|record| record.0)
             .unwrap_or(directory);
@@ -326,12 +357,15 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
             let length = next
                 .checked_sub(*data_end)
                 .context("Overlapping ZIP records")?;
-            if ![12, 16].contains(&length) || length == 16 && u32(bytes, *data_end)? != 0x08074b50 {
+            if ![12, 16].contains(&length) {
                 bail!("Invalid ZIP data descriptor");
             }
-            let descriptor = data_end + if length == 16 { 4 } else { 0 };
+            let descriptor = read_at(&mut reader, len, *data_end, length)?;
+            if length == 16 && u32(&descriptor, 0)? != 0x08074b50 {
+                bail!("Invalid ZIP data descriptor");
+            }
             for (i, value) in values.iter().enumerate() {
-                if u32(bytes, descriptor + i * 4)? != *value {
+                if u32(&descriptor, length - 12 + i * 4)? != *value {
                     bail!("ZIP descriptor size/CRC differs");
                 }
             }
@@ -342,7 +376,50 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
     if next != directory {
         bail!("ZIP contains unindexed local data");
     }
-    payload_paths(output.keys().map(String::as_str))?;
+    payload_paths(records.iter().map(|record| record.name.as_str()))?;
+    let mut archive = ZipArchive::new(&mut reader)?;
+    if archive.len() != count {
+        bail!("ZIP entry count differs");
+    }
+    let mut output = BTreeMap::new();
+    let mut digests = BTreeMap::new();
+    for (index, record) in records.iter().enumerate() {
+        let mut file = archive.by_index(index)?;
+        if file.central_header_start() as usize != record.central {
+            bail!("Unindexed ZIP central records");
+        }
+        if file.name_raw() != record.name_bytes
+            || file.header_start() as usize != record.offset
+            || file.size() != record.size as u64
+            || file.compressed_size() != record.compressed as u64
+        {
+            bail!("ZIP metadata differs");
+        }
+        if !file.is_file() {
+            bail!("ZIP links/directories/special files are not allowed");
+        }
+        if file.data_start() as usize != record.data {
+            bail!("ZIP data overlaps its directory");
+        }
+        // Reading to EOF lets zip check the CRC; the extra byte detects overruns.
+        let mut contents = Hashing::new(Read::by_ref(&mut file).take(record.size as u64 + 1));
+        if METADATA.contains(&record.name.as_str()) {
+            let mut bytes = Vec::with_capacity(record.size.min(1024 * 1024));
+            contents.read_to_end(&mut bytes)?;
+            output.insert(record.name.clone(), bytes);
+        } else {
+            sink(&record.name, &mut contents)?;
+            std::io::copy(&mut contents, &mut std::io::sink())?;
+        }
+        let (size, sha256) = contents.finish();
+        if size != record.size as u64 {
+            bail!("ZIP inflated size differs");
+        }
+        if record.name.strip_prefix("originals/").is_some_and(|hash| hash != sha256) {
+            bail!("Original asset identity differs from its content");
+        }
+        digests.insert(record.name.clone(), (size, sha256));
+    }
     let mut manifest: Value =
         serde_json::from_slice(output.get("manifest.json").context("Missing manifest")?)?;
     domain::normalize_numbers(&mut manifest);
@@ -361,14 +438,14 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
     if legacy && (kind != "pro" || config["version"] != 2 || manifest.get("projectType").is_some_and(|value| *value != "pro")) || current && (manifest["projectType"] != kind || config["projectType"] != kind) { bail!("manifest projectType and mh.json projectType differ"); }
     if manifest["workState"] == "previewable" {
         domain::project::validate(&config)?;
-        if !output.contains_key(&format!("work/{}", domain::string(&config["entry"])?.trim_start_matches("./"))) { bail!("Project entry is missing"); }
+        if !digests.contains_key(&format!("work/{}", domain::string(&config["entry"])?.trim_start_matches("./"))) { bail!("Project entry is missing"); }
     }
     let dependency_manifest: Value = output.get("work/package.json").map(|bytes|serde_json::from_slice(bytes)).transpose()?.unwrap_or(json!({}));
     if kind == "pro" || ["dependencies","devDependencies","optionalDependencies"].iter().any(|key|dependency_manifest[*key].as_object().is_some_and(|values|!values.is_empty())) {
-        for name in ["work/package.json", "work/pnpm-lock.yaml"] { if !output.contains_key(name) { bail!("Project package is missing {name}"); } }
+        for name in ["work/package.json", "work/pnpm-lock.yaml"] { if !digests.contains_key(name) { bail!("Project package is missing {name}"); } }
     }
     let declarations = manifest["files"].as_array().context("Invalid file index")?;
-    if declarations.len() + 1 != output.len() {
+    if declarations.len() + 1 != digests.len() {
         bail!("File index does not cover exactly the archive payload");
     }
     let mut declared = HashSet::new();
@@ -377,10 +454,8 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
         if name == "manifest.json" || !declared.insert(name) {
             bail!("Duplicate file declaration");
         }
-        let contents = output.get(name).context("Indexed file is missing")?;
-        if declaration["size"].as_u64() != Some(contents.len() as u64)
-            || declaration["sha256"] != files::hash(contents)
-        {
+        let (size, sha256) = digests.get(name).context("Indexed file is missing")?;
+        if declaration["size"].as_u64() != Some(*size) || declaration["sha256"] != *sha256 {
             bail!("Indexed file size or SHA-256 differs: {name}");
         }
         if let Some(hash) = name.strip_prefix("originals/") {
@@ -395,7 +470,9 @@ pub fn inspect(bytes: &[u8]) -> Result<Package> {
     })
 }
 
-pub fn collect(root: &Path) -> Result<Vec<u8>> {
+/// Writes current work as a VMG, streaming originals from the asset store.
+/// Source files come from the workspace snapshot, which already holds them.
+pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
     let snapshot = Snapshot::read(root)?;
     let document = match fs::read(root.join("document.json")) {
         Ok(bytes) => Some(bytes),
@@ -460,34 +537,19 @@ pub fn collect(root: &Path) -> Result<Vec<u8>> {
             references.insert(hash.into(), entry["reference"].clone());
         }
     }
-    for reference in references.values() {
-        inputs.push((
-            format!("originals/{}", reference["$asset"].as_str().unwrap()),
-            assets.read(reference)?.0,
-        ));
-    }
+    let original_paths = references
+        .keys()
+        .map(|hash| format!("originals/{hash}"))
+        .collect::<Vec<_>>();
     payload_paths(
-        std::iter::once("manifest.json").chain(inputs.iter().map(|(path, _)| path.as_str())),
+        std::iter::once("manifest.json")
+            .chain(inputs.iter().map(|(path, _)| path.as_str()))
+            .chain(original_paths.iter().map(String::as_str)),
     )?;
-    if inputs.len() + 1 > MAX_ENTRIES {
+    if inputs.len() + references.len() + 1 > MAX_ENTRIES {
         bail!("Too many project files");
     }
-    let mut total = 0usize;
-    let mut declarations = Vec::new();
-    for (path, bytes) in &inputs {
-        total += bytes.len();
-        if bytes.len() > MAX_ENTRY || total > MAX_ARCHIVE {
-            bail!("Project files exceed archive limits");
-        }
-        declarations.push(json!({"path":path,"size":bytes.len(),"sha256":files::hash(bytes)}));
-    }
-    let delivery = delivery_info(config_path, &config, snapshot.file("package.json").ok(), snapshot.file("pnpm-lock.yaml").ok(), Some(env!("CARGO_PKG_VERSION")))?;
-    // Delivery notes are archive metadata, not extra authored source files.
-    // Readers of older packages can derive the same reopen/dependency guidance.
-    let mut manifest = json!({"format":"mh-project","version":2,"projectType":project_type,"workState":"unverified","files":declarations,"delivery":delivery});
-    if let Some(layout) = layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
-    inputs.push(("manifest.json".into(), serde_json::to_vec(&manifest)?));
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut zip = ZipWriter::new(writer);
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Stored)
         .last_modified_time(
@@ -495,12 +557,42 @@ pub fn collect(root: &Path) -> Result<Vec<u8>> {
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?,
         )
         .unix_permissions(0o644);
-    for (path, bytes) in inputs {
-        zip.start_file(path, options)?;
-        zip.write_all(&bytes)?;
+    let mut total = 0u64;
+    // Stored ZIP32 without ZIP64 cannot address more than 4 GiB.
+    let mut count = |size: u64| -> Result<()> {
+        total += size;
+        if total > u64::from(u32::MAX) {
+            bail!("Project files exceed the 4 GiB ZIP32 format limit");
+        }
+        Ok(())
+    };
+    let mut declarations = Vec::new();
+    for (path, bytes) in &inputs {
+        count(bytes.len() as u64)?;
+        declarations.push(json!({"path":path,"size":bytes.len(),"sha256":files::hash(bytes)}));
+        zip.start_file(path.as_str(), options)?;
+        zip.write_all(bytes)?;
     }
-    let bytes = zip.finish()?.into_inner();
-    inspect(&bytes)?;
+    for (reference, path) in references.values().zip(&original_paths) {
+        let (file, size) = assets.open_original(reference)?;
+        count(size)?;
+        zip.start_file(path.as_str(), options)?;
+        let mut contents = Hashing::new(file.take(size));
+        std::io::copy(&mut contents, &mut zip)?;
+        let (written, sha256) = contents.finish();
+        if written != size || reference["$asset"] != sha256 {
+            bail!("Original integrity failure: {}", reference["name"]);
+        }
+        declarations.push(json!({"path":path,"size":size,"sha256":sha256}));
+    }
+    let delivery = delivery_info(config_path, &config, snapshot.file("package.json").ok(), snapshot.file("pnpm-lock.yaml").ok(), Some(env!("CARGO_PKG_VERSION")))?;
+    // Delivery notes are archive metadata, not extra authored source files.
+    // Readers of older packages can derive the same reopen/dependency guidance.
+    let mut manifest = json!({"format":"mh-project","version":2,"projectType":project_type,"workState":"unverified","files":declarations,"delivery":delivery});
+    if let Some(layout) = layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
+    zip.start_file("manifest.json", options)?;
+    zip.write_all(&serde_json::to_vec(&manifest)?)?;
+    let writer = zip.finish()?;
     let after = match fs::read(root.join("document.json")) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -509,7 +601,17 @@ pub fn collect(root: &Path) -> Result<Vec<u8>> {
     if Snapshot::read(root)?.hash != snapshot.hash || document != after {
         bail!("Current work changed while preparing the project package; retry");
     }
-    Ok(bytes)
+    Ok(writer)
+}
+/// Packs into an unlinked temporary file under .tmp/, verified and rewound.
+pub fn collect_file(root: &Path) -> Result<fs::File> {
+    let directory = root.join(".tmp");
+    fs::create_dir_all(&directory)?;
+    let mut file = collect_to(root, tempfile::tempfile_in(&directory)?)?;
+    file.rewind()?;
+    inspect_with(&mut file, &mut |_, _| Ok(()))?;
+    file.rewind()?;
+    Ok(file)
 }
 pub fn save(root: &Path, output: &Path) -> Result<Value> {
     if !output.is_absolute() {
@@ -518,12 +620,12 @@ pub fn save(root: &Path, output: &Path) -> Result<Value> {
     if output.starts_with(root) && !output.starts_with(root.join(".tmp")) {
         bail!("Save the project package outside its source workspace or under .tmp/ to exclude it from future packages");
     }
-    let bytes = collect(root)?;
-    let package = inspect(&bytes)?;
     let parent = output.parent().context("Output directory required")?;
     fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(&bytes)?;
+    collect_to(root, temporary.as_file_mut())?;
+    temporary.as_file_mut().rewind()?;
+    let package = inspect_with(temporary.as_file_mut(), &mut |_, _| Ok(()))?;
     temporary.as_file().sync_all()?;
     crate::platform::persist_new_file(temporary, output)?;
     crate::platform::sync_directory(parent)?;
@@ -533,42 +635,59 @@ pub fn save(root: &Path, output: &Path) -> Result<Value> {
     )
 }
 pub fn open(input: &Path, directory: &Path) -> Result<Value> {
-    let metadata = fs::metadata(input).with_context(|| format!("Read project package {}", input.display()))?;
-    if metadata.len() > MAX_ARCHIVE as u64 {
-        bail!("ZIP exceeds compressed archive size limit");
-    }
-    let package = inspect(&fs::read(input)?)?;
-    let config: Value = serde_json::from_slice(package.files.get("work/mh.json")
-        .or_else(|| package.files.get("work/vmg.json")).context("Missing project config")?)?;
-    let project_type = domain::project::project_type(&config)?;
-    let delivery = delivery_receipt(&package)?;
+    let mut source = fs::File::open(input).with_context(|| format!("Read project package {}", input.display()))?;
     let parent_path = directory.parent().context("Import destination needs a parent directory")?;
     let target = directory.file_name().context("Invalid import destination")?;
     let parent = cap_std::fs::Dir::open_ambient_dir(parent_path, cap_std::ambient_authority())?;
     let staging = tempfile::Builder::new().prefix(".mh-import-").tempdir_in(parent_path)?;
     let staged = staging.path();
+    let objects = staged.join(".mh/objects");
+    let write = |path: &Path, contents: &mut dyn Read| -> Result<()> {
+        fs::create_dir_all(path.parent().unwrap())?;
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(path)?;
+        std::io::copy(contents, &mut file)?;
+        file.sync_all()?;
+        Ok(())
+    };
     let result = (|| -> Result<Value> {
+        // Payload streams straight into staging, which is discarded unless the
+        // whole package validates.
+        let mut originals = Vec::new();
+        let package = inspect_with(&mut source, &mut |name, contents| {
+            if let Some(relative) = name.strip_prefix("work/") {
+                write(&staged.join(relative), contents)
+            } else if let Some(hash) = name.strip_prefix("originals/") {
+                originals.push(hash.to_owned());
+                write(&objects.join(hash), contents)
+            } else {
+                bail!("Invalid project payload path: {name}")
+            }
+        })?;
+        let config: Value = serde_json::from_slice(package.files.get("work/mh.json")
+            .or_else(|| package.files.get("work/vmg.json")).context("Missing project config")?)?;
+        let project_type = domain::project::project_type(&config)?;
+        let delivery = delivery_receipt(&package)?;
         for (path, bytes) in &package.files {
             if let Some(relative) = path.strip_prefix("work/") {
-                let path = staged.join(relative);
-                fs::create_dir_all(path.parent().unwrap())?;
-                let mut file = fs::OpenOptions::new()
-                    .create_new(true)
-                    .write(true)
-                    .open(path)?;
-                file.write_all(bytes)?;
-                file.sync_all()?;
+                write(&staged.join(relative), &mut bytes.as_slice())?;
             }
         }
         if let Some(layout) = super::audio_layout::for_config(&package.manifest["editor"]["standardAudioLayout"], &config) {
             files::atomic_json(&staged.join(super::audio_layout::FILE), &layout)?;
         }
         let mut assets = Assets::open(staged).context("Prepare original asset storage for project import")?;
-        for (path, bytes) in &package.files {
-            if let Some(hash) = path.strip_prefix("originals/") {
-                assets.import_attachment(bytes, hash).with_context(|| format!("Import original asset {hash}"))?;
-            }
-        }
+        let originals = originals
+            .into_iter()
+            .map(|hash| -> Result<(String, u64)> {
+                let size = fs::metadata(objects.join(&hash))?.len();
+                Ok((hash, size))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        assets.register_verified_originals(&originals).context("Import original assets")?;
+        crate::platform::sync_directory(&objects).context("Flush imported original assets")?;
         crate::platform::sync_directory(staged).context("Flush staged project import")?;
         crate::atomic_directory::rename_new(&parent, staged.file_name().unwrap(), target)
             .with_context(|| format!("Publish project import at {}", directory.display()))?;
@@ -579,6 +698,23 @@ pub fn open(input: &Path, directory: &Path) -> Result<Value> {
         )
     })();
     result
+}
+
+#[cfg(test)]
+pub fn inspect(bytes: &[u8]) -> Result<Package> {
+    let mut payload = BTreeMap::new();
+    let mut package = inspect_with(Cursor::new(bytes), &mut |name, contents| {
+        let mut bytes = Vec::new();
+        contents.read_to_end(&mut bytes)?;
+        payload.insert(name.to_owned(), bytes);
+        Ok(())
+    })?;
+    package.files.extend(payload);
+    Ok(package)
+}
+#[cfg(test)]
+pub fn collect(root: &Path) -> Result<Vec<u8>> {
+    Ok(collect_to(root, Cursor::new(Vec::new()))?.into_inner())
 }
 
 #[cfg(test)]
@@ -626,6 +762,52 @@ mod tests {
         }
         config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
         assert!(inspect(&collect(&project)?)?.manifest.get("editor").is_none(),"stale cache is ignored during background packing");
+        Ok(())
+    }
+
+    #[test]
+    fn originals_stream_through_pack_and_open_and_tampering_is_rejected() -> Result<()> {
+        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/archive-tests");
+        fs::create_dir_all(&temporary)?;
+        let root = tempfile::tempdir_in(temporary)?;
+        let project = root.path().join("project");
+        super::super::workspace::initialize_standard(&project)?;
+        // Larger than every internal buffer, so a whole-file read is not required.
+        let original = (0..3 * 1024 * 1024 + 7).map(|index| (index * 31 % 251) as u8).collect::<Vec<_>>();
+        let reference = Assets::open(&project)?.import_attachment(&original, "data.bin")?;
+        let hash = reference["$asset"].as_str().unwrap().to_owned();
+        fs::write(project.join("refs.json"), serde_json::to_vec(&json!({"original":reference}))?)?;
+        let output = root.path().join("assets.vmg");
+        let receipt = save(&project, &output)?;
+        assert_eq!(receipt["integrity"]["verified"], true);
+        let package = inspect(&fs::read(&output)?)?;
+        assert_eq!(package.files[&format!("originals/{hash}")], original);
+        assert!(package.manifest["files"].as_array().unwrap().iter().any(|file| file["path"] == format!("originals/{hash}") && file["size"] == original.len()));
+        let mut streamed = collect_file(&project)?;
+        let mut bytes = Vec::new();
+        streamed.read_to_end(&mut bytes)?;
+        assert_eq!(inspect(&bytes)?.manifest["files"], package.manifest["files"]);
+        let restored = root.path().join("restored");
+        open(&output, &restored)?;
+        let assets = Assets::open(&restored)?;
+        assert_eq!(assets.read(&reference)?.0, original);
+        assert_eq!(assets.info(&hash)?["bytes"], original.len());
+        // Same-size corruption keeps the ZIP structure and CRC rewrite valid, so
+        // only the content hash can reject it; nothing may be published.
+        let mut tampered = package.files.clone();
+        tampered.get_mut(&format!("originals/{hash}")).unwrap()[0] ^= 1;
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (path, bytes) in &tampered {
+            archive.start_file(path, SimpleFileOptions::default().compression_method(CompressionMethod::Stored))?;
+            archive.write_all(bytes)?;
+        }
+        let file = root.path().join("tampered.vmg");
+        fs::write(&file, archive.finish()?.into_inner())?;
+        let target = root.path().join("tampered");
+        let error = open(&file, &target).unwrap_err();
+        assert!(format!("{error:#}").contains("Original asset identity differs"), "{error:#}");
+        assert!(!target.exists());
+        assert!(fs::read_dir(root.path())?.all(|entry| !entry.unwrap().file_name().to_string_lossy().starts_with(".mh-import-")));
         Ok(())
     }
 

@@ -1,8 +1,9 @@
 import { ParameterKeyframeNavigation } from '../parameters/ParameterKeyframeNavigation.js';
+import type {AuthorComputed} from '../../studio/work-runtime.js';
 import {createAudioSourceClock,createAudioFadeReader,audioFadeGain} from '@motionharness/core/composition-audio';
 import {useAsyncAction} from '../../studio/useAsyncAction.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {CompositionSchema} from '@motionharness/sdk';
 import {isComputedParameter,instanceTimeInputRange,type CompositionDocument} from '@motionharness/core/composition';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {Slider} from '@motionharness/ui/slider';
@@ -10,7 +11,7 @@ import {Button} from '@motionharness/ui/button';
 import {Diamond,RotateCcw} from 'lucide-react';
 import {NumericEditor} from '../parameters/NumericEditor.js';
 import {InspectorSection} from '../common/InspectorSection.js';
-export function AudioFadePanel({document,schema,composition,time,instanceId,locked,onEditStart,commit,preview,reset,keyframe}:{document:CompositionDocument;schema:CompositionSchema;composition:Composition<any>;time:number;instanceId:string;onEditStart?():void;locked:boolean;commit(parameter:string,value:number):Promise<unknown>;preview?(parameter:string,value:number|undefined):void;reset?(parameter:string):Promise<void>;keyframe?(parameter:string):Promise<void>}){
+export function AudioFadePanel({document,schema,composition,time,instanceId,locked,onEditStart,commit,preview,reset,keyframe}:{document:CompositionDocument;schema:CompositionSchema;composition:AuthorComputed|undefined;time:number;instanceId:string;onEditStart?():void;locked:boolean;commit(parameter:string,value:number):Promise<unknown>;preview?(parameter:string,value:number|undefined):void;reset?(parameter:string):Promise<void>;keyframe?(parameter:string):Promise<void>}){
  const {text}=useStudioI18n(),instance=document.instances[instanceId],binding=schema.components[instance.componentId].audio;
  const [draft,setDraft]=useState<[number,number]>([0,0]);const {busy,error,setError,execute,run}=useAsyncAction();const cancelled=useRef(false);
  const source=useMemo(()=>binding?createAudioSourceClock(document,schema,instanceId,composition):undefined,[document,schema,instanceId,composition]);

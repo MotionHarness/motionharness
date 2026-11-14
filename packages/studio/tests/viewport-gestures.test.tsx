@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useViewportGestures } from "../src/studio/useViewportGestures.js";
 import { createViewportGestures } from '../src/studio/viewport-gestures.js';
+import { domWorkScene } from '../src/studio/work-scene-dom.js';
 import {
   applyViewportOperation,
   type ViewportOperation,
@@ -104,7 +105,7 @@ it('the DOM controller preserves CSS coordinates under independent horizontal an
  Object.defineProperties(element,{clientWidth:{value:400},clientHeight:{value:200}});
  element.getBoundingClientRect=()=>new DOMRect(50,100,800,600);
  let viewport={x:0,y:0,scale:1};
- const gestures=createViewportGestures(element,{read:()=>({viewport,enabled:true,hand:false}),change:operation=>{viewport=applyViewportOperation(viewport,operation);},cancelEdit:()=>{}});
+ const gestures=createViewportGestures(element,{read:()=>({viewport,enabled:true,hand:false}),change:operation=>{viewport=applyViewportOperation(viewport,operation);},cancelEdit:()=>{},scene:domWorkScene});
  try{
   fireEvent.wheel(element,{deltaX:40,deltaY:60});expect(viewport).toEqual({x:-20,y:-20,scale:1});
   fireEvent.wheel(element,{ctrlKey:true,deltaY:-100,clientX:450,clientY:400});
@@ -117,7 +118,7 @@ it('a lock or lost focus rolls back a drag, releases capture, and disposal remov
  const element=document.createElement('div');document.body.append(element);
  const release=vi.fn();let captured=false,enabled=true,viewport={x:5,y:8,scale:1};
  Object.assign(element,{setPointerCapture:()=>{captured=true;},hasPointerCapture:()=>captured,releasePointerCapture:()=>{captured=false;release();}});
- const gestures=createViewportGestures(element,{read:()=>({viewport,enabled,hand:true}),change:operation=>{viewport=applyViewportOperation(viewport,operation);},cancelEdit:()=>{}});
+ const gestures=createViewportGestures(element,{read:()=>({viewport,enabled,hand:true}),change:operation=>{viewport=applyViewportOperation(viewport,operation);},cancelEdit:()=>{},scene:domWorkScene});
  const pointer=(clientX:number,clientY:number)=>Object.assign(new MouseEvent('pointerdown',{button:0,clientX,clientY}),{pointerId:2,pointerType:'mouse'});
  try{
   gestures.pointerDown(pointer(10,20));gestures.pointerMove(pointer(50,80));expect(viewport).toEqual({x:45,y:68,scale:1});

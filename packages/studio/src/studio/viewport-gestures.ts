@@ -1,4 +1,4 @@
-import {viewportPointerCapture} from '@motionharness/core/composition-surface';
+import type {WorkScene} from './work-runtime.js';
 import {isCanvasOverlay} from './canvas-marker-picker.js';
 import type {ViewportOperation,ViewportState,ZoomLimits} from './viewport.js';
 
@@ -12,7 +12,9 @@ export function createViewportGestures(element:HTMLElement,options:{
  cancelEdit():void;
  panning?(value:boolean):void;
  ownsKeyboard?(event:KeyboardEvent):boolean;
+ scene:WorkScene;
 }){
+ const {scene}=options;
  const events=element.ownerDocument.defaultView!;
  let drag:{id:number;x:number;y:number;origin:ViewportState;sx:number;sy:number}|undefined,pinch:number|undefined;
  const isControl=(target:EventTarget|null)=>isCanvasOverlay(target)||target instanceof Element&&Boolean(target.closest('input,textarea,select,button,a,[contenteditable]'));
@@ -26,7 +28,7 @@ export function createViewportGestures(element:HTMLElement,options:{
  };
  const finish=()=>{
   const active=drag;drag=undefined;
-  if(active){viewportPointerCapture(element,active.id,false);options.panning?.(false);}
+  if(active){scene.pointerCapture(element,active.id,false);options.panning?.(false);}
   return active;
  };
  const cancel=()=>{
@@ -67,7 +69,7 @@ export function createViewportGestures(element:HTMLElement,options:{
    if(!(event.button===1||event.button===0&&(state.hand||event.pointerType!=='touch'&&isBlank?.())))return;
    options.cancelEdit();consume(event);element.focus({preventScroll:true});
    const {sx,sy}=geometry();drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:state.viewport,sx,sy};
-   viewportPointerCapture(element,event.pointerId,true);options.panning?.(true);
+   scene.pointerCapture(element,event.pointerId,true);options.panning?.(true);
   },
   pointerMove(event:Pointer){
    if(!drag||drag.id!==event.pointerId)return;

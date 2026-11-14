@@ -47,13 +47,13 @@ SDK 不包含 Builder、Studio、数据引擎或导出 Renderer。根入口包�
 
 交流使用问题、反馈 Bug，也欢迎分享你的作品和建议。
 
-**联系开发者／邀请入群微信：`LoomAgent`** · **QQ群号：`1009882353`**
+**联系开发者／邀请入群微信：`MotionHarness`** · **QQ群号：`1009882353`**
 
 | 微信内测群 | QQ 内测群 |
 | --- | --- |
 | <a href="docs/community/wechat-group.png"><img src="docs/community/wechat-group.png" alt="MotionHarness 微信内测群二维码" width="280" /></a> | <a href="docs/community/qq-group.jpg"><img src="docs/community/qq-group.jpg" alt="MotionHarness QQ 内测群二维码" width="280" /></a> |
 
-微信群二维码有效期为 2026 年 9 月 30 日前；二维码失效或无法入群时，请添加微信 LoomAgent，邀请入群。
+微信群二维码有效期为 2026 年 9 月 30 日前；二维码失效或无法入群时，请添加微信 MotionHarness，邀请入群。
 
 点击二维码可查看原图。
 <!-- MH-COMMUNITY:END -->

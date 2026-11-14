@@ -45,6 +45,10 @@
     "./template-controls": {
       "types": "./dist/template-controls.d.ts",
       "import": "./dist/template-controls.js"
+    },
+    "./work-runtime-sandbox": {
+      "types": "./dist/work-runtime-sandbox.d.ts",
+      "import": "./dist/work-runtime-sandbox.js"
     }
   },
   "files": [

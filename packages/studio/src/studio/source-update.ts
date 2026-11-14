@@ -1,11 +1,14 @@
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
 import type { PreparedComposition } from './project-session.js';
 
+/** A loaded author module; the local session wraps it in the direct work runtime. */
+export type LoadedComposition = Omit<PreparedComposition, 'runtime'> & { composition: Composition<any> };
+
 /** Loads a build in an explicitly supplied runtime document. Each handle owns only its styles. */
 export async function loadCompositionGeneration(
   state: { generation: string; buildId: string; schema: CompositionSchema; styles: string[] },
   options: { base: string; document: Document; signal: AbortSignal },
-): Promise<PreparedComposition> {
+): Promise<LoadedComposition> {
   const { base, document, signal } = options;
   signal.throwIfAborted();
   const module = await import(/* @vite-ignore */ `${base}/build/${encodeURIComponent(state.generation)}/discovery.js`) as { composition: Composition<any>; schema: CompositionSchema; buildId: string };

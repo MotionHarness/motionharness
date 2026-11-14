@@ -10,6 +10,7 @@ import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
 import { createProjectSession, type ProjectState, type ProjectSession, type StudioContext, type ProjectContent, type PreparedComposition, type ProjectView } from '../src/studio/project-session.js';
 import { createOperationTransport, type StudioTransport, type StudioRequestOptions } from '../src/studio/transport.js';
 import * as playbackModule from '../src/studio/playback.js';
+import { directRuntime } from './fixtures/work-runtime.js';
 
 const projects: ProjectSession[] = [];
 function fixture(name = 'embedded', standard = false) {
@@ -23,7 +24,7 @@ function fixture(name = 'embedded', standard = false) {
   const calls: Array<{ path: string; body: any }> = [];
   let intercept: ((path: string, body?: unknown) => Promise<unknown> | undefined) | undefined;
   const disposeBuild = vi.fn(), activateBuild = vi.fn();
-  const loadBuild = vi.fn(async () => ({ composition, activate: activateBuild, dispose: disposeBuild }));
+  const loadBuild = vi.fn(async () => ({ runtime: directRuntime(composition), activate: activateBuild, dispose: disposeBuild }));
   const project = createProjectSession({ id: name, pollInterval: 50, content: {
     loadBuild, assetUrl: reference => `https://assets.invalid/${reference.$asset}`,
     downloadProject: async () => new Blob(['archive']), exportArtifactUrl: id => `https://exports.invalid/${id}`,
@@ -280,7 +281,7 @@ it('bounds failed update retries, allows an explicit retry and stops work after 
   expect(f.loadBuild).toHaveBeenCalledTimes(5);
   await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
   expect(f.loadBuild).toHaveBeenCalledTimes(5);
-  f.loadBuild.mockResolvedValue({ composition: f.composition, activate: f.activateBuild, dispose: f.disposeBuild });
+  f.loadBuild.mockResolvedValue({ runtime: directRuntime(f.composition), activate: f.activateBuild, dispose: f.disposeBuild });
   await act(async () => { fireEvent.click(view.container.querySelector('[data-telemetry-id="monitor.retry"]')!); });
   expect(ref.current?.getContext().buildId).toBe('retry-result');
   expect(f.loadBuild).toHaveBeenCalledTimes(6);
@@ -297,7 +298,7 @@ it('starts fresh publication after StrictMode reconnects while a newer snapshot 
   const f = fixture('strict-newer'), ref = createRef<StudioHandle>();
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
-  f.loadBuild.mockImplementationOnce(async () => { await gate; return { composition: f.composition, activate: f.activateBuild, dispose: f.disposeBuild }; });
+  f.loadBuild.mockImplementationOnce(async () => { await gate; return { runtime: directRuntime(f.composition), activate: f.activateBuild, dispose: f.disposeBuild }; });
   render(<StrictMode><Studio ref={ref} project={f.project} /></StrictMode>);
   await waitFor(() => expect(f.loadBuild).toHaveBeenCalledOnce());
   f.set({ ...f.read(), generation: '2', buildId: 'latest' });

@@ -26,6 +26,7 @@ import { SunDot } from "../common/Constructs.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { PerformanceMenuSlot, type PerformanceControls } from "./performance-menu.js";
 import { useMenuSelection } from "../common/useMenuSelection.js";
+import { useStudioFeatures } from "../../studio/studio-product.js";
 
 // The template community is reachable by direct link only until its public launch.
 const TEMPLATE_COMMUNITY_ENTRY = false;
@@ -78,6 +79,7 @@ export function WorkspaceTopbar({
 }) {
   const projectMenuButton=useRef<HTMLButtonElement>(null);
   const agentSync=useAgentSync();
+  const features=useStudioFeatures();
   const openHookManager=agentSync?.request?agentSync.openManager:undefined;
   const hookNeedsReconnect=agentSync?.sync?.enabled&&agentSync.sync.agents.some(agent=>agent.enabled!==false&&agent.issue?.code==='missingExecutable');
   const [communityOpen,setCommunityOpen]=useState(false);
@@ -161,13 +163,13 @@ export function WorkspaceTopbar({
           {saveStatus}
         </div>
       </div>
-      <CommunityDialog open={communityOpen} close={()=>setCommunityOpen(false)}/>
+      {features.community&&<CommunityDialog open={communityOpen} close={()=>setCommunityOpen(false)}/>}
       <StudioShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} returnFocusTo={projectMenuButton.current} diagnostics={Boolean(performanceMenu)}/>
       <div className="studio-top-actions">
         {exportStatus}
         {performanceControls?.trigger}
         <AgentHookStatus menuButton={projectMenuButton}/>
-        <Button data-telemetry-id="topbar.community" className="studio-community-pill" variant="outline" size="sm" title={text("加入内测群")} onClick={()=>setCommunityOpen(true)}><SunDot/><span>{text("加入内测群")}</span></Button>
+        {features.community&&<Button data-telemetry-id="topbar.community" className="studio-community-pill" variant="outline" size="sm" title={text("加入内测群")} onClick={()=>setCommunityOpen(true)}><SunDot/><span>{text("加入内测群")}</span></Button>}
         {actions}
         {hasDockToggle && <Button data-telemetry-id="topbar.dock" className="studio-topbar-control" variant="ghost" size="icon"
           aria-label={text(dockOpen ? "收起侧栏" : "展开侧栏")} title={text(dockOpen ? "收起侧栏" : "展开侧栏")}

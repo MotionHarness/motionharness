@@ -43,7 +43,8 @@ import {standardAudioRange} from './audio-timeline.js';
 import {PointerMenu} from '../components/common/PointerMenu.js';
 import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown-menu';
 import {AiMarkerProvider} from '../studio/ai-markers.js';
-import {useStandardDialogs} from './dialogs.js';
+import {useStandardDialogs,type StandardStudioUrls} from './dialogs.js';
+import type {StandardWorkRuntime} from './runtime.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
 import {AgentInput} from '../components/agent/AgentInput.js';
 import {timecode} from '../lib/timecode.js';
@@ -68,6 +69,7 @@ import {editStandardMarkers,listStandardMarkerData} from '@motionharness/core/co
 import {saveProjectFile} from '../studio/project-download.js';
 import {TelemetryControls} from '../studio/TelemetryControls.js';
 import type {StudioTelemetryController} from '../studio/telemetry-controller.js';
+import {StudioFeaturesProvider,type StudioFeatures} from '../studio/studio-product.js';
 
 export interface StandardWorkspaceView {
   state:StandardState; locked:boolean; disconnected:boolean; localError:string; save:StudioSaveState; zoom:number; hand:boolean;
@@ -77,7 +79,12 @@ export interface StandardWorkspaceView {
 }
 interface Actions {
   request:StudioRequest;
-  telemetry:StudioTelemetryController;
+  /** Local installation telemetry settings; absent in embedding products. */
+  telemetry?:StudioTelemetryController;
+  runtime:StandardWorkRuntime;
+  urls:StandardStudioUrls;
+  /** Host features outside the template's code (see `studioFeatures`). */
+  features:StudioFeatures;
   hostActions?:ReactNode;
   acknowledgeWelcome?():Promise<void>;
   track?(work:Promise<void>):Promise<void>;
@@ -146,7 +153,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const locale=useSyncExternalStore(subscribeLocale,getLocale,getLocale);
     const scope=useRef<HTMLElement|null>(container);
     return <StudioScopeProvider root={scope}><StudioI18nProvider locale={locale} onLocaleChange={setLocale}>
-      <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><Workspace view={view}/></StudioThemeProvider>
+      <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><StudioFeaturesProvider value={actions.features}><Workspace view={view}/></StudioFeaturesProvider></StudioThemeProvider>
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
@@ -199,13 +206,14 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const [recordExportPerformance,setRecordExportPerformance]=useState(false);
     const diagnostic=typeof __MH_PERF__!=='undefined'&&__MH_PERF__;
     const dialogActions=diagnostic?{...actions,exports:{...actions.exports,start:(options:Parameters<Actions['exports']['start']>[0],extra?:Record<string,unknown>)=>actions.exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
-    const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,base:document.querySelector<HTMLMetaElement>('meta[name="mh-base"]')!.content,api:document.querySelector<HTMLMetaElement>('meta[name="mh-api"]')!.content});
+    const {features}=actions;
+    const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
     useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
     const invoke=(work:()=>Promise<void>)=>void work().catch(actions.fail);
     useStudioShortcuts({locked,
       toggle:()=>actions.playback({type:clock.playing||clock.starting?'pause':'play'}),
       step:direction=>timelineOperation({type:'step',direction}),
-      addMarker:()=>{if(!view.proMode)actions.pointMarker(!view.pointMode);},
+      addMarker:()=>{if(features.agent&&!view.proMode)actions.pointMarker(!view.pointMode);},
       undo:state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined,
       redo:state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined,
       zoom:direction=>timelineOperation(timelineKeyZoom(timeline.read().view,direction)),
@@ -220,37 +228,38 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </dl></>;
     const history=<ProjectHistoryPanel edits={state.editHistory??[]} entries={state.history?.entries??[]} cursor={state.history?.cursor??null}
       locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
-      create={actions.checkpoint} restore={actions.restore} seek={actions.seekHistory}/>;
+      create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>;
     const complete=!state.documentConflict&&!['saving','error','conflict'].includes(view.save.phase);
     const saveLabel=view.save.phase==='saving'?text('正在保存'):['error','conflict'].includes(view.save.phase)?(view.save.error??text('保存失败')):state.documentConflict?text('文件有外部修改'):text('已保存');
     const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
     const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
     const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
-    return <ProWorkflowProvider projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
+    return <ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
       editor={splitMarker?{id:splitMarker.id,close:dialogs.closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={dialogs.types} revision={state.document.revision} locked={locked} creation={dialogs.marker.markerCreation} registerSave={dialogs.marker.registerMarkerSave} select={time=>actions.playback({type:'seek',time})} close={close} command={actions.command} {...dialogs.access}/>} : undefined}
-    ><AiMarkerProvider value={dialogs.aiMarkers} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
+    ><AiMarkerProvider value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
       hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
-      hostActions={<><TelemetryControls controller={actions.telemetry}/>{actions.hostActions}</>}
+      hostActions={<>{actions.telemetry&&<TelemetryControls controller={actions.telemetry}/>}{actions.hostActions}</>}
       acknowledgeWelcome={actions.acknowledgeWelcome}
       quickStartReady={monitor.phase==='normal'}
-      locked={locked} projectBusy={locked} onExportProject={()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
-      onLaunchProject={(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'})}
-      onReopenProject={()=>invoke(actions.reopen)} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
+      locked={locked} projectBusy={locked} onExportProject={!actions.features.projectFiles?undefined:()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
+      onLaunchProject={actions.features.projectFiles?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
+      onReopenProject={actions.features.projectFiles?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
       saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={view.save.phase} tone={tone}/>}
-      exportStatus={<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>}
+      exportStatus={features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}
       actions={<>
        {diagnostic&&<PerformancePanel context={{projectType:'standard',buildId:state.buildId,revision:state.document.revision,...settings}} locked={locked||view.disconnected||!state.sourceCurrent}
         currentTime={()=>readClock().time} startPlayback={time=>{actions.playback({type:'seek',time:time??0});actions.playback({type:'play'});}}
         exportService={{request:actions.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>invoke(dialogs.openExport)}}/>}
+       {features.notice&&<span className="studio-product-notice" role="note" title={text(features.notice)}>{text(features.notice)}</span>}
        <WorkspaceActions
         undo={!locked&&state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined}
         redo={!locked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined}
-        openExport={locked?undefined:actions.exportVideo} exportLabel="导出视频"/>
+        openExport={locked?undefined:actions.exportVideo} exportLabel="导出视频" exportHidden={!actions.features.export}/>
       </>}
       inspector={null} settings={settingsPanel} history={history}
-      notes={<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
+      notes={!features.agent?undefined:<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
         locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
@@ -263,7 +272,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
           settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}
             sequential={sequential} changeSequential={changeSequential} locked={locked} canMuteAudio={Boolean(playbackAudio)}/>}/>
       </StudioChrome>}
-      agentInput={<AgentInput locked={locked} pointing={view.pointMode} onPointingChange={actions.pointMarker} pending={dialogs.pending} onCancelPending={dialogs.cancelPending}
+      agentInput={!features.agent?undefined:<AgentInput locked={locked} pointing={view.pointMode} onPointingChange={actions.pointMarker} pending={dialogs.pending} onCancelPending={dialogs.cancelPending}
         onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={dialogs.createNote} timeLabel={<TimeLabel/>} focusRequest={dialogs.focusRequest} access={dialogs.access}/>}
       transport={timelineOpen=><Transport view={view} audio={audio} editor={audioEditor} timelineOpen={timelineOpen}/>}
       standardTimeline={<Timeline view={view} dialogs={dialogs} audio={audio} editor={audioEditor}/>}
@@ -272,7 +281,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       overlays={<>{dialogs.overlays}
         {launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} launch={actions.launch} navigate={url=>location.assign(url)}/>}
         {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
-          <DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/>
+          {features.agent&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
           <DropdownMenuItem data-telemetry-id="canvas.menu.fit" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('适合窗口')}</DropdownMenuItem>
           {[.5,1,2].map(scale=><DropdownMenuItem data-telemetry-id="canvas.menu.zoom" key={scale} onSelect={()=>{actions.setZoom(scale);setCanvasMenu(undefined);}}>{scale*100}%</DropdownMenuItem>)}
           <DropdownMenuItem data-telemetry-id="canvas.menu.reset" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('重置视野')}</DropdownMenuItem>

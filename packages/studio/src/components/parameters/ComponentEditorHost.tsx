@@ -7,9 +7,10 @@ import type {AssetInfo} from '../assets/types.js';
 import type {AssetReference} from '@motionharness/sdk';
 import { useStudioI18n } from "../../lib/i18n.js";
 import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { Composition, CompositionSchema } from "@motionharness/sdk";
+import type { CompositionSchema } from "@motionharness/sdk";
 import type { CompositionDocument } from "@motionharness/core/composition";
-import { createComponentControl, resolveControlProTarget } from "@motionharness/core/composition-editor";
+import { resolveControlProTarget } from "@motionharness/core/composition-editor";
+import type { WorkRuntime } from "../../studio/work-runtime.js";
 import { Button } from "@motionharness/ui/button";
 class ControlBoundary extends Component<{children:ReactNode;revision:number},{error:string;revision:number}> {
   state={error:"",revision:this.props.revision};
@@ -23,7 +24,7 @@ class ControlBoundary extends Component<{children:ReactNode;revision:number},{er
 function ControlFailure({error}:{error:string}){const {text}=useStudioI18n();return <p role="alert" className="studio-field-error">{text("自定义控件无法显示：{0}",[error])}</p>;}
 function BoundControl({create}:{create:()=>ReactNode}){return create();}
 interface ComponentEditorHostProps {
- composition:Composition<any>;schema:CompositionSchema;document:CompositionDocument;instanceId:string;buildId:string;time:number;locked:boolean;
+ runtime:Pick<WorkRuntime,'renderControl'>;schema:CompositionSchema;document:CompositionDocument;instanceId:string;buildId:string;time:number;locked:boolean;
  read?<T>(path:string):Promise<T>;
  assetPreview?(hash:string,signal:AbortSignal):Promise<AssetInfo>;
  replaceAsset?(instanceId:string,parameter:string,file:File):Promise<void>;
@@ -40,7 +41,7 @@ function sameVersion(a:ControlVersion,b:ControlVersion) {
  return a.instanceId===b.instanceId&&a.expectedRevision===b.expectedRevision&&a.expectedBuildId===b.expectedBuildId;
 }
 
-export function ComponentEditorHost({composition,schema,document,instanceId,buildId,time,locked,placement="inspector",command,read,assetPreview,replaceAsset,onFieldStart,onFieldPreview,onOpenPro}:ComponentEditorHostProps) {
+export function ComponentEditorHost({runtime,schema,document,instanceId,buildId,time,locked,placement="inspector",command,read,assetPreview,replaceAsset,onFieldStart,onFieldPreview,onOpenPro}:ComponentEditorHostProps) {
  const [pending,setPending]=useState(false),[error,setError]=useState("");
  const mounted=useRef(false),pendingWrite=useRef(false);
  const controlRoot=useRef<HTMLElement>(null),writeCompletion=useRef<Promise<boolean>|undefined>(undefined);
@@ -113,7 +114,7 @@ export function ComponentEditorHost({composition,schema,document,instanceId,buil
   const resolved=resolveControlProTarget(current.document,current.schema,{...bound,...current.version},{$instance:target.instanceId},target.parameter);
   await current.onOpenPro(resolved);
  },[]);
- return <ControlContents composition={composition} schema={schema} document={document} instanceId={instanceId} buildId={buildId} time={time} locked={locked} placement={placement}
+ return <ControlContents runtime={runtime} schema={schema} document={document} instanceId={instanceId} buildId={buildId} time={time} locked={locked} placement={placement}
   controlRoot={controlRoot} navigate={navigate} onFieldStart={onFieldStart} onFieldPreview={onFieldPreview} pending={pending} error={error} run={run} reportError={reportError}
   read={read?assetPorts.read:undefined} assetPreview={assetPreview?assetPorts.preview:undefined} replaceAsset={replaceAsset?replaceBoundAsset:undefined}/>;
 }
@@ -124,7 +125,7 @@ type ControlContentsProps=Omit<ComponentEditorHostProps,'command'|'replaceAsset'
 };
 // Transport callback churn does not invalidate controls. Every visual or binding
 // input is an explicit prop; React context still updates localization normally.
-const ControlContents=memo(function ControlContents({composition,schema,document,instanceId,buildId,time,locked,placement="inspector",pending,error,run,reportError,read,assetPreview,replaceAsset,onFieldStart,onFieldPreview,controlRoot,navigate}:ControlContentsProps) {
+const ControlContents=memo(function ControlContents({runtime,schema,document,instanceId,buildId,time,locked,placement="inspector",pending,error,run,reportError,read,assetPreview,replaceAsset,onFieldStart,onFieldPreview,controlRoot,navigate}:ControlContentsProps) {
  const {text,locale}=useStudioI18n();
  const definition=schema.components[document.instances[instanceId].componentId];
  const controls=Object.entries(definition.controls??{}).filter(([,control])=>control.placement===placement);
@@ -136,7 +137,7 @@ const ControlContents=memo(function ControlContents({composition,schema,document
   {controls.map(([name,metadata])=><section key={`${buildId}:${instanceId}:${name}`} className="studio-custom-control" aria-label={text(metadata.label)}>
     {placement === "standard" ? <header className="studio-standard-heading">{localizeMessage(metadata.label, 'en') !== localizeMessage(metadata.label, 'zh-CN') && <small lang={locale === 'en' ? 'zh-CN' : 'en'}>{localizeMessage(metadata.label, locale === 'en' ? 'zh-CN' : 'en')}</small>}<strong>{text(metadata.label)}</strong></header> : <strong>{text(metadata.label)}</strong>}{metadata.description&&<p className="studio-field-description">{text(metadata.description)}</p>}
     <fieldset disabled={locked||pending} aria-busy={pending}>
-      <ControlBoundary revision={document.revision}><BoundControl create={()=>createComponentControl(composition,schema,document,{...version,control:name},{
+      <ControlBoundary revision={document.revision}><BoundControl create={()=>runtime.renderControl(schema,document,{...version,control:name},{
         locale,
         openPro:navigate,
         renderField:(reference,fieldName,sourceParameter,value,readonly,onChange,targets)=>{

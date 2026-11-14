@@ -18,9 +18,11 @@ export interface ArchiveLimits {
   maxEntries: number;
   maxPathBytes: number;
 }
+// Byte sizes are unbounded by default; ZIP32 itself caps offsets and sizes at 4 GiB.
+// Callers such as the Hub worker pass their own byte budgets.
 export const DEFAULT_ARCHIVE_LIMITS: Readonly<ArchiveLimits> = Object.freeze({
-  maxArchiveBytes: 1024 ** 3, maxExpandedBytes: 1024 ** 3,
-  maxEntryBytes: 512 * 1024 ** 2, maxEntries: 4096, maxPathBytes: 1024,
+  maxArchiveBytes: Number.MAX_SAFE_INTEGER, maxExpandedBytes: Number.MAX_SAFE_INTEGER,
+  maxEntryBytes: Number.MAX_SAFE_INTEGER, maxEntries: 4096, maxPathBytes: 1024,
 });
 export interface ZipEntry {
   readonly path: string;

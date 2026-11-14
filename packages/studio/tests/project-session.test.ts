@@ -5,6 +5,7 @@ import { createProjectSession, type ProjectState, type ProjectContent, type Stud
 import { createOperationTransport, createStudioTransport, type StudioRequest } from '../src/studio/transport.js';
 import { createStudioSession } from '../src/studio/session.js';
 import { createPlaybackController } from '../src/studio/playback.js';
+import { directRuntime } from './fixtures/work-runtime.js';
 
 const composition = defineComposition({ id: 'session-test', width: 100, height: 100, duration: 2, fps: 30,
   component: defineComponent({ id: 'root', parameters: { text: field.text({ label: 'Text', default: 'Hello' }) }, component: () => null }) });
@@ -13,7 +14,7 @@ function state(revision = 0, generation = '1'): ProjectState {
   return { document: { ...createCompositionDocument(schema), revision }, schema, buildId: `build-${generation}`, generation, styles: [], sourceAssets: [], assets: [], history: { revision: 0, cursor: null, entries: [] }, sourceCurrent: true };
 }
 const content: ProjectContent = {
-  loadBuild: async () => ({ composition, activate() {}, dispose() {} }),
+  loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }),
   assetUrl: asset => `https://content.invalid/${asset.$asset}`,
   downloadProject: async () => new Blob(['project']),
   exportArtifactUrl: id => `https://content.invalid/exports/${id}`,

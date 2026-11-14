@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {AuthorComputed} from '../../studio/work-runtime.js';
+import type {CompositionSchema} from '@motionharness/sdk';
 import {compositionInstanceNames,type CompositionDocument} from '@motionharness/core/composition';
 import type {ListedTimeMarker,CompositionMarkerData} from '@motionharness/core/composition-markers';
 import {studioMarkerData} from '../../studio/marker-data.js';
@@ -36,7 +37,7 @@ export function markerEditorAnchor(anchor?:DOMRect,anchorElement?:HTMLElement){
   return lastVisible??new DOMRect(Math.max(16,window.innerWidth/2-160),window.innerHeight-100,14,18);
  }}};
 }
-type MarkerEditorModel={document:CompositionDocument;schema:CompositionSchema;composition:Composition<any>;resources:Pick<CompositionResources,'prepare'|'audio'>;markerData?:never}|{document?:undefined;schema?:undefined;composition?:undefined;resources?:undefined;markerData:CompositionMarkerData&{revision:number}};
+type MarkerEditorModel={document:CompositionDocument;schema:CompositionSchema;composition:AuthorComputed|undefined;resources:Pick<CompositionResources,'prepare'|'audio'>;markerData?:never}|{document?:undefined;schema?:undefined;composition?:undefined;resources?:undefined;markerData:CompositionMarkerData&{revision:number}};
 export type MarkerEditorProps=MarkerAttachmentAccess&MarkerEditorModel&{selectedMarkerIds?:readonly string[];onAddProjectMarker?(time:number):Promise<void>;creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;creationColor?:string;onCreationColorChange?(color:string):void;target:MarkerEditorTarget;navigate?(target:MarkerEditorTarget):void;close():void;time:number;locked:boolean;select(id:string,time?:number):void;preview(hash:string,signal:AbortSignal):Promise<AssetInfo>;command(route:string,body:Record<string,unknown>):Promise<unknown>;onCreated?(id:string,time?:number):void;onPin?():void;onKeep?():void;onLeave?():void;registerSave?(save:()=>Promise<boolean>):()=>void};
 
 export function TimeMarkerEditor(props:MarkerEditorProps){

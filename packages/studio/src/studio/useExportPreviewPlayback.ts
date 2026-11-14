@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createCompositionAudio, createCompositionAudioPlayer, hasCompositionAudio } from '@motionharness/core/composition-audio';
+import { createCompositionAudioPlayer, hasCompositionAudio } from '@motionharness/core/composition-audio';
 import type { ExportPreviewSource } from './ExportCompositionPreview.js';
 import { exportSampleTime, type ExportRange } from './export-range.js';
 
@@ -13,10 +13,10 @@ export function useExportPreviewPlayback({ input, time, range, fps, enabled, see
   const cancellation=useRef(new AbortController());
   const generation = useRef(0), animation = useRef(0), displayed = useRef<number | undefined>(undefined), requested = useRef(time);
   requested.current = time;
-  const frame = input&&input.kind!=='standard'?input.frame:undefined;
-  const audio = useMemo(() => frame?.resources && hasCompositionAudio(frame.document, frame.schema)
-    ? createCompositionAudio(frame.document, frame.schema, frame.resources, { composition: frame.composition })
-    : undefined, [frame?.document, frame?.schema, frame?.resources, frame?.composition]);
+  const pro = input&&input.kind!=='standard'?input:undefined, frame = pro?.frame;
+  const audio = useMemo(() => pro && frame?.resources && hasCompositionAudio(frame.document, frame.schema)
+    ? pro.runtime.createAudio(frame.document, frame.schema, frame.resources)
+    : undefined, [frame?.document, frame?.schema, frame?.resources, pro?.runtime]);
   const pause = useCallback(() => {
     generation.current++; cancellation.current.abort();cancellation.current=new AbortController();cancelAnimationFrame(animation.current); player.stop(); setPlaying(false);
   }, [player]);
@@ -50,9 +50,9 @@ export function useExportPreviewPlayback({ input, time, range, fps, enabled, see
       if (displayed.current !== at) { animation.current = requestAnimationFrame(() => void begin()); return; }
       let playbackAudio=audio;
       if(input.kind==='standard'&&input.state.document.audio.length){
-        const [{createStandardAudio},scene]=await Promise.all([import('@motionharness/core/standard-audio'),import(/* @vite-ignore */ `${input.base}/build/${input.generation}/project.js`)]);
+        const [{createStandardAudio},sources]=await Promise.all([import('@motionharness/core/standard-audio'),input.runtime.audioSources(input.generation)]);
         if(token!==generation.current)return;
-        playbackAudio=createStandardAudio(scene.audio,cancellation.current.signal);
+        playbackAudio=createStandardAudio(sources,cancellation.current.signal);
       }
       if (playbackAudio) await player.play(playbackAudio, at, range.end, failed, { once: true });
       if (token !== generation.current) return;

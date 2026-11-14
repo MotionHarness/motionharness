@@ -1,7 +1,7 @@
 import {ProAudioTimeline} from '../components/timeline/ProAudioTimeline.js';
+import type {AuthorComputed} from './work-runtime.js';
 import {timelineAxis,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
-import type {Composition} from '@motionharness/sdk';
 import { useTimelineCurves, type CurveSelection } from './timeline-curves.js';
 import type { ValueCurve } from './value-graph.js';
 import { useLayerSearch } from "./layer-search.js";
@@ -129,7 +129,7 @@ export function CompositionTimeline({
   renderMarkers?(view:import('../components/timeline/TimelineRanges.js').TimelineGeometry,visible?:ReadonlySet<string>):ReactNode;
   renderInstanceMarkers?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry,visible?:ReadonlySet<string>,includeHidden?:boolean):ReactNode;
   renderRetime?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry):ReactNode;openRetime?(id:string):void;retimeInstances?:ReadonlySet<string>;
-  audioResources?:CompositionResources;composition?:Composition<any>;
+  audioResources?:CompositionResources;composition?:AuthorComputed;
   renderAudio?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry):ReactNode;
   soloIds?:ReadonlySet<string>;toggleSolo?(id:string):void;toggleMuted?(id:string):void;
   time: number;
@@ -656,7 +656,7 @@ export function CompositionTimeline({
           </p>
         )}
       </div>
-      {!labelsOnly&&!curveMode&&audioResources&&composition&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
+      {!labelsOnly&&!curveMode&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined}
         renderDetails={id=><TimelineRowsView rows={timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id)}
@@ -674,7 +674,7 @@ export function CompositionTimeline({
         {surfaceMenu&&<TimelineMenuTime time={surfaceMenu.time} fps={document.settings.fps}/> }
         <DropdownMenuItem data-telemetry-id="timeline.context.1" disabled={locked} onSelect={()=>{seekTimeline(surfaceMenu!.time);setSurfaceMenu(undefined);}}>{text('播放头移到这里')}</DropdownMenuItem>
         <DropdownMenuSeparator/>
-        <DropdownMenuItem data-telemetry-id="timeline.context.2" disabled={locked||!addMarkerAt} onSelect={()=>{if(aiMarkers){const ref=surfaceMenu!.track;void aiMarkers.add({time:surfaceMenu!.time,target:ref?.parameter?{kind:'parameter',instanceId:ref.instanceId,parameter:ref.parameter,...(ref.effectId?{effectId:ref.effectId,name:ref.name}: {})}:surfaceMenu!.instanceId?{kind:'instance',instanceId:surfaceMenu!.instanceId}:undefined},new DOMRect(surfaceMenu!.x,surfaceMenu!.y,1,1));}else addMarkerAt?.(surfaceMenu!.time);setSurfaceMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>
+        {addMarkerAt&&<DropdownMenuItem data-telemetry-id="timeline.context.2" disabled={locked||!addMarkerAt} onSelect={()=>{if(aiMarkers){const ref=surfaceMenu!.track;void aiMarkers.add({time:surfaceMenu!.time,target:ref?.parameter?{kind:'parameter',instanceId:ref.instanceId,parameter:ref.parameter,...(ref.effectId?{effectId:ref.effectId,name:ref.name}: {})}:surfaceMenu!.instanceId?{kind:'instance',instanceId:surfaceMenu!.instanceId}:undefined},new DOMRect(surfaceMenu!.x,surfaceMenu!.y,1,1));}else addMarkerAt?.(surfaceMenu!.time);setSurfaceMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}
         <DropdownMenuItem data-telemetry-id="timeline.context.3" disabled={locked||!addKeysAt||!canAddKeysAt?.(surfaceMenu?.instanceId,surfaceMenu?.track)} title={text('首个关键帧请在属性面板点击菱形；之后选择已有动画的图层或关键帧')} onSelect={()=>{addKeysAt?.(surfaceMenu!.time,surfaceMenu?.instanceId,surfaceMenu?.track);setSurfaceMenu(undefined);}}>{text('在此处添加关键帧')}</DropdownMenuItem>
         <DropdownMenuItem data-telemetry-id="timeline.context.4" disabled={locked||commitPending||!commitKeys||!clipboard||!keyframeClipboard.canPaste(document,schema)} onSelect={()=>{const at=surfaceMenu!.time;setSurfaceMenu(undefined);try{const operations=keyframeClipboard.pasteOperations(document,schema,at);void keyCommit.run(()=>commitKeys!(operations,document.revision));}catch(cause){setLayerError(String(cause));}}}>{text('在此处粘贴关键帧')}</DropdownMenuItem>
       </PointerMenu>

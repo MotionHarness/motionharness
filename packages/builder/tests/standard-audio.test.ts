@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildStandardProject} from '../src/standard.js';
@@ -29,4 +29,26 @@ it.each([
     const result=await buildStandardProject({projectRoot:root,directory:join(root,'.mh/build'),config,hostEntries:{frame:host}});
     expect(result.standardAudioMutable).toBe(expected);
   }finally{await rm(root,{recursive:true,force:true});}
+});
+
+it('emits small declared audio files so sandboxed Studio can load them under its runtime base', async () => {
+  const temporary = fileURLToPath(new URL('../../../.tmp/builder-tests/', import.meta.url));
+  await mkdir(temporary, {recursive: true});
+  const root = await mkdtemp(join(temporary, 'standard-small-audio-'));
+  try {
+    const config = {version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'scene.js', width: 320, height: 180, duration: 4, fps: 30, audio: [{src: 'tone.wav'}]} as const;
+    const tone = Buffer.alloc(64, 1);
+    await mkdir(join(root, '.mh'));
+    await writeFile(join(root, 'mh.json'), JSON.stringify(config));
+    await writeFile(join(root, 'scene.js'), 'export default () => ({prepareFrame(){},dispose(){}});');
+    await writeFile(join(root, 'tone.wav'), tone);
+    const host = join(root, '.mh/host.js');
+    await writeFile(host, 'export function mountStandardHost(options){ globalThis.audio = options.audio; }');
+    const directory = join(root, '.mh/build');
+    await buildStandardProject({projectRoot: root, directory, config, hostEntries: {'studio/runtime': host}, sceneEntries: ['studio/runtime']});
+    const files = await readdir(directory, {recursive: true});
+    const audio = files.find(file => file.endsWith('.wav'));
+    expect(audio, 'declared audio must not be an inline data URL rejected by the sandbox protocol').toBeDefined();
+    expect(await readFile(join(directory, audio!))).toEqual(tone);
+  } finally { await rm(root, {recursive: true, force: true}); }
 });

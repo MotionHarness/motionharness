@@ -4,14 +4,18 @@ import { resolve, relative, join, dirname } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { validateProjectConfig, type StandardConfig } from '@motionharness/project-format';
 import { importPath } from './host-path.js';
-import type { ReactCompositionBuild } from './composition.js';
+import { prebuiltHostImport, prebuiltHostPrefix, type ReactCompositionBuild } from './composition.js';
 
 /** Ordinary browser modules and optional Vite configuration. No TSX discovery,
  * component schema, React adapter or Pro runtime enters a Standard scene. */
 export async function buildStandardProject(options: {
   projectRoot: string; directory: string; config: StandardConfig;
   hostEntries: Record<string, string>;
+  /** Host entries that receive the author's scene factory. */
+  sceneEntries?: readonly string[];
   performance?: boolean;
+  /** `hostEntries` values are prebuilt modules (paths relative to the output root), imported and never bundled. */
+  prebuiltHosts?: boolean;
 }): Promise<ReactCompositionBuild & {standardAudioMutable:boolean}> {
   if (validateProjectConfig(options.config) !== 'standard') throw new Error('Expected a Standard project');
   const root = resolve(options.projectRoot), hash = createHash('sha256');
@@ -47,19 +51,22 @@ export async function buildStandardProject(options: {
   });
   const entries = Object.entries(options.hostEntries);
   const tracks = (options.config as StandardConfig & {audio?:Array<{src:string}>}).audio??[];
-  const audioImports = tracks.map((track,index)=>`import audio${index} from ${JSON.stringify(importPath(resolve(root,track.src))+'?url')};`).join('\n');
+  const audioImports = tracks.map((track,index)=>`import audio${index} from ${JSON.stringify(importPath(resolve(root,track.src))+'?url&no-inline')};`).join('\n');
   const audio = `[${tracks.map((track,index)=>`{...${JSON.stringify(track)},src:audio${index}}`).join(',')}]`;
   await build({
     root, base: './', logLevel: 'error', worker: { format: 'es', plugins:()=>[audioDependencies()] },
     define: { __MH_PERF__: String(diagnostics) },
     plugins: [audioDependencies(),{
+      name: 'mh-prebuilt-hosts', enforce: 'pre',
+      resolveId(id) { return id.startsWith(prebuiltHostPrefix) ? { id: id.slice(prebuiltHostPrefix.length), external: true } : undefined; },
+    },{
       name: 'mh-standard-host',
       resolveId(id) { if (id.startsWith('mh:standard:')) return `\0${id}`; },
       load(id) {
         if (id === '\0mh:standard:project') return `${audioImports}\nexport const audio=${audio};`;
         const entry = entries.find(([name]) => id === `\0mh:standard:${name}`);
         if (!entry) return;
-        const scene = ['frame','execution'].includes(entry[0]);
+        const scene = (options.sceneEntries ?? ['frame','execution']).includes(entry[0]);
         const sceneImport = JSON.stringify(importPath(resolve(root, options.config.entry)));
         // Publish readiness before evaluating the author's module. An iframe's
         // load event does not wait for a dependency's top-level await.
@@ -83,7 +90,7 @@ globalThis.__mhMount = Promise.resolve().then(async () => {
   return mountStandardHost({config:${JSON.stringify(options.config)},buildId:${JSON.stringify(buildId)},audio:${audio},createScene});
 });` : `globalThis.__mhMount = Promise.resolve().then(() => mountStandardHost({config:${JSON.stringify(options.config)},buildId:${JSON.stringify(buildId)},audio:${audio}}));`;
         return `${audioImports}
-import { mountStandardHost } from ${JSON.stringify(importPath(resolve(entry[1])))};
+import { mountStandardHost } from ${JSON.stringify(options.prebuiltHosts ? prebuiltHostImport(entry[0], entry[1]) : importPath(resolve(entry[1])))};
 ${initialize}
 globalThis.__mhMount.catch(() => {});`;
       },

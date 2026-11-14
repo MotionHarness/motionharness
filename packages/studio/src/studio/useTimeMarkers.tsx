@@ -1,5 +1,6 @@
 import {useMemo} from 'react';
-import type {Composition,CompositionSchema} from '@motionharness/sdk';
+import type {AuthorComputed} from './work-runtime.js';
+import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers} from '@motionharness/core/composition-markers';
 import {studioMarkerData,markerTimelineLane,markerLayerInstanceId} from './marker-data.js';
@@ -15,7 +16,7 @@ import {useMarkerInteraction} from './useMarkerInteraction.js';
 type Options = {
   contextKey?:string; document:CompositionDocument; schema:CompositionSchema;
   hiddenTimelineInstances?:readonly string[];
-  composition?:Composition<any>;
+  composition?:AuthorComputed;
   session:ReturnType<typeof createStudioSession>; selected:readonly MarkerSelection[];
   locked:boolean; label:string;
   reveal?(target:ProDestination,time?:number):void;

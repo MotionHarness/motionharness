@@ -1,11 +1,12 @@
 import {useEffect, useMemo, useState} from 'react';
-import type {Composition, CompositionSchema} from '@motionharness/sdk';
+import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
-import {createCompositionAudio, createCompositionAudioPlayer, hasCompositionAudio} from '@motionharness/core/composition-audio';
+import {createCompositionAudioPlayer, hasCompositionAudio} from '@motionharness/core/composition-audio';
+import type {WorkRuntime} from './work-runtime.js';
 
 /** Monitoring state is ephemeral; authored mute/volume remain document parameters. */
-export function useAudioMonitor(document:CompositionDocument, schema:CompositionSchema, resources:CompositionResources, composition:Composition<any>) {
+export function useAudioMonitor(document:CompositionDocument, schema:CompositionSchema, resources:CompositionResources, runtime:Pick<WorkRuntime,'createAudio'>) {
   const [audioPlayer] = useState(createCompositionAudioPlayer);
   const [monitorMuted, setMonitorMuted] = useState(false);
   const [soloIds, setSoloIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -17,8 +18,8 @@ export function useAudioMonitor(document:CompositionDocument, schema:Composition
   }, [document]);
   const hasAudio = useMemo(() => hasCompositionAudio(document, schema), [document, schema]);
   const audio = useMemo(() => hasAudio && !monitorMuted
-    ? createCompositionAudio(document, schema, resources, {composition, solo:soloIds})
-    : undefined, [document, schema, resources, composition, soloIds, hasAudio, monitorMuted]);
+    ? runtime.createAudio(document, schema, resources, {solo:soloIds})
+    : undefined, [document, schema, resources, runtime, soloIds, hasAudio, monitorMuted]);
   useEffect(() => () => { void audioPlayer.dispose(); }, [audioPlayer]);
   const changeMonitorMuted = (muted:boolean) => {
     if (muted) void audioPlayer.suspend().catch(() => { /* Sources are already stopped if the device cannot suspend. */ });

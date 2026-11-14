@@ -7,6 +7,7 @@ import {basicTransformParameters,defineComponent,defineComposition,discoverCompo
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {CanvasStage} from '../src/studio/CanvasStage.js';
 import {canvasHitInstances} from '../src/studio/canvas-menu.js';
+import { domWorkScene } from '../src/studio/work-scene-dom.js';
 
 vi.mock('../src/studio/canvas-geometry.js',async importOriginal=>({
  ...await importOriginal<object>(),
@@ -86,7 +87,7 @@ it.each([false,true])('selects a portaled surface without editing or selecting i
  }
  const f=fixture(ids=><Portal ids={ids}/>);
  const surface=screen.getByTestId('surface');
- expect(canvasHitInstances(screen.getByTestId('composition-stage'),{x:10,y:10},surface,f.document)[0]).toBe(f.ids.b);
+ expect(canvasHitInstances(domWorkScene,screen.getByTestId('composition-stage'),{x:10,y:10},surface,f.document)[0]).toBe(f.ids.b);
  drag(surface);
  expect(f.select).toHaveBeenCalledExactlyOnceWith([f.ids.b]);
  expect(f.commit).not.toHaveBeenCalled();

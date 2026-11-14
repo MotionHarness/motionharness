@@ -12,6 +12,8 @@ import {StandardAudioControls} from '../src/standard/AudioControls.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {createTimelineState} from '../src/studio/timeline.js';
+import {StudioFeaturesProvider,studioFeatures,type StudioProduct} from '../src/studio/studio-product.js';
+import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
 const mocks=vi.hoisted(()=>({dispose:vi.fn(),duration:vi.fn(async()=>.5)}));
 vi.mock('../src/standard/audio-data.js',()=>({createStandardAudioCache:()=>({duration:mocks.duration,dispose:mocks.dispose})}));
 vi.mock('../src/standard/audio-waveform.js',()=>({StandardAudioWaveform:({index}:{index:number})=><canvas data-audio-waveform={index}/>}));
@@ -141,6 +143,16 @@ it('hides the audio controls when the project has no audio',()=>{
  const ui=render(<SceneTimeline state={{...state,document:{...state.document,audio:[]}}} audioTracks={async()=>[]} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={async()=>{}}/>);
  expect(ui.queryByRole('button',{name:'音频控制'})).toBeNull();
  expect(ui.queryByRole('button',{name:'解锁全部音频'})).toBeNull();
+});
+it.each(['local','template'] as StudioProduct[])('offers the Agent hint and AI markers on the silent lane only with an Agent (%s)',async product=>{
+ const {state,view}=fixture(),agent=studioFeatures(product).agent;
+ const markers={add:vi.fn(async()=>{})} as unknown as AiMarkerServices;
+ const ui=render(<StudioFeaturesProvider value={studioFeatures(product)}><AiMarkerProvider value={markers}><SceneTimeline state={{...state,document:{...state.document,audio:[]}}} audioTracks={async()=>[]} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={async()=>{}}/></AiMarkerProvider></StudioFeaturesProvider>);
+ expect(ui.getByText('无音轨')).toBeTruthy();
+ expect(ui.queryByText(/Agent/)!==null).toBe(agent);
+ fireEvent.contextMenu(ui.container.querySelector('.studio-standard-timeline-surface')!,{clientX:40,clientY:10});
+ expect(await ui.findByRole('menuitem',{name:'整理音频'})).toBeTruthy();
+ expect(ui.queryByRole('menuitem',{name:'在此处添加 AI 标记'})!==null).toBe(agent);
 });
 it('explains the shared audio controls before selection and dismisses the tooltip when opening the panel',async()=>{
  const user=userEvent.setup(),{state,tracks,view}=fixture();

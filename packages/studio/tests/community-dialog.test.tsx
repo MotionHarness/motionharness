@@ -34,7 +34,7 @@ it("falls back to built-in contacts with a notice when fetching fails without ca
  vi.stubGlobal("fetch",vi.fn(async()=>{throw new TypeError("offline");}));
  open();
  expect(await screen.findByText("未能获取最新入群信息，以下内容可能不是最新。")).toBeTruthy();
- expect(screen.getByText("LoomAgent")).toBeTruthy();expect(screen.getByText("1009882353")).toBeTruthy();
+ expect(screen.getByText("MotionHarness",{selector:"strong"})).toBeTruthy();expect(screen.getByText("1009882353")).toBeTruthy();
  expect(screen.queryByRole("img")).toBe(null);
 });
 it("keeps the last valid cached config when fetching fails",async()=>{
@@ -50,7 +50,7 @@ it("ignores structurally invalid configs and invalid caches",async()=>{
  vi.stubGlobal("fetch",vi.fn(async()=>ok({schemaVersion:2,wechat:{},qq:{}})));
  open();
  expect(await screen.findByText("未能获取最新入群信息，以下内容可能不是最新。")).toBeTruthy();
- expect(screen.getByText("LoomAgent")).toBeTruthy();expect(screen.queryByRole("img")).toBe(null);
+ expect(screen.getByText("MotionHarness",{selector:"strong"})).toBeTruthy();expect(screen.queryByRole("img")).toBe(null);
 });
 it("hides removed and expired codes but keeps contacts",async()=>{
  vi.stubGlobal("fetch",vi.fn(async()=>ok(config(null,qr(HASH_B,"2020-01-01T00:00:00+08:00")))));

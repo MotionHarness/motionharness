@@ -3,10 +3,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
 import { useStudioI18n } from "../../lib/i18n.js";
+import { useStudioFeatures } from "../../studio/studio-product.js";
 import { changeStudioShortcut, expandShortcutKey, performanceShortcut, resetStudioShortcuts, shortcutIssue, shortcutKeyLabel, shortcutKeys, studioShortcutActions, studioShortcutKey, useStudioShortcutBindings, type StudioShortcutId } from "../../studio/shortcut-bindings.js";
 
 type Shortcut = ({ action: string; keys: readonly string[]; diagnostics?: boolean } | { id: StudioShortcutId }) & { context?: string };
-type Group = { title: string; pro?: boolean; entries: readonly Shortcut[] };
+type Group = { title: string; pro?: boolean; agent?: boolean; entries: readonly Shortcut[] };
 
 // Local editing and navigation keys are documented alongside the configurable commands.
 const groups: readonly Group[] = [
@@ -30,7 +31,7 @@ const groups: readonly Group[] = [
     { id: "zoomOut", context: "时间线展开时，焦点在时间线内。" },
     { id: "zoomFit", context: "时间线展开时，焦点在时间线内。" },
   ] },
-  { title: "AI 标记与 To Agent", entries: [
+  { title: "AI 标记与 To Agent", agent: true, entries: [
     { id: "pointMarker" },
     { action: "提交 To Agent 备注", keys: ["Enter"] },
     { action: "在 To Agent 备注中换行", keys: ["Shift+Enter"] },
@@ -100,7 +101,7 @@ export function StudioShortcutsDialog({ open, onOpenChange, returnFocusTo, diagn
   diagnostics?: boolean;
 }) {
   const { text } = useStudioI18n();
-  const bindings = useStudioShortcutBindings();
+  const bindings = useStudioShortcutBindings(), features = useStudioFeatures();
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<StudioShortcutId | null>(null);
   const [candidate, setCandidate] = useState("");
@@ -127,7 +128,7 @@ export function StudioShortcutsDialog({ open, onOpenChange, returnFocusTo, diagn
   const letterKey = terms.length === 1 && /^[a-z]$/.test(terms[0]) ? terms[0] : null;
   const keyLabels: Record<string, string> = { Space: text("空格"), Wheel: text("滚轮"), Click: text("点击"), Drag: text("拖动") };
   const keyLabel = (key: string) => shortcutKeyLabel(key, keyLabels);
-  const visible = open ? groups.map(group => ({
+  const visible = open ? groups.filter(group => !group.agent || features.agent).map(group => ({
     ...group,
     entries: group.entries.map(entry => "id" in entry ? { ...entry, action: studioShortcutActions[entry.id].label, keys: shortcutKeys(entry.id, bindings) } : { ...entry, id: undefined })
       .filter(entry => {

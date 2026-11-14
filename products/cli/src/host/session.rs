@@ -766,9 +766,20 @@ impl Session {
                 let _guard = self.mutation.lock().await;
                 self.assert_writer().await?;
                 let root = self.root.clone();
-                let bytes =
-                    tokio::task::spawn_blocking(move || super::archive::collect(&root)).await??;
-                let mut response = content("application/octet-stream", bytes);
+                let file =
+                    tokio::task::spawn_blocking(move || super::archive::collect_file(&root)).await??;
+                let length = file.metadata()?.len();
+                // Stream the verified package from disk; it may be larger than memory.
+                let body = Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file)));
+                let mut response = (
+                    [
+                        (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                        (header::CACHE_CONTROL, "no-store".to_owned()),
+                        (header::CONTENT_LENGTH, length.to_string()),
+                    ],
+                    body,
+                )
+                    .into_response();
                 response.headers_mut().insert(
                     header::CONTENT_DISPOSITION,
                     "attachment; filename=project.vmg".parse()?,

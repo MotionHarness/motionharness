@@ -113,6 +113,8 @@ export function createTemplateExperience(options: {
   versionId: string;
   manifestSha256: string;
   locale?: 'zh-CN' | 'en';
+  /** `contain`: fit the scene inside the container's own box (letterboxed) so the stage never resizes. Default fits the width. */
+  fit?: 'width' | 'contain';
 }): TemplateExperience {
   const runtime = readPreviewRuntime(options.runtime);
   const base = new URL(options.runtimeBase);
@@ -212,16 +214,25 @@ export function createTemplateExperience(options: {
     iframe.style.cssText = `display:block;width:100%;height:${runtime.settings.height}px;border:0;`;
     surface = window.document.createElement('div'); surface.style.cssText = 'width:100%;overflow:hidden;position:relative;';
     surface.append(iframe); options.container.append(surface);
-    if (runtime.projectType === 'standard') {
+    // Pro also loads only the scene frame: the online experience plays the published defaults without a parameter panel.
+    {
       iframe.style.width = runtime.settings.width + 'px'; iframe.style.transformOrigin = 'top left';
       const layout = () => {
-        const scale = Math.min(1, (options.container.clientWidth || runtime.settings.width) / runtime.settings.width);
-        iframe.style.transform = `scale(${scale})`; surface.style.height = runtime.settings.height * scale + 'px';
+        const {width, height} = runtime.settings, boxWidth = options.container.clientWidth || width, boxHeight = options.container.clientHeight;
+        if (options.fit === 'contain' && boxHeight > 0) {
+          const scale = Math.min(boxWidth / width, boxHeight / height);
+          surface.style.height = '100%'; iframe.style.position = 'absolute';
+          iframe.style.left = (boxWidth - width * scale) / 2 + 'px'; iframe.style.top = (boxHeight - height * scale) / 2 + 'px';
+          iframe.style.transform = `scale(${scale})`;
+          return;
+        }
+        const scale = Math.min(1, boxWidth / width);
+        iframe.style.transform = `scale(${scale})`; surface.style.height = height * scale + 'px';
       };
       if (typeof ResizeObserver !== 'undefined') {resizeObserver = new ResizeObserver(layout); resizeObserver.observe(options.container);}
       layout();
     }
-    const url = new URL(runtime.entry, base);
+    const url = new URL(runtime.frame, base);
     for (const [key, value] of Object.entries(identity)) url.searchParams.set(key, value);
     iframe.src = url.href;
     readyTimer = setTimeout(() => fail('The template could not be loaded. Retry the preview.'), 60_000);

@@ -10,12 +10,13 @@ import { setLocale } from "@motionharness/core/i18n";
 import { ComponentEditorHost } from "../src/components/parameters/ComponentEditorHost.js";
 import { parameterContextKey, resolveParameterDraft } from "../src/studio/parameter-draft.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
+import { directRuntime } from './fixtures/work-runtime.js';
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();setLocale("zh-CN");});
 it("refuses retained callbacks after a new source/data version and permits the refreshed control",async()=>{
  const callbacks:Array<(commands:readonly import('@motionharness/sdk').ComponentCommand[])=>Promise<void>>=[];
  const Root=defineComponent({id:"versioned",parameters:{value:field.number({label:"值",default:1})},component:()=>null,controls:{one:{label:"控件",parameters:["value"],component:props=>{callbacks.push(props.commit);return <span>Ready</span>;}}}});
  const composition=defineComposition({id:"v",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,locked:false,command};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,locked:false,command};
  const view=render(<ComponentEditorHost {...props}/>),old=callbacks.at(-1)!;
  view.rerender(<ComponentEditorHost {...props} buildId="b" document={{...document,revision:1}}/>);
  await expect(old([{type:"edit",parameter:"value",value:2}])).rejects.toThrow(/版本已变化/);expect(command).not.toHaveBeenCalled();
@@ -26,7 +27,7 @@ it("reports client-side scope rejection without sending data and remains usable"
  const Root=defineComponent({id:"scoped",parameters:{allowed:field.number({label:"可编辑",default:1}),other:field.number({label:"其他",default:1})},component:()=>null,
  controls:{one:{label:"受限控件",parameters:["allowed"],component:({commit})=><><button onClick={()=>void commit([{type:"edit",parameter:"other",value:9}]).catch(()=>{})}>越界</button><button onClick={()=>void commit([{type:"edit",parameter:"allowed",value:2}]).catch(()=>{})}>合法修改</button></>}}});
  const composition=defineComposition({id:"scope",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/>);
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/>);
  fireEvent.click(screen.getByRole("button",{name:"越界"}));await waitFor(()=>expect(screen.getByRole("alert").textContent).toContain("unbound"));expect(command).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole("button",{name:"合法修改"}));await waitFor(()=>expect(command).toHaveBeenCalledOnce());await waitFor(()=>expect(screen.queryByRole("alert")).toBeNull());
 });
@@ -37,7 +38,7 @@ it("mounts only the declared placement and rejects retained callbacks after unmo
   overlay:{label:"覆盖",parameters:["value"],placement:"overlay",component:()=> <span>Overlay content</span>},
  }});
  const composition=defineComposition({id:"placed",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- const view=render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} placement="toolbar" locked={false} command={command}/>);
+ const view=render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} placement="toolbar" locked={false} command={command}/>);
  expect(screen.getByText("Toolbar content")).toBeTruthy();expect(screen.queryByText("Overlay content")).toBeNull();
  view.unmount();await expect(retained!([{type:"edit",parameter:"value",value:2}])).rejects.toThrow(/已卸载/);expect(command).not.toHaveBeenCalled();
 });
@@ -47,7 +48,7 @@ it("binds custom commits and actions to the visible version and isolates a broke
   actions:{increment:{label:"增加",run:()=>[{type:"edit",parameter:"amount",value:2}]}},
   controls:{edit:{label:"数量控件",parameters:["amount"],component:({commit})=><button onClick={()=>void commit([{type:"edit",parameter:"amount",value:3}])}>设为三</button>},broken:{label:"坏控件",parameters:["amount"],component:()=>{throw new Error("render failed");}}}});
  const composition=defineComposition({id:"controls",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="build-a" time={0.5} locked={false} command={command}/>);
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="build-a" time={0.5} locked={false} command={command}/>);
  expect(screen.getByRole("alert").textContent).toContain("render failed");
  fireEvent.click(screen.getByRole("button",{name:"设为三"}));await waitFor(()=>expect(command).toHaveBeenCalledOnce());
  expect(command.mock.calls[0]).toEqual(["component/control",expect.objectContaining({control:"edit",expectedBuildId:"build-a",expectedRevision:0,operations:[expect.objectContaining({type:"edit",value:3,instanceId:document.rootInstanceId})]})]);
@@ -61,7 +62,7 @@ it("discovers a standard panel and uses the same versioned scoped command port",
  }});
  const composition=defineComposition({id:"standard",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
  expect(schema.components.standard.controls?.main.placement).toBe('standard');
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="standard-build" time={0.5} placement="standard" locked={false} command={command}/>);
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="standard-build" time={0.5} placement="standard" locked={false} command={command}/>);
  expect(screen.queryByText('Advanced only')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Apply standard value'}));
  await waitFor(()=>expect(command).toHaveBeenCalledOnce());
@@ -72,7 +73,7 @@ it("rejects callbacks retained across a seek without requiring a document revisi
  const callbacks:Array<(operations:readonly import('@motionharness/sdk').ComponentCommand[])=>Promise<void>>=[];
  const Root=defineComponent({id:'seek-control',parameters:{value:field.number({label:'Value',default:0,animatable:true})},controls:{editor:{label:'Editor',parameters:['value'],component:props=>{callbacks.push(props.commit);return <span>Ready</span>;}}},component:()=>null});
  const composition=defineComposition({id:'seek',component:Root,width:100,height:100,fps:30,duration:3}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command};
  const view=render(<ComponentEditorHost {...props}/>),old=callbacks.at(-1)!;
  view.rerender(<ComponentEditorHost {...props} time={1}/>);
  await expect(old([{type:'edit',parameter:'value',value:2}])).rejects.toThrow(/播放时间/);expect(command).not.toHaveBeenCalled();
@@ -85,7 +86,7 @@ it("switches standard control chrome and decorative captions without translating
   standard:{label:"快速编辑",placement:"standard",parameters:["title"],component:({locale,values})=><><span>{locale === 'en' ? 'Opening' : '开场'}</span><span>{values.title}</span></>},
  }});
  const composition=defineComposition({id:"localized",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
- const {container}=render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="localized" time={0} placement="standard" locked={false} command={async()=>{}}/>);
+ const {container}=render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="localized" time={0} placement="standard" locked={false} command={async()=>{}}/>);
  const heading=()=>container.querySelector('.studio-standard-heading')!;
  expect(screen.getByRole('region',{name:'Quick edit'})).toBeTruthy();
  expect(heading().querySelector('strong')?.textContent).toBe('Quick edit');
@@ -104,7 +105,7 @@ it("keeps standard native fields localized and routes edits and resets through t
   standard:{label:'快速编辑',placement:'standard',parameters:['title'],component:({instanceId,renderField})=><>{renderField({$instance:instanceId},'title')}</>},
  }});
  const composition=defineComposition({id:'native-standard',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="native-fields" time={0.5} placement="standard" locked={false} command={command}/>);
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="native-fields" time={0.5} placement="standard" locked={false} command={command}/>);
  const input=screen.getByRole('textbox',{name:'Title'});
  expect((input as HTMLInputElement).value).toBe('原始标题');
  fireEvent.focus(input);fireEvent.change(input,{target:{value:'Edited'}});fireEvent.blur(input);
@@ -121,7 +122,7 @@ it('reuses controls for a presentation-only parent update while routing writes t
   controls:{one:{label:'Control',parameters:['value'],component:props=>{renderControl(props.time);return <button onClick={()=>void props.commit([{type:'edit',parameter:'value',value:2}])}>Change</button>;}}}});
  const composition=defineComposition({id:'stable-control',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
  const original=vi.fn(async()=>{}),current=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false};
  const view=render(<ComponentEditorHost {...props} command={original}/>);
  view.rerender(<ComponentEditorHost {...props} command={current}/>);
  expect(renderControl).toHaveBeenCalledTimes(1);
@@ -140,7 +141,7 @@ it('rejects a retained asset replacement after the bound document changes',async
   replacements.push(node.props.assetEditor.props.onReplace);return node;
  }}}});
  const composition=defineComposition({id:'assets',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),replaceAsset=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:async()=>{},read:async<T,>()=>({items:[]} as T),assetPreview:()=>new Promise<any>(()=>{}),replaceAsset};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:async()=>{},read:async<T,>()=>({items:[]} as T),assetPreview:()=>new Promise<any>(()=>{}),replaceAsset};
  const view=render(<StudioThemeProvider><ComponentEditorHost {...props}/></StudioThemeProvider>),old=replacements.at(-1)!;
  expect(screen.queryByText(/自定义控件无法显示/)).toBeNull();
  view.rerender(<StudioThemeProvider><ComponentEditorHost {...props} document={{...document,revision:1}}/></StudioThemeProvider>);
@@ -158,7 +159,7 @@ it('keeps the visible command port while a replacement render suspends, then pub
  let update!:(next:boolean)=>void,release!:()=>void,resolved=false;
  const waiting=new Promise<void>(resolve=>{release=()=>{resolved=true;resolve();};});
  function Block({active}:{active:boolean}){if(active&&!resolved)throw waiting;return null;}
- function App(){const [changed,setChanged]=useState(false);update=setChanged;return <Suspense fallback="Waiting for control"><ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={changed?next:original}/><Block active={changed}/></Suspense>;}
+ function App(){const [changed,setChanged]=useState(false);update=setChanged;return <Suspense fallback="Waiting for control"><ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={changed?next:original}/><Block active={changed}/></Suspense>;}
  render(<App/>);
  await act(async()=>{startTransition(()=>update(true));});
  expect(screen.queryByText('Waiting for control')).toBeNull();
@@ -177,7 +178,7 @@ it('keeps the visible version and lock until a suspended update commits',async()
  let update!:(next:boolean)=>void,release!:()=>void,resolved=false;
  const waiting=new Promise<void>(resolve=>{release=()=>{resolved=true;resolve();};});
  function Block({active}:{active:boolean}){if(active&&!resolved)throw waiting;return null;}
- function App(){const [changed,setChanged]=useState(false);update=setChanged;return <Suspense fallback="Waiting for version"><ComponentEditorHost composition={composition} schema={schema} document={changed?nextDocument:document} instanceId={document.rootInstanceId} buildId={changed?'b':'a'} time={changed?1:0} locked={changed} command={command}/><Block active={changed}/></Suspense>;}
+ function App(){const [changed,setChanged]=useState(false);update=setChanged;return <Suspense fallback="Waiting for version"><ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={changed?nextDocument:document} instanceId={document.rootInstanceId} buildId={changed?'b':'a'} time={changed?1:0} locked={changed} command={command}/><Block active={changed}/></Suspense>;}
  render(<App/>);const visible=callbacks.at(-1)!,operations=[{type:'edit',parameter:'value',value:2}] as const;
  await act(async()=>{startTransition(()=>update(true));});
  expect(screen.queryByText('Waiting for version')).toBeNull();
@@ -197,7 +198,7 @@ it('does not overwrite an accepted write lock with a render whose pending state 
  let finish!:()=>void,release!:()=>void,resolved=false,update!:(next:boolean)=>void,refresh!:()=>void;
  const command=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;})),waiting=new Promise<void>(resolve=>{release=()=>{resolved=true;resolve();};});
  function Block({active}:{active:boolean}){if(active&&!resolved)throw waiting;return null;}
- function App(){const [changed,setChanged]=useState(false),[tick,setTick]=useState(0);update=setChanged;refresh=()=>setTick(value=>value+1);return <Suspense fallback="Waiting for write"><span>{tick}</span><ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/><Block active={changed}/></Suspense>;}
+ function App(){const [changed,setChanged]=useState(false),[tick,setTick]=useState(0);update=setChanged;refresh=()=>setTick(value=>value+1);return <Suspense fallback="Waiting for write"><span>{tick}</span><ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/><Block active={changed}/></Suspense>;}
  render(<App/>);const operations=[{type:'edit',parameter:'value',value:2}] as const;
  let write!:Promise<void>;
  await act(async()=>{startTransition(()=>{write=retained(operations);update(true);});});
@@ -220,7 +221,7 @@ it('accepts child layout effect writes on mount and routes update effects to the
    return <span>Layout control</span>;
   }}}});
  const composition=defineComposition({id:'layout-write',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),original=vi.fn(async()=>{}),next=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:original};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:original};
  const view=render(<ComponentEditorHost {...props}/>);
  await act(async()=>{});
  expect(original).toHaveBeenCalledExactlyOnceWith('component/control',expect.objectContaining({expectedBuildId:'a',expectedRevision:0,time:0}));
@@ -241,7 +242,7 @@ it('routes native asset ports invoked in child layout effects after the host sna
  const composition=defineComposition({id:'layout-asset',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
  const original={read:vi.fn(async(_path:string)=>({items:[]})),assetPreview:vi.fn(async()=>({} as import('../src/components/assets/types.js').AssetInfo)),replaceAsset:vi.fn(async()=>{})};
  const next={read:vi.fn(async(_path:string)=>({items:[]})),assetPreview:vi.fn(async()=>({} as import('../src/components/assets/types.js').AssetInfo)),replaceAsset:vi.fn(async()=>{})};
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:async()=>{}};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command:async()=>{}};
  const view=render(<ComponentEditorHost {...props} {...original} read={async<T,>(path:string)=>original.read(path) as Promise<T>}/>);
  await act(async()=>{});
  for(const port of Object.values(original))expect(port).toHaveBeenCalledOnce();
@@ -257,7 +258,7 @@ it('accepts only one of two writes queued in the same turn and releases the lock
  const Root=defineComponent({id:'queued-writes',parameters:{value:field.number({label:'Value',default:1})},component:()=>null,
   controls:{one:{label:'Control',parameters:['value'],component:({commit})=>{retained=commit;return <span>Queued control</span>;}}}});
  const composition=defineComposition({id:'queued-writes',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/>);
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} locked={false} command={command}/>);
  const operations=[{type:'edit',parameter:'value',value:2}] as const;let first!:Promise<void>;
  await act(async()=>{first=retained(operations);await expect(retained(operations)).rejects.toThrow(/当前无法编辑/);});
  expect(command).toHaveBeenCalledOnce();
@@ -273,7 +274,7 @@ for(const change of ['unmount','revision','time'] as const)it(`rejects a queued 
  const Root=defineComponent({id:'queued-context',parameters:{value:field.number({label:'Value',default:1})},component:()=>null,
   controls:{one:{label:'Control',parameters:['value'],component:({commit})=>{retained=commit;return <span>Queued context</span>;}}}});
  const composition=defineComposition({id:'queued-context',component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command},view=render(<ComponentEditorHost {...props}/>);
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:'a',time:0,locked:false,command},view=render(<ComponentEditorHost {...props}/>);
  await act(async()=>{
   const write=retained([{type:'edit',parameter:'value',value:2}]);
   flushSync(()=>{if(change==='unmount')view.unmount();else view.rerender(<ComponentEditorHost {...props} time={change==='time'?1:0} document={change==='revision'?{...document,revision:1}:document}/>);});
@@ -293,7 +294,7 @@ it("previews standard sliders before release, cancels drafts, and commits only o
    instanceId,parameter,value,contextKey:parameterContextKey(document,schema,"a",0,instanceId,parameter),
   });
  }),onFieldStart=vi.fn();
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId}
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId}
   buildId="a" time={0} locked={false} placement="standard" command={command} onFieldPreview={onFieldPreview} onFieldStart={onFieldStart}/>);
  const slider=screen.getByRole("slider");
  fireEvent.pointerDown(slider);
@@ -332,7 +333,7 @@ it("preserves native fields and author UI state across saved revisions while ret
  }});
  const composition=defineComposition({id:"stable-controls",component:Root,width:100,height:100,fps:30,duration:2});
  const schema=discoverComposition(composition),document=createCompositionDocument(schema);
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,locked:false,command:vi.fn(async()=>{})};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,locked:false,command:vi.fn(async()=>{})};
  const view=render(<ComponentEditorHost {...props}/>);
  fireEvent.click(screen.getByRole("button",{name:"Toggle details"}));
  const input=screen.getByRole("spinbutton",{name:"Yaw"});
@@ -363,7 +364,7 @@ for(const parameter of ["width","height"] as const)for(const bothBound of [false
    expect(operations[0]).toMatchObject({type:"edit",instanceId:id,parameter});
    saved=applyCompositionBatch(document,schema,{operations,expectedRevision:document.revision});
   });
-  const props={composition,schema,document,instanceId:id,buildId:"a",time:0,locked:false,command};
+  const props={runtime:directRuntime(composition),schema,document,instanceId:id,buildId:"a",time:0,locked:false,command};
   const view=render(<ComponentEditorHost {...props} placement="standard"
    onFieldPreview={(instanceId,name,value)=>{preview=resolveParameterDraft(document,schema,"a",0,value===undefined?null:{
     instanceId,parameter:name,value,singleParameter:true,contextKey:parameterContextKey(document,schema,"a",0,instanceId,name),
@@ -386,7 +387,7 @@ for(const parameter of ["width","height"] as const)for(const bothBound of [false
 it("keeps standard groups collapsed after edits and resets linked native fields together",async()=>{
  const Root=defineComponent({id:"grouped",parameters:{a:field.number({label:"A",default:1}),b:field.number({label:"B",default:2})},component:()=>null,controls:{standard:{label:"Controls",placement:"standard",parameters:["a","b"],component:props=><ControlPanel><ControlGroup label="Grouped">{props.renderField({$instance:props.instanceId},"a",{label:"Linked amount",linked:[{reference:{$instance:props.instanceId},parameter:"b"}]})}</ControlGroup></ControlPanel>}}});
  const composition=defineComposition({id:"groups",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),command=vi.fn(async()=>{});
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,placement:"standard" as const,locked:false,command};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,placement:"standard" as const,locked:false,command};
  const view=render(<ComponentEditorHost {...props}/>,{wrapper:StudioThemeProvider});
  const group=screen.getByText('Grouped').closest('details')!;
  expect(group.open).toBe(true);
@@ -403,7 +404,7 @@ it("finishes a focused field before navigating to PRO and rejects stale source c
  const Root=defineComponent({id:"pro-link",parameters:{value:field.text({label:"Text",default:"before"})},component:()=>null,controls:{standard:{label:"Controls",placement:"standard",parameters:["value"],component:props=>{navigations.push(props.openPro);return <ControlGroup label="Text" proTargets={[{label:'Text',reference:{$instance:props.instanceId},parameter:'value'}]} onOpenPro={props.openPro}>{props.renderField({$instance:props.instanceId},'value')}</ControlGroup>;}}}});
  const composition=defineComposition({id:"pro-link",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
  let finish!:()=>void;const command=vi.fn(async()=>new Promise<void>(resolve=>{finish=resolve;})),onOpenPro=vi.fn();
- const props={composition,schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,placement:"standard" as const,locked:false,command,onOpenPro};
+ const props={runtime:directRuntime(composition),schema,document,instanceId:document.rootInstanceId,buildId:"a",time:0,placement:"standard" as const,locked:false,command,onOpenPro};
  const view=render(<ComponentEditorHost {...props}/>,{wrapper:StudioThemeProvider});
  const retained=navigations.at(-1)!;
  const input=screen.getByRole('textbox',{name:'Text'});act(()=>input.focus());fireEvent.change(input,{target:{value:'after'}});
@@ -418,7 +419,7 @@ it("finishes a focused field before navigating to PRO and rejects stale source c
 it("keeps invalid numeric input in Standard instead of navigating away",async()=>{
  const Root=defineComponent({id:"pro-invalid",parameters:{value:field.number({label:"Number",default:1})},component:()=>null,controls:{standard:{label:"Controls",placement:"standard",parameters:["value"],component:props=><ControlGroup label="Number" proTargets={[{label:'Number',reference:{$instance:props.instanceId},parameter:'value'}]} onOpenPro={props.openPro}>{props.renderField({$instance:props.instanceId},'value')}</ControlGroup>}}});
  const composition=defineComposition({id:"pro-invalid",component:Root,width:100,height:100,fps:30,duration:2}),schema=discoverComposition(composition),document=createCompositionDocument(schema),onOpenPro=vi.fn(),command=vi.fn(async()=>{});
- render(<ComponentEditorHost composition={composition} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} placement="standard" locked={false} command={command} onOpenPro={onOpenPro}/>,{wrapper:StudioThemeProvider});
+ render(<ComponentEditorHost runtime={directRuntime(composition)} schema={schema} document={document} instanceId={document.rootInstanceId} buildId="a" time={0} placement="standard" locked={false} command={command} onOpenPro={onOpenPro}/>,{wrapper:StudioThemeProvider});
  const input=screen.getByRole('spinbutton',{name:'Number'});act(()=>input.focus());fireEvent.change(input,{target:{value:'bad'}});
  fireEvent.click(screen.getByRole('button',{name:'PRO ↗ · Number'}));
  await waitFor(()=>expect(input.getAttribute('aria-invalid')).toBe('true'));

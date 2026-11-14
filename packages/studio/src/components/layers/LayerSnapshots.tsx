@@ -1,13 +1,12 @@
 import { Component, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Composition, CompositionSchema } from '@motionharness/sdk';
+import type { CompositionSchema } from '@motionharness/sdk';
 import type { EffectInstance } from '@motionharness/sdk/effects';
 import type { CompositionDocument } from '@motionharness/core/composition';
-import { CompositionView } from '@motionharness/core/composition-runtime';
 import { createCompositionFrameScope } from '@motionharness/core/composition-frames';
 import type { CompositionResources } from '@motionharness/core/composition-resources';
 import { useStudioScope } from '../../studio/scope.js';
-import { captureCompositionSnapshot, CompositionViewport, type CompositionViewportSource, type ViewportWindow } from '@motionharness/core/composition-surface';
+import type { WorkRuntime, WorkSnapshot } from '../../studio/work-runtime.js';
 
 export const layerSnapshotWidth = 320, layerSnapshotHeight = 200;
 
@@ -26,11 +25,11 @@ export function layerSnapshotDocument(document: CompositionDocument, schema: Com
   return snapshot;
 }
 
-type SnapshotInput = { composition: Composition<any>; schema: CompositionSchema; document: CompositionDocument; resources: CompositionResources; source?: CompositionViewportSource; buildId?: string };
+type SnapshotInput = { runtime: WorkRuntime; schema: CompositionSchema; document: CompositionDocument; resources: CompositionResources; buildId?: string };
 function createSnapshots(input: SnapshotInput) {
   const document = layerSnapshotDocument(input.document, input.schema);
   const frames = createCompositionFrameScope(), controller = new AbortController();
-  const cache = new Map<string, Promise<HTMLCanvasElement>>(), images = new Set<HTMLCanvasElement>();
+  const cache = new Map<string, Promise<WorkSnapshot>>(), images = new Set<WorkSnapshot>();
   let resolveReady!: (root: HTMLElement) => void, rejectReady!: (reason: unknown) => void;
   const ready = new Promise<HTMLElement>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   void ready.catch(() => {});
@@ -44,20 +43,8 @@ function createSnapshots(input: SnapshotInput) {
       const work = queue.then(async () => {
         const root = await ready;
         controller.signal.throwIfAborted();
-        if (input.source) {
-          const frame = root.querySelector<HTMLIFrameElement>('iframe[data-mh-composition-viewport]');
-          const bridge = (frame?.contentWindow as ViewportWindow | null)?.__mhFrameBridge;
-          if (!bridge) throw new Error('Snapshot viewport unavailable');
-          const image = await bridge.snapshot(instanceId, layerSnapshotWidth, layerSnapshotHeight);
-          if (controller.signal.aborted) { image.width = image.height = 0; controller.signal.throwIfAborted(); }
-          images.add(image); return image;
-        }
-        const scene = root.querySelector<HTMLElement>('[data-mh-scene]');
-        if (!scene) throw new Error('No snapshot scene');
-        const image = await captureCompositionSnapshot(scene, {
-          instanceId, rootInstanceId: document.rootInstanceId, revision: document.revision, time: 0,
-          width: layerSnapshotWidth, height: layerSnapshotHeight, signal: controller.signal, fontCss: input.resources.fontCss,
-        });
+        if (!input.runtime.capabilities.snapshots) throw new Error('Layer snapshots are unavailable');
+        const image = await input.runtime.snapshot(root, { instanceId, width: layerSnapshotWidth, height: layerSnapshotHeight, document, resources: input.resources, signal: controller.signal });
         images.add(image);
         return image;
       });
@@ -67,14 +54,14 @@ function createSnapshots(input: SnapshotInput) {
     },
     dispose() {
       controller.abort(); rejectReady(controller.signal.reason);
-      for (const image of images) image.width = image.height = 0;
+      for (const image of images) { if ('close' in image) image.close(); else image.width = image.height = 0; }
       images.clear(); cache.clear();
       void frames.dispose().catch(() => {});
     },
   };
 }
 type Snapshots = ReturnType<typeof createSnapshots>;
-const Context = createContext<{ load(instanceId: string): Promise<HTMLCanvasElement> } | null>(null);
+const Context = createContext<{ load(instanceId: string): Promise<WorkSnapshot> } | null>(null);
 export function useLayerSnapshots() {
   const snapshots = useContext(Context);
   if (!snapshots) throw new Error('Layer snapshots require a provider');
@@ -88,19 +75,9 @@ class SnapshotBoundary extends Component<{ failed(reason: unknown): void; childr
   render() { return this.state.failed ? null : this.props.children; }
 }
 function SnapshotScene({ snapshots }: { snapshots: Snapshots }) {
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (snapshots.frame.source) return;
-    const controller = new AbortController();
-    void snapshots.frames.wait({ signal: controller.signal }).then(() => {
-      if (!controller.signal.aborted && root.current) snapshots.resolveReady(root.current);
-    }, reason => { if (!controller.signal.aborted) snapshots.rejectReady(reason); });
-    return () => controller.abort();
-  }, [snapshots]);
+  const root = useRef<HTMLDivElement>(null), { SnapshotScene: Scene } = snapshots.frame.runtime;
   return <div ref={root} style={{ width: snapshots.frame.document.settings.width, height: snapshots.frame.document.settings.height }}>
-    {snapshots.frame.source ? <CompositionViewport frame={snapshots.frame} source={snapshots.frame.source}
-      buildId={snapshots.frame.buildId!} generation={snapshots.frame.buildId!} draft={false}
-      ready={() => { if (root.current) snapshots.resolveReady(root.current); }} failed={snapshots.rejectReady} /> : <CompositionView {...snapshots.frame} />}
+    <Scene frame={snapshots.frame} buildId={snapshots.frame.buildId!} ready={() => { if (root.current) snapshots.resolveReady(root.current); }} failed={snapshots.rejectReady} />
   </div>;
 }
 

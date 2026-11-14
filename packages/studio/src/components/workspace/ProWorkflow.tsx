@@ -18,7 +18,9 @@ function ProGlass({className,...props}:HTMLAttributes<HTMLDivElement>){
  return <StudioChrome style={{display:'contents'}}><div {...props} className={`studio-point-note-body ${className??''}`} data-mh-ui-glass="dense"/></StudioChrome>;
 }
 
-export function ProWorkflowProvider({projectType,projectDirectory,marking,onMarkingChange,onDiscard,onReveal,markers,handoff,request,locked,editor,children}:{
+export function ProWorkflowProvider({disabled=false,projectType,projectDirectory,marking,onMarkingChange,onDiscard,onReveal,markers,handoff,request,locked,editor,children}:{
+ /** No Pro handoff in this product: children render without the workflow. */
+ disabled?:boolean;
  projectType:'standard'|'pro';projectDirectory?:string;marking:boolean;onMarkingChange(value:boolean):Promise<void>|void;
  onDiscard():Promise<void>|void;onReveal?(result:ProHandoff):void;markers?:Record<string,TimeMarker>;handoff?:ProHandoff;request:StudioRequest;locked:boolean;editor?:SplitEditor;children:ReactNode;
 }){
@@ -50,7 +52,7 @@ export function ProWorkflowProvider({projectType,projectDirectory,marking,onMark
   dismiss:()=>setDismissed(true),
   copy:()=>run(async()=>{await onMarkingChange(false);await navigator.clipboard.writeText(prompt);setCopied(true);}),
  };
- return <Context.Provider value={value}>{children}</Context.Provider>;
+ return disabled?<>{children}</>:<Context.Provider value={value}>{children}</Context.Provider>;
 }
 
 function ProSplitPrompt({flow,ready,open}:{flow:Workflow;ready:boolean;open:boolean}){

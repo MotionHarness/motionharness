@@ -2,6 +2,7 @@ import {useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject} f
 import type {CompositionDocument} from '@motionharness/core/composition';
 import {canvasHitInstances} from './canvas-menu.js';
 import {isCanvasOverlay} from './canvas-marker-picker.js';
+import {useWorkScene} from './work-runtime.js';
 
 type Press = {x:number; y:number; pointer:number; selection:readonly string[]; version:string; dragged:boolean};
 const excluded = 'input,textarea,select,[contenteditable],[data-time-marker-id]';
@@ -16,6 +17,7 @@ export function useCanvasDrillSelection(options: {
   enabled(): boolean;
   select(id: string): void;
 }) {
+  const scene = useWorkScene();
   const press = useRef<Press | null>(null), pair = useRef<Press | null>(null);
   const reset = () => { press.current = pair.current = null; };
   useEffect(() => {
@@ -52,7 +54,7 @@ export function useCanvasDrillSelection(options: {
           Math.hypot(event.clientX-start.x, event.clientY-start.y) > 4) return;
       // Pointer capture may retarget the click to the stage. Use the actual
       // painted stack, not the event target, for depth ordering.
-      const hits = canvasHitInstances(stage, {x:event.clientX,y:event.clientY}, null, options.document).filter(id=>id!==options.document.rootInstanceId);
+      const hits = canvasHitInstances(scene, stage, {x:event.clientX,y:event.clientY}, null, options.document).filter(id=>id!==options.document.rootInstanceId);
       if (!hits.length) return;
       const index = start.selection.length === 1 ? hits.indexOf(start.selection[0]) : -1;
       const next = hits[Math.min(Math.max(0,index)+1, hits.length-1)];

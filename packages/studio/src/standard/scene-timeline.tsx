@@ -2,6 +2,7 @@ import {TimelineScrollbar} from '../studio/TimelineScrollbar.js';
 import {audioLaneHeight as SOUND_LANE,audioClipInset} from '../studio/audio-timeline-layout.js';
 import {AudioClip} from '../components/timeline/AudioClip.js';
 import {useAiMarkers} from '../studio/ai-markers.js';
+import {useStudioFeatures} from '../studio/studio-product.js';
 import {useLayoutEffect,useRef,useState,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {standardAudioTiming} from '@motionharness/core/standard-audio';
@@ -29,7 +30,7 @@ import {useStandardAudioLayout} from './useAudioLayout.js';
  * and declared audio ranges. A browser scene does not imply editable layers. */
 export function SceneTimeline({state,view,locked,seek,operation,markers,audio,editor,audioLayout}:{audioLayout:StandardAudioLayoutStore;editor:StandardAudioEditor;audio:StandardTimelineAudio;state:StandardState;view:TimelineState;locked:boolean;seek(time:number):void;operation(operation:TimelineOperation):void;markers:ReactNode}) {
   const {text}=useStudioI18n();
-  const services=useAiMarkers();
+  const services=useAiMarkers(),features=useStudioFeatures();
   const [menu,setMenu]=useState<{x:number;y:number;time:number;index?:number}>();
   const {cache}=audio;
   const {selected,saving}=editor;
@@ -127,17 +128,17 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
           </AudioClip>;
         })}
         {/* No sound: the lane stays, silent, a flat line across the piece. Sound comes from the
-            work's source, so the hint says who adds it. */}
+            work's source, so the hint says who adds it; template Studio has no Agent. */}
         {loading&&<small className="studio-standard-audio-status" role="status">{text('正在读取音频…')}</small>}
         {audio.failed>0&&<small className="studio-standard-audio-status" role="status">{text('部分音频信息暂不可用')}</small>}
         {!state.document.audio.length&&<div className="studio-standard-silence" style={{left:timelineTimeToPixel(view,0),width:duration*view.pixelsPerSecond}}>
-          <span className="studio-standard-silence-label"><Annot className="studio-clip-annot" en="A —" zh="声 —"/><b>{text('无音轨')}</b><small>{text('需要配乐或音效时，让 Agent 在作品里加入音频')}</small></span>
+          <span className="studio-standard-silence-label"><Annot className="studio-clip-annot" en="A —" zh="声 —"/><b>{text('无音轨')}</b>{features.agent&&<small>{text('需要配乐或音效时，让 Agent 在作品里加入音频')}</small>}</span>
         </div>}
       </div>
       <div className="studio-standard-playhead" aria-hidden="true" style={{left:playheadX}}/>
     </div>
     <TimelineScrollbar width={view.width} contentWidth={duration*view.pixelsPerSecond} scroll={view.scroll} locked={locked} onScrollOffset={offset=>operation({type:'scroll',delta:offset-view.scroll})}/>
-    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem><DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services?.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem></PointerMenu>}
+    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{features.agent&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services?.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
   </div>;
 }
 
