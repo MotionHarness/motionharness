@@ -64,7 +64,7 @@ async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, h
             bail!("Host screenshot dimensions differ from the export request");
         }
         Ok(Frame { worker, png, metrics, started, ready: Instant::now(), capture_ms: capturing.elapsed().as_secs_f64() * 1000.0 })
-    }).await.with_context(|| format!("Export sample at {time} seconds preparation or capture timed out"))?
+    }).await.with_context(|| format!("Export sample at {time} seconds preparation or capture timed out in window {}", worker + 1))?
 }
 
 fn thumbnail(png: Vec<u8>, frame: u64) -> Result<Value> {
@@ -230,7 +230,7 @@ impl Session {
                 let encoded: Result<()> = async {
                     let depth = super::super::exports::capture_queue_depth(workers.len());
                     let mut next = 0;
-                    let mut ready: BTreeMap<u64, Result<Frame>> = BTreeMap::new();
+                    let mut ready: BTreeMap<u64, Frame> = BTreeMap::new();
                     let mut next_preview = Instant::now();
                     let mut accumulator: Option<Accumulator> = None;
                     let mut grouped: Option<Frame> = None;
@@ -246,9 +246,12 @@ impl Session {
                             next += 1;
                         }
                         let mut frame = loop {
-                            if let Some(frame) = ready.remove(&sample_index) { break frame?; }
+                            if let Some(frame) = ready.remove(&sample_index) { break frame; }
                             let (index, frame) = captures.join_next().await.context("Capture queue ended early")??;
-                            ready.insert(index, frame);
+                            // A timed-out capture leaves its page drawing, so a later
+                            // sample on that page fails as a consequence. Report the
+                            // first failure, whatever its sample order.
+                            ready.insert(index, frame?);
                         };
                         // Capture workers continue while the ordered encoder applies
                         // backpressure. At most `depth` complete PNGs are in flight.
