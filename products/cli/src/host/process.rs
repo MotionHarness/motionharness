@@ -9,6 +9,15 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// A subprocess that outlived its deadline says nothing about what it supports.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TimedOut;
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Subprocess timed out") }
+}
+impl std::error::Error for TimedOut {}
+pub fn timed_out(error: &anyhow::Error) -> bool { error.chain().any(|cause| cause.is::<TimedOut>()) }
+
 pub struct OwnedProcess {
     child: Child,
     #[cfg(unix)]
@@ -214,7 +223,7 @@ pub async fn run_output(
         status = process.child.wait() => status.map_err(anyhow::Error::from),
         _ = cancel.cancelled() => Err(anyhow::anyhow!("Operation cancelled")),
         _ = output_failure.cancelled() => Err(anyhow::anyhow!("Subprocess output exceeded its limit")),
-        _ = tokio::time::sleep(timeout) => Err(anyhow::anyhow!("Subprocess timed out")),
+        _ = tokio::time::sleep(timeout) => Err(TimedOut.into()),
     };
     let signal = signal
         .map(|value| value.load(std::sync::atomic::Ordering::SeqCst))
@@ -240,6 +249,17 @@ pub async fn run_output(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_deadline_is_distinguishable_from_a_failure() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let cancel = CancellationToken::new();
+        let slow = run("/bin/sh", &["-c".into(), "sleep 5".into()], directory.path(), None, &cancel, Duration::from_millis(100)).await.unwrap_err();
+        assert!(timed_out(&slow.context("Checking encoders")));
+        let failed = run("/bin/sh", &["-c".into(), "exit 1".into()], directory.path(), None, &cancel, Duration::from_secs(5)).await.unwrap_err();
+        assert!(!timed_out(&failed));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn cancellation_forwards_requested_signal_and_waits_for_cleanup() -> Result<()> {

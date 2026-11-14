@@ -45,17 +45,27 @@ pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken
     }
     let program = executable.to_str().context("Encoder path is not UTF-8")?;
     let label = if hevc { "H.265" } else { "H.264" };
-    let listed = encoder_listing(program, scratch, cancel).await
-        .with_context(|| format!("MP4 export requires FFmpeg with an {label} encoder; check the installation or MH_FFMPEG override"))?;
+    let listed = match encoder_listing(program, scratch, cancel).await {
+        Ok(listed) => listed,
+        Err(error) if process::timed_out(&error) => return Err(error.context(format!("FFmpeg did not list its encoders in time while checking {label}; the computer may be busy, try the export again"))),
+        Err(error) => return Err(error.context(format!("MP4 export requires FFmpeg with an {label} encoder; check the installation or MH_FFMPEG override"))),
+    };
     let mut usable = Vec::new();
+    let mut timed_out = false;
     for encoder in candidates(hevc, std::env::consts::OS, &listed) {
         let mut args: Vec<String> = ["-hide_banner","-loglevel","error","-nostdin","-f","lavfi","-i","color=size=640x360:rate=30","-frames:v","1","-an","-pix_fmt","yuv420p"].map(String::from).into();
         args.extend(mp4_options(&encoder, 2_400_000, 30.0, "high"));
         if hevc { args.extend(["-bsf:v","hevc_metadata=colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1:video_full_range_flag=0"].map(String::from)); }
         args.extend(["-f","null","-"].map(String::from));
-        if process::run(program, &args, scratch, None, cancel, Duration::from_secs(10)).await.is_ok() { usable.push(encoder); }
+        match process::run(program, &args, scratch, None, cancel, Duration::from_secs(10)).await {
+            Ok(_) => usable.push(encoder),
+            Err(error) => timed_out |= process::timed_out(&error),
+        }
         if cancel.is_cancelled() { anyhow::bail!("Export cancelled"); }
     }
+    // One working encoder is enough. A hardware encoder may hang on some
+    // drivers, so only an empty result caused by a timeout stays unknown.
+    if usable.is_empty() && timed_out { return Err(anyhow::Error::new(process::TimedOut).context(format!("FFmpeg did not finish checking its {label} encoders in time; the computer may be busy, try the export again"))); }
     if usable.is_empty() { anyhow::bail!("FFmpeg has no working {label} encoder; check system media support, the installed MotionHarness build or MH_FFMPEG"); }
     *cache = Some((executable, Instant::now(), usable.clone()));
     Ok(usable)

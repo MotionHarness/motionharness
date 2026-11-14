@@ -23,7 +23,7 @@ async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationTok
     if let Some((key, checked, list)) = cached.as_ref() {
         if key == program && checked.elapsed() < Duration::from_secs(30) { return Ok(list.clone()); }
     }
-    let bytes = process::run(program, &["-hide_banner".into(), "-encoders".into()], scratch, None, cancel, Duration::from_secs(5)).await?;
+    let bytes = process::run(program, &["-hide_banner".into(), "-encoders".into()], scratch, None, cancel, PROBE_TIMEOUT).await?;
     let list: std::sync::Arc<str> = String::from_utf8_lossy(&bytes).as_ref().into();
     *cached = Some((program.to_owned(), Instant::now(), list.clone()));
     Ok(list)
@@ -31,6 +31,16 @@ async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationTok
 
 mod mp4;
 pub use mp4::{mp4_encoder, mp4_encoders, mp4_options, Mp4Encoder};
+
+// Probes normally finish in about 100 ms. The margin covers a busy host,
+// where a slow answer must not be mistaken for an unsupported format.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// `Err` means the probe was inconclusive (the subprocess timed out).
+type Probe = Result<bool, process::TimedOut>;
+fn conclusive(result: anyhow::Result<bool>) -> Probe {
+    match result { Err(error) if process::timed_out(&error) => Err(process::TimedOut), result => Ok(result.unwrap_or(false)) }
+}
 
 pub fn image_encoder_options(format: &str) -> Vec<String> {
     // One palette per frame keeps the filter streaming. A whole-clip split
@@ -58,7 +68,7 @@ pub fn image_encoder_options(format: &str) -> Vec<String> {
     }
 }
 
-async fn probe_422(program: &str, encoder: &str, profile: &str, scratch: &Path) -> bool {
+async fn probe_422(program: &str, encoder: &str, profile: &str, scratch: &Path) -> Probe {
     let native = encoder == "prores_videotoolbox";
     let mut args: Vec<String> = [
         "-hide_banner",
@@ -88,13 +98,13 @@ async fn probe_422(program: &str, encoder: &str, profile: &str, scratch: &Path) 
         ["-bsf:v", "prores_metadata=color_primaries=bt709:color_trc=bt709:colorspace=bt709", "-f", "null", "-"]
             .map(String::from),
     );
-    process::run(program, &args, scratch, None, &CancellationToken::new(), Duration::from_secs(7)).await.is_ok()
+    conclusive(process::run(program, &args, scratch, None, &CancellationToken::new(), PROBE_TIMEOUT).await.map(|_| true))
 }
 
-async fn probe_animation(format: &str, scratch: &Path) -> bool {
-    let Ok(exec) = ffmpeg() else { return false };
+pub async fn probe_animation(format: &str, scratch: &Path) -> Probe {
+    let Ok(exec) = ffmpeg() else { return Ok(false) };
     let Some(program) = exec.to_str() else {
-        return false;
+        return Ok(false);
     };
     let mut args: Vec<String> = [
         "-hide_banner",
@@ -110,7 +120,7 @@ async fn probe_animation(format: &str, scratch: &Path) -> bool {
     .into();
     args.extend(image_encoder_options(format));
     args.push("pipe:1".into());
-    process::run(program, &args, scratch, None, &CancellationToken::new(), Duration::from_secs(5)).await.is_ok_and(
+    conclusive(process::run(program, &args, scratch, None, &CancellationToken::new(), PROBE_TIMEOUT).await.map(
         |bytes| {
             if format == "gif" {
                 bytes.starts_with(b"GIF")
@@ -118,27 +128,34 @@ async fn probe_animation(format: &str, scratch: &Path) -> bool {
                 bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
             }
         },
-    )
+    ))
 }
 
 pub async fn capabilities(scratch: &Path) -> Value {
+    probe_capabilities(scratch).await.0
+}
+
+/// The returned flag is true when a probe timed out. Such a result is not
+/// cached, and its missing formats are unknown rather than unsupported.
+pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
     type Cached = Option<(OsString, Instant, Value)>;
     static CACHE: OnceLock<Mutex<Cached>> = OnceLock::new();
     let mut cache = CACHE.get_or_init(|| Mutex::new(None)).lock().await;
     let executable = match ffmpeg() {
         Ok(program) => program,
-        Err(error) => return json!({"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":format!("{error:#}")}}),
+        Err(error) => return (json!({"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":format!("{error:#}")}}), false),
     };
     if let Some((program, checked, value)) = cache.as_ref() {
         if *program == executable && checked.elapsed() < Duration::from_secs(30) {
-            return value.clone();
+            return (value.clone(), false);
         }
     }
+    let mut inconclusive = false;
     let probe = async {
         let program = executable.to_str().ok_or_else(|| anyhow::anyhow!("Encoder path is not UTF-8"))?;
         let cancel = CancellationToken::new();
         let version =
-            process::run(program, &["-version".into()], scratch, None, &cancel, Duration::from_secs(5)).await?;
+            process::run(program, &["-version".into()], scratch, None, &cancel, PROBE_TIMEOUT).await?;
         let version = String::from_utf8_lossy(&version);
         let major =
             version.split_whitespace().nth(2).and_then(|v| v.split('.').next()).and_then(|v| v.parse::<u32>().ok());
@@ -155,7 +172,7 @@ pub async fn capabilities(scratch: &Path) -> Value {
             scratch,
             None,
             &cancel,
-            Duration::from_secs(5),
+            PROBE_TIMEOUT,
         )
         .await?;
         let encoder = String::from_utf8_lossy(&encoder);
@@ -170,7 +187,7 @@ pub async fn capabilities(scratch: &Path) -> Value {
             scratch,
             None,
             &cancel,
-            Duration::from_secs(5),
+            PROBE_TIMEOUT,
         )
         .await?;
         if !String::from_utf8_lossy(&metadata).contains("color_trc") {
@@ -181,11 +198,12 @@ pub async fn capabilities(scratch: &Path) -> Value {
         let supports_422 = if supports_422 {
             let (standard, hq) =
                 tokio::join!(probe_422(program, name, "standard", scratch), probe_422(program, name, "hq", scratch));
-            standard && hq
+            standard.and_then(|standard| Ok(standard && hq?))
         } else {
-            false
+            Ok(false)
         };
-        if !alpha && !supports_422 {
+        if !alpha && !supports_422.as_ref().is_ok_and(|supported| *supported) {
+            supports_422?;
             anyhow::bail!("FFmpeg has no supported ProRes profile");
         }
         anyhow::Ok((name, alpha, supports_422))
@@ -193,9 +211,12 @@ pub async fn capabilities(scratch: &Path) -> Value {
     .await;
     let mut value = match probe {
         Ok((name, alpha, supports_422)) => {
+            inconclusive |= supports_422.is_err();
+            let supports_422 = supports_422.unwrap_or(false);
             json!({"proRes":alpha,"proRes422":supports_422,"motionBlur":true,"encoder":name,"codecs":if alpha {vec!["prores-4444","prores-4444-xq"]}else{vec![]},"alpha":if alpha {vec!["none","straight"]}else{vec!["none"]},"sourcePrecision":"rgba8","color":"rec709"})
         }
         Err(error) => {
+            inconclusive |= process::timed_out(&error);
             json!({"proRes":false,"motionBlur":true,"issue":{"code":"encoder-unavailable","message":"ProRes 需要 FFmpeg 7 或更新版；macOS 使用原生 VideoToolbox 编码器。检查 MotionHarness 安装或 MH_FFMPEG 覆盖配置后重启本机宿主。","diagnostic":format!("{error:#}")}})
         }
     };
@@ -206,6 +227,8 @@ pub async fn capabilities(scratch: &Path) -> Value {
         probe_animation("gif", scratch),
         probe_animation("webp", scratch)
     );
+    inconclusive |= [&avc, &hevc].iter().any(|result| result.as_ref().is_err_and(process::timed_out)) || gif.is_err() || webp.is_err();
+    let (gif, webp) = (gif.unwrap_or(false), webp.unwrap_or(false));
     value["hevc"] = json!(hevc.is_ok());
     let mut formats = vec!["png", "apng", "png-sequence", "wav"];
     if gif {
@@ -234,6 +257,6 @@ pub async fn capabilities(scratch: &Path) -> Value {
             value["mp4Issue"] = json!(format!("{error:#}"));
         }
     }
-    *cache = Some((executable, Instant::now(), value.clone()));
-    value
+    if !inconclusive { *cache = Some((executable, Instant::now(), value.clone())); }
+    (value, inconclusive)
 }

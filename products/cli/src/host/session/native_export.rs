@@ -125,14 +125,16 @@ impl Session {
             let encoder = match format {
                 "mp4" => { mp4_candidates = super::super::encoders::mp4_encoders(hevc,scratch.path(), &self.cancel).await?; mp4_candidates[0].name.clone() },
                 "mov" => {
-                    let capability = super::super::encoders::capabilities(scratch.path()).await;
+                    let (capability, inconclusive) = super::super::encoders::probe_capabilities(scratch.path()).await;
+                    let supported = if subsampled { capability["proRes422"] == true } else { capability["proRes"] == true };
+                    if !supported && inconclusive { bail!("FFmpeg did not finish checking ProRes support in time; the computer may be busy, try the export again"); }
                     if !subsampled && capability["proRes"] != true { bail!("{}", capability["issue"]["message"].as_str().unwrap_or("ProRes encoder unavailable")); }
                     if subsampled && capability["proRes422"]!=true { bail!("FFmpeg does not support ProRes 422 on this host"); }
                     capability["encoder"].as_str().context("Missing native encoder")?.to_owned()
                 }
                 "gif" | "webp" => {
-                    let caps=super::super::encoders::capabilities(scratch.path()).await;
-                    if !caps["formats"].as_array().is_some_and(|f|f.iter().any(|v|v==format)) { bail!("FFmpeg cannot encode {format} animation on this host"); }
+                    // An inconclusive probe proceeds: the encoder log then reports the real failure.
+                    if super::super::encoders::probe_animation(format, scratch.path()).await == Ok(false) { bail!("FFmpeg cannot encode {format} animation on this host"); }
                     (if format=="gif" {"gif"} else {"libwebp_anim"}).into()
                 }
                 _ => format.into(),
