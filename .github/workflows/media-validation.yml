@@ -115,6 +115,14 @@ jobs:
             if (-not $result.Success) { throw 'Cannot enable Windows Media Foundation' }
           }
           Get-WindowsFeature Server-Media-Foundation
+      # Hosted images start with Windows Update and Defender scans that can
+      # saturate the runner and push export deadlines past their limits.
+      - name: Pause runner maintenance that competes with validation
+        shell: pwsh
+        run: |
+          foreach ($service in 'wuauserv','UsoSvc','TrustedInstaller') { Stop-Service $service -Force -ErrorAction SilentlyContinue }
+          Get-Process TiWorker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP
       - name: Prepare native build toolchains
         if: ${{ !inputs.candidate_run }}
         uses: ./.github/actions/prepare-native-build
