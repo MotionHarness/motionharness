@@ -33,7 +33,6 @@ pnpm check:pr
 - `pnpm check` 构建、类型检查、常规测试、独立 SDK 消费及发行规则检查。
 - `pnpm check --browser` 增加新 React 创作、编辑、实时修改和 Checkpoint 验收。
 - `pnpm check --capture` 再运行真实 PNG/MP4 输出、取消和故障恢复。
-- `pnpm check:tla` 是可选的宿主协议 TLA+ 模型检查工具，需要 Java，支持按模型名运行，不属于提交或合入要求。模型说明见 [specs/tla](specs/tla/README.md)。
 - 动效工程使用 `mh open <工程目录>` 打开 Studio。`mh new <新目录>` 默认创建 Standard；`--type pro` 创建独立 Pro 工程。
 - `pnpm prepare:public --out .tmp/public-candidate` 生成完整本地产品的公开源码候选，具体边界和独立验收见[公开候选说明](docs/public-repository.md)。
 - `pnpm release:cli:npm --candidate --out .tmp/mh-candidate` 构建当前平台的 npm 安装候选，不自动发布。

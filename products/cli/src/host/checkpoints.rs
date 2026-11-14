@@ -56,7 +56,7 @@ mod receipt_tests {
 
     #[test]
     fn interrupted_restore_replays_files_and_index_without_advancing_revision_twice() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/tla-review/recovery-tests");
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/recovery-tests");
         fs::create_dir_all(&temporary)?;
         let id = "00000000-0000-0000-0000-000000000001";
         let paths = ["scene.js", "mh.json", "document.json"];

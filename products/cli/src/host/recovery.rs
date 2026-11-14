@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn activation_replays_each_durable_prefix_without_overwriting_offline_edits() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/tla-review/recovery-tests");
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/recovery-tests");
         fs::create_dir_all(&temporary)?;
         let paths = ["mh.json", "document.json", ".mh/recovery.json", ".mh/preview.json", ".mh/pro-handoff.json"];
         for prefix in 0..=paths.len() {

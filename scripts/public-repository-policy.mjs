@@ -19,11 +19,15 @@ export function classifyPublicPath(path) {
   throw new Error(`Unclassified repository input: ${path}. Review scripts/public-repository-policy.json first.`);
 }
 
+// A command that runs a private script file cannot work in the public repository.
+export const runsPrivateScript = command => [...command.matchAll(/\bscripts\/[\w./-]+\.m?js\b/g)]
+  .some(([path]) => classifyPublicPath(path) === 'private');
+
 export function projectRootConfiguration({ manifest, workspace, turbo }) {
   const result = structuredClone(manifest);
   result.license = publicPolicy.applicationLicense;
   result.repository = { type: 'git', url: repositoryUrl };
-  for (const name of publicPolicy.privateCommands) delete result.scripts[name];
+  for (const [name, command] of Object.entries(result.scripts)) if (publicPolicy.privateCommands.includes(name) || runsPrivateScript(command)) delete result.scripts[name];
   const tasks = result.motionharnessWorkspace;
   tasks.members = tasks.members.filter(path => publicPolicy.packageRoots.includes(path));
   for (const key of ['tests', 'browser', 'capture']) tasks[key] = tasks[key].filter(item => classifyPublicPath(item.path) === 'public');

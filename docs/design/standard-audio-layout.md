@@ -68,28 +68,6 @@ CLI `pack` 和宿主工程下载只读取已保存的 `.mh/standard-audio-layout
 
 同一工程多个 Studio 页面各自拥有本地视图；宿主串行化缓存写入。缓存的跨页面最后写入者可以影响下次打开的初始排布，但不得实时覆盖另一个页面的人工布局。多页面共享实时布局不在第一阶段范围。
 
-## TLA+ 设计检查
-
-显示行模型为 [`StandardAudioLayout`](../../specs/tla/StandardAudioLayout.tla)，包级模型为 [`AudioLayoutPackage`](../../specs/tla/AudioLayoutPackage.tla)。实际映射分别为 `standard/audio-layout.ts`、`scene-timeline.tsx`、`host/session/audio_layout.rs` 与 `host/archive.rs`。形式检查不自动证明这些实现正确，代码回归连接模型性质与实际行为。
-
-模型将宿主处理音频请求、调用者收到结果或超时、界面接受新快照、读取缓存、写入缓存拆成可交错动作。三个引用、三个显示行、有限整数范围覆盖：
-
-- 水平/垂直目标行、首尾相接和重叠，非编辑片段保持位置，预览结果沿用到保存后的对应视图。
-- Agent 插入、删除、重排，以及仅增加文档修订而没有改变音频的更新。
-- 提交前后的外部修改、旧版本拒绝、保存失败、界面先于/晚于请求结束接收新快照。
-- 一次重开、两次人工调行、显式整理，读取与人工编辑交错。
-- 配置没有变化但实际音频时长变化，缓存恢复仍重新校验。
-- 布局文件写入成功、失败或一直不返回，音频请求仍能独立结束。
-
-正向配置检查布局不遮挡、目标行可用时不换行、其他片段不搬动、落点与预览一致、音频版本保护、视图顺序、缓存身份和人工操作优先级，以及音频请求/视图跟随的活性。负向配置分别去掉一个保护，要求 TLC 报告对应的不变量或活性反例。
-
-```sh
-pnpm check:tla StandardAudioLayout AudioLayoutPackage StudioControl EditProtocol RecoveryJournal BackgroundExport
-node --test scripts/check-tla.test.mjs
-```
-
-本模型依赖 `EditProtocol` 的有序快照接受和版本比较；音频真正写盘的原子恢复由 `RecoveryJournal` 分别检查。它们不是整套宿主的组合证明。模型没有证明最少行数、真实拖动手感、浮点时间精度、任意 Agent 改写后的身份保持、缓存写盘耐久性、跨页面实时同步或实际 TypeScript/Rust 实现正确。运行日志和状态数只放在 `.tmp/` 验收材料中。
-
 ## 实现验收边界
 
 落地时需在 Standard 的定向代码/浏览器回归中覆盖：重叠移入空隙后不跳行、往返拖动回到原位置、最终释放坐标、拖动中 Escape/锁定/外部更新、成功/失败/丢失响应后的布局、重复素材的引用重排、时长晚到、保存后重开和缓存写入失败。布局 helper 不修改传入的音频配置。Pro 继续使用自己的归属与时间规则，共享紧凑排布器的既有行为不能被顺带改掉。

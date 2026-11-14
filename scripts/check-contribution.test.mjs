@@ -97,8 +97,8 @@ test('Rust and optional bridge inputs reach the native CLI explicitly', () => {
   assert(result.commands.some(command => command.id === 'test:native-smoke'));
 });
 
-test('private inputs and dedicated TLA inputs do not build public code', () => {
-  for (const path of ['products/backend/src/main.rs', 'products/website/src/index.tsx', 'examples/demo/scene.js', 'products/cli/templates/old.md', 'specs/tla/PreviewScheduler.tla']) {
+test('private inputs do not build public code', () => {
+  for (const path of ['products/backend/src/main.rs', 'products/website/src/index.tsx', 'examples/demo/scene.js', 'products/cli/templates/old.md']) {
     const result = plan(path);
     assert.deepEqual(result.selectedPackages, [], path);
     assert.deepEqual(result.commands, [], path);

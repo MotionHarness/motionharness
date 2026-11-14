@@ -3,7 +3,7 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, resolve, relative, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { classifyPublicPath, publicPolicy, repositoryUrl, licenseForPackage } from './public-repository-policy.mjs';
+import { classifyPublicPath, publicPolicy, repositoryUrl, licenseForPackage, runsPrivateScript } from './public-repository-policy.mjs';
 
 export const digest = data => createHash('sha256').update(data).digest('hex');
 const archiveSignatures = [
@@ -95,7 +95,7 @@ export async function validatePublicDependencies(root, files) {
     }
   }
   for (const key of Object.keys(lock.packages ?? {})) if (/(?:file:|git\+|ssh:)/.test(key)) throw new Error(`Non-registry dependency in public lockfile: ${key}`);
-  for (const name of publicPolicy.privateCommands) if (name in rootManifest.scripts) throw new Error(`Private root command: ${name}`);
+  for (const [name, command] of Object.entries(rootManifest.scripts)) if (publicPolicy.privateCommands.includes(name) || runsPrivateScript(command)) throw new Error(`Private root command: ${name}`);
   if (rootManifest.license !== publicPolicy.applicationLicense || rootManifest.repository?.url !== repositoryUrl) throw new Error('Public root metadata differs from policy');
   const config = rootManifest.motionharnessWorkspace;
   if (JSON.stringify(config.members) !== JSON.stringify(publicPolicy.packageRoots)) throw new Error('Task members differ from public workspace');

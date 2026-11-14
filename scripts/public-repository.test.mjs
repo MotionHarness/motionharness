@@ -8,7 +8,7 @@ import test from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { auditPublicRepository } from './audit-public-repository.mjs';
 import { committedLineEndings, preparePublicRepository, publicSourceFiles } from './prepare-public-repository.mjs';
-import { publicPolicy, classifyPublicPath, projectGitAttributes, projectRootConfiguration, licenseForPackage, repositoryUrl } from './public-repository-policy.mjs';
+import { publicPolicy, classifyPublicPath, projectGitAttributes, projectRootConfiguration, runsPrivateScript, licenseForPackage, repositoryUrl } from './public-repository-policy.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temporary = join(root, '.tmp/public-repository-tests');
@@ -135,6 +135,10 @@ test('projection does not mutate the internal root and removes private commands 
   assert.deepEqual(inputs, before);
   const actual = JSON.parse(projected['package.json']);
   for (const name of publicPolicy.privateCommands) assert(!Object.hasOwn(actual.scripts, name));
+  for (const [name, command] of Object.entries(inputs.manifest.scripts)) if (runsPrivateScript(command)) assert(!Object.hasOwn(actual.scripts, name), name);
+  assert(Object.values(actual.scripts).every(command => !runsPrivateScript(command)));
+  assert.equal(runsPrivateScript('node scripts/workspace.mjs check'), false);
+  assert.equal(runsPrivateScript('node scripts/telemetry-dashboard.mjs'), true);
 });
 
 test('line endings follow what Git would commit rather than checkout conversions', () => {

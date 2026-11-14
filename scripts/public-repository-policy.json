@@ -15,7 +15,6 @@
   ],
   "sourceRoots": [
     "packages/edit-kernel",
-    "specs/tla",
     "licenses"
   ],
   "rootFiles": [
@@ -53,8 +52,6 @@
     "build-candidate.mjs",
     "build-candidate.test.mjs",
     "turbo.test.mjs",
-    "check-tla.mjs",
-    "check-tla.test.mjs",
     "sdk-package-smoke.mjs",
     "verify-three.mjs",
     "verify-studio-embedding.mjs",
@@ -94,6 +91,7 @@
     "products/codex-plugin",
     "products/backend",
     "products/hub-worker",
+    "specs",
     "packages/hub-contracts",
     "products/website",
     "examples",

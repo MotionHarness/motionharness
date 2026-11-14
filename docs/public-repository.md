@@ -8,7 +8,7 @@ pnpm prepare:public --out .tmp/public-candidate
 
 输出目录必须尚不存在。输入取自 Git 跟踪路径的当前工作树内容，包含未提交修改和删除。新增源码先加入 Git 索引，或显式使用 `--include-untracked`。该选项只纳入公开规则允许的未跟踪文件；未知路径仍会报错。命令不提交、不推送、不初始化候选的 Git 历史，也不发布 npm 包。
 
-`scripts/public-repository-policy.json` 是公开范围、许可分配和发布仓库身份的权威规则，`scripts/public-repository-policy.mjs` 负责展开与投影。候选包含 SDK、CLI、Studio、必要本地包、测试和 TLA+ 模型。后端、官网、遥测接收服务、内部看板、部署运维资料、专利、templates、examples 和 vendor 归档不进入候选。依赖私有示例的专属测试由规则明确排除；内库仍运行这些测试。
+`scripts/public-repository-policy.json` 是公开范围、许可分配和发布仓库身份的权威规则，`scripts/public-repository-policy.mjs` 负责展开与投影。候选包含 SDK、CLI、Studio、必要本地包和测试。后端、官网、遥测接收服务、内部看板、部署运维资料、专利、templates、examples 和 vendor 归档不进入候选。依赖私有示例的专属测试由规则明确排除；内库仍运行这些测试。
 
 导出器拒绝符号链接、链接父目录、子模块和归档文件，包括改名后的 ZIP、gzip 和 tar。候选只接收普通源码文件，不生成归档。`.git`、依赖安装目录和构建缓存不属于源码候选。需要压缩交付时，从审计通过的候选单独打包，并检查归档文件清单；不要对内库执行整树打包。
 

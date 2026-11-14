@@ -94,10 +94,6 @@ export function createContributionPlan({
   };
   if (fullFallback) selectAll('Incomplete change information selects the complete public scope.');
   for (const path of sorted(changedFiles)) {
-    if (within(path, 'specs/tla') || /^scripts\/check-tla(?:\.test)?\.mjs$/.test(path)) {
-      explanation.add('TLA inputs are optional models outside the contribution checks.');
-      continue;
-    }
     if (publicPolicy.projectedFiles.includes(path) || within(path, '.github/workflows') || within(path, '.github/actions')
         || path === 'scripts/check-contribution.mjs' || path === 'scripts/public-repository-policy.json') {
       selectAll(`Global public configuration: ${path}`);
