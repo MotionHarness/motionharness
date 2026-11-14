@@ -7,7 +7,7 @@ import { applyTransformOffset, basicTransformMatrix, changeBasicAnchor, type Bas
 import { applyCompositionBatch, type CompositionOperation } from '@motionharness/core/composition-commands';
 import { ViewportControls } from "../components/canvas/ViewportControls.js";
 import { CanvasContextMenu } from '../components/canvas/CanvasContextMenu.js';
-import { canvasElementOwner, canvasHitElements, canvasHitInstances, canvasTransformTarget, type CanvasMenuTarget } from './canvas-menu.js';
+import { canvasElementOwner, canvasHits, canvasHitInstances, canvasOwnerSelector, canvasTransformTarget, type CanvasHit, type CanvasMenuTarget } from './canvas-menu.js';
 import {useAiMarkers,type MarkerLocation} from './ai-markers.js';
 import {useProWorkflow} from '../components/workspace/ProWorkflow.js';
 import {CanvasMarkers} from '../components/canvas/CanvasMarkers.js';
@@ -194,23 +194,26 @@ export function CanvasStage({
     };
   }, []);
   useEffect(() => {
-    for (const element of viewportElements<HTMLElement>(stage.current!,
-      "[data-mh-layer], [data-mh-owner], [data-mh-geometry]",
-    ) ?? []) {
+    for (const element of viewportElements<HTMLElement>(stage.current, canvasOwnerSelector)) {
+      const owner = canvasElementOwner(element);
       element.toggleAttribute(
         "data-mh-selected",
-        editable &&
+        editable && !element.hasAttribute('data-mh-render-only') &&
           (selectedInstances
-            ? selectedInstances.includes(
-                element.dataset.mhLayer ??
-                  element.dataset.mhOwner ??
-                  element.dataset.mhGeometry!,
-              )
+            ? owner !== undefined && selectedInstances.includes(owner)
             : element.dataset.mhLayer + ":" + element.dataset.mhParameter ===
               selected),
       );
     }
   }, [selected, selectedInstances, document, time, draft, editable]);
+  // Blank-space panning and a layer drag must agree on the same pointer press.
+  const pressHit = useRef<{event: PointerEvent; hit?: CanvasHit}>(undefined);
+  function pointerHit(root: HTMLElement, event: ReactPointerEvent<HTMLElement>) {
+    if (pressHit.current?.event === event.nativeEvent) return pressHit.current.hit;
+    const [hit] = canvasHits(root, {x:event.clientX,y:event.clientY}, event.target, document.rootInstanceId);
+    pressHit.current = {event:event.nativeEvent, hit};
+    return hit;
+  }
   function begin(
     event: ReactPointerEvent<HTMLElement>,
     override?: HTMLElement,
@@ -219,23 +222,21 @@ export function CanvasStage({
   ) {
     // Capture runs before an overlay can stop bubbling. Its controls own their
     // pointer gesture even while continuous Pro picking is armed underneath.
-    if(!override&&isCanvasOverlay(event.target))return;
+    const root = stage.current;
+    if (!root || (!override && (isCanvasOverlay(event.target) || !viewportContains(root, event.target as Node)))) return;
     if(proWorkflow?.active&&!proWorkflow.marking)return;
-    if (!override && !(stage.current && viewportContains(stage.current, event.target as Node))) return;
     markerClick.current=false;
     if(aiMarkers?.active&&!locked&&event.button===0){
       markerClick.current=true;
       event.preventDefault();event.stopPropagation();cancel();pause();
       const location=markerLocation(event.clientX,event.clientY,event.target);
-      if(location?.anchor){const node=stage.current!;markerPicker.begin(event,{setPointerCapture:id=>viewportPointerCapture(node,id,true),hasPointerCapture:()=>true,releasePointerCapture:id=>viewportPointerCapture(node,id,false)},{...location,anchor:location.anchor});}
+      if(location?.anchor)markerPicker.begin(event,{setPointerCapture:id=>viewportPointerCapture(root,id,true),hasPointerCapture:()=>true,releasePointerCapture:id=>viewportPointerCapture(root,id,false)},{...location,anchor:location.anchor});
       return;
     }
     if (!editable || locked || event.button !== 0 || pending.current || gesture.current)
       return;
-    const hit = override ?? (stage.current ? canvasHitElements(stage.current,{x:event.clientX,y:event.clientY},event.target,document.rootInstanceId)
-      .find(element=>element.closest('[data-mh-layer],[data-mh-owner],[data-mh-geometry]')) : undefined);
-    const ownerElement = hit?.closest('[data-mh-layer],[data-mh-owner],[data-mh-geometry]');
-    const instanceId = ownerElement ? canvasElementOwner(ownerElement) : undefined;
+    const picked = override ? {element:override, owner:canvasElementOwner(override)} : pointerHit(root,event);
+    const hit = picked?.element, instanceId = picked?.owner;
     const instance = instanceId ? document.instances[instanceId] : undefined;
     onReadonly?.(null);
     // Selecting an instance is independent of whether its transform is editable.
@@ -247,7 +248,7 @@ export function CanvasStage({
       stage.current?.focus({ preventScroll: true });
       return;
     }
-    const target = hit && stage.current ? canvasTransformTarget(hit, stage.current) : undefined;
+    const target = hit && instanceId ? canvasTransformTarget(hit, instanceId, root) : undefined;
     if (!target) {
       setSelected(undefined);
       if (instanceId && instance) {
@@ -353,7 +354,7 @@ export function CanvasStage({
     }
   }
   function move(event: ReactPointerEvent<HTMLDivElement>) {
-    if(markerPicker.active){event.preventDefault();markerPicker.move(event,markerLocation(event.clientX,event.clientY,event.target,true)?.anchor);return;}
+    if(markerPicker.active){event.preventDefault();markerPicker.move(event,markerPoint(event.clientX,event.clientY,true));return;}
     const blocked=blockedDrag.current;
     if(blocked?.pointer===event.pointerId && Math.hypot(event.clientX-blocked.x,event.clientY-blocked.y)>4){
       reportError(blocked.error);blockedDrag.current=null;
@@ -443,7 +444,7 @@ export function CanvasStage({
     );
   }
   async function finish(event: ReactPointerEvent<HTMLDivElement>) {
-    if(markerPicker.active){event.preventDefault();event.stopPropagation();const location=markerPicker.finish(event,markerLocation(event.clientX,event.clientY,event.target,true)?.anchor);if(location)await aiMarkers?.add(location,new DOMRect(event.clientX,event.clientY,1,1));return;}
+    if(markerPicker.active){event.preventDefault();event.stopPropagation();const location=markerPicker.finish(event,markerPoint(event.clientX,event.clientY,true));if(location)await aiMarkers?.add(location,new DOMRect(event.clientX,event.clientY,1,1));return;}
     blockedDrag.current=null;
     const active = gesture.current;
     if (!active || event.pointerId !== active.pointer) return;
@@ -476,13 +477,19 @@ export function CanvasStage({
   const fitScale = clearArea
     ? Math.min(clearArea.width / document.settings.width, clearArea.height / document.settings.height)
     : 1;
-  function markerLocation(x:number,y:number,target:EventTarget|null,clamp=false):MarkerLocation|undefined{
-    if(!stage.current||annotationTime===undefined)return;
+  function markerPoint(x:number,y:number,clamp=false){
+    if(!stage.current)return;
     const bounds=stage.current.getBoundingClientRect(),ratioX=stage.current.clientWidth?bounds.width/stage.current.clientWidth:1,ratioY=stage.current.clientHeight?bounds.height/stage.current.clientHeight:1;
     const point={...viewportToProject(viewport??{x:0,y:0,scale:1},{x:(x-bounds.left)/(ratioX||1),y:(y-bounds.top)/(ratioY||1)})};
     if(clamp){point.x=Math.max(0,Math.min(document.settings.width,point.x));point.y=Math.max(0,Math.min(document.settings.height,point.y));}
     else if(point.x<0||point.y<0||point.x>document.settings.width||point.y>document.settings.height)return;
-    const id=canvasHitInstances(stage.current,{x,y},target,document)[0];
+    return point;
+  }
+  function markerLocation(x:number,y:number,target:EventTarget|null,hits?:readonly string[]):MarkerLocation|undefined{
+    if(!stage.current||annotationTime===undefined)return;
+    const point=markerPoint(x,y);
+    if(!point)return;
+    const id=(hits??canvasHitInstances(stage.current,{x,y},target,document))[0];
     return {time:annotationTime,anchor:point,...(id?{candidateTarget:{kind:'instance',instanceId:id} as const}:{})};
   }
   const zoomLimits = { min: fitScale * 0.5, max: fitScale * 2.5 };
@@ -502,7 +509,6 @@ export function CanvasStage({
     stage,
     viewport,
     change: onViewportChange,
-    blankPan: !aiMarkers?.active&&!selectedInstances?.length,
     limits: zoomLimits,
     hand,
     enabled: editable,
@@ -549,7 +555,13 @@ export function CanvasStage({
         data-ai-marker-time={annotationTime}
         data-gesture-active={draft ? "true" : "false"}
         data-selected-layer={selected}
-        onPointerDownCapture={event=>{if(isCanvasOverlay(event.target)||!viewportContains(event.currentTarget, event.target as Node))return;if(aiMarkers?.active){begin(event);return;}drillSelection.onPointerDownCapture(event);viewGestures.handlers.onPointerDownCapture(event);}}
+        onPointerDownCapture={event=>{
+          if(isCanvasOverlay(event.target)||!viewportContains(event.currentTarget, event.target as Node))return;
+          if(aiMarkers?.active){begin(event);return;}
+          drillSelection.onPointerDownCapture(event);
+          const root=event.currentTarget;
+          viewGestures.handlers.onPointerDownCapture(event,()=>!selectedInstances?.length&&!pointerHit(root,event));
+        }}
         onPointerMoveCapture={event=>{drillSelection.onPointerMoveCapture(event);viewGestures.handlers.onPointerMoveCapture(event);}}
         onPointerDown={(event) => begin(event)}
         onClickCapture={event=>{if(isCanvasOverlay(event.target)||!viewportContains(event.currentTarget, event.target as Node))return;if((aiMarkers?.active||markerClick.current)&&!(event.target as Element).closest('[data-time-marker-id]')){markerClick.current=false;drillSelection.reset();event.preventDefault();event.stopPropagation();return;}drillSelection.onClickCapture(event);}}
@@ -563,7 +575,7 @@ export function CanvasStage({
           const hits=canvasHitInstances(event.currentTarget,{x:event.clientX,y:event.clientY},event.target,document);
           const selection=hits[0]?(selectedInstances?.includes(hits[0])?[...selectedInstances]:[hits[0]]):[];
           if(hits[0]&&!selectedInstances?.includes(hits[0]))onSelect?.(selection);
-          setMenu({x:event.clientX,y:event.clientY,hits,selection,marker:markerLocation(event.clientX,event.clientY,event.target)});
+          setMenu({x:event.clientX,y:event.clientY,hits,selection,marker:markerLocation(event.clientX,event.clientY,event.target,hits)});
         }}
         onPointerMove={move}
         onPointerUp={(event) => void finish(event)}
@@ -600,10 +612,7 @@ export function CanvasStage({
         <SelectionOverlay
           stage={stage}
           label={(element) => {
-            const id =
-              element.dataset.mhLayer ??
-              element.dataset.mhOwner ??
-              element.dataset.mhGeometry;
+            const id = canvasElementOwner(element);
             const instance = id ? document.instances[id] : undefined;
             return instance
               ? (schema.components[instance.componentId].parameters[

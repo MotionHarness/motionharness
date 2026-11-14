@@ -15,8 +15,24 @@ visuals in reusable source code. Include parent groups only where layout, shared
 timing, clipping or effects need them.
 
 Preserve the original drawing structure where possible. Editable objects can
-share a Canvas or 3D scene; separate edit controls do not require separate render
-surfaces. Keep shared depth, lighting and effects together.
+share a Canvas or 3D scene; keep shared depth, lighting and effects together.
+Declare the objects the user can edit, not the surfaces that draw them. Keep
+pure layout, background drawing and compositing in ordinary JSX or drawing code.
+
+By default, make each selected 2D object directly selectable and draggable in
+Studio. Honor narrower requests to edit only text, styling or timing. Give each
+draggable object a bound `Layer` sized to its local content or intended bounds.
+A 32 × 32 icon should have a 32 × 32 layer at its own position. Keep full-frame
+positioning wrappers outside the bound layer. Text can size to its contents.
+A real full-frame background or a group the user wants to edit together can
+keep its intended bounds.
+
+Use `renderOnly` on a shared `Canvas`, `GpuCanvas` or `ThreeCanvas` to leave
+Studio picking to the objects. For an object drawn into a shared surface, a
+local bound `Layer` can provide its 2D edit box without drawing a second copy;
+use the same bounds and transforms as the drawing. DOM/SVG uses ordinary CSS:
+use `pointer-events: none` for decorative overlays.
+
 When a shared renderer reads `useInstance(reference)`, use its `visible` to
 decide whether to draw that object, its `time` for any remaining code-driven motion,
 and its evaluated `values` for declared controls. Unopened drawing can keep project time.
@@ -24,17 +40,22 @@ Apply every declared transform, including skew; `basicTransformMatrix` provides
 the existing rotation, skew and scale calculation for Canvas.
 For a minimal single-Canvas example, read [selected title](assets/selected-title.tsx).
 Use it as a Pro project's entry (for example `src/project.tsx`, with matching
-`mh.json.entry`): the title's fade is editable on its opacity track, and the
-animated background stays in drawing code. The title is editable through its layer
-row, parameter panel and timeline.
+`mh.json.entry`): the title and animated background share one Canvas, and the title
+and nearby icon can be selected and moved independently. The title keeps its
+opacity track. Studio does not infer objects from Canvas/WebGL pixels or Three.js
+meshes. If requested direct manipulation is unavailable, explain what can be
+edited and leave the unfulfilled request pending.
 
 Compare representative background frames and, where needed, short clips/audio at
 the original settings; follow [Background checks](references/rendering.md#background-checks). Then
-exercise the requested controls and timing. Hide and show an opened layer, move its
-start time, and check that declared transforms affect its drawing. Explain which objects and properties
-are editable in Pro and which remain source-edited. When opening more objects
-later, extend the existing Pro project while preserving instance IDs, saved
-values and keyframes.
+exercise the requested controls and timing. For each requested canvas edit,
+click the object and check that the outline fits; drag it and confirm that only
+the object moves as intended and that a nearby object can still be selected.
+Restore the intended values and keys after the check. Hide and show an opened
+layer, move its start time, and check that declared transforms affect its drawing.
+Explain which objects and properties are editable in Pro and which remain
+source-edited. When opening more objects later, extend the existing Pro project
+while preserving instance IDs, saved values and keyframes.
 
 There is no automatic converter, mode switch or bidirectional synchronization.
 Each project owns its own checkpoint history. Reopening the Standard original

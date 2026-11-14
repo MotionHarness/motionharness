@@ -24,6 +24,7 @@ import {ProjectLaunchDialog,type ProjectLaunchMode} from '../components/history/
 import {TimelineTransport} from '../components/timeline/TimelineTransport.js';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
 import {createTimelineController,type TimelineOperation} from '../studio/timeline.js';
+import {timelineKeyZoom} from '../studio/useTimelineNavigation.js';
 import {CanvasMarkers} from '../components/canvas/CanvasMarkers.js';
 import type {ViewportState} from '../studio/viewport.js';
 import {usePreviewPlayback} from '../studio/usePreviewPlayback.js';
@@ -44,7 +45,7 @@ import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown
 import {AiMarkerProvider} from '../studio/ai-markers.js';
 import {useStandardDialogs} from './dialogs.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
-import {AgentInput,type PendingAnchor} from '../components/agent/AgentInput.js';
+import {AgentInput} from '../components/agent/AgentInput.js';
 import {timecode} from '../lib/timecode.js';
 import {PointingGuide,PendingPoint} from '../components/agent/PointOverlay.js';
 import {NotesPanel} from '../components/notes/NotesPanel.js';
@@ -207,10 +208,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       addMarker:()=>{if(!view.proMode)actions.pointMarker(!view.pointMode);},
       undo:state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined,
       redo:state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined,
-      zoom:direction=>{
-        const view=timeline.read().view,pixel=view.time*view.pixelsPerSecond-view.scroll;
-        timelineOperation(direction==='fit'?{type:'fit'}:{type:'zoom',pixelsPerSecond:view.pixelsPerSecond*(direction==='in'?1.25:1/1.25),anchorPixel:pixel>=0&&pixel<=view.width?pixel:view.width/2});
-      },
+      zoom:direction=>timelineOperation(timelineKeyZoom(timeline.read().view,direction)),
     });
     const settings=state.document.settings;
     const settingsPanel=<><CanvasDrawing width={settings.width} height={settings.height} fps={settings.fps} duration={settings.duration}/><dl className="standard-project-facts">
@@ -304,23 +302,30 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const value=useSyncExternalStore(subscribeCanvas,readCanvas,readCanvas);
     const selection=useSyncExternalStore(subscribePoint,readPoint,readPoint);
     const playing=useSyncExternalStore(subscribeClock,()=>readClock().playing,()=>false);
-    if(!value)return null;
-    const {width,height}=value.document.settings,{x,y,scale}=value.viewport;
+    // The picture can briefly disappear during resize. Keep the note editor
+    // mounted at its last position until the replacement frame is presented.
+    const lastViewport=useRef<ViewportState>(undefined);
+    const draftViewport=value?.viewport??lastViewport.current;
+    useLayoutEffect(()=>{if(value)lastViewport.current=value.viewport;},[value]);
     return createPortal(<>
+      {value&&<PresentedCanvas value={value} playing={playing} selection={selection??markerAnchorFrom(pending)} color={pending?.color??dialogs.creationColor} pointing={view.pointMode}/>}
+      {draftViewport&&pending&&pending.x!==undefined&&<PendingPoint key={`${pending.x}:${pending.y}:${pending.time}`}
+        viewport={draftViewport} locked={view.locked} pending={pending} types={dialogs.types} onTypeChange={dialogs.setType}
+        onCancelPending={dialogs.cancelPending} submit={dialogs.createNote} access={dialogs.access}/>}
+    </>,nodes.area);
+  }
+  function PresentedCanvas({value,playing,selection,color,pointing}:{value:NonNullable<typeof canvas>;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean}){
+    const {width,height}=value.document.settings,{x,y,scale}=value.viewport;
+    return <>
       <div className="studio-canvas-gate" style={{left:x,top:y,width:width*scale,height:height*scale}}><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
         <span className="studio-gate-annot" data-at="tl" aria-hidden="true"><Annot en="VIEWER" zh="监视器"/><b>{width} × {height}</b></span>
         <span className="studio-gate-annot" data-at="tr" aria-hidden="true"><b>{value.document.settings.fps}</b><Annot en="FPS" zh="帧"/></span>
         <span className="studio-gate-annot" data-at="bl" aria-hidden="true"><Annot en="FRAME" zh="帧号"/><b>{String(Math.round(value.time*value.document.settings.fps)).padStart(4,'0')} / {String(Math.round(value.document.settings.duration*value.document.settings.fps)).padStart(4,'0')}</b></span>
       </div>
       <CanvasMarkers {...value} playing={playing}/>
-      <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection??markerAnchorFrom(pending)} viewport={value.viewport} color={pending?.color??dialogs.creationColor}/></StudioChrome>
-      {view.pointMode&&<PointingGuide/>}
-      {pending&&pending.x!==undefined&&<StandardPendingPoint key={`${pending.x}:${pending.y}:${pending.time}`} pending={pending} viewport={value.viewport} dialogs={dialogs} locked={view.locked}/>}
-    </>,nodes.area);
-  }
-  /** The picked place, written where it is. */
-  function StandardPendingPoint({pending,viewport,dialogs,locked}:{pending:PendingAnchor;viewport:ViewportState;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
-    return <PendingPoint viewport={viewport} locked={locked} pending={pending} types={dialogs.types} onTypeChange={dialogs.setType} onCancelPending={dialogs.cancelPending} submit={dialogs.createNote} access={dialogs.access}/>;
+      <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
+      {pointing&&<PointingGuide/>}
+    </>;
   }
   flushSync(()=>root.render(<Application/>));
   return {

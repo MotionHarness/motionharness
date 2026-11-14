@@ -161,6 +161,7 @@ import { type StudioExport } from "./ExportDialog.js";
 import { ExportPanel, type ExportDismissal } from "./ExportPanel.js";
 import { CanvasStage } from "./CanvasStage.js";
 import { timelineWaveformShift, type TimelineRangeMove } from './timeline-range-preview.js';
+import { timelineKeyZoom } from './useTimelineNavigation.js';
 import { CompositionTimeline } from "./CompositionTimeline.js";
 import {
   CompositionPreview,
@@ -1046,11 +1047,7 @@ function StudioView({
   };
   useStudioShortcuts({copy:()=>clipboardAction('copy'),cut:()=>clipboardAction('cut'),paste:()=>clipboardAction('paste'),locked:editingLocked,addMarker:()=>{if(!proMarking)setAiMarkerActive(active=>!active);},undo:state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
     remove:workspaceMode==="pro"||studioView.selection.markers.length?removeSelection:undefined,
-    zoom:workspaceMode==="pro"?direction=>{
-      const timeline=studioSession.read().timeline;
-      const playhead=timeline.time*timeline.pixelsPerSecond-timeline.scroll;
-      studioSession.dispatch({type:"timeline",operation:direction==="fit"?{type:"fit"}:{type:"zoom",pixelsPerSecond:timeline.pixelsPerSecond*(direction==="in"?1.25:1/1.25),anchorPixel:playhead>=0&&playhead<=timeline.width?playhead:timeline.width/2}});
-    }:undefined,
+    zoom:workspaceMode==="pro"?direction=>studioSession.dispatch({type:"timeline",operation:timelineKeyZoom(studioSession.read().timeline,direction)}):undefined,
     toggle:()=>studioSession.dispatch({type:'playback',operation:{type:studioSession.read().playback.playing?'pause':'play'}}),step:direction=>{studioSession.dispatch({type:"timeline",operation:{type:"step",direction}});}});
   const dropEffect = (instanceId:string,payload:string)=>{
               try {

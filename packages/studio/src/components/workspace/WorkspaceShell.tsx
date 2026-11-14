@@ -25,7 +25,8 @@ import { Button } from "@motionharness/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@motionharness/ui/dialog";
 import { useStudioScope, inStudioScope } from "../../studio/scope.js";
 import { PanelDivider } from "./PanelDivider.js";
-import { PreviewFullscreen, StageControlsSlot, previewFullscreenKey, readMonitorInsets } from "./stage-slot.js";
+import { PreviewFullscreen, StageControlsSlot, readMonitorInsets } from "./stage-slot.js";
+import { matchingShortcut, studioShortcutKey, useStudioShortcutBindings } from "../../studio/shortcut-bindings.js";
 import type { ViewInsets } from "../../studio/viewport.js";
 import { timelineOverlayOpen } from "../../studio/useTimelineNavigation.js";
 import { Annot } from "../common/Annot.js";
@@ -169,6 +170,7 @@ export function WorkspaceShell({
   locked: boolean;
 }) {
   const scope = useStudioScope();
+  const shortcuts = useStudioShortcutBindings();
   const proWorkflow=useProWorkflow(),splitting=Boolean(proWorkflow?.active);
   const {theme}=useStudioTheme();
   const dockId = useId();
@@ -315,13 +317,14 @@ export function WorkspaceShell({
     const key = (event: globalThis.KeyboardEvent) => {
       if (!inStudioScope(scope, event) || splitting || event.isComposing || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
-      const escape = event.key === "Escape";
-      if (escape && activeTool !== "select" && !target?.closest('[role="dialog"]')) {
+      const chord = studioShortcutKey(event);
+      const escape = chord === "Escape";
+      if (escape && activeTool !== "select" && !target?.closest('[role="dialog"]') && !timelineOverlayOpen(root.current ?? document)) {
         setActiveTool("select");
         return;
       }
-      const toggle = event.key.toUpperCase() === previewFullscreenKey;
-      if ((!toggle && !(escape && previewFullscreen)) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const toggle = matchingShortcut(chord, "fullscreen", shortcuts);
+      if (!toggle && !(escape && previewFullscreen)) return;
       if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="dialog"],[role="menu"],[role="listbox"]') ||
           timelineOverlayOpen(root.current ?? document)) return;
       event.preventDefault();
@@ -329,7 +332,7 @@ export function WorkspaceShell({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [activeTool, previewFullscreen, splitting, scope]);
+  }, [activeTool, previewFullscreen, shortcuts, splitting, scope]);
   const {text,locale}=useStudioI18n();
   const timelineToggleLabel = text(timelineOpen ? "收起时间线" : "展开时间线");
   const timelineToggle = (

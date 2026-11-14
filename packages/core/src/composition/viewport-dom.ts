@@ -58,7 +58,10 @@ export function relayViewportEvents(frame: HTMLIFrameElement) {
       const mouse = event as MouseEvent, transform = frameTransform(frame, viewportBounds(frame));
       const init = { bubbles: true, cancelable: true, composed: true, ...Object.fromEntries(['detail','button','buttons','pointerId','pointerType','isPrimary','pressure','altKey','ctrlKey','metaKey','shiftKey','deltaX','deltaY','deltaZ','deltaMode','key','code','repeat'].map(key => [key, (event as unknown as Record<string, unknown>)[key]])),
         clientX: transform.x + mouse.clientX * transform.sx, clientY: transform.y + mouse.clientY * transform.sy };
-      const forwarded = type.startsWith('key') ? new KeyboardEvent(type, init) : type === 'wheel' ? new WheelEvent(type, init) : type.startsWith('pointer') || type === 'lostpointercapture' ? new PointerEvent(type, init) : new MouseEvent(type, init);
+      const keyboard = event as KeyboardEvent;
+      const forwarded = type.startsWith('key') ? new KeyboardEvent(type, {
+        ...init, isComposing: keyboard.isComposing, modifierAltGraph: keyboard.getModifierState('AltGraph'),
+      }) : type === 'wheel' ? new WheelEvent(type, init) : type.startsWith('pointer') || type === 'lostpointercapture' ? new PointerEvent(type, init) : new MouseEvent(type, init);
       if (type.startsWith('gesture')) {
         const gesture = event as Event & { scale: number; rotation: number };
         Object.assign(forwarded, { scale: gesture.scale, rotation: gesture.rotation });

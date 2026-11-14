@@ -25,6 +25,7 @@ import { Annot } from "../common/Annot.js";
 import { SunDot } from "../common/Constructs.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { PerformanceMenuSlot, type PerformanceControls } from "./performance-menu.js";
+import { useMenuSelection } from "../common/useMenuSelection.js";
 
 // The template community is reachable by direct link only until its public launch.
 const TEMPLATE_COMMUNITY_ENTRY = false;
@@ -88,7 +89,7 @@ export function WorkspaceTopbar({
   // Callback identity changes with parent renders; events must still use the
   // latest committed handlers without invalidating static chrome subtrees.
   const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart});
-  const afterMenuClose=useRef<{run():void;restoreFocus?:boolean}|null>(null);
+  const {afterClose,onCloseAutoFocus}=useMenuSelection();
   useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart};});
   const hasReopen=Boolean(onReopenProject),hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
   const hasQuickStart=Boolean(onQuickStart);
@@ -103,14 +104,7 @@ export function WorkspaceTopbar({
           <ChevronDown className="studio-brand-chevron" size={12} />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="studio-brand-menu-content" align="start" sideOffset={8} onCloseAutoFocus={event=>{
-        const action=afterMenuClose.current;
-        afterMenuClose.current=null;
-        if(!action)return;
-        // Dialogs own focus; an export can let the menu restore it first.
-        if(!action.restoreFocus)event.preventDefault();
-        action.run();
-      }}>
+      <DropdownMenuContent className="studio-brand-menu-content" align="start" sideOffset={8} onCloseAutoFocus={onCloseAutoFocus}>
         <div className="studio-brand-menu-head" role="presentation">
           <StudioMark width={34} height={21}/>
           <span><b>MotionHarness</b>{hostVersion&&<small>v{hostVersion}</small>}</span>
@@ -122,17 +116,17 @@ export function WorkspaceTopbar({
           <DropdownMenuItem data-telemetry-id="project.open-directory" disabled={projectBusy} onSelect={()=>callbacks.current.onLaunchProject?.("open",projectMenuButton.current)}><FolderOpen/>{text("打开工程")}</DropdownMenuItem>
           <DropdownMenuItem data-telemetry-id="project.import" disabled={projectBusy} onSelect={()=>callbacks.current.onLaunchProject?.("import",projectMenuButton.current)}><FileInput/>{text("导入工程文件")}</DropdownMenuItem>
         </>}
-        {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>{afterMenuClose.current={run:()=>callbacks.current.onExportProject?.(),restoreFocus:true};}}><Download/>{text("导出工程")}</DropdownMenuItem>}
+        {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>afterClose(()=>callbacks.current.onExportProject?.(),true)}><Download/>{text("导出工程")}</DropdownMenuItem>}
         {hasReopen&&<DropdownMenuItem data-telemetry-id="project.reopen-menu" disabled={reopenBusy} onSelect={()=>callbacks.current.onReopenProject?.()}><RotateCw/>{text('重新打开当前工程')}</DropdownMenuItem>}
         {TEMPLATE_COMMUNITY_ENTRY&&<DropdownMenuItem asChild data-telemetry-id="project.templates"><a href={'https://motionharness.top/templates/?lang='+locale} target="_blank" rel="noopener noreferrer"><LayoutGrid/>{en?'Template community':'模板社区'}</a></DropdownMenuItem>}
         <DropdownMenuSeparator/>
         <DropdownMenuItem data-telemetry-id="project.history" onSelect={() => callbacks.current.onDock("history")}><History />{text("版本与历史")}</DropdownMenuItem>
         <DropdownMenuItem data-telemetry-id="project.settings" onSelect={() => callbacks.current.onDock("global")}><Info />{text(projectType==="standard"?"工程信息":"工程设置")}</DropdownMenuItem>
         <DropdownMenuSeparator/>
-        {hasQuickStart&&<DropdownMenuItem data-telemetry-id="topbar.quick-start" disabled={quickStartDisabled} onSelect={()=>{afterMenuClose.current={run:()=>callbacks.current.onQuickStart?.(projectMenuButton.current)};}}>
+        {hasQuickStart&&<DropdownMenuItem data-telemetry-id="topbar.quick-start" disabled={quickStartDisabled} onSelect={()=>afterClose(()=>callbacks.current.onQuickStart?.(projectMenuButton.current))}>
           <CircleHelp/>{text("快速上手")}
         </DropdownMenuItem>}
-        <DropdownMenuItem data-telemetry-id="topbar.shortcuts" aria-haspopup="dialog" onSelect={()=>{afterMenuClose.current={run:()=>setShortcutsOpen(true)};}}>
+        <DropdownMenuItem data-telemetry-id="topbar.shortcuts" aria-haspopup="dialog" onSelect={()=>afterClose(()=>setShortcutsOpen(true))}>
           <Keyboard />{text("键盘快捷键")}
         </DropdownMenuItem>
         {performanceMenu}
@@ -148,13 +142,13 @@ export function WorkspaceTopbar({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        {openHookManager&&<DropdownMenuItem data-telemetry-id="menu.marker-sync" aria-haspopup="dialog" onSelect={()=>{afterMenuClose.current={run:()=>openHookManager(projectMenuButton.current)};}}>
+        {openHookManager&&<DropdownMenuItem data-telemetry-id="menu.marker-sync" aria-haspopup="dialog" onSelect={()=>afterClose(()=>openHookManager(projectMenuButton.current))}>
           <ListRestart aria-hidden="true"/>{text(hookNeedsReconnect?"重新接入标记同步":"标记自动同步")+"…"}
         </DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
     {hostActions}
-  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect]);
+  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect,afterClose,onCloseAutoFocus]);
   return (
     <PerformanceMenuSlot.Provider value={setPerformanceControls}>
     <StudioChrome className="studio-topbar" data-telemetry-region="topbar" role="banner">

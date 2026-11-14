@@ -1,6 +1,7 @@
 import { useStudioScope, inStudioScope } from './scope.js';
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { stepTimelineFrame, timelineClientToPixel, timelinePixelToTime, timelineTimeToPixel, type TimelineOperation, type TimelineState } from './timeline.js';
+import { matchingShortcut, studioShortcutKey, timelineStepShortcut, timelineZoomShortcut, useStudioShortcutBindings } from './shortcut-bindings.js';
 
 const edgeWidth = (width: number) => Math.min(48, width / 4);
 export function timelineEdgeScrollDelta(view: TimelineState, pixel: number, elapsedMs: number) {
@@ -17,12 +18,41 @@ export function timelineOverlayOpen(document: ParentNode) {
   return Boolean(scope.querySelector('[role="dialog"][data-state="open"]:not([aria-modal="false"]),[role="menu"][data-state="open"],[role="listbox"][data-state="open"]'));
 }
 
+export function timelineKeyZoom(view: TimelineState, direction: 'in' | 'out' | 'fit'): Extract<TimelineOperation, {type:'zoom'|'fit'}> {
+  if (direction === 'fit') return {type:'fit'};
+  const pixel = timelineTimeToPixel(view, view.time);
+  return {type:'zoom', pixelsPerSecond:view.pixelsPerSecond*(direction==='in'?1.25:1/1.25),
+    anchorPixel:pixel>=0&&pixel<=view.width?pixel:view.width/2};
+}
+
+export function useTimelinePositionKeys({view, locked, seek, operation}: {
+  view: TimelineState; locked: boolean; seek(time: number): void; operation?(operation: TimelineOperation): void;
+}) {
+  const bindings = useStudioShortcutBindings();
+  return (event: KeyboardEvent<HTMLElement>) => {
+    if (locked || event.defaultPrevented) return;
+    const chord = studioShortcutKey(event.nativeEvent);
+    const direction = timelineStepShortcut(chord, bindings);
+    const time = matchingShortcut(chord,'jumpStart',bindings) ? 0
+      : matchingShortcut(chord,'jumpEnd',bindings) ? view.duration : undefined;
+    const zoom = operation && timelineZoomShortcut(chord, bindings);
+    if ((direction === undefined && time === undefined && !zoom) || timelineOverlayOpen(event.currentTarget)) return;
+    event.preventDefault();
+    if (direction !== undefined) {
+      if (operation) operation({type:'step',direction});
+      else seek(stepTimelineFrame(view,direction));
+    } else if (time !== undefined) seek(time);
+    else if (zoom) operation?.(timelineKeyZoom(view,zoom));
+  };
+}
+
 /** Shared seek, capture and keyboard routing for both timeline presentations. */
 export function useTimelineNavigation({ view, locked, coordinateElement, focusElement = coordinateElement, contextKey, seek, operation }: {
   view: TimelineState; locked: boolean; coordinateElement: RefObject<HTMLElement | null>;
   focusElement?: RefObject<HTMLElement | null>; contextKey?: unknown;
   seek(time: number): void; operation?(operation: TimelineOperation): void;
 }) {
+  const keyNavigation = useTimelinePositionKeys({view,locked,seek,operation});
   const gesture = useRef<{ pointer: number; element: HTMLElement; startX: number; clientX: number; scroll: number; dragging: boolean; frame?: number; lastFrame?: number } | null>(null);
   const latest = useRef({view, locked, seek, operation});
   const previousScroll = useRef(view.scroll);
@@ -74,19 +104,6 @@ export function useTimelineNavigation({ view, locked, coordinateElement, focusEl
     seek(timelinePixelToTime({...view,scroll:nextScroll},Math.max(0,Math.min(view.width,pixel))));
     active.lastFrame = now;
     active.frame = requestAnimationFrame(scrollFrame);
-  };
-  const keyNavigation = (event: KeyboardEvent<HTMLElement>) => {
-    if(locked || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || timelineOverlayOpen(event.currentTarget)) return;
-    if(event.key==='ArrowLeft' || event.key==='ArrowRight') {
-      event.preventDefault();
-      const direction=event.key==='ArrowRight'?1:-1;
-      if(operation) operation({type:'step',direction});
-      else seek(stepTimelineFrame(view,direction));
-    } else if(event.key==='Home' || event.key==='End') {
-      event.preventDefault(); seek(event.key==='Home'?0:view.duration);
-    } else if(operation && ['+','=','-'].includes(event.key)) {
-      event.preventDefault(); operation({type:'zoom',pixelsPerSecond:view.pixelsPerSecond*(event.key==='-'?1/1.25:1.25),anchorPixel:timelineTimeToPixel(view,view.time)});
-    }
   };
   const scrubHandlers = {
     onPointerDown(event: PointerEvent<HTMLElement>) {

@@ -45,10 +45,12 @@ a complete version is ready for handoff, and reuse that choice in later revision
   seconds, independently of playback order; FPS only changes sampling.
 - Choose editable objects and parameters from the user's intended changes;
   keep other visuals in ordinary source code. For Pro splits, follow the
-  [conversion guide](conversion.md#animation-keyframes) for which motion to transfer.
+  [conversion guide](conversion.md) for canvas editing and which motion to transfer.
 - When exposing 2D transforms, expose position, scale, rotation, anchor and opacity
   independently using `basicTransformParameters` and `Layer`; add
   `basicSizeParameters` for dimensions.
+  Size the bound Layer to the object itself. Use ordinary JSX for full-frame layout
+  and `renderOnly` on shared drawing surfaces instead of giving them their own layer row.
   Anchors are local pixels, default `(0, 0)`, including geometry in percent
   units. A known-size box's center is `(width / 2, height / 2)`, not `(0.5, 0.5)`.
   Preserve React flex/grid layout. Compound progress is for internal effects,

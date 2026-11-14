@@ -65,3 +65,11 @@ it('blocks browser zoom over author inputs while leaving their text and ordinary
   const scroll=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:20});input.dispatchEvent(scroll);expect(scroll.defaultPrevented).toBe(false);
   input.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'a'}));expect(host).not.toHaveBeenCalled();
 });
+it('keeps composing and AltGraph keys marked when forwarding them to Studio',()=>{
+  const {frame,child}=fixture(),received=vi.fn();
+  relayViewportEvents(frame);
+  frame.addEventListener('keydown',event=>{const key=event as KeyboardEvent;received(key.isComposing,key.getModifierState('AltGraph'));});
+  child.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'m',isComposing:true}));
+  child.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'@',ctrlKey:true,altKey:true,modifierAltGraph:true}));
+  expect(received.mock.calls).toEqual([[true,false],[false,true]]);
+});

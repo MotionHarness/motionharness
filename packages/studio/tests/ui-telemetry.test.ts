@@ -51,6 +51,27 @@ it('handles middle/right clicks, SVG targets, slider parent IDs and root-scoped 
   expect(JSON.stringify(host.events)).not.toContain('PRIVATE');
 });
 
+it('records a shortcut once without held-key repeats or lone modifier presses', async () => {
+  const host = telemetryHost();
+  document.body.innerHTML = '<main data-telemetry-region="canvas"><div tabindex="0"></div></main>';
+  await start();
+  const canvas = element('div');
+  for (const init of [
+    { code: 'ControlLeft', key: 'Control', ctrlKey: true },
+    { code: 'ControlLeft', key: 'Control', ctrlKey: true, repeat: true },
+    { code: 'KeyZ', key: 'z', ctrlKey: true },
+    { code: 'ShiftRight', key: 'Shift', shiftKey: true },
+    { code: 'MetaLeft', key: 'Meta', metaKey: true },
+    { code: 'AltLeft', key: 'Alt', altKey: true },
+    { code: 'ArrowRight', key: 'ArrowRight' },
+    { code: 'ArrowRight', key: 'ArrowRight', repeat: true },
+  ]) canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+  expect(host.events.map(event => event.value)).toMatchObject([
+    { event_name: 'ui.keydown', target_id: null, region_id: 'canvas', key: 'KeyZ', modifiers: ['Ctrl'], repeat: false },
+    { event_name: 'ui.keydown', target_id: null, region_id: 'canvas', key: 'ArrowRight', modifiers: [], repeat: false },
+  ]);
+});
+
 it('retries transient failures with original identities, times and epoch, and filters workflow fields', async () => {
   vi.useFakeTimers(); const host = telemetryHost(); host.deliver = async () => { throw Error('offline'); };
   const { stop } = await start(); const id = crypto.randomUUID();

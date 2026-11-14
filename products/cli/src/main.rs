@@ -130,9 +130,7 @@ fn main() {
     let command = tracked_command.unwrap_or_default();
     let operation = telemetry::operation_id();
     let started = Instant::now();
-    if tracked {
-        telemetry::record_command("command.started", &command, operation, 0);
-    }
+    // Only the outcome is recorded; it carries the operation ID that child events reference.
     let result = run();
     if let Err(error) = &result { telemetry::command_failure(error,error.downcast_ref::<host::updates::Interrupted>().map(|error|128+error.signal).unwrap_or(1)); }
     if command == "preview" {

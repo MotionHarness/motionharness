@@ -6,7 +6,6 @@ import type {ViewInsets} from '../../studio/viewport.js';
 export const StageControlsSlot=createContext<HTMLElement|null>(null);
 export const useStageControlsSlot=()=>useContext(StageControlsSlot);
 
-export const previewFullscreenKey = "F";
 export const PreviewFullscreen = createContext<{ active: boolean; toggle(): void } | null>(null);
 export const usePreviewFullscreen = () => useContext(PreviewFullscreen);
 

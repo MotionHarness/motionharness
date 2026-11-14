@@ -77,7 +77,7 @@ test('Rust-only commands upload without Node and preserve output and exit status
   const result = await run(binary, ['--version'], { ...env, PATH: '/usr/bin:/bin' });
   assert.equal(result.code, 0); assert.match(result.stdout, /^mh \d+\.\d+\.\d+\n$/); assert.match(result.stderr, /^MotionHarness telemetry is enabled by default\..*stable random installation ID.*mh telemetry disable.*\n$/);
   await waitFor(async () => requests.length > 0 && (await queued()).length === 0);
-  assert.deepEqual(new Set(requests.flatMap(body => body.events.map(event => event.event_name))), new Set(['installation.first_run', 'command.started', 'command.completed']));
+  assert.deepEqual(new Set(requests.flatMap(body => body.events.map(event => event.event_name))), new Set(['installation.first_run', 'command.completed']));
   const failed = await run(binary, ['build'], { ...env, PATH: '/usr/bin:/bin' });
   assert.equal(failed.code, 1); assert.equal(failed.stdout, ''); assert.match(JSON.parse(failed.stderr).error, /unrecognized subcommand/);
   await waitFor(() => requests.some(body => body.events.some(event => event.event_name === 'runtime.failed')));
@@ -88,8 +88,8 @@ test('Rust batches persisted and native records and omits acknowledged snapshots
   const result = await run(binary, ['--version'], env); assert.equal(result.code, 0);
   await waitFor(async () => requests.length >= 2 && (await queued()).length === 0);
   const events = requests.flatMap(body => body.events);
-  assert.equal(events.length, 128);
-  assert.equal(new Set(events.map(event => event.event_id)).size, 128);
+  assert.equal(events.length, 127);
+  assert.equal(new Set(events.map(event => event.event_id)).size, 127);
   assert.ok(requests.every(body => body.events.length <= 100 && Buffer.byteLength(JSON.stringify(body)) <= 256 * 1024));
   assert.equal(events.filter(event => event.command === 'inspect').length, 125);
   const snapshotIds = requests.flatMap(body => Object.keys(body.snapshots));
@@ -172,20 +172,20 @@ test('native command exits before a slow upload and redirects retain the queue',
   await waitFor(() => Boolean(respondLater));
   respondLater();
   await waitFor(async () => { try { return JSON.parse(await readFile(join(env.MH_TELEMETRY_DATA_DIR, 'upload-state.json'))).next_attempt_ms > Date.now(); } catch { return false; } });
-  assert.equal(requests.length, 1); assert.equal((await queued()).length, 3);
+  assert.equal(requests.length, 1); assert.equal((await queued()).length, 2);
 }));
 
 
 
 test('concurrent native CLI collectors publish one complete installation id', () => fixture(async ({ directory, env, requests, queued, flush }) => {
-  const results = await Promise.all(Array.from({ length: 12 }, () => run(binary, ['--version'], env)));
+  const results = await Promise.all(Array.from({ length: 12 }, () => run(binary, ['--help'], env)));
   assert.ok(results.every(result => result.code === 0));
   await flush();
   await waitFor(async () => (await queued()).length === 0);
   const id = (await readFile(join(directory, 'installation-id'), 'utf8')).trim();
   assert.ok(requests.every(body => body.context.installation_id === id));
   const events = requests.flatMap(body => body.events);
-  assert.equal(events.length, 25);
+  assert.equal(events.length, 13);
   assert.equal(events.filter(event => event.event_name === 'installation.first_run').length, 1);
 }));
 
@@ -203,7 +203,7 @@ test('disable waits for the entire loaded upload round while producers can still
   assert.equal(producer.code, 0);
   assert.equal(disabled, false);
   const pending = await Promise.all((await queued()).filter(name => name.endsWith('.json')).map(name => readFile(join(directory, 'outbox', name), 'utf8').then(JSON.parse)));
-  assert.equal(pending.filter(record => record.event.command === '--version').length, 2);
+  assert.equal(pending.filter(record => record.event.command === '--version').length, 1);
   respond((body, response) => response.end(JSON.stringify({ accepted: body.events.length })));
   first.response.end(JSON.stringify({ accepted: first.body.events.length }));
   assert.equal((await uploading).code, 0);
@@ -222,7 +222,7 @@ test('disable waits for the entire loaded upload round while producers can still
   assert.equal((await run(binary, ['--version'], env)).code, 0);
   await flush();
   const newEvents = requests.slice(completedRequests).flatMap(body => body.events);
-  assert.deepEqual(newEvents.map(event => event.event_name).sort(), ['command.completed', 'command.started']);
+  assert.deepEqual(newEvents.map(event => event.event_name), ['command.completed']);
   assert(newEvents.every(event => event.command === '--version'));
   assert(requests.every(body => !('policyEpoch' in body) && body.events.every(event => !('policyEpoch' in event))));
 }));
@@ -241,4 +241,12 @@ test('uploaders discard legacy and explicit stale epochs after disable and enabl
   assert.deepEqual(await queued(), []);
   assert.equal(requests.flatMap(body => body.events).length, 1);
   assert.deepEqual(await readFile(join(directory, 'installation-id')), identity);
+}));
+
+test('polled read-only queries record one success per window while other commands record every run', () => fixture(async ({ env, requests, flush, queued }) => {
+  for (const args of [['--version'], ['--version'], ['--version'], ['--help'], ['--help']]) assert.equal((await run(binary, args, env)).code, 0);
+  await flush();
+  await waitFor(async () => (await queued()).length === 0);
+  const completed = requests.flatMap(body => body.events).filter(event => event.event_name === 'command.completed');
+  assert.deepEqual(completed.map(event => event.command).sort(), ['--help', '--help', '--version']);
 }));

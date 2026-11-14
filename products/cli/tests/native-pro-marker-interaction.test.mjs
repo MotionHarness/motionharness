@@ -64,9 +64,12 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  await control(page,'pro.cancel').click();await control(page,'pro.confirm-return').click();await page.locator('[data-pro-workflow]').waitFor({state:'detached'});
  await control(page,'markers.point').click();await point(.04,.05);
  const draft=page.locator('[data-pending] .studio-point-note');await draft.waitFor();
- await draft.getByRole('textbox',{name:'AI 标记评论'}).fill('Ordinary note at the edge');
+ const ordinaryInput=draft.getByRole('textbox',{name:'AI 标记评论'});
+ await ordinaryInput.fill('Ordinary note at the edge');
  await page.setViewportSize({width:390,height:800});
  await f.until(async()=>{const box=await draft.boundingBox();return box&&box.x>=15&&box.x+box.width<=375;},'ordinary draft also follows the narrow bounds');
+ await page.locator('[data-preview-current="true"]').first().waitFor();
+ assert.equal(await ordinaryInput.inputValue(),'Ordinary note at the edge','preview replacement preserves the pending note');
  await draft.locator('[data-telemetry-id="markers.compose.save"]').click();await draft.waitFor({state:'detached'});
  await page.setViewportSize({width:1280,height:800});
  const ordinary=await f.until(async()=>Object.values((await state()).document.timeMarkers??{}).find(marker=>marker.notes==='Ordinary note at the edge'),'ordinary note saved');

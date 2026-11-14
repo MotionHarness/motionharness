@@ -110,7 +110,7 @@
     "dev:auth",
     "dev:website",
     "build:website",
-    "dashboard:telemetry",
+    "admin:local",
     "dev:backend",
     "test:backend",
     "test:community",

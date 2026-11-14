@@ -8,7 +8,7 @@ import {
   type PointerEvent,
 } from "react";
 import { Canvas3DTransformError, parentLinear, gestureDisabledReason, vector, layoutSize } from "./canvas-geometry.js";
-import {canvasElementOwner,canvasElementVisible,canvasTransformTarget} from './canvas-menu.js';
+import {canvasEditVisible,canvasElementOwner,canvasOwnerSelector,canvasSurfaceSelector,canvasTransformTarget} from './canvas-menu.js';
 import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
 export interface SelectionOutline {
   element: HTMLElement;
@@ -45,38 +45,34 @@ export function SelectionOverlay({
       setOutlines(current => current.length ? [] : current);
       return;
     }
+    const selectedElements = () => viewportElements<HTMLElement>(root, canvasOwnerSelector).flatMap(element => {
+      const owner = canvasElementOwner(element);
+      return owner && selection.includes(owner) ? [{element, owner}] : [];
+    });
     const measure = () => {
       const bounds = root.getBoundingClientRect(),
-        cssScale = root.clientWidth ? bounds.width / root.clientWidth : 1;
+        cssScale = (root.clientWidth && bounds.width / root.clientWidth) || 1;
       const next: SelectionOutline[] = [];
-      const elements = viewportElements<HTMLElement>(root, '[data-mh-layer],[data-mh-owner],[data-mh-geometry]');
-      const surfaces = new Set(elements
-        .filter(element=>element.matches('canvas[data-mh-canvas][data-mh-owner]') && canvasElementVisible(element,root)).map(element=>element.dataset.mhOwner));
-      for (const element of elements) {
-        if(element.closest('[data-mh-preview-buffer="hidden"]'))continue;
-        const owner = canvasElementOwner(element);
-        if (!owner || !selection.includes(owner)) continue;
-        if (!canvasElementVisible(element,root)) continue;
-        const surface = element.matches('canvas[data-mh-canvas]');
-        const transform = canvasTransformTarget(element,root);
+      // A zero-scale box still has a layout rect; display:none does not.
+      const visible = selectedElements().filter(({element})=>canvasEditVisible(element,root) && element.getClientRects().length);
+      const boxes = new Set(visible.map(({element})=>element));
+      const surfaces = new Set(visible.filter(({element})=>element.matches(canvasSurfaceSelector)).map(({owner})=>owner));
+      for (const {element, owner} of visible) {
+        const surface = element.matches(canvasSurfaceSelector);
+        const transform = canvasTransformTarget(element,owner,root);
         // A bound Layer keeps its handles. A surface only supplies a fallback
         // outline when it has no visible, same-owner transform boundary.
-        if (surface && transform && canvasElementVisible(transform,root) && transform.getClientRects().length) continue;
+        if (surface && transform && boxes.has(transform)) continue;
         if (!surface && surfaces.has(owner) && transform !== element) continue;
-        // A zero-scale box still has a layout rect; display:none does not.
-        if (!element.getClientRects().length) continue;
         const rect = viewportBounds(element);
         const fallback = (restriction:SelectionOutline['restriction']) => next.push({element,readonly:true,restriction,disabled:{},points:[
           {x:rect.left,y:rect.top},{x:rect.right,y:rect.top},{x:rect.right,y:rect.bottom},{x:rect.left,y:rect.bottom},
-        ].map(point=>({x:(point.x-bounds.x)/(cssScale||1),y:(point.y-bounds.y)/(cssScale||1)}))});
+        ].map(point=>({x:(point.x-bounds.x)/cssScale,y:(point.y-bounds.y)/cssScale}))});
         try {
-          if(element.matches('canvas[data-mh-canvas]')){fallback(['three','webgl2'].includes(element.dataset.mhCanvas!)?'webgl':'surface');continue;}
+          if(surface){fallback(element.dataset.mhCanvas==='three'||element.dataset.mhCanvas==='webgl2'?'webgl':'surface');continue;}
+          const matrix = getComputedStyle(element).transform;
           const parent = parentLinear(element),
-            own = new DOMMatrixReadOnly(
-              getComputedStyle(element).transform === "none"
-                ? undefined
-                : getComputedStyle(element).transform,
-            );
+            own = new DOMMatrixReadOnly(matrix === "none" ? undefined : matrix);
           if (!own.is2D) {fallback('spatial');continue;}
           const size=layoutSize(element);
           const points = [
@@ -93,18 +89,17 @@ export function SelectionOverlay({
               screen = vector(parent, local.x, local.y);
             return {
               x:
-                (rect.x + rect.width / 2 + screen.x - bounds.x) /
-                (cssScale || 1),
+                (rect.x + rect.width / 2 + screen.x - bounds.x) / cssScale,
               y:
-                (rect.y + rect.height / 2 + screen.y - bounds.y) /
-                (cssScale || 1),
+                (rect.y + rect.height / 2 + screen.y - bounds.y) / cssScale,
             };
           });
+          const readonly = element.hasAttribute('data-mh-readonly');
           next.push({
             element,
             points,
-            readonly: element.hasAttribute("data-mh-readonly"),
-            restriction: element.hasAttribute('data-mh-readonly') ? 'computed' : undefined,
+            readonly,
+            restriction: readonly ? 'computed' : undefined,
             disabled: Object.fromEntries((["scale", "rotate", "resize", "anchor"] as const).map(kind => [kind, gestureDisabledReason(parent, own, kind)])),
           });
         } catch (error) {
@@ -119,18 +114,10 @@ export function SelectionOverlay({
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    for (const element of viewportElements<HTMLElement>(root,
-      "[data-mh-layer],[data-mh-owner],[data-mh-geometry]",
-    )) {
-      if(element.closest('[data-mh-preview-buffer="hidden"]'))continue;
-      const id =
-        element.dataset.mhLayer ??
-        element.dataset.mhOwner ??
-        element.dataset.mhGeometry;
-      if (id && selection.includes(id)) observer.observe(element);
-    }
-    const swaps=new MutationObserver(measure);swaps.observe(root,{subtree:true,attributes:true,attributeFilter:['data-mh-preview-buffer'],childList:true});
-    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe[data-mh-composition-viewport]')) if (frame.contentDocument) swaps.observe(frame.contentDocument,{subtree:true,attributes:true,attributeFilter:['data-mh-preview-buffer'],childList:true});
+    for (const {element} of selectedElements()) observer.observe(element);
+    const changes: MutationObserverInit={subtree:true,attributes:true,attributeFilter:['data-mh-preview-buffer','data-mh-render-only'],childList:true};
+    const swaps=new MutationObserver(measure);swaps.observe(root,changes);
+    for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe[data-mh-composition-viewport]')) if (frame.contentDocument) swaps.observe(frame.contentDocument,changes);
     return () => {observer.disconnect();swaps.disconnect();};
   }, [stage, selection, version, enabled]);
   const messages = {

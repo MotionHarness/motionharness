@@ -218,7 +218,25 @@ test('Pro splitting, discard, Agent handoff, editing, export and package reopen'
  await f.run('marker','edit','--json',JSON.stringify({operation:'remove',ids:[marker.id]}),...sourceArgs);
  assert((await sourceState()).proHandoff,'cleaning completed notes preserves the Pro entry');
  await control(page,'pro.open-result').click();await page.locator('[data-studio-shell][data-mode="pro"]').waitFor();
- const text=page.getByRole('textbox',{name:'标题文字',exact:true});await text.waitFor();await text.fill('EDITED IN PRO');await text.press('Tab');
+ const text=page.getByRole('textbox',{name:'标题文字',exact:true});await text.waitFor();
+ const titleBox=page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-handoff-title]');
+ await titleBox.waitFor();
+ const bounds=await titleBox.boundingBox();assert(bounds);
+ const screenX=bounds.x+bounds.width/2,screenY=bounds.y+bounds.height/2;
+ await page.mouse.click(screenX,screenY);
+ const outline=page.locator('.studio-selection-outline polygon:not([stroke-dasharray])');await outline.waitFor();
+ const selection=await outline.evaluate(node=>{
+  // Use the SVG geometry rather than Playwright's bounding box, which pads polygons.
+  const {x,y,width,height}=node.getBBox(),matrix=node.getScreenCTM();
+  const topLeft=new DOMPoint(x,y).matrixTransform(matrix),bottomRight=new DOMPoint(x+width,y+height).matrixTransform(matrix);
+  return {x:topLeft.x,y:topLeft.y,width:bottomRight.x-topLeft.x,height:bottomRight.y-topLeft.y};
+ });
+ for(const key of ['x','y','width','height'])assert(Math.abs(selection[key]-bounds[key])<1,`title outline ${key} fits its local box`);
+ await page.screenshot({path:join(output,'02-pro-title-selected.png')});
+ await page.mouse.move(screenX,screenY);await page.mouse.down();await page.mouse.move(screenX+25,screenY+12,{steps:4});await page.mouse.up();
+ const editedTitle=await f.until(async()=>{const document=(await f.run('inspect','--view','full',...targetArgs)).document;return document.instances[title].values.x>72&&document;},'title drag through shared Canvas saves its position');
+ for(const id of Object.keys(full.document.instances).filter(id=>id!==title))assert.deepEqual(editedTitle.instances[id],full.document.instances[id]);
+ await text.fill('EDITED IN PRO');await text.press('Tab');
  await f.until(async()=>{const data=await f.run('inspect','--view','full',...targetArgs);return data.document.instances[title].values.text==='EDITED IN PRO';},'UI edit persisted');
  await f.run('keyframe','set',title,'x','--time','1','--value','90',...targetArgs);
  await page.screenshot({path:join(output,'03-pro-editing.png')});

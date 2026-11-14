@@ -138,7 +138,7 @@ test('projection does not mutate the internal root and removes private commands 
   for (const [name, command] of Object.entries(inputs.manifest.scripts)) if (runsPrivateScript(command)) assert(!Object.hasOwn(actual.scripts, name), name);
   assert(Object.values(actual.scripts).every(command => !runsPrivateScript(command)));
   assert.equal(runsPrivateScript('node scripts/workspace.mjs check'), false);
-  assert.equal(runsPrivateScript('node scripts/telemetry-dashboard.mjs'), true);
+  assert.equal(runsPrivateScript('node scripts/admin-local.mjs'), true);
 });
 
 test('line endings follow what Git would commit rather than checkout conversions', () => {

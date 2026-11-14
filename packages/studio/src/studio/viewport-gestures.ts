@@ -1,9 +1,9 @@
-import {viewportPointerCapture,viewportHits} from '@motionharness/core/composition-surface';
+import {viewportPointerCapture} from '@motionharness/core/composition-surface';
 import {isCanvasOverlay} from './canvas-marker-picker.js';
 import type {ViewportOperation,ViewportState,ZoomLimits} from './viewport.js';
 
 type Pointer = Pick<PointerEvent,'pointerId'|'pointerType'|'button'|'clientX'|'clientY'|'target'|'preventDefault'|'stopPropagation'>;
-interface GestureState {viewport?:ViewportState;enabled:boolean;hand:boolean;blankPan?:boolean;limits?:ZoomLimits}
+interface GestureState {viewport?:ViewportState;enabled:boolean;hand:boolean;limits?:ZoomLimits}
 
 /** Browser gestures in viewport-local CSS pixels. Each host owns its view state. */
 export function createViewportGestures(element:HTMLElement,options:{
@@ -62,10 +62,9 @@ export function createViewportGestures(element:HTMLElement,options:{
  element.addEventListener('gesturechange',pinchChange,{passive:false});
  events.addEventListener('gestureend',endPinch,true);events.addEventListener('blur',blur);events.addEventListener('keydown',key);
  return {
-  pointerDown(event:Pointer){
+  pointerDown(event:Pointer,isBlank?:()=>boolean){
    const state=options.read();if(!state.enabled||!state.viewport||drag||isControl(event.target))return;
-   const blank=state.blankPan&&event.pointerType!=='touch'&&!(viewportHits(element.ownerDocument,event.clientX,event.clientY)[0]??event.target as Element).closest('[data-mh-layer],[data-mh-owner],[data-mh-geometry]');
-   if(!(event.button===1||event.button===0&&(state.hand||blank)))return;
+   if(!(event.button===1||event.button===0&&(state.hand||event.pointerType!=='touch'&&isBlank?.())))return;
    options.cancelEdit();consume(event);element.focus({preventScroll:true});
    const {sx,sy}=geometry();drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:state.viewport,sx,sy};
    viewportPointerCapture(element,event.pointerId,true);options.panning?.(true);

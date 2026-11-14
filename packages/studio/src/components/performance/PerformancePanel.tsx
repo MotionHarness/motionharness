@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@motionha
 import { startMetrics, stopMetrics, summarizeSamples } from '@motionharness/core/performance';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { inStudioScope, useStudioScope } from '../../studio/scope.js';
+import { performanceShortcut, performanceShortcutPressed } from '../../studio/shortcut-bindings.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@motionharness/ui/tabs';
 import { MetricCard, PerformanceEmpty } from './PerformanceUI.js';
 import { ExportPerformancePanel, type ExportPerformanceService, type ExportReportPair } from './ExportPerformancePanel.js';
@@ -50,7 +51,7 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
   const scope = useStudioScope();
   const setControls = useContext(PerformanceMenuSlot);
   const t = (zh:string,en:string) => locale === 'en' ? en : zh;
-  const shortcut = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘⌥⇧P' : 'Ctrl+Alt+Shift+P';
+  const shortcut = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘⌥⇧P' : performanceShortcut.replace('Cmd/Ctrl', 'Ctrl');
   const [developerEnabled,setDeveloperEnabled] = useState(false);
   const [open,setOpen] = useState(false), [running,setRunning] = useState(false);
   const trigger=<Button data-telemetry-id="performance.open" variant="outline" size="sm" onClick={()=>setOpen(true)} aria-label={t('性能诊断','Performance diagnostics')} aria-keyshortcuts="Control+Alt+Shift+P Meta+Alt+Shift+P" title={t('性能诊断','Performance diagnostics')}><Activity size={16}/><span className="studio-performance-label">{running?t('采样中…','Recording…'):t('性能','Performance')}</span></Button>;
@@ -73,8 +74,7 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
   useEffect(() => () => stop.current?.(), []);
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
-      if (!inStudioScope(scope,event) || event.defaultPrevented || event.isComposing || event.repeat ||
-        !(event.metaKey || event.ctrlKey) || !event.altKey || !event.shiftKey || event.code !== 'KeyP') return;
+      if (!inStudioScope(scope,event) || event.defaultPrevented || event.isComposing || event.repeat || !performanceShortcutPressed(event)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"]')) return;
       event.preventDefault();

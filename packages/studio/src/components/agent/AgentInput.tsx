@@ -15,6 +15,7 @@ import {useTimelineLink,draftMark} from './useTimelineLink.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
 import {useMarkerRangeEditor,type MarkerRangeEditor} from '../../studio/marker-range.js';
 import {Input} from '@motionharness/ui/input';
+import {shortcutAria,shortcutKeyLabel,shortcutKeys,useStudioShortcutBindings} from '../../studio/shortcut-bindings.js';
 
 export type AgentNote={notes:string;attachments:MarkerAttachmentDraft[];start?:number;duration?:number;onResolve?:'keep'|'delete'};
 /** A note being written: its moment, its number-to-be and colour, and, for a
@@ -189,6 +190,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const [focused,setFocused]=useState(false);
  const pair=useRef<HTMLDivElement>(null);
  const own=pending&&pending.x===undefined&&!pending.timelineAnchor?pending:undefined;
+ const shortcuts=useStudioShortcutBindings(),pointKey=shortcutKeyLabel(shortcutKeys('pointMarker',shortcuts)[0]);
  const composer=useComposer({locked,range:own?{start:own.time}:undefined,submit:async note=>{
   // Release the initiating control before the busy render disables it: disabled
   // controls do not consistently blur or report the lost focus to React.
@@ -224,11 +226,12 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   {/* Picking widens this key over the note bubble; writing widens the note over the key. */}
   <div className="studio-agent-point-bubble">
    <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-quick-start-anchor="pick" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
-    disabled={locked} title={text(showPointShortcut?'点选标记（M）':'点选标记')} onClick={()=>onPointingChange(!pointing)}>
+    disabled={locked} aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
+    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={()=>onPointingChange(!pointing)}>
     <svg className="studio-agent-point-glyph" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M1.5 6V1.5H6M14.5 10v4.5H10"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/></svg>
     {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></span>
      :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<kbd>Esc</kbd>{text('取消')}</span>
-     :<><span>{text('点选标记')}</span>{showPointShortcut&&<kbd>M</kbd>}</>}
+     :<><span>{text('点选标记')}</span>{showPointShortcut&&<kbd>{pointKey}</kbd>}</>}
    </Button>
   </div>
   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}

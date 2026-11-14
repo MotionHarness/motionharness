@@ -108,6 +108,12 @@ design and the Green Lantern example for a complete authored scene.
 
 ## Editable motion and displayed geometry
 
+Pro layer rows follow declared instances. A shared drawing surface can render
+with `renderOnly` while Studio takes picking and outlines from each object's
+bound `Layer`. DOM/SVG decorations can pass pointers through with ordinary CSS.
+Studio uses the displayed frame and browser stacking and clipping. It neither
+infers object bounds from pixels nor changes the project schema for selection.
+
 Base position and rotation remain independent saved parameters and optional keys.
 A numeric `Layer` can add a calculated `offset` in parent-space pixels and degrees
 about the base anchor. Rendering, selection geometry and connection endpoints use

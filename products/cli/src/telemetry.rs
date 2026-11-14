@@ -301,6 +301,7 @@ pub fn command_failure(error: &anyhow::Error, exit: i32) {
 }
 pub fn record_command(name: &str, command: &str, operation: Uuid, duration_ms: u64) {
     let _ = std::panic::catch_unwind(|| collect(|collector| {
+        if name == "command.completed" && recently_recorded(&collector.state.base, command) { return Ok(()); }
         let mut fields = command_fields(command);
         if let Ok(details) = COMMAND_DETAILS.lock() {
             if name == "command.failed" { if let Some((code, exit)) = details.failure { fields["error_code"]=serde_json::json!(code);fields["exit_code"]=serde_json::json!(exit); } }
@@ -310,6 +311,31 @@ pub fn record_command(name: &str, command: &str, operation: Uuid, duration_ms: u
         }
         collector.queue(name, Some((command, operation, duration_ms)), fields, None)
     }));
+}
+
+/// Scripts and Agents poll these read-only queries every few seconds. One successful
+/// result per window still shows the use; failures are always recorded.
+const POLLED_COMMANDS: &[&str] = &["daemon status", "status", "render status", "studio sessions", "auth status", "--version", "-V"];
+const POLL_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn recently_recorded(base: &Path, command: &str) -> bool {
+    if !POLLED_COMMANDS.contains(&command) {
+        return false;
+    }
+    let directory = base.join("recent");
+    if crate::platform::private_directory(&directory).is_err() {
+        return false;
+    }
+    let stamp = directory.join(format!("{}.stamp", command.trim_start_matches('-').replace(' ', "-")));
+    let recent = fs::metadata(&stamp)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|time| time.elapsed().ok())
+        .is_some_and(|age| age < POLL_WINDOW);
+    if !recent {
+        let _ = fs::write(&stamp, b"");
+    }
+    recent
 }
 
 struct CommandDetails {

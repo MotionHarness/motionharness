@@ -115,7 +115,16 @@ per editable object. The shared drawing must honor the snapshot's `visible` and
 use its `time` for that object's animation. Apply the parameters you declare;
 `basicTransformMatrix(values)` includes rotation, skew and scale for Canvas.
 Preserve shared depth, lighting, layout and effects.
-The [selected-title entry](../assets/selected-title.tsx) demonstrates this in one Canvas.
+Use `renderOnly` on `Canvas` (2D or WebGL2), `GpuCanvas` and `ThreeCanvas` when
+the surface is only for drawing. It supplies no Studio hit region or outline;
+its rendering and authored browser events are unchanged. A canvas does not
+create a layer row. An explicitly declared instance remains in the tree even
+if it only provides panel controls or uses a render-only surface.
+For DOM/SVG, use plain JSX for layout and `pointer-events: none` on decorations
+that should pass through browser hit testing. Bind the object's own local box
+to its transform so blank screen area doesn't select it. The [selected-title
+entry](../assets/selected-title.tsx) gives a shared Canvas title a local edit box
+beside a separately editable SVG icon.
 
 - Keep flex/grid, centering, padding and reusable drawing helpers in ordinary
   React/CSS when they need no independent layer controls. A `CardLayout` helper

@@ -25,6 +25,8 @@
  .studio-brand-menu-head small{display:block;margin-top:5px;font:500 9.5px/1 var(--studio-mono);letter-spacing:.16em;color:var(--studio-ink-2)}
 
  .studio-shortcuts-dialog[data-slot="dialog-content"]{width:620px;max-width:calc(100vw - 24px);max-height:min(740px,calc(100dvh - 24px));grid-template-rows:auto auto minmax(0,1fr);gap:14px;padding:22px}
+ .studio-shortcut-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+ .studio-shortcut-tools>input{flex:1 1 150px;min-width:0}
  .studio-shortcuts-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:8px}
  .studio-shortcuts-group+.studio-shortcuts-group{margin-top:18px}
  .studio-shortcuts-group h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;color:var(--studio-ink-2);font:600 12px/1.4 var(--studio-sans)}
@@ -32,8 +34,12 @@
  .studio-shortcuts-group dl{margin:0}
  .studio-shortcut-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.76fr);align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--studio-line);font-size:13px}
  .studio-shortcut-row dt>small{display:block;margin-top:3px;color:var(--studio-muted);font-size:11px;line-height:1.5}
- .studio-shortcut-row dd{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin:0}
+ .studio-shortcut-row dd{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;margin:0}
  .studio-shortcut-row kbd{padding:3px 6px;border:1px solid var(--studio-line-2);border-radius:4px;background:var(--studio-plane);color:var(--studio-highlight);font:500 11px/1.2 var(--studio-mono);white-space:nowrap}
+ .studio-shortcut-row[data-editing]>.studio-shortcut-edit{grid-column:1/-1;display:grid;justify-content:stretch;gap:8px;padding:10px 12px;background:var(--studio-plane);border:1px solid var(--studio-line-2);border-radius:6px}
+ .studio-shortcut-edit p{margin:0;color:var(--studio-muted);font-size:12px;line-height:1.4}
+ .studio-shortcut-edit p[data-issue]{color:var(--studio-error-text)}
+ .studio-shortcut-edit-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
  .studio-shortcuts-empty{padding:10px 0;color:var(--studio-muted);font-size:13px}
  @media(max-width:470px){
   .studio-shortcuts-dialog[data-slot="dialog-content"]{padding:16px}

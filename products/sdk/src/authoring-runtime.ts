@@ -106,10 +106,15 @@ export function Video({ asset, startFrom = 0, playbackRate = 1, holdAt, loop = f
   useLayoutEffect(() => { const video = element.current!; return () => runtime.frames!.cleanup(runtime.frames!.releaseVideo(video)); }, [runtime.frames]);
   return createElement("video", { ...props, ref: mergeRefs(element,forwarded), muted: true, autoPlay: false, controls: false, loop: false, playsInline: true, preload: "auto", "data-mh-video": asset.$asset, "data-mh-video-time": targetTime });
 }
-type CanvasBase = Omit<import("react").ComponentPropsWithRef<"canvas">,"width"|"height"> & { width: number; height: number };
+export interface DrawingSurfaceOptions {
+  /** Draw normally, but leave Studio selection and outlines to the editable objects. */
+  renderOnly?: boolean;
+}
+
+type CanvasBase = Omit<import("react").ComponentPropsWithRef<"canvas">,"width"|"height"> & DrawingSurfaceOptions & { width: number; height: number };
 export function Canvas(props: CanvasBase & { mode?: "2d"; draw(frame: CanvasFrameContext<CanvasRenderingContext2D>): void | Promise<void> }): ReactElement;
 export function Canvas(props: CanvasBase & { mode: "webgl2"; draw(frame: CanvasFrameContext<WebGL2RenderingContext>): void | Promise<void> }): ReactElement;
-export function Canvas({ width, height, mode = "2d", draw, ref: forwarded, ...props }: CanvasBase & { mode?: "2d" | "webgl2"; draw: CanvasDraw }): ReactElement {
+export function Canvas({ width, height, mode = "2d", draw, ref: forwarded, renderOnly, ...props }: CanvasBase & { mode?: "2d" | "webgl2"; draw: CanvasDraw }): ReactElement {
   const element = useRef<HTMLCanvasElement>(null), runtime = useRuntime();
   const session = useRef<ReturnType<FrameScopePort["canvas"]> | null>(null);
   if (!runtime.frames) throw new Error("Canvas requires a Scene frame scope");
@@ -118,7 +123,7 @@ export function Canvas({ width, height, mode = "2d", draw, ref: forwarded, ...pr
     return () => { session.current = null; runtime.frames!.cleanup(owned.dispose()); };
   }, [mode, width, height, runtime.frames, runtime.pixelRatio]);
   useFrame(({ time, signal }) => session.current!.draw(time, draw, signal), [draw, width, height, mode, runtime.pixelRatio], element);
-  return createElement("canvas", { ...props, style: { width, height, ...props.style }, width, height, ref: (node: HTMLCanvasElement | null) => { element.current = node; if (typeof forwarded === "function") return forwarded(node); else if (forwarded) forwarded.current = node; }, "data-mh-canvas": mode, "data-mh-owner": runtime.instanceId });
+  return createElement("canvas", { ...props, style: { width, height, ...props.style }, width, height, ref: (node: HTMLCanvasElement | null) => { element.current = node; if (typeof forwarded === "function") return forwarded(node); else if (forwarded) forwarded.current = node; }, "data-mh-canvas": mode, "data-mh-owner": runtime.instanceId, "data-mh-render-only": renderOnly ? '' : undefined });
 }
 /** Read an immutable referenced instance at the same project frame. */
 export function useInstance<S extends import('./authoring-types.js').ParameterMap>(reference:InstanceReference<S>):import('./authoring-types.js').InstanceSnapshot<S>{
@@ -179,7 +184,7 @@ export const GpuCanvas = forwardRef<HTMLCanvasElement, {
   width: number; height: number; inputs: Readonly<Record<string, GpuGraphTexture>>;
   graph: GpuGraph; textureOptions?: Readonly<Record<string, TextureOptions>>;
   className?: string;
-} & Omit<import("react").ComponentPropsWithoutRef<"canvas">,"width"|"height">>(function GpuCanvas({ width, height, inputs, graph, textureOptions, className,style,...attributes }, forwarded) {
+} & DrawingSurfaceOptions & Omit<import("react").ComponentPropsWithoutRef<"canvas">,"width"|"height">>(function GpuCanvas({ width, height, inputs, graph, textureOptions, className, style, renderOnly, ...attributes }, forwarded) {
   const element = useRef<HTMLCanvasElement>(null), runtime = useRuntime();
   const session = useRef<GpuFrameSession | null>(null);
   if (!runtime.frames) throw new Error('GpuCanvas requires a Scene frame scope');
@@ -193,7 +198,7 @@ export const GpuCanvas = forwardRef<HTMLCanvasElement, {
     graph, signal), [inputs, graph, textureOptions, width, height, runtime.pixelRatio], element);
   return createElement('canvas', { ...attributes,className, ref: (node: HTMLCanvasElement | null) => {
     element.current = node; if (typeof forwarded === 'function') return forwarded(node); else if (forwarded) forwarded.current = node;
-  }, style: { ...style,width, height }, 'data-mh-canvas': 'managed-gpu-graph', 'data-mh-owner': runtime.instanceId });
+  }, style: { ...style,width, height }, 'data-mh-canvas': 'managed-gpu-graph', 'data-mh-owner': runtime.instanceId, 'data-mh-render-only': renderOnly ? '' : undefined });
 });
 
 function mergeRefs<T>(internal:{current:T|null},forwarded:Ref<T>|undefined):Ref<T>{

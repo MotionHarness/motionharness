@@ -3,12 +3,12 @@ import {useStudioScope,inStudioScope} from './scope.js';
 import {createViewportGestures} from './viewport-gestures.js';
 import {applyViewportOperation,type ViewportOperation,type ViewportState,type ZoomLimits} from './viewport.js';
 
-export function useViewportGestures({stage,viewport,change,hand,enabled,cancelEdit,blankPan=false,limits={min:.05,max:8}}:{
+export function useViewportGestures({stage,viewport,change,hand,enabled,cancelEdit,limits={min:.05,max:8}}:{
  stage:RefObject<HTMLDivElement|null>;viewport?:ViewportState;change?(operation:ViewportOperation):void;
- hand:boolean;blankPan?:boolean;limits?:ZoomLimits;enabled:boolean;cancelEdit():void;
+ hand:boolean;limits?:ZoomLimits;enabled:boolean;cancelEdit():void;
 }){
- const scope=useStudioScope(),latest=useRef({viewport,change,hand,enabled,cancelEdit,blankPan,limits,scope});
- latest.current={viewport,change,hand,enabled,cancelEdit,blankPan,limits,scope};
+ const scope=useStudioScope(),latest=useRef({viewport,change,hand,enabled,cancelEdit,limits,scope});
+ latest.current={viewport,change,hand,enabled,cancelEdit,limits,scope};
  const [panning,setPanning]=useState(false),controller=useRef<ReturnType<typeof createViewportGestures>|undefined>(undefined);
  useEffect(()=>{
   const element=stage.current;if(!element)return;
@@ -22,7 +22,7 @@ export function useViewportGestures({stage,viewport,change,hand,enabled,cancelEd
  },[stage]);
  useEffect(()=>{controller.current?.update();},[enabled]);
  return {panning,handlers:{
-  onPointerDownCapture:(event:PointerEvent<HTMLDivElement>)=>controller.current?.pointerDown(event),
+  onPointerDownCapture:(event:PointerEvent<HTMLDivElement>,isBlank?:()=>boolean)=>controller.current?.pointerDown(event,isBlank),
   onPointerMoveCapture:(event:PointerEvent<HTMLDivElement>)=>controller.current?.pointerMove(event),
   onPointerUpCapture:(event:PointerEvent<HTMLDivElement>)=>controller.current?.pointerUp(event),
   onPointerCancelCapture:()=>controller.current?.cancel(),

@@ -5,7 +5,7 @@ import { FiberProvider, useContextMap } from 'its-fine';
 import { createRoot, extend, flushSync, unmountComponentAtNode } from '@react-three/fiber';
 import type { Catalogue, ReconcilerRoot, RenderProps } from '@react-three/fiber';
 import * as THREE from 'three';
-import { RuntimeProvider, useAuthoringRuntime, useFrame } from './authoring-runtime.js';
+import { RuntimeProvider, useAuthoringRuntime, useFrame, type DrawingSurfaceOptions } from './authoring-runtime.js';
 import type { CanvasFrameSession, FrameScopePort } from './host.js';
 import type { CanvasFrameContext } from './authoring-types.js';
 import { colorChannels } from './color.js';
@@ -20,7 +20,7 @@ export function materialColor(value:string):{color:string;opacity:number;transpa
   return {color:'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join(''),opacity:a/255,transparent:a<255};
 }
 
-export type ThreeCanvasProps = Omit<ComponentPropsWithRef<'canvas'>, 'children'|'width'|'height'> &
+export type ThreeCanvasProps = Omit<ComponentPropsWithRef<'canvas'>, 'children'|'width'|'height'> & DrawingSurfaceOptions &
   Pick<RenderProps<HTMLCanvasElement>, 'camera'|'orthographic'|'shadows'|'linear'|'flat'> & {
     children?: ReactNode;
     /** Logical CSS pixels. Defaults to the composition dimensions. */
@@ -69,7 +69,7 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
   for(const key of ['frameloop','gl','dpr','size','onCreated','events','performance']) {
     if(Object.hasOwn(props,key))throw new Error(`ThreeCanvas ${key} is managed by MotionHarness. Use camera/shadows and standard R3F components; the host prepares each frame.`);
   }
-  const {children,width=runtime.settings?.width,height=runtime.settings?.height,camera,orthographic,shadows,linear,flat,ref:forwarded,style,...attributes}=props;
+  const {children,width=runtime.settings?.width,height=runtime.settings?.height,camera,orthographic,shadows,linear,flat,ref:forwarded,style,renderOnly,...attributes}=props;
   if(typeof width!=='number'||typeof height!=='number'||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0)throw new Error('ThreeCanvas needs positive integer width/height or composition dimensions.');
   const element=useRef<HTMLCanvasElement>(null);
   const session=useRef<{surface:CanvasFrameSession;root?:ReconcilerRoot<HTMLCanvasElement>;canvas?:HTMLCanvasElement;previousTime?:number;failed?:unknown}>(null);
@@ -158,6 +158,6 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
     }
   },undefined,element);
 
-  return createElement('canvas',{...attributes,'data-mh-canvas':'three','data-mh-owner':runtime.instanceId,style:{...style,width,height},width,height,
+  return createElement('canvas',{...attributes,'data-mh-canvas':'three','data-mh-owner':runtime.instanceId,'data-mh-render-only':renderOnly?'':undefined,style:{...style,width,height},width,height,
     ref:(node:HTMLCanvasElement|null)=>{element.current=node;if(typeof forwarded==='function')return forwarded(node);if(forwarded)forwarded.current=node;}});
 }

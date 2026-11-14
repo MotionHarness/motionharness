@@ -56,22 +56,21 @@ test('native Studio telemetry filters fields, preserves project identity and upl
   await f.until(()=>requests.flatMap(body=>body.events).some(event=>event.command==='param set'&&event.event_name==='command.failed'),'failed command upload',15000);
   const commandEvents=requests.flatMap(body=>body.events).filter(event=>['project rename','param set'].includes(event.command));
   for(const command of ['project rename','param set']) {
-    const started=commandEvents.find(event=>event.command===command&&event.event_name==='command.started');
+    assert(!commandEvents.some(event=>event.event_name==='command.started'));
     const finished=commandEvents.find(event=>event.command===command&&event.event_name===`command.${command==='project rename'?'completed':'failed'}`);
-    assert(started);assert(finished);assert.equal(started.operation_id,finished.operation_id);
+    assert(finished);assert.match(finished.operation_id,/^[0-9a-f-]{36}$/);
     assert.equal(finished.project_id,identity);assert.equal(finished.session_id,project.sessionId);
     assert.equal(finished.exit_code,command==='project rename'?0:1);
   }
   await f.until(()=>requests.flatMap(body=>body.events).some(event=>event.event_name==='project.packed'),'lifecycle upload',15000);
   const allEvents=requests.flatMap(body=>body.events);
   for(const name of ['command.completed','command.failed']) assert.equal(allEvents.find(event=>event.command==='batch'&&event.event_name===name)?.batch_size,2);
-  assert(allEvents.filter(event=>event.command==='batch'&&event.event_name==='command.started').every(event=>event.batch_size===undefined));
   const imported=allEvents.find(event=>event.command==='asset import'&&event.event_name==='command.completed');
   assert.equal(imported.subcommand,'import');assert.equal(imported.asset_type,'image');assert.equal(imported.asset_size_bucket,'lt_1mb');
   for(const [name,command] of [['checkpoint.created','checkpoint create'],['checkpoint.restored','checkpoint restore'],['project.packed','pack']]) {
     const event=allEvents.find(event=>event.event_name===name);
     assert(event,name);assert.equal(event.source,'cli');assert.equal(event.project_id,identity);
-    assert(allEvents.some(parent=>parent.operation_id===event.parent_operation_id&&parent.command===command&&parent.event_name==='command.started'),name+' parent');
+    assert(allEvents.some(parent=>parent.operation_id===event.parent_operation_id&&parent.command===command&&parent.event_name==='command.completed'),name+' parent');
   }
   assert(allEvents.some(event=>event.event_name==='studio.ready'&&event.session_id===project.sessionId));
   assert.equal(allEvents.filter(event=>event.event_name==='studio.connected').length,1);

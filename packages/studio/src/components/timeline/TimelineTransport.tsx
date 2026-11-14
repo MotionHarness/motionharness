@@ -21,6 +21,7 @@ import { InfoHelp } from "../common/InfoHelp.js";
 import { NumericEditor } from "../parameters/NumericEditor.js";
 import { ToolbarOverflow } from '../common/ToolbarOverflow.js';
 import { timecode } from "../../lib/timecode.js";
+import { shortcutAria, shortcutKeyLabel, shortcutKeys, useStudioShortcutBindings } from "../../studio/shortcut-bindings.js";
 export function TimelineTransport({
   state,
   monitor,
@@ -55,6 +56,8 @@ export function TimelineTransport({
   operation(operation: TimelineOperation): void;
 }) {
   const {text,locale}=useStudioI18n();
+  const shortcuts=useStudioShortcutBindings();
+  const playKey=shortcutKeyLabel(shortcutKeys('playback',shortcuts)[0],{Space:text('空格')});
   const [timeUnit, setTimeUnit] = useState<"seconds" | "frames">("seconds");
   const playButton=useRef<HTMLButtonElement>(null);
   const lastMeasurement=useRef<{width:number;content:number;overflow:number;context:string}>(undefined);
@@ -149,7 +152,8 @@ export function TimelineTransport({
         data-playing={state.playing || undefined}
         size="icon-sm"
         aria-label={text(state.playing ? "暂停播放" : "播放时间线")}
-        title={text("播放 / 暂停")}
+        aria-keyshortcuts={shortcutAria('playback',shortcuts)}
+        title={text("{0}（{1}）", [text("播放 / 暂停"), playKey])}
         disabled={locked}
         onClick={() => playback({ type: state.playing ? "pause" : "play" })}
       >

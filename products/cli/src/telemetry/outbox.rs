@@ -19,7 +19,7 @@ pub struct Record {
 }
 
 pub fn clear(base: &Path) -> io::Result<()> {
-    for name in ["outbox", "operation-scopes"] {
+    for name in ["outbox", "operation-scopes", "recent"] {
         clear_directory(&base.join(name))?;
     }
     Ok(())
@@ -33,7 +33,7 @@ fn clear_directory(directory: &Path) -> io::Result<()> {
     };
     for entry in entries {
         let path = entry?.path();
-        if matches!(path.extension().and_then(|value| value.to_str()), Some("json" | "tmp")) {
+        if matches!(path.extension().and_then(|value| value.to_str()), Some("json" | "tmp" | "stamp")) {
             fs::remove_file(path)?;
         }
     }

@@ -360,10 +360,15 @@ Instance timing is editable by default. Set `editableTiming: false` on a compone
 ### Bitmap inputs for Canvas and GPU effects
 
 `Canvas`, `GpuCanvas` and `ThreeCanvas` retain the active MotionHarness instance on their
-presentation surface, including when rendered through a React portal. Studio
-can select the whole surface without changing authored pointer events. Canvas
-selection does not pick individual WebGL meshes or pixels; edit exposed instance
-parameters in the properties panel.
+presentation surface, including when rendered through a React portal. Set `renderOnly`
+on a shared drawing or compositing surface to exclude it from Studio picking and
+selection outlines. It still draws normally and keeps its authored browser events.
+Without `renderOnly`, Studio can pick a surface presented as a single instance.
+The layer tree comes from declared editable instances, not from drawing surfaces;
+keep a drawing helper in ordinary JSX if it needs no layer row. A panel-only
+instance remains available through the layer tree. Use a bound `Layer` around an
+object's own 2D bounds for dragging; Studio does not pick individual WebGL meshes
+or Canvas pixels.
 
 `Canvas` accepts a React 19 ref. For a raw bitmap input, explicitly set
 `textureOptions={{ source: { source: 'bitmap' } }}` for its named `source` input on `GpuCanvas`:
@@ -372,7 +377,7 @@ parameters in the properties panel.
 const bitmap = useRef<HTMLCanvasElement>(null);
 const bitmapOptions = { source: 'bitmap' } as const;
 // Inside the Scene:
-<Canvas ref={bitmap} width={560} height={300} draw={drawParticles} />
+<Canvas renderOnly ref={bitmap} width={560} height={300} draw={drawParticles} />
 <GpuCanvas inputs={{ source: bitmap }} width={560} height={300}
   textureOptions={{ source: bitmapOptions }} graph={graph} />
 ```

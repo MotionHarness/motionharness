@@ -4,6 +4,8 @@ const idPattern = /^[a-z0-9._-]{1,128}$/;
 const editingSelector = 'input,textarea,[contenteditable],[role="textbox"],.cm-editor,.monaco-editor';
 const workflowEvents = new Set(['preview.ready','preview.runtime_failed','preview.recovery_started','preview.recovery_completed','preview.recovery_failed','studio.connection_lost','studio.reconnected','studio.reopen_started','studio.reopen_completed','studio.reopen_failed','export.delivery_saved','export.delivery_failed','export.download_requested','pro.result_opened','marker.attachment_prepared','marker.attachment_failed','marker.capture_completed','marker.capture_failed']);
 const eventType = 'mh-studio-telemetry';
+// A shortcut is recorded once with its modifiers; held keys and lone modifiers add no information.
+const modifierCode = /^(Control|Shift|Alt|Meta|OS)(Left|Right)$/;
 
 /** Telemetry must also work in ordinary HTTP embeds and never block product work. */
 export function telemetryId(): string | undefined {
@@ -85,9 +87,9 @@ function collectStudioTelemetry(controller: StudioTelemetryController, root: HTM
   };
   const keydown = (event: Event) => {
     if (!(event instanceof KeyboardEvent)) return;
-    if (event.isComposing || event.key === 'Process') return;
+    if (event.isComposing || event.key === 'Process' || event.repeat || modifierCode.test(event.code)) return;
     if (event.composedPath().some(item => item instanceof Element && (item.matches(editingSelector) || item.closest(editingSelector)))) return;
-    send({ event_name: 'ui.keydown', ...ids(event.target), key: /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(event.code) ? event.code : 'unknown', modifiers: [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.shiftKey && 'Shift', event.altKey && 'Alt'].filter(Boolean), repeat: event.repeat });
+    send({ event_name: 'ui.keydown', ...ids(event.target), key: /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(event.code) ? event.code : 'unknown', modifiers: [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.shiftKey && 'Shift', event.altKey && 'Alt'].filter(Boolean), repeat: false });
   };
   const workflow = (event: Event) => {
     const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;

@@ -28,7 +28,7 @@ export function ProWorkflowProvider({projectType,projectDirectory,marking,onMark
  const pending=proRequestIds(markers).length;
  const [active,setActive]=useState(!capturing&&(marking||pending>0)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false),[dismissed,setDismissed]=useState(false);
  const running=useRef(false);
- const prompt=zh?'请读取当前工程的 Pro 拆分需求，将所选内容拆成可编辑图层，并在拆分范围内把原有动画转为可编辑关键帧。':'Read this project’s Pro split requests. Split the selected content into editable layers and convert its existing motion to editable keyframes within the requested scope.';
+ const prompt=zh?'请读取当前工程的 Pro 拆分需求，将所选内容拆成可编辑图层，并在拆分范围内把原有动画转为可编辑关键帧。需要在画布上调整的对象应能直接点选、拖动，选框贴合对象；纯绘制内容不单独建图层。':'Read this project’s Pro split requests. Split the selected content into editable layers and convert its existing motion to editable keyframes within the requested scope. Objects meant for canvas editing should be directly selectable and draggable with a close-fitting outline. Keep drawing-only content out of the layer list.';
  useEffect(()=>{if(!capturing&&(marking||pending>0))setActive(true);if(marking)setCopied(false);},[marking,pending,capturing]);
  useEffect(()=>{setDismissed(false);},[marking,pending,JSON.stringify(handoff)]);
  const run=(work:()=>Promise<void>)=>{if(running.current||locked)return;running.current=true;setBusy(true);setError('');void work().catch(cause=>setError(String(cause instanceof Error?cause.message:cause))).finally(()=>{running.current=false;setBusy(false);});};

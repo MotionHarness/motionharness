@@ -27,6 +27,7 @@ import {occurrenceContains,sameKeyframe,selectedKeyframeOccurrence} from '../../
 import { createTimelineState, timelineTicks, type TimelineOperation, type TimelineState } from '../../studio/timeline.js';
 import { graphBezierSegment, graphEasingOperation, graphKeyOperations, graphRange, graphReference, graphSegment,graphSourceSegment, graphValue, valueCurves, type GraphBezierSegment, type GraphKey, type ValueCurve } from '../../studio/value-graph.js';
 import {graphValueTickLabel,panGraphValueRange,zoomGraphValueRange,type GraphValueRange} from '../../studio/value-graph-viewport.js';
+import {useTimelinePositionKeys} from '../../studio/useTimelineNavigation.js';
 
 type Range=GraphValueRange;
 type PresetTarget={context:string;curveId:string;startKeyId?:string;time:number};
@@ -85,6 +86,7 @@ export function ValueGraphEditor(props:{
  const presetRangeLabel=presetRange?`${text('工程时间')} · ${Number(presetRange.start.toFixed(3))}–${Number(presetRange.end.toFixed(3))} s`:undefined;
  const axisWidth=props.embedded?0:44;
  const mapping=createTimelineState({...props.view,...props.document.settings,time:props.time,width:props.embedded?props.view.width:Math.max(1,size.width-axisWidth)});
+ const keyNavigation=useTimelinePositionKeys({view:mapping,locked:props.locked,seek:props.seekTimeline??props.seek,operation:props.operation});
  const autoRange=useMemo(()=>graphRange(base.filter(c=>checked.has(c.id)),mapping.duration),[base,checked,mapping.duration]);
  const manualRange=verticalView?.context===props.contextKey?verticalView.range:undefined;
  const range=rangeOverride??manualRange??autoRange;
@@ -265,7 +267,7 @@ export function ValueGraphEditor(props:{
   })}{!props.renderLayers&&base.map(curve=><label key={curve.id}><input type="checkbox" data-telemetry-id="timeline.graph.track" checked={checked.has(curve.id)} onChange={event=>setChecked(old=>{const next=new Set(old);event.target.checked?next.add(curve.id):next.delete(curve.id);return next;})}/>{text(curve.label)}{checked.has(curve.id)&&<TimelineCurveLegend curves={[curve]}/>}</label>)}</aside>}
   <div className="studio-graph-main">
    {!props.embedded&&<div data-telemetry-id="timeline.graph.ruler" data-timeline-position="" className="studio-graph-ruler" role="slider" tabIndex={props.locked?-1:0} aria-label={text("曲线播放位置")} aria-valuemin={0} aria-valuemax={mapping.duration} aria-valuenow={props.time}
-    onKeyDown={event=>{if(props.locked)return;if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();props.operation({type:'step',direction:event.key==='ArrowRight'?1:-1});}else if(event.key==='Home'||event.key==='End'){event.preventDefault();(props.seekTimeline??props.seek)(event.key==='Home'?0:mapping.duration);}}}
+    onKeyDown={keyNavigation}
     onPointerDown={event=>{if(event.button!==0||props.locked)return;event.preventDefault();event.currentTarget.focus({preventScroll:true});scrub.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);const rect=event.currentTarget.getBoundingClientRect();(props.seekTimeline??props.seek)(Math.max(0,Math.min(mapping.duration,(event.clientX-rect.left-axisWidth+mapping.scroll)/mapping.pixelsPerSecond)));}}
     onPointerMove={event=>{if(scrub.current!==event.pointerId)return;const rect=event.currentTarget.getBoundingClientRect();(props.seekTimeline??props.seek)(Math.max(0,Math.min(mapping.duration,(event.clientX-rect.left-axisWidth+mapping.scroll)/mapping.pixelsPerSecond)));}}
     onPointerUp={event=>{scrub.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onPointerCancel={()=>{scrub.current=null;}} onLostPointerCapture={()=>{scrub.current=null;}}>
