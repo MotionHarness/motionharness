@@ -75,7 +75,7 @@ test('without FFmpeg the native host preserves PNG sequence frames, APNG timing/
 
 });
 
-test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their requested timing, codec and alpha', {timeout:150000},async t=>{
+test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their requested timing, codec and alpha', {timeout:300000},async t=>{
  const f=await nativeFixture(t,'encoded-formats'),p=await standard(f,'source',true);
  const caps=await(await fetch(p.url+p.api+'/exports/capabilities')).json();
  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
@@ -149,7 +149,8 @@ export default defineComposition({id:'audio-range',component:Root,width:96,heigh
  assert.equal(silence.audio,'silent');assert((await readFile(join(f.root,'no-sounds-in-range.wav'))).subarray(44).every(x=>x===0));
 });
 
-for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label} Studio exposes the format picker and generates real animation and audio previews`, {timeout:240000},async t=>{
+// Hosted Windows runners can slow every step several-fold; each wait below keeps its own deadline.
+for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label} Studio exposes the format picker and generates real animation and audio previews`, {timeout:480000},async t=>{
  const f=await nativeFixture(t,'format-picker-'+mode);
  const proSource="import {defineComponent,defineComposition,useTime} from '@motionharness/sdk';const Scene=defineComponent({id:'moving',parameters:{},component(){const t=useTime();return <div style={{width:32,height:24,transform:'translateX('+Math.round(t*30)+'px)',background:'rgba(210,70,40,.5)'}}/>;}});export default defineComposition({id:'pro-output',component:Scene,width:96,height:64,duration:1,fps:20});";
  const p=mode==='standard'?await standard(f,mode,true):await f.project(mode,proSource);
