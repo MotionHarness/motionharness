@@ -21,7 +21,7 @@ export type AiMarkerServices={
  manage():void;
 };
 const Context=createContext<AiMarkerServices|null>(null);
-export function AiMarkerProvider({value,children}:{value:AiMarkerServices;children:ReactNode}){return <Context.Provider value={value}><AgentHookProvider request={value.request}>{children}</AgentHookProvider></Context.Provider>;}
+export function AiMarkerProvider({value,projectDirectory,children}:{value:AiMarkerServices;projectDirectory?:string;children:ReactNode}){return <Context.Provider value={value}><AgentHookProvider request={value.request} projectDirectory={projectDirectory}>{children}</AgentHookProvider></Context.Provider>;}
 export function useAiMarkers(){return useContext(Context);}
 export function markerTargetIdentity(target?:MarkerTarget):string{
  if(!target)return '';

@@ -64,7 +64,6 @@ test('mixed annotation files are atomic, readable and portable without changing 
  try{
   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.route('**/api/agent-sync',route=>route.fulfill({json:{enabled:true,agents:[{agent:'codex',configured:true}]}}));
   // A picture mark opens in place for a quick change; its full form, with the files, is
   // its card in Notes.
   const openCard=async()=>{
@@ -91,7 +90,6 @@ test('mixed annotation files are atomic, readable and portable without changing 
   assert.equal(await page.locator('.studio-note-editor .studio-marker-images > *').count(),2,'hidden screenshot does not appear among user attachments');
   await page.locator('.studio-marker-image-preview > img[alt="Image 1 preview"]').waitFor();
   await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'attachments.png')});
-  assert((await page.locator('.studio-marker-sync-card').boundingBox()).height<=42,'configured Hook UI should fit in one compact row');
   await comment.evaluate((element,{base64})=>{
    const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob(base64),value=>value.charCodeAt(0))],'green.png',{type:'image/png'}));
    element.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));

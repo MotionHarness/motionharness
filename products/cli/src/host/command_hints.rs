@@ -11,7 +11,21 @@ fn quote_posix(value: &str) -> String {
 }
 
 fn quote_powershell(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('\'');
+    for ch in value.chars() {
+        quoted.push(ch);
+        // PowerShell accepts typographic single quotes as string delimiters too.
+        if matches!(ch, '\'' | '‘' | '’' | '‚' | '‛') { quoted.push(ch); }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+pub(super) fn studio_open_retry(directory: &Path) -> String {
+    let path = directory.to_string_lossy();
+    let quoted = if cfg!(windows) { quote_powershell(&path) } else { quote_posix(&path) };
+    format!("mh open --browser {quoted}")
 }
 
 // Start-Process passes this command line directly to the native executable.
@@ -121,6 +135,7 @@ mod tests {
 
     #[test]
     fn powershell_passes_native_json_quotes_and_trailing_backslashes() {
+        assert_eq!(quote_powershell(r"C:\中文 project’s & assets"), r"'C:\中文 project’’s & assets'");
         assert_eq!(quote_windows_argument(r#"C:\project path\"#), "\"C:\\project path\\\\\"");
         assert_eq!(quote_windows_argument(r#"{"name":"a\"b","path":"C:\\x"}"#), r#""{\"name\":\"a\\\"b\",\"path\":\"C:\\x\"}""#);
         let command = command_for_shell(r#"C:\Program Files\author's\MotionHarness.exe"#,

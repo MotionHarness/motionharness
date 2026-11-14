@@ -45,6 +45,11 @@ export interface StudioContext extends ReturnType<ReturnType<typeof createStudio
   locked: boolean;
   preview: { displayed?: DisplayedFrame; error?: string };
 }
+export interface StandardViewState {
+  zoom: number;
+  pan: { x: number; y: number };
+  monitorMuted: boolean;
+}
 export interface StudioControlRequest {
   id: string;
   operation: StudioOperation | { type: 'project-transition'; phase: 'prepare' | 'resume' };
@@ -76,7 +81,7 @@ export interface ProjectSessionSnapshot<S extends HostProjectState = ProjectStat
 }
 export interface ProjectView {
   clientId: string;
-  read(): Pick<StudioContext,'revision'|'buildId'|'documentRevision'|'generation'|'locked'|'preview'|'playback'> & {projectType?: 'standard'|'pro'};
+  read(): Pick<StudioContext,'revision'|'buildId'|'documentRevision'|'generation'|'locked'|'preview'|'playback'> & {projectType?: 'standard'|'pro';standardView?: StandardViewState};
   dispatch(command: StudioControlRequest): void | Promise<void>;
   playbackFailed?(error: Error): void;
   cancelPlayback?(): void;

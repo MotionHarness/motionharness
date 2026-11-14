@@ -10,8 +10,9 @@ import { isTelemetryPreview, type StudioTelemetryController } from './telemetry-
 
 const disclosure = 'MotionHarness 默认开启使用统计与诊断，以稳定的随机安装 ID 关联固定的点击操作标识、编辑区域外的非文本按键代码、环境版本、性能和错误分类。不采集作品内容、文件路径或输入的文本内容。';
 const scope = '此设置由本机 CLI、Standard 和 Pro Studio 共用。关闭会停止采集和发送，并清除未发送事件，保留安装 ID。';
-const modalIsOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-state="closed"])'));
-function subscribeModal(listener: () => void) {
+// The first-use notice waits for dialogs and the non-modal quick-start tour.
+const overlayIsOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-state="closed"]), .studio-quick-start'));
+function subscribeOverlay(listener: () => void) {
   const observer = new MutationObserver(listener);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'data-state'] });
   return () => observer.disconnect();
@@ -26,7 +27,7 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
   const { text } = useStudioI18n();
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [open, setOpen] = useState(false);
-  const modalOpen = useSyncExternalStore(subscribeModal, modalIsOpen, () => true);
+  const overlayOpen = useSyncExternalStore(subscribeOverlay, overlayIsOpen, () => true);
   const [notice, setNotice] = useState<number | null>(null), [noticeError, setNoticeError] = useState(false);
   const seen = useRef<number | null>(null), presented = useRef<number | null>(null);
   const statusId = useId(), noticeId = useId();
@@ -36,9 +37,9 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
     }
   }, [state]);
   const configured = (state.kind === 'ready' || state.kind === 'updating' || state.kind === 'unavailable') && state.settings?.configured === true;
-  const visibleNotice = notice !== null && !modalOpen && configured;
+  const visibleNotice = notice !== null && !overlayOpen && configured;
   useEffect(() => {
-    if (!visibleNotice || notice === null || document.hidden || modalIsOpen() || presented.current === notice) return;
+    if (!visibleNotice || notice === null || document.hidden || overlayIsOpen() || presented.current === notice) return;
     presented.current = notice;
     let mounted = true;
     void controller.markNoticePresented(notice).catch(() => { if (mounted) setNoticeError(true); });

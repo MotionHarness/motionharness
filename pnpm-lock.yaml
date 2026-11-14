@@ -241,6 +241,9 @@ importers:
 
   packages/studio:
     dependencies:
+      '@floating-ui/dom':
+        specifier: 1.8.0
+        version: 1.8.0
       '@motionharness/core':
         specifier: workspace:*
         version: link:../core

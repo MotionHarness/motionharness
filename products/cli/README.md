@@ -73,7 +73,7 @@ MP4 导出默认用 2 个并行渲染 worker（每个一个独立的无头浏览
 实际数量还会受 CPU 核数、帧数和输出分辨率限制（所有 worker 合计不超过两帧 4K 的像素量）。PNG 导出始终用 1 个。
 导出浏览器为每个渲染进程保留最高 2 GiB 的图块预算（按需使用），等待完整合成并关闭延迟图像绘制。
 如果 Chromium 仍报告图块内存不足，任务会失败并清理结果，不会将缺块画面保存为成功的成片。
-Windows 10/11 x64 支持原生运行，并查找 LOCALAPPDATA、Program Files 下的 Chrome/Chromium。发行目标还包括 macOS（Apple Silicon 和 Intel）和 Ubuntu 24.04 x64。Linux 使用系统 FFmpeg／ffprobe（`sudo apt install ffmpeg`）；ProRes 需要 FFmpeg 7 或更新版。源码构建步骤见[仓库开发说明](../../README.md#linux-源码开发)。
+Windows 10/11 x64 支持原生运行，并查找 LOCALAPPDATA、Program Files 下的 Chrome/Chromium。发行目标还包括 macOS（Apple Silicon 和 Intel）和 Ubuntu 24.04（x64 / Arm64）。Linux 使用系统 FFmpeg／ffprobe（`sudo apt install ffmpeg`）；ProRes 需要 FFmpeg 7 或更新版。源码构建步骤见[仓库开发说明](../../README.md#linux-源码开发)。
 
 各发行平台统一使用 `npm install -g @motionharness/cli`，保留可选依赖。Intel Mac 使用 x64 版 Node.js。安装可使用 `--ignore-scripts`，不执行安装编译或运行时下载。macOS 和 Linux 入口通过 Node 22.15+ 的实验性 `process.execve()` 替换进程；缺少该 API 会提示升级。Windows 入口等待原生 `MotionHarness.exe`，透传输入输出及退出码。原生程序名为 `MotionHarness`／`MotionHarness.exe`，终端命令仍为 `mh`；改名前的版本可直接运行 `npm install -g @motionharness/cli@latest --include=optional` 更新。
 

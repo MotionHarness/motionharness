@@ -144,6 +144,7 @@ export function TimelineTransport({
     <>
       <Button data-telemetry-id="components.timeline.timeline-transport.button.001"
         ref={playButton}
+        data-quick-start-anchor="play"
         className="studio-transport-play"
         data-playing={state.playing || undefined}
         size="icon-sm"

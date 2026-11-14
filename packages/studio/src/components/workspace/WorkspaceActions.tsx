@@ -11,7 +11,7 @@ export function WorkspaceActions({undo,redo,openExport,exportLabel='导出'}:{
  return <>
   <Button data-telemetry-id="toolbar.undo" variant="ghost" size="icon" aria-label={text('撤销')} title={text('撤销')} disabled={!undo} onClick={undo}><Undo2/><span className="studio-action-label">{text('撤销')}</span></Button>
   <Button data-telemetry-id="toolbar.redo" variant="ghost" size="icon" aria-label={text('重做')} title={text('重做')} disabled={!redo} onClick={redo}><Redo2/><span className="studio-action-label">{text('重做')}</span></Button>
-  <Button data-telemetry-id="toolbar.export" aria-label={text(exportLabel)} title={text(exportLabel)} disabled={!openExport} onClick={openExport}><Download/><span className="studio-action-label">{text('导出')}</span></Button>
+  <Button data-telemetry-id="toolbar.export" data-quick-start-anchor="export" aria-label={text(exportLabel)} title={text(exportLabel)} disabled={!openExport} onClick={openExport}><Download/><span className="studio-action-label">{text('导出')}</span></Button>
  </>;
 }
 

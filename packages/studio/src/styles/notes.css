@@ -56,31 +56,11 @@
  .studio-notes-empty b{font-size:13.5px;font-weight:600;color:var(--studio-ink)}
  .studio-notes-empty p{margin:0}
 
- /* delivery to the Agent */
- .studio-notes-foot{flex:none;padding:10px 12px 12px;border-top:1px solid var(--studio-line)}
- .studio-notes-foot .studio-marker-agent-guide{display:grid;gap:8px}
- .studio-marker-sync-card{padding:0;border:0;background:transparent;box-shadow:none}
- /* one row: the status, then the actions (help, refresh, Hook manager, on/off) */
- .studio-marker-sync-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;flex-wrap:nowrap}
- .studio-marker-sync-title{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;overflow:hidden;flex-wrap:nowrap;font-size:12px;color:var(--studio-ink-2)}
- .studio-marker-sync-title>:is(b,[data-marker-sync-status]){white-space:nowrap}
- .studio-marker-sync-title>svg{display:none}
- .studio-marker-sync-title>b{font-weight:500;color:var(--studio-ink)}
- .studio-marker-sync-title::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--studio-faint)}
- .studio-marker-sync-card:has([data-marker-sync-status="已运行"]) .studio-marker-sync-title::before{background:var(--studio-ok);box-shadow:0 0 8px rgba(79,209,139,.7)}
- .studio-marker-sync-card:has(:is([data-marker-sync-status="未接通"],[data-marker-sync-status="等待运行"])) .studio-marker-sync-title::before{background:var(--studio-warn)}
- .studio-marker-sync-title>span{padding:0;background:transparent;font-size:11.5px;color:var(--studio-dim)}
- .studio-marker-sync-actions{display:flex;align-items:center;gap:2px;flex:none;flex-wrap:nowrap}
- .studio-marker-sync-actions [data-slot="button"]{height:24px;color:var(--studio-dim)}
- .studio-marker-sync-actions [data-slot="button"]:hover{color:var(--studio-highlight)}
- .studio-marker-sync-card>p{margin:4px 0 0;font-size:11.5px;line-height:1.5;color:var(--studio-dim)}
- .studio-marker-manual-guide details{border-radius:8px;background:rgb(var(--studio-neutral) / .03)}
- .studio-marker-manual-guide summary{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;list-style:none;cursor:pointer;font-size:12px;color:var(--studio-ink-2)}
- .studio-marker-manual-guide summary::-webkit-details-marker{display:none}
- .studio-marker-manual-guide summary b{font-weight:500}
- .studio-marker-manual-content{padding:0 10px 10px}
- .studio-marker-agent-example{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--studio-ink)}
- .studio-marker-agent-example>span{flex:1;min-width:0}
+ .studio-notes-foot{flex:none;padding:4px 10px;border-top:1px solid var(--studio-line)}
+ .studio-notes-prompt-hint{display:flex;align-items:flex-start;gap:4px;margin:4px 0 4px 6px}
+ .studio-notes-prompt-hint>p{flex:1;min-width:0;margin:0;font-size:10.5px;line-height:1.55;color:var(--studio-ink-2);opacity:.78}
+ .studio-notes-prompt-hint>[data-slot="button"]{margin-top:-4px;color:var(--studio-dim)}
+ .studio-notes-prompt-hint>[data-slot="button"]:hover{color:var(--studio-ink)}
 
  /* settings popover */
  .studio-notes-settings[data-slot="popover-content"]{width:300px;padding:0;overflow:hidden}

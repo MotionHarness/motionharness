@@ -9,6 +9,8 @@ EXTENDS Naturals
 \* invalidates session URLs but preserves the registered entry and project data.
 \* Requests, replies, checking drafts and navigation are separate actions. Page
 \* heartbeat availability rearms a bounded retry burst after the host returns.
+\* A draft includes unconfirmed marker edits and active marker gestures.
+\* Standard also guards active audio gestures; an unchanged marker form is not a draft.
 \* A failed/ambiguous edit is never replayed against the replacement session.
 \* Time/viewport storage and pixels are outside this model. The parent event
 \* loop and network requests eventually settle when the browser is awake.

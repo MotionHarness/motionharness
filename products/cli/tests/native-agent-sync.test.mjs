@@ -68,33 +68,38 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
-  // Agent sync sits at the foot of Notes, in Pro as in Standard.
-  const guide=page.getByRole('region',{name:'Automatic AI marker sync',exact:true});
-  const openSettings=()=>page.locator('[data-telemetry-id="dock.notes"]').click();
-  await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();await openSettings();
-  await guide.getByText('Waiting to run',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Turn off automatic sync',exact:true}).click();
-  await guide.getByText('Off',{exact:true}).waitFor();
+  const trigger=page.locator('[data-telemetry-id="topbar.agent-hooks"]');
+  const manager=page.getByRole('dialog',{name:'Automatic marker sync',exact:true});
+  const openManager=async()=>{
+   await page.getByRole('button',{name:'Project menu',exact:true}).click();
+   await page.getByRole('menuitem',{name:/^(Automatic marker sync|Reconnect marker sync)…$/}).click();
+   await manager.waitFor();
+  };
+  const claude=manager.getByRole('region',{name:'Claude Code',exact:true});
+  await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
+  await page.locator('[data-telemetry-id="dock.notes"]').click();
+  const notes=page.getByRole('region',{name:'Notes',exact:true});
+  await notes.getByRole('button',{name:'Copy marker prompt',exact:true}).waitFor();
+  assert.equal(await notes.locator('[data-marker-sync-status]').count(),0);
+  await openManager();
+  await manager.getByText(project.directory,{exact:true}).waitFor();
+  await claude.getByText('Configured',{exact:true}).waitFor();
+  assert.equal(await trigger.count(),0,'the bar stays clear before a Hook first runs');
+  await manager.getByRole('button',{name:'Turn off automatic sync',exact:true}).click();
+  await claude.getByText('Off',{exact:true}).waitFor();
   assert.equal(await context(),'');assert.equal((await f.run('hook','status')).enabled,false);
   assert.deepEqual((await run('inspect','--view','full')).document,before,'switching sync must not change markers, revision or history');
   assert.equal((await f.run('hook','install','--agent','claude-code')).enabled,false,'installation must preserve an opt-out');
-  await page.reload();await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();await openSettings();
-  await page.getByRole('button',{name:'Turn on automatic sync',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Turn on automatic sync',exact:true}).click();await guide.getByText('Waiting to run',{exact:true}).waitFor();
+  await page.reload();await openManager();
+  await manager.getByRole('button',{name:'Turn on automatic sync',exact:true}).click();
+  await claude.getByText('Configured',{exact:true}).waitFor();
   assert.match(await context(),/User request/);
-  const evidence=fileURLToPath(new URL('../../../.tmp/agent-sync/',import.meta.url));await mkdir(evidence,{recursive:true});
-  await page.screenshot({path:join(evidence,'studio-sync.png'),animations:'disabled'});
-  await page.keyboard.press('Escape');
-  const trigger=page.locator('[data-telemetry-id="topbar.agent-hooks"]');
-  assert.match(await trigger.getAttribute('aria-label'),/Codex · Not connected; Claude Code · Waiting to run; Kimi Code · Waiting to run/);
-  const logo=trigger.locator('[data-agent="codex"]');
-  await trigger.click();
-  const manager=page.getByRole('dialog',{name:'Agent Hook manager',exact:true});
+  const evidence=fileURLToPath(new URL('../../../.tmp/agent-sync-ui/',import.meta.url));await mkdir(evidence,{recursive:true});
   const codex=manager.getByRole('region',{name:'Codex',exact:true});
-  await codex.getByText(`Hook program not found: ${missingBinary}`,{exact:true}).waitFor();
+  await codex.getByText('The old Hook program is missing. Reconnect to use the current installation.',{exact:true}).waitFor();
   await codex.getByRole('button',{name:'Reconnect',exact:true}).click();
-  await codex.getByText('Waiting to run',{exact:true}).waitFor();
-  assert.equal(await logo.evaluate(el=>getComputedStyle(el,'::after').content),'""','pending logo has a visible slash');
+  await codex.getByText('Configured',{exact:true}).waitFor();
+  assert.equal(await trigger.count(),0,'configuring a Hook does not show the shortcut');
   const config=JSON.parse(await readFile(codexPath,'utf8'));
   assert.deepEqual(config.hooks.Stop,stop);
   assert.equal(config.hooks.UserPromptSubmit.length,1);
@@ -110,8 +115,8 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   await writeFile(join(offline,'document.json'),'{}');
   assert.equal(await submit(f,offline,'codex'),'','an empty project still stays quiet');
   await codex.getByText('Has run',{exact:true}).waitFor(); // updates without manual refresh or a receipt
-  assert.equal(await logo.evaluate(el=>getComputedStyle(el,'::after').content),'none','the Hook has run even without pending markers');
-  assert.equal(await trigger.locator('[data-agent="kimi-code"]').getAttribute('data-slashed'),'true','run status is per Agent');
+  await trigger.waitFor({state:'attached'});
+  await manager.getByRole('region',{name:'Kimi Code',exact:true}).getByText('Configured',{exact:true}).waitFor();
   assert.match(await submit(f,project.directory,'codex'),/User request/);
   config.hooks.UserPromptSubmit[0].hooks[0].timeout=8;
   await writeFile(codexPath,JSON.stringify(config));
@@ -132,13 +137,13 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   await page.screenshot({path:join(evidence,'hook-manager-pro.png'),animations:'disabled'});
   await page.reload();await trigger.click();
   await manager.getByRole('button',{name:'Resume automatic sync for Claude Code',exact:true}).click();
-  await manager.getByRole('region',{name:'Claude Code',exact:true}).getByText('Waiting to run',{exact:true}).waitFor();
+  await manager.getByRole('region',{name:'Claude Code',exact:true}).getByText('Configured',{exact:true}).waitFor();
   assert.match(await context('claude-code'),/User request/);
   // Direct setup from Studio merges a missing Hook into the existing config.
   await writeFile(join(f.env.KIMI_CODE_HOME,'config.toml'),"# retain this comment\nmodel = 'keep'\n");
   await manager.getByRole('button',{name:'Refresh sync status',exact:true}).click();
   await manager.getByRole('button',{name:'Set up Kimi Code',exact:true}).click();
-  await manager.getByRole('region',{name:'Kimi Code',exact:true}).getByText('Waiting to run',{exact:true}).waitFor();
+  await manager.getByRole('region',{name:'Kimi Code',exact:true}).getByText('Configured',{exact:true}).waitFor();
   const kimi=await readFile(join(f.env.KIMI_CODE_HOME,'config.toml'),'utf8');
   assert.match(kimi,/# retain this comment/);assert.match(kimi,/hook context --agent kimi-code/);
   assert.equal((await f.run('hook','install','--agent','kimi-code')).changed,false);
@@ -146,29 +151,30 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   const standard=await f.run('open',standardDirectory);
   await page.goto(standard.url+'/?lang=zh-CN');
   await page.locator('[data-studio-shell][data-mode="standard"]').waitFor();
-  await page.getByRole('button',{name:'Agent Hook 管理 · Codex · 已运行；Claude Code · 等待运行；Kimi Code · 等待运行',exact:true}).waitFor();
+  await page.getByRole('button',{name:'标记自动同步',exact:true}).waitFor();
   await trigger.click();
-  await page.getByRole('dialog',{name:'Agent Hook 管理',exact:true}).waitFor();
+  const standardManager=page.getByRole('dialog',{name:'标记自动同步',exact:true});
+  await standardManager.getByText(standard.directory,{exact:true}).waitFor();
   await page.screenshot({path:join(evidence,'hook-manager-standard.png'),animations:'disabled'});
   await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
   for(const width of [640,375]){
    await page.setViewportSize({width,height:800});
-   await page.waitForFunction(()=>document.querySelectorAll('.studio-agent-hook-logo').length===3);
+   await trigger.waitFor();
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert(await trigger.isVisible());
    const box=await trigger.boundingBox();assert(box&&box.x>=0&&box.x+box.width<=width,'Agent status stays on screen');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.screenshot({path:join(evidence,`hook-topbar-${width}.png`),animations:'disabled'});
    await trigger.click();
-   const narrowManager=page.getByRole('dialog',{name:'Agent Hook 管理',exact:true});
-   await narrowManager.waitFor();
-   await page.keyboard.press('Escape');await narrowManager.waitFor({state:'detached'});
+   await standardManager.waitFor();
+   await page.keyboard.press('Escape');await standardManager.waitFor({state:'detached'});
   }
   config.hooks.UserPromptSubmit[0].hooks[0].timeout=9;
   await writeFile(codexPath,JSON.stringify(config));
-  await trigger.click();
-  await page.getByRole('dialog',{name:'Agent Hook 管理',exact:true}).getByRole('region',{name:'Codex',exact:true}).getByText('等待运行',{exact:true}).waitFor();
-  assert.equal(await logo.getAttribute('data-slashed'),'true');
+  await page.getByRole('button',{name:'工程菜单',exact:true}).click();
+  await page.getByRole('menuitem',{name:'标记自动同步…',exact:true}).click();
+  await standardManager.getByRole('region',{name:'Codex',exact:true}).getByText('已配置',{exact:true}).waitFor();
+  assert.equal(await trigger.count(),0);
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
  await writeFile(join(f.env.MH_SETTINGS_DIR,'agent-sync.json'),'{broken');

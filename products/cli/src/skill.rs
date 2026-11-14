@@ -131,7 +131,16 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
         "For source changes: mh skill --reference pro --section \"Authoring rules\"\n",
         "Shared open, preview, render, checkpoint, pack and unpack commands remain the same.\n",
     );
-    let mut content = if list { String::new() } else if pro && reference.is_none() { pro_notice.to_owned() } else { read_file(&root, &relative)? };
+    let mut content = if list {
+        String::new()
+    } else {
+        let guide = read_file(&root, &relative)?;
+        if pro && reference.is_none() {
+            format!("{pro_notice}\n{}", section(&guide, "First handoff")?)
+        } else {
+            guide
+        }
+    };
     let mut index = Vec::new();
     if list {
         content = "# MotionHarness guide index\n\nRead the main guide: mh skill\nExplore Pro explicitly: mh skill --reference pro\n\n".into();

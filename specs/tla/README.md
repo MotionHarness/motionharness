@@ -2,7 +2,7 @@
 
 这些模型检查 MotionHarness 宿主的状态转换、并发交错和资源所有权。模型中的请求、版本、文件和工作线程使用小的有限集合；配置中的数量是检查边界，不是产品限制。通过检查只说明该边界和模型假设内的性质成立，不能直接证明 Rust、TypeScript 或浏览器实现正确。
 
-模型与实际实现之间通过源码映射、故障反例和定向回归测试保持对应。作者 API、场景代码和工程格式不需要了解 TLA+。
+模型是可选的设计分析工具，不属于提交、合入或发布要求；修改协议时以代码回归测试为准，需要分析复杂交错时再使用模型。模型可能落后于实现，使用前先核对开头的源码映射。作者 API、场景代码和工程格式不需要了解 TLA+。
 
 | 模型 | 协议边界 | 对应实现 |
 | --- | --- | --- |
@@ -44,9 +44,9 @@ Standard 音频参数编辑仅在默认构建管线确认场景不依赖 `mh.jso
 
 ## 随源码维护
 
-以下内容与对应实现一起进入 Git：本目录的 `.tla`、`.cfg` 和说明，`scripts/check-tla.mjs`、运行器测试，以及 `.github/workflows/tla.yml`。模型中的不变量、有限域和负向配置属于设计契约；一次运行的状态数量、截图或通过记录属于本地验收材料，不写进源码历史。TLC JAR、自动生成的反例、状态目录和日志统一保存在已忽略的 `.tmp/`。
+以下内容随源码保存：本目录的 `.tla`、`.cfg` 和说明，`scripts/check-tla.mjs`、运行器测试，以及 `.github/workflows/tla.yml`。一次运行的状态数量、截图或通过记录属于本地验收材料，不写进源码历史。TLC JAR、自动生成的反例、状态目录和日志统一保存在已忽略的 `.tmp/`。
 
-修改相关协议时按以下顺序执行：
+选择使用模型分析协议修改时，可按以下顺序：
 
 1. 找到上表中的模型，阅读开头的源码映射和假设，先运行相关检查作为基线。
 2. 先明确要改变的状态转换与应保持的性质；设计变化先更新模型并检查交错，再落实到实现。
@@ -67,7 +67,7 @@ Standard 音频参数编辑仅在默认构建管线确认场景不依赖 `mh.jso
 | 保存、Checkpoint 与重开恢复 | `pnpm check:tla RecoveryJournal BackgroundExport` |
 | Standard 音频显示行、缓存与 `.vmg` 保存恢复 | `pnpm check:tla StandardAudioLayout AudioLayoutPackage StudioControl EditProtocol RecoveryJournal BackgroundExport` |
 
-TLC 不会读取 Rust/TypeScript 并自动检查实现是否符合模型。只改代码而不核对模型，可能得到与实际行为无关的通过结果；模型维护和回归测试都属于相关修改的一部分。
+TLC 不会读取 Rust/TypeScript 并自动检查实现是否符合模型。模型通过不代表实现正确，也不能代替代码回归测试。
 
 `PreviewAdmission` 单独检查父页面发送边界：子页面处理同步重帧时，消息可能先积在浏览器通道内，不能只在接收后合并。每个预览最多一个已发送但未结算的帧请求，其余只保留最新目标；旧轮次的回执仍须释放发送额度，再决定是否接受画面。`unbounded` 保留发送所有目标的旧行为，`stale-credit` 检查过早拒绝旧回执造成新定位永远发不出去的活性反例。该模型假设已送达工作最终完成；无响应、失败和超时由 `PreviewRecovery` 另行检查，帧耗时与界面响应仍需真实跨站浏览器回归。`PreviewScheduler` 继续过量允许消息发送以独立检查宿主、版本与缓冲安全，不是三个模型的组合证明。
 
@@ -101,11 +101,11 @@ node --test scripts/check-tla.test.mjs
 
 ## CI
 
-[TLA+ protocol checks](../../.github/workflows/tla.yml) 在模型、检查脚本或相关宿主/预览/编辑目录发生变化的 PR、main 推送时运行，也支持手动触发。任务使用 Node 22.15 和 Java 17，先验证运行器，再运行全部模型及预期反例；不安装工作区依赖或构建产品。CI 的目录过滤比上表更宽，少量无关修改也可能触发模型检查，避免遗漏跨模块协议变化。
+[TLA+ protocol checks](../../.github/workflows/tla.yml) 只支持手动触发，不随 PR 或 main 推送自动运行，也不是必需检查。任务使用 Node 22.15 和 Java 17，先验证运行器，再运行全部模型及预期反例；不安装工作区依赖或构建产品。
 
 共享 CI 运行器的算力有波动，因此工作流通过 `TLA_TIMEOUT_MS=600000` 给每个配置最多 10 分钟，整个任务最多 20 分钟。本地默认仍为 180 秒。两者使用相同的模型、有限域、不变量和活性性质；超时仍判定失败，只有完整检查结束才能通过。
 
-失败时仅保留 TLC 文本日志作为 7 天的 Actions 诊断附件，不上传工具包或状态数据库。协议实现迁移到新目录时，同时更新本页映射和工作流路径。触发语义见 [GitHub 的路径过滤说明](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)。
+失败时仅保留 TLC 文本日志作为 7 天的 Actions 诊断附件，不上传工具包或状态数据库。
 
 ## 正向检查和反例检查
 

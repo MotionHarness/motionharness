@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectTypeInfo, type StudioProjectType } from "./ProjectTypeInfo.js";
 import { CommunityDialog } from "./CommunityDialog.js";
-import { AgentHookStatus } from "./AgentHookManager.js";
+import { AgentHookStatus, useAgentSync } from "./AgentHookManager.js";
 import type { ReactNode } from "react";
-import { ChevronDown, Download, FilePlus2, FolderOpen, FileInput, History, Info, Keyboard, Languages, Sun, Moon, RotateCw, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ChevronDown, Download, FilePlus2, FolderOpen, FileInput, History, Info, Keyboard, Languages, Sun, Moon, RotateCw, PanelRightClose, PanelRightOpen, ListRestart, CircleHelp } from "lucide-react";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
 import {
@@ -39,6 +39,8 @@ export function WorkspaceTopbar({
   actions,
   onDock,
   onThemeChange,
+  onQuickStart,
+  quickStartDisabled,
   dockOpen,
   dockId,
   onToggleDock,
@@ -57,6 +59,8 @@ export function WorkspaceTopbar({
   exportStatus?: ReactNode;
   actions: ReactNode;
   onThemeChange?(theme:StudioTheme): void;
+  onQuickStart?(opener:HTMLButtonElement|null): void;
+  quickStartDisabled?: boolean;
   onDock(tab: "history" | "global"): void;
   dockOpen?: boolean;
   dockId?: string;
@@ -69,6 +73,9 @@ export function WorkspaceTopbar({
   onRename?(title:string):Promise<void>|void;
 }) {
   const projectMenuButton=useRef<HTMLButtonElement>(null);
+  const agentSync=useAgentSync();
+  const openHookManager=agentSync?.request?agentSync.openManager:undefined;
+  const hookNeedsReconnect=agentSync?.sync?.enabled&&agentSync.sync.agents.some(agent=>agent.enabled!==false&&agent.issue?.code==='missingExecutable');
   const [communityOpen,setCommunityOpen]=useState(false);
   const [shortcutsOpen,setShortcutsOpen]=useState(false);
   const [performanceControls,setPerformanceControls]=useState<PerformanceControls|null>(null);
@@ -77,11 +84,11 @@ export function WorkspaceTopbar({
   const [writing]=useState(()=>{const first=!markWritten;markWritten=true;return first;});
   // Callback identity changes with parent renders; events must still use the
   // latest committed handlers without invalidating static chrome subtrees.
-  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename});
-  const exportOnClose=useRef(false);
-  const shortcutsOnClose=useRef(false);
-  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename};});
+  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart});
+  const afterMenuClose=useRef<{run():void;restoreFocus?:boolean}|null>(null);
+  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart};});
   const hasReopen=Boolean(onReopenProject),hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
+  const hasQuickStart=Boolean(onQuickStart);
   const {theme,setTheme}=useStudioTheme();
   const en=locale==="en";
   const brand=useMemo(()=><div className="studio-brand">
@@ -94,13 +101,12 @@ export function WorkspaceTopbar({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="studio-brand-menu-content" align="start" sideOffset={8} onCloseAutoFocus={event=>{
-        if(shortcutsOnClose.current){
-          shortcutsOnClose.current=false;
-          event.preventDefault();
-          setShortcutsOpen(true);
-        }
-        // Let the menu restore focus before a blocked export focuses its retry button.
-        if(exportOnClose.current){exportOnClose.current=false;callbacks.current.onExportProject?.();}
+        const action=afterMenuClose.current;
+        afterMenuClose.current=null;
+        if(!action)return;
+        // Dialogs own focus; an export can let the menu restore it first.
+        if(!action.restoreFocus)event.preventDefault();
+        action.run();
       }}>
         <div className="studio-brand-menu-head" role="presentation">
           <StudioMark width={34} height={21}/>
@@ -113,13 +119,16 @@ export function WorkspaceTopbar({
           <DropdownMenuItem data-telemetry-id="project.open-directory" disabled={projectBusy} onSelect={()=>callbacks.current.onLaunchProject?.("open",projectMenuButton.current)}><FolderOpen/>{text("打开工程")}</DropdownMenuItem>
           <DropdownMenuItem data-telemetry-id="project.import" disabled={projectBusy} onSelect={()=>callbacks.current.onLaunchProject?.("import",projectMenuButton.current)}><FileInput/>{text("导入工程文件")}</DropdownMenuItem>
         </>}
-        {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>{exportOnClose.current=true;}}><Download/>{text("导出工程")}</DropdownMenuItem>}
+        {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>{afterMenuClose.current={run:()=>callbacks.current.onExportProject?.(),restoreFocus:true};}}><Download/>{text("导出工程")}</DropdownMenuItem>}
         {hasReopen&&<DropdownMenuItem data-telemetry-id="project.reopen-menu" disabled={reopenBusy} onSelect={()=>callbacks.current.onReopenProject?.()}><RotateCw/>{text('重新打开当前工程')}</DropdownMenuItem>}
         <DropdownMenuSeparator/>
         <DropdownMenuItem data-telemetry-id="project.history" onSelect={() => callbacks.current.onDock("history")}><History />{text("版本与历史")}</DropdownMenuItem>
         <DropdownMenuItem data-telemetry-id="project.settings" onSelect={() => callbacks.current.onDock("global")}><Info />{text(projectType==="standard"?"工程信息":"工程设置")}</DropdownMenuItem>
         <DropdownMenuSeparator/>
-        <DropdownMenuItem data-telemetry-id="topbar.shortcuts" aria-haspopup="dialog" onSelect={()=>{shortcutsOnClose.current=true;}}>
+        {hasQuickStart&&<DropdownMenuItem data-telemetry-id="topbar.quick-start" disabled={quickStartDisabled} onSelect={()=>{afterMenuClose.current={run:()=>callbacks.current.onQuickStart?.(projectMenuButton.current)};}}>
+          <CircleHelp/>{text("快速上手")}
+        </DropdownMenuItem>}
+        <DropdownMenuItem data-telemetry-id="topbar.shortcuts" aria-haspopup="dialog" onSelect={()=>{afterMenuClose.current={run:()=>setShortcutsOpen(true)};}}>
           <Keyboard />{text("键盘快捷键")}
         </DropdownMenuItem>
         {performanceMenu}
@@ -135,10 +144,13 @@ export function WorkspaceTopbar({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {openHookManager&&<DropdownMenuItem data-telemetry-id="menu.marker-sync" aria-haspopup="dialog" onSelect={()=>{afterMenuClose.current={run:()=>openHookManager(projectMenuButton.current)};}}>
+          <ListRestart aria-hidden="true"/>{text(hookNeedsReconnect?"重新接入标记同步":"标记自动同步")+"…"}
+        </DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
     {hostActions}
-  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu]);
+  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect]);
   return (
     <PerformanceMenuSlot.Provider value={setPerformanceControls}>
     <StudioChrome className="studio-topbar" data-telemetry-region="topbar" role="banner">
@@ -156,7 +168,7 @@ export function WorkspaceTopbar({
       <div className="studio-top-actions">
         {exportStatus}
         {performanceControls?.trigger}
-        <AgentHookStatus/>
+        <AgentHookStatus menuButton={projectMenuButton}/>
         <Button data-telemetry-id="topbar.community" className="studio-community-pill" variant="outline" size="sm" title={text("加入内测群")} onClick={()=>setCommunityOpen(true)}><SunDot/><span>{text("加入内测群")}</span></Button>
         {actions}
         {hasDockToggle && <Button data-telemetry-id="topbar.dock" className="studio-topbar-control" variant="ghost" size="icon"

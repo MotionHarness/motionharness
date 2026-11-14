@@ -7,7 +7,8 @@
 
 ## 安装、用途提示与关闭
 
-官网的 Agent 安装提示词要求 Agent 先说明用途，再为自身运行：
+通用的 Agent 安装提示词只安装 CLI、检查环境并读取创作指南。需要自动同步时，可在 Studio
+中接入，也可使用官网教程中单独提供的接入提示词，让 Agent 先说明用途，再为自身运行：
 
 ```sh
 mh hook install --agent codex
@@ -15,15 +16,16 @@ mh hook install --agent codex
 mh hook status
 ```
 
-说明内容：每次发送新消息时，当前工程中待处理的 AI 标记和图层删除请求会自动
-进入 Agent 上下文；不会主动发起对话，可在 Studio 中关闭。首次安装流程包含此
-接入，不在每轮交互时重复弹窗。普通 `npm install -g` 仍只安装 CLI，不运行配置脚本。
+每次发送新消息时，当前工程中待处理的 AI 标记和图层删除请求会自动
+进入 Agent 上下文；不会主动发起对话，可在 Studio 中关闭。普通
+`npm install -g` 只安装 CLI，不运行配置脚本。
 
 安装命令合并用户级 Hook 配置，保留其他设置与 Hook，重复执行不重复注册。
 默认位置分别为 `~/.codex/hooks.json`、`~/.claude/settings.json`、
 `~/.kimi-code/config.toml`；尊重 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`KIMI_CODE_HOME`。
 JSON 配置保留其他字段，TOML 编辑保留注释与其他配置；格式错误时报告错误，不覆盖。
 `mh hook config --agent <agent>` 仍可用于只读查看模板。
+开发时用独立的 `CODEX_HOME` 和 `MH_SETTINGS_DIR` 验收临时构建，避免把临时程序写入日常接入配置。
 
 Codex 在「设置 → Hooks」中将条目显示为 `MotionHarness · Marker sync`，归在用户配置下。
 已有用户可在 Studio 里选择「重新配置」更新条目。新增或更新定义后，在 Codex 设置或
@@ -31,15 +33,15 @@ Codex 在「设置 → Hooks」中将条目显示为 `MotionHarness · Marker sy
 Kimi Code 重开会话。首版不覆盖 WorkBuddy、OpenCode 或云端编排。
 配置在能访问工程的执行环境执行，Agent 版本须支持命令 Hook。
 
-Standard 和 Pro 的 Studio 顶栏常驻显示已配置的 Agent 图标与运行状态，
-点击打开独立的「Agent Hook 管理」面板。标记设置、详情和 AI 标记管理面板也显示
-名称，并提供管理入口。多处入口共享状态。管理面板逐项显示 Codex、Claude Code、
-Kimi Code，可直接接入、更新配置、单独暂停或恢复，也可展开手动命令与配置文件位置。
+Standard 和 Pro 从 Studio 左上角工程菜单打开「标记自动同步」。有至少一个已成功运行
+且仍启用的 Hook 时，顶栏也显示一个小图标，点击打开同一面板。管理面板逐项显示
+Codex、Claude Code、Kimi Code，可接入、更新配置、单独暂停或恢复，也可展开手动命令与配置文件位置。
 写入配置仍须由用户在外部 Agent 完成必要的信任或会话重开。
 
-- **未接通**：没有配置，或本机 Hook 命令不可用。管理面板显示原因，例如旧程序路径已失效，并提供接入或重新接入入口。
-- **等待运行**：命令可用，当前 Hook 尚未在 MotionHarness 工程中成功运行。顶栏图标带斜线。
-- **已运行**：当前 Hook 已成功运行过，顶栏显示正常图标。
+- **未配置**：尚未接入这个 Agent。
+- **需要重新接入**：已经接入，但本机 Hook 命令不可用。旧程序丢失时，工程菜单显示「重新接入标记同步」，面板可用当前安装重新接入。
+- **已配置**：命令可用，当前 Hook 尚未在 MotionHarness 工程中成功运行。
+- **已运行**：当前 Hook 已成功运行过。
 
 面板打开、窗口重新获得焦点或手动刷新时会重新检查。等待首次运行时，可见的 Studio 会自动刷新。
 状态依据用户级配置和本机可见的可执行文件。Studio 没有继承 Agent 的配置目录环境变量时，仍会检查之前登记的配置文件。
@@ -63,7 +65,7 @@ macOS/Linux Hook 使用当前 MotionHarness 可执行文件的绝对路径，重
 重新配置会替换已知旧命令，不重复注册。已被外部 Agent 缓存的旧命令可能还需要
 信任或重开会话。`hook status` 的 `agents[].enabled` 是单独偏好；实际推送还取决于
 总开关、有效配置和平台信任。`connection` 的 `unavailable`、`pending`、`connected`
-分别表示命令不可用、等待运行和已运行；`issue` 给出失效原因。
+分别表示没有可用命令、命令可用但尚未成功运行、已经成功运行；`issue` 给出失效原因。
 `requiresUpdate` 与 `legacyBlocked` 用于提示旧配置。
 
 ## 多 Agent 同时使用
@@ -77,8 +79,8 @@ macOS/Linux Hook 使用当前 MotionHarness 可执行文件的绝对路径，重
 
 ## 运行状态
 
-在 MotionHarness 工程目录中向已经配置的 Agent 发送一条新消息。`UserPromptSubmit`
-触发后，只要 Hook 成功读取工程的标记，就会记录运行，包括没有待处理标记的情况。
+新建 Agent 聊天时，把工作目录选为「标记自动同步」面板显示的工程目录；已有使用该目录的聊天可以继续使用。
+发送消息触发 `UserPromptSubmit` 后，只要 Hook 成功读取工程的标记，就会记录运行，包括没有待处理标记的情况。
 Studio 会自动更新，也可以通过 `mh hook status` 查看。
 
 运行记录与 Agent、Hook 定义和可执行文件绑定。更改定义或替换程序后，下一次成功运行会
@@ -124,7 +126,7 @@ mh hook context --agent codex --project /absolute/path/to/project
 
 标记的 `attachments` 仅包含用户主动添加、按顺序排列的文件原件引用，允许任意文件类型；Hook 与 `marker list` 另外派生 `attachmentFiles=[{attachment,path}]`，提供 1 起始序号和当前工程内的绝对文件路径。自动截图单独保存为 `screenshot` 图片原件引用，派生 `screenshotFile` 路径，不显示在 Studio 附件中，也不参与用户附件编号或数量限制。Agent 使用看图工具读取截图和图片附件，使用适合的读取工具打开其他文件，再处理评论。文件编码不进入 Hook，上下文预算与超限补读规则保持不变。截图引用、附件内容与顺序变化参与快照哈希和请求版本校验，派生路径不参与哈希，也不保存进工程。
 
-Studio 保留普通评论输入，附件位于文本框上方，支持粘贴、拖入和选文件。图片显示缩略图并可悬停预览，其他文件显示图标、文件名和大小；预览失败不影响文件保存。同步区域收为状态行，启用与关闭入口保持可用，平台说明放入帮助提示。
+Studio 保留普通评论输入，附件位于文本框上方，支持粘贴、拖入和选文件。图片显示缩略图并可悬停预览，其他文件显示图标、文件名和大小；预览失败不影响文件保存。「修改单」保留「复制读取提示词」，可随时发给 Agent 手动读取，不显示同步状态。
 
 ## 删除请求
 

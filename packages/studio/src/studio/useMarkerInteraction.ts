@@ -197,5 +197,5 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
     setSelected:(markers:MarkerSelection[])=>{pause();selection.write(markers);},
     showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addTimelineMarker,addMarker,timeMarkers,
     showCanvas,showTimeline,setShowCanvas,setShowTimeline,openCreatedMarker,leaveMarker,keepMarker:clearHover,pinMarker,
-    drag,moving,displayMarkers:draft?.markers??timeMarkers,displaySelection:markerCreation?[{id:markerCreation.marker.id}]:draft?.selection??selected};
+    drag,moving,hasActiveGesture:()=>Boolean(gesture.current),displayMarkers:draft?.markers??timeMarkers,displaySelection:markerCreation?[{id:markerCreation.marker.id}]:draft?.selection??selected};
 }

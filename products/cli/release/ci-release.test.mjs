@@ -8,12 +8,12 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { writeTar } from './tar.mjs';
-import { addRepositoryToArchive, bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, provenanceArgument, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
+import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, provenanceArgument, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
 
 const version = '0.0.18', tag = `v${version}`, commit = 'a'.repeat(40), requestToken = 'mock-github-request-token';
 const entryName = '@motionharness/cli', prerequisiteNames = packageNames.filter(name => name !== entryName);
 const sdkName = '@motionharness/sdk', intelName = '@motionharness/cli-darwin-x64';
-const nativeNames = ['@motionharness/cli-darwin-arm64', intelName, '@motionharness/cli-win32-x64', '@motionharness/cli-linux-x64'];
+const nativeNames = ['@motionharness/cli-darwin-arm64', intelName, '@motionharness/cli-win32-x64', '@motionharness/cli-linux-x64', '@motionharness/cli-linux-arm64'];
 const idToken = [JSON.stringify({ alg: 'RS256' }), JSON.stringify({ repository_visibility: 'private' }), 'mock-signature'].map(value => Buffer.from(value).toString('base64url')).join('.');
 const npmCli = process.env.MH_RELEASE_NPM_CLI;
 const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken, RELEASE_REPOSITORY_VISIBILITY: 'private' });
@@ -42,11 +42,11 @@ function universalBinary() {
   }
   return bytes;
 }
-async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, sdkLicenseText } = {}) {
-  for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64']) {
+async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxArmMachine = 183, sdkLicenseText } = {}) {
+  for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']) {
     const [os, cpu] = platform.split('-'), mac = os === 'darwin', binary = Buffer.alloc(128);
     if (mac) { binary.writeUInt32LE(0xfeedfacf, 0); binary.writeUInt32LE(cpu === 'arm64' ? 0x0100000c : intelCpu, 4); }
-    else if (os === 'linux') { binary.writeUInt32BE(0x7f454c46, 0); binary[4] = 2; binary[5] = 1; binary.writeUInt16LE(3, 16); binary.writeUInt16LE(linuxMachine, 18); }
+    else if (os === 'linux') { binary.writeUInt32BE(0x7f454c46, 0); binary[4] = 2; binary[5] = 1; binary.writeUInt16LE(3, 16); binary.writeUInt16LE(cpu === 'arm64' ? linuxArmMachine : linuxMachine, 18); }
     else { binary.writeUInt16LE(0x5a4d, 0); binary.writeUInt32LE(64, 0x3c); binary.writeUInt32LE(0x4550, 64); binary.writeUInt16LE(0x8664, 68); binary.writeUInt16LE(0x20b, 88); }
     const native = `@motionharness/cli-${platform}`;
     const names = platform === 'darwin-arm64' ? [sdkName, native, entryName, bridgePackageName] : [native], packages = [];
@@ -176,16 +176,6 @@ test('bridge audit rejects missing runtimes, wrong CLI compatibility, native sli
   }
 }));
 
-test('repository annotation preserves the audited payload and npm tarball file inventory', () => temporary(async root => {
-  const artifacts = await fixtures(root), original = artifacts.packages.find(item => item.name === intelName);
-  const output = join(root, 'annotated'); await mkdir(output);
-  const packed = await addRepositoryToArchive(original.path, output), actual = await inspectArchive(join(output, packed.filename));
-  assert.equal(actual.manifest.repository.url, repositoryUrl); assert.equal(actual.manifest.repository.directory, 'products/cli');
-  assert.deepEqual([...actual.files.keys()].sort(), original.files);
-  const before = await inspectArchive(original.path);
-  for (const [path, item] of before.files) if (path !== 'package.json') assert.deepEqual(actual.files.get(path).bytes, item.bytes);
-}));
-
 test('actual tarballs, commit, platform, file inventory, checksums and exact entry dependencies are verified', () => temporary(async root => {
   await fixtures(root);
   const reportPath = join(root, 'darwin-arm64/release-artifact.json'), original = JSON.parse(await readFile(reportPath));
@@ -210,6 +200,12 @@ test('publication requires an Intel artifact containing an x64 binary', () => te
 
 test('a Linux artifact cannot publish an ARM executable labeled x64', () => temporary(async root => {
   await assert.rejects(fixtures(root, { linuxMachine: 183 }), /x64 ELF/);
+}));
+
+test('Linux Arm64 requires its own artifact and rejects x64 ELF payloads', () => temporary(async root => {
+  await assert.rejects(fixtures(root, { linuxArmMachine: 62 }), /arm64 ELF/);
+  await rm(join(root, 'linux-arm64/release-artifact.json'));
+  await assert.rejects(verifyArtifacts(root, { tag, commit }), /linux-arm64/);
 }));
 
 test('registry failures, conflicting content and latest downgrade block the entire publication batch', () => temporary(root => mockRegistry(async (state, registryUrl) => {
@@ -355,9 +351,10 @@ test('workflow has a tag-only trigger and one Linux OIDC publication job without
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.jobs.build.strategy['fail-fast'], false); assert.equal(workflow.jobs.build['timeout-minutes'], 90);
   const builds = workflow.jobs.build.strategy.matrix.include;
-  assert.deepEqual(builds.map(item => item.platform), ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64']);
+  assert.deepEqual(builds.map(item => item.platform), ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']);
   assert.deepEqual(builds.find(item => item.platform === 'darwin-x64'), { platform: 'darwin-x64', runner: 'macos-15-intel', target: 'x86_64-apple-darwin' });
   assert.deepEqual(builds.find(item => item.platform === 'linux-x64'), { platform: 'linux-x64', runner: 'ubuntu-24.04', target: 'x86_64-unknown-linux-gnu' });
+  assert.deepEqual(builds.find(item => item.platform === 'linux-arm64'), { platform: 'linux-arm64', runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-gnu' });
   assert.deepEqual(workflow.jobs.publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), builds.map(item => item.platform));
   const sdk = workflow.jobs.build.steps.find(step => step.with?.repository === 'AcademySoftwareFoundation/openfx');
   assert.equal(sdk.if, "matrix.platform == 'darwin-arm64'");
@@ -372,7 +369,11 @@ test('workflow has a tag-only trigger and one Linux OIDC publication job without
   assert(steps.some(step => step.run?.includes('npm@' + npmVersion)));
   const publish = workflow.jobs.publish.steps.find(step => step.run?.includes('ci-release.mjs publish'));
   assert.equal(publish.env.RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
-  assert(steps.every(step => !step.run || !/node --test|pnpm check|test:run/.test(step.run)));
+  const browserChecks = steps.filter(step => step.run?.includes('node --test'));
+  assert.equal(browserChecks.length, 1);
+  assert.equal(browserChecks[0].if, "matrix.platform == 'linux-arm64'");
+  assert.equal(browserChecks[0].run, 'node --test products/cli/tests/native-studio-export-delivery.test.mjs');
+  assert(steps.every(step => !step.run || !/pnpm check|test:run/.test(step.run)));
 });
 
 test('an actual SDK archive with an incomplete license is rejected despite valid metadata and checksums', () => temporary(async root => {

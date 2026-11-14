@@ -38,7 +38,8 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
   const stage = await mkdtemp(join(output, '.npm-assembly-'));
   const artifacts = [];
   try {
-    const shared = { repository: { type: 'git', url: repositoryUrl, directory: 'products/cli' }, version: source.version, license: source.license, type: 'module', engines: source.engines,
+    const shared = { version: source.version, license: source.license, type: 'module', engines: source.engines,
+      repository: { type: 'git', url: repositoryUrl, directory: 'products/cli' },
       publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' } };
     const platformName = platforms[`${platform.os}-${platform.cpu}`];
     const manifests = [

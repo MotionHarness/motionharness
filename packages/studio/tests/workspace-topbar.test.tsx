@@ -19,7 +19,7 @@ it.each([
  vi.spyOn(navigator,'platform','get').mockReturnValue(platform);
  const user=userEvent.setup(),name=locale==='en'?'Performance diagnostics':'性能诊断';
  const props={title:'Demo',projectType,saveStatus:'Saved',onDock:vi.fn()};
- const request=async<T,>()=>({enabled:true,agents:[{agent:'codex',configured:true}]} as T);
+ const request=async<T,>()=>({enabled:true,agents:[{agent:'codex',configured:true,connection:'connected'}]} as T);
  const wrap=(diagnostics:boolean)=><StudioI18nProvider locale={locale}><StudioThemeProvider><AgentHookProvider request={request}><WorkspaceTopbar {...props}
    actions={diagnostics?<PerformancePanel context={{projectType,buildId:'menu',revision:1,width:320,height:180,fps:30,duration:2}} locked={false} startPlayback={()=>{}}/>:null}/></AgentHookProvider></StudioThemeProvider></StudioI18nProvider>;
  const view=render(wrap(true));

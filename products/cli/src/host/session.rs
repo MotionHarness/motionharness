@@ -419,12 +419,17 @@ impl Session {
             if !matches!(&result, Ok(Ok(()))) {
                 self.studios.lock().await.browser_open_failed(time);
             }
-            result.with_context(|| format!("Browser launch failed. Studio URL: {url}"))?
-                .with_context(|| format!("Could not open the default browser. Studio URL: {url}"))?;
+            result
+                .context("Browser launch task failed")
+                .and_then(|result| result.context("Could not open Studio in the default browser"))
+                .map_err(|error| super::errors::StudioOpenFailure::browser(error, &url))?;
         }
         if wait && (launched || browser["status"] == "opening") {
             browser = super::studio::wait_for_browser(&self.studios, &self.cancel, &url, Duration::from_secs(30)).await?;
             if launched && browser["status"] == "reused" { browser["status"] = json!("opened"); }
+        } else if launched {
+            // The system accepted the launch request; no page has confirmed its connection.
+            browser["status"] = json!("opening");
         }
         Ok(browser)
     }

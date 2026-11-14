@@ -82,12 +82,11 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
   setPreviewTime(edge==='start'?next.start:exportSampleTime(next,fps));
  };
  const changeBoundary=(edge:'start'|'end',value:string)=>{playback.pause();setBoundaries(current=>({...current,[edge]:value}));setTimeError('');};
- const chooseRef=useRef(chooseDestination);chooseRef.current=chooseDestination;
  const choose=async()=>{
-  if(!chooseRef.current||choosingRef.current||lockedRef.current)return null;
+  if(!chooseDestination||choosingRef.current||lockedRef.current)return null;
   playback.pause();choosingRef.current=true;setChoosing(true);setError('');setPickerIssue(null);
   try{
-   const selected=await chooseRef.current(format);
+   const selected=await chooseDestination(format);
    if(selected)setOutput(selected);
    else if(!output)setPickerIssue('');
    return selected;

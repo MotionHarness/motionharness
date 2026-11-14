@@ -60,11 +60,12 @@
     "test:run": "vitest run tests"
   },
   "dependencies": {
-    "@motionharness/sdk": "workspace:*",
+    "@floating-ui/dom": "1.8.0",
     "@motionharness/core": "workspace:*",
+    "@motionharness/project-format": "workspace:*",
+    "@motionharness/sdk": "workspace:*",
     "@motionharness/ui": "workspace:*",
-    "lucide-react": "1.47.0",
-    "@motionharness/project-format": "workspace:*"
+    "lucide-react": "1.47.0"
   },
   "peerDependencies": {
     "react": ">=19 <20",

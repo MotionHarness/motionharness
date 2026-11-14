@@ -19,7 +19,11 @@ const PACKAGE: &str = "@motionharness/cli";
 const PLATFORM: &str = if cfg!(windows) {
     "@motionharness/cli-win32-x64"
 } else if cfg!(target_os = "linux") {
-    "@motionharness/cli-linux-x64"
+    if cfg!(target_arch = "aarch64") {
+        "@motionharness/cli-linux-arm64"
+    } else {
+        "@motionharness/cli-linux-x64"
+    }
 } else if cfg!(target_arch = "x86_64") {
     "@motionharness/cli-darwin-x64"
 } else {

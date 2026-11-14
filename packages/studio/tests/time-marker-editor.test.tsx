@@ -31,6 +31,21 @@ it('assigns an existing project type to one marker without changing other marker
  fireEvent.keyDown(ui.getByRole('combobox',{name:'AI 标记类型'}),{key:'ArrowDown'});fireEvent.keyDown(await ui.findByRole('option',{name:'旁白'}),{key:'Enter'});fireEvent.click(ui.getByRole('button',{name:'保存'}));
  await waitFor(()=>expect(close).toHaveBeenCalled());expect(listCompositionMarkers(doc,schema).map(marker=>[marker.color,marker.kind])).toEqual([['#169cff','旁白'],['#ff3c38','切换']]);expect(doc.timeMarkers!.cut2).toEqual(other);expect(doc.markerTypes).toEqual(types);
 });
+it.each(['','New comment'])('does not persist restored type names when saving %j',async notes=>{
+ let doc=fixture();const before=doc,close=vi.fn();
+ const command=vi.fn(async(_,body)=>{doc=editCompositionMarkers(doc,schema,body);return {document:doc};});
+ const ui=render(<UiProvider><TimeMarkerEditor document={doc} schema={schema} composition={composition} target={{id:'cut'}} close={close} locked={false} time={1} select={()=>{}} resources={{} as any} preview={vi.fn()} command={command}/></UiProvider>);
+ fireEvent.click(ui.getByRole('button',{name:'编辑类型'}));
+ const name=ui.getByLabelText('AI 标记类型名称');
+ fireEvent.change(name,{target:{value:'Temporary name'}});
+ fireEvent.change(name,{target:{value:'切换'}});
+ expect(ui.container.querySelector('[data-studio-draft="true"]')).toBeNull();
+ if(notes)fireEvent.change(ui.getByLabelText('AI 标记评论'),{target:{value:notes}});
+ fireEvent.click(ui.getByRole('button',{name:'保存'}));
+ await waitFor(()=>expect(close).toHaveBeenCalled());
+ if(notes){expect(command).toHaveBeenCalledOnce();expect(command.mock.calls[0][1].types).toEqual({});expect(doc.timeMarkers!.cut.notes).toBe(notes);}
+ else {expect(command).not.toHaveBeenCalled();expect(doc).toBe(before);}
+});
 it('lists named, unnamed and custom project types, including types not currently used by a marker',async()=>{
  Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
  const initial=fixture();

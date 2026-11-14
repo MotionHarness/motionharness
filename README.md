@@ -14,7 +14,7 @@ SDK 自有代码采用 MIT；CLI、Studio 和公开本地模块的自有代码�
 
 ## 开发
 
-SDK 与 CLI 的 Node.js 最低版本统一为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04 x64；浏览器使用 Chrome/Chromium。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
+SDK 与 CLI 的 Node.js 最低版本统一为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04（x64 / Arm64）；浏览器使用 Chrome/Chromium。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
 
 Standard 和 Pro 都可以导出 MP4（H.264、H.265）、ProRes MOV（422、422 HQ、4444、4444 XQ）、GIF 和动态 WebP。这些选项取决于 FFmpeg 实测可用的编码器；ProRes 需要 FFmpeg 7 或更新版。macOS 和 Windows 发行包内置 LGPL FFmpeg／ffprobe，对应源码、补丁和构建方法随包保存在 `licenses/media`。Linux 使用系统工具，可用 `sudo apt install ffmpeg` 安装。各平台均可用 `MH_FFMPEG`／`MH_FFPROBE` 指定兼容的替代程序。
 
@@ -31,7 +31,7 @@ pnpm check:pr
 - `pnpm check` 构建、类型检查、常规测试、独立 SDK 消费及发行规则检查。
 - `pnpm check --browser` 增加新 React 创作、编辑、实时修改和 Checkpoint 验收。
 - `pnpm check --capture` 再运行真实 PNG/MP4 输出、取消和故障恢复。
-- `pnpm check:tla` 独立检查宿主协议的 TLA+ 模型及预期反例；需要 Java，支持按模型名运行。相关协议修改前后运行对应模型，相关 PR 和 main 更新另有独立 CI。模型、维护流程与适用边界见 [模型说明](specs/tla/README.md)。
+- `pnpm check:tla` 是可选的宿主协议 TLA+ 模型检查工具，需要 Java，支持按模型名运行，不属于提交或合入要求。模型说明见 [specs/tla](specs/tla/README.md)。
 - 动效工程使用 `mh open <工程目录>` 打开 Studio。`mh new <新目录>` 默认创建 Standard；`--type pro` 创建独立 Pro 工程。
 - `pnpm prepare:public --out .tmp/public-candidate` 生成完整本地产品的公开源码候选，具体边界和独立验收见[公开候选说明](docs/public-repository.md)。
 - `pnpm release:cli:npm --candidate --out .tmp/mh-candidate` 构建当前平台的 npm 安装候选，不自动发布。
@@ -41,7 +41,7 @@ pnpm check:pr
 ### Linux 源码开发
 
 Linux 使用上面的 Node.js、pnpm 和 Rust 工具链，并安装 Chrome 或 Chromium。
-`pnpm build` 构建共享包、浏览器 WASM 编辑内核和开发版原生 CLI。Ubuntu 24.04 x64 也可直接用 npm 安装发行包。
+`pnpm build` 构建共享包、浏览器 WASM 编辑内核和开发版原生 CLI。Ubuntu 24.04（x64 / Arm64） 也可直接用 npm 安装发行包。
 
 ```sh
 pnpm build

@@ -3,16 +3,17 @@ import {ProSplitEditor} from '../components/canvas/ProSplitMarkers.js';
 import {createRoot} from 'react-dom/client';
 import {flushSync,createPortal} from 'react-dom';
 import {useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
+import type {ReactNode} from 'react';
 import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
 import {PerformancePanel} from '../components/performance/PerformancePanel.js';
 declare const __MH_PERF__:boolean;
-import {monitorState} from '../studio/monitor-state.js';
+import {monitorState,type MonitorState} from '../studio/monitor-state.js';
 import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
 import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {Button} from '@motionharness/ui/button';
-import {getLocale,initializeBrowserI18n,setLocale,subscribeLocale} from '@motionharness/core/i18n';
+import {getLocale,initializeBrowserI18n,setLocale,subscribeLocale,t} from '@motionharness/core/i18n';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
 import {StudioThemeProvider,StudioChrome} from '../lib/theme.js';
@@ -76,6 +77,7 @@ export interface StandardWorkspaceView {
 interface Actions {
   request:StudioRequest;
   telemetry:StudioTelemetryController;
+  hostActions?:ReactNode;
   acknowledgeWelcome?():Promise<void>;
   track?(work:Promise<void>):Promise<void>;
   flushWrites():Promise<void>;
@@ -147,18 +149,18 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
-  function MonitorFeedback({view:{state,localError,disconnected,recovery}}:{view:StandardWorkspaceView}){
-    const error=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.error);
+  function MonitorFeedback({view:{state,localError,disconnected,recovery},status}:{view:StandardWorkspaceView;status:MonitorState}){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    const frame=useSyncExternalStore(subscribeCanvas,readCanvas,readCanvas);
-    const status=monitorState({hasFrame:Boolean(frame&&frame.generation===state.generation),
-      preparing:Boolean(state.preparing||!state.sourceCurrent||state.historyOperation?.kind==='restore'),
-      disconnected,error:recovery?.error||state.error||localError||error});
     return <MonitorStatus state={status} busy={recovery?.pending||starting}
-      retry={disconnected?actions.reopen:()=>actions.playback(error&&!state.error&&!localError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
+      retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!localError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}:{view:StandardWorkspaceView}) {
     const {state,locked}=view,{text,locale}=useStudioI18n();
+    const hasCurrentFrame=()=>{const frame=readCanvas();return Boolean(frame&&frame.generation===state.generation);};
+    const hasFrame=useSyncExternalStore(subscribeCanvas,hasCurrentFrame,hasCurrentFrame);
+    const playbackError=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.error);
+    const monitor=monitorState({hasFrame,preparing:Boolean(state.preparing||!state.sourceCurrent||state.historyOperation?.kind==='restore'),
+      disconnected:view.disconnected,error:view.recovery?.error||state.error||view.localError||playbackError});
     // The transport may retain a play intent while reconnecting. The playback
     // effect follows the actual controller and shares Pro's local preferences.
     const playing=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.playing);
@@ -230,10 +232,11 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
       editor={splitMarker?{id:splitMarker.id,close:dialogs.closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={dialogs.types} revision={state.document.revision} locked={locked} creation={dialogs.marker.markerCreation} registerSave={dialogs.marker.registerMarkerSave} select={time=>actions.playback({type:'seek',time})} close={close} command={actions.command} {...dialogs.access}/>} : undefined}
-    ><AiMarkerProvider value={dialogs.aiMarkers}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
+    ><AiMarkerProvider value={dialogs.aiMarkers} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
       hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
-      hostActions={<TelemetryControls controller={actions.telemetry}/>}
+      hostActions={<><TelemetryControls controller={actions.telemetry}/>{actions.hostActions}</>}
       acknowledgeWelcome={actions.acknowledgeWelcome}
+      quickStartReady={monitor.phase==='normal'}
       locked={locked} projectBusy={locked} onExportProject={()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
       onLaunchProject={(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'})}
       onReopenProject={()=>invoke(actions.reopen)} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
@@ -251,10 +254,10 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       inspector={null} settings={settingsPanel} history={history}
       notes={<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
         locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
-        creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access} request={actions.request}/>}
+        creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
       canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}
-      canvasNotice={<><MonitorFeedback view={view}/>
+      canvasNotice={<><MonitorFeedback view={view} status={monitor}/>
         {playing&&slow&&<PlaybackNotice sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}</>}
       stageBusy={Boolean(state.preparing)}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
@@ -336,8 +339,10 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     hasPending(){return Boolean(interactions?.pending);},
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
-        if(!options?.discardDraft&&(interactions?.hasOpenInput()||container.querySelector('[data-gesture-active="true"]')))
-          throw new Error('请先确认或取消当前编辑，再重新打开工程。');
+        // Open marker forms can be read-only in practice. Protect their changes,
+        // including marker settings rendered in the local page's UI portal.
+        if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"]')))
+          throw new Error(t('请先确认或取消当前编辑，再重新打开工程。'));
       };
       check();
       try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}

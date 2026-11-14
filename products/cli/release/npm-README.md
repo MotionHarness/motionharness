@@ -1,7 +1,7 @@
 # MotionHarness CLI
 
 Install the CLI with npm on macOS (Apple Silicon or Intel), Windows 10/11 x64,
-or Ubuntu 24.04 x64:
+or Ubuntu 24.04 (x64 / Arm64):
 
 Some versions are published for only one platform. Install a version that includes
 your platform; if `latest` omits it, select an older compatible version explicitly
@@ -45,10 +45,11 @@ configuration status and an off switch; reinstalling preserves a previous opt-ou
 
 `@motionharness/cli` provides the `mh` command and selects an exactly matching
 platform package. `@motionharness/cli-darwin-arm64` and
-`@motionharness/cli-darwin-x64` and `@motionharness/cli-linux-x64` contain `MotionHarness`;
+`@motionharness/cli-darwin-x64`, `@motionharness/cli-linux-x64` and
+`@motionharness/cli-linux-arm64` contain `MotionHarness`;
 `@motionharness/cli-win32-x64` contains `MotionHarness.exe`. The native process uses
 this full product name; the command remains `mh`. Install the main package
-for the command. The Linux package targets x64 with glibc. Keep optional dependencies enabled. Installation works with
+for the command. The Linux packages target x64 and Arm64 with glibc. Keep optional dependencies enabled. Installation works with
 `--ignore-scripts`: there are no postinstall hooks or extra binary downloads.
 
 For installations predating this native filename, update with
@@ -64,11 +65,15 @@ on demand. Normal opening/editing commands automatically open or reuse Studio
 once per session, initially paused, without waiting for its connection. `preview`,
 `render` and `render plan` stay in the background even on first preparation; a
 later normal command can still open Studio once. Use `mh open` to present a new
-runnable project. Edits and exports keep the
+runnable project. The interactive Studio shows Quick Start once when the first
+project's preview is ready. Edits and exports keep the
 user's page open and do not reopen a closed tab. Set `MH_NO_BROWSER=1` for batch
 or server use. `mh open --browser` explicitly reopens or reuses Studio and waits
-for its connection, even with automatic opening disabled. Browser launch failure
-reports the Studio URL without failing preparation or export.
+for its connection, even with automatic opening disabled. If the browser fails
+to launch or connect, the explicit command exits nonzero and includes the Studio
+URL in its error report so it can be opened directly. Automatic browser launch
+failure does not fail project preparation. If local network permission is
+denied, `mh open` reports a command to open the same project from your terminal.
 `mh status` and `mh close` inspect or release the current project; `mh daemon
 status` lists all projects and `mh daemon stop` explicitly stops everything.
 A session closes after 30 idle minutes without connected Studios or running work.

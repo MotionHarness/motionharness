@@ -30,7 +30,7 @@ try {
   const pnpmVersion = (await command('pnpm', ['--version'], { cwd: workspace, env, capture: true })).stdout.trim();
   if (pnpmVersion !== '10.33.0') throw new Error('Release assembly requires the workspace pnpm 10.33.0');
   await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
-  await command('pnpm', ['--filter-prod', '@motionharness/cli^...', 'run', 'build'], { cwd: workspace, env, timeoutMs: 1800000 });
+  await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
   const cargo = process.env.MH_CARGO || 'cargo', rustc = (await command('rustc', ['-vV'], { cwd: workspace, env, capture: true })).stdout;
   if (!rustc.includes(`host: ${platform.target}`)) throw new Error('Rust host must match this tested platform');
   const graph = await dependencyGraph(cliRoot), inventory = await copyDependencyGraph(graph, stage);

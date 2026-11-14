@@ -12,6 +12,7 @@ vi.mock('../src/components/moments/OpeningBall.js', () => ({ OpeningBall: () => 
 const controllers: StudioTelemetryController[] = [];
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
 });
@@ -22,7 +23,7 @@ async function mount(options: { locale?: 'zh-CN' | 'en'; mode?: 'standard' | 'pr
   const controller = create(); await controller.refresh();
   const ui = render(<StudioI18nProvider locale={options.locale ?? 'zh-CN'}><StudioThemeProvider persist={false}>
     <WorkspaceShell locked={false} projectType={options.mode ?? 'pro'} title="Project" canvas={() => <div>Frame</div>} inspector={null} settings={null} history={null}
-      actions={null} saveStatus={null} transport={null} timeline={null} acknowledgeWelcome={options.welcome} hostActions={<TelemetryControls controller={controller}/>}/>
+      actions={null} saveStatus={null} transport={null} timeline={null} acknowledgeWelcome={options.welcome} quickStartReady={Boolean(options.welcome)} hostActions={<TelemetryControls controller={controller}/>}/>
   </StudioThemeProvider></StudioI18nProvider>);
   return { controller, ui };
 }
@@ -47,11 +48,15 @@ it('does not claim a failed disable succeeded and offers a retry', async () => {
   fireEvent.click(control('telemetry.disable-retry')); await waitFor(() => expect(screen.getByText('使用统计已关闭')).toBeTruthy());
 });
 
-it('shows the Studio notice after the existing tutorial, without creating another modal or moving focus', async () => {
+it('shows the Studio notice after the quick-start tour, without creating another modal or moving focus', async () => {
   const host = telemetryHost({ ...enabledPolicy(), notice: { state: 'pending', version: 1 } }); await mount({ welcome: async () => {} });
-  expect(screen.getByRole('dialog', { name: '用标记向 Agent 说明修改需求' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '欢迎使用 MotionHarness' })).toBeTruthy();
   expect(document.querySelector('[data-telemetry-id="telemetry.notice.acknowledge"]')).toBeNull(); expect(host.notices).toHaveLength(0);
-  fireEvent.click(control('studio.welcome.acknowledge'));
+  fireEvent.click(control('studio.quick-start.begin'));
+  await waitFor(() => expect(document.querySelector('.studio-quick-start')).toBeTruthy());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.querySelector('[data-telemetry-id="telemetry.notice.acknowledge"]')).toBeNull(); expect(host.notices).toHaveLength(0);
+  fireEvent.click(control('studio.quick-start.skip'));
   const acknowledge = await screen.findByRole('button', { name: '知道了' });
   expect(screen.queryByRole('dialog')).toBeNull(); expect(screen.getByRole('region', { name: '使用统计与诊断' })).toBeTruthy();
   expect(document.activeElement).not.toBe(acknowledge); await waitFor(() => expect(host.notices).toEqual([{ version: 1 }]));

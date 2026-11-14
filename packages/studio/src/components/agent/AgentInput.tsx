@@ -223,7 +223,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  return <div ref={pair} className="studio-agent-pair" data-mh-ui-glass="default" data-state={state} data-pointing={pointing||held||undefined} onMouseDown={writeHere}>
   {/* Picking widens this key over the note bubble; writing widens the note over the key. */}
   <div className="studio-agent-point-bubble">
-   <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
+   <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-quick-start-anchor="pick" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
     disabled={locked} title={text(showPointShortcut?'点选标记（M）':'点选标记')} onClick={()=>onPointingChange(!pointing)}>
     <svg className="studio-agent-point-glyph" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M1.5 6V1.5H6M14.5 10v4.5H10"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/></svg>
     {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></span>
@@ -231,7 +231,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
      :<><span>{text('点选标记')}</span>{showPointShortcut&&<kbd>M</kbd>}</>}
    </Button>
   </div>
-  <div className="studio-agent-input" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}
+  <div className="studio-agent-input" data-quick-start-anchor="write" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}
    onBlur={leaveEmpty(composer,own,onCancelPending)}
    onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
    onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();if(!own)onActivate();void add(Array.from(event.dataTransfer.files));}}>

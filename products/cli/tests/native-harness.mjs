@@ -14,7 +14,7 @@ export function execute(program,args,env,cwd){return new Promise((resolve,reject
     if(code===0){resolve(stdout);return;}
     let diagnostic=stderr;
     try{const value=JSON.parse(stderr);if(typeof value.error==='string')diagnostic=`${value.error}\n${stderr}`;}catch{}
-    reject(new Error(`${program} ${args[0]??''} (${code}): ${diagnostic}\n${stdout}`));
+    reject(Object.assign(new Error(`${program} ${args[0]??''} (${code}): ${diagnostic}\n${stdout}`),{code,stdout,stderr}));
   });
 });}
 export async function nativeFixture(t,name,options){

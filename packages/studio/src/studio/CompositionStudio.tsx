@@ -194,7 +194,7 @@ export interface StudioProps {
   /** Version of the running product, displayed in the project menu. */
   hostVersion?: string;
   /** Product-owned controls directly beside the project menu. */
-  hostActions?: ReactNode;
+  hostActions?(clientId: string): ReactNode;
   /** The local host supplies confirmation only when the user has not seen the welcome. */
   acknowledgeWelcome?(): Promise<void>;
   theme?: StudioTheme;
@@ -480,6 +480,7 @@ function StudioView({
   const [frameError, setFrameError] = useState("");
   const [viewClientId] = useState(() => project.createClientId());
   const clientId = useRef(viewClientId);
+  const hostActions = useMemo(() => props.hostActions?.(viewClientId), [props.hostActions, viewClientId]);
   const frameErrorRef = useRef(frameError);
   frameErrorRef.current = frameError;
   const controlLocked = useRef(false);
@@ -638,17 +639,23 @@ function StudioView({
   };
   const hasDraft = useRef(false);
   hasDraft.current = Boolean(parameterDraftRef.current || curveDraftRef.current || drafting || timingPreview);
-  const prepareProjectAction = async () => {
-    if (studioScope.root.current?.querySelector('[data-gesture-active="true"]')) throw new Error('User gesture in progress; retry after it completes');
-    if (hasDraft.current) throw new Error('请先确认或取消当前编辑，再切换工程。');
-    await transport.settle();
-    if (hasDraft.current) throw new Error('请先确认或取消当前编辑，再切换工程。');
+  const pendingMarkerInput = useRef<() => boolean>(() => false);
+  const hasPendingMarker = () => pendingMarkerInput.current() ||
+    Boolean(studioScope.root.current?.ownerDocument.querySelector('[data-studio-draft="true"]'));
+  const prepareProjectAction = async (forUpdate = false) => {
+    const check = () => {
+      if (studioScope.root.current?.querySelector('[data-gesture-active="true"]')) throw new Error('User gesture in progress; retry after it completes');
+      if (hasDraft.current || (forUpdate && hasPendingMarker())) throw new Error(text('请先确认或取消当前编辑，再切换工程。'));
+    };
+    check();
+    await (forUpdate ? transport.flush() : transport.settle());
+    check();
     if (controlLocked.current) throw new Error('当前操作进行中，请完成后再切换工程。');
   };
   const prepareProjectReopen = async (options?: { discardDraft?: boolean }) => {
-    if (hasDraft.current && !options?.discardDraft) throw new Error(text('请先确认或取消当前编辑，再重新打开工程。'));
+    if (!options?.discardDraft && (hasDraft.current || hasPendingMarker())) throw new Error(text('请先确认或取消当前编辑，再重新打开工程。'));
     await transport.settle();
-    if (hasDraft.current && !options?.discardDraft) throw new Error(text('请先确认或取消当前编辑，再重新打开工程。'));
+    if (!options?.discardDraft && (hasDraft.current || hasPendingMarker())) throw new Error(text('请先确认或取消当前编辑，再重新打开工程。'));
   };
   const handles = useRef({ readContext, dispatchControl, prepareProjectAction, prepareProjectReopen });
   handles.current = { readContext, dispatchControl, prepareProjectAction, prepareProjectReopen };
@@ -667,8 +674,7 @@ function StudioView({
       if (command.operation.type === 'project-transition') {
         if (command.operation.phase === 'prepare') {
           flushSync(() => { (document.activeElement as HTMLElement | null)?.blur(); });
-          await handles.current.prepareProjectAction();
-          await transport.flush();
+          await handles.current.prepareProjectAction(true);
           setPlaying(false);
           flushSync(() => setProjectTransition(true));
         } else flushSync(() => setProjectTransition(false));
@@ -1181,13 +1187,14 @@ function StudioView({
   const [quick,setQuick]=useState<QuickEditAnchor&{n:number}>(),quickCount=useRef(0);
   const openMarkerPort=useRef<AiMarkerServices['open']>(()=>{});
   const openMarker=useRef<AiMarkerServices['open']>((...args)=>openMarkerPort.current(...args)).current;
-  const {data:markerData,savePending:saveMarkerDetails,saveDetailsForArchive,creationColor,setCreationColor,markerEditor,markerCreation,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkers({
+  const {data:markerData,savePending:saveMarkerDetails,saveDetailsForArchive,creationColor,setCreationColor,markerEditor,markerCreation,hasActiveGesture:markerGestureActive,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkers({
     draft:agentDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
     hiddenTimelineInstances:studioView.hiddenTimelineInstances,
     reveal:revealMarkerLayer,
     locked:editingLocked,label:text('AI 标记'),pause:()=>setPlaying(false),seek:setTime,error:setError,
     command:body=>commands.mutate('markers',body),open:openMarker,
   });
+  pendingMarkerInput.current = () => Boolean(agentDraft || markerCreation || markerGestureActive());
   const saveMarkerPending=async()=>{if(!await saveMarkerDetails())return false;try{await markerNotes.flush();return true;}catch(error){setError(String(error));return false;}};
   openMarkerPort.current=(id,anchor,mode='pin')=>{
     if(timeMarkers.some(marker=>marker.id===id&&marker.intent?.kind==='pro-edit')){showMarker(id,anchor,'pin');return;}
@@ -1774,7 +1781,7 @@ function StudioView({
       onMarkingChange={async active=>{if(!await saveMarkerPending())throw new Error('Save the current request first');closeMarkerEditor();setQuick(undefined);setProMarking(active);setAiMarkerActive(active);setPlaying(false);}}
       onDiscard={async()=>{const document=viewRef.current.state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await commands.mutate('markers',{operation:'remove',ids,expectedRevision:document.revision});setSelectedMarkers([]);}}
       editor={splitMarker?{id:splitMarker.id,close:closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={markerData.types} revision={state.document.revision} locked={editingLocked} creation={markerCreation} registerSave={registerMarkerSave} select={setTime} close={close} command={commands.mutate} assetUrl={reference=>project.content.assetUrl(reference)} preview={assetPreview} captureFrame={captureMarkerFrame}/>} : undefined}
-    ><AiMarkerProvider value={aiMarkerServices}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots source={runtime.build.viewport} buildId={buildId} version={`${buildId}:${state.document.revision}`} composition={composition} schema={schema} document={state.document} resources={resources}>
+    ><AiMarkerProvider value={aiMarkerServices} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots source={runtime.build.viewport} buildId={buildId} version={`${buildId}:${state.document.revision}`} composition={composition} schema={schema} document={state.document} resources={resources}>
     <WorkspaceShell
       dockRequest={notesDockRequest}
       dockEditing={Boolean(markerEditor?.id&&markerEditor.pinned!==false)}
@@ -1784,7 +1791,7 @@ function StudioView({
         locked={editingLocked} revision={state.document.revision} command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}}
         select={selectMarker} setSelected={setSelectedMarkers} creationColor={creationColor} setCreationColor={setCreationColor}
         registerSave={registerMarkerSave} access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}
-        document={state.document} schema={schema} request={request} creation={markerCreation} editorTarget={markerEditor}/>}
+        document={state.document} schema={schema} creation={markerCreation} editorTarget={markerEditor}/>}
       agentInput={<AgentInput locked={editingLocked||Boolean(markerCreation)} pointing={aiMarkerActive} onPointingChange={setAiMarkerActive} focusRequest={agentFocus}
         pending={agentDraft} upcoming={{number:nextMarkerNumber(),color:creationColor}} types={markerData.types}
         onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}}
@@ -1802,8 +1809,9 @@ function StudioView({
       ) : null}
       title={state.document.title ?? schema.id}
       hostVersion={props.hostVersion}
-      hostActions={props.hostActions}
+      hostActions={hostActions}
       acknowledgeWelcome={props.acknowledgeWelcome}
+      quickStartReady={monitor.phase==='normal'}
       onExportProject={()=>void exportProject()}
       onLaunchProject={props.onProjectAction ? (mode, _opener, projectType) => { void launchProject(mode, projectType ? { projectType } : undefined); } : undefined}
       onThemeChange={changeTheme}

@@ -13,6 +13,16 @@ For Pro (including legacy version 2), read
 changes, or `--section "Authoring rules"` for source contracts. For an explicit
 Standard-to-Pro request, read `mh skill --reference conversion`.
 
+## First handoff
+
+After the installation check passes, tell the user in the current chat that
+MotionHarness is ready and that Studio is the editor that opens their project in
+a browser. If they only asked to install, tell them they can ask you here to open
+an existing project or describe what they want to do. If they already gave you a
+task, continue with it. Once the project is open, send a short follow-up saying
+where to see it and what they can do next. Use the user's language and your own
+words; give only the step that applies now.
+
 ## Scene
 
 Create a Standard scene with `mh new <directory>`, then edit `mh.json` and `src/scene.js`
@@ -113,6 +123,9 @@ Once a new project is runnable, run `mh open` to show its paused Studio to the u
 Editing commands reuse that page; `preview` and `render` never open pages. Keep the
 user's Studio and the project running; do not close them or stop the daemon as
 cleanup. Use `mh open --browser` only to reopen Studio on request.
+If `open` reports `studio_browser_unavailable`, give the user the returned
+Studio URL. If local loopback access is denied and cannot be allowed from the
+current session, give them the returned `retry` command to run in their terminal.
 
 Use `.tmp/` for previews, exports, logs and one-off scripts; it is excluded from
 Checkpoints and packages. Keep editable source, models, materials and reusable tools

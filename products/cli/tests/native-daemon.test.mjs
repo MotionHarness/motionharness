@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
+import { basename, join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
-const binary = fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
 async function fixture(t) {
   const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
   await mkdir(temporary, { recursive: true });
@@ -18,7 +18,8 @@ async function fixture(t) {
     child.stdout.on('data', bytes => stdout += bytes);
     child.stderr.on('data', bytes => stderr += bytes);
     child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve(JSON.parse(stdout)) : reject(new Error(stderr || stdout)));
+    child.once('close', code => code === 0 ? resolve(JSON.parse(stdout))
+      : reject(Object.assign(new Error(stderr || stdout), { code, stdout, stderr })));
   });
   const run = (...args) => invoke(binary, args);
   const restricted = (...args) => invoke('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', binary, ...args]);
@@ -109,4 +110,43 @@ test('first startup failure includes its bounded cause and retains the stored po
   });
   assert.equal(await readFile(join(f.root, 'daemon/port.json'), 'utf8'), port);
   assert.equal((await f.run('daemon', 'start')).running, true);
+});
+
+test('open returns a copyable command for the same project when loopback is denied', { skip: process.platform !== 'darwin', timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const project = join(f.root, 'projects', "中文 project's & studio");
+  const sibling = join(f.root, 'projects', 'sibling'), link = join(f.root, 'shortcut');
+  await mkdir(sibling, { recursive: true });
+  await symlink(sibling, link);
+  await f.run('new', project);
+  const canonical = await realpath(project);
+  // The filesystem must resolve the symlink before evaluating its parent.
+  const args = ['open', '--project', `${relative(process.cwd(), link)}/../${basename(project)}`];
+  const expectRetry = async () => {
+    let retry;
+    await assert.rejects(f.restricted(...args), error => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, '');
+      const report = JSON.parse(error.stderr);
+      assert.equal(report.errorCode, 'studio_local_network_denied');
+      assert.match(report.error, /Local network permission denied.*127\.0\.0\.1/);
+      assert.equal(report.url, undefined);
+      retry = report.retry;
+      return true;
+    });
+    // Run the suggested shell syntax from a different directory and check the exact argv.
+    const argv = execFileSync('/bin/sh', ['-c', `mh() { printf '%s\\n' "$@"; }; ${retry}`],
+      { cwd: f.root, encoding: 'utf8' }).trimEnd().split('\n');
+    assert.deepEqual(argv, ['open', '--browser', canonical]);
+    return retry;
+  };
+  const retry = await expectRetry();
+  assert.equal((await f.run('daemon', 'status')).running, false);
+  const daemon = await f.run('daemon', 'start');
+  assert.equal(await expectRetry(), retry);
+  await assert.rejects(f.restricted(...args, '--output-format', 'text'), error => {
+    assert.ok(error.stderr.includes(`Open Studio from your own terminal:\n${retry}`));
+    return true;
+  });
+  assert.equal((await f.run('daemon', 'status')).instanceId, daemon.instanceId);
 });

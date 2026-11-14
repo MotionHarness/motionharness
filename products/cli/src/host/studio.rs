@@ -26,7 +26,9 @@ pub async fn wait_for_browser(studios: &tokio::sync::Mutex<Studios>, cancel: &to
         }
     };
     tokio::time::timeout(timeout, wait).await
-        .with_context(|| format!("Browser was requested but no controllable Studio connected within {} seconds. Studio URL: {url}", timeout.as_secs()))?
+        .map_err(|_| super::errors::StudioOpenFailure::browser(
+            format!("Browser was requested but no controllable Studio connected within {} seconds", timeout.as_secs()), url,
+        ))?
 }
 pub type Completion = oneshot::Receiver<std::result::Result<Value, String>>;
 pub const SESSION_RETENTION: std::time::Duration = std::time::Duration::from_secs(30 * 60);
@@ -583,6 +585,7 @@ mod tests {
         let error = wait_for_browser(&studios, &cancel, url, std::time::Duration::from_millis(10)).await.unwrap_err();
         assert!(error.to_string().contains(url));
         assert!(error.to_string().contains("no controllable Studio"));
+        assert_eq!(crate::host::errors::response(&error)["url"], url);
         studios.lock().await.register("work", now())?;
         let report = async {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;

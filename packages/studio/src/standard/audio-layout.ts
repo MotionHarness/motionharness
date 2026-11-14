@@ -77,6 +77,7 @@ export function createStandardAudioLayout(persist?:(layout:StandardAudioLayout)=
   return {
     read:()=>snapshot,
     metadata,
+    hasActiveGesture:()=>gesture,
     beginGesture(){touched=true;gesture=true;},
     endGesture(){gesture=false;},
     subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},

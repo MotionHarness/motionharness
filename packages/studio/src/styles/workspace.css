@@ -175,6 +175,16 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   background: radial-gradient(ellipse 70% 60% at 50% 42%, rgb(var(--studio-neutral) / .028), transparent 70%);
 }
 .studio-stage { position: absolute; inset: 0; }
+.studio-preview-tour-area {
+  position: absolute;
+  inset: 8px 10px;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The desktop board continues under the glass dock; the tour frames the visible panel. */
+.studio-workspace-shell:not([data-compact="true"]):not([data-dock-collapsed="true"]) .studio-preview-tour-area {
+  right: calc(var(--studio-dock-width) + 10px);
+}
 .studio-monitor-clear-area {
   position: absolute;
   inset: var(--studio-monitor-top) var(--studio-monitor-right) var(--studio-monitor-bottom) var(--studio-monitor-left);
@@ -417,6 +427,9 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-workspace-shell[data-compact="true"] .studio-toolrail { grid-row: 1; }
 .studio-workspace-shell[data-compact="true"] .studio-right-dock { display: grid; position: relative; grid-column: 2; grid-row: 1; justify-self: end; inset: auto; }
 .studio-workspace-shell[data-compact="true"][data-dock-collapsed="true"] .studio-right-dock { display: none; }
+/* The narrow Pro drawer overlaps the stage, so its controls and close handle sit over To Agent. */
+.studio-workspace-shell[data-compact="true"][data-mode="pro"] .studio-right-dock { z-index: 46; }
+.studio-workspace-shell[data-compact="true"][data-mode="pro"][data-dock-collapsed="false"] .studio-dock-handle-slot { z-index: 47; }
 .studio-workspace-shell[data-compact="true"] .studio-timeline-panel { display: grid; position: relative; grid-column: 1 / -1; grid-row: 2; inset: auto; height: auto; z-index: 27; }
 .studio-workspace-shell[data-compact="true"][data-mode="standard"] .studio-workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) fit-content(40%) var(--studio-timeline-row); overflow: hidden; }
 .studio-workspace-shell[data-compact="true"][data-mode="standard"] .studio-right-dock { grid-column: 1; grid-row: 2; justify-self: stretch; width: auto; border-left: 0; border-top: 1px solid var(--studio-line); overflow: hidden; }

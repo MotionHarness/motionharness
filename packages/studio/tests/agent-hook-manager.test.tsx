@@ -1,88 +1,105 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
-import {UiProvider} from '@motionharness/ui/provider';
+import {act,cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
-import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
-import {AgentHookStatus} from '../src/components/workspace/AgentHookManager.js';
-import {MarkerAgentInstructions} from '../src/components/timeline/MarkerAgentInstructions.js';
+import {StudioThemeProvider} from '../src/lib/theme.js';
+import {AgentHookProvider} from '../src/components/workspace/AgentHookManager.js';
+import {WorkspaceTopbar} from '../src/components/workspace/WorkspaceTopbar.js';
 import type {AgentSyncStatus} from '../src/studio/agent-sync.js';
 import type {StudioRequest} from '../src/studio/transport.js';
 
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+const name='Automatic marker sync';
+const shortcut=()=>document.querySelector<HTMLButtonElement>('[data-telemetry-id="topbar.agent-hooks"]');
 function mount(request:StudioRequest){
- return render(<UiProvider><StudioI18nProvider locale="en"><AiMarkerProvider value={{request} as AiMarkerServices}><AgentHookStatus/><MarkerAgentInstructions/></AiMarkerProvider></StudioI18nProvider></UiProvider>);
+ const user=userEvent.setup();
+ const ui=render(<StudioI18nProvider locale="en"><StudioThemeProvider><AgentHookProvider request={request}>
+  <WorkspaceTopbar title="Demo" saveStatus="Saved" actions={null} onDock={()=>{}}/>
+ </AgentHookProvider></StudioThemeProvider></StudioI18nProvider>);
+ const menu=ui.getByRole('button',{name:'Project menu'});
+ const open=async()=>{
+  await user.click(menu);
+  await user.click(ui.getByRole('menuitem',{name:/^(Automatic marker sync|Reconnect marker sync)…$/}));
+  return within(await ui.findByRole('dialog',{name}));
+ };
+ return {ui,user,menu,open};
 }
-const initial:AgentSyncStatus={enabled:true,agents:[{agent:'codex',configured:false,enabled:true},{agent:'claude-code',configured:true,enabled:true,connection:'pending'},{agent:'kimi-code',configured:true,enabled:true,connection:'pending'}]};
 
-it('names every enabled Agent and shares setup/pause changes between the topbar and marker panel',async()=>{
- let state=structuredClone(initial);
+it('keeps setup in the menu until the Hook runs and hides the shortcut again on pause',async()=>{
+ let agent:AgentSyncStatus['agents'][number]={agent:'codex',configured:true,connection:'unavailable',issue:{code:'missingExecutable',path:'/old/mh'}};
  const request=vi.fn(async(_path:string,body?:{operation?:string;agent?:string;enabled?:boolean})=>{
-  if(body?.agent)state={...state,agents:state.agents.map(agent=>agent.agent!==body.agent?agent:body.operation==='install'?{...agent,configured:true,connection:'pending'}:{...agent,enabled:body.enabled})};
-  return state;
+  if(body?.operation==='install')agent={...agent,connection:'pending',issue:null};
+  else if(body?.agent)agent={...agent,enabled:body.enabled};
+  return {enabled:true,agents:[agent,{agent:'kimi-code',configured:true,connection:'pending'}]};
  });
- const ui=mount(request as StudioRequest);
- const topbar=await ui.findByRole('button',{name:'Agent Hook manager · Claude Code + Kimi Code · Waiting to run'});
- expect(request).toHaveBeenCalledTimes(1);
- fireEvent.click(topbar);
- const dialog=within(await ui.findByRole('dialog',{name:'Agent Hook manager'}));
- fireEvent.click(dialog.getByRole('button',{name:'Set up Codex'}));
- await waitFor(()=>expect(request).toHaveBeenCalledWith('agent-sync',{operation:'install',agent:'codex'}));
- await waitFor(()=>expect(topbar.getAttribute('aria-label')).toContain('Codex + Claude Code + Kimi Code'));
- fireEvent.click(dialog.getByRole('button',{name:'Pause automatic sync for Claude Code'}));
- await waitFor(()=>expect(within(dialog.getByRole('region',{name:'Claude Code'})).getByText('Paused')).toBeTruthy());
- expect(topbar.getAttribute('aria-label')).toBe('Agent Hook manager · Codex · Waiting to run; Claude Code · Paused; Kimi Code · Waiting to run');
- expect(topbar.querySelector('[data-agent="claude-code"]')?.getAttribute('data-slashed')).toBe('true');
- expect(topbar.textContent).toBe('');
- fireEvent.click(dialog.getByRole('button',{name:'Close'}));
- expect(within(ui.getByRole('region',{name:'Automatic AI marker sync'})).getByText('Waiting to run')).toBeTruthy();
- expect(ui.queryByText('Has run',{exact:true})).toBeNull();
+ const {ui,user,menu,open}=mount(request as StudioRequest);
+ expect(shortcut()).toBeNull();
+ const dialog=await open(),codex=within(dialog.getByRole('region',{name:'Codex'}));
+ expect(codex.getByText('Reconnect needed')).toBeTruthy();
+ expect(codex.getByTitle('/old/mh')).toBeTruthy();
+ await user.click(codex.getByRole('button',{name:'Reconnect'}));
+ await codex.findByText('Configured');
+ expect(shortcut()).toBeNull();
+ agent={...agent,connection:'connected'};
+ await user.click(dialog.getByRole('button',{name:'Refresh sync status'}));
+ await codex.findByText('Has run',{exact:true});
+ expect(shortcut()?.textContent).toBe('');
+ expect(within(dialog.getByRole('region',{name:'Kimi Code'})).getByText('Configured')).toBeTruthy();
+ await user.click(dialog.getByRole('button',{name:'Close'}));
+ await waitFor(()=>expect(document.activeElement).toBe(menu));
+ await user.click(ui.getByRole('button',{name}));
+ const reopened=within(await ui.findByRole('dialog',{name}));
+ await user.click(reopened.getByRole('button',{name:'Pause automatic sync for Codex'}));
+ await reopened.findByText('Paused',{exact:true});
+ expect(shortcut()).toBeNull();
+ await user.click(reopened.getByRole('button',{name:'Close'}));
+ await waitFor(()=>expect(document.activeElement).toBe(menu));
 });
 
-it('keeps failed setup unconfigured and exposes the exact manual command when copying fails',async()=>{
- vi.stubGlobal('navigator',{clipboard:{writeText:vi.fn(async()=>{throw Error('denied');})}});
- const request=vi.fn(async(_path:string,body?:unknown)=>{if(body)throw Error('invalid configuration');return initial;});
- const ui=mount(request as StudioRequest);
- fireEvent.click(await ui.findByRole('button',{name:/Agent Hook manager · Claude Code/}));
- const dialog=within(await ui.findByRole('dialog'));
+it('keeps failed setup in the manager and exposes the exact manual command when copying fails',async()=>{
+ const request=vi.fn(async(_path:string,body?:unknown)=>{
+  if(body)throw Error('invalid configuration');
+  return {enabled:true,agents:[{agent:'codex',configured:false}]};
+ });
+ const {open}=mount(request as StudioRequest);
+ vi.spyOn(navigator.clipboard,'writeText').mockRejectedValueOnce(Error('denied'));
+ const dialog=await open();
+ expect(shortcut()).toBeNull();
  fireEvent.click(dialog.getByRole('button',{name:'Set up Codex'}));
  await dialog.findByRole('alert');
  const codex=within(dialog.getByRole('region',{name:'Codex'}));
- expect(codex.getByText('Not connected')).toBeTruthy();
+ expect(codex.getByText('Not configured')).toBeTruthy();
  fireEvent.click(codex.getByText('Manual setup and configuration file'));
  fireEvent.click(codex.getByRole('button',{name:'Copy setup command for Codex'}));
  await dialog.findByText('Copy failed. Select and copy the text above.');
  expect(codex.getByText('mh hook install --agent codex')).toBeTruthy();
 });
 
-it('keeps manual marker reading available when all configured Agents are paused or blocked legacy Hooks',async()=>{
- const ui=mount(vi.fn(async()=>({...initial,legacyBlocked:true,agents:[{agent:'claude-code',configured:true,enabled:false},{agent:'kimi-code',configured:true,enabled:true,requiresUpdate:true}]})) as StudioRequest);
- const button=await ui.findByRole('button',{name:'Agent Hook manager · Claude Code · Paused; Kimi Code · Not connected'});
- expect(ui.getByRole('region',{name:'Read markers for this turn'})).toBeTruthy();
- fireEvent.click(button);
- const dialog=within(await ui.findByRole('dialog'));
+it('offers repair for a blocked legacy Hook without showing a topbar shortcut',async()=>{
+ const {open}=mount(vi.fn(async()=>({enabled:true,legacyBlocked:true,agents:[{agent:'claude-code',configured:true,enabled:false},{agent:'kimi-code',configured:true,enabled:true,requiresUpdate:true}]})) as StudioRequest);
+ const dialog=await open();
+ expect(shortcut()).toBeNull();
  expect(dialog.getByText(/Pausing any Agent stops delivery from legacy Hooks/)).toBeTruthy();
  expect(dialog.getByRole('button',{name:'Reconnect'})).toBeTruthy();
 });
 
-it('explains an unavailable command and leaves the logo slashed until the Hook runs',async()=>{
- let agent:AgentSyncStatus['agents'][number]={agent:'codex',configured:true,connection:'unavailable',issue:{code:'missingExecutable',path:'/old/mh'}};
- const request=vi.fn(async(_path:string,body?:{operation:string})=>{
-  if(body?.operation==='install')agent={...agent,connection:'pending',issue:null};
-  return {enabled:true,agents:[agent]};
+it('does not let a stale refresh restore the shortcut after switching sync off',async()=>{
+ const active:AgentSyncStatus={enabled:true,agents:[{agent:'codex',configured:true,connection:'connected'}]};
+ let delayRead=false,resolveRead!:(value:AgentSyncStatus)=>void;
+ const request=vi.fn(async(_path:string,body?:unknown)=>{
+  if(body)return {...active,enabled:false};
+  if(!delayRead)return active;
+  return new Promise<AgentSyncStatus>(resolve=>{resolveRead=resolve;});
  });
- const ui=mount(request as StudioRequest);
- const button=await ui.findByRole('button',{name:'Agent Hook manager · Codex · Not connected'});
- fireEvent.click(button);
- const dialog=within(await ui.findByRole('dialog'));
- expect(dialog.getByText('Hook program not found: /old/mh')).toBeTruthy();
- fireEvent.click(dialog.getByRole('button',{name:'Reconnect'}));
- await dialog.findByText('Waiting to run');
- expect(button.querySelector('[data-agent="codex"]')?.hasAttribute('data-slashed')).toBe(true);
- agent={...agent,connection:'connected'};
- fireEvent.click(dialog.getByRole('button',{name:'Refresh sync status'}));
- await dialog.findByText('Has run',{exact:true});
- expect(button.querySelector('[data-agent="codex"]')?.hasAttribute('data-slashed')).toBe(false);
- fireEvent.click(dialog.getByRole('button',{name:'Close'}));
- expect(within(ui.getByRole('region',{name:'Automatic AI marker sync'})).getByText('Has run')).toBeTruthy();
+ const {open}=mount(request as StudioRequest);
+ const dialog=await open();
+ expect(shortcut()).not.toBeNull();
+ delayRead=true;fireEvent.click(dialog.getByRole('button',{name:'Refresh sync status'}));
+ fireEvent.click(dialog.getByRole('button',{name:'Turn off automatic sync'}));
+ await dialog.findByText('Off');
+ await act(async()=>resolveRead(active));
+ expect(dialog.getByRole('button',{name:'Turn on automatic sync'})).toBeTruthy();
+ expect(shortcut()).toBeNull();
 });

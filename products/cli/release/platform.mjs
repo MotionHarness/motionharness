@@ -1,8 +1,11 @@
+export { repositoryUrl } from '../../../scripts/public-repository-policy.mjs';
+
 export const releasePlatforms=Object.freeze({
   'darwin-arm64': {os:'darwin',cpu:'arm64',target:'aarch64-apple-darwin',filename:'MotionHarness-darwin-arm64',binary:'MotionHarness',description:'macOS arm64'},
   'darwin-x64': {os:'darwin',cpu:'x64',target:'x86_64-apple-darwin',filename:'MotionHarness-darwin-x64',binary:'MotionHarness',description:'macOS Intel x64'},
   'win32-x64': {os:'win32',cpu:'x64',target:'x86_64-pc-windows-msvc',filename:'MotionHarness-win32-x64.exe',binary:'MotionHarness.exe',description:'Windows x64'},
   'linux-x64': {os:'linux',cpu:'x64',libc:'glibc',target:'x86_64-unknown-linux-gnu',filename:'MotionHarness-linux-x64',binary:'MotionHarness',description:'Linux x64 (glibc)'},
+  'linux-arm64': {os:'linux',cpu:'arm64',libc:'glibc',target:'aarch64-unknown-linux-gnu',filename:'MotionHarness-linux-arm64',binary:'MotionHarness',description:'Linux arm64 (glibc)'},
 });
 export function releasePlatform(os=process.platform,cpu=process.arch) {
   const platform=releasePlatforms[`${os}-${cpu}`];
@@ -17,8 +20,9 @@ export function assertNativeArchitecture(bytes, { os, cpu }) {
       throw new Error('The CLI is not an actual x64 PE executable');
     }
   } else if (os === 'linux') {
-    if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 || bytes[4] !== 2 || bytes[5] !== 1 || ![2, 3].includes(bytes.readUInt16LE(16)) || bytes.readUInt16LE(18) !== 62) {
-      throw new Error('The CLI is not an actual x64 ELF executable');
+    const machine = cpu === 'arm64' ? 183 : 62;
+    if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 || bytes[4] !== 2 || bytes[5] !== 1 || ![2, 3].includes(bytes.readUInt16LE(16)) || bytes.readUInt16LE(18) !== machine) {
+      throw new Error(`The CLI is not an actual ${cpu} ELF executable`);
     }
   } else {
     const type = cpu === 'arm64' ? 0x0100000c : 0x01000007;

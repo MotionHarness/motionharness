@@ -1,6 +1,6 @@
 # Single-binary CLI distribution
 
-Supported targets are macOS arm64 (Apple Silicon), macOS x64 (Intel), Windows 10/11 x64, and Ubuntu 24.04 x64. The destination environment
+Supported targets are macOS arm64 (Apple Silicon), macOS x64 (Intel), Windows 10/11 x64, and Ubuntu 24.04 x64 or arm64. The destination environment
 provides Node.js 22.15+ and Chrome/Chromium. pnpm 10 or later is needed only when
 installing project dependencies. The executable contains the Rust daemon
 and embeds Studio, Core and transient Builder tooling. macOS and Windows also embed standalone LGPL FFmpeg/ffprobe.
@@ -119,10 +119,13 @@ pnpm release:cli:npm --platforms win32-x64 --out .tmp/mh-release-windows
 
 # Linux x64 only, on Ubuntu 24.04 x64
 pnpm release:cli:npm --platforms linux-x64 --out .tmp/mh-release-linux
+
+# Linux arm64 only, on Ubuntu 24.04 arm64
+pnpm release:cli:npm --platforms linux-arm64 --out .tmp/mh-release-linux-arm64
 ```
 
 `--platforms` accepts a comma-separated selection of `darwin-arm64`,
-`darwin-x64`, `win32-x64` and `linux-x64`; omitting it selects all four. The current build platform must be included.
+`darwin-x64`, `win32-x64`, `linux-x64` and `linux-arm64`; omitting it selects all five. The current build platform must be included.
 This selects the npm release's supported platforms, without cross-compiling or
 changing `pnpm release:cli`, which always builds only the host binary.
 The entry package declares only the selected platform dependencies and restricts
@@ -142,7 +145,7 @@ packages for the same version.
 
 On macOS and Linux, experimental `process.execve()` replaces Node; an unavailable API is an
 upgrade error. On Windows, Node waits for `MotionHarness.exe`. Windows artifacts are audited
-as PE x64, Linux artifacts as ELF x64, and macOS artifacts as Mach-O for their declared architecture. Windows updates copy a Node helper
+as PE x64, Linux artifacts as ELF x64 or arm64, and macOS artifacts as Mach-O for their declared architecture. Windows updates copy a Node helper
 outside the npm installation and await installation/version verification after
 the old executable exits. `mh open` returns a URL and exits; project sessions
 share a per-user background daemon. Disconnected idle sessions close after 15 minutes; an empty daemon exits after 10 minutes. Close a session with `mh close <directory>`

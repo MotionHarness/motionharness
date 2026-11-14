@@ -5,14 +5,16 @@ import {initializeBrowserI18n,t} from '@motionharness/core/i18n';
 import type {StandardConfig} from '@motionharness/project-format';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import type {MarkerAnchor} from '@motionharness/sdk';
+import type {ReactNode} from 'react';
+import {flushSync} from 'react-dom';
 import {createCanvasMarkerPicker,isCanvasOverlay} from '../studio/canvas-marker-picker.js';
 import uiStyle from '@motionharness/ui/styles.css?inline';
 import studioStyle from '@motionharness/studio/styles.css?inline';
 import {standardWorkspaceStyle} from './workspace-style.js';
 import {mountStandardWorkspace} from './workspace.js';
-import {createProjectSession,type ProjectView} from '../studio/project-session.js';
+import {createProjectSession,type ProjectView,type StandardViewState} from '../studio/project-session.js';
 import {createProjectRecovery} from '../studio/project-recovery.js';
-import {createStudioTransport,createStudioCommands} from '../studio/transport.js';
+import {createStudioTransport,createStudioCommands,type StudioRequest} from '../studio/transport.js';
 import {createPlaybackController,type PlaybackOperation} from '../studio/playback.js';
 import {readPreviewSettings,savePreviewSettings} from '../studio/preview-settings.js';
 import {createExportTask} from '../studio/export-task.js';
@@ -24,7 +26,7 @@ import {installStudioTelemetry,emitStudioTelemetry} from '../studio/ui-telemetry
 import {createStudioTelemetryController} from '../studio/telemetry-controller.js';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
-export async function mountStandardStudio(_options:{config:StandardConfig;buildId:string}){
+export async function mountStandardStudio(_options:{config:StandardConfig;buildId:string},renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void})=>ReactNode){
   initializeBrowserI18n();
   const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
   const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
@@ -45,8 +47,16 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   }
   const project=createProjectSession({id:base,transport,content:{},initialState:state,clientId:client,pollInterval:400});
   const restoreKey='mh-standard-project-recovery:'+(stableEntry?.split('/').at(-1)??base);
-  let restored:{time?:number;zoom?:number;pan?:{x:number;y:number};monitorMuted?:boolean}|undefined;
+  type ViewState=Partial<StandardViewState>&{time?:number};
+  let restored:ViewState|undefined;
   try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{/* Optional view state. */}
+  if(location.hash.startsWith('#mh-resume=')&&location.hash.length<512*1024){
+    try{
+      const view=JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))) as {playback?:{time?:number};standardView?:StandardViewState}|null;
+      restored={...view?.standardView,time:view?.playback?.time};
+    }catch{/* A malformed resume fragment cannot change project data. */}
+    history.replaceState(null,'',location.pathname+location.search);
+  }
   const call=project.request,playback=createPlaybackController({duration:state.document.settings.duration,time:Number.isFinite(restored?.time)?restored!.time:0});
   const player=createCompositionAudioPlayer();
   const displayed:{current:DisplayedFrame|undefined}={current:undefined},displayedAt={current:0};
@@ -70,7 +80,8 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   let zoom=Number.isFinite(restored?.zoom)?Math.max(.5,Math.min(2.5,restored!.zoom!)):1,hand=false;
   let pan=restored?.pan&&[restored.pan.x,restored.pan.y].every(Number.isFinite)?restored.pan:{x:0,y:0};
   let monitorMuted=restored?.monitorMuted===true,pointMode=false,proMode=false,localError='';
-  const locked=()=>Boolean(state.historyOperation);
+  let projectTransition=false;
+  const locked=()=>projectTransition||Boolean(state.historyOperation);
   const preconditions=()=>({expectedRevision:state.document.revision,expectedBuildId:state.buildId});
   const updateWorkspace=()=>workspace?.update({state,locked:locked(),disconnected:project.getSnapshot().connection==='disconnected',recovery:recovery?.getSnapshot(),save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings});
   const updatePlayback=()=>{const value=playback.read().view;workspace?.updatePlayback({time:value.time,playing:value.playing||resumeAfterPreview,starting:Boolean(value.starting)});};
@@ -304,6 +315,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   };
   workspace=mountStandardWorkspace(document.getElementById('root')!,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
     request:call,command:mutate,exports,telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),
+    hostActions:renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,navigate:url=>{recovery?.dispose();location.assign(url);}}),
     acknowledgeWelcome:document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{await call('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined,
     annotate:(x,y)=>{const bounds=stage.getBoundingClientRect();const inside=x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;editMarker(undefined,inside?{x:(x-bounds.left)*state.document.settings.width/bounds.width,y:(y-bounds.top)*state.document.settings.height/bounds.height}:undefined);},
     playback:controlPlayback,loadAudio,audioTracks,
@@ -326,13 +338,22 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     setZoom:value=>{const clear=safe();changeViewport({type:'zoom',scale:fitScale()*value,anchor:{x:clear.x+clear.width/2,y:clear.y+clear.height/2},limits:viewLimits()});},fit:()=>{zoom=1;pan={x:0,y:0};fit();updateWorkspace();},hand:()=>{hand=!hand;pointMode=false;fit();updateWorkspace();},fail:failure,
   },{playback,displayed,displayedAt});
   main=workspace.element;
-  const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:displayed.current,error:main.dataset.previewError}});
-  project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:command=>{
+  const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:displayed.current,error:main.dataset.previewError},standardView:{zoom,pan,monitorMuted}});
+  project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:async command=>{
     const op=command.operation;
+    if(op.type==='project-transition'){
+      if(op.phase==='prepare'){
+        flushSync(()=>{(document.activeElement as HTMLElement|null)?.blur();});
+        await workspace!.prepareProjectReopen();
+        if(closed)return;
+        if(locked())throw new Error(t('当前操作进行中，请完成后再切换工程。'));
+        projectTransition=true;
+      }else projectTransition=false;
+      refresh();return;
+    }
     if(locked()&&(op.type==='playback'||op.type==='timeline'))throw new Error('Studio controls are locked');
     if(op.type==='playback')controlPlayback(op.operation);
     else if(op.type==='timeline')workspace!.timelineOperation(op.operation);
-    else if(op.type==='project-transition')pause();
     else throw new Error('This control requires Pro');
   }});
   refresh();requestFrame();
@@ -343,5 +364,6 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     if(event.key==='Escape'){markerPicker.cancel();if(proMode)return;if(pointMode){pointMode=false;updateWorkspace();}else workspace?.cancelPending();return;}
   };
   addEventListener('keydown',keydown);
+  addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   addEventListener('pagehide',()=>{closed=true;stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();markerPicker.cancel();removeEventListener('blur',cancelPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();unsubscribeProject();unsubscribePlayback();project.dispose();workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;},{once:true});
 }

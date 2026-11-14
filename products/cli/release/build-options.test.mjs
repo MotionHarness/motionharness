@@ -27,7 +27,7 @@ test('malformed build switches fail before assembly begins', () => {
 test('npm releases default to all platforms and can select one native platform', () => {
   const options = { requireOutput: true, allowPlatforms: true };
   const args = ['--out', '.tmp/npm'];
-  const supported = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64'];
+  const supported = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
   assert.deepEqual(parseBuildOptions(args, options).platforms, supported);
   for (const id of supported) {
     assert.deepEqual(parseBuildOptions([...args, '--platforms', id], options).platforms, [id]);
@@ -38,7 +38,7 @@ test('npm releases default to all platforms and can select one native platform',
 
 test('invalid platform selections and builds on an omitted platform fail before assembly', () => {
   const options = { allowPlatforms: true };
-  for (const args of [['--platforms'], ['--platforms', '--out'], ['--platforms', 'linux-arm64'], ['--platforms', 'darwin-arm64,'], ['--platforms', 'darwin-arm64,darwin-arm64'], ['--platforms', 'darwin-arm64', '--platforms', 'win32-x64']]) {
+  for (const args of [['--platforms'], ['--platforms', '--out'], ['--platforms', 'linux-riscv64'], ['--platforms', 'darwin-arm64,'], ['--platforms', 'darwin-arm64,darwin-arm64'], ['--platforms', 'darwin-arm64', '--platforms', 'win32-x64']]) {
     assert.throws(() => parseBuildOptions(args, options), /--platforms/);
   }
   assert.throws(() => selectReleasePlatforms(['darwin-arm64'], 'win32-x64'), /built platform win32-x64 must be included/);

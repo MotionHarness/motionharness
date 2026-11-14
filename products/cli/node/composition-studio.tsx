@@ -82,7 +82,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     return <>
       <Studio theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
         acknowledgeWelcome={acknowledgeWelcome}
-        hostActions={<><TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={meta('mh-client') ?? ''} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
+        hostActions={clientId => <><TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
         projectRecovery={recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
           if (!restored || !studio.current || project.getSnapshot().connection !== 'connected') return;

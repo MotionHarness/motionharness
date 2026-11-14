@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { repositoryUrl, licenseForPackage } from '../../../scripts/public-repository-policy.mjs';
 export { repositoryUrl };
 import { execFileSync } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -83,32 +83,6 @@ async function describePackage(output, info) {
   return { name: actual.manifest.name, version: actual.manifest.version, filename: info.filename, sha256: actual.sha256, integrity: actual.integrity, manifest: actual.manifest, files: [...actual.files.keys()].sort() };
 }
 
-/** Add OIDC repository metadata to the audited payload without changing its files. */
-export async function addRepositoryToArchive(source, output) {
-  output = temporary(output);
-  const original = await inspectArchive(source), stage = await mkdtemp(join(output, '.repository-'));
-  const root = join(stage, 'package'); await mkdir(root);
-  try {
-    const manifest = { ...original.manifest, repository: { type: 'git', url: repositoryUrl, directory: 'products/cli' } };
-    for (const [path, item] of original.files) {
-      const target = join(root, path); await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, path === 'package.json' ? JSON.stringify(manifest, null, 2) + '\n' : item.bytes);
-      await chmod(target, item.mode & 0o777);
-    }
-    const npmrc = join(stage, 'npmrc'); await writeFile(npmrc, '');
-    const env = { ...process.env, npm_config_cache: join(stage, 'cache'), npm_config_userconfig: npmrc, npm_config_update_notifier: 'false' };
-    const [packed] = JSON.parse((await command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', output], { cwd: root, env, capture: true })).stdout);
-    const actual = await inspectArchive(join(output, packed.filename));
-    assert.deepEqual(actual.manifest, manifest);
-    assert.deepEqual([...actual.files.keys()].sort(), [...original.files.keys()].sort());
-    for (const [path, item] of original.files) if (path !== 'package.json') {
-      assert.deepEqual(actual.files.get(path).bytes, item.bytes, `Repack changed ${path}`);
-      if (process.platform !== 'win32') assert.equal(actual.files.get(path).mode & 0o777, item.mode & 0o777);
-    }
-    return packed;
-  } finally { await rm(stage, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
-}
-
 export async function buildArtifacts(tag, output) {
   const version = await checkVersion(tag), commit = head(), platform = `${process.platform}-${process.arch}`;
   if (!platformIds.includes(platform)) throw new Error(`Build on a supported platform: ${platformIds.join(', ')}`);
@@ -124,8 +98,8 @@ export async function buildArtifacts(tag, output) {
   for (const name of cliPackagesFor(platform)) {
     const item = packed.packages.find(item => item.manifest.name === name);
     assert(item, `Missing assembled package ${name}`);
-    const ready = await addRepositoryToArchive(join(native, item.filename), output);
-    packages.push(await describePackage(output, ready));
+    await copyFile(join(native, item.filename), join(output, item.filename));
+    packages.push(await describePackage(output, item));
   }
   if (platform === sharedBuildPlatform) {
     const sdk = JSON.parse((await command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', output], { cwd: join(workspaceRoot, 'products/sdk'), capture: true })).stdout);
@@ -347,7 +321,7 @@ export function provenanceArgument(visibility) {
 
 /** Publish prerequisites in parallel and keep the CLI entry back until they can be installed. */
 export async function publishPackages(plan, output, { env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
-  run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 20 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
+  run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
   assert.equal(plan.format, 'mh-ci-publication');
   assert.equal(plan.version, tagVersion(plan.tag));
   assert(Number.isSafeInteger(availabilityTimeoutMs) && availabilityTimeoutMs > 0

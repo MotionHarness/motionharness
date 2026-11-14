@@ -133,7 +133,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    plan:actions.exports.plan,start:actions.exports.start,renderPreview:actions.exports.preview}}
   result={{task:state.export,status:actions.exports.status,cancel:id=>void actions.exports.cancel(id).catch(actions.fail),artifactUrl:id=>`${api}/exports/${id}/artifact`,dismissal}}/>
  </>;
- return {savePending,prepareArchive,hasOpenInput:()=>Boolean(pending||quick||expanded||marker.moving||marker.markerCreation||marker.markerEditor?.pinned),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
+ return {savePending,prepareArchive,hasPendingMarker:()=>Boolean(pending||marker.hasActiveGesture()||marker.markerCreation),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
   editMarker,openManager:showNotes,openExport,open:exportOpen,
   // Deselecting never pauses playback.
   clearSelection:()=>{if(selection.current.length)writeSelection([]);},expanded,setExpanded,dockRequest,pending,cancelPending,beginNote,upcoming:{number:nextNumber(),color:marker.creationColor},types:data.types,setType,createNote,focusRequest,focusInput,

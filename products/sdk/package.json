@@ -1,6 +1,6 @@
 {
   "name": "@motionharness/sdk",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "description": "MotionHarness React authoring SDK: component contracts, editable instances and MotionHarness time",
   "license": "MIT",
   "repository": {

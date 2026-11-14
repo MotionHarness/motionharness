@@ -90,7 +90,7 @@ async function fixture(t, { statuses = ['completed'], conclusion = 'success', re
     assert.equal(options.headers.Authorization, 'Bearer private-read-token');
     if (path.endsWith('/runs')) return json({ workflow_runs: [run(statuses[Math.min(polls++, statuses.length - 1)], conclusion), { ...run(), id: 99, head_branch: 'v8.8.8' }] });
     if (path.endsWith('/runs/42')) return json(run(statuses[Math.min(polls++, statuses.length - 1)], conclusion));
-    if (path.endsWith('/jobs')) return json({ jobs: ['preflight', 'build (darwin-arm64)', 'build (darwin-x64)', 'build (win32-x64)', 'build (linux-x64)', 'publish'].map(name => ({ name, status: 'completed', conclusion: name === 'publish' ? conclusion : 'success' })) });
+    if (path.endsWith('/jobs')) return json({ jobs: ['preflight', 'build (darwin-arm64)', 'build (darwin-x64)', 'build (win32-x64)', 'build (linux-x64)', 'build (linux-arm64)', 'publish'].map(name => ({ name, status: 'completed', conclusion: name === 'publish' ? conclusion : 'success' })) });
     if (path.endsWith('/artifacts')) return json({ artifacts: artifact ? [
       // A previous attempt can have a larger artifact ID.
       { id: 124, name: 'publication-results', created_at: '2026-11-11T10:35:21Z', expired: false },
@@ -113,7 +113,7 @@ test('one wait matches tag and commit, waits for Actions and scanning, and saves
   } });
   const result = await waitRelease(f.options);
   assert.equal(result.status, 'complete'); assert.equal(result.run.id, 42); assert.equal(f.polls, 3);
-  assert.equal(result.jobs.length, 6); assert.equal(result.packages.length, packageNames.length);
+  assert.equal(result.jobs.length, 7); assert.equal(result.packages.length, packageNames.length);
   assert(result.packages.every(item => item.registry === 'verified'));
   assert.deepEqual(JSON.parse(await readFile(join(f.options.output, 'result.json'), 'utf8')), result);
   assert(f.logs.some(value => value.includes('awaiting-publication')));

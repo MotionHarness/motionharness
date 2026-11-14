@@ -16,7 +16,9 @@ import {
 } from "react";
 import type { StudioProjectType } from "./ProjectTypeInfo.js";
 import { WorkspaceTopbar } from "./WorkspaceTopbar.js";
-import { StudioWelcomeDialog } from "./StudioWelcomeDialog.js";
+import { StudioQuickStart, type QuickStartStep } from "./StudioQuickStart.js";
+import { StudioQuickStartOverview } from "./StudioQuickStartOverview.js";
+import { StudioQuickStartWelcome } from "./StudioQuickStartWelcome.js";
 import { WorkspaceToolrail } from "./WorkspaceToolrail.js";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
@@ -56,6 +58,7 @@ export function WorkspaceShell({
   hostVersion,
   hostActions,
   acknowledgeWelcome,
+  quickStartReady = false,
   saveStatus,
   exportStatus,
   actions,
@@ -116,6 +119,7 @@ export function WorkspaceShell({
   hostVersion?: string;
   hostActions?: ReactNode;
   acknowledgeWelcome?(): Promise<void>;
+  quickStartReady?: boolean;
   saveStatus: ReactNode;
   exportStatus?: ReactNode;
   actions: ReactNode;
@@ -182,6 +186,23 @@ export function WorkspaceShell({
     [selectedTool, setSelectedTool] = useState("select"),
     [infoOpen, setInfoOpen] = useState(false),
     [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null);
+  const [quickStart, setQuickStart] = useState<"welcome" | "overview" | QuickStartStep | null>(() => acknowledgeWelcome ? "welcome" : null);
+  const pendingWelcome = useRef(acknowledgeWelcome);
+  const quickStartOpener = useRef<HTMLButtonElement | null>(null);
+  const startQuickStart = (opener: HTMLButtonElement | null) => {
+    quickStartOpener.current = opener;
+    setQuickStart("welcome");
+  };
+  const finishQuickStart = () => {
+    setQuickStart(null);
+    const opener = quickStartOpener.current;
+    quickStartOpener.current = null;
+    if (opener) opener.ownerDocument.defaultView?.requestAnimationFrame(() => { if (opener.isConnected) opener.focus({preventScroll: true}); });
+    const acknowledge = pendingWelcome.current;
+    pendingWelcome.current = undefined;
+    // An unavailable settings file must not stop the user from continuing.
+    if (acknowledge) void acknowledge().catch(() => { pendingWelcome.current = acknowledge; });
+  };
   const activeTool=markerToolActive===true?'markers':markerToolActive===false&&selectedTool==='markers'?'select':selectedTool;
   const setActiveTool=(tool:string)=>{setSelectedTool(tool);onToolChange?.(tool);};
   const mode = projectType;
@@ -250,6 +271,7 @@ export function WorkspaceShell({
   useLayoutEffect(() => { if (compactDock) setCompactSettings(false); }, [compactDock]);
   useLayoutEffect(() => { if (!splitting && compactDock && dockEditing) setCompactSettings(true); }, [compactDock, dockEditing,splitting]);
   const dockOpen = !splitting && !previewFullscreen && (compactDock ? compactSettings : !layout.dockCollapsed);
+  const showQuickStart = quickStartReady && !locked && !splitting && !previewFullscreen;
   useLayoutEffect(()=>{
     if(!proNavigation || projectType!=="pro")return;
     setPreviewFullscreen(false);
@@ -262,13 +284,19 @@ export function WorkspaceShell({
     if (compactDock) setCompactSettings(!dockOpen);
     else change({ dockCollapsed: dockOpen });
   };
-  const openDock = (next: DockTab) => {
+  const openDock = (next: DockTab, commit = true) => {
     // Standard has no settings panel: its facts open as a sheet.
     if (standard && next === "global") { setInfoOpen(true); return; }
     setPreviewFullscreen(false);
     setTab(next);
     if (compactDock) setCompactSettings(true);
-    else change({ dockCollapsed: false });
+    else change({ dockCollapsed: false }, commit);
+  };
+  const nextQuickStart = () => {
+    if (!quickStart || quickStart === "export") { finishQuickStart(); return; }
+    const step = ({welcome: "overview", overview: "play", play: "write", write: "pick", pick: "handoff", handoff: "export"} as const)[quickStart];
+    if (step === "handoff") openDock("notes", false);
+    setQuickStart(step);
   };
   useLayoutEffect(() => { if (!splitting && dockRequest) openDock(dockRequest.tab); }, [dockRequest?.nonce]);
   const timelineOpen = !splitting && !previewFullscreen && !layout.timelineCollapsed;
@@ -352,6 +380,8 @@ export function WorkspaceShell({
         reopenBusy={reopenBusy}
         onRename={onRename}
         onThemeChange={onThemeChange}
+        onQuickStart={agentInput && notes ? startQuickStart : undefined}
+        quickStartDisabled={!showQuickStart}
         onDock={openDock}
         dockOpen={dockOpen}
         dockId={dockId}
@@ -368,6 +398,7 @@ export function WorkspaceShell({
           locked={locked}
         />
         <section className="studio-board-shell" data-telemetry-region="canvas" aria-label={text("画布监视器")}>
+          <div className="studio-preview-tour-area" data-quick-start-anchor="preview" aria-hidden="true" />
           <div ref={clearArea} className="studio-monitor-clear-area" aria-hidden="true" />
           <div className="studio-stage" data-busy={stageBusy || undefined}>
             <StageControlsSlot.Provider value={controlsSlot}>
@@ -393,7 +424,7 @@ export function WorkspaceShell({
         {/* The side panel is put away by dragging its edge to the screen's edge; this
             frosted handle brings it back (and, on a narrow screen, puts it away). */}
         {(!dockOpen || compactDock) && <StudioChrome className="studio-dock-handle-slot" data-open={dockOpen || undefined}>
-          <button type="button" className="studio-dock-handle" data-mh-ui-backdrop="" data-telemetry-id="dock.handle" aria-controls={dockId} aria-expanded={dockOpen}
+          <button type="button" className="studio-dock-handle" data-quick-start-anchor="notes-handle" data-mh-ui-backdrop="" data-telemetry-id="dock.handle" aria-controls={dockId} aria-expanded={dockOpen}
             aria-label={text(dockOpen ? (standard ? "收起修改单" : "收起侧栏") : (standard ? "展开修改单" : "展开侧栏"))}
             title={text(dockOpen ? (standard ? "收起修改单" : "收起侧栏") : (standard ? "展开修改单" : "展开侧栏"))} onClick={toggleDock}>
             <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
@@ -406,6 +437,7 @@ export function WorkspaceShell({
               <button data-telemetry-id={`dock.${id}`}
                 key={id}
                 type="button"
+                data-quick-start-anchor={id === "notes" ? "notes-tab" : undefined}
                 data-keyframe-interaction={(id === "properties" || id === "camera") ? "" : undefined}
                 disabled={id === "camera" && !camera || id === "controls" && !quickControls}
                 hidden={id === "controls" && !quickControls}
@@ -475,7 +507,15 @@ export function WorkspaceShell({
         </DialogContent>
       </Dialog>}
       {overlays}
-      {acknowledgeWelcome && <StudioWelcomeDialog acknowledge={acknowledgeWelcome} />}
+      {quickStart === "welcome" && showQuickStart &&
+        <StudioQuickStartWelcome onNext={nextQuickStart} onSkip={finishQuickStart} />}
+      {quickStart === "overview" &&
+        <StudioQuickStartOverview root={root} visible={showQuickStart} pro={!standard} dockOpen={dockOpen}
+          onNext={nextQuickStart} onSkip={finishQuickStart} />}
+      {quickStart && quickStart !== "welcome" && quickStart !== "overview" &&
+        <StudioQuickStart root={root} step={quickStart} visible={showQuickStart}
+          notesAnchor={!dockOpen ? "notes-handle" : tab === "notes" ? "copy" : "notes-tab"}
+          focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={finishQuickStart} />}
     </main>
     </PreviewFullscreen.Provider>
     </div>

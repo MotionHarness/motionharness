@@ -44,14 +44,12 @@ it('shows and focuses an editable marker before its save returns, then preserves
  const gate=deferred(),f=fixture(()=>gate.promise);
  fireEvent.click(f.ui.getByText('Add'));
  const notes=f.ui.getByLabelText('AI 标记评论') as HTMLTextAreaElement;
- expect(f.ui.getByRole('button',{name:'复制读取提示词'})).toBeTruthy();
  expect(notes.disabled).toBe(false);expect(document.activeElement).toBe(notes);
  expect(f.ui.getByRole('button',{name:'AI 标记 · 1 s'}).getAttribute('aria-pressed')).toBe('true');
  expect(f.read().timeMarkers).toBeUndefined();
  fireEvent.change(notes,{target:{value:'Typed while saving'}});
  await act(async()=>gate.resolve());
  expect(notes.value).toBe('Typed while saving');expect(document.activeElement).toBe(notes);
- expect(f.ui.getByRole('button',{name:'复制读取提示词'})).toBeTruthy();
  expect(f.ui.getAllByRole('button',{name:'AI 标记 · 1 s'})).toHaveLength(1);
  fireEvent.click(f.ui.getByRole('button',{name:'保存'}));
  await waitFor(()=>expect(f.ui.queryByRole('dialog')).toBeNull());
@@ -77,7 +75,6 @@ it('creates layer annotations at the current playhead and preserves typing while
  fireEvent.click(f.ui.getByText('Add object'));
  const notes=f.ui.getByLabelText('AI 标记评论') as HTMLTextAreaElement;
  expect(document.activeElement).toBe(notes);expect((f.ui.getByLabelText('AI 标记时间') as HTMLInputElement).value).toBe('0');
- expect(f.ui.getByRole('button',{name:'复制读取提示词'})).toBeTruthy();
  fireEvent.change(notes,{target:{value:'Keep this object instruction'}});
  fireEvent.click(f.ui.getByRole('button',{name:'保存'}));
  await act(async()=>gate.resolve());
@@ -109,7 +106,6 @@ it('uses the same optimistic flow when adding a project marker from management',
  fireEvent.click(f.ui.getByText('Manager'));
  fireEvent.click(f.ui.getByRole('button',{name:'在播放头添加 AI 标记'}));
  await waitFor(()=>expect(f.ui.getByLabelText('AI 标记评论')).toBeTruthy());
- expect(f.ui.getByRole('button',{name:'复制读取提示词'})).toBeTruthy();
  expect(f.read().timeMarkers).toBeUndefined();
  await act(async()=>gate.resolve());f.close();
 });

@@ -40,8 +40,8 @@ for (const selected of [undefined, ['win32-x64']]) test(`Windows npm tarballs de
   assert.deepEqual(report.packages[0].manifest.os, ['win32']);
   assert.deepEqual(report.packages[0].manifest.cpu, ['x64']);
   const manifest = report.packages[1].manifest;
-  assert.deepEqual(report.releasePlatforms, selected ?? ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64']);
-  assert.deepEqual(manifest.optionalDependencies, selected ? { [platformName]: version } : { '@motionharness/cli-darwin-arm64': version, '@motionharness/cli-darwin-x64': version, [platformName]: version, '@motionharness/cli-linux-x64': version });
+  assert.deepEqual(report.releasePlatforms, selected ?? ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']);
+  assert.deepEqual(manifest.optionalDependencies, selected ? { [platformName]: version } : { '@motionharness/cli-darwin-arm64': version, '@motionharness/cli-darwin-x64': version, [platformName]: version, '@motionharness/cli-linux-x64': version, '@motionharness/cli-linux-arm64': version });
   assert.deepEqual(manifest.os, selected ? ['win32'] : ['darwin', 'win32', 'linux']);
   assert.deepEqual(manifest.cpu, selected ? ['x64'] : ['arm64', 'x64']);
   assert.equal(manifest.engines.node, '>=22.15.0');
@@ -53,7 +53,7 @@ for (const selected of [undefined, ['win32-x64']]) test(`Windows npm tarballs de
   const published = [...publication.matchAll(/^npm publish '([^']+)'/gm)].map(match => match[1]);
   assert.deepEqual(published, [
     join(root, `motionharness-cli-win32-x64-${version}.tgz`),
-    ...(!selected ? [join(root, `motionharness-cli-darwin-arm64-${version}.tgz`), join(root, `motionharness-cli-darwin-x64-${version}.tgz`), join(root, `motionharness-cli-linux-x64-${version}.tgz`)] : []),
+    ...(!selected ? [join(root, `motionharness-cli-darwin-arm64-${version}.tgz`), join(root, `motionharness-cli-darwin-x64-${version}.tgz`), join(root, `motionharness-cli-linux-x64-${version}.tgz`), join(root, `motionharness-cli-linux-arm64-${version}.tgz`)] : []),
     join(root, `motionharness-cli-${version}.tgz`),
   ]);
 });

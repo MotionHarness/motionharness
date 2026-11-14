@@ -18,7 +18,7 @@
 - 计划需要原生 CLI 或 WASM 构建时，安装 Rust 和 rustup。现有 CI 使用 Rust 1.99.0，并安装 `wasm32-unknown-unknown` 目标。
 - 计划需要浏览器验证或你要手动预览、导出时，安装 Chrome 或 Chromium。CLI 自动查找已安装的浏览器，也可通过 `MH_BROWSER_PATH` 指定可执行文件路径或 PATH 中的命令名。
 
-Windows 原生构建还需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。涉及 TLA+ 模型的修改还需要 Java 17 或更新版本。涉及视频编码的验收按[开发说明](README.md#开发)准备 FFmpeg；单帧 PNG 与贡献检查的原生冒烟验证不需要 FFmpeg。
+Windows 原生构建还需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。涉及视频编码的验收按[开发说明](README.md#开发)准备 FFmpeg；单帧 PNG 与贡献检查的原生冒烟验证不需要 FFmpeg。
 
 1. 在 GitHub Fork 公开仓库。将下方 `YOUR-USERNAME` 替换为你的 GitHub 用户名，再克隆 Fork。
 
@@ -81,20 +81,6 @@ pnpm check:pr --base upstream/main
 - 纯文档修改可以跳过产品构建与行为测试，但需检查链接和命令。YAML 模板还需检查语法。
 
 无需为每个 PR 默认运行全仓 `pnpm check` 或所有端到端测试。影响广泛、修改全局构建或测试配置、无法合理界定范围时，再扩大验证范围。能界定影响的跨模块改动仍采用定向检查。
-
-### 验证协议变更
-
-修改导出生命周期、导出与编辑并发、预览调度、构建激活或保存恢复协议前，阅读 [TLA+ 模型说明](specs/tla/README.md)。修改前后运行对应模型。常见组合如下，其他协议按模型说明中的源码映射选择。
-
-| 改动 | 定向命令 |
-| --- | --- |
-| 导出状态、取消与后台导出并发 | `pnpm check:tla ExportLifecycle ExportAdmission BackgroundExport BuildActivation` |
-| Standard 预览定位、调度与失败恢复 | `pnpm check:tla PreviewAdmission PreviewScheduler PreviewRecovery` |
-| 源码激活、构建与素材回收 | `pnpm check:tla BuildActivation BackgroundExport` |
-| 编辑请求、修订号与响应接受 | `pnpm check:tla EditProtocol BackgroundExport` |
-| 保存、Checkpoint 与重开恢复 | `pnpm check:tla RecoveryJournal BackgroundExport` |
-
-协议语义改变时，同步更新模型、假设和源码映射，并用代码回归测试连接真实反例与实现。`check:pr` 不代替 TLA+ 检查；相关模型由独立工作流检查。普通样式或文案修改可跳过模型检查。
 
 ### 手动打开本地构建
 

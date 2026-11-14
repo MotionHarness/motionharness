@@ -11,18 +11,12 @@ type Change={enabled:boolean;agent?:string}|{operation:'install';agent:string};
 /** A host that reports no Agent list (an older host, a stub) has no Agents to show. */
 const normalize=(value:AgentSyncStatus):AgentSyncStatus=>({...value,agents:Array.isArray(value?.agents)?value.agents:[]});
 export function agentHookState(sync:AgentSyncStatus,agent:AgentHook){
- if(!agent.configured||agent.error||agent.connection==='unavailable'||(!agent.connection&&sync.legacyBlocked&&agent.requiresUpdate))return '未接通';
+ if(agent.error)return '状态不可用';
+ if(!agent.configured)return '未配置';
+ if(agent.connection==='unavailable'||(!agent.connection&&sync.legacyBlocked&&agent.requiresUpdate))return '需要重新接入';
  if(!sync.enabled)return '已关闭';
  if(agent.enabled===false)return '已暂停';
- return agent.connection==='connected'?'已运行':'等待运行';
-}
-export function agentSyncSummary(sync?:AgentSyncStatus,error?:string){
- const configured=sync?.agents.filter(agent=>agent.configured).map(agent=>({...agent,state:agentHookState(sync,agent)}))??[];
- const ran=configured.some(agent=>agent.state==='已运行');
- const waiting=configured.some(agent=>agent.state==='等待运行');
- const status=!sync?(error?'状态不可用':'正在检查'):!sync.enabled?'已关闭':ran?'已运行':waiting?'等待运行':
-  configured.length&&configured.every(agent=>agent.state==='已暂停')?'已暂停':'未接通';
- return {configured,ran,status};
+ return agent.connection==='connected'?'已运行':'已配置';
 }
 export function useAgentSyncController(request?:StudioRequest){
  const {text}=useStudioI18n();
@@ -45,7 +39,7 @@ export function useAgentSyncController(request?:StudioRequest){
   return()=>{sequence.current++;window.removeEventListener('focus',wake);document.removeEventListener('visibilitychange',wake);};
  },[request,refresh]);
  // Refresh visible Studio while waiting for the first run.
- const waitingForRun=sync?.agents.some(agent=>agent.connection==='pending'&&!agent.requiresUpdate&&agentHookState(sync,agent)==='等待运行')??false;
+ const waitingForRun=sync?.agents.some(agent=>agent.connection==='pending'&&!agent.requiresUpdate&&agentHookState(sync,agent)==='已配置')??false;
  useEffect(()=>{
   if(!waitingForRun)return;
   let stopped=false,timer:number;

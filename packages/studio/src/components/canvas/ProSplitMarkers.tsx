@@ -24,7 +24,7 @@ function ProSplitHeading({marker,select,locked}:{marker:ListedTimeMarker;select(
 export function ProSplitEditor({registerSave,...props}:ComponentProps<typeof MarkerDetails>&{registerSave(save:()=>Promise<boolean>):()=>void}){
  const details=useRef<MarkerDetailsHandle>(null);
  useEffect(()=>registerSave(()=>details.current?.save(false)??Promise.resolve(true)),[registerSave]);
- return <MarkerDetails {...props} ref={details} showAgentInstructions={false} pointNote={{header:<ProSplitHeading marker={props.marker} locked={props.locked} select={()=>{if(props.marker.start!==undefined)props.select(props.marker.start);}}/>}}/>;
+ return <MarkerDetails {...props} ref={details} pointNote={{header:<ProSplitHeading marker={props.marker} locked={props.locked} select={()=>{if(props.marker.start!==undefined)props.select(props.marker.start);}}/>}}/>;
 }
 
 /** The ordinary marker already folds, expands on hover and catches the whole click.

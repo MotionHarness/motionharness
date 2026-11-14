@@ -15,3 +15,4 @@ release-public/
 packages/core/src/generated/edit-kernel.ts
 scripts/community/out/
 /.tmp/
+/.local/

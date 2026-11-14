@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveBinary, platforms } from './npm-launcher.mjs';
 import { packNpmRelease } from './npm-pack.mjs';
 import { sha256 } from './dependencies.mjs';
+import { repositoryUrl } from './platform.mjs';
 
 const platformName = platforms['darwin-arm64'];
 async function fixture(t, name = platformName) {
@@ -36,6 +37,11 @@ test('platform resolution is explicit, package-relative, and version locked', as
 test('missing optional package gives a concrete reinstall instruction', async t => {
   const f = await fixture(t); await rm(f.platform, { recursive: true });
   assert.throws(() => resolveBinary(f.entry, 'darwin', 'arm64'), /--include=optional/);
+});
+test('Linux Arm64 resolves its own version-matched optional package', async t => {
+  const f = await fixture(t, platforms['linux-arm64']);
+  assert.equal(resolveBinary(f.entry, 'linux', 'arm64'), f.binary);
+  assert.throws(() => resolveBinary(f.entry, 'linux', 'x64'), /does not support linux-x64/);
 });
 
 test('a platform omitted from this version is rejected even if an old package is installed', async t => {
@@ -90,11 +96,12 @@ for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs pre
   const report = await packNpmRelease(f.root, { platforms: selected });
   assert.equal(report.packages.length, 2); assert.equal(report.binarySha256, sha256(binary));
   const [platform, entry] = report.packages;
+  for (const item of [platform, entry]) assert.deepEqual(item.manifest.repository, { type: 'git', url: repositoryUrl, directory: 'products/cli' });
   assert.equal(platform.manifest.name, intelPackage);
   assert.deepEqual(platform.manifest.os, ['darwin']); assert.deepEqual(platform.manifest.cpu, ['x64']);
   assert.equal(entry.manifest.optionalDependencies[intelPackage], version); assert.equal(entry.manifest.bin.mh, 'bin/mh');
-  assert.deepEqual(report.releasePlatforms, selected ?? ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64']);
-  assert.deepEqual(entry.manifest.optionalDependencies, selected ? { [intelPackage]: version } : { [platformName]: version, [intelPackage]: version, [platforms['win32-x64']]: version, '@motionharness/cli-linux-x64': version });
+  assert.deepEqual(report.releasePlatforms, selected ?? ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']);
+  assert.deepEqual(entry.manifest.optionalDependencies, selected ? { [intelPackage]: version } : { [platformName]: version, [intelPackage]: version, [platforms['win32-x64']]: version, '@motionharness/cli-linux-x64': version, '@motionharness/cli-linux-arm64': version });
   assert.deepEqual(entry.manifest.os, selected ? ['darwin'] : ['darwin', 'win32', 'linux']);
   assert.deepEqual(entry.manifest.cpu, selected ? ['x64'] : ['arm64', 'x64']);
   assert(!entry.manifest.scripts); assert(!platform.manifest.scripts);
@@ -107,7 +114,7 @@ for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs pre
     await writeFile(log, '');
     const child = spawn('/bin/sh', ['-c', script], { env: { PATH: f.root, MH_PUBLISH_LOG: log, MH_PUBLISH_EXIT: String(exitCode) }, stdio: 'ignore' });
     assert.equal((await once(child, 'close'))[0], exitCode);
-    const publicationFiles = selected ? [platform.filename, entry.filename] : [platform.filename, `motionharness-cli-darwin-arm64-${version}.tgz`, `motionharness-cli-win32-x64-${version}.tgz`, `motionharness-cli-linux-x64-${version}.tgz`, entry.filename];
+    const publicationFiles = selected ? [platform.filename, entry.filename] : [platform.filename, `motionharness-cli-darwin-arm64-${version}.tgz`, `motionharness-cli-win32-x64-${version}.tgz`, `motionharness-cli-linux-x64-${version}.tgz`, `motionharness-cli-linux-arm64-${version}.tgz`, entry.filename];
     assert.deepEqual((await readFile(log, 'utf8')).trim().split('\n'),
       (exitCode === 0 ? publicationFiles : [platform.filename]).map(filename => join(f.root, filename)));
   }

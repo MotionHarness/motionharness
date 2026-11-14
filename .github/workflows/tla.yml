@@ -1,33 +1,6 @@
 name: TLA+ protocol checks
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/tla.yml'
-      - 'specs/tla/**'
-      - 'scripts/check-tla*.mjs'
-      - 'products/cli/src/host/**'
-      - 'products/cli/src/platform.rs'
-      - 'products/cli/node/**'
-      - 'packages/builder/src/standard.ts'
-      - 'packages/core/src/standard/**'
-      - 'packages/studio/src/standard/**'
-      - 'packages/studio/src/studio/**'
-      - 'packages/edit-kernel/src/**'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/tla.yml'
-      - 'specs/tla/**'
-      - 'scripts/check-tla*.mjs'
-      - 'products/cli/src/host/**'
-      - 'products/cli/src/platform.rs'
-      - 'products/cli/node/**'
-      - 'packages/builder/src/standard.ts'
-      - 'packages/core/src/standard/**'
-      - 'packages/studio/src/standard/**'
-      - 'packages/studio/src/studio/**'
-      - 'packages/edit-kernel/src/**'
   workflow_dispatch:
 
 permissions:

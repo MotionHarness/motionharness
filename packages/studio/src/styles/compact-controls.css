@@ -41,17 +41,3 @@
  .studio-pending-deletion-hint [data-slot="help-trigger"]{width:16px;height:16px;display:grid;place-items:center;padding:0;}
  .studio-marker-deletion-status{font-size:12px;line-height:1.6;color:var(--muted-foreground);}
 }
-
-/* Marker sync is an inline preference, never a recurring modal. */
-.studio-marker-sync-header{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
-.studio-marker-sync-title,.studio-marker-sync-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.studio-marker-sync-actions{margin-left:auto}
-.studio-marker-sync-title>b{font-weight:600}
-.studio-marker-sync-title>svg{color:var(--studio-primary);flex:none}
-.studio-marker-sync-title>[data-marker-sync-status]{padding:0 5px;border-radius:3px;background:var(--studio-recess);color:var(--studio-muted);white-space:nowrap}
-.studio-marker-sync-actions>[data-slot=button]{height:22px;min-height:22px;padding:0 5px;gap:3px;font-size:10px}
-.studio-marker-sync-actions>[data-slot=button][aria-label="Refresh sync status"],.studio-marker-sync-actions>[data-slot=button][aria-label="刷新同步状态"]{width:20px;padding:0}
-.studio-marker-setup-prompt{padding:6px 8px;border:1px solid var(--studio-border);border-radius:4px;background:var(--studio-recess);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-.studio-marker-manager>.studio-marker-agent-guide{flex:none;margin:0 20px 12px;gap:8px;font-size:11px}
-.studio-marker-manager>.studio-marker-agent-guide>.studio-marker-sync-card{padding:8px 10px;border-color:var(--studio-border);background:color-mix(in srgb,var(--studio-primary) 3%,var(--studio-panel));box-shadow:inset 0 1px var(--studio-control-highlight)}
-@media(max-width:760px){.studio-marker-manager>.studio-marker-agent-guide{margin-inline:14px}}

@@ -85,7 +85,11 @@ fn main() {
             .and_then(|runtime| runtime.block_on(host::daemon::serve()));
         if let Err(error) = result {
             eprintln!("{error:#}");
-            std::process::exit(1);
+            std::process::exit(if error.is::<host::daemon::LocalNetworkDenied>() {
+                host::daemon::LOCAL_NETWORK_DENIED_EXIT
+            } else {
+                1
+            });
         }
         return;
     }
@@ -163,6 +167,12 @@ fn main() {
                 eprintln!("{}", failure.0);
             } else if let Some(failure) = error.downcast_ref::<host::preview::Failure>() {
                 eprintln!("{}", failure.report);
+            } else if let Some(failure) = error.downcast_ref::<host::errors::StudioOpenFailure>() {
+                if cli::text_output_enabled() {
+                    eprintln!("{}", failure.text());
+                } else {
+                    eprintln!("{}", serde_json::json!(failure));
+                }
             } else {
                 eprintln!("{}", serde_json::json!({"error": format!("{error:#}")}));
             }

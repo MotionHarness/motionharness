@@ -30,6 +30,17 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  await page.getByRole('button',{name:'解锁全部音频',exact:true}).click();
  const lane=index=>page.locator(`[data-audio-clip="${index}"]`).getAttribute('data-lane');
  assert.equal(await lane(1),'1');
+ const clientId=await page.locator('meta[name="mh-client"]').getAttribute('content');
+ const clip=page.locator('[data-audio-clip="1"]');await clip.scrollIntoViewIfNeeded();
+ const box=await clip.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+ await page.mouse.move(x,y);await page.mouse.down();
+ try{
+  await page.mouse.move(x+10,y);
+  const response=await fetch(`${session.sessionUrl}/api/studio/control`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId,operation:{type:'project-transition',phase:'prepare'}})});
+  assert.equal(response.status,409,await response.clone().text());
+  assert.match((await response.json()).error,/请先确认或取消当前编辑/);
+  await page.keyboard.press('Escape');
+ }finally{await page.mouse.up();}
  async function drag(index,seconds,rows){
   await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]:enabled').waitFor();
   const clip=page.locator(`[data-audio-clip="${index}"]`);await clip.scrollIntoViewIfNeeded();const box=await clip.boundingBox();

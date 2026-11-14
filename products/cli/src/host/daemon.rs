@@ -26,7 +26,18 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 pub const PROTOCOL: u32 = 1;
-const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1). Allow local network access in this terminal or Agent sandbox, then retry the same command";
+const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1)";
+// The detached child reports a bind denial separately from its human-readable startup log.
+pub const LOCAL_NETWORK_DENIED_EXIT: i32 = 77;
+
+#[derive(Debug)]
+pub struct LocalNetworkDenied;
+
+impl std::fmt::Display for LocalNetworkDenied {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(LOCAL_NETWORK_PERMISSION_HELP)
+    }
+}
 
 fn transport_io_error(error: &ureq::Transport) -> Option<&std::io::Error> {
     let mut cause = std::error::Error::source(error);
@@ -41,7 +52,7 @@ fn transport_io_error(error: &ureq::Transport) -> Option<&std::io::Error> {
 
 fn transport_failure(error: ureq::Transport) -> anyhow::Error {
     if transport_io_error(&error).is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
-        anyhow::Error::new(error).context(LOCAL_NETWORK_PERMISSION_HELP)
+        anyhow::Error::new(error).context(LocalNetworkDenied)
     } else {
         anyhow::Error::new(error).context("Could not communicate with the local MotionHarness daemon")
     }
@@ -65,7 +76,7 @@ fn unavailable_probe(error: ureq::Transport) -> Result<bool> {
 
 fn listener_failure(error: std::io::Error, port: u16) -> anyhow::Error {
     let context = match error.kind() {
-        std::io::ErrorKind::PermissionDenied => LOCAL_NETWORK_PERMISSION_HELP.to_owned(),
+        std::io::ErrorKind::PermissionDenied => return anyhow::Error::new(error).context(LocalNetworkDenied),
         std::io::ErrorKind::AddrInUse => format!("MotionHarness port {port} is occupied; close the conflicting service before restarting MotionHarness"),
         _ => format!("Could not listen for the MotionHarness daemon on 127.0.0.1:{port}"),
     };
@@ -181,6 +192,14 @@ pub fn request(
     };
     let result: Value = serde_json::from_str(&response.into_string()?)?;
     if !ok {
+        if path == "/daemon/sessions/open" {
+            use super::errors::StudioOpenFailure;
+            if let Ok(failure @ StudioOpenFailure::StudioBrowserUnavailable { .. }) =
+                StudioOpenFailure::deserialize(&result)
+            {
+                return Err(failure.into());
+            }
+        }
         bail!(
             "{}",
             result["error"].as_str().unwrap_or("Daemon request failed")
@@ -274,7 +293,12 @@ pub fn ensure() -> Result<Descriptor> {
         let mut child = command.spawn().context("Could not start Rust daemon")?;
         loop {
             if let Some(status) = child.try_wait()? {
-                return Err(startup_failure(&directory, log_offset, &format!("Daemon exited during startup ({status})")));
+                let failure = startup_failure(&directory, log_offset, &format!("Daemon exited during startup ({status})"));
+                return Err(if status.code() == Some(LOCAL_NETWORK_DENIED_EXIT) {
+                    failure.context(LocalNetworkDenied)
+                } else {
+                    failure
+                });
             }
             if let Some(descriptor) = discover()? {
                 return Ok(descriptor);
@@ -424,7 +448,10 @@ async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Res
                     } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false).await }
                 } else { daemon.sessions.close(input["sessionId"].as_str().context("Session ID required")?).await }
             }.await;
-            match result { Ok(value) => Json(value).into_response(), Err(cause) => error(StatusCode::CONFLICT, &format!("{cause:#}")) }
+            match result {
+                Ok(value) => Json(value).into_response(),
+                Err(cause) => (StatusCode::CONFLICT, Json(super::errors::response(&cause))).into_response(),
+            }
         },
         _ => error(StatusCode::NOT_FOUND, "Not found"),
     }

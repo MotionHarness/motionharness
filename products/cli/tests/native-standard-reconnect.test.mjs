@@ -47,7 +47,7 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const withDraft=await page.evaluate(()=>window.documentIdentity);
   const draftRequests=openRequests;
   await closeProject();
-  await page.getByText('Error: 请先确认或取消当前编辑，再重新打开工程。',{exact:true}).waitFor({state:'attached'});
+  await page.locator('.studio-monitor-status-label').filter({hasText:'Confirm or cancel the current edit before reopening the project.'}).waitFor({state:'attached'});
   await f.until(()=>openRequests===draftRequests+3,'automatic recovery remains blocked by the unsent note');
   await f.until(()=>page.getByRole('button',{name:'Retry',exact:true}).isEnabled(),'manual retry after the draft guard');
   assert.equal(await page.evaluate(()=>window.documentIdentity),withDraft);assert.equal(await note.inputValue(),'Keep this unsent note');

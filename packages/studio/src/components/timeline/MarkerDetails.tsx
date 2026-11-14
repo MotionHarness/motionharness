@@ -17,7 +17,6 @@ import {markerTone} from '../markers/MarkerToken.js';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import {MarkerTargetPicker} from './MarkerTargetPicker.js';
-import {MarkerAgentInstructions} from './MarkerAgentInstructions.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionSchema} from '@motionharness/sdk';
 import {markerTargetIdentity} from '../../studio/ai-markers.js';
@@ -33,8 +32,8 @@ export function MarkerPolicyStatus({onResolve}:{onResolve?:'keep'|'delete'}){
  return <span className="studio-marker-policy-status" title={text(onResolve==='delete'?'AI 确认完成后，自动移除这条标记。':'AI 处理后依然保留')}>{text(onResolve==='delete'?'自动解决':'依然保留')}</span>;
 }
 export type MarkerDetailsHandle={save(closeAfter?:boolean):Promise<boolean>;remove?():Promise<boolean>;revision?():number};
-type Props=MarkerAttachmentAccess&{pointNote?:{header:ReactNode};candidateTarget?:MarkerTarget;showAgentInstructions?:boolean;selectedMarkerIds?:readonly string[];creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;document?:CompositionDocument;schema?:CompositionSchema;marker:ListedTimeMarker;types:Record<string,string>;revision:number;locked:boolean;owner?:string;focusNotes?:boolean;select(at:number):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
-export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function MarkerDetails({pointNote,assetUrl,preview,captureFrame,candidateTarget,showAgentInstructions=true,selectedMarkerIds,creation,document,schema,marker,types,revision,locked,owner,focusNotes,select,close,command},ref){
+type Props=MarkerAttachmentAccess&{pointNote?:{header:ReactNode};candidateTarget?:MarkerTarget;selectedMarkerIds?:readonly string[];creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;document?:CompositionDocument;schema?:CompositionSchema;marker:ListedTimeMarker;types:Record<string,string>;revision:number;locked:boolean;owner?:string;focusNotes?:boolean;select(at:number):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
+export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function MarkerDetails({pointNote,assetUrl,preview,captureFrame,candidateTarget,selectedMarkerIds,creation,document,schema,marker,types,revision,locked,owner,focusNotes,select,close,command},ref){
  const {text}=useStudioI18n();
  const notesId=useId();
  const deleting=(marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio');
@@ -114,6 +113,26 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const run=async(body?:Record<string,unknown>):Promise<boolean>=>{
   setBusy(true);setError('');try{const created=await creation?.save();if(!body)return true;if(created)body={...body,expectedRevision:Math.max(Number(body.expectedRevision),created.revision)};const result=await command('markers',body) as {document?:{revision:number}}|undefined;if(result?.document)committedRevision.current=result.document.revision;return true;}catch(cause){setError(String(cause));return false;}finally{setBusy(false);}
  };
+ const readUpdate=(files:MarkerAttachmentDraft[]):MarkerUpdate|null=>{
+  const original=initial.marker,update:MarkerUpdate={id:marker.id};
+  if(color!==markerColor(original))update.color=color;
+  if(notes!==(original.notes??''))update.notes=notes||null;
+  if(markerAttachmentIdentity(files)!==markerAttachmentIdentity(savedMarkerAttachments(original.attachments)))update.attachments=files.length?files.map(item=>item.reference):null;
+  if(markerTargetIdentity(target)!==markerTargetIdentity(original.target))update.target=target??null;
+  if(proEditing&&JSON.stringify(proControls)!==JSON.stringify(original.intent?.kind==='pro-edit'?original.intent.controls??[]:[]))update.intent={kind:'pro-edit',controls:proControls};
+  if(onResolve!==(original.onResolve??'keep'))update.onResolve=onResolve;
+  if(original.timeSpace!=='object'){
+  const at=startEdited?Number(start):original.start,length=durationEdited?Number(duration):(original.end===undefined?0:original.end-original.start);
+  if(!start.trim()||!duration.trim()||!Number.isFinite(at)||!Number.isFinite(length)||length<0)return null;
+  if(at!==original.start)update.start=at;
+  if(at!==original.start||length!==(original.end===undefined?0:original.end-original.start))update.end=length===0?null:at+length;
+  }
+  return update;
+ };
+ const changedTypes=Object.fromEntries(Object.entries(typeChanges).filter(([key,name])=>name!==(types[key]??'')));
+ const renamedType=Object.keys(changedTypes).length>0;
+ const draft=readUpdate(attachments);
+ const hasDraft=preparingAttachments||attachmentState.hasFailed||!draft||Object.keys(draft).length>1||renamedType;
  const save=async(closeAfter=true):Promise<boolean>=>{
   if(!await attachmentState.settled())return false;
   await frame.current?.work;
@@ -122,28 +141,15 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   const screenshot=captured&&(startEdited?Number(start):initial.marker.start)===frame.current?.time&&captured.reference.kind==='image'?captured:undefined;
   if(conflict)return false;
   if(pending.current){const result=await pending.current;if(result&&closeAfter)close();return result;}
-  const original=initial.marker,update:MarkerUpdate={id:marker.id};
-  if(color!==markerColor(original))update.color=color;
-  if(notes!==(original.notes??''))update.notes=notes||null;
-  const files=attachmentDraft.current;
-  if(screenshot&&screenshot.reference.kind==='image')update.screenshot=screenshot.reference;
-  if(markerAttachmentIdentity(files)!==markerAttachmentIdentity(savedMarkerAttachments(original.attachments)))update.attachments=files.length?files.map(item=>item.reference):null;
-  if(markerTargetIdentity(target)!==markerTargetIdentity(original.target))update.target=target??null;
-  if(proEditing&&JSON.stringify(proControls)!==JSON.stringify(original.intent?.kind==='pro-edit'?original.intent.controls??[]:[]))update.intent={kind:'pro-edit',controls:proControls};
-  const resolvedPolicy=onResolve;
-  if(resolvedPolicy!==(original.onResolve??'keep'))update.onResolve=resolvedPolicy;
-  if(original.timeSpace!=='object'){
-  const at=startEdited?Number(start):original.start,length=durationEdited?Number(duration):(original.end===undefined?0:original.end-original.start);
-  if(!start.trim()||!duration.trim()||!Number.isFinite(at)||!Number.isFinite(length)||length<0){setError(text('请输入有效时间和非负时长。'));return false;}
-  if(at!==original.start)update.start=at;
-  if(at!==original.start||length!==(original.end===undefined?0:original.end-original.start))update.end=length===0?null:at+length;
-  }
-  if(original.origin==='agent'&&(Object.keys(update).length>1||Object.entries(typeChanges).some(([key,name])=>name!==(types[key]??''))))update.origin='user';
-  const changed=Object.keys(update).length>1||Object.keys(typeChanges).length>0;
+  const files=attachmentDraft.current,update=readUpdate(files);
+  if(!update){setError(text('请输入有效时间和非负时长。'));return false;}
+  if(screenshot?.reference.kind==='image')update.screenshot=screenshot.reference;
+  if(initial.marker.origin==='agent'&&(Object.keys(update).length>1||renamedType))update.origin='user';
+  const changed=Object.keys(update).length>1||renamedType;
   if(!changed&&!creation){if(closeAfter)close();return true;}
   if(locked)return false;
   const attachmentUploads=[...(screenshot?[screenshot]:[]),...files].flatMap(item=>item.upload?[item.upload]:[]);
-  pending.current=run(changed?{operation:'upsert',markers:Object.keys(update).length>1?[update]:[],types:typeChanges,...(attachmentUploads.length?{attachmentUploads}:{}),expectedRevision:initial.revision}:undefined);
+  pending.current=run(changed?{operation:'upsert',markers:Object.keys(update).length>1?[update]:[],types:changedTypes,...(attachmentUploads.length?{attachmentUploads}:{}),expectedRevision:initial.revision}:undefined);
   const result=await pending.current;pending.current=undefined;if(result){if(frame.current)frame.current.draft=undefined;setAttachments(attachmentDraft.current.map(({upload,...item})=>item));setTypeChanges({});setStartEdited(false);setDurationEdited(false);if(closeAfter)close();}return result;
  };
  const removeIds=selectedMarkerIds?.includes(marker.id)?[...new Set(selectedMarkerIds)]:[marker.id];
@@ -160,14 +166,13 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  // through the point-note glass. The ordinary details form keeps its existing UI.
  if(pointNote&&proEditing){
   const composer:PointNoteComposer={text,value:notes,setValue:setNotes,attachments,setAttachments,drafts:attachmentDraft,preparing:preparingAttachments,attachmentState,busy,error,field:notesInput,add:addAttachments,send:()=>save(),remove:async operation=>{await operation();},discard:close,empty:!notes&&!attachments.length,editing:true,ranged:Number(duration)>0,setRanged:enabled=>{setDuration(enabled?'3':'0');setDurationEdited(true);},keep:onResolve==='keep',setKeep:keep=>setOnResolve(keep?'keep':'delete')};
-  return <div className="studio-pro-editor"><PointNoteBody pro composer={composer} number={marker.number} color={color} locked={locked} onCancel={close} onDelete={async()=>{await remove();}} deleteLabel={locale==='en'?'Remove split choice':'移除拆分选择'} deleteDisabled={Boolean(creation)||conflict} access={{assetUrl,preview}} header={pointNote.header} options={<>{proOptions}{error&&<Button data-telemetry-id="markers.reload" type="button" variant="ghost" size="sm" onClick={reloadDraft}>{locale==='en'?'Reload split request':'重新载入拆分需求'}</Button>}</>}/></div>;
+  return <div className="studio-pro-editor" data-studio-draft={hasDraft||undefined}><PointNoteBody pro composer={composer} number={marker.number} color={color} locked={locked} onCancel={close} onDelete={async()=>{await remove();}} deleteLabel={locale==='en'?'Remove split choice':'移除拆分选择'} deleteDisabled={Boolean(creation)||conflict} access={{assetUrl,preview}} header={pointNote.header} options={<>{proOptions}{error&&<Button data-telemetry-id="markers.reload" type="button" variant="ghost" size="sm" onClick={reloadDraft}>{locale==='en'?'Reload split request':'重新载入拆分需求'}</Button>}</>}/></div>;
  }
  const typeName=typeChanges[color]??types[color]??'';
  const typeOptions=Object.entries({...types,...typeChanges,[color]:typeName});
  const typeLabel=(value:string,name:string)=>name||`${text('未命名类型')} · ${text(MARKER_COLORS.find(item=>item.value===value)?.label??value)}`;
- return <form className="studio-marker-form" style={{'--marker-color':markerTone(color)} as CSSProperties} onSubmit={event=>{event.preventDefault();void save();}}>
+ return <form className="studio-marker-form" data-studio-draft={hasDraft||undefined} style={{'--marker-color':markerTone(color)} as CSSProperties} onSubmit={event=>{event.preventDefault();void save();}}>
   <div className="studio-marker-form-body">
-  {showAgentInstructions&&<MarkerAgentInstructions/>}
   {deleting&&<p className="studio-marker-deletion-status">{text(marker.intent?.kind==='delete-standard-audio'?'这次音频引用已静音，等待 Agent 检查依赖并删除；取消标记会恢复原来的静音状态，素材原文件保留。':'此标记用于删除图层。Agent 验证图层已删除后会自动清理；取消标记会恢复原可见状态。')}</p>}
   {creation&&(creation.error?<p role="alert">{text('AI 标记尚未保存，输入内容已保留。')}<Button data-telemetry-id="markers.retry-save" type="button" variant="ghost" size="sm" disabled={locked||busy} onClick={()=>void save(false)}>{text('重试保存')}</Button></p>:creation.saving?<p role="status">{text('正在保存…')}</p>:null)}
   {(marker.origin==='agent'||marker.completion)&&<div className="studio-marker-statuses">{marker.origin==='agent'&&<Badge variant="secondary" size="sm" className="studio-marker-agent-badge">{text('Agent 创建')}</Badge>}{marker.completion&&<Badge variant="secondary" size="sm" tone="accent" className="studio-marker-resolved-badge"><Check size={12}/>{text('Agent 已修改')}</Badge>}</div>}
@@ -179,7 +184,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   {marker.timeSpace!=='object'&&<div className="studio-marker-times"><label><span>{text('时间')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.start" aria-label={text('AI 标记时间')} type="number" required step="any" value={start} disabled={locked||busy} onChange={event=>{setStart(event.target.value);setStartEdited(true);}}/><small>s</small></span></label><label><span>{text('范围时长')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.duration" aria-label={text('AI 标记范围时长')} type="number" required step="any" min={0} value={duration} disabled={locked||busy} onChange={event=>{setDuration(event.target.value);setDurationEdited(true);}}/><small>s</small></span></label></div>}
   {marker.timeSpace==='source'&&owner&&<p className="studio-marker-owner">{owner} · {text('原件时间')}</p>}
   <div className="studio-marker-notes-field" onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked||busy?'none':'copy';}}} onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();event.stopPropagation();addAttachments(Array.from(event.dataTransfer.files));}}>
-   <div className="studio-marker-notes-heading"><label htmlFor={notesId}>{text('评论')}</label><div className="studio-marker-ai-visible"><MarkerAttachmentPicker disabled={locked||busy||preparingAttachments} add={addAttachments}/><small>{text('AI 可见')}</small><Help label={text('AI 可见说明')} description={text('接入 MotionHarness Hook 后会自动交给 Agent；未接入时，Agent 也可通过 MotionHarness 命令读取。')} contentClassName="studio-marker-help" telemetryId="markers.comment.help"/></div></div>
+   <div className="studio-marker-notes-heading"><label htmlFor={notesId}>{text('评论')}</label><div className="studio-marker-ai-visible"><MarkerAttachmentPicker disabled={locked||busy||preparingAttachments} add={addAttachments}/><small>{text('AI 可见')}</small><Help label={text('AI 可见说明')} description={text('Agent 可以读取这条评论和你添加的附件。')} contentClassName="studio-marker-help" telemetryId="markers.comment.help"/></div></div>
    <MarkerAttachmentStrip items={attachments} assetUrl={assetUrl} preview={preview} disabled={locked||busy||preparingAttachments} remove={index=>setAttachments(attachmentDraft.current.filter((_,at)=>at!==index))}/>
    {preparingAttachments&&<small role="status">{text('正在准备附件…')}</small>}
    {attachmentFeedback}

@@ -9,6 +9,7 @@ export const platforms = Object.freeze({
   'darwin-x64': '@motionharness/cli-darwin-x64',
   'win32-x64': '@motionharness/cli-win32-x64',
   'linux-x64': '@motionharness/cli-linux-x64',
+  'linux-arm64': '@motionharness/cli-linux-arm64',
 });
 
 export function resolveBinary(packageJson, platform = process.platform, arch = process.arch) {

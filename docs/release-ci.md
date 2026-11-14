@@ -9,35 +9,40 @@ flowchart TD
     C --> M["macos-15 / arm64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>CLI 依赖类型检查、构建、审计"]
     C --> I["macos-15-intel / x64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
     C --> W["windows-2022 / x64 + MSVC<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
+    C --> A64["ubuntu-24.04-arm / arm64<br/>原生构建、审计"]
     C --> U["ubuntu-24.04 / x64<br/>Node.js 22.15.0 · pnpm 10.33.0<br/>Rust 1.99.0 + WASM<br/>构建、审计"]
     M --> MA["上传 SDK、Mac arm64 平台包、入口包、达芬奇桥接包<br/>构建报告、包清单与校验和"]
     I --> IA["上传 Mac Intel 平台包<br/>构建报告、包清单与校验和"]
     W --> WA["上传 Windows 平台包<br/>构建报告、包清单与校验和"]
-    U --> UA["上传 Linux 平台包<br/>构建报告、包清单与校验和"]
+    A64 --> AA["上传 Linux Arm64 平台包<br/>构建报告、包清单与校验和"]
+    U --> UA["上传 Linux x64 平台包<br/>构建报告、包清单与校验和"]
     subgraph LINUX["最终任务：同一个 ubuntu-24.04 runner / Node.js 22.15.0 + npm 11.21.0"]
         V["下载全部产物<br/>校验提交、版本、平台、实际包内容、校验和和 registry 状态"] --> G{"全部校验通过？"}
-        G -- 是 --> P["并行发布 SDK、四个平台 CLI 和桥接包"]
+        G -- 是 --> P["并行发布 SDK、五个平台 CLI 和桥接包"]
         P --> S["SDK"]
         P --> D["Mac arm64 平台包"]
         P --> J["Mac Intel 平台包"]
         P --> N["Windows 平台包"]
-        P --> L["Linux 平台包"]
+        P --> L["Linux x64 平台包"]
+        P --> A["Linux Arm64 平台包"]
         P --> H["达芬奇桥接包"]
         S --> Q{"依赖包均可下载<br/>且 SHA-512 一致？"}
         D --> Q
         J --> Q
         N --> Q
         L --> Q
+        A --> Q
         H --> Q
         Q -- 是 --> E["发布 CLI 入口包"]
         Q -- 否 --> R["跳过 CLI 入口发布"]
-        E --> F{"汇总七包结果"}
+        E --> F{"汇总八包结果"}
         R --> F
     end
     MA --> V
     IA --> V
     WA --> V
     UA --> V
+    AA --> V
     G -- 否 --> X["整批停止"]
     T["GitHub Actions OIDC<br/>npm Trusted Publisher"] -. 短期凭证 .-> P
     F -- 成功 --> OK["等待入口可下载<br/>核验全部 npm latest"]
@@ -48,9 +53,11 @@ flowchart TD
 
 正式构建和候选包验证复用 `.github/actions/prepare-native-build`，准备锁定的 pnpm 和 Rust/WASM。macOS、Windows 构建还安装 CMake、Ninja、Meson 和原生 C/C++ 工具链（Windows 使用 MinGW-w64，Intel Mac 和 Windows 需要 NASM）。这些平台按 `products/cli/release/media/sources.json` 构建 FFmpeg／ffprobe，工具和对应源码、补丁及许可一起进入内嵌资源。Linux 包使用系统 FFmpeg／ffprobe，验收机通过 Ubuntu 软件仓库安装。各包的资源审计均拒绝浏览器 Renderer／AAC WASM。
 
-`.github/workflows/media-validation.yml` 在相关发布脚本、媒体工具、编码器或原生导出实现变动的 PR 和 `main` 推送时运行 Windows 候选包检查，也可手动执行。它构建并验证独立媒体工具、候选包和定向导出链路；诊断文件只保留为 Actions 附件，不发布 npm 包。
+`.github/workflows/media-validation.yml` 在相关发布脚本、媒体工具、编码器或原生导出实现变动的 PR 和 `main` 推送时运行 Windows 候选包检查，也可手动执行。main 还准备两种 Mac 架构的媒体缓存。只改顶层发布说明、发布等待与 OIDC 协调脚本或发布单元测试，不触发原生媒体候选包；这些变更由对应 Node 测试覆盖。它构建并验证独立媒体工具、候选包和定向导出链路；诊断文件只保留为 Actions 附件，不发布 npm 包。
 
-各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。Apple Silicon 任务对 SDK、project-format、core、builder、ui、studio 执行类型检查。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖四个平台的同一版本。正式发布任务不运行全仓测试或浏览器端到端测试。
+Mac 两种架构和 Windows 按媒体配方摘要复用已审计的 FFmpeg／ffprobe；缓存命中后仍校验配方、平台、二进制摘要与许可证。媒体验证工作流在 main 写入共享缓存，tag 发布从默认分支读取；不能依赖上一个版本 tag 的缓存，因为 GitHub 不同 tag 相互隔离。缓存不代替发行审计，首次运行或配方变化时正常重建。JavaScript 构建统一走 Turbo，复用同一任务中类型检查阶段的构建结果，并排除仅测试所用的浏览器 Renderer。本次不引入没有默认分支来源的 Rust/Turbo 跨版本缓存。
+
+各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。Apple Silicon 任务对 SDK、project-format、core、builder、ui、studio 执行类型检查。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖五个平台的同一版本。正式发布任务不运行全仓测试；新 Linux Arm64 任务额外用刚构建的发行二进制验证 Standard / Pro 的浏览器导出交付。Arm64 runner 没有预装 Chrome，因此使用工作区锁定的 Playwright 工具安装 Chromium，并通过 MH_BROWSER_PATH 指定；浏览器和 Playwright 都不进入发行负载。
 
 Apple Silicon 任务同时构建完整达芬奇桥接包，供两种 Mac 共用。OpenFX 1.4 头文件从官方仓库锁定提交 `a35599143c1b9b3b3e0c66eceaec7a3fd1b5c3e8` 获取，无需在 CI 安装 Resolve。包内包含 arm64/x86_64 的状态窗口、OFX 和权限程序，以及 OpenFX 许可；Linux 发布前再次核对三份 universal Mach-O、所有运行时脚本、组件与 CLI 版本、文件摘要及可执行权限。桥接包仍为可选安装，不并入主 CLI 负载。
 
@@ -60,6 +67,8 @@ pnpm 固定为 10.33.0，通过 `npm install --global pnpm@10.33.0` 在远程 ru
 
 最终任务在同一个 Ubuntu runner 内读取实际 tarball，校验包清单、源码提交、版本、平台与二进制架构、SDK 导出、CLI 文件清单、SHA-256、SHA-512 integrity 及入口包的精确平台依赖。发布前查询每个包的指定版本与 `latest`，只有 HTTP 404 表示缺失；其他查询错误、已有版本内容冲突或会降低 `latest` 的版本都会阻止整批发布。已存在且 integrity 相同的包跳过。
 
+Ubuntu Arm64 的 CI 为下载的 Chromium 精确路径加载 AppArmor 配置，允许它创建沙箱所需的用户命名空间；编译前先检查沙箱启动。该配置仅用于临时 runner，浏览器与发行包保持分离。配置依据 [Chromium 的 AppArmor 说明](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)。
+
 ## OIDC 发布授权
 
 各包分别配置 npm **Trusted Publisher → GitHub Actions**：Organization or user 填 `MotionHarness`，Repository 填 `motionharness`，Workflow filename 填 `release.yml`，Environment name 留空，并启用 **Allow npm publish**。该身份与 `scripts/public-repository-policy.json` 的 `repository` 一致。不需要额外的 `npm dist-tag` 权限，发布命令会为本次版本设置 `latest`。直接发布仍由 tag 自动触发；暂存后人工批准不是日常 CI 流程。详见 [npm 官方配置说明](https://docs.npmjs.com/trusted-publishers/)。
@@ -68,7 +77,7 @@ pnpm 固定为 10.33.0，通过 `npm install --global pnpm@10.33.0` 在远程 ru
 
 仅最终 Ubuntu 任务具有 `id-token: write` 权限，构建任务只有源码读取权限。该任务在 runner 中全局安装固定的 npm **11.21.0**，兼容 Node.js **22.15.0**，辅助脚本核对实际 npm 包的名称和版本。每个发布进程通过 GitHub OIDC 获取包专属短期凭证，各自使用独立缓存和日志；没有 `NPM_TOKEN` Secret。辅助脚本清理继承的长期 npm 凭证，并使用空的 npm 配置文件，日志对请求凭证、JWT 和 npm token 脱敏。
 
-发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 发行包由现有正式打包接口审计后添加仓库元数据，重新打包并再次核对文件清单和二进制、资源字节。
+发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 平台包与入口包在第一次打包时就带上仓库元数据；CI 直接复用已审计 tarball，不再为补元数据解压、重压整个原生包。
 
 发布步骤从 `github.event.repository.visibility` 读取仓库可见性：公开仓库使用 `--provenance=true`，私有或 internal 仓库使用 `--provenance=false`，取值缺失或未知时在任何包发布前停止。npm 只为公开仓库和公开包生成 provenance；私有仓库关闭 provenance 不影响 OIDC 认证。[npm provenance 说明](https://docs.npmjs.com/generating-provenance-statements/)
 
@@ -76,14 +85,14 @@ pnpm 固定为 10.33.0，通过 `npm install --global pnpm@10.33.0` 在远程 ru
 
 ## 新包首次初始化
 
-Trusted Publisher 只能配置在已经存在的 npm 包上。首次发布 Linux 版前，维护者需临时交互登录 npm，使用 `npm stage publish` 为 `@motionharness/cli-linux-x64` 暂存一个初始化包，再为新包配置信任。
+Trusted Publisher 只能配置在已经存在的 npm 包上。首次发布新平台前，维护者需临时交互登录 npm，使用 `npm stage publish` 为 `@motionharness/cli-linux-arm64` 暂存一个初始化包，再为新包配置信任。
 
 初始化包使用独立的 `0.0.0-ci-bootstrap.0` 版本与 `ci-bootstrap` tag，只包含用途说明，不批准为可安装发行版，也不占用本次正式版本。npm 创建 `0.0.0-stage` 条目后，即可配置 Trusted Publisher。实际 Linux 包由正式 tag 对应的流水线发布；已有包不重新初始化。此步骤使用 npm 的[暂存新包能力](https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/)。
 
 新包的授权命令（需要维护者完成 npm 的浏览器身份验证）：
 
 ```text
-npm trust github @motionharness/cli-linux-x64 --repository MotionHarness/motionharness --file release.yml --allow-publish --yes
+npm trust github @motionharness/cli-linux-arm64 --repository MotionHarness/motionharness --file release.yml --allow-publish --yes
 ```
 
 临时交互登录的 npm 配置和缓存只放在项目 `.tmp/`，完成初始化与授权配置后登出并清理；不要存为 Actions Secret。日常发布不需要本地 npm 登录，也不创建 bypass 2FA token。[npm trust 文档](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
@@ -109,9 +118,9 @@ node products/cli/release/maintainer-release.mjs wait v<version>
 
 同一时刻仅运行一个版本的发布工作流，运行中的任务不会因新 tag 被取消。GitHub concurrency 只保留一个待运行任务，新 tag 可能替换尚未开始的待运行任务，因此应等当前版本完成后再推下一版本。
 
-先并行发布 SDK、各平台 CLI 和达芬奇桥接包，一个进程失败不取消同批其余进程。这些包发布成功或已存在后，最多等 20 分钟，从 npm 实际安装地址下载各压缩包并核对 SHA-512。未通过校验时不发布 CLI 入口，默认安装仍使用前一个版本。续跑时不重复上传已成功的包，但仍验证各依赖包可下载。任务将逐包结果写入 Actions summary 与 `publication-results` artifact，失败时保留已发布的包。
+先并行发布 SDK、各平台 CLI 和达芬奇桥接包，一个进程失败不取消同批其余进程。这些包发布成功或已存在后，最多等 45 分钟，从 npm 实际安装地址下载各压缩包并核对 SHA-512。未通过校验时不发布 CLI 入口，默认安装仍使用前一个版本。续跑时不重复上传已成功的包，但仍验证各依赖包可下载。任务将逐包结果写入 Actions summary 与 `publication-results` artifact，失败时保留已发布的包。
 
-npm 在新版本公开可用前执行自动扫描。`npm publish` 退出成功表示提交已接收，不保证版本立即可安装；维护者在 npm 版本页可看到 `Validating` 状态。通常等待约 5 分钟，包的内容、大小或高峰负载可能使等待超过 15 分钟。有时版本和 `latest` 已可见，但压缩包地址仍返回 404。入口最后发布也有自己的可用延迟；验收脚本会继续等待全部压缩包可下载且通过校验。扫描期间不要重复发布已提交的版本，续跑前应等待成功包完成扫描。[npm 官方说明](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
+npm 在新版本公开可用前执行自动扫描。`npm publish` 退出成功表示提交已接收，不保证版本立即可安装；维护者在 npm 版本页可看到 `Validating` 状态。通常等待约 5 分钟，包的内容、大小或高峰负载可能使等待超过 15 分钟。有时版本和 `latest` 已可见，但压缩包地址仍返回 404。入口最后发布也有自己的可用延迟；验收脚本会继续等待全部压缩包可下载且通过校验。等待一旦校验通过就立即结束，45 分钟是上限而非固定延时；最终发布任务上限为 120 分钟。扫描期间不要重复发布已提交的版本，续跑前应等待成功包完成扫描。[npm 官方说明](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
 
 发布步骤失败时，在原 Actions run 中选择 **Re-run failed jobs**，复用保留的平台产物：完整校验后跳过 integrity 相同的成功包，仅重试未完成包。不要重建已发布包来绕过内容冲突；非确定性的原生构建可能产生不同 tarball。构建阶段失败且尚未发布时，可以重跑失败的构建任务。产物超过 30 天不可继续按原产物续跑；若需重建且原版本已有包，应先核对内容，冲突必须以新版本处理。
 

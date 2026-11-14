@@ -27,7 +27,8 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
         "daemon" => daemon::command(&args[1..])?,
         "open" => {
             let root = fs::canonicalize(argument(&args, 1)?)?;
-            let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true)?;
+            let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true)
+                .map_err(|error| studio_open_error(error, &root))?;
             session["event"] = json!("project-opened");
             crate::telemetry::record_cli_event("project.opened", "open", None);
             output(&session)?;
@@ -205,6 +206,17 @@ fn numeric(value: &str) -> Result<f64> {
     }
     Ok(number)
 }
+fn studio_open_error(error: anyhow::Error, directory: &Path) -> anyhow::Error {
+    if !error.is::<daemon::LocalNetworkDenied>() {
+        return error;
+    }
+    super::errors::StudioOpenFailure::StudioLocalNetworkDenied {
+        error: format!("Could not open Studio: {error:#}"),
+        retry: super::command_hints::studio_open_retry(directory),
+        retry_shell: cfg!(windows).then(|| "powershell".to_owned()),
+    }.into()
+}
+
 fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool) -> Result<Value> {
     let descriptor = daemon::ensure()?;
     // Send the caller's preference on every request: an existing daemon may

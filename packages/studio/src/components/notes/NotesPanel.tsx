@@ -10,7 +10,7 @@ import {representativeTime} from '../../studio/project-time-interval.js';
 import type {MarkerSelection} from '../../studio/session.js';
 import {MarkerDetails,type MarkerDetailsHandle} from '../timeline/MarkerDetails.js';
 import {MarkerSettings} from '../timeline/MarkerSettings.js';
-import {MarkerAgentInstructions} from '../timeline/MarkerAgentInstructions.js';
+import {CopyMarkerPrompt} from '../timeline/CopyMarkerPrompt.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
 import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
 import {MarkerCard} from '../markers/MarkerCard.js';
@@ -19,13 +19,13 @@ import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
 import {timecode as clock} from '../../lib/timecode.js';
 import {EmptyPoster} from '../common/Constructs.js';
-import type {StudioRequest} from '../../studio/transport.js';
 import {confirmInto} from '../moments/gather.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import type {MarkerEditorTarget} from '../timeline/TimeMarkerEditor.js';
 
 type Filter='all'|'pending'|'done';
 type Order='time'|'number';
+const markerPromptHintPreference='mh.studio.notes.marker-prompt-hint.dismissed';
 /** When a note applies, in the words the list uses. */
 function noteWhere(marker:ListedTimeMarker,text:(source:string)=>string){
  if(marker.timeSpace==='object')return text('对象');
@@ -37,7 +37,7 @@ const firstTime=(marker:ListedTimeMarker)=>marker.occurrences[0]?representativeT
 
 /** 修改单: the notes still waiting for the Agent first, in time order (or by number).
  * One card opens for editing. */
-export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expanded,setExpanded,locked,revision,command,select,setSelected,creationColor,setCreationColor,registerSave,access,document,schema,request,creation,editorTarget}:{
+export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expanded,setExpanded,locked,revision,command,select,setSelected,creationColor,setCreationColor,registerSave,access,document,schema,creation,editorTarget}:{
  markers:readonly ListedTimeMarker[];types:Record<string,string>;selected:readonly MarkerSelection[];
  retryTarget?:{id:string};
  expanded?:string;setExpanded(id?:string):void;
@@ -48,7 +48,6 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  registerSave?(save:()=>Promise<boolean>):()=>void;
  access?:MarkerAttachmentAccess;
  document?:CompositionDocument;schema?:CompositionSchema;
- request?:StudioRequest;
  creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;
  editorTarget?:MarkerEditorTarget;
 }){
@@ -58,6 +57,15 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  const unsaved=service?.markers.flatMap(marker=>{const save=saves?.get(marker.id);return save&&marker.intent?.kind!=='pro-edit'?[{marker,save}]:[];})??[];
  const [filter,setFilter]=useState<Filter>('pending'),[order,setOrder]=useState<Order>('time'),[query,setQuery]=useState('');
  const [settingsOpen,setSettingsOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [promptHintDismissed,setPromptHintDismissed]=useState(()=>{
+  try{return localStorage.getItem(markerPromptHintPreference)==='true';}catch{return false;}
+ });
+ const copyPromptButton=useRef<HTMLButtonElement>(null);
+ const dismissPromptHint=()=>{
+  setPromptHintDismissed(true);
+  try{localStorage.setItem(markerPromptHintPreference,'true');}catch{/* Keep the hint hidden for this view. */}
+  copyPromptButton.current?.focus({preventScroll:true});
+ };
  const details=useRef<MarkerDetailsHandle>(null),settings=useRef<MarkerDetailsHandle>(null);
  const list=useRef<HTMLDivElement>(null);
  useLayoutEffect(()=>{
@@ -146,7 +154,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
       <span className="studio-note-state" data-tone={done?'done':agent?'agent':undefined}>{state}</span>
      </button>
      {isOpen?<div className="studio-note-editor">
-      <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked} showAgentInstructions={false}
+      <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked}
        creation={creation?.marker.id===marker.id?creation:undefined} candidateTarget={editorTarget?.candidateTarget} focusNotes={editorTarget?.focusNotes}
        document={document} schema={schema} assetUrl={access?.assetUrl} preview={access?.preview} captureFrame={access?.captureFrame} selectedMarkerIds={selectedIds}
        select={at=>select(marker.id,at)} close={()=>setExpanded(undefined)} command={command}/>
@@ -166,6 +174,13 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
     </EmptyPoster>}
    </div>}
   </div>
-  <footer className="studio-notes-foot"><MarkerAgentInstructions request={request}/></footer>
+  <footer className="studio-notes-foot">
+   {!promptHintDismissed&&<div className="studio-notes-prompt-hint">
+    <p>{text('保存标记后，复制下方提示词并发给当前工程的 Agent，让它按标记里的要求修改。')}</p>
+    <Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="notes.marker-prompt-hint.dismiss"
+     aria-label={text('不再显示标记提示')} title={text('不再显示标记提示')} onClick={dismissPromptHint}><X aria-hidden="true"/></Button>
+   </div>}
+   <CopyMarkerPrompt buttonRef={copyPromptButton}/>
+  </footer>
  </section>;
 }

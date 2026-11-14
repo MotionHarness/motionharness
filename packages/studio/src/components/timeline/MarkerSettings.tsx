@@ -8,7 +8,6 @@ import {Help} from '@motionharness/ui/help';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {MarkerColorPalette} from './MarkerColorPalette.js';
 import {MarkerAiHint} from './MarkerAiHint.js';
-import {MarkerAgentInstructions} from './MarkerAgentInstructions.js';
 import type {MarkerDetailsHandle} from './MarkerDetails.js';
 
 type Props={color:string;types:Record<string,string>;colorCounts:Record<string,number>;revision:number;locked:boolean;onColorChange(color:string):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
@@ -18,19 +17,19 @@ export const MarkerSettings=forwardRef<MarkerDetailsHandle,Props>(function Marke
  const [initial,setInitial]=useState({revision,types}),[draft,setDraft]=useState<Record<string,string>>({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const pending=useRef<Promise<boolean>|undefined>(undefined);
  useEffect(()=>{if(!busy&&revision!==initial.revision)setInitial({revision,types});},[revision,types,busy]);
+ const changes=Object.fromEntries(Object.entries(draft).filter(([color,name])=>name!==(initial.types[color]??'')));
+ const hasDraft=Object.keys(changes).length>0;
  const save=async(closeAfter=true):Promise<boolean>=>{
   if(pending.current){const ok=await pending.current;if(ok&&closeAfter)close();return ok;}
-  const changes=Object.fromEntries(Object.entries(draft).filter(([color,name])=>name!==(initial.types[color]??'')));
-  if(!Object.keys(changes).length){if(closeAfter)close();return true;}
+  if(!hasDraft){if(closeAfter)close();return true;}
   if(locked)return false;
   const write=async()=>{setBusy(true);setError('');try{await command('markers',{operation:'upsert',markers:[],types:changes,expectedRevision:initial.revision});setDraft({});return true;}catch(cause){setError(String(cause));return false;}finally{setBusy(false);}};
   pending.current=write();const ok=await pending.current;pending.current=undefined;if(ok&&closeAfter)close();return ok;
  };
  useImperativeHandle(ref,()=>({save}));
- return <form className="studio-marker-form studio-marker-settings-form" onSubmit={event=>{event.preventDefault();void save();}}>
+ return <form className="studio-marker-form studio-marker-settings-form" data-studio-draft={hasDraft||undefined} onSubmit={event=>{event.preventDefault();void save();}}>
   <div className="studio-marker-form-body">
    <MarkerAiHint/>
-   <MarkerAgentInstructions showManualInstruction={false}/>
    <MarkerColorPalette label={text('默认颜色')} color={color} disabled={locked||busy} onChange={onColorChange}/>
    <div className="studio-marker-settings-field"><div className="studio-marker-field-heading"><label htmlFor={typeNameId}>{text('此颜色的类型名称')}</label><Help label={text('此颜色的类型名称')} description={[text('同色 AI 标记共用类型名称，修改后会同步更新。'),text('当前颜色有 {0} 个 AI 标记。',[colorCounts[color]??0])]} contentClassName="studio-marker-help" telemetryId="markers.settings.type-help"/></div><Input id={typeNameId} data-telemetry-id="markers.settings.type" aria-label={text('AI 标记类型名称')} placeholder={text('为这个颜色命名')} value={draft[color]??types[color]??''} disabled={locked||busy} onChange={event=>setDraft(current=>({...current,[color]:event.target.value}))}/></div>
    {markers&&<div className="studio-marker-visibility-settings">

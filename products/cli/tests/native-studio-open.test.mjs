@@ -126,6 +126,39 @@ test('automatic browser launch failure preserves the prepared project and does n
   assert((await f.run('inspect', '--project', project)).buildId);
   assert.equal((await f.run('render', join(f.root, 'export.png'), '--project', project)).saved, true);
   assert.equal((await launches()).length, 1);
+
+  let fallback;
+  await assert.rejects(f.run('open', project, '--browser'), error => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stdout, '');
+    fallback = JSON.parse(error.stderr);
+    assert.equal(fallback.errorCode, 'studio_browser_unavailable');
+    assert.equal(fallback.url, session.url);
+    assert.equal(fallback.retry, undefined);
+    return true;
+  });
+  assert.equal((await launches()).length, 2);
+  const browser = await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  assert.equal((await page.goto(fallback.url)).status(), 200);
+  await page.locator('main[data-preview-current="true"]').waitFor();
+  const recovered = await f.run('open', project, '--browser');
+  assert.equal(recovered.sessionId, session.sessionId);
+  assert.equal(recovered.browser.status, 'reused');
+  assert.equal((await launches()).length, 2);
+});
+
+test('an accepted launch request does not claim a Studio page has connected', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+  const f = await nativeFixture(t, 'auto-open-unattached');
+  const launches = await recordBrowserLaunches(f);
+  const project = join(f.root, 'project');
+  await f.run('new', project);
+  delete f.env.MH_NO_BROWSER;
+  const session = await f.run('open', project);
+  assert.deepEqual(await launches(), [session.url]);
+  assert.deepEqual((await f.run('studio', 'sessions', '--project', project)).sessions, []);
+  assert.equal(session.browser.status, 'opening');
 });
 
 for (const kind of ['standard', 'pro']) test(`${kind} repeated browser open reuses the interactive Studio and ignores capture pages`, { timeout: 120000 }, async t => {

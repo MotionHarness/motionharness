@@ -39,10 +39,11 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
  command(route:string,body:Record<string,unknown>):Promise<unknown>;close():void;access?:MarkerAttachmentAccess;
 }){
  const original=markerColor(marker);
+ const opened=useRef(marker).current;
  const [color,setColor]=useState(original);
  const element=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null),note=useRef<MarkerNoteHandle>(null);
  const deleting=marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio';
- const composer=useComposer({locked,editing:true,range:marker.timeSpace==='object'?undefined:{id:marker.id,start:marker.start,...(marker.timeSpace==='source'?{maximum:marker.source.duration}:{})},initial:{notes:marker.notes??'',attachments:savedMarkerAttachments(marker.attachments),duration:marker.timeSpace==='object'||marker.end===undefined?0:marker.end-marker.start,onResolve:marker.onResolve??'keep'},submit:save});
+ const composer=useComposer({locked,editing:true,range:opened.timeSpace==='object'?undefined:{id:opened.id,start:opened.start,...(opened.timeSpace==='source'?{maximum:opened.source.duration}:{})},initial:{notes:opened.notes??'',attachments:savedMarkerAttachments(opened.attachments),duration:opened.timeSpace==='object'||opened.end===undefined?0:opened.end-opened.start,onResolve:opened.onResolve??'keep'},submit:save});
  const source=anchor.source;
  const size=(source?.plate?.closest('.studio-mark') as HTMLElement|null)?.dataset.size==='lane'?'lane':'canvas';
  // the clicked mark: on the picture, or on the timeline
@@ -51,19 +52,25 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
  const finish=()=>{
   if(note.current)note.current.finish();else close();
  };
- async function save({notes:nextNotes,attachments,start=marker.start??0,duration=0,onResolve='delete'}:AgentNote){
-  const update:MarkerUpdate={id:marker.id};
-  if(nextNotes!==(marker.notes??''))update.notes=nextNotes||null;
-  if(color!==original)update.color=color;
-  if(!deleting&&onResolve!==(marker.onResolve??'keep'))update.onResolve=onResolve;
-  if(marker.timeSpace!=='object'){
-   if(start!==marker.start)update.start=start;
-   if(start!==marker.start||duration!==(marker.end===undefined?0:marker.end-marker.start))update.end=duration===0?null:start+duration;
+ function readUpdate({notes:nextNotes,attachments,start,duration=0,onResolve='delete'}:AgentNote,saved:ListedTimeMarker):MarkerUpdate{
+  const update:MarkerUpdate={id:saved.id};
+  if(nextNotes!==(saved.notes??''))update.notes=nextNotes||null;
+  if(color!==markerColor(saved))update.color=color;
+  if(!deleting&&onResolve!==(saved.onResolve??'keep'))update.onResolve=onResolve;
+  if(saved.timeSpace!=='object'){
+   const at=start??saved.start;
+   if(at!==saved.start)update.start=at;
+   if(at!==saved.start||duration!==(saved.end===undefined?0:saved.end-saved.start))update.end=duration===0?null:at+duration;
   }
-  if(markerAttachmentIdentity(attachments)!==markerAttachmentIdentity(savedMarkerAttachments(marker.attachments)))update.attachments=attachments.length?attachments.map(item=>item.reference):null;
+  if(markerAttachmentIdentity(attachments)!==markerAttachmentIdentity(savedMarkerAttachments(saved.attachments)))update.attachments=attachments.length?attachments.map(item=>item.reference):null;
+  return update;
+ }
+ const hasDraft=composer.preparing||composer.attachmentState.hasFailed||composer.range?.valid===false||Object.keys(readUpdate({notes:composer.value,attachments:composer.attachments,start:composer.range?.at,duration:composer.range?.duration,onResolve:composer.keep?'keep':'delete'},opened)).length>1;
+ async function save(input:AgentNote){
+  const update=readUpdate(input,opened);
   if(Object.keys(update).length===1||locked){finish();return;}
   if(marker.origin==='agent')update.origin='user';
-  const uploads=attachments.flatMap(item=>item.upload?[item.upload]:[]);
+  const uploads=input.attachments.flatMap(item=>item.upload?[item.upload]:[]);
   await command('markers',{operation:'upsert',markers:[update],expectedRevision:revision,...(uploads.length?{attachmentUploads:uploads}:{})});finish();
  }
  const remove=async()=>{
@@ -80,7 +87,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
  return <StudioChrome className="studio-quick-edit-layer" data-marker-note-area="">
   {/* the clicked mark has become this note; its plate stays out of sight until the note closes */}
   {origin&&<style>{`${origin}[data-time-marker-id="${CSS.escape(marker.id)}"]>.studio-mark{visibility:hidden}`}</style>}
-  <div ref={element} className="studio-pending-point studio-quick-edit" data-telemetry-id="markers.quick-edit" style={{left:anchor.x,top:anchor.y} as CSSProperties}>
+  <div ref={element} className="studio-pending-point studio-quick-edit" data-telemetry-id="markers.quick-edit" data-studio-draft={hasDraft||undefined} style={{left:anchor.x,top:anchor.y} as CSSProperties}>
    <MarkerNote ref={note} color={color} source={source} close={close} card={<MarkerCard size={size} number={marker.number} color={original} agent={marker.origin==='agent'} done={Boolean(marker.completion)} note={marker.notes||marker.label}/>}>
     <PointNoteBody policyLocked={deleting} deleteLabel={deleting?'取消删除':undefined} composer={composer} number={marker.number} color={color} types={types} onTypeChange={setColor} locked={locked} onCancel={finish} onDelete={remove} access={access} bodyRef={body} timed={marker.timeSpace!=='object'}/>
    </MarkerNote>
