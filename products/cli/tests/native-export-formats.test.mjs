@@ -79,7 +79,8 @@ test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their re
  const f=await nativeFixture(t,'encoded-formats'),p=await standard(f,'source',true);
  const caps=await(await fetch(p.url+p.api+'/exports/capabilities')).json();
  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage();await page.goto(p.url);
+ // ImageDecoder needs only a secure origin. An idle Studio page would compete with the exports.
+ const page=await browser.newPage();await page.goto(p.url+p.api+'/state');
  for(const format of ['gif','webp']){
   if(!caps.formats.includes(format)){t.diagnostic(format+' encoder unavailable');continue;}
   await render(f,p,'animation.'+format,{duration:.3,fps:10,motionBlur:{shutterAngle:180,samples:4}});
