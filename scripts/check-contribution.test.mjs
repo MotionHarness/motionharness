@@ -306,7 +306,7 @@ test('fork workflow checks the merge tree with pinned tools and read-only permis
   assert.equal(job.env.CONTRIBUTION_HEAD, '${{ github.sha }}');
   assert(job.env.CONTRIBUTION_BASE.includes('github.event.pull_request.base.sha'));
   assert(job.env.CONTRIBUTION_BASE.includes('github.event.before'));
-  const existing = yamlDocument('.github/workflows/tla.yml').jobs.models.steps;
+  const existing = Object.values(yamlDocument('.github/workflows/release.yml').jobs).flatMap(job => job.steps ?? []);
   for (const name of ['checkout', 'setup-node']) {
     assert.equal(steps.find(step => step.uses?.startsWith(`actions/${name}@`)).uses,
       existing.find(step => step.uses?.startsWith(`actions/${name}@`)).uses);

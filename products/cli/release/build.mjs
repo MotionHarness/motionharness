@@ -32,7 +32,10 @@ try {
   await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
   await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
   const cargo = process.env.MH_CARGO || 'cargo', rustc = (await command('rustc', ['-vV'], { cwd: workspace, env, capture: true })).stdout;
-  if (!rustc.includes(`host: ${platform.target}`)) throw new Error('Rust host must match this tested platform');
+  // Apple Silicon may build darwin-x64 with native rustc; the x64 Node process
+  // (Rosetta) still executes and audits the produced binary below.
+  const rustHost = /^host: (\S+)$/m.exec(rustc)?.[1];
+  if (rustHost !== platform.target && !(platform.os === 'darwin' && rustHost?.endsWith('-apple-darwin'))) throw new Error('Rust host must match this tested platform');
   const graph = await dependencyGraph(cliRoot), inventory = await copyDependencyGraph(graph, stage);
   if (platform.os !== 'linux') {
     const media = await buildMedia({work:join(workspace,'.tmp','media-build',`${platform.os}-${platform.cpu}`),sourceCache:join(workspace,'.tmp','media-sources')});

@@ -92,6 +92,11 @@
     "auth wait",
     "auth status",
     "auth logout",
+    "hub submit",
+    "hub status",
+    "hub list",
+    "hub retry",
+    "hub cancel",
     "new",
     "open",
     "close",
@@ -423,6 +428,11 @@
     "auth login",
     "auth wait",
     "auth status",
-    "auth logout"
+    "auth logout",
+    "hub submit",
+    "hub status",
+    "hub list",
+    "hub retry",
+    "hub cancel"
   ]
 }

@@ -6,6 +6,8 @@
 
 | 模型 | 协议边界 | 对应实现 |
 | --- | --- | --- |
+| `HubJobs` | Hub 租约、取消、内存准入、双容器阶段隔离、确认回收及审核指针 | `products/backend/src/hub/store.rs`、`execution.rs`、`scheduler.rs` |
+| `HubJobsRecovery` | 固定上传版本的 source 恢复、永久错误、取消与过期结果、create 与 retry 的每用户准入 | `products/backend/src/hub/store.rs`、`scheduler.rs` |
 | `ExportLifecycle` | 导出取消、工作线程退出、上传结束、产物清理与导出槽位释放 | `products/cli/src/host/exports.rs`、`session/export.rs` |
 | `ExportAdmission` | 多个导出请求、任务调度、取消和工程关闭的互斥 | `products/cli/src/host/exports.rs`、`session/export.rs`、`session/lifecycle.rs` |
 | `StudioExportDelivery` | 浏览器在导出回执上绑定所选文件，状态读取失败后仍能交付 | `packages/studio/src/studio/export-task.ts`、`ExportPanel.tsx` |
@@ -44,7 +46,7 @@ Standard 音频参数编辑仅在默认构建管线确认场景不依赖 `mh.jso
 
 ## 随源码维护
 
-以下内容随源码保存：本目录的 `.tla`、`.cfg` 和说明，`scripts/check-tla.mjs`、运行器测试，以及 `.github/workflows/tla.yml`。一次运行的状态数量、截图或通过记录属于本地验收材料，不写进源码历史。TLC JAR、自动生成的反例、状态目录和日志统一保存在已忽略的 `.tmp/`。
+以下内容随源码保存：本目录的 `.tla`、`.cfg` 和说明，`scripts/check-tla.mjs` 和运行器测试。一次运行的状态数量、截图或通过记录属于本地验收材料，不写进源码历史。TLC JAR、自动生成的反例、状态目录和日志统一保存在已忽略的 `.tmp/`。
 
 选择使用模型分析协议修改时，可按以下顺序：
 
@@ -92,20 +94,17 @@ node --test scripts/check-tla.test.mjs
 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 ```
 
-工具保存于 `.tmp/tla-tools/`。模型输入副本、TLC 状态、反例和运行日志全部写到 `.tmp/tla-review/runs/`；这些文件不提交。运行器默认每个配置使用一个 TLC worker、1 GiB Java 堆和 180 秒超时。模型之间顺序运行，避免同时占用大量内存。
+工具保存于 `.tmp/tla-tools/`。模型输入副本、TLC 状态、反例和运行日志全部写到 `.tmp/tla-review/runs/`；这些文件不提交。运行器默认每个配置使用一个 TLC worker、1 GiB Java 堆和 180 秒超时。多个配置并行运行，并发数取 CPU 核数与“内存 ÷ 2 GiB”的较小值；完整状态空间的正向检查先启动，预期反例随后。结果按完成顺序输出。
 
 - `TLA_JAVA`：指定 Java 可执行文件的绝对路径。未设置时尝试 `JAVA_HOME`、PATH 和 macOS 常见 Homebrew 安装位置。
 - `TLA_TIMEOUT_MS`：调整单个配置的运行超时；超时视为检查失败，不能当作通过。
+- `TLA_JOBS`：同时运行的 TLC 进程数；设为 `1` 恢复逐个运行。
 
 检查独立于全仓 `pnpm check`，可只运行受改动影响的模型。常规测试和真实浏览器验收仍按改动范围选择。
 
 ## CI
 
-[TLA+ protocol checks](../../.github/workflows/tla.yml) 只支持手动触发，不随 PR 或 main 推送自动运行，也不是必需检查。任务使用 Node 22.15 和 Java 17，先验证运行器，再运行全部模型及预期反例；不安装工作区依赖或构建产品。
-
-共享 CI 运行器的算力有波动，因此工作流通过 `TLA_TIMEOUT_MS=600000` 给每个配置最多 10 分钟，整个任务最多 20 分钟。本地默认仍为 180 秒。两者使用相同的模型、有限域、不变量和活性性质；超时仍判定失败，只有完整检查结束才能通过。
-
-失败时仅保留 TLC 文本日志作为 7 天的 Actions 诊断附件，不上传工具包或状态数据库。
+CI 不运行 TLA+ 检查。需要时可在本地运行 `pnpm check:tla`（或只运行受影响的模型）；它是可选的分析工具，不是提交或合入要求。
 
 ## 正向检查和反例检查
 
@@ -141,3 +140,13 @@ TLA+ 的建模范围见 [A High-Level View of TLA+](https://lamport.azurewebsite
 `PreviewScheduler` 以 `DoubleBuffered` 分别检查两种固定模式。双缓冲继续检查 `VisibleFrameComplete`；单缓冲检查 `WithinBufferLimit`、`VisibleHostLive` 和相同的完成回执、版本与活性性质，不声称可见像素始终完整。`single-buffer-partial` 故意对单缓冲要求 `VisibleFrameComplete` 并检查预期反例，记录这一展示语义边界。选项的实际传递、跨模式替换及 Pro 渲染链路另由定向代码和浏览器回归验证。
 
 `PreviewScheduler.retained-host.cfg` 与 `PreviewRecovery.retained-host.cfg` 故意恢复旧实例滞留行为，分别检查单个存活宿主和重建前清空显示的约束。物理 GPU 回收继续由浏览器释放回归验证。
+
+## Hub 任务与审核
+
+`HubJobs` 将来源准备与执行名额分开，执行抽象为一个逻辑键拥有构建、验证两个环境。只有构建进程停止后才能启动验证，两个环境确认消失后才能释放名额。模型使用两个任务、两次尝试、1024 MiB 与 1536 MiB，以及 2048 MiB 总预算。供应商查询 unknown 可以永久存在，模型不假设其最终恢复。文件摘要、OAuth 与浏览器内部安全不属于此模型。
+
+`ignorefence`、`earlyrelease`、`ignorebudget`、`oldreview`、`resurrect`、`overlapvalidation` 分别删除旧租约、回收、预算、审核排序、下架与阶段隔离的保护。运行 `pnpm check:tla HubJobs` 同时检查正常配置及这些负向配置。对应 Rust 回归在后端 Hub store、scheduler、execution 和 artifact 测试中，涵盖旧 epoch、迟到回收、取消、OOM 扩容准入、旧审核、Docker 失联、两种容器的迟到创建以及只读验证挂载。CLI 桩只验证适配协议，不能替代真实 Linux runc 和 Chromium 验收。
+
+`HubJobsRecovery` 独立检查 source 恢复与每用户准入，不声称旧 `HubJobs` 已覆盖这些规则。有限域为同一作者的两个投稿、一个活动名额、两次尝试与有限租约 epoch。活动状态包含上传、source 排队与执行、构建排队和待审核。create 与 retry 对活动计数和状态修改是一个事务，source 读取和提交则拆开，允许取消、过期、失败与人工重试插入其间。临时传输、超时和停机失败只有在有活动名额时保证存在重试转换，不假定用户必定重试或外部存储必定恢复。重试保持 complete 已接受的对象版本，身份、大小与摘要错误不允许重试。模型抽象版本身份，不验证真实文件字节、诊断文本或磁盘配额。
+
+运行 `pnpm check:tla HubJobs HubJobsRecovery`。`no-recovery`、`ignore-admission`、`repin-source`、`ignore-fence` 和 `retry-permanent` 分别检查丢失恢复入口、跳过活动数检查、换用上传版本、取消后迟到结果复活及永久错误重试。连接这些反例的实际 Rust 回归位于 store 的 source retry、五活动投稿限制和独立连接 create/retry 竞争测试，scheduler 的临时存储故障、身份错误和 source 停机测试，以及 auth/hub_tests 的真实会话重试与诊断权限 HTTP 链路。两个模型仍是局部协议检查，没有组成整个社区的端到端证明。

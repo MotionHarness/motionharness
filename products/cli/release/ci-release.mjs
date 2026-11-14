@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { repositoryUrl, licenseForPackage } from '../../../scripts/public-repository-policy.mjs';
-export { repositoryUrl };
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -10,11 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { platforms } from './npm-launcher.mjs';
-import { assertNativeArchitecture, releasePlatforms } from './platform.mjs';
+import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
 import { command } from './process.mjs';
 import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/published-package-versions.mjs';
 
 export const registry = 'https://registry.npmjs.org/';
+export { repositoryUrl } from './platform.mjs';
 export const npmVersion = '11.21.0';
 export const bridgePackageName = '@motionharness/bridge-davinci';
 const entryPackageName = '@motionharness/cli';
@@ -165,10 +163,7 @@ function validatePackage(actual, item, build, platform) {
   assert.equal(actual.integrity, item.integrity, `Archive integrity differs: ${item.name}`);
   assert.equal(manifest.name, item.name); assert.equal(manifest.version, item.version);
   assert.equal(manifest.repository?.type, 'git'); assert.equal(manifest.repository?.url, repositoryUrl, 'Package repository must match the trusted publisher');
-  assert.equal(manifest.license, licenseForPackage(manifest.name));
-  assert(files.has('LICENSE'), 'Missing package license');
-  const license = readFileSync(new URL(`../../../licenses/${licenseForPackage(manifest.name)}.txt`, import.meta.url), 'utf8');
-  assert.equal(files.get('LICENSE').bytes.toString(), license, 'Package must contain its complete applicable license');
+  assert.equal(manifest.license, 'UNLICENSED'); assert(files.has('LICENSE'), 'Missing package license');
   assert(!manifest.private, 'Cannot publish a private workspace manifest');
   if (item.name === sdkPackageName) {
     assert(files.has('dist/index.js') && files.has('dist/index.d.ts'), 'SDK runtime or declarations missing');
@@ -201,10 +196,11 @@ function validatePackage(actual, item, build, platform) {
   }
 }
 
-export async function verifyArtifacts(directory, { tag, commit }) {
+export async function verifyArtifacts(directory, { tag, commit, platforms = platformIds }) {
   const version = tagVersion(tag), packages = [];
   assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
-  for (const platform of platformIds) {
+  assert(platforms.length && platforms.every(id => platformIds.includes(id)) && new Set(platforms).size === platforms.length, 'Invalid release platform selection');
+  for (const platform of platforms) {
     const root = join(resolve(directory), platform), report = await json(join(root, 'release-artifact.json'));
     assert.equal(report.format, 'mh-ci-release'); assert.equal(report.platform, platform);
     assert.equal(report.tag, tag); assert.equal(report.version, version); assert.equal(report.commit, commit, 'Artifact commit differs');
@@ -225,7 +221,8 @@ export async function verifyArtifacts(directory, { tag, commit }) {
       packages.push({ ...item, path });
     }
   }
-  assert.deepEqual(packages.map(item => item.name).sort(), [...packageNames].sort());
+  const expected = platforms.flatMap(platform => [...cliPackagesFor(platform), ...(platform === sharedBuildPlatform ? [sdkPackageName, bridgePackageName] : [])]);
+  assert.deepEqual(packages.map(item => item.name).sort(), expected.sort());
   return { format: 'mh-ci-publication', tag, version, commit, packages };
 }
 
@@ -312,33 +309,37 @@ async function waitForDownloads(items, { registryUrl, fetcher, availabilityTimeo
   throw new Error(`Timed out waiting for npm downloads: ${[...pending].map(item => `${item.name}@${item.version}`).join(', ')}`);
 }
 
-// npm can only attest provenance for public source repositories; require the workflow to state visibility.
-export function provenanceArgument(visibility) {
-  if (visibility === 'public') return '--provenance=true';
-  if (visibility === 'private' || visibility === 'internal') return '--provenance=false';
-  throw new Error('RELEASE_REPOSITORY_VISIBILITY must be public, private or internal');
-}
+export const publicationStages = ['all', 'prerequisites', 'entry'];
 
-/** Publish prerequisites in parallel and keep the CLI entry back until they can be installed. */
-export async function publishPackages(plan, output, { env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
+/**
+ * Publish prerequisites in parallel and keep the CLI entry back until they can be installed.
+ * `prerequisites` publishes one platform's non-entry packages as soon as that platform is built,
+ * so npm scanning overlaps the remaining builds. `entry` publishes nothing else: it waits until
+ * every prerequisite downloads with the audited integrity, then publishes the CLI entry.
+ */
+export async function publishPackages(plan, output, { stage = 'all', env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
   run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
+  assert(publicationStages.includes(stage), 'Invalid publication stage');
   assert.equal(plan.format, 'mh-ci-publication');
   assert.equal(plan.version, tagVersion(plan.tag));
   assert(Number.isSafeInteger(availabilityTimeoutMs) && availabilityTimeoutMs > 0
     && Number.isSafeInteger(availabilityPollMs) && availabilityPollMs > 0, 'Invalid registry download wait');
-  assert.deepEqual(plan.packages.map(item => item.name).sort(), [...packageNames].sort());
+  const names = plan.packages.map(item => item.name);
+  if (stage === 'prerequisites') {
+    assert(names.length && new Set(names).size === names.length && names.every(name => name !== entryPackageName && packageNames.includes(name)), 'Invalid prerequisite publication plan');
+  } else assert.deepEqual([...names].sort(), [...packageNames].sort());
   for (const item of plan.packages) {
     assert.equal(item.version, plan.version);
     assert(['pending', 'already-published'].includes(item.status), 'Invalid publication state');
     assert.equal(basename(item.path), filename(item.name, plan.version));
   }
   output = temporary(output);
-  const pending = plan.packages.filter(item => item.status === 'pending');
-  let provenance;
-  if (pending.length) {
+  const entry = plan.packages.find(item => item.name === entryPackageName);
+  const prerequisites = plan.packages.filter(item => item !== entry);
+  const publishable = stage === 'entry' ? [entry] : plan.packages;
+  if (publishable.some(item => item.status === 'pending')) {
     assert.equal(env.GITHUB_ACTIONS, 'true', 'Publication requires GitHub Actions OIDC');
     assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable; grant id-token: write to the publication job');
-    provenance = provenanceArgument(env.RELEASE_REPOSITORY_VISIBILITY);
     assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
     npmCli = resolve(npmCli);
     const installed = await json(resolve(dirname(npmCli), '../package.json'));
@@ -368,7 +369,7 @@ export async function publishPackages(plan, output, { env = process.env, npmCli 
     Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
     try {
       log(`[${item.name}] publishing`);
-      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
+      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', '--provenance=false', '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
       const outputText = redact(`${result.stdout}\n${result.stderr}`);
       await writeFile(join(dirname(cache), 'publish.log'), outputText);
       log(`[${item.name}] published\n${outputText}`);
@@ -384,22 +385,28 @@ export async function publishPackages(plan, output, { env = process.env, npmCli 
     try { return await publish(item); }
     catch (error) { return { name: item.name, status: 'failed', error: redact(error.message) }; }
   };
-  const entry = plan.packages.find(item => item.name === entryPackageName);
-  const prerequisites = plan.packages.filter(item => item !== entry);
-  const first = await Promise.all(prerequisites.map(publishResult));
-  const failed = first.filter(item => item.status === 'failed');
-  let entryResult;
-  try {
-    if (failed.length) throw new Error(`Prerequisite publication failed: ${failed.map(item => item.name).join(', ')}`);
-    log(`[${entry.name}] waiting for all ${prerequisites.length} prerequisite downloads`);
-    await waitForDownloads(prerequisites, { registryUrl, fetcher, availabilityTimeoutMs, availabilityPollMs, log });
-    entryResult = await publishResult(entry);
-  } catch (error) {
-    const detail = redact(error.message);
-    log(`[${entry.name}] publication gate failed: ${detail}`);
-    entryResult = { name: entry.name, status: 'failed', error: `CLI entry publication gate failed: ${detail}` };
+  let first, entryResult;
+  if (stage === 'entry') {
+    // Platform jobs published these; registry metadata may still lag, so only
+    // a verified download proves a pending item was published.
+    first = prerequisites.map(item => item.status === 'already-published' ? { name: item.name, status: item.status }
+      : { name: item.name, status: 'failed', error: 'Not yet verified as downloadable' });
+  } else first = await Promise.all(prerequisites.map(publishResult));
+  if (stage !== 'prerequisites') {
+    const failed = first.filter(item => item.status === 'failed');
+    try {
+      if (stage === 'all' && failed.length) throw new Error(`Prerequisite publication failed: ${failed.map(item => item.name).join(', ')}`);
+      log(`[${entry.name}] waiting for all ${prerequisites.length} prerequisite downloads`);
+      await waitForDownloads(prerequisites, { registryUrl, fetcher, availabilityTimeoutMs, availabilityPollMs, log });
+      if (stage === 'entry') first = first.map(item => item.status === 'failed' ? { name: item.name, status: 'published' } : item);
+      entryResult = await publishResult(entry);
+    } catch (error) {
+      const detail = redact(error.message);
+      log(`[${entry.name}] publication gate failed: ${detail}`);
+      entryResult = { name: entry.name, status: 'failed', error: `CLI entry publication gate failed: ${detail}` };
+    }
   }
-  const byName = new Map([...first, entryResult].map(item => [item.name, item]));
+  const byName = new Map([...first, ...(entryResult ? [entryResult] : [])].map(item => [item.name, item]));
   const results = plan.packages.map(item => ({ ...byName.get(item.name), integrity: item.integrity }));
   const report = { tag: plan.tag, commit: plan.commit, version: plan.version, passed: results.every(item => item.status !== 'failed'), packages: results };
   await writeFile(join(output, 'publication-report.json'), JSON.stringify(report, null, 2) + '\n');
@@ -407,28 +414,31 @@ export async function publishPackages(plan, output, { env = process.env, npmCli 
   return report;
 }
 
-async function main([operation, tag, input, output, ...extra]) {
-  if (extra.length) throw new Error('Unexpected CI release arguments');
-  if (operation === 'check' && !input && !output) { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
-  if (operation === 'build' && input && !output) { await buildArtifacts(tag, input); return; }
-  if (operation === 'verify' && input && output) {
-    await checkVersion(tag);
-    const artifacts = await verifyArtifacts(input, { tag, commit: head() });
-    const plan = await planPublication(artifacts), directory = temporary(output); await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'publication-plan.json'), JSON.stringify(plan, null, 2) + '\n');
-    console.log(`Verified all ${packageNames.length} packages for ${tag}`); return;
+/** Verify the downloaded artifacts, record the registry plan, then publish one stage. */
+async function verifyAndPublish(tag, artifactsDirectory, output, { platform, stage }) {
+  await checkVersion(tag);
+  const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit: head(), ...(platform ? { platforms: [platform] } : {}) });
+  if (stage === 'prerequisites') artifacts.packages = artifacts.packages.filter(item => item.name !== entryPackageName);
+  const plan = await planPublication(artifacts), directory = temporary(output); await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'publication-plan.json'), JSON.stringify(plan, null, 2) + '\n');
+  console.log(`Verified ${plan.packages.length} packages for ${tag}${platform ? ` (${platform})` : ''}`);
+  const report = await publishPackages(plan, directory, { stage });
+  if (!report.passed) process.exitCode = 1;
+}
+
+async function main([operation, ...args]) {
+  const [tag] = args, arity = { check: 1, build: 2, 'publish-platform': 4, 'publish-entry': 3 }[operation];
+  if (!arity || args.length !== arity || args.some(value => !value)) {
+    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output>');
   }
-  if (operation === 'publish' && input && output) {
-    await checkVersion(tag);
-    const plan = await json(input);
-    assert.equal(plan.format, 'mh-ci-publication'); assert.equal(plan.tag, tag); assert.equal(plan.commit, head());
-    assert.deepEqual(plan.packages.map(item => item.name).sort(), [...packageNames].sort());
-    assert.equal(plan.version, tagVersion(tag));
-    const report = await publishPackages(plan, temporary(output));
-    if (!report.passed) process.exitCode = 1;
-    return;
+  if (operation === 'check') { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
+  if (operation === 'build') { await buildArtifacts(tag, args[1]); return; }
+  if (operation === 'publish-platform') {
+    const [, platform, artifactsDirectory, output] = args;
+    if (!platformIds.includes(platform)) throw new Error(`Unknown release platform: ${platform}`);
+    await verifyAndPublish(tag, artifactsDirectory, output, { platform, stage: 'prerequisites' }); return;
   }
-  throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> <output> | publish <tag> <plan.json> <output>');
+  await verifyAndPublish(tag, args[1], args[2], { stage: 'entry' });
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { availableParallelism, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -93,13 +94,27 @@ export async function main(args = process.argv.slice(2)) {
   const directory = join(root, '.tmp/tla-review/runs');
   await mkdir(directory, { recursive: true });
   const report = await mkdtemp(join(directory, 'check-'));
-  let failed = false, checked = 0;
+  const checks = [];
   for (const module of selected) {
     const configs = files.filter(name => name === `${module}.cfg` || name.startsWith(`${module}.`) && name.endsWith('.cfg'));
     if (!configs.includes(`${module}.cfg`)) throw new Error(`${module} needs a normal ${module}.cfg`);
     for (const config of configs) {
       const expected = expectedViolation(await readFile(join(specifications, config), 'utf8'));
       if (config === `${module}.cfg` && expected) throw new Error(`${module}.cfg must be a positive model check`);
+      checks.push({ module, config, expected });
+    }
+  }
+  const jobs = Number(process.env.TLA_JOBS ?? Math.max(1, Math.min(availableParallelism(), Math.floor(totalmem() / 2 ** 31))));
+  if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error('TLA_JOBS must be a positive integer');
+  // Positive checks explore complete state spaces; named positive variants
+  // usually widen the bounds (StandardAudioLayout.restore dominates), so
+  // they start first and the short negative controls fill the other workers.
+  const variant = check => !check.expected && check.config !== `${check.module}.cfg`;
+  const queue = [...checks.filter(variant), ...checks.filter(check => !check.expected && !variant(check)), ...checks.filter(check => check.expected)];
+  let failed = false, checked = 0;
+  const worker = async () => {
+    for (let check = queue.shift(); check; check = queue.shift()) {
+      const { module, config, expected } = check;
       const work = join(report, config.slice(0, -4));
       await mkdir(work);
       // TLC can generate trace modules beside its input. Run copies in .tmp so
@@ -116,8 +131,9 @@ export async function main(args = process.argv.slice(2)) {
       if (!success) { failed = true; console.error(result.timedOut ? `Timed out after ${timeoutMs} ms` : result.output.slice(-5000)); }
       checked++;
     }
-  }
-  console.log(`${checked} checks; logs: ${report}`);
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, worker));
+  console.log(`${checked} checks with ${jobs} parallel TLC processes; logs: ${report}`);
   if (failed) throw new Error('TLA+ checks failed; inspect the local logs');
 }
 

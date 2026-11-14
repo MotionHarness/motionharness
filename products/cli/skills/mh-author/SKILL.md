@@ -1,8 +1,8 @@
 ---
 name: mh-author
-description: Create and edit MotionHarness animations with ordinary browser scenes, shared project time, Studio and video export. Follow the project's declared Standard or Pro type.
+description: Create and edit MotionHarness animations with ordinary browser scenes, shared project time, Studio, video export and template community publishing. Follow the project's declared Standard or Pro type.
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
 # MotionHarness authoring
@@ -139,4 +139,5 @@ Read a reference section only when the task needs it:
 - Requested Studio playback and diagnostics: `mh skill --reference rendering --section "Interactive playback"`
 - Saved versions and recovery: `mh skill --reference rendering --section Checkpoints`
 - `.vmg` archives: `mh skill --reference rendering --section "Project packages"`
+- Publishing to the template community: `mh skill --reference hub`
 - Studio marker requests: `mh skill --reference rendering --section "User markers"`

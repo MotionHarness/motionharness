@@ -126,6 +126,14 @@
     "./standard-viewport": {
       "types": "./dist/standard/viewport.d.ts",
       "import": "./dist/standard/viewport.js"
+    },
+    "./template-preview": {
+      "types": "./dist/template-preview.d.ts",
+      "import": "./dist/template-preview.js"
+    },
+    "./composition-frame-host": {
+      "types": "./dist/composition/frame-host.d.ts",
+      "import": "./dist/composition/frame-host.js"
     }
   },
   "files": [

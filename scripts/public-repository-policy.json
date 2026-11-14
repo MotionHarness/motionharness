@@ -87,13 +87,14 @@
   "workflows": [
     ".github/actions/prepare-native-build",
     ".github/workflows/release.yml",
-    ".github/workflows/media-validation.yml",
-    ".github/workflows/tla.yml",
+    ".github/workflows/media-cache.yml",
     ".github/workflows/contributions.yml"
   ],
   "privateRoots": [
     "products/codex-plugin",
     "products/backend",
+    "products/hub-worker",
+    "packages/hub-contracts",
     "products/website",
     "examples",
     ".agents",
@@ -101,6 +102,7 @@
     "scripts"
   ],
   "privateFiles": [
+    "middleware.ts",
     "products/cli/tests/native-template-examples.test.mjs",
     "products/cli/tests/native-duo-lighting.test.mjs",
     "products/cli/tests/verify-product-composition.mjs",

@@ -41,6 +41,10 @@
     "./standard": {
       "types": "./dist/standard/index.d.ts",
       "import": "./dist/standard/index.js"
+    },
+    "./template-controls": {
+      "types": "./dist/template-controls.d.ts",
+      "import": "./dist/template-controls.js"
     }
   },
   "files": [

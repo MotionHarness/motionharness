@@ -98,6 +98,7 @@ Studio 的“软件更新”入口位于工程下拉菜单右侧。有新版时�
 - 运行与发现：`daemon / capabilities / describe / skill / doctor / update`。
 - 可选桥接：`bridge davinci install / status / send / update / restore / uninstall`。
 - MotionHarness 账户（构建启用 `auth` 时）：`auth login / auth wait / auth status / auth logout`，独立于工程和 daemon。
+- 模板社区（构建启用 `auth` 时）：`hub submit / hub status / hub list / hub retry / hub cancel`。
 
 每一层都支持 `--help` 和相关命令示例。`mh describe "param set" <instance> <parameter>` 返回请求契约；
 原有 API capability ID 仍可用于 describe。HTTP 路由和 batch operation type 不随 CLI 改名。
@@ -205,6 +206,26 @@ mh auth logout                   # 撤销当前凭据，取消尚未完成的授
 `verificationUri`、`verificationUriComplete`、`userCode`、`expiresAt` 和 `interval`。
 认证协议错误以 `{ "error": "<code>", "message": "..." }` 写入 stderr，退出码为 1；
 本地文件和参数错误沿用 CLI 通用 JSON 错误格式。
+
+## 模板社区投稿
+
+`mh hub` 使用 `auth login` 保存的凭据，调用与官网投稿页相同的 `/v1/hub` 接口，不需要工程目录或 daemon。
+先用 `mh pack` 打包，再投稿：
+
+```sh
+mh pack demo.vmg
+mh hub submit demo.vmg --title "标题" --license "CC BY 4.0" [--description ...] [--attribution ...]
+mh hub status <submissionId>      # 状态、构建阶段；失败时附带诊断
+mh hub list                       # 我的投稿
+mh hub retry <submissionId>       # 临时故障后用同一份冻结输入重试
+mh hub cancel <submissionId>
+```
+
+`submit` 计算 SHA-256、创建投稿、按服务器返回的短期授权直传 `.vmg`，再通知上传完成。
+上传请求只带授权中的请求头，不带 CLI 凭据。默认继续轮询，在 stderr 逐行输出阶段变化，
+到 `pending_review`、`failed` 等终态（或 60 分钟）后在 stdout 输出结果和 `next` 提示；`--no-wait` 在受理后立即返回。
+中断等待不会取消服务端构建。`--template <templateId>` 为自己已有的模板提交新版本。
+审核仍由审核员在官网完成，CLI 凭据不能审核。未登录时返回 `login_required`。
 
 ## 生命周期
 

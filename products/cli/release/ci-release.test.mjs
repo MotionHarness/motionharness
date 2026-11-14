@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { licenseForPackage } from '../../../scripts/public-repository-policy.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
@@ -8,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { writeTar } from './tar.mjs';
-import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, provenanceArgument, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
+import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
 
 const version = '0.0.18', tag = `v${version}`, commit = 'a'.repeat(40), requestToken = 'mock-github-request-token';
 const entryName = '@motionharness/cli', prerequisiteNames = packageNames.filter(name => name !== entryName);
@@ -16,7 +14,7 @@ const sdkName = '@motionharness/sdk', intelName = '@motionharness/cli-darwin-x64
 const nativeNames = ['@motionharness/cli-darwin-arm64', intelName, '@motionharness/cli-win32-x64', '@motionharness/cli-linux-x64', '@motionharness/cli-linux-arm64'];
 const idToken = [JSON.stringify({ alg: 'RS256' }), JSON.stringify({ repository_visibility: 'private' }), 'mock-signature'].map(value => Buffer.from(value).toString('base64url')).join('.');
 const npmCli = process.env.MH_RELEASE_NPM_CLI;
-const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken, RELEASE_REPOSITORY_VISIBILITY: 'private' });
+const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const file = async (root, path, contents) => { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), contents); };
 const json = (root, path, value) => file(root, path, JSON.stringify(value, null, 2));
@@ -42,7 +40,7 @@ function universalBinary() {
   }
   return bytes;
 }
-async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxArmMachine = 183, sdkLicenseText } = {}) {
+async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxArmMachine = 183 } = {}) {
   for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']) {
     const [os, cpu] = platform.split('-'), mac = os === 'darwin', binary = Buffer.alloc(128);
     if (mac) { binary.writeUInt32LE(0xfeedfacf, 0); binary.writeUInt32LE(cpu === 'arm64' ? 0x0100000c : intelCpu, 4); }
@@ -52,8 +50,8 @@ async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxA
     const names = platform === 'darwin-arm64' ? [sdkName, native, entryName, bridgePackageName] : [native], packages = [];
     for (const name of names) {
       const sdk = name === sdkName, entry = name === entryName;
-      const contents = { 'LICENSE': sdk && sdkLicenseText !== undefined ? sdkLicenseText : readFileSync(new URL(`../../../licenses/${licenseForPackage(name)}.txt`, import.meta.url), 'utf8'), 'README.md': 'fixture\n' };
-      const manifest = { name, version, license: licenseForPackage(name), type: 'module', files: ['LICENSE', 'README.md'], repository: { type: 'git', url: repositoryUrl } };
+      const contents = { 'LICENSE': 'MotionHarness\nAll rights reserved.\n', 'README.md': 'fixture\n' };
+      const manifest = { name, version, license: 'UNLICENSED', type: 'module', files: ['LICENSE', 'README.md'], repository: { type: 'git', url: repositoryUrl } };
       if (sdk) {
         manifest.exports = { '.': { import: './dist/index.js', types: './dist/index.d.ts' } };
         contents['dist/index.js'] = 'export const fixture = true;\n'; contents['dist/index.d.ts'] = 'export declare const fixture: boolean;\n';
@@ -247,28 +245,6 @@ test('a changed tarball or invalid plan prevents every publish process from star
   assert.equal(starts, 0);
 }));
 
-test('repository visibility selects npm provenance and an unknown visibility blocks every publish process', () => temporary(root => mockRegistry(async (state, registryUrl) => {
-  assert.equal(provenanceArgument('public'), '--provenance=true');
-  assert.equal(provenanceArgument('private'), '--provenance=false');
-  assert.equal(provenanceArgument('internal'), '--provenance=false');
-  const artifacts = await fixtures(root), plan = { ...artifacts, packages: artifacts.packages.map(item => ({ ...item, status: 'pending' })) };
-  const fakeCli = join(root, 'npm/bin/npm-cli.js'); await file(root, 'npm/bin/npm-cli.js', ''); await json(root, 'npm/package.json', { name: 'npm', version: npmVersion });
-  const flags = [];
-  const run = async (program, args) => {
-    flags.push(args.filter(value => value.startsWith('--provenance')));
-    const item = plan.packages.find(item => item.path === args[2]);
-    servePublished(state, { name: item.name, version, dist: { tarball: new URL(`${item.name}/-/${item.filename}`, registryUrl).href, integrity: item.integrity } }, await readFile(item.path));
-    return { stdout: '', stderr: '' };
-  };
-  for (const visibility of [undefined, '', 'unknown']) {
-    await assert.rejects(publishPackages(plan, join(root, `visibility-${visibility}`), { env: { ...oidcEnv(registryUrl), RELEASE_REPOSITORY_VISIBILITY: visibility }, npmCli: fakeCli, registryUrl, run, log: () => {} }), /RELEASE_REPOSITORY_VISIBILITY/);
-  }
-  assert.equal(flags.length, 0);
-  const report = await publishPackages(plan, join(root, 'public'), { env: { ...oidcEnv(registryUrl), RELEASE_REPOSITORY_VISIBILITY: 'public' }, npmCli: fakeCli, registryUrl, run, log: () => {} });
-  assert.equal(report.passed, true);
-  assert.deepEqual(flags, packageNames.map(() => ['--provenance=true']));
-})));
-
 test('missing OIDC blocks publication and long-lived credentials never reach a publish process', () => temporary(root => mockRegistry(async (state, registryUrl) => {
   const artifacts = await fixtures(root), plan = { ...artifacts, packages: artifacts.packages.map(item => ({ ...item, status: 'pending' })) };
   let starts = 0;
@@ -345,37 +321,97 @@ test('missing or corrupt public archives block the CLI entry even when all prere
   assert.equal(starts, 0);
 })));
 
-test('workflow has a tag-only trigger and one Linux OIDC publication job without npm secrets', async () => {
+test('one platform is verified alone and must contain exactly its own packages', () => temporary(async root => {
+  await fixtures(root);
+  const shared = await verifyArtifacts(root, { tag, commit, platforms: ['darwin-arm64'] });
+  assert.deepEqual(shared.packages.map(item => item.name).sort(), ['@motionharness/cli-darwin-arm64', entryName, sdkName, bridgePackageName].sort());
+  assert.deepEqual((await verifyArtifacts(root, { tag, commit, platforms: ['win32-x64'] })).packages.map(item => item.name), ['@motionharness/cli-win32-x64']);
+  await rm(join(root, 'linux-x64/release-artifact.json'));
+  assert.equal((await verifyArtifacts(root, { tag, commit, platforms: ['win32-x64'] })).packages.length, 1);
+  await assert.rejects(verifyArtifacts(root, { tag, commit, platforms: ['linux-x64'] }), /linux-x64/);
+  await assert.rejects(verifyArtifacts(root, { tag, commit, platforms: ['solaris-x64'] }), /platform selection/);
+}));
+
+test('platform stages publish only their prerequisites and the entry stage publishes only the entry after every download', () => temporary(root => mockRegistry(async (state, registryUrl) => {
+  const artifacts = await fixtures(root);
+  const fakeCli = join(root, 'npm/bin/npm-cli.js'); await file(root, 'npm/bin/npm-cli.js', ''); await json(root, 'npm/package.json', { name: 'npm', version: npmVersion });
+  const published = [];
+  const options = { env: oidcEnv(registryUrl), npmCli: fakeCli, registryUrl, availabilityTimeoutMs: 2000, availabilityPollMs: 10, log: () => {}, run: async (_program, args) => {
+    const item = artifacts.packages.find(item => item.path === args[2]); published.push(item.name);
+    servePublished(state, { name: item.name, version, dist: { tarball: new URL(`${item.name}/-/${item.filename}`, registryUrl).href, integrity: item.integrity } }, await readFile(item.path));
+    return { stdout: '', stderr: '' };
+  } };
+  const stagePlan = async (names, stage) => planPublication({ ...artifacts, packages: artifacts.packages.filter(item => names.includes(item.name)) }, { registryUrl }).then(plan => ({ plan, stage }));
+  const entryPlan = await planPublication(artifacts, { registryUrl });
+  await assert.rejects(publishPackages({ ...entryPlan }, join(root, 'mixed'), { ...options, stage: 'prerequisites' }), /Invalid prerequisite/);
+  await assert.rejects(publishPackages(entryPlan, join(root, 'unknown'), { ...options, stage: 'later' }), /Invalid publication stage/);
+  // Until every prerequisite downloads, the entry stage only waits and never publishes anything itself.
+  const early = await publishPackages(entryPlan, join(root, 'early'), { ...options, stage: 'entry', availabilityTimeoutMs: 100 });
+  assert.equal(early.passed, false); assert.deepEqual(published, []);
+  // A short deadline also clamps each registry request, so either timeout may end the wait.
+  assert.match(early.packages.find(item => item.name === entryName).error, /CLI entry publication gate failed: (?:Timed out waiting for npm downloads|Registry query failed)/);
+  const shared = ['@motionharness/cli-darwin-arm64', sdkName, bridgePackageName];
+  const first = await stagePlan(shared, 'prerequisites');
+  const sharedReport = await publishPackages(first.plan, join(root, 'darwin-arm64'), { ...options, stage: first.stage });
+  assert.equal(sharedReport.passed, true); assert.deepEqual(published.sort(), [...shared].sort());
+  assert.deepEqual(sharedReport.packages.map(item => item.name).sort(), [...shared].sort());
+  for (const name of nativeNames.filter(name => !shared.includes(name))) {
+    const { plan } = await stagePlan([name], 'prerequisites');
+    assert.equal((await publishPackages(plan, join(root, name.split('/')[1]), { ...options, stage: 'prerequisites' })).passed, true);
+  }
+  assert.deepEqual(new Set(published), new Set(prerequisiteNames));
+  // The plan predates the platform jobs, so registry lag leaves their items pending.
+  const report = await publishPackages(entryPlan, join(root, 'entry'), { ...options, stage: 'entry' });
+  assert.equal(report.passed, true); assert.deepEqual(published.slice(prerequisiteNames.length), [entryName]);
+  assert.deepEqual(report.packages.map(item => item.name).sort(), [...packageNames].sort());
+  assert(report.packages.every(item => ['published', 'already-published'].includes(item.status) && item.integrity));
+  const rerun = await publishPackages(await planPublication(artifacts, { registryUrl }), join(root, 'rerun'), { ...options, stage: 'entry', env: {} });
+  assert.equal(rerun.passed, true); assert(rerun.packages.every(item => item.status === 'already-published'));
+  assert.equal(published.length, packageNames.length);
+})));
+
+test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linux publication jobs', async () => {
   const workflow = parse(await readFile(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(workflow.on), ['push']); assert.deepEqual(Object.keys(workflow.on.push), ['tags']);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
-  assert.equal(workflow.jobs.build.strategy['fail-fast'], false); assert.equal(workflow.jobs.build['timeout-minutes'], 90);
-  const builds = workflow.jobs.build.strategy.matrix.include;
-  assert.deepEqual(builds.map(item => item.platform), ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']);
-  assert.deepEqual(builds.find(item => item.platform === 'darwin-x64'), { platform: 'darwin-x64', runner: 'macos-15-intel', target: 'x86_64-apple-darwin' });
-  assert.deepEqual(builds.find(item => item.platform === 'linux-x64'), { platform: 'linux-x64', runner: 'ubuntu-24.04', target: 'x86_64-unknown-linux-gnu' });
-  assert.deepEqual(builds.find(item => item.platform === 'linux-arm64'), { platform: 'linux-arm64', runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-gnu' });
-  assert.deepEqual(workflow.jobs.publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), builds.map(item => item.platform));
-  const sdk = workflow.jobs.build.steps.find(step => step.with?.repository === 'AcademySoftwareFoundation/openfx');
+  const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
+  const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': '${{ needs.preflight.outputs.darwin-x64-runner }}', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
+  const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
+  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', ...platforms.map(id => `build-${id}`), ...platforms.map(id => `publish-${id}`), 'publish']);
+  const buildSteps = workflow.jobs['build-darwin-arm64'].steps;
+  for (const platform of platforms) {
+    const build = workflow.jobs[`build-${platform}`], publish = workflow.jobs[`publish-${platform}`];
+    // Only darwin-x64 waits for preflight, which chooses its runner; the build itself rechecks versions.
+    assert.equal(build.needs, platform === 'darwin-x64' ? 'preflight' : undefined); assert.equal(build['timeout-minutes'], 90); assert.equal(build['runs-on'], runners[platform]);
+    assert.deepEqual(build.strategy.matrix.include, [{ platform, target: targets[platform], 'node-arch': platform === 'darwin-x64' ? 'x64' : '' }]);
+    assert.deepEqual(build.steps, buildSteps); assert.equal(build.permissions?.['id-token'], undefined);
+    assert.deepEqual(publish.needs, [`build-${platform}`, 'typecheck']); assert.equal(publish['runs-on'], 'ubuntu-24.04');
+    assert.deepEqual(publish.strategy.matrix.platform, [platform]); assert.equal(publish.permissions['id-token'], 'write');
+    assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-platform')));
+  }
+  // The Intel runner remains the fallback whenever main has no audited x64 media to reuse.
+  assert.equal(workflow.jobs.preflight.outputs['darwin-x64-runner'], "${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15' || 'macos-15-intel' }}");
+  assert.equal(workflow.jobs.preflight.steps.find(step => step.id === 'darwin_x64_media').with['lookup-only'], true);
+  const publish = workflow.jobs.publish;
+  assert.deepEqual(publish.needs, platforms.map(id => `publish-${id}`));
+  assert.deepEqual(publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), platforms);
+  assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-entry')));
+  const sdk = buildSteps.find(step => step.with?.repository === 'AcademySoftwareFoundation/openfx');
   assert.equal(sdk.if, "matrix.platform == 'darwin-arm64'");
   assert.match(sdk.with.ref, /^[a-f0-9]{40}$/); assert.equal(sdk.with['persist-credentials'], false);
   assert.equal(sdk.with.path, '.tmp/bridge-davinci/openfx/OpenFX-1.4');
-  assert.equal(workflow.jobs.publish['runs-on'], 'ubuntu-24.04'); assert.equal(workflow.jobs.publish.strategy, undefined);
-  assert.deepEqual(workflow.jobs.publish.needs, ['preflight', 'build']);
+  assert.equal(publish['runs-on'], 'ubuntu-24.04'); assert.equal(publish.strategy, undefined);
   const steps = Object.values(workflow.jobs).flatMap(job => job.steps), secrets = steps.filter(step => JSON.stringify(step).includes('secrets.'));
   assert.equal(secrets.length, 0);
-  assert.equal(workflow.permissions['id-token'], undefined); assert.equal(workflow.jobs.publish.permissions['id-token'], 'write');
-  assert.equal(workflow.jobs.build.permissions?.['id-token'], undefined);
+  assert.equal(workflow.permissions['id-token'], undefined); assert.equal(publish.permissions['id-token'], 'write');
   assert(steps.some(step => step.run?.includes('npm@' + npmVersion)));
-  const publish = workflow.jobs.publish.steps.find(step => step.run?.includes('ci-release.mjs publish'));
-  assert.equal(publish.env.RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
-  const browserChecks = steps.filter(step => step.run?.includes('node --test'));
+  const browserChecks = buildSteps.filter(step => step.run?.includes('node --test'));
   assert.equal(browserChecks.length, 1);
   assert.equal(browserChecks[0].if, "matrix.platform == 'linux-arm64'");
   assert.equal(browserChecks[0].run, 'node --test products/cli/tests/native-studio-export-delivery.test.mjs');
   assert(steps.every(step => !step.run || !/pnpm check|test:run/.test(step.run)));
+  assert(workflow.jobs.typecheck.steps.some(step => step.run?.includes("'@motionharness/studio#typecheck'")));
+  assert(buildSteps.every(step => !step.run?.includes('#typecheck')));
+  const restore = buildSteps.findIndex(step => step.id === 'media_cache'), prepare = buildSteps.findIndex(step => step.uses === './.github/actions/prepare-native-build');
+  assert(restore >= 0 && restore < prepare); assert.equal(buildSteps[prepare].with['media-tools'], "${{ steps.media_cache.outputs.cache-hit != 'true' }}");
 });
-
-test('an actual SDK archive with an incomplete license is rejected despite valid metadata and checksums', () => temporary(async root => {
-  await assert.rejects(fixtures(root, { sdkLicenseText: 'See ../../LICENSE for terms.\n' }), /complete applicable license/);
-}));

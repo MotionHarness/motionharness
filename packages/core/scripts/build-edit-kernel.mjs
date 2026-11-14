@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const kernel = fileURLToPath(new URL('../../edit-kernel/', import.meta.url));
-const target = resolve(process.env.CARGO_TARGET_DIR || join(kernel, 'target'));
+const target = resolve(process.env.CARGO_TARGET_DIR || fileURLToPath(new URL('../../../.tmp/edit-kernel-target/', import.meta.url)));
 if (process.env.RUSTFLAGS && !process.env.CARGO_ENCODED_RUSTFLAGS) throw new Error('Use CARGO_ENCODED_RUSTFLAGS for custom Rust build flags.');
 const flags = process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f').filter(Boolean) ?? [];
 for (const [source, target] of [[fileURLToPath(new URL('../../../', import.meta.url)), 'mh-workspace/'], [process.env.CARGO_HOME ?? join(homedir(), '.cargo'), 'cargo'], [process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'), 'rustup']]) flags.push(`--remap-path-prefix=${source}=${target}`);

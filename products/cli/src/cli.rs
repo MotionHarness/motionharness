@@ -104,6 +104,16 @@ const SPECS: &[Spec] = &[
     Spec { path:"auth status", command:"auth", prefix:"status", fields:&["--server?"], about:"Verify the current MotionHarness account and CLI credential" },
     #[cfg(feature = "auth")]
     Spec { path:"auth logout", command:"auth", prefix:"logout", fields:&["--server?"], about:"Revoke this CLI credential and cancel pending authorization" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license", "--description?", "--attribution?", "--template?", "--server?", "--no-wait?"], about:"Submit a packed .vmg to the template community; the server builds it and a reviewer approves it. Requires mh auth login" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub status", command:"hub", prefix:"status", fields:&["submission", "--server?"], about:"Show one submission's state, build phase and failure diagnostics" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub list", command:"hub", prefix:"list", fields:&["--server?"], about:"List your template community submissions" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub retry", command:"hub", prefix:"retry", fields:&["submission", "--server?", "--no-wait?"], about:"Retry a temporarily failed build with the same frozen input" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub cancel", command:"hub", prefix:"cancel", fields:&["submission", "--server?"], about:"Cancel a submission that is uploading, building or waiting for review" },
     Spec {
         path: "new",
         command: "new",
@@ -797,6 +807,8 @@ fn group_description(path: &str) -> &'static str {
     match path {
         #[cfg(feature = "auth")]
         "auth" => "Authorize, inspect and revoke this CLI's MotionHarness account access",
+        #[cfg(feature = "auth")]
+        "hub" => "Submit templates to the MotionHarness template community and track their review",
         "asset" => "Import, bind, inspect and organize original assets",
         "audio" => "Pro sound instances; Standard declares audio in mh.json",
         "camera" => "Edit the output camera",
@@ -819,7 +831,7 @@ fn group_description(path: &str) -> &'static str {
 
 fn default_command(path: &str) -> bool {
     crate::host::capabilities::standard_action(operation_id(path))
-        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth")
+        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth" | "hub")
 }
 
 fn children(prefix: &str, standard: bool) -> Vec<Command> {
@@ -1028,6 +1040,8 @@ pub fn run(raw: &[OsString]) -> Result<()> {
     }
     #[cfg(feature = "auth")]
     if spec.command == "auth" { return crate::auth::command(spec.prefix, matches); }
+    #[cfg(feature = "auth")]
+    if spec.command == "hub" { return crate::hub::command(spec.prefix, matches); }
     let project = parsed
         .get_one::<String>("project")
         .map(String::as_str)
@@ -1355,7 +1369,7 @@ pub fn project_directory(raw: &[OsString]) -> Option<std::path::PathBuf> {
         return None;
     }
     #[cfg(feature = "auth")]
-    if top == "auth" {
+    if top == "auth" || top == "hub" {
         return None;
     }
     let mut leaf = &parsed;

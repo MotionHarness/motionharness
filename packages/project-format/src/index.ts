@@ -5,3 +5,4 @@ export { createCompositionPackage, inspectCompositionPackage, type CompositionPa
 
 export { projectType, validateProjectConfig, type ProjectType, type StandardConfig } from "./project-config.js";
 export {readStandardAudioLayout,type StandardAudioLayout} from './standard-audio-layout.js';
+export {readTemplateRuntime, readTemplateRenderContext, readTemplateSettings, runtimeRecord, type TemplateRuntime, type TemplateRenderContext, type TemplateFile, type TemplateAsset, type TemplateSettings} from './template-runtime.js';

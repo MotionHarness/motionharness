@@ -19,14 +19,15 @@ pub enum Reference {
     TimeRemapping,
     #[value(hide = true)]
     Conversion,
+    Hub,
 }
 
 impl Reference {
     fn name(self) -> &'static str {
-        match self { Self::Pro => "pro", Self::Authoring => "authoring", Self::Editing => "editing", Self::Materials => "materials", Self::Audio => "audio", Self::Rendering => "rendering", Self::Davinci => "davinci", Self::TimeRemapping => "time-remapping", Self::Conversion => "conversion" }
+        match self { Self::Pro => "pro", Self::Authoring => "authoring", Self::Editing => "editing", Self::Materials => "materials", Self::Audio => "audio", Self::Rendering => "rendering", Self::Davinci => "davinci", Self::TimeRemapping => "time-remapping", Self::Conversion => "conversion", Self::Hub => "hub" }
     }
     fn file(self) -> &'static str {
-        match self { Self::Pro => "guide.md", Self::Authoring => "references/authoring.md", Self::Editing => "references/editing.md", Self::Materials => "references/materials.md", Self::Audio => "references/audio.md", Self::Rendering => "references/rendering.md", Self::Davinci => "references/davinci.md", Self::TimeRemapping => "references/time-remapping.md", Self::Conversion => "conversion.md" }
+        match self { Self::Pro => "guide.md", Self::Authoring => "references/authoring.md", Self::Editing => "references/editing.md", Self::Materials => "references/materials.md", Self::Audio => "references/audio.md", Self::Rendering => "references/rendering.md", Self::Davinci => "references/davinci.md", Self::TimeRemapping => "references/time-remapping.md", Self::Conversion => "conversion.md", Self::Hub => "hub.md" }
     }
 }
 
@@ -119,6 +120,8 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
     let relative = match reference {
         Some(Reference::Pro) => "pro/guide.md".to_owned(),
         Some(Reference::Conversion) => "pro/conversion.md".to_owned(),
+        // Publishing is the same for both project types.
+        Some(Reference::Hub) => "hub.md".to_owned(),
         Some(reference) if pro => format!("pro/{}", reference.file()),
         Some(reference) if topics.contains(&reference) => format!("standard/{}.md", reference.name()),
         Some(Reference::Authoring) if !pro => "SKILL.md".to_owned(),
@@ -153,6 +156,11 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
             content.push('\n');
             index.push(json!({"name":reference.name(),"file":file,"sections":sections}));
         }
+        let hub = Reference::Hub;
+        let sections: Vec<_> = headings(&read_file(&root, hub.file())?).into_iter().map(|(_, _, title)| title).collect();
+        content.push_str(&format!("{} — {}\n  mh skill --reference {}\n", hub.name(), hub.file(), hub.name()));
+        for title in &sections { content.push_str(&format!("  mh skill --reference {} --section {:?}\n", hub.name(), title)); }
+        index.push(json!({"name":hub.name(),"file":hub.file(),"sections":sections}));
     } else if let Some(query) = selected_section {
         content = section(&content, query)?;
     }
@@ -190,6 +198,13 @@ mod tests {
         assert!(text.contains("Keep declaration IDs stable"));
         assert!(!text.contains("Three.js"));
         assert!(!text.contains("## Layer hierarchy"));
+    }
+    #[test]
+    fn hub_guide_sections_resolve() {
+        let guide = include_str!("../skills/mh-author/hub.md");
+        for title in ["Before submitting", "Submit", "Errors", "Other commands"] {
+            assert!(section(guide, title).unwrap().starts_with(&format!("## {title}\n")));
+        }
     }
     #[test]
     fn finds_sections_without_matching_headings_in_code_examples() {

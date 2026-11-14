@@ -16,6 +16,8 @@ SDK 自有代码采用 MIT；CLI、Studio 和公开本地模块的自有代码�
 
 SDK 与 CLI 的 Node.js 最低版本统一为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04（x64 / Arm64）；浏览器使用 Chrome/Chromium。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
 
+本机真实服务配置与凭据保存在 Git 忽略的 `.local/`，临时数据与日志写入 `.tmp/`。
+
 Standard 和 Pro 都可以导出 MP4（H.264、H.265）、ProRes MOV（422、422 HQ、4444、4444 XQ）、GIF 和动态 WebP。这些选项取决于 FFmpeg 实测可用的编码器；ProRes 需要 FFmpeg 7 或更新版。macOS 和 Windows 发行包内置 LGPL FFmpeg／ffprobe，对应源码、补丁和构建方法随包保存在 `licenses/media`。Linux 使用系统工具，可用 `sudo apt install ffmpeg` 安装。各平台均可用 `MH_FFMPEG`／`MH_FFPROBE` 指定兼容的替代程序。
 
 单帧 PNG、APNG、PNG 序列（ZIP）和 WAV 混音不需要 FFmpeg。APNG 是一个可循环播放的无损动画；PNG 序列包含按顺序编号的帧和帧率清单。WAV 输出所选区间的 48 kHz、24 位立体声混音。

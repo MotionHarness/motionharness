@@ -62,6 +62,10 @@ fn failure(code: &str, status: u16) -> Failure {
             "invalid_token",
             "The CLI credential was revoked or expired. Run mh auth login.",
         ),
+        "login_required" => (
+            "login_required",
+            "This command needs a MotionHarness account. Run mh auth login first.",
+        ),
         "rate_limited" => ("rate_limited", "Too many requests. Please try again later."),
         "network_error" => (
             "network_error",
@@ -692,13 +696,25 @@ fn logout(api: &Api) -> Result<()> {
     crate::cli::output(&json!({"status":"signed_out"}))
 }
 
-pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
+pub(crate) fn server(matches: &ArgMatches) -> Result<Url> {
     let server = matches
         .get_one::<String>("server")
         .cloned()
         .or_else(|| std::env::var("MH_API_BASE_URL").ok())
         .unwrap_or_else(|| DEFAULT_SERVER.into());
-    let api = Api::new(origin(&server)?);
+    origin(&server)
+}
+/// The saved hub-scope bearer token for this server, as written by `mh auth login`.
+pub(crate) fn saved_token(server: &Url) -> Result<String> {
+    let files = Files::open(server)?;
+    match files.saved()? {
+        Some(saved) => Ok(saved.access_token),
+        None => Err(failure("login_required", 401).into()),
+    }
+}
+
+pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
+    let api = Api::new(server(matches)?);
     match command {
         "login" => login(&api, matches),
         "wait" => wait(&api),

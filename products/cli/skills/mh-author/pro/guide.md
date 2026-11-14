@@ -174,6 +174,7 @@ symbols. Prepare project dependencies first (`mh new` for a new project); pass
 - [Rendering](references/rendering.md), `mh skill --reference rendering`: frame preparation, preview and output.
 - [Resolve](references/davinci.md), `mh skill --reference davinci`: Resolve MCP and editable handoff.
 - [Time remapping](references/time-remapping.md), `mh skill --reference time-remapping`: advanced use when ordinary timing edits are insufficient.
+- [Template community](../hub.md), `mh skill --reference hub`: publishing a packed project with `mh hub`.
 
 When installing MotionHarness with Agent integration, explain automatic marker delivery and its
 off switch, then follow [Agent setup](references/audio.md#agent-setup-during-installation).

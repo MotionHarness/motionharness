@@ -1,6 +1,8 @@
 mod atomic_directory;
 #[cfg(feature = "auth")]
 mod auth;
+#[cfg(feature = "auth")]
+mod hub;
 mod cli;
 mod bridge;
 mod host;
@@ -156,6 +158,11 @@ fn main() {
         telemetry::start_uploader();
         #[cfg(feature = "auth")]
         if let Some(failure) = error.downcast_ref::<auth::Failure>() {
+            eprintln!("{}", serde_json::json!({"error":failure.code,"message":failure.message}));
+            std::process::exit(1);
+        }
+        #[cfg(feature = "auth")]
+        if let Some(failure) = error.downcast_ref::<hub::Failure>() {
             eprintln!("{}", serde_json::json!({"error":failure.code,"message":failure.message}));
             std::process::exit(1);
         }

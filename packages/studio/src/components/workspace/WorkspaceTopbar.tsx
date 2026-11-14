@@ -3,7 +3,7 @@ import { ProjectTypeInfo, type StudioProjectType } from "./ProjectTypeInfo.js";
 import { CommunityDialog } from "./CommunityDialog.js";
 import { AgentHookStatus, useAgentSync } from "./AgentHookManager.js";
 import type { ReactNode } from "react";
-import { ChevronDown, Download, FilePlus2, FolderOpen, FileInput, History, Info, Keyboard, Languages, Sun, Moon, RotateCw, PanelRightClose, PanelRightOpen, ListRestart, CircleHelp } from "lucide-react";
+import { ChevronDown, Download, FilePlus2, FolderOpen, FileInput, History, Info, Keyboard, Languages, LayoutGrid, Sun, Moon, RotateCw, PanelRightClose, PanelRightOpen, ListRestart, CircleHelp } from "lucide-react";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
 import {
@@ -25,6 +25,9 @@ import { Annot } from "../common/Annot.js";
 import { SunDot } from "../common/Constructs.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { PerformanceMenuSlot, type PerformanceControls } from "./performance-menu.js";
+
+// The template community is reachable by direct link only until its public launch.
+const TEMPLATE_COMMUNITY_ENTRY = false;
 
 // The mark writes itself once per page load, not on every remount.
 let markWritten = false;
@@ -121,6 +124,7 @@ export function WorkspaceTopbar({
         </>}
         {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>{afterMenuClose.current={run:()=>callbacks.current.onExportProject?.(),restoreFocus:true};}}><Download/>{text("导出工程")}</DropdownMenuItem>}
         {hasReopen&&<DropdownMenuItem data-telemetry-id="project.reopen-menu" disabled={reopenBusy} onSelect={()=>callbacks.current.onReopenProject?.()}><RotateCw/>{text('重新打开当前工程')}</DropdownMenuItem>}
+        {TEMPLATE_COMMUNITY_ENTRY&&<DropdownMenuItem asChild data-telemetry-id="project.templates"><a href={'https://motionharness.top/templates/?lang='+locale} target="_blank" rel="noopener noreferrer"><LayoutGrid/>{en?'Template community':'模板社区'}</a></DropdownMenuItem>}
         <DropdownMenuSeparator/>
         <DropdownMenuItem data-telemetry-id="project.history" onSelect={() => callbacks.current.onDock("history")}><History />{text("版本与历史")}</DropdownMenuItem>
         <DropdownMenuItem data-telemetry-id="project.settings" onSelect={() => callbacks.current.onDock("global")}><Info />{text(projectType==="standard"?"工程信息":"工程设置")}</DropdownMenuItem>

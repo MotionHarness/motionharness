@@ -19,6 +19,11 @@ jobs:
   preflight:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      # Cross-compiling darwin-x64 on Apple Silicon is much faster than the Intel
+      # runner, but it cannot rebuild media. Use it only when the audited media
+      # cache from main exists; otherwise build natively on Intel.
+      darwin-x64-runner: ${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -26,33 +31,22 @@ jobs:
           node-version: '22.15.0'
       - name: Check tag and source versions
         run: node products/cli/release/ci-release.mjs check "$RELEASE_TAG"
+      - name: Look up audited darwin-x64 media
+        id: darwin_x64_media
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/darwin-x64/result
+          key: media-darwin-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
+          lookup-only: true
+      - name: Report the darwin-x64 build runner
+        run: echo "darwin-x64 builds on ${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15 (cross-compiled)' || 'macos-15-intel (media cache missing)' }}"
 
-  build:
-    needs: preflight
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: darwin-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-          - platform: darwin-x64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-          - platform: win32-x64
-            runner: windows-2022
-            target: x86_64-pc-windows-msvc
-          - platform: linux-x64
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
+  # Typechecking runs beside the builds; every publication job waits for it, so a
+  # type error still blocks all packages without delaying the Apple Silicon build.
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,15 +54,56 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
+      - name: Prepare pnpm and the Rust WASM toolchain
+        run: |
+          npm install --global --ignore-scripts pnpm@10.33.0
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+          rustup target add wasm32-unknown-unknown
+      - name: Typecheck CLI dependencies
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck'
+
+  build-darwin-arm64:
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - platform: darwin-arm64
+            target: aarch64-apple-darwin
+            node-arch: ''
+    defaults: &bash-defaults
+      run:
+        shell: bash
+    steps: &build-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+      - name: Ensure Rosetta for x64 Node on Apple Silicon
+        if: runner.os == 'macOS' && runner.arch == 'ARM64' && matrix.node-arch == 'x64'
+        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+          # darwin-x64 may run on Apple Silicon: x64 Node keeps every release
+          # script and audit on the x64 platform while rustc cross-compiles natively.
+          architecture: ${{ matrix.node-arch }}
+      - name: Restore audited standalone media
+        if: runner.os != 'Linux'
+        id: media_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/${{ matrix.platform }}/result
+          key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
       - name: Prepare native build toolchains
         uses: ./.github/actions/prepare-native-build
         with:
           target: ${{ matrix.target }}
-      - name: Typecheck CLI dependencies
-        if: matrix.platform == 'darwin-arm64'
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck'
+          # Cached media is audited again by the build; only a rebuild needs its toolchain.
+          media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
       - name: Prepare Chromium for Linux Arm64
         if: matrix.platform == 'linux-arm64'
         run: |
@@ -101,14 +136,6 @@ jobs:
           ref: a35599143c1b9b3b3e0c66eceaec7a3fd1b5c3e8 # OFX_Release_1_4_TAG
           path: .tmp/bridge-davinci/openfx/OpenFX-1.4
           persist-credentials: false
-      - name: Restore audited standalone media
-        if: runner.os != 'Linux'
-        id: media_cache
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tmp/media-build/${{ matrix.platform }}/result
-          key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
       - name: Build and audit release packages
         env:
           RELEASE_PLATFORM: ${{ matrix.platform }}
@@ -140,8 +167,144 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  build-darwin-x64:
+    needs: preflight
+    runs-on: ${{ needs.preflight.outputs.darwin-x64-runner }}
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - platform: darwin-x64
+            target: x86_64-apple-darwin
+            node-arch: x64
+    defaults: *bash-defaults
+    steps: *build-steps
+
+  build-win32-x64:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - platform: win32-x64
+            target: x86_64-pc-windows-msvc
+            node-arch: ''
+    defaults: *bash-defaults
+    steps: *build-steps
+
+  build-linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - platform: linux-x64
+            target: x86_64-unknown-linux-gnu
+            node-arch: ''
+    defaults: *bash-defaults
+    steps: *build-steps
+
+  build-linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - platform: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            node-arch: ''
+    defaults: *bash-defaults
+    steps: *build-steps
+
+  # Each platform publishes as soon as it is built, so npm scanning overlaps the
+  # remaining builds. The CLI entry still waits for every verified download.
+  publish-darwin-arm64:
+    needs: [build-darwin-arm64, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [darwin-arm64]
+    steps: &publish-platform-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: .tmp/release-artifacts/${{ matrix.platform }}
+      - name: Install pinned npm with OIDC support
+        run: |
+          npm install --global --ignore-scripts npm@11.21.0
+          echo "MH_RELEASE_NPM_CLI=$(npm root --global)/npm/bin/npm-cli.js" >> "$GITHUB_ENV"
+      - name: Verify and publish this platform's packages
+        env:
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+        run: node products/cli/release/ci-release.mjs publish-platform "$RELEASE_TAG" "$RELEASE_PLATFORM" .tmp/release-artifacts ".tmp/release-publication/$RELEASE_PLATFORM"
+      - name: Upload platform publication results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publication-${{ matrix.platform }}
+          path: .tmp/release-publication/${{ matrix.platform }}/publication-report.json
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  publish-darwin-x64:
+    needs: [build-darwin-x64, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [darwin-x64]
+    steps: *publish-platform-steps
+
+  publish-win32-x64:
+    needs: [build-win32-x64, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [win32-x64]
+    steps: *publish-platform-steps
+
+  publish-linux-x64:
+    needs: [build-linux-x64, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [linux-x64]
+    steps: *publish-platform-steps
+
+  publish-linux-arm64:
+    needs: [build-linux-arm64, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        platform: [linux-arm64]
+    steps: *publish-platform-steps
+
   publish:
-    needs: [preflight, build]
+    needs: [publish-darwin-arm64, publish-darwin-x64, publish-win32-x64, publish-linux-x64, publish-linux-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -172,16 +335,12 @@ jobs:
         with:
           name: linux-arm64
           path: .tmp/release-artifacts/linux-arm64
-      - name: Validate all artifacts and registry state
-        run: node products/cli/release/ci-release.mjs verify "$RELEASE_TAG" .tmp/release-artifacts .tmp/release-publication
       - name: Install pinned npm with OIDC support
         run: |
           npm install --global --ignore-scripts npm@11.21.0
           echo "MH_RELEASE_NPM_CLI=$(npm root --global)/npm/bin/npm-cli.js" >> "$GITHUB_ENV"
-      - name: Publish and verify prerequisites, then publish CLI entry
-        env:
-          RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
-        run: node products/cli/release/ci-release.mjs publish "$RELEASE_TAG" .tmp/release-publication/publication-plan.json .tmp/release-publication
+      - name: Verify all artifacts, wait for every platform download, then publish the CLI entry
+        run: node products/cli/release/ci-release.mjs publish-entry "$RELEASE_TAG" .tmp/release-artifacts .tmp/release-publication
       - name: Upload individual publication results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
