@@ -13,8 +13,10 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  const page=await browser.newPage({locale:'en-US'});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}}));
- const version={id:'d4c93723-81e5-405d-9031-fb5a207332f3',version:1,title:'Pinned snow',description:'Snow scene',license:'CC BY 4.0',attribution:'Author',projectType:'standard'};
- const template={id:'2ed196eb-23da-4d2b-8343-61dd17c93270',currentVersionId:'27fa56e8-9547-4aa0-9888-c973e3acd3be',version};
+ const sourceSha256='a'.repeat(64),manifestSha256='b'.repeat(64);
+ const templateId='2ed196eb-23da-4d2b-8343-61dd17c93270', currentVersionId='27fa56e8-9547-4aa0-9888-c973e3acd3be';
+ const version={templateId,state:'published',createdAt:1,sourceSha256,manifestSha256,id:'d4c93723-81e5-405d-9031-fb5a207332f3',version:1,title:'Pinned snow',description:'Snow scene',license:'CC BY 4.0',attribution:'Author',projectType:'standard'};
+ const template={id:templateId,currentVersionId,ownerUserId:'creator',coverUrl:'https://static.example.org/cover.png',version:{...version,id:currentVersionId,version:2,title:'Newest snow'}};
  const account=(id,credential)=>({status:'signed_in',user:{id,displayName:id},credential:{id:credential}});
  let auth={status:'signed_out'}, downloads=0, imports=0, latestFavorites=[];
  let releaseOld;const holdOld=new Promise(resolve=>{releaseOld=resolve;});
@@ -24,13 +26,14 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
   const action=url.pathname.split('/api/')[1], body=route.request().postDataJSON?.()??Object.fromEntries(url.searchParams);
   switch(action){
    case 'hub/catalog': return route.fulfill({json:{items:[template],nextCursor:null}});
-   case 'hub/template': assert.equal(body.versionId,version.id);return route.fulfill({json:template});
+   case 'hub/template': return route.fulfill({json:template});
+   case 'hub/template-version': assert.equal(body.versionId,version.id);return route.fulfill({json:{...version,coverUrl:template.coverUrl}});
    case 'account/status':return route.fulfill({json:auth});
    case 'account/login':auth={status:'authorization_pending',interval:1,verificationUri:'https://motionharness.top/',userCode:'CODE'};
     return route.fulfill({json:auth});
    case 'account/wait':auth=account('Alice','credential-a');return route.fulfill({json:auth});
    case 'account/logout':auth={status:'signed_out'};return route.fulfill({json:auth});
-   case 'hub/me':return route.fulfill({json:{userId:body.accountId,externalSourceLinksAllowed:true}});
+   case 'hub/me':return route.fulfill({json:{userId:body.accountId,roles:[],externalSourceLinksAllowed:true}});
    case 'hub/favorites':latestFavorites.push(body);return route.fulfill({json:{userId:body.accountId,items:[],unavailableTemplateIds:[]}});
    case 'hub/favorite':assert.equal(body.credentialId,'credential-a');return route.fulfill({json:{saved:body.saved}});
    case 'hub/download':downloads++;assert.equal(body.credentialId,'credential-a');grantStarted();await holdOld;return route.fulfill({json:{url:new URL('unexpected-download',home.url).href}});
@@ -41,22 +44,35 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
   }
  });
  await page.goto(home.url+'?tab=community&lang=en');
- await page.getByRole('button',{name:/Pinned snow/}).click();
+ await page.getByRole('link',{name:/Newest snow/}).click();
+ await page.getByRole('heading',{name:'Newest snow'}).waitFor();
+ await page.goBack();
+ await page.getByRole('link',{name:/Newest snow/}).waitFor();
+ await page.goto(home.url+'?tab=community&template='+templateId+'&version='+version.id+'&lang=en');
  await page.getByRole('heading',{name:version.title}).waitFor();
  await page.getByRole('textbox',{name:'What would you like to change?'}).fill('Make the snow quieter.');
  await page.getByRole('button',{name:'Copy for Agent',exact:true}).click();
- assert.match(await page.evaluate(()=>window.copied),new RegExp('mh hub import "https://motionharness\\.top/templates/t/'+template.id+'/?\\?version='+version.id+'" --directory '));
+ assert.match(await page.evaluate(()=>window.copied),new RegExp('https://motionharness\\.top/templates/t/'+template.id+'/?\\?version='+version.id));
+ assert.match(await page.evaluate(()=>window.copied),/mh hub import/);
  assert.match(await page.evaluate(()=>window.copied),/Make the snow quieter/);
  assert.equal(imports+downloads,0);
- await page.getByRole('button',{name:'Account',exact:true}).click();
+ await page.reload();
+ await page.getByRole('heading',{name:version.title}).waitFor();
+ assert.equal(await page.getByRole('textbox',{name:'What would you like to change?'}).inputValue(),'Make the snow quieter.');
+ await page.getByRole('button',{name:'Create and open a local project…'}).click();
+ await page.keyboard.press('Escape');
+ await page.getByRole('dialog').waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Create and open a local project…'}).click();
  await page.getByRole('button',{name:'Sign in and authorize in browser'}).click();
  await page.getByText('CODE',{exact:true}).waitFor();
- await page.getByText('Alice',{exact:true}).last().waitFor();
+ const launchPath=page.getByRole('textbox',{name:/project folder path/i});
+ await launchPath.fill('/independent/new-project');
+ assert.equal(imports+downloads,0,'authorizing does not import before directory confirmation');
  await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Save',exact:true}).click();
- await page.getByRole('button',{name:'Saved',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Save template',exact:true}).click();
+ await page.getByRole('button',{name:'Remove from favorites',exact:true}).waitFor();
  await page.getByText('More actions',{exact:true}).click();
- await page.getByRole('button',{name:'Download original .vmg'}).click();
+ await page.getByRole('button',{name:'Download original template .vmg'}).click();
  await entered;
  await page.getByRole('button',{name:'Alice',exact:true}).click();
  await page.getByRole('button',{name:'Sign out'}).click();
@@ -67,10 +83,10 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.keyboard.press('Escape');
  releaseOld();
  await page.getByRole('button',{name:'Create and open a local project…'}).click();
- await page.getByRole('textbox',{name:'Absolute path of the new project'}).fill('/independent/new-project');
+ assert.equal(await launchPath.inputValue(),'/independent/new-project','keep the directory across same-account credential changes');
  await page.getByRole('button',{name:'Create and open',exact:true}).click();
  await page.getByText('Simulated Studio launch failure',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Copy Agent instructions for the created project'}).click();
+ await page.getByRole('button',{name:'Copy Agent instructions for this project'}).click();
  assert.match(await page.evaluate(()=>window.copied),/\/independent\/new-project/);
  assert.match(await page.evaluate(()=>window.copied),/Make the snow quieter/);
  assert.equal(downloads,1);assert.equal(imports,1);assert.equal(browser.contexts()[0].pages().length,1);
@@ -98,14 +114,15 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
   const body=route.request().postDataJSON?.()??Object.fromEntries(url.searchParams);
   switch(action){
    case 'account/status': return json(route,{status:'signed_in',user:{id:accountId},credential:{id:credential}});
-   case 'hub/me': return json(route,{userId:accountId,externalSourceLinksAllowed:false});
+   case 'hub/me': return json(route,{userId:accountId,roles:[],externalSourceLinksAllowed:false});
    case 'hub/submissions':
     assert.equal(body.accountId,accountId);assert.equal(body.credentialId,credential);
     if(failChoices){failChoices=false;return route.fulfill({status:503,json:{error:'Templates are temporarily unavailable'}});}
+    const entry=(templateId,title,version)=>({id:templateId+'-'+version,templateId,title,version,state:'published',createdAt:1,description:'',license:'CC BY 4.0',attribution:''});
     return json(route,{items:accountId===owner?[
-      {templateId,title:'Old title',version:1,state:'published'},
-      {templateId,title:'My winter template',version:2,state:'published'},
-    ]:[{templateId:otherTemplate,title:'Another account template',version:1,state:'published'}]});
+      entry(templateId,'Old title',1),
+      entry(templateId,'My winter template',2),
+    ]:[entry(otherTemplate,'Another account template',1)]});
    case 'publish/get': assert.equal(body.id,draft.id);return json(route,draft);
    case 'publish/create':
     assert.equal(body.source,'/original/project');
@@ -146,9 +163,9 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  });
  await page.goto(home.url+'?tab=publish&draft='+id+'&lang=en');
  await page.getByRole('heading',{name:'Winter package'}).waitFor();
- const target=page.getByRole('combobox',{name:'Publish to'});
- await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
- assert.equal(await target.getByRole('option',{name:'Old title · V1'}).count(),0);
+ const target=page.getByRole('combobox',{name:'Submission type'});
+ await target.getByRole('option',{name:/My winter template/}).waitFor({state:'attached'});
+ assert.equal(await target.getByRole('option',{name:/Old title/}).count(),0);
  await target.selectOption(templateId);
  assert.equal(await page.getByRole('textbox',{name:'External source link (optional)'}).isDisabled(),true);
  await page.getByRole('button',{name:'Clear the draft’s external link'}).click();
@@ -156,15 +173,15 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  await page.getByText('Submission details saved.',{exact:true}).waitFor();
  accountId='someone-else';credential='other-device';
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
- await target.getByRole('option',{name:'Another account template · V1'}).waitFor({state:'attached'});
- assert.equal(await target.getByRole('option',{name:'My winter template · V2'}).count(),0);
+ await target.getByRole('option',{name:/Another account template/}).waitFor({state:'attached'});
+ assert.equal(await target.getByRole('option',{name:/My winter template/}).count(),0);
  assert.equal(await target.inputValue(),templateId,'retain the saved target without exposing the old account title');
  assert.equal(await page.getByRole('button',{name:'Confirm preview and lock upload package'}).isDisabled(),true);
  accountId=owner;credential='creator-new-device';failChoices=true;
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
- await page.getByRole('alert').filter({hasText:'Templates are temporarily unavailable'}).waitFor();
+ await page.getByRole('alert').filter({hasText:'The template service is unavailable.'}).waitFor();
  await page.getByRole('button',{name:'Retry loading your templates'}).click();
- await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
+ await target.getByRole('option',{name:/My winter template/}).waitFor({state:'attached'});
  assert.equal(await target.inputValue(),templateId);
  assert.equal(await page.getByRole('button',{name:'Upload and submit for manual review'}).isDisabled(),true);
  await page.getByRole('button',{name:'Open publishing copy preview'}).click();
@@ -175,11 +192,11 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  await page.getByText('Submission reply was lost',{exact:true}).waitFor();
  await page.reload();
  await page.getByRole('button',{name:'Resume the same submission'}).click();
- await page.getByText('Awaiting manual review',{exact:true}).waitFor();
+ await page.getByText('Awaiting review',{exact:true}).waitFor();
  assert.equal(attempts,2);
  await page.getByRole('button',{name:'Refresh status'}).click();
  await page.getByRole('button',{name:'Prepare a new version from the original'}).click();
  await page.waitForURL('**/?*draft='+nextId+'*');
- await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
+ await target.getByRole('option',{name:/My winter template/}).waitFor({state:'attached'});
  assert.equal(await target.inputValue(),templateId,'new version is preselected by title');
 });

@@ -1,3 +1,4 @@
+import {restoreTutorialHandoff} from '../tutorial-handoff.js';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import type {PreviewReceipt} from '@motionharness/core/standard-preview';
 import {createCompositionAudioPlayer,createStandardAudio,resolveStandardAudioTracks} from '@motionharness/core/standard-audio';
@@ -382,7 +383,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       if(managedTutorial){
         const destination=new URL(result.homeUrl??'?tab=community',home);
         if(destination.origin!==location.origin||destination.pathname!==home?.pathname)throw new Error('Invalid Studio homepage address');
-        try {const id=JSON.parse(sessionStorage.getItem('mh-studio-handoff-id')??'null');if(typeof id==='string')destination.searchParams.set('handoff',id);} catch {/* Optional handoff state. */}
+        restoreTutorialHandoff(destination);
         location.replace(destination);
       }
     }:undefined,

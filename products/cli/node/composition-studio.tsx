@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t } from '@motionharness/core/i18n';
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
-import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, useLocalExportCapabilities } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
 import { ProjectHomeActions, isDemo, localHome } from './project-home-actions.js';
@@ -71,7 +71,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
       const fallback=localHome('community');
       const destination=new URL(result.homeUrl??fallback??'',location.href);
       if(!fallback||destination.origin!==location.origin||destination.pathname!==new URL(fallback).pathname)throw new Error('Invalid Studio homepage address');
-      try {const id=JSON.parse(sessionStorage.getItem('mh-studio-handoff-id')??'null');if(typeof id==='string')destination.searchParams.set('handoff',id);} catch {/* Optional handoff state. */}
+      restoreTutorialHandoff(destination);
       location.replace(destination);
     }
   }:undefined;

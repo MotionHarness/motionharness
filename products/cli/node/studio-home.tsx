@@ -1,28 +1,35 @@
 import { createRoot } from 'react-dom/client';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, BookOpen, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload, UserRound } from 'lucide-react';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
-import { ProjectLaunchDialog, StudioThemeProvider } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import '@motionharness/ui/styles.css';
+import '@motionharness/studio/template-community.css';
+import {CatalogPage, CommunityProvider, DetailPage, FavoritesPage, Loading, templateRoute, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
   createHomeRequest, emptyHandoff, errorText, localUrl, readStored, webUrl, writeStored,
-  type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState, type Template,
+  type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState,
 } from './studio-home-client.js';
-import { Library } from './studio-home-library.js';
 import { Publishing } from './studio-home-publish.js';
+
+function existingProjectAgentPrompt(copy:Copy, link:string, requirements:string, directory:string) {
+  return copy(
+    `请在已创建的 MotionHarness 工程目录中继续创作：\n${directory}\n模板版本：${link}\n\n我的需求：\n${requirements.trim() || '[填写你要做的修改]'}`,
+    `Please work in this existing MotionHarness project directory:\n${directory}\nTemplate version: ${link}\n\nMy requirements:\n${requirements.trim() || '[Describe your requested changes]'}`);
+}
 
 type Tab = 'home'|'community'|'favorites'|'publish';
 const signedOut:Auth = {status:'signed_out'};
 const handoffStorage = 'mh-studio-handoff-id';
 const handoffKey = (id:string) => 'mh-studio-handoff:'+id;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const query = new URLSearchParams(location.search);
 const nowQuery = () => new URLSearchParams(location.search);
-const selectedTab = () => {
-  const requested = new URLSearchParams(location.search).get('tab');
+const selectedTab = (query: URLSearchParams) => {
+  const requested = query.get('tab');
   return requested==='community'||requested==='favorites'||requested==='publish' ? requested : 'home';
 };
 const openLocal = (value:string) => location.assign(localUrl(value));
@@ -30,8 +37,10 @@ const openLocal = (value:string) => location.assign(localUrl(value));
 export function StudioHome({request}: {request:HomeRequest}) {
   const locale = useSyncExternalStore(subscribeLocale,getLocale,getLocale);
   const copy:Copy = (zh,en) => locale==='en' ? en : zh;
-  const [tab,setTab] = useState<Tab>(selectedTab);
-  const [draftId,setDraftId] = useState(query.get('draft')??'');
+  const [routeSearch,setRouteSearch] = useState(()=>location.search);
+  const routeQuery=new URLSearchParams(routeSearch);
+  const tab=selectedTab(routeQuery);
+  const draftId=routeQuery.get('draft')??'';
   const [state,setState] = useState<HomeState>();
   const [loadError,setLoadError] = useState('');
   const [loading,setLoading] = useState(0);
@@ -45,6 +54,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     return uuid.test(fromTab) ? fromTab : crypto.randomUUID();
   });
   const [handoff,setHandoff] = useState(() => readStored<Handoff>(handoffKey(handoffId),emptyHandoff));
+  const [handoffLoaded,setHandoffLoaded] = useState(false);
   const handoffChanged = useRef(false);
   const handoffWrite = useRef<Promise<unknown>>(Promise.resolve());
   const launchOpener = useRef<HTMLElement|null>(null);
@@ -53,10 +63,16 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [opening,setOpening] = useState('');
   const [latestVersions,setLatestVersions] = useState<Record<string,string>>({});
   const [auth,setAuth] = useState<Auth>(signedOut);
+  const [authLoaded,setAuthLoaded] = useState(false);
+  const [templateImport,setTemplateImport] = useState<LocalTemplateIntent>();
+  const [pendingTemplateImport,setPendingTemplateImport] = useState<LocalTemplateIntent>();
+  const [importRecovery,setImportRecovery] = useState<{directory:string;instructions:string;reason:string}>();
   const authLive = useRef<Auth>(signedOut);
   const [scope,setScope] = useState<AccountScope>({generation:0});
   const liveScope = useRef<AccountScope>(scope);
   const scopeNow = useCallback(() => liveScope.current,[]);
+  const site = state?.hubUrl ?? 'https://motionharness.top/';
+  const client = useMemo(() => createStudioCommunityClient({request,scopeNow,site,apiOrigin:state?.hubApiOrigin??undefined}), [request,scopeNow,site,state?.hubApiOrigin]);
   const [accountOpen,setAccountOpen] = useState(false);
   const [accountError,setAccountError] = useState('');
   const [accountAction,setAccountAction] = useState(false);
@@ -71,7 +87,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if (liveScope.current.accountId!==accountId || oldEpoch!==nextEpoch) {
       liveScope.current={accountId,credentialId:next.credential?.id,generation:liveScope.current.generation+1};setScope(liveScope.current);
     }
-    authLive.current=next;setAuth(next);
+    authLive.current=next;setAuth(next);setAuthLoaded(true);
   },[]);
   const refreshAuth = useCallback(async (signal?:AbortSignal) => {
     if(changingAccount.current||authLive.current.status==='authorization_pending')return;
@@ -79,7 +95,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     try {
       const next=await request<Auth>('account/status',{},signal);
       if(!signal?.aborted&&id===authRequest.current){publishAuth(next);setAccountError('');}
-    } catch(cause) {if(!signal?.aborted&&id===authRequest.current)setAccountError(errorText(cause));}
+    } catch(cause) {if(!signal?.aborted&&id===authRequest.current){setAccountError(errorText(cause));setAuthLoaded(true);}}
   },[request,publishAuth]);
   useEffect(() => {
     const controller=new AbortController();
@@ -89,9 +105,10 @@ export function StudioHome({request}: {request:HomeRequest}) {
   useEffect(() => {
     const controller=new AbortController();
     writeStored(handoffStorage,handoffId);
+    rememberTutorialHandoff();
     void request<Handoff|null>('handoff/get',{id:handoffId},controller.signal).then(value=> {
       if (!controller.signal.aborted&&!handoffChanged.current&&typeof value?.templateId==='string') {setHandoff(value);writeStored(handoffKey(handoffId),value);}
-    }).catch(()=>{});
+    }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setHandoffLoaded(true);});
     const pulse = () => {void request('page',{},controller.signal).catch(()=>{});};
     const timer=window.setInterval(pulse,20000);pulse();
     return()=>{controller.abort();window.clearInterval(timer);};
@@ -107,10 +124,10 @@ export function StudioHome({request}: {request:HomeRequest}) {
   useEffect(() => {
     const controller=new AbortController();
     setExternalLinksAllowed(false);
-    if(scope.accountId)void request<{userId:string;externalSourceLinksAllowed?:boolean}>('hub/me',{accountId:scope.accountId,credentialId:scope.credentialId},controller.signal)
+    if(scope.accountId)void client.me({signal:controller.signal})
       .then(value=>{if(!controller.signal.aborted&&scopeNow().generation===scope.generation&&value.userId===scope.accountId)setExternalLinksAllowed(value.externalSourceLinksAllowed===true);}).catch(()=>{});
     return()=>controller.abort();
-  },[request,scope.accountId,scope.generation,scopeNow,accountOpen]);
+  },[client,scope.accountId,scope.generation,scopeNow,accountOpen]);
   useEffect(() => {
     if(auth.status!=='authorization_pending')return;
     const controller=new AbortController();
@@ -144,16 +161,22 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(!ids.length)return;
     const controller=new AbortController();
     // The project list is local. A late or failed update check never blocks it.
-    void Promise.allSettled(ids.map(templateId=>request<Template>('hub/template',{templateId},controller.signal)))
+    void Promise.allSettled(ids.map(templateId=>client.template({templateId,signal:controller.signal})))
       .then(results=>{if(!controller.signal.aborted)setLatestVersions(Object.fromEntries(results.flatMap((result,index)=>
-        result.status==='fulfilled'&&result.value.id===ids[index] ? [[ids[index],result.value.currentVersionId]] : [])));});
+        result.status==='fulfilled'&&result.value.id===ids[index] ? [[ids[index],result.value.latestVersionId??result.value.versionId]] : [])));});
     return()=>controller.abort();
-  },[request,state,tab]);
+  },[client,state,tab]);
 
   const runTutorial=useCallback(async()=>{
     if(triedTutorial.current)return;
     triedTutorial.current=true;setTutorialBusy(true);setTutorialError('');
-    try {const result=await request<{studioUrl:string}>('tutorial/start');openLocal(result.studioUrl);}
+    try {
+      const result=await request<{studioUrl:string}>('tutorial/start');
+      const query=nowQuery();
+      const resume=query.get('handoff');
+      rememberTutorialHandoff(!query.has('view')?resume:null);
+      openLocal(result.studioUrl);
+    }
     catch(cause){setTutorialError(errorText(cause));triedTutorial.current=false;setTutorialBusy(false);}
   },[request]);
   useEffect(() => {
@@ -164,12 +187,14 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(next!=='publish')nextDraft='';
     const url=new URL(location.href);
     if(next==='home') url.searchParams.delete('tab'); else url.searchParams.set('tab',next);
+    for(const key of ['view','template','version'])url.searchParams.delete(key);
+    if(next==='community')url.searchParams.set('view','catalog');
     if(nextDraft) url.searchParams.set('draft',nextDraft);else url.searchParams.delete('draft');
     url.searchParams.delete('tutorial');
-    history.pushState(null,'',url);setTab(next);setDraftId(nextDraft);setOpenError('');
+    history.pushState(null,'',url);setRouteSearch(url.search);setOpenError('');
   };
   useEffect(()=>{
-    const restore=()=>{setTab(selectedTab());setDraftId(new URLSearchParams(location.search).get('draft')??'');setOpenError('');};
+    const restore=()=>{setRouteSearch(location.search);setOpenError('');};
     window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
   },[]);
   const saveHandoff=(value:Handoff)=>{
@@ -178,6 +203,63 @@ export function StudioHome({request}: {request:HomeRequest}) {
     handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...value})).catch(()=>{});
   };
   const accountClick=()=>{setAccountOpen(true);};
+  const communityHref=(path:string)=>{
+    const url=new URL(path,site);
+    if(url.origin!==new URL(site).origin)return url.href;
+    const route=templateRoute(url);
+    if(route.kind!=='catalog'&&route.kind!=='favorites'&&route.kind!=='detail')return url.href;
+    const local=new URL(location.pathname,location.origin);
+    local.searchParams.set('handoff',handoffId);
+    local.searchParams.set('tab',route.kind==='favorites'?'favorites':'community');
+    local.searchParams.set('view',route.kind);
+    if(route.kind==='detail'){
+      local.searchParams.set('template',route.templateId);
+      if(route.versionId)local.searchParams.set('version',route.versionId);
+    }
+    return local.href;
+  };
+  const byLink=(link:string)=>{
+    const route=templateRoute(new URL(link));
+    return route.kind==='detail' ? route : undefined;
+  };
+  const requirementsKey=(link:string)=>'mh-studio-requirements:'+handoffId+':'+link;
+  const persistRequirements=(link:string,requirements:string)=>{
+    writeStored(requirementsKey(link),requirements);
+    const route=byLink(link);
+    if(route?.versionId)saveHandoff({templateId:route.templateId,versionId:route.versionId,requirements,
+      directory:handoff.templateId===route.templateId&&handoff.versionId===route.versionId?handoff.directory:''});
+  };
+  const getRequirements=(link:string)=>{
+    const route=byLink(link);
+    if(route?.templateId===handoff.templateId&&route?.versionId===handoff.versionId)return handoff.requirements;
+    return readStored(requirementsKey(link),'');
+  };
+  const beginTemplateImport=(intent:LocalTemplateIntent)=>{
+    persistRequirements(intent.link,intent.requirements);
+    launchOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    setImportRecovery(undefined);
+    if(!scopeNow().accountId||!scopeNow().credentialId){setPendingTemplateImport(intent);accountClick();return;}
+    setTemplateImport(intent);
+  };
+  const launchTemplate=async({directory}:{directory:string})=>{
+    if(!templateImport)throw new Error(copy('没有选择模板。','Choose a template first.'));
+    const original=scopeNow();
+    if(!original.accountId||!original.credentialId){accountClick();throw new Error(copy('请先登录，再创建工程。','Sign in before creating a project.'));}
+    const result=await request<{studioUrl?:string;directory:string;openError?:string}>('hub/import',{
+      link:templateImport.link,directory,accountId:original.accountId,credentialId:original.credentialId,
+    });
+    if(scopeNow().generation!==original.generation)throw new Error(copy('授权已改变，请重新检查当前账号。','Authorization changed. Check the active account.'));
+    const instructions=existingProjectAgentPrompt(copy,templateImport.link,templateImport.requirements,result.directory);
+    if(!result.studioUrl){
+      const reason=result.openError??copy('工程已创建，但无法自动打开。','The project was created but could not be opened automatically.');
+      setImportRecovery({directory:result.directory,instructions,reason});
+      setTemplateImport(undefined);
+      return {url:'',directory:result.directory};
+    }
+    const next=localUrl(result.studioUrl);
+    writeStored('mh-studio-template-created',{path:next.pathname,instructions});
+    return {url:next.href,directory:result.directory};
+  };
   const changeAccount=async(action:'login'|'logout')=>{
     if(changingAccount.current)return;
     changingAccount.current=true;setAccountAction(true);setAccountError('');
@@ -200,6 +282,23 @@ export function StudioHome({request}: {request:HomeRequest}) {
   };
   const enabled=state?.hubEnabled!==false;
   const authUrl=webUrl(auth.verificationUriComplete??auth.verificationUri);
+  const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites');
+  const localQuery=routeQuery;
+  const seedIntent=!!localQuery.get('handoff')&&!localQuery.get('view');
+  const templateId=tab==='community'?(localQuery.get('template')||(seedIntent?handoff.templateId:'')):'';
+  const versionId=localQuery.get('version')||(seedIntent?handoff.versionId:'');
+  const account=useMemo(()=>!authLoaded?undefined:scope.accountId?{userId:scope.accountId,identityKey:String(scope.generation)}:null,
+    [authLoaded,scope.accountId,scope.generation]);
+  useEffect(()=>{
+    if(!pendingTemplateImport)return;
+    const route=byLink(pendingTemplateImport.link);
+    if(tab!=='community'||route?.templateId!==templateId||(versionId&&route.versionId!==versionId)){
+      setPendingTemplateImport(undefined);return;
+    }
+    if(scope.accountId&&scope.credentialId){
+      setTemplateImport(pendingTemplateImport);setPendingTemplateImport(undefined);setAccountOpen(false);
+    }
+  },[pendingTemplateImport,scope.accountId,scope.credentialId,tab,templateId,versionId]);
 
   return <div className="mh-home" data-mh-ui="" data-mh-ui-theme="dark">
     <header className="home-top">
@@ -213,7 +312,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         {enabled&&<Button data-telemetry-id="studio.home.account" variant="outline" onClick={accountClick}><UserRound size={16}/>{auth.user?.displayName || auth.user?.id || copy('账号','Account')}</Button>}
       </div>
     </header>
-    <main className="home-main">
+    <main className={showingCommunity?'home-main home-main--community':'home-main'}>
       {loading===0&&!state&&!loadError && <p role="status">{copy('正在启动 Studio…','Starting Studio…')}</p>}
       {loadError && <p role="alert">{loadError} <Button data-telemetry-id="studio.home.retry-state" onClick={()=>setLoading(loading+1)}>{copy('重试','Retry')}</Button></p>}
       {tutorialBusy && <p role="status">{copy('正在准备独立的教程工程…','Preparing a separate tutorial project…')}</p>}
@@ -236,16 +335,26 @@ export function StudioHome({request}: {request:HomeRequest}) {
           <span><strong>{project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory}</strong><small>{project.directory}</small></span>
           <div className="home-actions">
             {pinned&&latest&&latest!==pinned.versionId&&<Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" onClick={()=>{
-              saveHandoff({...emptyHandoff,templateId:pinned.templateId,versionId:latest});switchTab('community');
+              location.assign(communityHref('/templates/t/'+encodeURIComponent(pinned.templateId)+'/?version='+encodeURIComponent(latest)));
             }}>{copy('有新版模板','New template version')}</Button>}
             <Button data-telemetry-id="studio.home.open-recent" variant="outline" disabled={Boolean(opening)} onClick={()=>void openRecent(project.directory)}>{opening===project.directory ? copy('正在打开…','Opening…') : copy('打开','Open')}</Button>
           </div>
         </li>;})}</ul>
       </section>}
-      {state&&enabled&&(tab==='community'||tab==='favorites') && <Library request={request} copy={copy} hubUrl={state.hubUrl} mode={tab} scope={scope} scopeNow={scopeNow} requireAccount={accountClick} handoff={handoff} saveHandoff={saveHandoff}/>}
-      {state&&enabled&&tab==='publish'&&<Publishing request={request} copy={copy} draftId={draftId} openDraft={id=>switchTab('publish',id)} scope={scope} scopeNow={scopeNow} externalLinksAllowed={externalLinksAllowed} requireAccount={accountClick}/>}
+      {showingCommunity && <CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}
+        requestLogin={accountClick} createLocal={beginTemplateImport} readRequirements={getRequirements} saveRequirements={persistRequirements}>
+        <div className="mh-hub-studio"><div className="hub-main wrap">
+          {tab==='favorites' ? (!authLoaded?<Loading/>:scope.accountId?
+            <FavoritesPage key={scope.generation} client={client} userId={scope.accountId}/>:
+            <div className="hub-empty panel"><h2>{copy('登录后查看收藏','Sign in to view your saved templates')}</h2><Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button></div>)
+          : !handoffLoaded&&(seedIntent||templateId)?<Loading/>
+          : templateId?<DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}/>
+          : <CatalogPage client={client}/>}
+        </div></div>
+      </CommunityProvider>}
+      {state&&enabled&&tab==='publish'&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale}><Publishing request={request} client={client} copy={copy} draftId={draftId} openDraft={id=>switchTab('publish',id)} scope={scope} scopeNow={scopeNow} externalLinksAllowed={externalLinksAllowed} requireAccount={accountClick}/></CommunityProvider>}
     </main>
-    <Dialog open={accountOpen} onOpenChange={setAccountOpen}>
+    <Dialog open={accountOpen} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
       <DialogContent className="home-account">
         <DialogTitle>{copy('MotionHarness 账号','MotionHarness account')}</DialogTitle>
         <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
@@ -261,6 +370,17 @@ export function StudioHome({request}: {request:HomeRequest}) {
         {accountError && <p role="alert">{accountError}</p>}
       </DialogContent>
     </Dialog>
+    {templateImport && <ProjectLaunchDialog mode="create" returnFocusTo={launchOpener.current} close={()=>setTemplateImport(undefined)}
+      launch={launchTemplate} navigate={url=>{if(url)openLocal(url);}}
+      template={{initialDirectory:handoff.directory,onDirectoryChange:directory=>saveHandoff({...handoff,directory})}}/>}
+    {importRecovery && <Dialog open onOpenChange={open=>{if(!open)setImportRecovery(undefined);}}>
+      <DialogContent><DialogTitle>{copy('工程已创建','Project created')}</DialogTitle>
+        <DialogDescription>{importRecovery.reason}</DialogDescription>
+        <p className="home-path">{importRecovery.directory}</p>
+        <textarea data-telemetry-id="studio.home.template.recovery-instructions" readOnly aria-label={copy('交给 Agent 的指令','Agent instructions')} value={importRecovery.instructions} onFocus={event=>event.target.select()}/>
+        <Button data-telemetry-id="studio.home.template.copy-recovery" onClick={()=>void navigator.clipboard.writeText(importRecovery.instructions).catch(()=>{})}>{copy('复制已建工程的 Agent 指令','Copy Agent instructions for this project')}</Button>
+      </DialogContent>
+    </Dialog>}
     <ProjectLaunchDialog key={launch??'closed'} mode={launch} returnFocusTo={launchOpener.current} close={()=>setLaunch(null)}
       launch={body=>request('project/launch',body)} navigate={openLocal}/>
   </div>;

@@ -86,6 +86,9 @@ impl Hub {
         })
     }
     pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>, key: Option<&str>) -> Result<Value> {
+        self.call_with_studio_origin(method, path, body, key, None)
+    }
+    fn call_with_studio_origin(&self, method: &str, path: &str, body: Option<&Value>, key: Option<&str>, studio_origin: Option<&str>) -> Result<Value> {
         let url = self.base.join(path)?;
         let mut request = self
             .agent
@@ -94,6 +97,9 @@ impl Hub {
         if let Some(token) = &self.token { request = request.set("Authorization", &format!("Bearer {token}")); }
         if let Some(key) = key {
             request = request.set("Idempotency-Key", key);
+        }
+        if let Some(origin) = studio_origin {
+            request = request.set("X-MH-Studio-Origin", origin);
         }
         let result = match body {
             Some(body) => request
@@ -450,10 +456,10 @@ pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<
     Ok(receipt)
 }
 
-pub(crate) fn studio(action: &str, input: &Value) -> Result<Value> {
+pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result<Value> {
     if let Some(action) = action.strip_prefix("account/") { return crate::auth::studio_account(action); }
     let server = crate::auth::configured_server(None)?;
-    let authenticated = !matches!(action, "hub/catalog" | "hub/template");
+    let authenticated = !matches!(action, "hub/catalog" | "hub/template" | "hub/template-version" | "hub/capabilities");
     let hub = Hub::connect(server, authenticated)?;
     if authenticated {
         let credential=input["credentialId"].as_str().context("Refresh your MotionHarness authorization before continuing")?;
@@ -469,16 +475,9 @@ pub(crate) fn studio(action: &str, input: &Value) -> Result<Value> {
             }
             hub.get(&format!("templates?{}", query.finish()))?
         }
-        "hub/template" => {
-            let template=string("templateId")?;
-            let mut card=hub.get(&template_path(template,None)?)?;
-            if let Some(version)=input["versionId"].as_str().filter(|version| card["currentVersionId"]!=*version) {
-                let pinned=hub.get(&template_path(template,Some(version))?)?;
-                ensure!(pinned["id"]==version && pinned["templateId"]==template,"Invalid fixed template version receipt");
-                card["version"]=pinned; card["coverUrl"]=Value::Null;
-            }
-            card
-        },
+        "hub/template" => hub.get(&template_path(string("templateId")?,None)?)?,
+        "hub/template-version" => hub.get(&template_path(string("templateId")?,Some(string("versionId")?))?)?,
+        "hub/capabilities" => hub.get("capabilities")?,
         "hub/me" => hub.get("me")?,
         "hub/submissions" => hub.get("submissions")?,
         "hub/favorites" => hub.get("favorites")?,
@@ -491,7 +490,7 @@ pub(crate) fn studio(action: &str, input: &Value) -> Result<Value> {
         }
         "hub/preview" => {
             let path = template_path(string("templateId")?, Some(string("versionId")?))?;
-            let result = hub.get(&format!("{path}/runtime"))?;
+            let result = hub.call_with_studio_origin("GET", &format!("{path}/runtime"), None, None, Some(studio_origin))?;
             let entry = upload_url(result["entryUrl"].as_str().context("Preview entry address missing")?)?;
             ensure!(entry.origin() != hub.server.origin() && entry.origin() != site()?.origin(), "Preview must run on its isolated origin");
             result
