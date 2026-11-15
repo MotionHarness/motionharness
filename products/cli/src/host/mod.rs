@@ -12,6 +12,7 @@ pub mod daemon;
 pub mod device_assets;
 pub mod doctor;
 pub mod errors;
+pub(crate) mod file_picker;
 pub mod domain;
 pub mod exports;
 pub mod encoders;

@@ -766,7 +766,7 @@ impl Session {
         if self.cancel.is_cancelled() {
             bail!("Session is closing");
         }
-        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/studio/publish/create") {
+        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/project/pick-path" | "/api/studio/publish/create") {
             bail!("Practice actions stay in the tutorial");
         }
         if self.publication_preview.is_some() && request.method() == "POST" &&
@@ -1091,6 +1091,9 @@ impl Session {
                 let manager = self.manager.upgrade().context("Daemon is stopping")?;
                 let work = manager.launch(input);
                 return tokio::select! {result=work=>Ok(Json(result?).into_response()),_=self.cancel.cancelled()=>bail!("Session is closing")};
+            }
+            if path == "/api/project/pick-path" {
+                return Ok(Json(super::file_picker::pick(input, &self.cancel).await?).into_response());
             }
             if path == "/api/project/pack" {
                 let _guard = self.mutation.lock().await;

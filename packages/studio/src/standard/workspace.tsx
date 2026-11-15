@@ -282,7 +282,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       timeline={null}
       compactTimeline={<CompactTimeline view={view} dialogs={dialogs}/>}
       overlays={<>{dialogs.overlays}
-        {launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} launch={actions.launch} navigate={url=>location.assign(url)}/>}
+        {launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} pickPath={(kind,english)=>actions.request('project/pick-path',{kind,english})} launch={actions.launch} navigate={url=>location.assign(url)}/>}
         {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
           {features.agent&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
           <DropdownMenuItem data-telemetry-id="canvas.menu.fit" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('适合窗口')}</DropdownMenuItem>

@@ -371,6 +371,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       </DialogContent>
     </Dialog>
     {templateImport && <ProjectLaunchDialog mode="create" returnFocusTo={launchOpener.current} close={()=>setTemplateImport(undefined)}
+      pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={launchTemplate} navigate={url=>{if(url)openLocal(url);}}
       template={{initialDirectory:handoff.directory,onDirectoryChange:directory=>saveHandoff({...handoff,directory})}}/>}
     {importRecovery && <Dialog open onOpenChange={open=>{if(!open)setImportRecovery(undefined);}}>
@@ -382,6 +383,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       </DialogContent>
     </Dialog>}
     <ProjectLaunchDialog key={launch??'closed'} mode={launch} returnFocusTo={launchOpener.current} close={()=>setLaunch(null)}
+      pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={body=>request('project/launch',body)} navigate={openLocal}/>
   </div>;
 }

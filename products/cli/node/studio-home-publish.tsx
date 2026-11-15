@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ClipboardCopy, RefreshCw } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
-import { Input } from '@motionharness/ui/input';
 import { SubmissionFields, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type HubClient, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
 
@@ -30,7 +29,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   draftId:string;openDraft(id:string):void;request:HomeRequest;client:HubClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
   externalLinksAllowed:boolean;requireAccount():void;
 }) {
-  const {t} = useCommunity();
+  const {t,locale} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
   const [drafts,setDrafts] = useState<Draft[]>();
   const [source,setSource] = useState('');
@@ -125,6 +124,11 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     const result = await request<Draft>('publish/create',{source:value});
     if (valid()) openDraft(result.id);
   });
+  const chooseLocalPath = (kind:'directory'|'vmg'|'file', select:(path:string)=>void) =>
+    run(copy('请在系统窗口中完成选择…','Complete your selection in the system dialog…'),async valid => {
+      const {path} = await request<{path:string|null}>('project/pick-path',{kind,english:locale==='en'});
+      if (path && valid()) select(path);
+    });
   const status = (label:string, operation:'status'|'retry'|'submit') => {
     if (!scope.accountId) {requireAccount();return;}
     if (!draft) return;
@@ -183,12 +187,16 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   if (!draftId) return <section className="home-stack">
     <h1>{copy('投稿工作台','Publishing workspace')}</h1>
     <p>{copy('从已有工程或 .vmg 制作独立的发布副本。处理素材不会改变原件。也可以从 Studio 打开的工程进入投稿。','Create a separate publishing copy from a project or .vmg. Media processing leaves the original intact. You can also start from the project open in Studio.')}</p>
-    <form className="home-panel home-stack" onSubmit={event => {event.preventDefault();if(source.trim())void create(source.trim());}}>
-      <label>{copy('工程目录或 .vmg 文件的绝对路径','Absolute path to a project directory or .vmg file')}<Input data-telemetry-id="studio.home.publish.source-path" value={source} required autoComplete="off" disabled={Boolean(pending)} onChange={event => setSource(event.target.value)}/></label>
-      <Button data-telemetry-id="studio.home.publish.create-copy" type="submit" disabled={Boolean(pending)||!source.trim()}>{copy('建立发布副本并检查','Create and inspect publishing copy')}</Button>
+    <form className="home-panel home-stack" onSubmit={event => {event.preventDefault();if(source)void create(source);}}>
+      <div className="home-actions">
+        <Button data-telemetry-id="studio.home.publish.choose-folder" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseLocalPath('directory',setSource)}>{copy('选择工程文件夹…','Choose project folder…')}</Button>
+        <Button data-telemetry-id="studio.home.publish.choose-vmg" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseLocalPath('vmg',setSource)}>{copy('选择 .vmg 文件…','Choose .vmg file…')}</Button>
+      </div>
+      {source && <p className="home-path">{source}</p>}
+      <Button data-telemetry-id="studio.home.publish.create-copy" type="submit" disabled={Boolean(pending)||!source}>{copy('建立发布副本并检查','Create and inspect publishing copy')}</Button>
     </form>
     {pending && <p role="status">{pending}</p>}
-    {error && <p role="alert">{error} <Button data-telemetry-id="studio.home.publish.retry-list" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button></p>}
+    {error && <p role="alert">{error} {!drafts&&<Button data-telemetry-id="studio.home.publish.retry-list" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button>}</p>}
     <h2>{copy('继续投稿','Resume a draft')}</h2>
     {drafts?.length === 0 && <p>{copy('没有发布草稿。','There are no publishing drafts yet.')}</p>}
     <ul className="home-list">{drafts?.map(item => <li key={item.id}>
@@ -250,9 +258,10 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
               <Button data-telemetry-id="studio.home.publish.optimize-item" size="sm" variant="outline" disabled={locked||!item.optimizable||Boolean(item.issue)} onClick={() => changeDraft('process',{items:[optimize(item)]})}>{copy('精简','Optimize')}</Button>
               <Button data-telemetry-id="studio.home.publish.restore-item" size="sm" variant="outline" disabled={locked||!item.modified} onClick={() => changeDraft('restore',{path:item.path})}>{copy('恢复原件','Restore original')}</Button>
             </div>
-            <form className="home-actions" onSubmit={event => {event.preventDefault();changeDraft('process',{items:[{path:item.path,action:'replace',source:replacements[item.path]?.trim()}]});}}>
-              <Input data-telemetry-id="studio.home.publish.replacement-path" aria-label={copy('替换文件绝对路径','Absolute path of replacement file')+' '+item.path} placeholder={copy('替换文件绝对路径','Replacement file path')} disabled={locked} value={replacements[item.path]??''} onChange={event => setReplacements(values => ({...values,[item.path]:event.target.value}))} onBlur={event=>changePreferences({replacements:{...replacements,[item.path]:event.target.value}})}/>
-              <Button data-telemetry-id="studio.home.publish.replace-item" size="sm" variant="outline" type="submit" disabled={locked||!replacements[item.path]?.trim()}>{copy('替换','Replace')}</Button>
+            <form className="home-actions" onSubmit={event => {event.preventDefault();if(replacements[item.path])changeDraft('process',{items:[{path:item.path,action:'replace',source:replacements[item.path]}]});}}>
+              <Button data-telemetry-id="studio.home.publish.choose-replacement" type="button" variant="outline" size="sm" disabled={locked} aria-label={copy('选择替换文件：','Choose replacement file for ')+(item.name??item.path)} onClick={()=>void chooseLocalPath('file',path=>changePreferences({replacements:{...replacements,[item.path]:path}}))}>{copy('选择替换文件…','Choose replacement file…')}</Button>
+              {replacements[item.path] && <small className="home-path">{replacements[item.path]}</small>}
+              <Button data-telemetry-id="studio.home.publish.replace-item" size="sm" variant="outline" type="submit" disabled={locked||!replacements[item.path]}>{copy('替换','Replace')}</Button>
             </form>
           </div>
         </li>;})}</ul>
