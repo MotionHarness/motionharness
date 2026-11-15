@@ -245,7 +245,9 @@ it('monitor annotations use the presented frame and invert the viewport transfor
 
 it('keeps split editor controls interactive while continuous Pro picking stays active',()=>{
  vi.stubGlobal('CSS',{escape:(value:string)=>value});
- const {document}=fixture(),split={...listCompositionMarkers(document,schema)[1],intent:{kind:'pro-edit' as const}},api=services(document,{active:true,markers:[split]}),remove=vi.fn(),save=vi.fn();
+ const {document}=fixture(),placed=listCompositionMarkers(document,schema)[1];
+ if(placed.timeSpace!=='project')throw new Error('Expected a placed marker in this fixture');
+ const split={...placed,intent:{kind:'pro-edit' as const}},api=services(document,{active:true,markers:[split]}),remove=vi.fn(),save=vi.fn();
  const ui=render(<StudioThemeProvider><ProWorkflowProvider projectType="pro" marking markers={{[split.id]:split}} locked={false} request={vi.fn()} onMarkingChange={vi.fn()} onDiscard={vi.fn()}
   editor={{id:split.id,close:vi.fn(),render:()=><><textarea aria-label="Split request"/><button onClick={save}>Save split</button><button onClick={remove}><span>Remove split</span></button></>}}>
   <AiMarkerProvider value={api}><CanvasStage document={document} schema={schema} time={1} annotationTime={1} buildId="b" viewport={{x:0,y:0,scale:1}} pause={vi.fn()} commit={vi.fn()} reportError={vi.fn()}>{()=> <div>Picture</div>}</CanvasStage></AiMarkerProvider>

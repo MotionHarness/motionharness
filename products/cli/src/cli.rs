@@ -398,7 +398,7 @@ const SPECS: &[Spec] = &[
     Spec {path:"audio context",command:"audio-context",prefix:"",fields:&["--instance?"],about:"Read Pro sound clips and media context; Standard declares audio in mh.json"},
     Spec {path:"marker list",command:"markers",prefix:"list",fields:&["--instance?","--kind?"],about:"Read AI markers; canvas time, position and notes take priority over hit-object hints; explicit object/parameter targets remain primary"},
     Spec {path:"marker edit",command:"markers",prefix:"edit",fields:&["@"],about:"Incrementally write, explicitly replace or delete AI markers"},
-    Spec {path:"marker complete",command:"markers",prefix:"complete",fields:&["@"],about:"Confirm verified AI marker instructions using their requestVersion; apply the saved keep/delete policy"},
+    Spec {path:"marker complete",command:"markers",prefix:"complete",fields:&["@"],about:"Confirm verified AI marker instructions with their request version and applicable retention policy"},
     Spec {
         path: "audio edit",
         command: "audio",

@@ -110,6 +110,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  };
  const openExport=async()=>{if(!await savePending())return;actions.playback({type:'pause'});setPending(undefined);setExportTime(getTime());setExportOpen(true);};
  const aiMarkers:AiMarkerServices={request:actions.request,active,locked,creationColor:marker.creationColor,markers:displayMarkers,pendingSaves:notes.saves,selected:marker.displaySelection,
+  markerAgentDecides:state.uiPreferences?.markerAgentDecides,setMarkerAgentDecides:enabled=>actions.preferences({markerAgentDecides:enabled}),
   showCanvas:marker.showCanvas,showTimeline:marker.showTimeline,setShowCanvas:marker.setShowCanvas,setShowTimeline:marker.setShowTimeline,
   add:(location,anchor)=>{
    if(!location.intent&&location.time!==undefined&&anchor){beginTimelineNote(location.time,anchor);return Promise.resolve();}

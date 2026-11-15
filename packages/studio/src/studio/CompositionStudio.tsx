@@ -1245,6 +1245,9 @@ function StudioView({
   const aiMarkerServices=useMemo<AiMarkerServices>(()=>({
     // Without a request there is no marker sync with Agents.
     request:features.agent?request:undefined,
+    markerAgentDecides:state.uiPreferences?.markerAgentDecides,setMarkerAgentDecides:async enabled=>{
+      await request('studio/preferences',{markerAgentDecides:enabled});await project.refresh();
+    },
     active:aiMarkerActive,locked:editingLocked||Boolean(markerCreation),creationColor,markers:timeMarkers,pendingSaves:markerNotes.saves,selected:markerCreation?[{id:markerCreation.marker.id}]:studioView.selection.markers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,
     add:(location,anchor)=>{
       if(proMarking)return aiMarkerPorts.current.addMarker({...location,intent:{kind:'pro-edit' as const}},anchor);
@@ -1259,7 +1262,7 @@ function StudioView({
     commit:(markers,revision)=>aiMarkerPorts.current.commands.mutate('markers',{operation:'upsert',markers,expectedRevision:revision}),
     error:message=>aiMarkerPorts.current.setError(message),
     manage:()=>aiMarkerPorts.current.setMarkerEditor({view:'manager'}),
-  }),[request,features,proMarking,aiMarkerActive,editingLocked,markerCreation,creationColor,timeMarkers,markerNotes.saves,studioView.selection.markers,showCanvas,showTimeline]);
+  }),[request,project,features,proMarking,aiMarkerActive,editingLocked,markerCreation,creationColor,timeMarkers,markerNotes.saves,studioView.selection.markers,showCanvas,showTimeline,state.uiPreferences?.markerAgentDecides]);
   useEffect(()=>{if(aiMarkerActive)setPlaying(false);},[aiMarkerActive]);
   const {retimeInstances,retimeTarget,graphFocus,setGraphFocus,openRetime,openRetimeCurve,closeRetime,closeAllRetime}=useRetimeControls({
     document:state.document,schema,selection:studioView.selection,time,pause:()=>setPlaying(false),openPro,

@@ -95,7 +95,7 @@ Agent 根据音频或用户给出的时间点安排画面，首次写源码时�
 
 安装后的 Agent 可通过 `mh skill --reference audio --section "Reading and editing markers"` 读取标记及完成确认流程，通过 `mh describe "marker edit"` 查询写入契约。CLI 列表顶层的 `revision/buildId` 表示当前工程版本，完成确认使用每条标记的 `requestVersion`，两者不能互换。
 
-AI 标记统一支持工程时间、素材源时间和无时间关联的对象备注。`timeSpace=object` 必须提供 `target`，不保存 `start/end/source/anchor`，也不投影到时间线。`target` 使用稳定的实例 ID、组件定义 ID 或参数引用；参数引用可包含效果 ID 与参数名，或数据表的内部 `rowId` 与 `column`。时间与速度使用 `target={kind:"timing",instanceId,channel:"timing"|"time-remap"}`，直接读取原生片段时间或时间曲线，不伪装为创作参数。组件定义标记明确影响共享定义，单个实例标记不自动扩大范围。目标删除后，对象备注仍保留，列表返回 `targetStatus=missing`，不根据名称猜测新目标。
+AI 标记支持工程时间、素材源时间、对象备注与无定位备注。`timeSpace=none` 不含时间、对象、画面锚点或自动截图，只出现在修改单，可添加用户附件。`timeSpace=object` 必须提供 `target`，不保存 `start/end/source/anchor`，也不投影到时间线。`target` 使用稳定的实例 ID、组件定义 ID 或参数引用；参数引用可包含效果 ID 与参数名，或数据表的内部 `rowId` 与 `column`。时间与速度使用 `target={kind:"timing",instanceId,channel:"timing"|"time-remap"}`，直接读取原生片段时间或时间曲线，不伪装为创作参数。组件定义标记明确影响共享定义，单个实例标记不自动扩大范围。目标删除后，对象备注仍保留，列表返回 `targetStatus=missing`，不根据名称猜测新目标。
 
 `timeSpace=project` 标记可带 `anchor={x,y}`，单位是画面内部像素，箭头尖端表示该位置。监视器创建时使用已呈现帧并暂停播放；关联对象默认不勾选，命中候选只保留在本地编辑草稿中，用户勾选后才写入 `target/context`，未关联时列表也不输出 `targetInfo`。离开关联帧隐藏，返回该帧重新显示；时间线展示同一条记录：有实例目标的标记位于对应素材／图层行，未绑定实例、绑定工程根容器、目标行被隐藏或目标已删除时位于全局时间尺，恢复目标行后返回对应行。展示位置变化不修改保存的目标、备注或时间。侧边图层列表不展示标记旗标，仍可添加对象备注。显示开关只改变当前视图，不删除标记或影响 Agent 读取。标记属于编辑器注释，不出现在导出画面中。
 
@@ -105,7 +105,7 @@ AI 标记统一支持工程时间、素材源时间和无时间关联的对象�
 
 对带 `anchor` 的画面标记，Agent 优先依据工程时间、全局画布位置和备注理解要求，再查看对应帧及源码确定修改对象。坐标原点是画面左上角，单位是工程画布像素，可结合 `document.settings.width/height` 计算相对位置；坐标不属于命中对象的局部空间。`target`、`context` 和 `targetInfo` 仅为辅助参考，自动命中顶层蒙版或容器时不应覆盖位置与备注。宿主保留现有绑定，不增加蒙版检测或自动纠正。无画面锚点、直接指向对象、组件、参数或时间通道的标记，仍以明确绑定的目标为主要依据。
 
-完成确认独立于创建来源：Agent 实际修改并验证后调用 `marker complete`，提供读取到的标记 ID 与 `requestVersion`。默认保留标记，Studio 显示小钩和“Agent 已修改”；`onResolve=delete` 则在确认成功时原子删除，支持撤销。备注、附件、目标、锚点或时间要求改变，以及用户重新设为待处理时，请求版本更新，旧确认被拒绝；无关动画编辑、颜色或全局类型改名不使原确认失效。点击编辑浮窗的“完成”只保存备注，不代表 Agent 已解决。
+完成确认独立于创建来源：Agent 实际修改并验证后调用 `marker complete`，提供读取到的标记 ID 与 `requestVersion`。默认保留标记，Studio 显示小钩和“Agent 已修改”。本机 Agent 留删开关关闭时，`onResolve=delete` 在确认成功时原子删除，支持撤销；开启后，原自动删除的普通标记默认留下完成批注。备注、附件、目标、锚点或时间要求改变，以及用户重新设为待处理时，请求版本更新，旧确认被拒绝；无关动画编辑、颜色或全局类型改名不使原确认失效。点击编辑浮窗的“完成”只保存备注，不代表 Agent 已解决。
 
 ```sh
 mh marker edit --json '{"operation":"upsert","markers":[{"id":"title-request","timeSpace":"object","target":{"kind":"parameter","instanceId":"INSTANCE_ID","parameter":"title"},"label":"修改标题","notes":"把标题改为新文案","onResolve":"keep"}]}'
@@ -116,7 +116,7 @@ mh marker complete --json '{"completions":[{"id":"title-request","requestVersion
 
 用户在固定浮窗选择“AI 解决后自动删除”时，保存策略并关闭，不立即删除。管理列表提供多选删除、来源与完成状态筛选，以及批量设置解决后删除或保留。细化交互见[统一 AI 标记系统](../design/ai-markers.md)。
 
-部分完成应保持待处理，不调用完成确认；旧版本确认被拒绝后，应重新读取并处理、验证新要求，不能仅替换版本号重试。完成状态表示 Agent 已确认执行和验证，不代表用户已经验收。
+部分完成使用 `mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"已经改完开头，片尾待检查"}'`。进度独立于用户备注，替换上一条 Agent 批注，标记保持待处理。完成时照常执行所设的保留或删除规则；留过进度不改变默认删除。仅当 `markerAgentDecides` 开启时，原会自动删除的普通标记才由 Agent 选择。使用 `decision:"keep"` 与 `summary` 留下批注；已验证全部要求、无需回看才指定 `decision:"delete"`。完成状态表示 Agent 已确认执行和验证，不代表用户已经验收。
 
 原生 CLI 新建标记时，未显式指定 `origin` 的标记自动记为 `agent`。Studio 用半高的标记和“Agent 创建”标签区分这些标记，只缩短上半部分，保持尖端形状。用户编辑名称、备注、时间或颜色，或拖动标记后，来源转为 `user`，恢复完整高度；只查看或全局重命名颜色类型不会改变来源。来源随工程保存，撤销会一起恢复。其他自定义 `origin` 值仍保留其原有含义。
 

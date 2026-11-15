@@ -43,7 +43,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
  const [color,setColor]=useState(original);
  const element=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null),note=useRef<MarkerNoteHandle>(null);
  const deleting=marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio';
- const composer=useComposer({locked,editing:true,range:opened.timeSpace==='object'?undefined:{id:opened.id,start:opened.start,...(opened.timeSpace==='source'?{maximum:opened.source.duration}:{})},initial:{notes:opened.notes??'',attachments:savedMarkerAttachments(opened.attachments),duration:opened.timeSpace==='object'||opened.end===undefined?0:opened.end-opened.start,onResolve:opened.onResolve??'keep'},submit:save});
+ const composer=useComposer({locked,editing:true,range:opened.start===undefined?undefined:{id:opened.id,start:opened.start,...(opened.timeSpace==='source'?{maximum:opened.source.duration}:{})},initial:{notes:opened.notes??'',attachments:savedMarkerAttachments(opened.attachments),duration:opened.start===undefined||opened.end===undefined?0:opened.end-opened.start,onResolve:opened.onResolve??'keep'},submit:save});
  const source=anchor.source;
  const size=(source?.plate?.closest('.studio-mark') as HTMLElement|null)?.dataset.size==='lane'?'lane':'canvas';
  // the clicked mark: on the picture, or on the timeline
@@ -57,7 +57,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
   if(nextNotes!==(saved.notes??''))update.notes=nextNotes||null;
   if(color!==markerColor(saved))update.color=color;
   if(!deleting&&onResolve!==(saved.onResolve??'keep'))update.onResolve=onResolve;
-  if(saved.timeSpace!=='object'){
+  if(saved.start!==undefined){
    const at=start??saved.start;
    if(at!==saved.start)update.start=at;
    if(at!==saved.start||duration!==(saved.end===undefined?0:saved.end-saved.start))update.end=duration===0?null:at+duration;
@@ -89,7 +89,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
   {origin&&<style>{`${origin}[data-time-marker-id="${CSS.escape(marker.id)}"]>.studio-mark{visibility:hidden}`}</style>}
   <div ref={element} className="studio-pending-point studio-quick-edit" data-telemetry-id="markers.quick-edit" data-studio-draft={hasDraft||undefined} style={{left:anchor.x,top:anchor.y} as CSSProperties}>
    <MarkerNote ref={note} color={color} source={source} close={close} card={<MarkerCard size={size} number={marker.number} color={original} agent={marker.origin==='agent'} done={Boolean(marker.completion)} note={marker.notes||marker.label}/>}>
-    <PointNoteBody policyLocked={deleting} deleteLabel={deleting?'取消删除':undefined} composer={composer} number={marker.number} color={color} types={types} onTypeChange={setColor} locked={locked} onCancel={finish} onDelete={remove} access={access} bodyRef={body} timed={marker.timeSpace!=='object'}/>
+    <PointNoteBody policyLocked={deleting} deleteLabel={deleting?'取消删除':undefined} composer={composer} number={marker.number} color={color} types={types} onTypeChange={setColor} locked={locked} onCancel={finish} onDelete={remove} access={access} bodyRef={body} timed={marker.start!==undefined}/>
    </MarkerNote>
   </div>
  </StudioChrome>;

@@ -258,15 +258,21 @@ stays pending. If confirmation reports that the instruction changed, reread the
 marker, address and verify the updated requirements before confirming its new
 version; do not just substitute a newer number to retry.
 
-The kernel manages `requestVersion`, `context` and completion records. Changing
+Use `mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"Title done; credits still need a check"}'`
+while work remains. This replaces the last progress note without changing the
+user request. The kernel manages `requestVersion`, `context`, progress and completion. Changing
 the label, notes, attachments, target, anchor or time/source requirements clears completion
 and updates the request version; reopening a completed marker does so too.
 Unrelated animation edits, color changes and global type renames do not invalidate
 the request. `completion` records the Agent's acknowledgement, not user acceptance.
 
 The default policy is `onResolve: "keep"`: successful confirmation retains the
-marker with its completion status. `onResolve: "delete"` deletes it atomically
-only when confirmation succeeds. Setting that policy does not delete immediately;
+marker with its completion status. Studio normally sets `onResolve: "delete"`:
+a verified completion removes the marker, even after a progress comment. Only
+when `markerAgentDecides` is true may the Agent choose for an ordinary
+`onResolve: "delete"` item. Use `decision: "keep"` with a concise `summary` unless
+every requirement is verified and no review note is needed; then use
+`decision: "delete"`. Special requests and explicit keep follow their saved policy. Setting that policy does not delete immediately;
 failed or outdated confirmations do not trigger deletion. Completion and automatic
 deletion can be undone together. Studio's marker-editor “Done” button only saves
 the note; it does not confirm that the Agent resolved it.

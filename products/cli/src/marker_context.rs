@@ -25,20 +25,27 @@ fn canonical(value: Value) -> Value {
 }
 
 pub fn snapshot(root: &Path, document: &Value) -> Result<Value> {
+    snapshot_with_policy(root, document, crate::marker_policy::read()?)
+}
+
+fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> Result<Value> {
     let mut markers = mh_edit_kernel::markers::pending(document)?;
     // Saved request semantics only. Parameter edits, document revisions,
     // presentation colors and live target values must not trigger rereads.
     let instructions: Vec<Value> = markers.iter().map(|marker| {
         let mut value = json!({});
-        for field in ["id","number","requestVersion","label","notes","attachments","screenshot","target","anchor","timeSpace","start","end","source","intent","onResolve"] {
+        for field in ["id","number","requestVersion","label","notes","attachments","screenshot","target","anchor","timeSpace","start","end","source","intent","onResolve","agentComment"] {
             if let Some(item) = marker.get(field) { value[field] = item.clone(); }
         }
         canonical(value)
     }).collect();
     attachment_files(root, &mut markers)?;
     let handoff = crate::pro_handoff::read(root, document)?.map(|value| json!({"directory":value["directory"]}));
-    Ok(json!({"protocol":"mh-user-markers/v1","project":root,"proHandoff":handoff,
-        "version":files::hash(&serde_json::to_vec(&instructions)?),
+    let delegate = agent_decides && markers.iter().any(mh_edit_kernel::markers::can_delegate_resolution);
+    let version = if delegate { files::hash(&serde_json::to_vec(&(instructions, agent_decides))?) }
+        else { files::hash(&serde_json::to_vec(&instructions)?) };
+    Ok(json!({"protocol":"mh-user-markers/v1","project":root,"proHandoff":handoff,"markerAgentDecides":agent_decides,
+        "version":version,
         "pendingCount":markers.len(),"complete":true,"markers":markers}))
 }
 
@@ -82,11 +89,17 @@ fn rounded(value: &mut Value, scale: f64) {
 fn compact(part: &mut Value) {
     let Some(object) = part.as_object_mut() else { return };
     object.shift_remove("protocol");
+    let include_policy = object.get("markerAgentDecides").and_then(Value::as_bool) == Some(true)
+        && object.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(mh_edit_kernel::markers::can_delegate_resolution));
+    if !include_policy { object.shift_remove("markerAgentDecides"); }
     if object.get("proHandoff").is_some_and(Value::is_null) { object.shift_remove("proHandoff"); }
     if let Some(version) = object.get_mut("version") { *version = short_version(version); }
     for marker in object.get_mut("markers").and_then(Value::as_array_mut).into_iter().flatten() {
         let Some(marker) = marker.as_object_mut() else { continue };
-        for key in ["color", "screenshot", "onResolve"] { marker.shift_remove(key); }
+        for key in ["color", "screenshot"] { marker.shift_remove(key); }
+        if !include_policy || marker.get("onResolve") != Some(&json!("delete")) || marker.contains_key("intent") {
+            marker.shift_remove("onResolve");
+        }
         if marker.get("timeSpace") == Some(&json!("project")) { marker.shift_remove("timeSpace"); }
         if marker.get("origin") == Some(&json!("user")) { marker.shift_remove("origin"); }
         for key in ["start", "end"] { if let Some(value) = marker.get_mut(key) { rounded(value, 1000.0); } }
@@ -191,7 +204,10 @@ fn context_text(mut snapshot: Value) -> Result<String> {
         text.push_str("For pro-edit: read mh skill --reference conversion. Controls are user intent shortcuts, not a required layer schema. Create a separate Pro project from Standard, or extend the current Pro project. Preserve the user's onResolve choice; both keep and delete publish the Pro continuation. After comparing previews and verifying requested edits, complete using mh marker complete with handoff:{project:<absolute Pro path>,instanceIds:[<created IDs>],time:<seconds>} alongside completions. This publishes the editor entry; it does not convert code. ");
     }
     text.push_str("Studio shows each request as #number; use that number when reporting to the user. ");
-    text.push_str("Only after reading attachments, executing and verifying the whole request, use `mh marker complete` with id and requestVersion; partial/failed work stays pending.");
+    text.push_str("Only after reading attachments, executing and verifying the whole request, use `mh marker complete` with id and requestVersion. For work that is still pending, use `mh marker edit` with operation=progress, id, requestVersion and a brief summary. On completion follow the saved keep/delete rule; ordinary Studio notes are removed by default.");
+    if snapshot["markerAgentDecides"] == true || snapshot["previousProjectRequests"]["markerAgentDecides"] == true {
+        text.push_str(" In projects with markerAgentDecides=true, use decision=keep and a brief summary for ordinary onResolve=delete notes unless everything is verified and no review note is needed; then use decision=delete.");
+    }
     Ok(text)
 }
 

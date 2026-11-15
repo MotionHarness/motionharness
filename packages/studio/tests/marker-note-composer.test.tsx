@@ -22,6 +22,7 @@ const schema=discoverComposition(defineComposition({id:'note',width:100,height:1
 const attachment={$asset:'a'.repeat(64),name:'reference.txt',kind:'file' as const};
 const source=editCompositionMarkers(createCompositionDocument(schema),schema,{operation:'upsert',markers:[{id:'note',timeSpace:'project',start:1,end:3,label:'Note',notes:'Original',origin:'agent',anchor:{x:20,y:30},attachments:[attachment]}],expectedRevision:0});
 const marker=listCompositionMarkers(source,schema)[0];
+if(marker.timeSpace!=='project')throw new Error('Expected a project-time marker in this fixture');
 const pending={time:1,number:marker.number!,color:'#169cff',x:20,y:30};
 beforeEach(()=>{
  vi.stubGlobal('ResizeObserver',class {observe(){}disconnect(){}});

@@ -668,7 +668,7 @@ export default defineComposition({id: 'narration', component: Scene, width: 800,
 公开类型包括 `TimeRemap`、`TimeRemapKeyframe`、`TimeMarker` 和 `MarkerUpdate`。
 曲线首尾以外保持边界值；冻结的声音输出静音。`resample` 随速度改变音高，支持倒放和非线性时间；`preserve` 支持正向分段线性变速与静音停顿，其他时间变化明确报不支持。
 
-AI 标记沿用 `TimeMarker` / `MarkerUpdate` 契约：除工程与素材源时间外，`timeSpace: "object"` 表示无时间关联的对象备注，并提供稳定的 `target`，包括实例、组件、参数以及原生 `timing` / `time-remap` 通道；画面标记使用工程时间与全局画布像素坐标 `anchor`，Agent 优先依据时间、位置和备注，自动命中的 `target` 及其上下文仅作辅助参考；无画面锚点的显式对象或参数标记仍以目标为准。列表中的 `context` 是添加时的原始信息，`targetInfo` 是当前信息。`requestVersion`、原始上下文和完成状态由共享编辑内核管理，创作代码不直接写入。Agent 验证修改后通过 CLI `marker complete` 显式确认；`onResolve: "delete"` 表示确认后删除，否则保留并显示完成状态。具体参数与例子见[AI 标记接口](../../docs/architecture/audio-and-time.md#ai-标记接口)。
+AI 标记沿用 `TimeMarker` / `MarkerUpdate` 契约：除工程与素材源时间外，`timeSpace: "none"` 表示没有时间、对象、画面位置或截图的普通备注；`timeSpace: "object"` 表示无时间关联的对象备注，并提供稳定的 `target`，包括实例、组件、参数以及原生 `timing` / `time-remap` 通道；画面标记使用工程时间与全局画布像素坐标 `anchor`，Agent 优先依据时间、位置和备注，自动命中的 `target` 及其上下文仅作辅助参考；无画面锚点的显式对象或参数标记仍以目标为准。列表中的 `context` 是添加时的原始信息，`targetInfo` 是当前信息。`requestVersion`、原始上下文、Agent 批注和完成状态由共享编辑内核管理，创作代码不直接写入。Agent 验证修改后通过 CLI `marker complete` 显式确认；`onResolve: "delete"` 默认确认后删除；如果用户本机开启 Agent 留删模式，普通标记由 Agent 决定。部分完成用 `marker edit` 的 `progress` 操作保存进展，不改变完成时的保留或删除规则。具体参数与例子见[AI 标记接口](../../docs/architecture/audio-and-time.md#ai-标记接口)。
 
 标记上下文中的值是保存数据，不一定是该帧计算后的值；CLI 列表顶层的 `revision/buildId` 不能代替每条标记的 `requestVersion`。部分完成不确认，旧版本确认被拒绝后应重新读取并处理新要求，不能只替换版本号重试。设置自动删除策略不会立即删除，确认成功才执行；完成记录表示 Agent 确认，不代表用户验收。安装后的完整流程可通过 `mh skill --reference audio --section "Reading and editing markers"` 读取。
 

@@ -35,7 +35,7 @@ pub fn validate(value: &Value, config: &Value) -> Result<()> {
     for key in ["width","height","duration","fps"] { if !equal_normalized(&value["settings"][key], &config[key]) { bail!("Standard {key} is declared in mh.json; edit settings there"); } }
     if let Some(library) = value.get("assetLibrary") { values::library(library)?; }
     for marker in value["timeMarkers"].as_object().into_iter().flat_map(|items|items.values()) {
-        if marker["timeSpace"] != "project" || ["target","context","source"].iter().any(|key|marker.get(*key).is_some()) { bail!("Standard markers use project seconds and optional canvas coordinates"); }
+        if !matches!(marker["timeSpace"].as_str(), Some("project" | "none")) || ["target","context","source"].iter().any(|key|marker.get(*key).is_some()) { bail!("Standard markers can use project time and canvas coordinates, or have no position"); }
     }
     markers::validate(value, config)?;
     Ok(())
@@ -59,11 +59,14 @@ pub fn audio_config(config: &Value, document: &Value) -> Result<Value> {
     Ok(next)
 }
 pub fn apply(value: &Value, config: &Value, operation: &str, request: &Value) -> Result<Value> {
+    apply_with_marker_policy(value, config, operation, request, false)
+}
+pub(crate) fn apply_with_marker_policy(value: &Value, config: &Value, operation: &str, request: &Value, agent_decides: bool) -> Result<Value> {
     validate(value, config)?;
     if request["expectedRevision"] != value["revision"] { bail!("Document changed; inspect the latest values before editing"); }
     let mut next = value.clone();
     match operation {
-        "markers" => markers::edit(&mut next, config, request)?,
+        "markers" => markers::edit(&mut next, config, request, agent_decides)?,
         "rename" => { next["title"] = request["title"].clone(); }
         "audio/config" if request["operation"]=="delete" => crate::standard_audio::request_deletion(&mut next, request)?,
         "audio/config" => {

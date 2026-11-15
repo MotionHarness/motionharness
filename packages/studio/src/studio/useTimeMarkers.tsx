@@ -44,12 +44,12 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
   const displayMarkers=useMemo(()=>pendingMarkers.length?[...marker.displayMarkers,...pendingMarkers.filter(item=>!document.timeMarkers?.[item.id])]:marker.displayMarkers,[marker.displayMarkers,pendingMarkers,document]);
   const markerLanes=useMemo(()=>{
     const lanes=new Map<string|undefined,typeof timeMarkers>(),ruler:typeof timeMarkers=[];
-    for(const item of displayMarkers){if(item.timeSpace==='object')continue;ruler.push(item);const id=markerTimelineLane(document,item);if(id){const lane=lanes.get(id)??[];lane.push(item);lanes.set(id,lane);}}
+    for(const item of displayMarkers){if(item.start===undefined)continue;ruler.push(item);const id=markerTimelineLane(document,item);if(id){const lane=lanes.get(id)??[];lane.push(item);lanes.set(id,lane);}}
     lanes.set(undefined,ruler);return lanes;
   },[displayMarkers,document.rootInstanceId,document.instances]);
   const layerNames=useMemo(()=>{const names=new Map<string,string>();const visit=(node:ReturnType<typeof instanceTree>)=>{names.set(node.id,node.label);node.children.forEach(visit);};visit(instanceTree(document,schema));return names;},[document,schema]);
   const emptyLane=useMemo(()=>[] as typeof timeMarkers,[]);
-  const compactMarkers=useMemo(()=>displayMarkers.filter(marker=>marker.timeSpace!=='object'&&marker.origin!=='agent'),[displayMarkers]);
+  const compactMarkers=useMemo(()=>displayMarkers.filter(marker=>marker.start!==undefined&&marker.origin!=='agent'),[displayMarkers]);
   const addFocusedMarker=()=>{const {markerInstanceId,playback}=session.read();return marker.addMarker({time:playback.time,...(markerInstanceId?{target:{kind:'instance' as const,instanceId:markerInstanceId}}:{})});};
   const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps=false)=>
     <TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
@@ -64,5 +64,5 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
   };
   const renderCompactMarkers=(view:TimelineGeometry)=>renderMarkers(compactMarkers,view,true);
   return {...marker,timeMarkers,displayMarkers,addFocusedMarker,renderMarkerLane,renderCompactMarkers,
-    renderProjectMarkers:showTimeline&&(draft||timeMarkers.some(marker=>marker.timeSpace!=='object'))?(view:TimelineGeometry,visible?:ReadonlySet<string>)=>renderMarkerLane(view,undefined,visible):undefined};
+    renderProjectMarkers:showTimeline&&(draft||timeMarkers.some(marker=>marker.start!==undefined))?(view:TimelineGeometry,visible?:ReadonlySet<string>)=>renderMarkerLane(view,undefined,visible):undefined};
 }

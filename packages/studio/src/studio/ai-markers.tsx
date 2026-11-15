@@ -12,6 +12,8 @@ export type AiMarkerServices={
  active:boolean;locked:boolean;markers:readonly ListedTimeMarker[];selected:readonly MarkerSelection[];
  pendingSaves?:ReadonlyMap<string,PendingMarkerSave>;
  creationColor?:string;
+ markerAgentDecides?:boolean;
+ setMarkerAgentDecides?(enabled:boolean):Promise<void>;
  showCanvas:boolean;showTimeline:boolean;setShowCanvas(value:boolean):void;setShowTimeline(value:boolean):void;
  add(location:MarkerLocation,anchor?:DOMRect):Promise<void>;
  select(id:string,time?:number,toggle?:boolean):void;

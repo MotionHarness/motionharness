@@ -19,7 +19,7 @@ export function createProjectedMarkerDrag(duration:number,available:readonly Lis
  const items=[...new Map(selection.map(ref=>[ref.id,ref])).values()].map(ref=>{
   const marker=available.find(item=>item.id===ref.id);
   if(!marker)throw new Error('Unknown selected marker');
-  if(marker.timeSpace==='object')throw new Error('Object annotations have no timeline time; choose only timed markers to drag');
+  if(marker.start===undefined)throw new Error('Untimed annotations have no timeline time; choose only timed markers to drag');
   const hit=marker.occurrences.find(hit=>ref.occurrenceTime!==undefined&&containsProjectTime(hit,ref.occurrenceTime))??marker.occurrences[0];
   if(!hit)throw new Error('This marker has no visible occurrence');
   const at=ref.occurrenceTime??representativeTime(hit);
