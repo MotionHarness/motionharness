@@ -197,8 +197,9 @@ settles and flushes writes, rejects unfinished drafts, pauses playback and locks
 editing until resumption or navigation. These transitions never edit work data.
 
 The export dialog owns one shared time range for video, animations, PNG sequences and the audio mix. Optional motion blur
-is off by default for visual outputs, with shutter angle and an advanced sample-count control when
-the host advertises `motionBlur: true`. Native hosts also advertise available `formats` (including GIF, WebP, APNG, PNG sequence ZIP and WAV), optional MP4 HEVC via `hevc`, and opaque MOV profiles via `proRes422`. Hosts without these capabilities keep their existing format list. Native
+is off by default for visual outputs. When the host advertises `motionBlur: true`, users can
+choose Standard (4 samples per frame) or High quality (8 by default). Both allow an adjustable
+shutter angle; High quality also offers 16 and 32 samples. Native hosts also advertise available `formats` (including GIF, WebP, APNG, PNG sequence ZIP and WAV), optional MP4 HEVC via `hevc`, and opaque MOV profiles via `proRes422`. Hosts without these capabilities keep their existing format list. Native
 hosts provide explicit current-frame and short-clip effect previews through the
 same export pipeline; live playback remains single-sampled. Previews retain the
 original shutter bounds, invalidate on configuration/source changes, and can be
