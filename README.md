@@ -14,7 +14,7 @@ SDK 自有代码采用 MIT；CLI、Studio 和公开本地模块的自有代码�
 
 ## 开发
 
-SDK 与 CLI 的 Node.js 最低版本统一为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04（x64 / Arm64）；浏览器使用 Chrome/Chromium。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
+SDK 与 CLI 的 Node.js 最低版本统一为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04（x64 / Arm64）；浏览器使用 Chrome/Chromium，找不到时回退到 Microsoft Edge（Windows 上的 Edge 尚未实机验收）。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
 
 本机真实服务配置与凭据保存在 Git 忽略的 `.local/`，临时数据与日志写入 `.tmp/`。
 
@@ -52,6 +52,7 @@ products/cli/target/debug/MotionHarness open .tmp/demo
 
 原生 CLI 和浏览器验收脚本优先使用 `MH_BROWSER_PATH` 指定的可执行文件或 PATH 命令名；
 未设置时从 PATH 查找 Chrome/Chromium，macOS 还会查找系统和用户的 Applications 目录，Windows 还会查找 LOCALAPPDATA 和 Program Files 下的标准安装位置。
+都找不到时再按同样顺序查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告实际使用的浏览器及其来源。
 不需要把某台机器的安装路径写入源码。无效的显式设置会报错，不会静默换用其他浏览器。
 
 容器需允许浏览器创建本地 Unix socket 并正常启动；仅完成构建或 `mh doctor` 不能替代

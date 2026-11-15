@@ -28,7 +28,7 @@ mh unpack motion.vmg ../another-motion
 直接编辑 `src/scene.js` 和 `mh.json`。`new --type pro` 创建独立 Pro 工程并默认安装依赖，
 `--no-install` 可跳过这次安装，`--sdk <version-or-path>` 指定 Pro SDK；
 Pro 保存参数使用 `mh param set <instance> opacity --value 0.5` 等编辑命令。
-运行需要 Node.js 22.15+，预览和导出使用 Chrome 或 Chromium。只有工程需要安装依赖时才需要 pnpm 10 或更新版本。
+运行需要 Node.js 22.15+，预览和导出使用 Chrome 或 Chromium；找不到时回退到 Microsoft Edge（Windows 上尚未实机验收）。只有工程需要安装依赖时才需要 pnpm 10 或更新版本。
 普通工程操作按需启动 daemon、建立或复用 session，不要求先 open。
 
 本地 Studio 在同一导出面板中显示设置、进度和最近结果。打开面板不弹出文件窗口；
@@ -67,7 +67,7 @@ MP4 保留 sRGB 明暗曲线，使用 BT.709 YUV 矩阵与视频范围，并同�
 [达芬奇组件说明](../../packages/bridge/davinci/README.md)。
 
 Linux 源码开发也可使用 Chromium。CLI 自动从 PATH 查找浏览器；macOS 同时支持标准 Applications
-安装位置。设置 `MH_BROWSER_PATH` 可指定可执行文件或 PATH 中的命令名，显式设置无效时会直接报错。
+安装位置。Chrome/Chromium 都找不到时再查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告找到的路径、来源和版本。设置 `MH_BROWSER_PATH` 可指定可执行文件或 PATH 中的命令名，显式设置无效时会直接报错。
 
 MP4 导出默认用 2 个并行渲染 worker（每个一个独立的无头浏览器窗口）。设置 `MH_EXPORT_WORKERS`（1–4）可调整；
 实际数量还会受 CPU 核数、帧数和输出分辨率限制（所有 worker 合计不超过两帧 4K 的像素量）。PNG 导出始终用 1 个。

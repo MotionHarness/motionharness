@@ -21,7 +21,10 @@ npx @motionharness/cli --help
 ```
 
 The CLI requires Node.js 22.15+ (x64 Node.js on Intel Macs). Projects that need dependencies installed also
-require pnpm 10 or later. The CLI does not install or manage these tools. A new
+require pnpm 10 or later. Studio, preview and export use Google Chrome or Chromium;
+if neither is found, the CLI falls back to Microsoft Edge. Set `MH_BROWSER_PATH`
+to choose a browser executable; `mh doctor` reports the browser it found.
+The CLI does not install or manage these tools. A new
 Pro project needs registry access to its matching `@motionharness/sdk` and other
 dependencies. Run `mh skill` for the authoring and Agent guide.
 

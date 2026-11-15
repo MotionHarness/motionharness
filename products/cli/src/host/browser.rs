@@ -31,27 +31,45 @@ pub struct Chrome {
 }
 
 pub fn executable() -> Result<PathBuf> {
-    let applications = if cfg!(windows) {
-        ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"].into_iter().filter_map(std::env::var_os).flat_map(|root| ["Google/Chrome/Application/chrome.exe", "Chromium/Application/chrome.exe"].map(|name|PathBuf::from(&root).join(name))).collect()
-    } else if cfg!(target_os = "macos") {
-        let mut roots = vec![PathBuf::from("/Applications")];
-        if let Some(home) = std::env::var_os("HOME") {
-            roots.push(PathBuf::from(home).join("Applications"));
+    discover().map(|found| found.path)
+}
+
+/// Where `executable()` found the browser; `mh doctor` reports it.
+#[derive(Debug)]
+pub struct Discovered {
+    pub path: PathBuf,
+    pub source: &'static str,
+}
+
+// Edge is Chromium with the same CDP and flags; it is only a fallback so an
+// installed Chrome/Chromium keeps winning.
+const PATH_BROWSERS: [&str; 7] = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "Google Chrome", "chrome.exe", "chromium.exe"];
+const PATH_FALLBACKS: [&str; 3] = ["microsoft-edge", "microsoft-edge-stable", "msedge.exe"];
+
+pub fn discover() -> Result<Discovered> {
+    let installed = |names: &[&str]| -> Vec<PathBuf> {
+        if cfg!(windows) {
+            ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"].into_iter().filter_map(std::env::var_os).flat_map(|root| names.iter().map(move |name| PathBuf::from(&root).join(name))).collect()
+        } else if cfg!(target_os = "macos") {
+            let mut roots = vec![PathBuf::from("/Applications")];
+            if let Some(home) = std::env::var_os("HOME") {
+                roots.push(PathBuf::from(home).join("Applications"));
+            }
+            roots.into_iter().flat_map(|root| names.iter().map(move |name| root.join(format!("{name}.app/Contents/MacOS/{name}")))).collect()
+        } else {
+            Vec::new()
         }
-        roots
-            .into_iter()
-            .flat_map(|root| {
-                ["Google Chrome", "Chromium"]
-                    .map(|name| root.join(format!("{name}.app/Contents/MacOS/{name}")))
-            })
-            .collect()
+    };
+    let (applications, fallbacks) = if cfg!(windows) {
+        (installed(&["Google/Chrome/Application/chrome.exe", "Chromium/Application/chrome.exe"]), installed(&["Microsoft/Edge/Application/msedge.exe"]))
     } else {
-        Vec::new()
+        (installed(&["Google Chrome", "Chromium"]), installed(&["Microsoft Edge"]))
     };
     resolve_executable(
         std::env::var_os("MH_BROWSER_PATH").as_deref(),
         std::env::var_os("PATH").as_deref(),
         &applications,
+        &fallbacks,
     )
 }
 
@@ -59,7 +77,8 @@ fn resolve_executable(
     override_path: Option<&OsStr>,
     search_path: Option<&OsStr>,
     applications: &[PathBuf],
-) -> Result<PathBuf> {
+    fallbacks: &[PathBuf],
+) -> Result<Discovered> {
     let usable = |path: &Path| {
         std::fs::metadata(path).is_ok_and(|metadata| {
             #[cfg(unix)]
@@ -76,6 +95,7 @@ fn resolve_executable(
             .map(|directory| directory.join(name))
             .find(|path| usable(path))
     };
+    let found = |path: PathBuf, source| Ok(Discovered { path: std::fs::canonicalize(path)?, source });
     if let Some(value) = override_path {
         let path = PathBuf::from(value);
         let resolved = if value.is_empty() {
@@ -88,31 +108,21 @@ fn resolve_executable(
         return resolved
             .with_context(|| {
                 format!(
-                    "MH_BROWSER_PATH is not an executable Chrome/Chromium file: {}",
+                    "MH_BROWSER_PATH is not an executable Chrome, Chromium or Edge file: {}",
                     value.to_string_lossy()
                 )
             })
-            .and_then(|path| Ok(std::fs::canonicalize(path)?));
+            .and_then(|path| found(path, "MH_BROWSER_PATH"));
     }
-    for name in [
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-        "Google Chrome",
-        "chrome.exe",
-        "chromium.exe",
-    ] {
-        if let Some(path) = on_path(OsStr::new(name)) {
-            return Ok(std::fs::canonicalize(path)?);
+    for (names, installed) in [(&PATH_BROWSERS[..], applications), (&PATH_FALLBACKS[..], fallbacks)] {
+        if let Some(path) = names.iter().find_map(|name| on_path(OsStr::new(name))) {
+            return found(path, "PATH");
+        }
+        if let Some(path) = installed.iter().find(|path| usable(path)) {
+            return found(path.clone(), "installLocation");
         }
     }
-    for path in applications {
-        if usable(path) {
-            return Ok(std::fs::canonicalize(path)?);
-        }
-    }
-    bail!("Chrome/Chromium was not found. Install it on PATH or set MH_BROWSER_PATH to its executable.")
+    bail!("Chrome/Chromium was not found. Install Google Chrome (or Chromium, or Microsoft Edge as a fallback) on PATH or in its standard location, or set MH_BROWSER_PATH to its executable.")
 }
 
 /// Chromium's POSIX process singleton binds `$TMPDIR/<vendor>.XXXXXX/SingletonSocket`
@@ -451,7 +461,7 @@ mod tests {
         let chromium = root.path().join("chromium");
         browser_file(&chromium, 0o755);
         assert_eq!(
-            resolve_executable(None, Some(root.path().as_os_str()), &[])?,
+            resolve_executable(None, Some(root.path().as_os_str()), &[], &[])?.path,
             chromium.canonicalize()?
         );
         Ok(())
@@ -465,19 +475,17 @@ mod tests {
         browser_file(&root.path().join("chromium"), 0o755);
         let search = Some(root.path().as_os_str());
         assert_eq!(
-            resolve_executable(Some(custom.as_os_str()), search, &[])?,
+            resolve_executable(Some(custom.as_os_str()), search, &[], &[])?.path,
             custom.canonicalize()?
         );
-        assert_eq!(
-            resolve_executable(Some(OsStr::new("custom chrome")), search, &[])?,
-            custom.canonicalize()?
-        );
+        let named = resolve_executable(Some(OsStr::new("custom chrome")), search, &[], &[])?;
+        assert_eq!((named.path, named.source), (custom.canonicalize()?, "MH_BROWSER_PATH"));
         for invalid in [
             OsStr::new(""),
             OsStr::new("not-installed"),
             root.path().as_os_str(),
         ] {
-            assert!(resolve_executable(Some(invalid), search, &[])
+            assert!(resolve_executable(Some(invalid), search, &[], &[])
                 .unwrap_err()
                 .to_string()
                 .contains("MH_BROWSER_PATH"));
@@ -492,12 +500,35 @@ mod tests {
             .path()
             .join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
         browser_file(&application, 0o755);
-        assert_eq!(
-            resolve_executable(None, None, &[application.clone()])?,
-            application.canonicalize()?
-        );
-        let error = resolve_executable(None, None, &[]).unwrap_err().to_string();
-        assert!(error.contains("PATH") && error.contains("MH_BROWSER_PATH"));
+        let found = resolve_executable(None, None, &[application.clone()], &[])?;
+        assert_eq!((found.path, found.source), (application.canonicalize()?, "installLocation"));
+        let error = resolve_executable(None, None, &[], &[]).unwrap_err().to_string();
+        assert!(error.contains("PATH") && error.contains("MH_BROWSER_PATH") && error.contains("Edge"));
+        Ok(())
+    }
+
+    #[test]
+    fn edge_is_a_fallback_after_every_chrome_or_chromium_candidate() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let bin = root.path().join("bin");
+        let edge_on_path = bin.join("microsoft-edge");
+        browser_file(&edge_on_path, 0o755);
+        let edge = root.path().join("Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge");
+        browser_file(&edge, 0o755);
+        let chrome = root.path().join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+        browser_file(&chrome, 0o755);
+        let search = Some(bin.as_os_str());
+        // An installed Chrome wins over Edge even when only Edge is on PATH.
+        assert_eq!(resolve_executable(None, search, &[chrome.clone()], &[edge.clone()])?.path, chrome.canonicalize()?);
+        let found = resolve_executable(None, search, &[], &[edge.clone()])?;
+        assert_eq!((found.path, found.source), (edge_on_path.canonicalize()?, "PATH"));
+        let found = resolve_executable(None, None, &[], &[edge.clone()])?;
+        assert_eq!((found.path, found.source), (edge.canonicalize()?, "installLocation"));
+        browser_file(&bin.join("msedge.exe"), 0o644);
+        std::fs::remove_file(&edge_on_path)?;
+        assert!(resolve_executable(None, search, &[], &[]).is_err(), "Non-executable Edge is skipped");
+        // MH_BROWSER_PATH stays authoritative and does not fall back to Edge.
+        assert!(resolve_executable(Some(OsStr::new("missing")), search, &[chrome], &[edge]).unwrap_err().to_string().contains("MH_BROWSER_PATH"));
         Ok(())
     }
 

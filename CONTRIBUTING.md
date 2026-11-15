@@ -16,7 +16,7 @@
 - Node.js 22.15.0 或更新版本。现有 CI 使用 22.15.0。
 - pnpm 10.33.0，与仓库锁文件和 CI 保持一致。
 - 计划需要原生 CLI 或 WASM 构建时，安装 Rust 和 rustup。现有 CI 使用 Rust 1.99.0，并安装 `wasm32-unknown-unknown` 目标。
-- 计划需要浏览器验证或你要手动预览、导出时，安装 Chrome 或 Chromium。CLI 自动查找已安装的浏览器，也可通过 `MH_BROWSER_PATH` 指定可执行文件路径或 PATH 中的命令名。
+- 计划需要浏览器验证或你要手动预览、导出时，安装 Chrome 或 Chromium。CLI 自动查找已安装的浏览器（Chrome/Chromium 优先，找不到时回退到 Microsoft Edge），也可通过 `MH_BROWSER_PATH` 指定可执行文件路径或 PATH 中的命令名。
 
 Windows 原生构建还需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。涉及视频编码的验收按[开发说明](README.md#开发)准备 FFmpeg；单帧 PNG 与贡献检查的原生冒烟验证不需要 FFmpeg。
 

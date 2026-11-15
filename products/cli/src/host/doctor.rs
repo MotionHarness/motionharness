@@ -136,6 +136,20 @@ while(true){
             "basis":"Resolved import entry and public type files exist. Matching versions are recommended; different version numbers alone do not establish incompatibility. Build and preview verify runtime behavior.","buildValidated":false}}))
 }
 
+/// Chrome on Windows does not print `--version` reliably, so only Unix asks.
+async fn browser_version(path: &Path, timeout: Duration) -> Option<String> {
+    if cfg!(windows) { return None; }
+    let output = process::run(path.to_str()?, &["--version".into()], path.parent()?, None, &CancellationToken::new(), timeout).await.ok()?;
+    let version = String::from_utf8(output).ok()?.lines().next()?.trim().to_owned();
+    (!version.is_empty() && version.len() <= 128).then_some(version)
+}
+async fn browser(found: Result<super::browser::Discovered>, timeout: Duration) -> Value {
+    match found {
+        Ok(found) => json!({"executable":found.path,"source":found.source,"version":browser_version(&found.path,timeout).await}),
+        Err(error) => json!({"executable":null,"error":format!("{error:#}")}),
+    }
+}
+
 pub fn run(project: Option<&Path>) -> Result<()> {
     let resources = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -169,6 +183,8 @@ pub fn run(project: Option<&Path>) -> Result<()> {
             json!({"ok":false,"resources":resources,"error":format!("{error:#}"),"buildValidated":false})
         }
     };
+    value["browser"] = runtime.block_on(browser(super::browser::discover(), Duration::from_secs(5)));
+    if value["browser"]["executable"].is_null() { value["ok"] = json!(false); }
     value["cli"] = json!({"version":env!("CARGO_PKG_VERSION"),"executable":std::env::current_exe()?});
     // Reuse the daemon's host fingerprint: a development host and a released
     // package can have the same version without containing the same runtime.
@@ -212,6 +228,25 @@ mod tests {
         assert!(error.contains("Invalid JSON"), "{error}");
         assert!(error.contains("mh.json"), "{error}");
         assert!(!error.contains("SDK"), "{error}");
+    }
+    #[tokio::test]
+    async fn reports_browser_source_version_or_actionable_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let script = |name: &str, body: &str| {
+            let path = temp.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let found = |path: PathBuf| Ok(super::super::browser::Discovered { path, source: "PATH" });
+        let chrome = script("chrome", "echo 'Google Chrome 131.0.6778.86 '");
+        let report = browser(found(chrome.clone()), Duration::from_secs(5)).await;
+        assert_eq!(report, json!({"executable":chrome,"source":"PATH","version":"Google Chrome 131.0.6778.86"}));
+        let hung = script("hung", "sleep 5");
+        assert_eq!(browser(found(hung), Duration::from_millis(200)).await["version"], Value::Null, "A slow browser only loses its version");
+        let report = browser(Err(anyhow::anyhow!("MH_BROWSER_PATH is not an executable Chrome, Chromium or Edge file: nope")), Duration::from_secs(5)).await;
+        assert!(report["executable"].is_null() && report["error"].as_str().unwrap().contains("MH_BROWSER_PATH"));
     }
 
 }
