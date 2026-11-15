@@ -70,9 +70,10 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const frame=await page.locator('.studio-canvas-gate').boundingBox();
   const counter=await page.locator('.studio-gate-annot[data-at="bl"]').boundingBox();
   const toolbar=await page.locator('.studio-stage-float').boundingBox();
-  assert(row&&frame&&counter&&toolbar&&Math.abs(row.x+row.width-(frame.x+frame.width-7))<2
-    &&row.y>=frame.y+frame.height&&counter.x+counter.width<row.x&&row.y+row.height<=toolbar.y,
-    'the compact notice aligns with the retained picture without obscuring the frame counter or toolbar');
+  assert(row&&frame&&counter&&toolbar&&Math.abs(row.x+row.width-(frame.x+frame.width-(counter.x-frame.x)))<2
+    &&Math.abs(row.y+row.height/2-counter.y-counter.height/2)<1
+    &&counter.x+counter.width<row.x&&row.y+row.height<=toolbar.y,
+    'the compact notice shares the frame counter line with a mirrored inset and clears the toolbar');
   const resumed=page.waitForEvent('load');const restarted=await f.run('open',project);await resumed;await ready();
   assert.equal(restarted.url,original.url);assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
   assert.deepEqual((await state(restarted)).document,before.document);
