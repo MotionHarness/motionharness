@@ -1,6 +1,6 @@
 # 为 MotionHarness 贡献
 
-本指南面向 [MotionHarness/motionharness](https://github.com/MotionHarness/motionharness) 的外部贡献者。你可以贡献 SDK、原生 CLI、Studio、共享本地模块及其文档和测试。后端、官网、内部看板、部署运维资料、templates 和 examples 不在公开贡献范围内。本地创作、预览、导出与工程打包无需登录，也不依赖私有服务。
+本指南面向 [MotionHarness/motionharness](https://github.com/MotionHarness/motionharness) 的外部贡献者。你可以贡献 SDK、原生 CLI、Studio、共享本地模块及其文档和测试。后端服务、官网和部署运维资料不在本仓库中。本地创作、预览、导出与工程打包无需登录，也不依赖私有服务。
 
 ## 提交问题或建议
 

@@ -1,4 +1,4 @@
-export { repositoryUrl } from '../../../scripts/public-repository-policy.mjs';
+export { repositoryUrl } from '../../../scripts/repository.mjs';
 
 export const releasePlatforms=Object.freeze({
   'darwin-arm64': {os:'darwin',cpu:'arm64',target:'aarch64-apple-darwin',filename:'MotionHarness-darwin-arm64',binary:'MotionHarness',description:'macOS arm64'},

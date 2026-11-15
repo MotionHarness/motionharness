@@ -18,7 +18,6 @@ MotionHarness 是动效创作工具：Standard 默认用普通浏览器场景创
 - `packages/edit-kernel`：Rust 编辑与校验规则，由原生 CLI 和浏览器 WASM 共享，避免维护两套编辑语义。
 - `packages/studio`：编辑交互与界面，通过共享编辑规则修改作品数据。
 - `products/cli` 与构建、运行时、渲染相关包：负责工程管理、帧准备、依赖调度、资源生命周期和导出。作者的 React 绘制与计算仍使用 JavaScript。
-- `products/backend`：后端不需要适配 Windows；不为后端添加 Windows 专用实现、依赖或测试适配。
 
 ## 4. 正确性与性能
 

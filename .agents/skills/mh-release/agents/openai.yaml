@@ -1,0 +1,3 @@
+interface:
+  display_name: "MotionHarness 发版"
+  short_description: "脚本同步 MotionHarness 版本与锁文件，推 tag 触发 CI 并等待 npm 发布"

@@ -12,8 +12,7 @@
     "check": "node scripts/workspace.mjs check",
     "check:pr": "node scripts/check-contribution.mjs",
     "release:cli": "node scripts/workspace.mjs release:cli",
-    "release:cli:npm": "node scripts/workspace.mjs release:cli:npm",
-    "prepare:public": "node scripts/prepare-public-repository.mjs"
+    "release:cli:npm": "node scripts/workspace.mjs release:cli:npm"
   },
   "engines": {
     "node": ">=22.15.0",
@@ -70,9 +69,6 @@
       },
       {
         "path": "scripts/published-package-versions.test.mjs"
-      },
-      {
-        "path": "scripts/public-repository.test.mjs"
       }
     ],
     "browser": [

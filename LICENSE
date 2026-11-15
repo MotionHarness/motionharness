@@ -4,18 +4,10 @@ Copyright 2026 MH contributors
 The MotionHarness-authored SDK in products/sdk is licensed under MIT.
 Its complete license is included in products/sdk/LICENSE and licenses/MIT.txt.
 
-MotionHarness-authored local application source and supporting build, test,
-model and documentation files selected as public or projected by
-scripts/public-repository-policy.mjs are licensed under GPL-3.0-only, except
-for the SDK and material with its own license. The complete GPL version 3
-text follows below and is also included in licenses/GPL-3.0-only.txt.
-
-This grant covers only the selected public files. It does not grant a license
-to other internal repository material, including products/backend,
-products/website, telemetry receivers and dashboards, deployment/operations
-materials, .agents, docs/patents, examples, templates, or vendor archives.
-Those materials retain their existing terms. Their presence in an internal
-checkout does not make them part of the GPL application.
+All other MotionHarness-authored source, build, test and documentation files
+in this repository are licensed under GPL-3.0-only, except for the SDK and
+material with its own license. The complete GPL version 3 text follows below
+and is also included in licenses/GPL-3.0-only.txt.
 
 Third-party code, fonts, assets and adapted components retain their original
 licenses and notices, including THIRD_PARTY_NOTICES.md, SHADCN_PROVENANCE.md,

@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { publicPolicy, classifyPublicPath } from './public-repository-policy.mjs';
 import { runProcesses } from './processes.mjs';
 import { findBrowserExecutable } from './browser-executable.mjs';
 
@@ -11,9 +10,8 @@ const within = (path, root) => path === root || path.startsWith(`${root}/`);
 const sorted = values => [...new Set(values)].sort();
 const packageCommand = (name, task) => ['pnpm', '--filter', name, 'run', task];
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
-const documentation = path => publicPolicy.docs.includes(path)
-  || publicPolicy.documentationRoots.some(root => within(path, root))
-  || path.split('/').includes('docs') || within(path, 'licenses')
+const rootConfiguration = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'turbo.json', '.gitattributes'];
+const documentation = path => path.split('/').includes('docs') || within(path, 'licenses')
   || within(path, '.github/ISSUE_TEMPLATE') || path === '.github/pull_request_template.md'
   || /(?:^|\/)(?:README(?:\.[^/]+)?|LICENSE(?:\.[^/]+)?|NOTICE|CHANGELOG(?:\.[^/]+)?|CONTRIBUTING\.md|SECURITY\.md|AGENTS\.md)$/.test(path);
 const privacyInput = path => /^products\/cli\/src\/(?:telem(?:etry)?(?:\.rs|\/)|(?:main|cli)\.rs$|host\/(?:cli\.rs$|session(?:\.rs$|\/)))/.test(path)
@@ -65,7 +63,8 @@ export function discoverChanges({ root = workspace, base, head, env = process.en
 }
 
 function publicGraph(root) {
-  const packages = publicPolicy.packageRoots.map(path => ({ ...readJson(join(root, path, 'package.json')), path }));
+  const members = readJson(join(root, 'package.json')).motionharnessWorkspace.members;
+  const packages = members.map(path => ({ ...readJson(join(root, path, 'package.json')), path }));
   const graph = new Map(packages.map(pkg => [pkg.name, pkg]));
   if (graph.size !== packages.length) throw new Error('Public package names must be unique.');
   for (const pkg of graph.values()) {
@@ -94,16 +93,12 @@ export function createContributionPlan({
   };
   if (fullFallback) selectAll('Incomplete change information selects the complete public scope.');
   for (const path of sorted(changedFiles)) {
-    if (publicPolicy.projectedFiles.includes(path) || within(path, '.github/workflows') || within(path, '.github/actions')
-        || path === 'scripts/check-contribution.mjs' || path === 'scripts/public-repository-policy.json') {
+    if (rootConfiguration.includes(path) || within(path, '.github/workflows') || within(path, '.github/actions')
+        || path === 'scripts/check-contribution.mjs') {
       selectAll(`Global public configuration: ${path}`);
       kernel = true;
       continue;
     }
-    let visibility;
-    try { visibility = classifyPublicPath(path); }
-    catch { selectAll(`Unknown change effect: ${path}`); kernel = true; continue; }
-    if (visibility === 'private') continue;
     if (within(path, 'products/cli/skills')) {
       selected.add('@motionharness/cli');
       explanation.add(`CLI runtime authoring input: ${path}`);
@@ -149,7 +144,7 @@ export function createContributionPlan({
   ]);
   if (native) add('build:native', packageCommand('@motionharness/cli', 'build:native'));
   if (rootTests) {
-    const paths = config.tests.map(item => item.path).filter(path => classifyPublicPath(path) === 'public');
+    const paths = config.tests.map(item => item.path);
     if (paths.length) add('test:root', ['node', '--test', ...sorted(paths)]);
   } else if (lightweight || selected.size) {
     add('check:planner', ['node', '--check', 'scripts/check-contribution.mjs']);

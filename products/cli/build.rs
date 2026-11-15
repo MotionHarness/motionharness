@@ -3,12 +3,15 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let policy_path = root.join("../../scripts/public-repository-policy.json");
+    let manifest_path = root.join("../../package.json");
     let worker_path = root.join("release/software-update.mjs");
-    println!("cargo:rerun-if-changed={}", policy_path.display());
+    println!("cargo:rerun-if-changed={}", manifest_path.display());
     println!("cargo:rerun-if-changed={}", worker_path.display());
-    let policy: serde_json::Value = serde_json::from_slice(&fs::read(policy_path).expect("Cannot read public repository policy")).expect("Invalid public repository policy");
-    let repository = policy["repository"].as_str().expect("Public repository identity is required");
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(manifest_path).expect("Cannot read root package.json")).expect("Invalid root package.json");
+    let repository = manifest["repository"]["url"].as_str()
+        .and_then(|url| url.strip_prefix("git+https://github.com/"))
+        .and_then(|url| url.strip_suffix(".git"))
+        .expect("Root package.json repository.url must be git+https://github.com/<owner>/<name>.git");
     assert!(repository.split('/').count() == 2 && repository.split('/').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))), "Invalid public repository identity");
     let worker = fs::read_to_string(worker_path).expect("Cannot read standalone update worker");
     let marker = "'__MH_RELEASE_REPOSITORY__'";

@@ -1,0 +1,3 @@
+interface:
+  display_name: "MotionHarness Agent 摩擦分析"
+  short_description: "从 Agent 运行记录定位 MotionHarness 使用摩擦，提出优化并按范围修复验证"

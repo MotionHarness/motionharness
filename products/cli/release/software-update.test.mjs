@@ -1,4 +1,4 @@
-import { publicPolicy } from '../../../scripts/public-repository-policy.mjs';
+import { repository } from '../../../scripts/repository.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
@@ -80,7 +80,7 @@ else process.exitCode=1;
   await run('npm', ['install', '--global', `${entryName}@1.0.0`, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund']);
   const entry = join(prefix, 'lib/node_modules', entryName), packageJson = join(entry, 'package.json');
   const worker = join(directory, 'standalone-worker.mjs');
-  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(publicPolicy.repository)));
+  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
   const request = { directory: updates, packageJson, currentVersion: '1.0.0', download: true };
   const prepare = async (extra = {}) => {
     const path = join(directory, 'prepare.json'); await writeFile(path, JSON.stringify({ ...request, ...extra }));
@@ -107,7 +107,7 @@ test('real npm prepares and verifies a complete release without replacing the wo
   await writeFile(join(f.updates, '.npmrc'), 'registry=http://127.0.0.1:1/\n');
   const result = await f.prepare();
   assert.equal(result.latestVersion, '1.1.0'); assert(result.prepared); assert(result.installSupported);
-  assert.equal(result.releaseNotesUrl, `https://github.com/${publicPolicy.repository}/compare/v1.0.0...v1.1.0`);
+  assert.equal(result.releaseNotesUrl, `https://github.com/${repository}/compare/v1.0.0...v1.1.0`);
   assert.equal(await treeHash(f.entry), before);
   const prepared = await json(join(f.updates, 'prepared.json'));
   assert.equal(prepared.sha256, await treeHash(prepared.entry));
@@ -195,7 +195,7 @@ test('a copied standalone update worker loads without any source-tree modules', 
   t.after(() => rm(directory, { recursive: true, force: true }));
   const worker = join(directory, 'a/b/c/worker.mjs');
   await mkdir(dirname(worker), { recursive: true });
-  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(publicPolicy.repository)));
+  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
   const result = await execute(process.execPath, ['--input-type=module', '-e', `const worker = await import(${JSON.stringify(pathToFileURL(worker).href)}); if(worker.compareVersions('1.1.0','1.0.0') !== 1) throw new Error('standalone worker did not load');`], process.env, directory);
   assert.equal(result, '');
 });

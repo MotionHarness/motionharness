@@ -1,4 +1,4 @@
-import { repositoryUrl } from '../../../scripts/public-repository-policy.mjs';
+import { repositoryUrl } from '../../../scripts/repository.mjs';
 import { releaseNoticeFiles } from './notices.mjs';
 import { parseBuildOptions } from './build-options.mjs';
 import assert from 'node:assert/strict';

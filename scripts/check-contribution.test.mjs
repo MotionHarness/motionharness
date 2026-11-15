@@ -6,13 +6,13 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { contributionEnvironment, createContributionPlan, discoverChanges, runContributionPlan } from './check-contribution.mjs';
-import { publicPolicy, classifyPublicPath } from './public-repository-policy.mjs';
 import { nodeCommand } from './node-command.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temporary = join(root, '.tmp/contribution-foundation/check-contribution-tests');
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const plan = (...changedFiles) => createContributionPlan({ changedFiles });
+const members = readJson(join(root, 'package.json')).motionharnessWorkspace.members;
 const cli = '@motionharness/cli', sdk = '@motionharness/sdk', bridge = '@motionharness/bridge-davinci';
 function write(root, path, contents) {
   const file = join(root, path);
@@ -70,10 +70,10 @@ test('UI changes select transitive consumers and public build prerequisites', ()
   assert(!result.commands.some(command => command.id === 'package:sdk'));
 });
 
-test('graph reads manifest development and peer dependencies and excludes private packages', t => {
+test('graph reads manifest development and peer dependencies and ignores non-member packages', t => {
   const directory = scratch(t);
   write(directory, 'package.json', readFileSync(join(root, 'package.json')));
-  for (const path of publicPolicy.packageRoots) {
+  for (const path of members) {
     const manifest = readJson(join(root, path, 'package.json'));
     if (manifest.name === bridge) manifest.peerDependencies = { '@motionharness/ui': 'workspace:*', '@motionharness/website': 'workspace:*' };
     write(directory, `${path}/package.json`, JSON.stringify(manifest));
@@ -97,25 +97,16 @@ test('Rust and optional bridge inputs reach the native CLI explicitly', () => {
   assert(result.commands.some(command => command.id === 'test:native-smoke'));
 });
 
-test('private inputs do not build public code', () => {
-  for (const path of ['products/backend/src/main.rs', 'products/website/src/index.tsx', 'examples/demo/scene.js', 'products/cli/templates/old.md']) {
-    const result = plan(path);
-    assert.deepEqual(result.selectedPackages, [], path);
-    assert.deepEqual(result.commands, [], path);
-    assert.equal(result.checks, false, path);
-  }
-});
-
 test('global and unknown changes select the whole public scope', () => {
-  const names = publicPolicy.packageRoots.map(path => readJson(join(root, path, 'package.json')).name).sort();
-  for (const path of ['pnpm-lock.yaml', 'package.json', 'scripts/workspace.mjs', 'scripts/public-repository-policy.json', '.github/actions/new/action.yml', 'unclassified.config']) {
+  const names = members.map(path => readJson(join(root, path, 'package.json')).name).sort();
+  for (const path of ['pnpm-lock.yaml', 'package.json', 'scripts/workspace.mjs', '.github/actions/new/action.yml', 'unclassified.config']) {
     assert.deepEqual(plan(path).selectedPackages, names, path);
   }
   const result = plan('scripts/check-contribution.test.mjs');
   assert.deepEqual(result.selectedPackages, []);
   assert(result.commands.find(command => command.id === 'test:root').argv.includes('scripts/check-contribution.test.mjs'));
   const registered = readJson(join(root, 'package.json')).motionharnessWorkspace.tests
-    .map(item => item.path).filter(path => classifyPublicPath(path) === 'public').sort();
+    .map(item => item.path).sort();
   assert.deepEqual(result.commands.find(command => command.id === 'test:root').argv.slice(2), registered);
 });
 
@@ -204,7 +195,7 @@ test('missing refs, initial pushes and disconnected history fall back to all pub
     const changes = discoverChanges({ root: directory, ...options });
     assert.equal(changes.fullFallback, true);
     assert(changes.reasons.length > 0);
-    assert.equal(createContributionPlan(changes).selectedPackages.length, publicPolicy.packageRoots.length);
+    assert.equal(createContributionPlan(changes).selectedPackages.length, members.length);
   }
   git(directory, 'checkout', '--quiet', '--orphan', 'disconnected');
   git(directory, 'rm', '--quiet', '-rf', '.');
@@ -371,12 +362,10 @@ function checkRelativeLinks(source, markdown) {
     const path = relative(root, target).replaceAll('\\', '/');
     assert(path && !path.startsWith('../') && !isAbsolute(path), `${source}: link escapes repository ${destination}`);
     assert(existsSync(target) && (statSync(target).isFile() || statSync(target).isDirectory()), `${source}: missing link ${destination}`);
-    assert.notEqual(classifyPublicPath(path), 'private', `${source}: link is outside public scope ${destination}`);
   }
 }
 
-test('contributor entry documents link only to existing public relative targets', () => {
+test('contributor entry documents link only to existing relative targets', () => {
   for (const path of ['CONTRIBUTING.md', 'SECURITY.md', 'README.md']) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
   assert.throws(() => checkRelativeLinks('README.md', '[missing](does-not-exist.md)'), /missing link/);
-  assert.throws(() => checkRelativeLinks('README.md', '[private](products/backend/README.md)'), /outside public scope|missing link/);
 });
