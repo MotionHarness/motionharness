@@ -2,15 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ClipboardCopy, RefreshCw } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
 import { Input } from '@motionharness/ui/input';
-import { Textarea } from '@motionharness/ui/textarea';
+import { SubmissionFields, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type HubClient, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
 
-export type Metadata = {title:string;description:string;license:string;attribution:string;templateId?:string|null;externalSourceUrl?:string|null};
+export type Metadata = SubmissionMetadata & {templateId?:string|null};
 type Media = {path:string;name?:string;bytes:number;originalBytes:number;kind:string;optimizable:boolean;modified?:boolean;issue?:string;recommendedMaxEdge?:number;dimensions?:{width:number;height:number}};
 type Preferences = {resize:Record<string,boolean>;replacements:Record<string,string>;useOldSource:boolean};
-type OwnSubmission = {templateId:string;title:string;version:number};
-type TemplateChoices = {generation:number; items?:OwnSubmission[]; error?:string};
-type Submission = {id:string;templateId:string;version?:number;state:string;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
+type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; error?:string};
+type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
 export type Draft = {
   id:string;revision:number;source:string;sourceChanged:boolean;directory:string;metadata:Metadata;
   inspection?:{packageBytes:number;originalPackageBytes?:number;limitBytes:number;limitConfirmed?:boolean;items:Media[]};
@@ -27,10 +26,11 @@ function bytes(value:number) {
   return value < 1024 ? value+' B' : value < 2**20 ? (value/1024).toFixed(1)+' KiB' : (value/2**20).toFixed(2)+' MiB';
 }
 
-export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, externalLinksAllowed, requireAccount}: {
-  draftId:string;openDraft(id:string):void;request:HomeRequest;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
+export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, externalLinksAllowed, requireAccount}: {
+  draftId:string;openDraft(id:string):void;request:HomeRequest;client:HubClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
   externalLinksAllowed:boolean;requireAccount():void;
 }) {
+  const {t} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
   const [drafts,setDrafts] = useState<Draft[]>();
   const [source,setSource] = useState('');
@@ -73,20 +73,15 @@ export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, 
   useEffect(() => {
     if (!draftId || !scope.accountId || !scope.credentialId) return;
     const controller = new AbortController();
-    const {accountId,credentialId,generation} = scope;
+    const {generation} = scope;
     const current = () => !controller.signal.aborted && scopeNow().generation === generation;
     setTemplateChoices({generation});
-    void request<{items:OwnSubmission[]}>('hub/submissions',{accountId,credentialId},controller.signal).then(result => {
+    void client.submissions({signal:controller.signal}).then(result => {
       if (!current()) return;
-      const latest=new Map<string,OwnSubmission>();
-      for(const item of result.items){
-        const previous=latest.get(item.templateId);
-        if(!previous||previous.version<item.version)latest.set(item.templateId,item);
-      }
-      setTemplateChoices({generation,items:[...latest.values()].sort((a,b)=>a.title.localeCompare(b.title))});
-    }).catch(cause => {if(current())setTemplateChoices({generation,error:errorText(cause)});});
+      setTemplateChoices({generation,items:submissionTargets(result).sort((a,b)=>a.title.localeCompare(b.title))});
+    }).catch(cause => {if(current())setTemplateChoices({generation,error:t(hubErrorMessage(cause))});});
     return () => controller.abort();
-  },[draftId,request,retryTemplates,scope.accountId,scope.credentialId,scope.generation,scopeNow]);
+  },[draftId,client,retryTemplates,scope.accountId,scope.credentialId,scope.generation,scopeNow,t]);
   const updateDraft = (item:Draft, expectedTask?:string) => setDraft(previous => {
     if (!previous||previous.id!==item.id)return expectedTask?previous:item;
     if (previous.revision>item.revision ||
@@ -116,7 +111,7 @@ export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, 
         .catch(()=>{/* Keep the visible state and allow explicit refresh. */}).finally(()=>{checking=false;});
     },5000);
     return()=>{controller.abort();window.clearInterval(timer);};
-  },[draft?.id,draft?.revision,draft?.submission?.state,draft?.submissionAttempt?.owner,request,scope.accountId,scope.credentialId,scope.generation,scopeNow]);
+  },[draft?.id,draft?.revision,draft?.submission?.state,draft?.submissionAttempt?.owner,request,scope.accountId,scope.credentialId,scope.generation,scopeNow,t]);
 
   const run = async (label:string, handler:(valid:()=>boolean,current:AccountScope)=>Promise<void>, accountSensitive=false) => {
     if (busy.current) return;
@@ -219,14 +214,13 @@ export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, 
   const modified = JSON.stringify(metadata)!==JSON.stringify(draft.metadata);
   const unresolvedSource = !submission && draft.submissionAttempt?.state!=='pending' && draft.sourceChanged && sourceDecision!==draft.id;
   const locked = Boolean(pending || submission || unresolvedSource || running || draft.submissionAttempt?.state==='pending');
-  const required = Boolean(metadata.title.trim() && metadata.license.trim());
+  const required = submissionMetadataReady(metadata);
   const target = metadata.templateId ?? '';
   const availableTemplates = templateChoices?.generation === scope.generation ? templateChoices : undefined;
   const selectedTemplate = availableTemplates?.items?.find(item=>item.templateId===target);
   const unconfirmedTarget = Boolean(target && !selectedTemplate);
   const blockedTarget = unconfirmedTarget && draft.submissionAttempt?.state!=='pending';
 
-  const states:Record<string,string> = {uploading:copy('等待上传','Awaiting upload'),processing:copy('正在构建和校验','Building and validating'),pending_review:copy('等待人工审核','Awaiting manual review'),published:copy('已发布','Published'),rejected:copy('未通过审核','Rejected'),failed:copy('构建失败','Build failed'),cancelled:copy('已取消','Cancelled')};
   return <section className="home-stack">
     <Button data-telemetry-id="studio.home.publish.back" variant="ghost" className="home-align-start" onClick={() => openDraft('')}><ArrowLeft/>{copy('返回草稿','Back to drafts')}</Button>
     <header><p className="home-kicker">{copy('发布副本','Publishing copy')} · {draft.revision}</p><h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1><p className="home-path">{draft.directory}</p></header>
@@ -296,26 +290,11 @@ export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, 
     </section>
     <section className="home-panel home-stack">
       <h2>{copy('投稿资料','Submission details')}</h2>
-      <form className="home-stack" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
-        <div className="home-fields">
-          <label>{copy('标题','Title')}<Input data-telemetry-id="studio.home.publish.title" maxLength={160} disabled={locked} value={metadata.title} onChange={event=>edit('title',event.target.value)}/></label>
-          <label>{copy('许可','License')}<Input data-telemetry-id="studio.home.publish.license" maxLength={100} disabled={locked} value={metadata.license} placeholder="CC BY 4.0" onChange={event=>edit('license',event.target.value)}/></label>
-        </div>
-        <label>{copy('说明','Description')}<Textarea data-telemetry-id="studio.home.publish.description" maxLength={4000} disabled={locked} value={metadata.description} onChange={event=>edit('description',event.target.value)}/></label>
-        <label>{copy('署名','Attribution')}<Input data-telemetry-id="studio.home.publish.attribution" maxLength={1000} disabled={locked} value={metadata.attribution} onChange={event=>edit('attribution',event.target.value)}/></label>
-        {externalLinksAllowed || metadata.externalSourceUrl ? <label>{copy('外部来源链接（可选）','External source link (optional)')}<Input data-telemetry-id="studio.home.publish.external-source-url" type="url" disabled={locked||!externalLinksAllowed} placeholder="https://github.com/…" value={metadata.externalSourceUrl??''} onChange={event=>edit('externalSourceUrl',event.target.value)}/></label> : null}
-        {!externalLinksAllowed&&metadata.externalSourceUrl&&<Button data-telemetry-id="studio.home.publish.clear-external-source-url" type="button" size="sm" variant="outline" disabled={locked} onClick={()=>edit('externalSourceUrl','')}>{copy('清除此草稿的外链','Clear the draft’s external link')}</Button>}
+      <form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
+        <SubmissionFields value={metadata} onChange={edit} disabled={locked} externalSourceLinksAllowed={externalLinksAllowed}/>
         {!submission && <>
-          <label>{copy('投稿到','Publish to')}
-            <select className="home-template-select" data-telemetry-id="studio.home.publish.template-target" disabled={locked}
-              value={target} onChange={event=>edit('templateId',event.target.value)}>
-              <option value="">{copy('新建模板','Create a new template')}</option>
-              {unconfirmedTarget&&<option value={target} disabled>{copy('草稿所选模板（尚未确认）','Draft’s selected template (unconfirmed)')}</option>}
-              {!!availableTemplates?.items?.length&&<optgroup label={copy('更新我的模板','Update one of my templates')}>
-                {availableTemplates.items.map(item=><option key={item.templateId} value={item.templateId}>{item.title} · V{item.version}</option>)}
-              </optgroup>}
-            </select>
-          </label>
+          <SubmissionTarget target={target} options={availableTemplates?.items??[]} disabled={locked}
+            unconfirmed={unconfirmedTarget} onChange={value=>edit('templateId',value)}/>
           {!scope.accountId&&<p>{copy('登录后可以更新你的模板。','Sign in to update your templates.')}</p>}
           {scope.accountId&&!availableTemplates?.items&&!availableTemplates?.error&&<p role="status">{copy('正在读取我的模板…','Loading your templates…')}</p>}
           {availableTemplates?.error&&<p role="alert">{availableTemplates.error} <Button type="button" size="sm" variant="outline"
@@ -331,7 +310,7 @@ export function Publishing({draftId, openDraft, request, copy, scope, scopeNow, 
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
       {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
-        <p role="status"><strong>{states[submission.state]??submission.state}</strong>{submission.job?.phase ? ' · '+submission.job.phase : ''}</p>
+        <p role="status"><SubmissionStatus state={submission.state} phase={submission.job?.phase}/></p>
         {submission.job?.errorCode && <p role="alert">{submission.job.errorCode}</p>}
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
         {!!submission.diagnostics?.length&&<details><summary>{copy('构建诊断','Build diagnostics')}</summary><ul>{submission.diagnostics.map((item,index)=><li key={index}>{item.phase} · {item.code}{item.message?' · '+item.message:''}</li>)}</ul></details>}

@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {nodeCommand} from '../../../scripts/node-command.mjs';
-import {readFile,writeFile,mkdir,rm} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rm,copyFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -28,3 +28,5 @@ const output=[
 ];
 await writeFile(resolve(root,'dist/studio.css'),output.join('\n'));
 await rm(temporary);
+
+await copyFile(resolve(root,'src/template-community/templates.css'),resolve(root,'dist/template-community.css'));

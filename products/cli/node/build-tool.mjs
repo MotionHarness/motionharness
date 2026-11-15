@@ -48,6 +48,7 @@ try {
   } else if (request.operation === 'home') {
     await build({configFile:false, logLevel:'error', define:{'process.env.NODE_ENV':JSON.stringify('production')}, resolve:{dedupe:['react','react-dom']}, build:{
       outDir:request.options.directory, emptyOutDir:false,
+      rolldownOptions:{output:{chunkFileNames:"chunks/[name]-[hash].js"}},
       lib:{entry:hostEntry('studio-home'), formats:['es'], fileName:()=>'studio-home.js', cssFileName:'studio-home'},
     }});
     result = {};

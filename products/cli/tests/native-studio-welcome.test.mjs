@@ -76,8 +76,15 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  t.after(()=>browser.close());
  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'no-preference'});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const templateId='2ed196eb-23da-4d2b-8343-61dd17c93270', versionId='d4c93723-81e5-405d-9031-fb5a207332f3';
+ const version={id:versionId,templateId,state:'published',createdAt:1,sourceSha256:'a'.repeat(64),manifestSha256:'b'.repeat(64),
+  version:1,title:'固定版本雪景',description:'雪景',license:'MIT',attribution:'作者',projectType:'standard'};
  await page.route('**/api/hub/catalog*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
- await page.goto(empty.url+'?lang=zh-CN');
+ await page.route('**/api/hub/template?*',route=>route.fulfill({json:{id:templateId,currentVersionId:versionId,ownerUserId:'creator',
+  coverUrl:'https://static.example.org/cover.png',version}}));
+ const pinned=await fixture.run('studio','home','--no-browser','--template','https://motionharness.top/templates/t/'+templateId+'/?version='+versionId,'--requirements','保留这次需求');
+ const pinnedUrl=new URL(pinned.url);pinnedUrl.searchParams.set('lang','zh-CN');
+ await page.goto(pinnedUrl.href);
  await ready(page);
  const demo=page.url();
  assert.notEqual(demo,regular.url);
@@ -111,7 +118,8 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await next();
  await step(page,{name:'export',heading:'收尾',target:'export',skip:'跳过'});
  await zh.getByRole('button',{name:'完成',exact:true}).click();
- await page.getByRole('heading',{name:'模板社区',exact:true}).waitFor();
+ await page.getByRole('heading',{name:version.title,exact:true}).waitFor();
+ assert.equal(await page.getByRole('textbox',{name:'你想怎么改？'}).inputValue(),'保留这次需求');
  await fixture.until(async()=>{try{return JSON.parse(await readFile(record,'utf8')).acknowledged;}catch{return false;}},'tutorial completion saved');
  assert.equal((await fetch(demo)).status,404,'the tutorial capability is revoked');
  assert.deepEqual(await readdir(join(fixture.env.MH_DAEMON_DIR,'tutorial')),[],'tutorial files released');
@@ -133,14 +141,14 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
  await welcome(page).getByRole('alert').getByText('Settings unavailable').waitFor();
  await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
- await page.getByRole('heading',{name:'模板社区',exact:true}).waitFor();
+ await page.locator('.hub-heading h1').waitFor().catch(async error=>{throw new Error('Expected catalog after skipping: '+(await page.locator('body').innerText()).slice(0,400),{cause:error});});
  assert.deepEqual(errors,[]);
 });
 
 test('interrupted tutorial cleanup leaves completion pending and only permits finishing the closed generation', {timeout:60000,skip:process.platform==='win32'||process.getuid?.()===0},async t=>{
  const fixture=await nativeFixture(t,'studio-welcome-cleanup',{firstUse:true});
  const home=(await fixture.run('studio','home','--no-browser')).url;
- const post=async (url,value={})=>await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+ const post=async (url,value={})=>await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Origin:new URL(url).origin},body:JSON.stringify(value)});
  const started=await (await post(new URL('api/tutorial/start',home))).json();
  const url=started.studioUrl;
  const state=await (await fetch(url+'/api/state')).json();

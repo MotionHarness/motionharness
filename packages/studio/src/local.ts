@@ -7,3 +7,5 @@ export { installStudioTelemetry } from './studio/ui-telemetry.js';
 export { createStudioTelemetryController, type StudioTelemetryController, type TelemetrySettings, type TelemetrySnapshot } from './studio/telemetry-controller.js';
 export { TelemetryControls } from './studio/TelemetryControls.js';
 export { useLocalExportCapabilities } from './studio/useLocalExportCapabilities.js';
+
+export {rememberTutorialHandoff, restoreTutorialHandoff} from './tutorial-handoff.js';

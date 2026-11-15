@@ -237,7 +237,15 @@ impl Manager {
                 .insert(header::REFERRER_POLICY, "no-referrer".parse()?);
             return Ok(response);
         }
-        if method == "GET" && matches!(route, "/studio-home.js" | "/studio-home.css") {
+        let home_chunk = route.strip_prefix("/chunks/").is_some_and(|name| {
+            name.strip_suffix(".js").is_some_and(|stem| {
+                !stem.is_empty()
+                    && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            })
+        });
+        if method == "GET"
+            && (matches!(route, "/studio-home.js" | "/studio-home.css") || home_chunk)
+        {
             let assets = self
                 .home
                 .assets
@@ -277,6 +285,8 @@ impl Manager {
                     | "account/status"
                     | "hub/catalog"
                     | "hub/template"
+                    | "hub/template-version"
+                    | "hub/capabilities"
                     | "hub/me"
                     | "hub/favorites"
                     | "hub/submissions"
@@ -299,7 +309,11 @@ impl Manager {
                 let site = crate::hub::site()?.to_string();
                 #[cfg(not(feature = "auth"))]
                 let site = "https://motionharness.top/".to_owned();
-                json!({"recent":self.entries.lock().await.recent(&self.origin),"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
+                #[cfg(feature = "auth")]
+                let api = crate::auth::configured_server(None).ok().map(|url|url.origin().ascii_serialization());
+                #[cfg(not(feature = "auth"))]
+                let api:Option<String> = None;
+                json!({"hubApiOrigin":api,"recent":self.entries.lock().await.recent(&self.origin),"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
             }
             "page" => json!({"ok":true}),
             "recent/open" => {
@@ -334,11 +348,12 @@ impl Manager {
             }
             #[cfg(feature = "auth")]
             action if action.starts_with("account/") || action.starts_with("hub/") => {
+                let studio_origin = self.origin.clone();
                 let action = action.to_owned();
                 let action_for_open = action.clone();
                 let result = self
                     .operations
-                    .spawn_blocking(move || crate::hub::studio(action.as_str(), &input))
+                    .spawn_blocking(move || crate::hub::studio(action.as_str(), &input, &studio_origin))
                     .await??;
                 if action_for_open == "hub/import" {
                     let mut result = result;
