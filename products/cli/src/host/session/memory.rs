@@ -59,6 +59,7 @@ fn schema_hash(active: &Active) -> String {
 }
 impl Session {
     pub(super) async fn restore_history(&self) {
+        if self.ephemeral.load(Ordering::SeqCst) { return; }
         let Some(manager) = self.manager.upgrade() else { return; };
         let _mutation = self.mutation.lock().await;
         let active = self.active.read().await;
@@ -67,6 +68,7 @@ impl Session {
         if let Some(history) = restored { *self.undo.lock().await = history; }
     }
     pub(super) async fn retain_history(&self) {
+        if self.ephemeral.load(Ordering::SeqCst) { return; }
         // Failed initialization must leave an earlier valid cache untouched.
         if !self.ready.borrow().as_ref().is_some_and(Result::is_ok) { return; }
         let Some(manager) = self.manager.upgrade() else { return; };

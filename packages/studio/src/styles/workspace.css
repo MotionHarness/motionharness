@@ -421,7 +421,7 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   .studio-stage-float { grid-template-columns: minmax(0, 1fr); }
   .studio-stage-float > .studio-stage-hud { grid-column: 1; grid-row: 1; }
   .studio-stage-float > .studio-agent-row { grid-column: 1; grid-row: 2; }
-  .studio-workspace-shell[data-mode="standard"] .studio-board-shell { --studio-monitor-bottom: 154px; }
+  .studio-workspace-shell[data-mode="standard"] .studio-board-shell { --studio-monitor-bottom: 166px; }
 }
 .studio-workspace-shell[data-compact="true"] .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) var(--studio-timeline-row); }
 .studio-workspace-shell[data-compact="true"] .studio-toolrail { grid-row: 1; }

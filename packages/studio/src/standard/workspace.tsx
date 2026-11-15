@@ -89,6 +89,9 @@ interface Actions {
   features:StudioFeatures;
   hostActions?:ReactNode;
   acknowledgeWelcome?():Promise<void>;
+  managedTutorial?:boolean;
+  onStartQuickStart?():void;
+  onTemplateCommunity?():void;
   track?(work:Promise<void>):Promise<void>;
   flushWrites():Promise<void>;
   command(path:string,body:Record<string,unknown>):Promise<StandardState>;
@@ -246,14 +249,14 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
       editor={splitMarker?{id:splitMarker.id,close:dialogs.closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={dialogs.types} revision={state.document.revision} locked={locked} creation={dialogs.marker.markerCreation} registerSave={dialogs.marker.registerMarkerSave} select={time=>actions.playback({type:'seek',time})} close={close} command={actions.command} {...dialogs.access}/>} : undefined}
-    ><AiMarkerProvider value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
+    ><AiMarkerProvider agentHook={!actions.managedTutorial} value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
       hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
       hostActions={<>{actions.telemetry&&<TelemetryControls controller={actions.telemetry}/>}{actions.hostActions}</>}
-      acknowledgeWelcome={actions.acknowledgeWelcome}
+      acknowledgeWelcome={actions.acknowledgeWelcome} managedTutorial={actions.managedTutorial} onStartQuickStart={actions.onStartQuickStart} onTemplateCommunity={actions.onTemplateCommunity}
       quickStartReady={monitor.phase==='normal'}
-      locked={locked} projectBusy={locked} onExportProject={!actions.features.projectFiles?undefined:()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
-      onLaunchProject={actions.features.projectFiles?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
-      onReopenProject={actions.features.projectFiles?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
+      locked={locked} projectBusy={locked} onExportProject={!actions.features.projectFiles||actions.managedTutorial?undefined:()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
+      onLaunchProject={actions.features.projectFiles&&!actions.managedTutorial?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
+      onReopenProject={actions.features.projectFiles&&!actions.managedTutorial?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
       saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={savePhase} tone={tone}/>}
       exportStatus={features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}
       actions={<>
@@ -360,6 +363,13 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     cancelPending(){interactions?.cancelPending();},
     clearSelection(){interactions?.clearSelection();},
     hasPending(){return Boolean(interactions?.pending);},
+    async prepareArchive(){
+      await interactions?.prepareArchive();
+      if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
+      await audioLayout.flush();
+      await actions.flushWrites();
+      if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
+    },
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
         // Open marker forms can be read-only in practice. Protect their changes,

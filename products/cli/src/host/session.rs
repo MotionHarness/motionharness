@@ -20,7 +20,10 @@ mod updates;
 mod standard_audio;
 mod standard_preview;
 mod studio_control;
-mod studio_welcome;
+pub(crate) mod studio_welcome;
+mod home;
+#[cfg(feature = "auth")]
+mod publication;
 use super::{
     assets::Assets,
     browser::{self, Chrome},
@@ -55,6 +58,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 pub struct Manager {
     pub software_updates: Arc<super::software_updates::Service>,
     sessions: Mutex<HashMap<PathBuf, Arc<Session>>>,
+    home: home::Home,
     pub(super) entries: Mutex<super::project_entries::ProjectEntries>,
     histories: Mutex<memory::HistoryCache>,
     stopping: AtomicBool,
@@ -69,6 +73,7 @@ impl Manager {
         Self {
             software_updates: Arc::new(super::software_updates::Service::default()),
             sessions: Mutex::new(HashMap::new()),
+            home: home::Home::new(),
             entries: Mutex::new(super::project_entries::ProjectEntries::default()),
             histories: Mutex::new(memory::HistoryCache::default()),
             stopping: AtomicBool::new(false),
@@ -78,6 +83,9 @@ impl Manager {
             operations: TaskTracker::new(),
             cancel: CancellationToken::new(),
         }
+    }
+    pub(super) fn load_home_capability(&mut self,directory:&Path)->Result<()> {
+        self.home.load_token(directory)
     }
     pub async fn open(self: &Arc<Self>, directory: &Path) -> Result<Value> {
         self.open_with_options(directory, false, false).await
@@ -185,12 +193,12 @@ impl Manager {
         json!({"sessions":result,"historyCache":self.histories.lock().await.status()})
     }
     pub async fn get_token(&self, token: &str) -> Option<Arc<Session>> {
-        self.sessions
-            .lock()
-            .await
-            .values()
-            .find(|session| session.token == token)
-            .cloned()
+        if let Some(tutorial) = self.home.tutorial.lock().await.as_ref().filter(|session| session.token == token) {
+            return Some(tutorial.clone());
+        }
+        #[cfg(feature = "auth")]
+        if let Some(session) = self.home.verifications.lock().await.get(token) { return Some(session.clone()); }
+        self.sessions.lock().await.values().find(|session| session.token == token).cloned()
     }
     pub async fn close(&self, id: &str) -> Result<Value> {
         self.close_idle_safe(id).await
@@ -198,11 +206,17 @@ impl Manager {
     pub async fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         self.cancel.cancel();
+        if let Some(demo) = self.home.tutorial.lock().await.take() { demo.close().await; }
         for session in self.sessions.lock().await.values() {
             session.cancel.cancel();
         }
         self.operations.close();
         self.operations.wait().await;
+        #[cfg(feature="auth")]
+        {
+            let previews=self.home.verifications.lock().await.drain().map(|(_,session)|session).collect::<Vec<_>>();
+            futures::future::join_all(previews.iter().map(|session|session.close())).await;
+        }
         let sessions = self
             .sessions
             .lock()
@@ -231,6 +245,9 @@ enum RuntimeOperation<'a> {
 
 pub struct Session {
     maintenance: AtomicBool,
+    tutorial_directory: Option<tempfile::TempDir>,
+    ephemeral: AtomicBool,
+    publication_preview: Option<Arc<tempfile::TempDir>>,
     recovery: Recovery,
     pub id: String,
     activity: lifecycle::Activity,
@@ -347,6 +364,9 @@ impl Session {
         let (ready, _) = watch::channel(None);
         Ok(Self {
             maintenance: AtomicBool::new(false),
+            tutorial_directory: None,
+            ephemeral: AtomicBool::new(false),
+            publication_preview: None,
             recovery,
             id,
             activity: lifecycle::Activity::default(),
@@ -735,8 +755,24 @@ impl Session {
         }
     }
     async fn route_request(self: &Arc<Self>, path: &str, request: Request<Body>, observed: &telemetry::RequestTelemetry) -> Result<Response> {
+        if path == "/api/studio/welcome/acknowledge" && request.method() == "POST" {
+            if self.tutorial_directory.is_none() { bail!("Welcome completion belongs to the managed tutorial"); }
+            to_bytes(request.into_body(),4096).await?;
+            let manager = self.manager.upgrade().context("Daemon is stopping")?;
+            // This route owns no task token or activity lease: close waits for
+            // all other tutorial work before it can acknowledge completion.
+            return Ok(Json(manager.finish_tutorial(Some(&self.id)).await?).into_response());
+        }
         if self.cancel.is_cancelled() {
             bail!("Session is closing");
+        }
+        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/studio/publish/create") {
+            bail!("Practice actions stay in the tutorial");
+        }
+        if self.publication_preview.is_some() && request.method() == "POST" &&
+            !matches!(path, "/api/studio/attach" | "/api/studio/report" | "/api/clients/retain" | "/api/clients/release" |
+                "/api/preview/prepare" | "/api/preview/ack" | "/api/studio/preferences") {
+            bail!("This is a read-only publication preview");
         }
         if let Some(operation) = path.strip_prefix("/api/software-update/") {
             let method = request.method().as_str();
@@ -855,9 +891,18 @@ impl Session {
             }
             if path == "/" || path.is_empty() || path == "/probe" && self.capture_probe.load(Ordering::SeqCst) {
                 let preview = path == "/probe" || url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key, value)| key == "telemetry" && value == "preview");
-                let welcome = if !preview && tokio::task::spawn_blocking(studio_welcome::pending).await.unwrap_or(false) {
-                    "<meta name=\"mh-studio-welcome\" content=\"pending\">"
-                } else { "" };
+                let mut welcome = String::new();
+                if !preview {
+                    if let Some(manager) = self.manager.upgrade() {
+                        welcome = format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url());
+                    }
+                    if self.publication_preview.is_some() {
+                        welcome.push_str("<meta name=\"mh-studio-publication-preview\" content=\"true\">");
+                    }
+                    if self.tutorial_directory.is_some() {
+                        welcome.push_str("<meta name=\"mh-studio-welcome\" content=\"pending\"><meta name=\"mh-studio-tutorial\" content=\"demo\">");
+                    }
+                }
                 let _guard = self.mutation.lock().await;
                 let state = self.state().await?;
                 let client = uuid::Uuid::new_v4();
@@ -867,7 +912,7 @@ impl Session {
                 } else {
                     self.studios.lock().await.register(&client.to_string(), super::studio::now())?;
                 }
-                if !preview && crate::telemetry::endpoint().is_some() {
+                if !preview && !self.ephemeral.load(Ordering::SeqCst) && crate::telemetry::endpoint().is_some() {
                     self.studio_visitors.lock().await.insert(client.to_string());
                     crate::telemetry::record_project(&self.root, &self.id, "studio.connected", json!({"source":"studio","client_id":client.to_string()}));
                 }
@@ -901,6 +946,7 @@ impl Session {
                 return Ok(Json(crate::marker_context::snapshot(&self.root, document)?).into_response());
             }
             if path == "/api/agent-sync" {
+                if self.tutorial_directory.is_some() { bail!("Agent context is isolated from tutorial practice"); }
                 let status = tokio::task::spawn_blocking(crate::agent_hooks::status).await??;
                 return Ok(Json(status).into_response());
             }
@@ -1033,9 +1079,13 @@ impl Session {
                 let status = tokio::task::spawn_blocking(move || crate::agent_hooks::update(&input)).await??;
                 return Ok(Json(status).into_response());
             }
-            if path == "/api/studio/welcome/acknowledge" {
-                tokio::task::spawn_blocking(studio_welcome::acknowledge).await??;
-                return Ok(Json(json!({"acknowledged":true})).into_response());
+            #[cfg(feature = "auth")]
+            if path == "/api/studio/publish/create" {
+                let manager = self.manager.upgrade().context("Daemon is stopping")?;
+                let root = self.root.clone();
+                let _guard = self.mutation.lock().await;
+                let result = tokio::task::spawn_blocking(move || crate::publish::create(&root)).await??;
+                return Ok(Json(json!({"homeUrl":format!("{}?tab=publish&draft={}",manager.home_url(),result["id"].as_str().unwrap())})).into_response());
             }
             if path == "/api/project/launch" {
                 let manager = self.manager.upgrade().context("Daemon is stopping")?;

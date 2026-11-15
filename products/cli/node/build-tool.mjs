@@ -4,6 +4,7 @@
 import { buildCompositionPlatform, buildReactComposition, buildStandardProject } from '@motionharness/builder';
 import { fileURLToPath } from 'node:url';
 import { relative } from 'node:path';
+import { build } from 'vite';
 import { existsSync, realpathSync } from 'node:fs';
 
 console.log = (...values) => console.error(...values);
@@ -44,6 +45,12 @@ try {
   let result;
   if (request.operation === 'platform') {
     result = await buildCompositionPlatform(request.options);
+  } else if (request.operation === 'home') {
+    await build({configFile:false, logLevel:'error', define:{'process.env.NODE_ENV':JSON.stringify('production')}, resolve:{dedupe:['react','react-dom']}, build:{
+      outDir:request.options.directory, emptyOutDir:false,
+      lib:{entry:hostEntry('studio-home'), formats:['es'], fileName:()=>'studio-home.js', cssFileName:'studio-home'},
+    }});
+    result = {};
   } else if (request.operation === 'standard') {
     result = await buildStandardProject({ ...request.options, hostEntries: Object.fromEntries(['studio','frame','execution','export','preview'].map(name => [name, hostEntry(`standard/${name}`)])) });
   } else if (request.operation === 'composition') {

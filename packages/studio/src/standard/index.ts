@@ -50,8 +50,8 @@ export interface StandardStudioOptions {
 }
 
 type Local={
-  api:string;base:string;stableEntry?:string;telemetry:StudioTelemetryController;stopTelemetry():void;
-  renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void})=>ReactNode;
+  api:string;base:string;stableEntry?:string;telemetry?:StudioTelemetryController;stopTelemetry():void;
+  renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void;prepare():Promise<void>;preparePublish():Promise<void>})=>ReactNode;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
@@ -61,9 +61,11 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   initializeBrowserI18n();
   const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
   const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
-  const telemetry=createStudioTelemetryController(api);
-  const stopCollecting=installStudioTelemetry(telemetry);
-  const stopTelemetry=()=>{stopCollecting();telemetry.dispose();};
+  const practice = Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));
+  const publication = Boolean(document.querySelector('meta[name="mh-studio-publication-preview"][content="true"]'));
+  const telemetry=practice||publication?undefined:createStudioTelemetryController(api);
+  const stopCollecting=telemetry?installStudioTelemetry(telemetry):undefined;
+  const stopTelemetry=()=>{stopCollecting?.();telemetry?.dispose();};
   const entry=document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content;
   const stableEntry=entry?.startsWith('/projects/')?entry:undefined;
   const transport=createStudioTransport(api);
@@ -78,7 +80,7 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
   const project=createProjectSession({id:base,transport,content:{},initialState:state,clientId:client,pollInterval:400});
   const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base}),clientId:client,
     urls:{storageKey:base,asset:reference=>`${api}/assets/${reference.$asset}`,exportArtifact:id=>`${api}/exports/${id}/artifact`},
-    product:'local'},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions});
+    product:publication?'publication-preview':'local'},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions});
   addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   addEventListener('pagehide',()=>studio.dispose(),{once:true});
 }
@@ -366,10 +368,27 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     if(signal.aborted||state.generation!==generation)return;
     return audio=createStandardAudio(tracks,signal);
   };
+  const managedTutorial = !!local && !!document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]');
+  const homeValue=local&&document.querySelector<HTMLMetaElement>('meta[name="mh-studio-home"]')?.content;
+  const home=homeValue?new URL(homeValue,location.href):undefined;
+  const tutorialUrl=home?.origin===location.origin?new URL('?tutorial=1',home):undefined;
+  const communityUrl=home?.origin===location.origin?new URL('?tab=community',home):undefined;
+  const openHome=async(url:URL)=>{pause();await workspace?.prepareProjectReopen();location.assign(url);};
   workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
-    request:call,command:mutate,exports,telemetry:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
-    hostActions:!features.hostExtensions?undefined:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,navigate:url=>{recovery?.dispose();location.assign(url);}}):host.hostActions,
-    acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{await call('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined,
+    request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
+    hostActions:!features.hostExtensions?undefined:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},preparePublish:async()=>{pause();await workspace?.prepareArchive();},navigate:url=>{recovery?.dispose();location.assign(url);}}):host.hostActions,
+    managedTutorial,
+    onStartQuickStart:features.hostExtensions&&!managedTutorial&&tutorialUrl?()=>void openHome(tutorialUrl).catch(failure):undefined,
+    onTemplateCommunity:features.hostExtensions&&!managedTutorial&&communityUrl?()=>void openHome(communityUrl).catch(failure):undefined,
+    acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{
+      const result=await call<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
+      if(managedTutorial){
+        const destination=new URL(result.homeUrl??'?tab=community',home);
+        if(destination.origin!==location.origin||destination.pathname!==home?.pathname)throw new Error('Invalid Studio homepage address');
+        try {const id=JSON.parse(sessionStorage.getItem('mh-studio-handoff-id')??'null');if(typeof id==='string')destination.searchParams.set('handoff',id);} catch {/* Optional handoff state. */}
+        location.replace(destination);
+      }
+    }:undefined,
     annotate:(x,y)=>{const bounds=stage.getBoundingClientRect();const inside=x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;editMarker(undefined,inside?{x:(x-bounds.left)*state.document.settings.width/bounds.width,y:(y-bounds.top)*state.document.settings.height/bounds.height}:undefined);},
     playback:controlPlayback,loadAudio,audioTracks,
     proMarker:active=>{if(active&&!features.agent)return;proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},

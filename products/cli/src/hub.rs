@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs::File,
+    fs::{self, File},
     io::{BufReader, Read},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use url::Url;
@@ -62,17 +62,21 @@ struct UploadGrant {
     headers: BTreeMap<String, String>,
 }
 
-struct Hub {
+pub(crate) struct Hub {
+    server: Url,
     base: Url,
-    token: String,
+    token: Option<String>,
     agent: ureq::Agent,
 }
 impl Hub {
     fn open(matches: &ArgMatches) -> Result<Self> {
-        let server = crate::auth::server(matches)?;
-        let token = crate::auth::saved_token(&server)?;
+        Self::connect(crate::auth::server(matches)?, true)
+    }
+    pub(crate) fn connect(server: Url, authenticated: bool) -> Result<Self> {
+        let token = authenticated.then(|| crate::auth::saved_token(&server)).transpose()?;
         Ok(Self {
             base: server.join("/v1/hub/")?,
+            server,
             token,
             agent: ureq::AgentBuilder::new()
                 .redirects(0)
@@ -81,13 +85,13 @@ impl Hub {
                 .build(),
         })
     }
-    fn call(&self, method: &str, path: &str, body: Option<&Value>, key: Option<&str>) -> Result<Value> {
+    pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>, key: Option<&str>) -> Result<Value> {
         let url = self.base.join(path)?;
         let mut request = self
             .agent
             .request(method, url.as_str())
-            .set("Accept", "application/json")
-            .set("Authorization", &format!("Bearer {}", self.token));
+            .set("Accept", "application/json");
+        if let Some(token) = &self.token { request = request.set("Authorization", &format!("Bearer {token}")); }
         if let Some(key) = key {
             request = request.set("Idempotency-Key", key);
         }
@@ -98,8 +102,9 @@ impl Hub {
             None => request.call(),
         };
         match result {
-            Ok(response) => serde_json::from_reader(response.into_reader().take(MAX_RESPONSE))
+            Ok(response) if (200..300).contains(&response.status()) => serde_json::from_reader(response.into_reader().take(MAX_RESPONSE))
                 .map_err(|_| failure("invalid_response", "MotionHarness returned an invalid response.", 0)),
+            Ok(_) => Err(failure("invalid_response", "Unexpected redirect from MotionHarness.", 0)),
             Err(ureq::Error::Status(status, response)) => {
                 let body: Value = serde_json::from_reader(response.into_reader().take(64 * 1024))
                     .unwrap_or_default();
@@ -117,15 +122,30 @@ impl Hub {
             Err(ureq::Error::Transport(_)) => Err(network()),
         }
     }
-    fn get(&self, path: &str) -> Result<Value> {
+    pub(crate) fn server_origin(&self) -> &str { self.server.as_str() }
+    pub(crate) fn owner(&self, expected: Option<&str>, credential: Option<&str>) -> Result<String> {
+        let token = self.token.as_deref().context("Sign in to MotionHarness first")?;
+        let (owner, current_credential) = crate::auth::token_identity(&self.server, token)?;
+        ensure!(credential.is_none_or(|expected| expected == current_credential), "The displayed MotionHarness authorization changed; reload your account");
+        ensure!(expected.is_none_or(|expected| expected == owner), "The active MotionHarness account changed");
+        self.check_credential()?;
+        Ok(owner)
+    }
+    pub(crate) fn check_credential(&self) -> Result<()> {
+        if let Some(token) = self.token.as_deref() {
+            ensure!(crate::auth::saved_token(&self.server).is_ok_and(|current| current == token), "MotionHarness authorization changed; retry under the current account");
+        }
+        Ok(())
+    }
+    pub(crate) fn get(&self, path: &str) -> Result<Value> {
         self.call("GET", path, None, None)
     }
-    fn post(&self, path: &str) -> Result<Value> {
+    pub(crate) fn post(&self, path: &str) -> Result<Value> {
         self.call("POST", path, Some(&json!({})), None)
     }
 }
 
-fn submission_path(id: &str) -> Result<String> {
+pub(crate) fn submission_path(id: &str) -> Result<String> {
     ensure!(
         !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
         "Invalid submission ID"
@@ -133,7 +153,7 @@ fn submission_path(id: &str) -> Result<String> {
     Ok(format!("submissions/{id}"))
 }
 
-fn source(path: &Path) -> Result<(u64, String)> {
+pub(crate) fn source(path: &Path) -> Result<(u64, String)> {
     ensure!(
         path.extension()
             .and_then(|e| e.to_str())
@@ -288,9 +308,58 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         "sourceBytes": bytes,
         "sourceSha256": sha256,
     });
-    let key = uuid::Uuid::new_v4().to_string();
-    let created = hub.call("POST", "submissions", Some(&request), Some(&key))?;
+    let mut request = request;
+    if let Some(value) = matches.get_one::<String>("external-source-url").map(|value|value.trim()).filter(|value|!value.is_empty()) {
+        request["externalSourceUrl"] = json!(value);
+    }
+    let owner = hub.owner(None,None)?;
+    let key = request_key(hub, &owner, &request, matches.get_flag("new-attempt"))?;
+    let accepted = submit_package(hub, path, &request, &key)?;
+    if matches.get_flag("no-wait") {
+        return report(hub, accepted);
+    }
+    wait(hub, accepted)
+}
+
+/// This survives a missing response, including process termination. Explicitly
+/// changed package bytes or metadata address a different request.
+fn request_key(hub: &Hub, owner: &str, request: &Value, new_attempt: bool) -> Result<String> {
+    let directory = crate::platform::settings_directory()?.join("hub-requests");
+    crate::platform::private_directory(&directory)?;
+    let lock = crate::platform::lock_file_in_private_directory(&directory.join("requests.lock"))?;
+    fs2::FileExt::lock_exclusive(&lock)?;
+    let identity = crate::host::files::hash(&serde_json::to_vec(&json!([hub.server.as_str(), request]))?);
+    let path = directory.join(format!("{identity}.json"));
+    if new_attempt {
+        let key = uuid::Uuid::new_v4().to_string();
+        crate::host::files::atomic_json(&path, &json!({"key":key,"owner":owner}))?;
+        return Ok(key);
+    }
+    match fs::read(&path) {
+        Ok(bytes) => {
+            let value: Value = serde_json::from_slice(&bytes)?;
+            ensure!(value["owner"] == owner, "This submission attempt is bound to a different account");
+            Ok(value["key"].as_str().context("Missing submission request key")?.into())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let key = uuid::Uuid::new_v4().to_string();
+            crate::host::files::atomic_json(&path, &json!({"key":key,"owner":owner}))?;
+            Ok(key)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str) -> Result<Value> {
+    let bytes = request["sourceBytes"].as_u64().context("Missing package size")?;
+    let actual = source(path)?;
+    ensure!(actual.0 == bytes && request["sourceSha256"] == actual.1, "The frozen VMG has changed");
+    hub.check_credential()?;
+    let created = hub.call("POST", "submissions", Some(request), Some(key))?;
     let base = submission_path(created["id"].as_str().unwrap_or_default())?;
+    // An earlier attempt may have completed even when its response was lost.
+    let current = hub.get(&base)?;
+    if current["state"] != "uploading" { hub.check_credential()?; return Ok(current); }
     eprintln!("{}", json!({"status": "uploading", "submissionId": created["id"], "bytes": bytes}));
     let grant: UploadGrant = serde_json::from_value(hub.post(&format!("{base}/upload"))?)
         .map_err(|_| failure("invalid_response", "MotionHarness returned an invalid upload grant.", 0))?;
@@ -303,17 +372,151 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         failure("upload_expired", "The upload grant expired. Run the command again.", 0)
     );
     upload(path, bytes, &grant)?;
+    hub.check_credential()?;
     let accepted = hub.post(&format!("{base}/complete"))?;
-    if matches.get_flag("no-wait") {
-        return report(hub, accepted);
+    hub.check_credential()?;
+    Ok(accepted)
+}
+
+pub(crate) fn upload_limit(server: Option<String>) -> Option<u64> {
+    let base=crate::auth::configured_server(server).ok()?;
+    let mut hub=Hub::connect(base,false).ok()?;
+    hub.agent=ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(3)).build();
+    hub.get("capabilities").ok()?["maxUploadBytes"].as_u64().filter(|bytes|*bytes>0)
+}
+
+pub(crate) fn site() -> Result<Url> {
+    let value = std::env::var("MH_HUB_SITE_URL").unwrap_or_else(|_| "https://motionharness.top".into());
+    let url = upload_url(&value)?;
+    ensure!(url.path() == "/" && url.query().is_none() && url.fragment().is_none(), "Template site must be an origin");
+    Ok(url)
+}
+
+pub(crate) fn template_path(template: &str, version: Option<&str>) -> Result<String> {
+    let id = |value: &str| !value.is_empty() && value.len() <= 64 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    ensure!(id(template) && version.is_none_or(id), "Invalid template or version ID");
+    Ok(match version {
+        Some(version) => format!("templates/{template}/versions/{version}"),
+        None => format!("templates/{template}"),
+    })
+}
+
+fn fixed_path(link: &str, website: &Url) -> Result<String> {
+    let url = Url::parse(link).context("Use a fixed-version template link from MotionHarness")?;
+    ensure!(url.origin() == website.origin() && url.username().is_empty() && url.password().is_none() && url.fragment().is_none(), "Use a fixed-version link from the configured MotionHarness website");
+    let parts: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
+    ensure!(parts.len() == 4 && parts[1..3] == ["templates", "t"], "Unknown template link");
+    let mut query = url.query_pairs();
+    let (key, version) = query.next().context("Template link must include a fixed version")?;
+    ensure!(key == "version" && query.next().is_none(), "Template link must identify one fixed version");
+    template_path(parts[3], Some(&version))
+}
+
+pub(crate) fn fixed_template(link: &str) -> Result<(String,String)> {
+    let path = fixed_path(link,&site()?)?;
+    let parts:Vec<_>=path.split('/').collect();
+    Ok((parts[1].into(),parts[3].into()))
+}
+
+pub(crate) fn grant(hub: &Hub, link: &str) -> Result<Value> {
+    let route = fixed_path(link, &site()?)?;
+    let grant = hub.post(&format!("{route}/download"))?;
+    hub.check_credential()?;
+    Ok(grant)
+}
+
+pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<Value> {
+    let path = fixed_path(link, &site()?)?;
+    let parent = destination.parent().context("Choose a new directory with an existing parent")?.canonicalize()?;
+    let name = destination.file_name().context("Choose a project directory name")?;
+    let directory = parent.join(name);
+    ensure!(!directory.exists(), "Choose a new directory; the existing project will not be overwritten");
+    let grant = grant(hub, link)?;
+    let url = upload_url(grant["url"].as_str().context("Download address missing")?)?;
+    let bytes = grant["sourceBytes"].as_u64().filter(|n| *n > 0 && *n <= u64::from(u32::MAX)).context("Invalid template download size")?;
+    let sha = grant["sourceSha256"].as_str().filter(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit())).context("Invalid template checksum")?;
+    let mut temp = tempfile::Builder::new().prefix(".mh-template-").suffix(".vmg").tempfile_in(&parent)?;
+    let response = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(900)).timeout_connect(Duration::from_secs(10)).build().get(url.as_str()).call().context("Download template package")?;
+    ensure!(response.status() == 200, "Template download did not return the source package");
+    let count = std::io::copy(&mut response.into_reader().take(bytes + 1), &mut temp)?;
+    ensure!(count == bytes && source(temp.path())?.1 == sha, "Template download failed its size/checksum verification");
+    let token=hub.token.as_deref().context("Sign in to MotionHarness before importing")?;
+    let fields: Vec<_> = path.split('/').collect();
+    let mut receipt=crate::host::archive::open_guarded(temp.path(),&directory,|staging,commit|{
+        crate::host::files::atomic_json(&staging.join(".mh/template-origin.json"), &json!({"link":link,"templateId":fields[1],"versionId":fields[3],"sha256":sha}))?;
+        crate::auth::while_token_current(&hub.server,token,commit)
+    })?;
+    receipt["template"] = json!({"link":link,"templateId":fields[1],"versionId":fields[3]});
+    Ok(receipt)
+}
+
+pub(crate) fn studio(action: &str, input: &Value) -> Result<Value> {
+    if let Some(action) = action.strip_prefix("account/") { return crate::auth::studio_account(action); }
+    let server = crate::auth::configured_server(None)?;
+    let authenticated = !matches!(action, "hub/catalog" | "hub/template");
+    let hub = Hub::connect(server, authenticated)?;
+    if authenticated {
+        let credential=input["credentialId"].as_str().context("Refresh your MotionHarness authorization before continuing")?;
+        let account=input["accountId"].as_str().context("Sign in to MotionHarness first")?;
+        hub.owner(Some(account),Some(credential))?;
     }
-    wait(hub, accepted)
+    let string = |key: &str| input[key].as_str().with_context(|| format!("Missing {key}"));
+    let result = match action {
+        "hub/catalog" => {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            for (key,field) in [("q","query"),("projectType","projectType"),("cursor","cursor"),("limit","limit")] {
+                if let Some(value) = input[field].as_str().filter(|s| !s.is_empty()) { query.append_pair(key, value); }
+            }
+            hub.get(&format!("templates?{}", query.finish()))?
+        }
+        "hub/template" => {
+            let template=string("templateId")?;
+            let mut card=hub.get(&template_path(template,None)?)?;
+            if let Some(version)=input["versionId"].as_str().filter(|version| card["currentVersionId"]!=*version) {
+                let pinned=hub.get(&template_path(template,Some(version))?)?;
+                ensure!(pinned["id"]==version && pinned["templateId"]==template,"Invalid fixed template version receipt");
+                card["version"]=pinned; card["coverUrl"]=Value::Null;
+            }
+            card
+        },
+        "hub/me" => hub.get("me")?,
+        "hub/submissions" => hub.get("submissions")?,
+        "hub/favorites" => hub.get("favorites")?,
+        "hub/favorite" => hub.call("POST", &format!("{}/favorite", template_path(string("templateId")?, None)?), Some(&json!({"saved":input["saved"].as_bool().context("Missing saved state")?})), None)?,
+        "hub/download" => grant(&hub, string("link")?)?,
+        "hub/import" => {
+            let directory = Path::new(string("directory")?);
+            ensure!(directory.is_absolute(), "Choose an absolute path to a new project directory");
+            import_files(&hub, string("link")?, directory)?
+        }
+        "hub/preview" => {
+            let path = template_path(string("templateId")?, Some(string("versionId")?))?;
+            let result = hub.get(&format!("{path}/runtime"))?;
+            let entry = upload_url(result["entryUrl"].as_str().context("Preview entry address missing")?)?;
+            ensure!(entry.origin() != hub.server.origin() && entry.origin() != site()?.origin(), "Preview must run on its isolated origin");
+            result
+        }
+        _ => anyhow::bail!("Unknown template community action"),
+    };
+    if action != "hub/import" { hub.check_credential()?; }
+    Ok(result)
 }
 
 pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
     let hub = Hub::open(matches)?;
     let id = || submission_path(matches.get_one::<String>("submission").unwrap());
     match command {
+        "import" => {
+            let destination = PathBuf::from(matches.get_one::<String>("directory").unwrap());
+            let destination = if destination.is_absolute() { destination } else { std::env::current_dir()?.join(destination) };
+            let mut receipt = import_files(&hub, matches.get_one::<String>("input").unwrap(), &destination)?;
+            let open = crate::host::daemon::ensure().and_then(|daemon| crate::host::daemon::request(&daemon, "POST", "/daemon/sessions/open", Some(json!({"directory":receipt["directory"],"autoBrowser":std::env::var("MH_NO_BROWSER").as_deref()!=Ok("1")}))));
+            match open {
+                Ok(open) => { receipt["studioUrl"] = open["url"].clone(); receipt["browser"] = open["browser"].clone(); }
+                Err(error) => { receipt["openError"] = json!(format!("{error:#}")); receipt["next"] = json!("Open the imported project with mh open --project <directory>."); }
+            }
+            crate::cli::output(&receipt)
+        }
         "submit" => submit(&hub, matches),
         "status" => report(&hub, hub.get(&id()?)?),
         "list" => {

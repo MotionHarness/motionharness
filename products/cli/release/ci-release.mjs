@@ -174,14 +174,15 @@ function validatePackage(actual, item, build, platform) {
   } else if (item.name === bridgePackageName) {
     validateBridgePackage(actual, item.version);
   } else {
-    assert.equal(Object.keys(manifest.scripts ?? {}).length, 0, 'CLI packages must not execute lifecycle scripts');
     if (item.name === entryPackageName) {
+      assert.deepEqual(manifest.scripts, { postinstall: 'node bin/install-studio.mjs' }, 'Unexpected CLI lifecycle scripts');
       assert.deepEqual(manifest.optionalDependencies, Object.fromEntries(platformIds.map(id => [platforms[id], item.version])));
       assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']); assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
       assert.equal(manifest.bin.mh, 'bin/mh');
-      for (const path of ['bin/mh', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) assert(files.has(path), `Missing entry file ${path}`);
+      for (const path of ['bin/mh', 'bin/install-studio.mjs', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) assert(files.has(path), `Missing entry file ${path}`);
       assert(files.get('bin/mh').mode & 0o111, 'CLI entry lost executable mode');
     } else {
+      assert.equal(Object.keys(manifest.scripts ?? {}).length, 0, 'Native packages must not execute lifecycle scripts');
       const binary = `bin/${platform.binary}`;
       assert.deepEqual(manifest.os, [platform.os]); assert.deepEqual(manifest.cpu, [platform.cpu]);
       assert.deepEqual(manifest.libc, platform.libc ? [platform.libc] : undefined);

@@ -39,6 +39,8 @@
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  .studio-monitor-feedback{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px);z-index:44;pointer-events:none}
  .studio-monitor-status{position:absolute;left:12px;bottom:-28px;z-index:46;width:max-content;max-width:min(360px,calc(100% - 24px));color:var(--studio-ink-2);font:500 11px/1.4 var(--studio-sans);pointer-events:auto}
+ /* Leave the Standard frame counter below the picture clear of the feedback row. */
+ :scope[data-mode="standard"]:not([data-pro-workflow]) .studio-monitor-status{bottom:-50px}
  .studio-monitor-status[role="status"]{min-height:24px;display:flex;align-items:center;padding-inline:6px;pointer-events:none}
  .studio-monitor-status[data-updated]{gap:5px;color:var(--studio-orange-label)}
  .studio-monitor-status[data-updated]::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}

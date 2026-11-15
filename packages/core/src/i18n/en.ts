@@ -342,6 +342,7 @@ export default {
   "没有匹配的图层，试试其他关键词或清除筛选。": "No matching layers. Try another keyword or clear the filters.",
   "请读取工程中的 AI 标记，按评论逐项修改。": "Read the AI markers in this project and address each comment.",
   "快速上手": "Get started",
+  "发布副本预览 · 只读": "Publishing copy preview · Read only",
   "欢迎使用 MotionHarness": "Welcome to MotionHarness",
   "万千动态": "Horsepower by AI,",
   "由你导演": "Direction by you",

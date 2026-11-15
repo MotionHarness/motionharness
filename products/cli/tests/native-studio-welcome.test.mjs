@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import {access,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {access,readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {nativeFixture} from './native-harness.mjs';
 
-const withQuery=(session,query)=>session.url.replace(/\/$/,'')+'/?'+query;
 const welcome=page=>page.locator('.studio-quick-start-welcome');
 const guide=page=>page.locator('.studio-quick-start[data-stage="workflow"]');
 const spotlight=page=>page.locator('.studio-quick-start-spotlight');
@@ -58,64 +57,37 @@ async function step(page,{name,heading,target,skip}){
  return guide(page);
 }
 
-test('The guide starts on the first ready project and stays dismissed across projects',{timeout:180000},async t=>{
+test('Studio home opens the full isolated tutorial, then returns to the community and remembers completion',{timeout:180000},async t=>{
  const fixture=await nativeFixture(t,'studio-welcome',{firstUse:true});
  const record=join(fixture.env.MH_SETTINGS_DIR,'studio-welcome.json');
- const standardDirectory=join(fixture.root,'first-motion');
- await fixture.run('new',standardDirectory);
- await writeFile(join(standardDirectory,'src','scene.js'),`export default function ({root}) {
-  const card = document.createElement('div');
-  card.textContent = 'My first motion';
-  root.style.cssText += ';background:#181818;display:grid;place-items:center;color:white;font:76px system-ui';
-  root.append(card);
-  return { prepareFrame(time) { card.style.transform = 'translateY(' + 24 * Math.cos(time * 3) + 'px)'; }, dispose() { card.remove(); } };
- };`);
- const standard=await fixture.run('open',standardDirectory);
- const pro=await fixture.project('pro');
- const theme=await fetch(pro.sessionUrl+'/api/studio/preferences',{
-  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:'light'}),
- });
- assert.equal(theme.status,200,await theme.text());
- const documentBefore=await readFile(join(standardDirectory,'document.json'),'utf8');
-
- const previewPage=await fetch(withQuery(standard,'telemetry=preview'));
- assert.equal(previewPage.status,200);
- assert.doesNotMatch(await previewPage.text(),/mh-studio-welcome/);
- const preview=await fixture.run('preview','--time','.2','--output',join(fixture.root,'preview.png'),'--project',standardDirectory);
- assert.equal(preview.displayed,true);
+ const empty=await fixture.run('studio','home','--no-browser','--first-install');
+ const getState=async home=>await (await fetch(new URL('api/state',home))).json();
+ assert.deepEqual((await getState(empty.url)).recent,[]);
+ const directory=join(fixture.root,'client-work');
+ await fixture.run('new',directory);
+ const regular=await fixture.run('open',directory);
+ const doc=join(directory,'document.json'), before=await readFile(doc,'utf8');
+ const initialEntries=(await getState(empty.url)).recent.map(item=>item.directory);
+ assert.deepEqual(initialEntries,[directory]);
+ assert.doesNotMatch(await (await fetch(regular.url)).text(),/mh-studio-welcome/);
  await assert.rejects(access(record),{code:'ENOENT'});
 
  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
  t.after(()=>browser.close());
- const errors=[];
  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'no-preference'});
- const proPage=await browser.newPage({locale:'en-US',viewport:{width:390,height:700},reducedMotion:'reduce'});
- for(const tab of [page,proPage])tab.on('pageerror',error=>errors.push(error.message));
- await page.goto(withQuery(standard,'lang=zh-CN'));
- await proPage.goto(withQuery(pro,'lang=en'));
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.route('**/api/hub/catalog*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
+ await page.goto(empty.url+'?lang=zh-CN');
  await ready(page);
- await ready(proPage);
+ const demo=page.url();
+ assert.notEqual(demo,regular.url);
+ assert.match(await page.locator('meta[name="mh-studio-tutorial"]').getAttribute('content'),/^demo$/);
+ assert.deepEqual((await getState(empty.url)).recent.map(item=>item.directory),initialEntries);
  await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();
- await welcome(proPage).getByRole('heading',{name:'Welcome to MotionHarness',exact:true}).waitFor();
  await welcome(page).locator('.studio-welcome-slogan[data-revealed]').waitFor();
- await welcome(proPage).locator('.studio-welcome-slogan[data-revealed]').waitFor();
- assert.ok(await welcome(page).getByRole('button',{name:'跳过',exact:true}).isVisible());
  assert.match(await page.locator('[data-slot="dialog-overlay"]').evaluate(layer=>getComputedStyle(layer).backgroundColor),/0\.9\)/);
- assert.equal(await spotlight(page).count(),0);
- assert.equal(await proPage.locator('[data-studio-shell]').getAttribute('data-dock-collapsed'),'true');
- if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){
-  const directory=process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR;
-  await mkdir(directory,{recursive:true});
-  await proPage.screenshot({path:join(directory,'quick-start-welcome-en-narrow.png'),animations:'disabled'});
- }
- await proPage.route('**/api/studio/welcome/acknowledge',route=>route.fulfill({status:409,json:{error:'Settings unavailable'}}),{times:1});
- await welcome(proPage).getByRole('button',{name:'Skip',exact:true}).click();
- await welcome(proPage).waitFor({state:'detached'});
- await assert.rejects(access(record),{code:'ENOENT'});
  await visitOverview(page);
  const zh=await step(page,{name:'play',heading:'预览视频',target:'play',skip:'跳过'});
-
- // Real controls remain usable, and moving through the prompts does not edit the document.
  const play=page.locator('[data-quick-start-anchor="play"]');
  await play.click();
  await page.locator('[data-quick-start-anchor="play"][data-playing]').waitFor();
@@ -123,8 +95,10 @@ test('The guide starts on the first ready project and stays dismissed across pro
  const next=()=>zh.getByRole('button',{name:'下一步',exact:true}).click();
  await next();
  await step(page,{name:'write',heading:'写下修改',target:'write',skip:'跳过'});
- assert.equal(await page.locator('[data-telemetry-id="markers.compose"]').evaluate(input=>input===document.activeElement),false);
- assert.equal(await page.locator('.studio-agent-pair').getAttribute('data-state'),'rest');
+ const compose=page.locator('[data-telemetry-id="markers.compose"]');
+ await compose.fill('Tutorial-only mark');
+ await compose.press('Enter');
+ await page.getByText('Tutorial-only mark',{exact:false}).first().waitFor();
  await next();
  await step(page,{name:'pick',heading:'精确调整',target:'pick',skip:'跳过'});
  const pick=page.locator('[data-quick-start-anchor="pick"]');
@@ -133,77 +107,57 @@ test('The guide starts on the first ready project and stays dismissed across pro
  await pick.click();
  await next();
  await step(page,{name:'handoff',heading:'交给 Agent',target:'copy',skip:'跳过'});
- await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{
-  writeText:async value=>{window.copiedMarkerPrompt=value;},
- }}));
- await page.getByRole('button',{name:'复制读取提示词',exact:true}).click();
- await page.locator('[data-quick-start-anchor="copy"]').getByText('已复制',{exact:true}).waitFor();
- assert.equal(await page.evaluate(()=>window.copiedMarkerPrompt),'请读取工程中的 AI 标记，按评论逐项修改。');
- await assert.rejects(access(record),{code:'ENOENT'},'copying the prompt does not confirm the guide');
+ assert.match(await zh.textContent(),/不需要真的让 Agent 修改/);
  await next();
  await step(page,{name:'export',heading:'收尾',target:'export',skip:'跳过'});
+ await zh.getByRole('button',{name:'完成',exact:true}).click();
+ await page.getByRole('heading',{name:'模板社区',exact:true}).waitFor();
+ await fixture.until(async()=>{try{return JSON.parse(await readFile(record,'utf8')).acknowledged;}catch{return false;}},'tutorial completion saved');
+ assert.equal((await fetch(demo)).status,404,'the tutorial capability is revoked');
+ assert.deepEqual(await readdir(join(fixture.env.MH_DAEMON_DIR,'tutorial')),[],'tutorial files released');
+ assert.equal(await readFile(doc,'utf8'),before,'the business project and its marker history stayed untouched');
+ assert.deepEqual((await getState(empty.url)).recent.map(item=>item.directory),initialEntries);
 
- await zh.getByRole('button',{name:'跳过',exact:true}).click();
- await zh.waitFor({state:'detached'});
- await fixture.until(async()=>{
-  try{return JSON.parse(await readFile(record,'utf8')).acknowledged===true;}
-  catch(error){if(error.code!=='ENOENT')throw error;return false;}
- },'skip is saved in the local user settings');
- assert.equal(await readFile(join(standardDirectory,'document.json'),'utf8'),documentBefore);
-
- await page.reload();
+ await page.getByRole('button',{name:'最近工程',exact:true}).click();
+ await page.getByRole('heading',{name:'最近工程',exact:true}).waitFor();
+ await page.getByRole('button',{name:'打开',exact:true}).click();
  await ready(page);
  assert.equal(await welcome(page).count(),0);
- assert.equal(await guide(page).count(),0);
- const compose=page.locator('[data-telemetry-id="markers.compose"]');
- await compose.fill('Please shorten this pause');
- await compose.press('Enter');
- await fixture.until(async()=>{
-  const result=await fixture.run('marker','list','--project',standardDirectory);
-  return JSON.stringify(result).includes('Please shorten this pause');
- },'an Agent can read a marker made after skipping');
-
- await proPage.goto(withQuery(pro,'lang=en'));
- await ready(proPage);
- assert.equal(await welcome(proPage).count(),0);
- const menu=proPage.getByRole('button',{name:'Project menu',exact:true});
- await menu.click();
- await proPage.getByRole('menuitem',{name:'Get started',exact:true}).click();
- await visitOverview(proPage,true);
- const replay=await step(proPage,{name:'play',heading:'Preview the video',target:'play',skip:'Skip'});
- const advance=()=>replay.getByRole('button',{name:'Next',exact:true}).click();
- await advance();
- await step(proPage,{name:'write',heading:'Write a note',target:'write',skip:'Skip'});
- await advance();
- await step(proPage,{name:'pick',heading:'Make precise adjustments',target:'pick',skip:'Skip'});
- assert.equal(await proPage.locator('[data-studio-shell]').getAttribute('data-dock-collapsed'),'true');
- await advance();
- await step(proPage,{name:'handoff',heading:'Send it to your agent',target:'copy',skip:'Skip'});
- assert.equal(await proPage.locator('[data-studio-shell]').getAttribute('data-dock-collapsed'),'false');
- const dockHandle=proPage.locator('[data-quick-start-anchor="notes-handle"]');
- await dockHandle.click();
- await step(proPage,{name:'handoff',heading:'Send it to your agent',target:'notes-handle',skip:'Skip'});
- await dockHandle.click();
- await step(proPage,{name:'handoff',heading:'Send it to your agent',target:'copy',skip:'Skip'});
- await proPage.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}}}));
- await proPage.locator('[data-quick-start-anchor="copy"]').click();
- await proPage.getByRole('button',{name:'Copied',exact:true}).waitFor();
- await advance();
- await step(proPage,{name:'export',heading:'Finish up',target:'export',skip:'Skip'});
- await replay.getByRole('button',{name:'Done',exact:true}).click();
- await replay.waitFor({state:'detached'});
- assert.equal(await proPage.locator('[data-quick-start-highlight]').count(),0);
- await proPage.waitForFunction(()=>document.activeElement?.getAttribute('data-telemetry-id')==='topbar.project-menu');
-
- await page.close();await proPage.close();
- await fixture.run('daemon','stop');
- fixture.env.MH_DAEMON_DIR=join(fixture.root,'new-daemon');
- const reopened=await fixture.run('open',pro.directory);
- const fresh=await browser.newPage({locale:'en-US'});
- fresh.on('pageerror',error=>errors.push(error.message));
- await fresh.goto(reopened.url);
- await ready(fresh);
- assert.equal(await welcome(fresh).count(),0);
- assert.equal(await guide(fresh).count(),0);
+ const newHome=await fixture.run('studio','home','--no-browser','--first-install');
+ assert.equal(newHome.status,'alreadyAcknowledged');
+ await page.getByRole('button',{name:'工程菜单',exact:true}).click();
+ await page.getByRole('menuitem',{name:'快速上手',exact:true}).click();
+ await ready(page);
+ await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();
+ await page.route('**/api/studio/welcome/acknowledge',route=>route.fulfill({status:409,json:{error:'Settings unavailable'}}),{times:1});
+ await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
+ await welcome(page).getByRole('alert').getByText('Settings unavailable').waitFor();
+ await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
+ await page.getByRole('heading',{name:'模板社区',exact:true}).waitFor();
  assert.deepEqual(errors,[]);
+});
+
+test('interrupted tutorial cleanup leaves completion pending and only permits finishing the closed generation', {timeout:60000,skip:process.platform==='win32'||process.getuid?.()===0},async t=>{
+ const fixture=await nativeFixture(t,'studio-welcome-cleanup',{firstUse:true});
+ const home=(await fixture.run('studio','home','--no-browser')).url;
+ const post=async (url,value={})=>await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+ const started=await (await post(new URL('api/tutorial/start',home))).json();
+ const url=started.studioUrl;
+ const state=await (await fetch(url+'/api/state')).json();
+ const {chmod,mkdir,writeFile}=await import('node:fs/promises');
+ const protectedDirectory=join(state.projectDirectory,'protected-practice');
+ await mkdir(protectedDirectory);
+ await writeFile(join(protectedDirectory,'probe'),'cleanup check');
+ await chmod(protectedDirectory,0o500);
+ try {
+   const failed=await post(url+'/api/studio/welcome/acknowledge');
+   assert.equal(failed.status,409);
+   await assert.rejects(access(join(fixture.env.MH_SETTINGS_DIR,'studio-welcome.json')),{code:'ENOENT'});
+   assert.equal((await fetch(url+'/api/state')).status,409);
+ } finally { await chmod(protectedDirectory,0o700); }
+ const retry=await post(url+'/api/studio/welcome/acknowledge');
+ assert.equal(retry.status,200);
+ assert.match((await retry.json()).homeUrl,/tab=community/);
+ assert.equal((await fetch(url+'/api/state')).status,404);
+ assert.equal(JSON.parse(await readFile(join(fixture.env.MH_SETTINGS_DIR,'studio-welcome.json'))).acknowledged,true);
 });

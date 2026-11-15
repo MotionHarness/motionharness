@@ -63,6 +63,14 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   await f.until(()=>openRequests===offlineRequests+3,'three bounded attempts while the daemon is offline');
   await page.waitForTimeout(1200);assert.equal(openRequests,offlineRequests+3);
   assert.equal(await page.locator('main[data-preview-error]').count(),0,'Project loss must not be reported as a renderer initialization failure');
+  // A disconnected editor still displays its last frame and frame counter.
+  const toggle=page.getByRole('button',{name:'Collapse notice'});
+  await toggle.click();
+  const row=await page.getByRole('button',{name:/How to fix/}).boundingBox();
+  const frame=await page.locator('.studio-gate-annot[data-at="bl"]').boundingBox();
+  const toolbar=await page.locator('.studio-stage-float').boundingBox();
+  assert(row&&frame&&toolbar&&row.y>=frame.y+frame.height+4&&row.y+row.height<=toolbar.y,
+    'the compact notice leaves both the retained frame counter and the toolbar clear');
   const resumed=page.waitForEvent('load');const restarted=await f.run('open',project);await resumed;await ready();
   assert.equal(restarted.url,original.url);assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
   assert.deepEqual((await state(restarted)).document,before.document);
