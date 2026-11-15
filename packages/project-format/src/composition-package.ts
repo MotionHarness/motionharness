@@ -1,4 +1,4 @@
-import { zipSync } from "fflate";
+import { zipSync, type Zippable } from "fflate";
 import { projectType, validateProjectConfig, type ProjectType } from "./project-config.js";
 import { archiveCheck, assertUniqueArchivePaths, archivePathKey } from "./archive-path.js";
 import { readZipArchive, resolveArchiveLimits, type ArchiveLimits } from "./zip-archive.js";
@@ -82,19 +82,21 @@ export async function createCompositionPackage(input: readonly CompositionPackag
   if (config.projectType === undefined) { config.projectType = type; configFile.bytes = encoder.encode(JSON.stringify(config, null, 2) + "\n"); }
   let total = 0;
   const declarations: ArchiveFileDeclaration[] = [];
-  const payload: Record<string, Uint8Array> = Object.create(null);
+  const payload: Zippable = Object.create(null);
   for (const file of files) {
     total += file.bytes.length;
     archiveCheck(file.bytes.length <= limits.maxEntryBytes && total <= limits.maxExpandedBytes, "expanded_size_limit", "Project files exceed archive limits");
     const sha256 = await digest(file.bytes);
     archiveCheck(!file.path.startsWith("originals/") || file.path === `originals/${sha256}`, "original_integrity", "Original asset identity differs from its content");
     declarations.push({ path: file.path, size: file.bytes.length, sha256 });
-    payload[file.path] = file.bytes;
+    // Deflate authored text and keep already encoded or unknown media as-is.
+    const text = file.path.startsWith("work/") && /\.(?:[cm]?[jt]sx?|css|html|json|ya?ml|svg|md|txt)$/i.test(file.path);
+    payload[file.path] = [file.bytes, { level: text && file.bytes.length >= 256 ? 6 : 0 }];
   }
   const manifest: CompositionPackageManifest = { format: "mh-project", version: 2, projectType: type, workState, files: declarations };
   const layout=type==='standard'?readStandardAudioLayout(editor?.standardAudioLayout,Array.isArray(config.audio)?config.audio.length:0):undefined;
   if(layout)manifest.editor={standardAudioLayout:layout};
-  payload["manifest.json"] = encoder.encode(JSON.stringify(manifest));
+  payload["manifest.json"] = [encoder.encode(JSON.stringify(manifest)), { level: 6 }];
   const bytes = zipSync(payload, { level: 0, mtime: new Date("2000-01-01T00:00:00Z") });
   await inspectCompositionPackage(bytes, archiveOptions);
   return { manifest, bytes };

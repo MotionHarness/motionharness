@@ -185,6 +185,7 @@ export interface StudioHandle {
   getContext(): StudioContext;
   dispatch(operation: StudioOperation, expected?: Pick<StudioControlRequest, 'expectedRevision' | 'expectedBuildId' | 'expectedDocumentRevision'>): StudioContext;
   prepareProjectAction(): Promise<void>;
+  prepareProjectArchive(): Promise<void>;
   prepareProjectReopen(options?: { discardDraft?: boolean }): Promise<void>;
 }
 export interface StudioProps {
@@ -197,6 +198,9 @@ export interface StudioProps {
   hostActions?(clientId: string): ReactNode;
   /** The local host supplies confirmation only when the user has not seen the welcome. */
   acknowledgeWelcome?(): Promise<void>;
+  managedTutorial?: boolean;
+  onStartQuickStart?(): void;
+  onTemplateCommunity?():void;
   theme?: StudioTheme;
   locale?: Locale;
   onThemeChange?(theme: StudioTheme): void | Promise<void>;
@@ -659,12 +663,13 @@ function StudioView({
     await transport.settle();
     if (!options?.discardDraft && (hasDraft.current || hasPendingMarker())) throw new Error(text('请先确认或取消当前编辑，再重新打开工程。'));
   };
-  const handles = useRef({ readContext, dispatchControl, prepareProjectAction, prepareProjectReopen });
-  handles.current = { readContext, dispatchControl, prepareProjectAction, prepareProjectReopen };
+  const handles = useRef({ readContext, dispatchControl, prepareProjectAction, prepareProjectReopen, prepareArchive: () => prepareArchive() });
+  handles.current = { readContext, dispatchControl, prepareProjectAction, prepareProjectReopen, prepareArchive: () => prepareArchive() };
   useImperativeHandle(studioRef, () => ({
     getContext: () => handles.current.readContext(),
     dispatch: (operation, expected) => handles.current.dispatchControl(operation, expected),
     prepareProjectAction: () => handles.current.prepareProjectAction(),
+    prepareProjectArchive: () => handles.current.prepareArchive(),
     prepareProjectReopen: options => handles.current.prepareProjectReopen(options),
   }), []);
   useEffect(() => project.attachView({
@@ -1768,7 +1773,7 @@ function StudioView({
       <ProjectNamePanel compact key={`${buildId}:${state.document.revision}`} title={state.document.title ?? schema.id} locked={editingLocked}
         status={<span className="studio-project-save-status" role="status" data-save-phase={presentation.savePhase}><i aria-hidden="true"/>{text(presentation.saveLabel)}</span>}
         rename={async title=>{await commands.mutate("rename",{title,expectedRevision:state.document.revision,expectedBuildId:buildId});}}/>
-      {!features.projectFiles ? null : props.projectSave ? props.projectSave({ locked: editingLocked || Boolean(state.historyOperation), prepare: prepareArchive }) : props.onProjectAction && <Button data-telemetry-id="project.save-copy" variant="outline" disabled={editingLocked} onClick={() => void launchProject('save-copy')}>{text('导出工程（.vmg）')}</Button>}
+      {!features.projectFiles || props.managedTutorial ? null : props.projectSave ? props.projectSave({ locked: editingLocked || Boolean(state.historyOperation), prepare: prepareArchive }) : props.onProjectAction && <Button data-telemetry-id="project.save-copy" variant="outline" disabled={editingLocked} onClick={() => void launchProject('save-copy')}>{text('导出工程（.vmg）')}</Button>}
     </section>
     <ProjectHistoryPanel edits={state.editHistory} entries={state.history?.entries??[]} cursor={state.history?.cursor??null} locked={Boolean(state.historyOperation)} seekLocked={editingLocked||Boolean(markerCreation)} operation={state.historyOperation?.kind}
     createBlocked={state.documentConflict?"请先解决工程的外部修改冲突。":state.preparing?"请等待当前源码准备完成。":state.error?"当前源码有错误，请修复或恢复 Checkpoint。":!state.sourceCurrent?"请等待当前源码准备完成。":frameError?"当前预览失败，请先修复后再创建 Checkpoint。":undefined}
@@ -1779,7 +1784,7 @@ function StudioView({
       onMarkingChange={async active=>{if(!await saveMarkerPending())throw new Error('Save the current request first');closeMarkerEditor();setQuick(undefined);setProMarking(active);setAiMarkerActive(active);setPlaying(false);}}
       onDiscard={async()=>{const document=viewRef.current.state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await commands.mutate('markers',{operation:'remove',ids,expectedRevision:document.revision});setSelectedMarkers([]);}}
       editor={splitMarker?{id:splitMarker.id,close:closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={markerData.types} revision={state.document.revision} locked={editingLocked} creation={markerCreation} registerSave={registerMarkerSave} select={setTime} close={close} command={commands.mutate} assetUrl={reference=>project.content.assetUrl(reference)} preview={assetPreview} captureFrame={captureMarkerFrame}/>} : undefined}
-    ><AiMarkerProvider value={aiMarkerServices} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots runtime={work} buildId={buildId} version={`${buildId}:${state.document.revision}`} schema={schema} document={state.document} resources={resources}>
+    ><AiMarkerProvider agentHook={!props.managedTutorial} value={aiMarkerServices} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots runtime={work} buildId={buildId} version={`${buildId}:${state.document.revision}`} schema={schema} document={state.document} resources={resources}>
     <WorkspaceShell
       dockRequest={notesDockRequest}
       dockEditing={Boolean(markerEditor?.id&&markerEditor.pinned!==false)}
@@ -1808,9 +1813,9 @@ function StudioView({
       title={state.document.title ?? schema.id}
       hostVersion={props.hostVersion}
       hostActions={hostActions}
-      acknowledgeWelcome={props.acknowledgeWelcome}
+      acknowledgeWelcome={props.acknowledgeWelcome} managedTutorial={props.managedTutorial} onStartQuickStart={props.onStartQuickStart} onTemplateCommunity={props.onTemplateCommunity}
       quickStartReady={monitor.phase==='normal'}
-      onExportProject={features.projectFiles?()=>void exportProject():undefined}
+      onExportProject={features.projectFiles&&!props.managedTutorial?()=>void exportProject():undefined}
       onLaunchProject={features.projectFiles && props.onProjectAction ? (mode, _opener, projectType) => { void launchProject(mode, projectType ? { projectType } : undefined); } : undefined}
       onThemeChange={changeTheme}
       onReopenProject={props.projectRecovery ? () => { void props.projectRecovery!.reopen().catch(cause => setError(String(cause))); } : undefined}

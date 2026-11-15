@@ -44,10 +44,10 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
     const platformName = platforms[`${platform.os}-${platform.cpu}`];
     const manifests = [
       { ...shared, name: platformName, description: `MotionHarness native binary for ${platform.description}`, os: [platform.os], cpu: [platform.cpu], ...(platform.libc ? { libc: [platform.libc] } : {}), files: [`bin/${platform.binary}`, 'README.md', ...notices] },
-      { ...shared, name: '@motionharness/cli', description: 'MotionHarness motion graphics CLI', bin: { mh: 'bin/mh' },
+      { ...shared, name: '@motionharness/cli', description: 'MotionHarness motion graphics CLI', bin: { mh: 'bin/mh' }, scripts: { postinstall: 'node bin/install-studio.mjs' },
         os: [...new Set(selectedPlatforms.map(id => releasePlatforms[id].os))],
         cpu: [...new Set(selectedPlatforms.map(id => releasePlatforms[id].cpu))],
-        optionalDependencies: Object.fromEntries(selectedPlatforms.map(id => [platforms[id], source.version])), files: ['bin/mh', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs', 'README.md', ...notices] },
+        optionalDependencies: Object.fromEntries(selectedPlatforms.map(id => [platforms[id], source.version])), files: ['bin/mh', 'bin/install-studio.mjs', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs', 'README.md', ...notices] },
     ];
     const env = { ...cleanEnvironment(), npm_config_cache: join(stage, 'cache'), npm_config_userconfig: join(stage, 'npmrc') };
     await writeFile(env.npm_config_userconfig, '');
@@ -59,7 +59,7 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
       const program = index===0?`bin/${platform.binary}`:'bin/mh';
       await cp(index === 0 ? binary : new URL('./npm-entry.mjs', import.meta.url), join(root, program));
       await chmod(join(root, program), 0o755);
-      if (index === 1) { await cp(new URL('./npm-launcher.mjs', import.meta.url), join(root, 'bin/npm-resolve.mjs')); await cp(new URL('./windows-update.mjs',import.meta.url),join(root,'bin/windows-update.mjs')); }
+      if (index === 1) { await cp(new URL('./npm-install-studio.mjs', import.meta.url), join(root, 'bin/install-studio.mjs')); await cp(new URL('./npm-launcher.mjs', import.meta.url), join(root, 'bin/npm-resolve.mjs')); await cp(new URL('./windows-update.mjs',import.meta.url),join(root,'bin/windows-update.mjs')); }
       const expectedFilename = `${manifest.name.replace('@', '').replace('/', '-')}-${manifest.version}.tgz`;
       const archive = join(output, expectedFilename);
       // Exclusive reservation prevents overwriting a previous reviewed tarball.

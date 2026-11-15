@@ -3,6 +3,8 @@ mod atomic_directory;
 mod auth;
 #[cfg(feature = "auth")]
 mod hub;
+#[cfg(feature = "auth")]
+mod publish;
 mod cli;
 mod bridge;
 mod host;
@@ -97,6 +99,10 @@ fn main() {
     }
     // Hook commands do not start update checks or a project host.
     let args: Vec<_> = std::env::args_os().collect();
+    if args.windows(3).any(|parts| parts[0] == "studio" && parts[1] == "home" && parts[2] == "--first-install") {
+        if let Err(error) = cli::run(&args) { eprintln!("{error:#}"); std::process::exit(1); }
+        return;
+    }
     if cli::is_telemetry_management(&args) {
         if let Err(error) = cli::run(&args) {
             eprintln!("{}", serde_json::json!({"error":format!("{error:#}")}));

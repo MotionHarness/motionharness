@@ -59,6 +59,9 @@ export function WorkspaceShell({
   hostVersion,
   hostActions,
   acknowledgeWelcome,
+  managedTutorial = false,
+  onStartQuickStart,
+  onTemplateCommunity,
   quickStartReady = false,
   saveStatus,
   exportStatus,
@@ -120,6 +123,9 @@ export function WorkspaceShell({
   hostVersion?: string;
   hostActions?: ReactNode;
   acknowledgeWelcome?(): Promise<void>;
+  managedTutorial?: boolean;
+  onStartQuickStart?(): void;
+  onTemplateCommunity?():void;
   quickStartReady?: boolean;
   saveStatus: ReactNode;
   exportStatus?: ReactNode;
@@ -190,12 +196,23 @@ export function WorkspaceShell({
     [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null);
   const [quickStart, setQuickStart] = useState<"welcome" | "overview" | QuickStartStep | null>(() => acknowledgeWelcome ? "welcome" : null);
   const pendingWelcome = useRef(acknowledgeWelcome);
+  const [tutorialError,setTutorialError] = useState('');
+  const endingTutorial=useRef(false);
   const quickStartOpener = useRef<HTMLButtonElement | null>(null);
   const startQuickStart = (opener: HTMLButtonElement | null) => {
     quickStartOpener.current = opener;
     setQuickStart("welcome");
   };
   const finishQuickStart = () => {
+    if(managedTutorial&&acknowledgeWelcome) {
+      if(endingTutorial.current)return;
+      endingTutorial.current=true;setTutorialError('');
+      void acknowledgeWelcome().catch(error=>{
+        endingTutorial.current=false;
+        setTutorialError(error instanceof Error?error.message:String(error));
+      });
+      return;
+    }
     setQuickStart(null);
     const opener = quickStartOpener.current;
     quickStartOpener.current = null;
@@ -372,7 +389,7 @@ export function WorkspaceShell({
         title={title}
         projectType={projectType}
         hostVersion={hostVersion}
-        hostActions={hostActions}
+        hostActions={<>{hostActions}{managedTutorial&&<Button type="button" variant="ghost" size="sm" onClick={finishQuickStart}>{locale==='en'?'Exit tutorial':'退出教程'}</Button>}</>}
         saveStatus={saveStatus}
         exportStatus={exportStatus}
         actions={actions}
@@ -383,8 +400,9 @@ export function WorkspaceShell({
         reopenBusy={reopenBusy}
         onRename={onRename}
         onThemeChange={onThemeChange}
-        onQuickStart={agentInput && notes ? startQuickStart : undefined}
-        quickStartDisabled={!showQuickStart}
+        onQuickStart={managedTutorial ? undefined : onStartQuickStart ?? (agentInput && notes ? startQuickStart : undefined)}
+        onTemplateCommunity={managedTutorial?undefined:onTemplateCommunity}
+        quickStartDisabled={!onStartQuickStart && !showQuickStart}
         onDock={openDock}
         dockOpen={dockOpen}
         dockId={dockId}
@@ -510,13 +528,14 @@ export function WorkspaceShell({
         </DialogContent>
       </Dialog>}
       {overlays}
+      {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
       {quickStart === "welcome" && showQuickStart &&
-        <StudioQuickStartWelcome onNext={nextQuickStart} onSkip={finishQuickStart} />}
+        <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={finishQuickStart} />}
       {quickStart === "overview" &&
         <StudioQuickStartOverview root={root} visible={showQuickStart} pro={!standard} dockOpen={dockOpen}
           onNext={nextQuickStart} onSkip={finishQuickStart} />}
       {quickStart && quickStart !== "welcome" && quickStart !== "overview" &&
-        <StudioQuickStart root={root} step={quickStart} visible={showQuickStart}
+        <StudioQuickStart root={root} step={quickStart} managedTutorial={managedTutorial} visible={showQuickStart}
           notesAnchor={!dockOpen ? "notes-handle" : tab === "notes" ? "copy" : "notes-tab"}
           focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={finishQuickStart} />}
     </main>

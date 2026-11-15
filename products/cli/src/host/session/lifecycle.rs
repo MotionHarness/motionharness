@@ -222,8 +222,29 @@ impl Manager {
                 *self.empty_since.lock().unwrap() = Instant::now();
             }
         }
+        #[cfg(feature="auth")]
+        {
+            let previews=self.home.verifications.lock().await.values().cloned().collect::<Vec<_>>();
+            for preview in previews {
+                preview.release_preview_page(false).await;
+                if preview.claim_close(Some(session_timeout)).await.is_ok() {
+                    self.home.verifications.lock().await.remove(&preview.token);
+                    preview.close().await;
+                }
+            }
+        }
+        let expired = {
+            let mut active = self.home.tutorial.lock().await;
+            if let Some(demo) = active.as_ref() {
+                if !demo.cancel.is_cancelled() && demo.claim_close(Some(session_timeout)).await.is_ok() { active.take() } else { None }
+            } else { None }
+        };
+        if let Some(demo) = expired {
+            demo.close().await;
+            self.home.touch();
+        }
         let sessions = self.sessions.lock().await;
-        if !sessions.is_empty() || !self.operations.is_empty() || self.entries.lock().await.has_pages()
+        if !sessions.is_empty() || self.home.has_recent_page() || self.home.tutorial.lock().await.is_some() || !self.operations.is_empty() || self.entries.lock().await.has_pages()
             || !self.histories.lock().await.is_empty() {
             *self.empty_since.lock().unwrap() = Instant::now();
             return false;
