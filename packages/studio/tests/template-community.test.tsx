@@ -1,20 +1,20 @@
 // @vitest-environment jsdom
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CommunityProvider, DetailPage, type HubClient, type TemplateDetail} from '../src/template-community/index.js';
+import {CommunityProvider, DetailPage, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
 
 const detail: TemplateDetail = {
   id: 'sample', versionId: 'sample-v2', versionNumber: 2, title: 'Motion sample', author: '', description: '',
   projectType: 'standard', coverUrl: '', license: 'CC BY 4.0', attribution: '', externalSourceUrl: null,
-  sourceSha256: 'a'.repeat(64), runtimeManifestSha256: 'b'.repeat(64), studioAvailable: false,
+  sourceSha256: 'a'.repeat(64), runtimeManifestSha256: 'b'.repeat(64),
 };
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('retains the requirements for a fixed template and ignores a VMG grant from a retired login', async () => {
-  let resolveGrant!: (value: Awaited<ReturnType<HubClient['download']>>) => void;
+  let resolveGrant!: (value: Awaited<ReturnType<CommunityClient['download']>>) => void;
   let signal: AbortSignal | undefined;
-  const grant: HubClient['download'] = (_, options) => {
+  const grant: CommunityClient['download'] = (_, options) => {
     signal = options.signal;
     return new Promise(resolve => { resolveGrant = resolve; });
   };
@@ -22,7 +22,7 @@ it('retains the requirements for a fixed template and ignores a VMG grant from a
     template: async () => detail,
     favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []}),
     download: grant,
-  } as unknown as HubClient;
+  } as unknown as CommunityClient;
   const clickAnchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   const requirements = new Map<string, string>();
   const view = (identityKey: string) => <CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN"
@@ -38,7 +38,7 @@ it('retains the requirements for a fixed template and ignores a VMG grant from a
 
   rerender(view('new-login'));
   expect(signal?.aborted).toBe(true);
-  await act(async () => resolveGrant({url: 'https://example.com/retired.vmg', expiresAt: 999}));
+  await act(async () => resolveGrant({url: 'https://example.com/retired.vmg'}));
   expect(clickAnchor).not.toHaveBeenCalled();
   expect(screen.queryByText('重新打开下载')).toBeNull();
   expect((screen.getByRole('textbox', {name: '你想怎么改？'}) as HTMLTextAreaElement).value).toBe('改成蓝色');

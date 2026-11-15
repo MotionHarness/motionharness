@@ -7,7 +7,7 @@ import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityProvider, DetailPage, FavoritesPage, Loading, templateRoute, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityProvider, DetailPage, FavoritesPage, Loading, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
@@ -206,22 +206,20 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const communityHref=(path:string)=>{
     const url=new URL(path,site);
     if(url.origin!==new URL(site).origin)return url.href;
-    const route=templateRoute(url);
-    if(route.kind!=='catalog'&&route.kind!=='favorites'&&route.kind!=='detail')return url.href;
+    const detail=parseTemplateDetail(url);
+    const view=detail?'detail':/^\/templates\/?$/.test(url.pathname)?'catalog':null;
+    if(!view)return url.href;
     const local=new URL(location.pathname,location.origin);
     local.searchParams.set('handoff',handoffId);
-    local.searchParams.set('tab',route.kind==='favorites'?'favorites':'community');
-    local.searchParams.set('view',route.kind);
-    if(route.kind==='detail'){
-      local.searchParams.set('template',route.templateId);
-      if(route.versionId)local.searchParams.set('version',route.versionId);
+    local.searchParams.set('tab','community');
+    local.searchParams.set('view',view);
+    if(detail){
+      local.searchParams.set('template',detail.templateId);
+      if(detail.versionId)local.searchParams.set('version',detail.versionId);
     }
     return local.href;
   };
-  const byLink=(link:string)=>{
-    const route=templateRoute(new URL(link));
-    return route.kind==='detail' ? route : undefined;
-  };
+  const byLink=(link:string)=>parseTemplateDetail(new URL(link));
   const requirementsKey=(link:string)=>'mh-studio-requirements:'+handoffId+':'+link;
   const persistRequirements=(link:string,requirements:string)=>{
     writeStored(requirementsKey(link),requirements);

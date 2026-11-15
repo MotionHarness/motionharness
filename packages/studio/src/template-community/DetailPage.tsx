@@ -3,16 +3,18 @@ import {ArrowLeft, Bookmark, Check, Copy, Download, FolderPlus, LogIn, Share2} f
 import {useCommunity} from './context.js';
 import {Experience} from './Experience.js';
 import {useOperation, useResource} from './hooks.js';
-import {HubError, type HubClient, type RuntimePreview, type TemplateDetail} from './model.js';
+import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail} from './model.js';
 import {templateLink} from './routes.js';
 import {fixedTemplateUrl, openTemplateInStudioCommand, readTemplateRequest, storeTemplateRequest, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
-import {Withdrawal} from './Withdrawal.js';
+import type {ReactNode} from 'react';
+
+type DetailExtension = (template: TemplateDetail, refresh: () => void) => ReactNode;
 
 /** undefined while the session loads; null when signed out. */
-export type DetailAccount = {csrfToken?: string; userId?: string; identityKey?: string | number} | null | undefined;
+export type DetailAccount = {userId?: string; identityKey?: string | number} | null | undefined;
 
-function Detail({client, template, account, adminCsrfToken, refresh}: {client: HubClient; template: TemplateDetail; account: DetailAccount; adminCsrfToken?: string; refresh: () => void}) {
+function Detail({client, template, account, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderExtra?: DetailExtension; refresh: () => void}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal, readRequirements, saveRequirements} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionId, siteOrigin);
   const [request, setRequest] = useState(() => readRequirements ? readRequirements(fixedUrl) ?? '' : readTemplateRequest(fixedUrl));
@@ -41,7 +43,7 @@ function Detail({client, template, account, adminCsrfToken, refresh}: {client: H
     if (!account) return;
     setDownloadUrl(null);
     const grant = await operation.run(`download:${template.versionId}`, (signal, idempotencyKey) => client.download({templateId: template.id, versionId: template.versionId, sourceSha256: template.sourceSha256},
-      {csrfToken: account.csrfToken, idempotencyKey, signal}));
+      {idempotencyKey, signal}));
     if (grant) {
       setDownloadUrl(grant.url);
       saveDownload(grant.url, template.versionId);
@@ -50,21 +52,13 @@ function Detail({client, template, account, adminCsrfToken, refresh}: {client: H
   const saved = favorite ?? (favorites.resource.kind === 'ready' && favorites.resource.value);
   async function toggleFavorite() {
     if (!account) return;
-    const next = await operation.run(`favorite:${template.id}:${!saved}`, (signal, idempotencyKey) => client.favorite(template.id, !saved, {csrfToken: account.csrfToken, idempotencyKey, signal}));
+    const next = await operation.run(`favorite:${template.id}:${!saved}`, (signal, idempotencyKey) => client.favorite(template.id, !saved, {idempotencyKey, signal}));
     if (next !== undefined) setFavorite(next);
   }
   async function copy(kind: 'agent' | 'share' | 'command', content: string) {
     setCopied(null); setClipboardFallback(null);
     try { await navigator.clipboard.writeText(content); setCopied(kind); }
     catch { setClipboardFallback(content); }
-  }
-  async function removeSource() {
-    if (!adminCsrfToken) return;
-    const result = await operation.run(`remove-source:${template.versionId}`, async (signal, idempotencyKey) => {
-      await client.removeExternalSource(template.versionId, {csrfToken: adminCsrfToken, idempotencyKey, signal});
-      return true;
-    });
-    if (result) refresh();
   }
   const coverUrl = template.coverUrl || (runtime ? new URL(runtime.context.cover, runtime.runtimeBase).href : undefined);
   const powershell = /windows/i.test(navigator.userAgent);
@@ -110,18 +104,14 @@ function Detail({client, template, account, adminCsrfToken, refresh}: {client: H
           {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
         </details>
         {operation.error != null && <ErrorNotice error={operation.error}/>}
-        {adminCsrfToken && template.externalSourceUrl && <details className="hub-template-more"><summary>{t('管理外部来源链接')}</summary>
-          <p className="hub-muted">{t('只撤下此版本的链接，模板与其他版本继续公开。')}</p>
-          <button data-telemetry-id="studio.community.detail.remove-external-source" className="hub-button hub-danger" disabled={operation.pending} onClick={() => void removeSource()}>{t('撤下此版本的链接')}</button>
-        </details>}
-        {adminCsrfToken && <Withdrawal client={client} templateId={template.id} csrfToken={adminCsrfToken}/>}
+        {renderExtra?.(template, refresh)}
       </aside>
     </div></>;
 }
 
-export function DetailPage({client, templateId, versionId, account, adminCsrfToken}: {client: HubClient; templateId: string; versionId?: string; account: DetailAccount; adminCsrfToken?: string}) {
+export function DetailPage({client, templateId, versionId, account, renderExtra}: {client: CommunityClient; templateId: string; versionId?: string; account: DetailAccount; renderExtra?: DetailExtension}) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
   if (resource.kind === 'loading') return <Loading/>;
   if (resource.kind === 'error') return <ErrorNotice error={resource.error} retry={reload}/>;
-  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? account?.csrfToken ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} adminCsrfToken={adminCsrfToken} refresh={reload}/>;
+  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderExtra={renderExtra} refresh={reload}/>;
 }

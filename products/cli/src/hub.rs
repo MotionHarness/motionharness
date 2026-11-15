@@ -459,7 +459,7 @@ pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<
 pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result<Value> {
     if let Some(action) = action.strip_prefix("account/") { return crate::auth::studio_account(action); }
     let server = crate::auth::configured_server(None)?;
-    let authenticated = !matches!(action, "hub/catalog" | "hub/template" | "hub/template-version" | "hub/capabilities");
+    let authenticated = !matches!(action, "hub/catalog" | "hub/template" | "hub/template-version");
     let hub = Hub::connect(server, authenticated)?;
     if authenticated {
         let credential=input["credentialId"].as_str().context("Refresh your MotionHarness authorization before continuing")?;
@@ -477,7 +477,6 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
         }
         "hub/template" => hub.get(&template_path(string("templateId")?,None)?)?,
         "hub/template-version" => hub.get(&template_path(string("templateId")?,Some(string("versionId")?))?)?,
-        "hub/capabilities" => hub.get("capabilities")?,
         "hub/me" => hub.get("me")?,
         "hub/submissions" => hub.get("submissions")?,
         "hub/favorites" => hub.get("favorites")?,

@@ -72,7 +72,7 @@ function Player({preview, refresh, stop}: {preview: RuntimePreview; refresh: () 
   </>;
 }
 
-function ActiveExperience({load, onRuntime, stop}: {load: (signal: AbortSignal) => Promise<RuntimePreview>; onRuntime?: (runtime: RuntimePreview) => void; stop: () => void}) {
+function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop}: {load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; stop: () => void}) {
   const {t} = useCommunity();
   const {resource, reload} = useResource(load);
   useEffect(() => { if (resource.kind === 'ready') onRuntime?.(resource.value); }, [resource, onRuntime]);
@@ -82,7 +82,7 @@ function ActiveExperience({load, onRuntime, stop}: {load: (signal: AbortSignal) 
 }
 
 /** No runtime request or iframe is created until the visitor asks to experience it. With `login`, the start button asks the visitor to sign in instead. */
-export function Experience({coverUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; title: string; load: (signal: AbortSignal) => Promise<RuntimePreview>; onRuntime?: (runtime: RuntimePreview) => void; login?: () => void; disabled?: boolean}) {
+export function Experience<Preview extends RuntimePreview>({coverUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
   const {t} = useCommunity();
   const [active, setActive] = useState(false);
   return <section className="hub-experience panel" aria-label={t('模板在线体验')}>

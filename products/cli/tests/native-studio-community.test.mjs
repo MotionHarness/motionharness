@@ -15,8 +15,8 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}}));
  const sourceSha256='a'.repeat(64),manifestSha256='b'.repeat(64);
  const templateId='2ed196eb-23da-4d2b-8343-61dd17c93270', currentVersionId='27fa56e8-9547-4aa0-9888-c973e3acd3be';
- const version={templateId,state:'published',createdAt:1,sourceSha256,manifestSha256,id:'d4c93723-81e5-405d-9031-fb5a207332f3',version:1,title:'Pinned snow',description:'Snow scene',license:'CC BY 4.0',attribution:'Author',projectType:'standard'};
- const template={id:templateId,currentVersionId,ownerUserId:'creator',coverUrl:'https://static.example.org/cover.png',version:{...version,id:currentVersionId,version:2,title:'Newest snow'}};
+ const version={templateId,state:'published',sourceSha256,manifestSha256,id:'d4c93723-81e5-405d-9031-fb5a207332f3',version:1,title:'Pinned snow',description:'Snow scene',license:'CC BY 4.0',attribution:'Author',projectType:'standard'};
+ const template={id:templateId,currentVersionId,coverUrl:'https://static.example.org/cover.png',version:{...version,id:currentVersionId,version:2,title:'Newest snow'}};
  const account=(id,credential)=>({status:'signed_in',user:{id,displayName:id},credential:{id:credential}});
  let auth={status:'signed_out'}, downloads=0, imports=0, latestFavorites=[];
  let releaseOld;const holdOld=new Promise(resolve=>{releaseOld=resolve;});
@@ -25,7 +25,10 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
   const url=new URL(route.request().url());
   const action=url.pathname.split('/api/')[1], body=route.request().postDataJSON?.()??Object.fromEntries(url.searchParams);
   switch(action){
-   case 'hub/catalog': return route.fulfill({json:{items:[template],nextCursor:null}});
+   case 'hub/catalog': {
+    const {id,templateId,title,version,state,projectType}=template.version;
+    return route.fulfill({json:{items:[{...template,version:{id,templateId,title,version,state,projectType}}],nextCursor:null}});
+   }
    case 'hub/template': return route.fulfill({json:template});
    case 'hub/template-version': assert.equal(body.versionId,version.id);return route.fulfill({json:{...version,coverUrl:template.coverUrl}});
    case 'account/status':return route.fulfill({json:auth});
@@ -33,7 +36,7 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
     return route.fulfill({json:auth});
    case 'account/wait':auth=account('Alice','credential-a');return route.fulfill({json:auth});
    case 'account/logout':auth={status:'signed_out'};return route.fulfill({json:auth});
-   case 'hub/me':return route.fulfill({json:{userId:body.accountId,roles:[],externalSourceLinksAllowed:true}});
+   case 'hub/me':return route.fulfill({json:{userId:body.accountId,externalSourceLinksAllowed:true}});
    case 'hub/favorites':latestFavorites.push(body);return route.fulfill({json:{userId:body.accountId,items:[],unavailableTemplateIds:[]}});
    case 'hub/favorite':assert.equal(body.credentialId,'credential-a');return route.fulfill({json:{saved:body.saved}});
    case 'hub/download':downloads++;assert.equal(body.credentialId,'credential-a');grantStarted();await holdOld;return route.fulfill({json:{url:new URL('unexpected-download',home.url).href}});
@@ -114,11 +117,11 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
   const body=route.request().postDataJSON?.()??Object.fromEntries(url.searchParams);
   switch(action){
    case 'account/status': return json(route,{status:'signed_in',user:{id:accountId},credential:{id:credential}});
-   case 'hub/me': return json(route,{userId:accountId,roles:[],externalSourceLinksAllowed:false});
+   case 'hub/me': return json(route,{userId:accountId,externalSourceLinksAllowed:false});
    case 'hub/submissions':
     assert.equal(body.accountId,accountId);assert.equal(body.credentialId,credential);
     if(failChoices){failChoices=false;return route.fulfill({status:503,json:{error:'Templates are temporarily unavailable'}});}
-    const entry=(templateId,title,version)=>({id:templateId+'-'+version,templateId,title,version,state:'published',createdAt:1,description:'',license:'CC BY 4.0',attribution:''});
+    const entry=(templateId,title,version)=>({templateId,title,version});
     return json(route,{items:accountId===owner?[
       entry(templateId,'Old title',1),
       entry(templateId,'My winter template',2),

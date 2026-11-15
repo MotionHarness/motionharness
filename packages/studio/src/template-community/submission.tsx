@@ -1,6 +1,6 @@
 import {useCommunity} from './context.js';
 import {type SubmissionState} from './model.js';
-import {Phase, stateMessages} from './shared.js';
+import {stateMessages} from './shared.js';
 
 export type SubmissionMetadata = {
   title: string;
@@ -73,7 +73,7 @@ export function SubmissionTarget({target, options, onChange, disabled, unconfirm
   </select></label>;
 }
 
-export function SubmissionStatus({state, phase}: {state: SubmissionState; phase?: string | null}) {
+export function SubmissionStatus({state}: {state: SubmissionState}) {
   const {t} = useCommunity();
-  return <><span className="hub-status" data-state={state}>{t(stateMessages[state])}</span>{phase && <> · <Phase phase={phase}/></>}</>;
+  return <span className="hub-status" data-state={state}>{t(stateMessages[state])}</span>;
 }

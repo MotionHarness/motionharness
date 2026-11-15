@@ -2,11 +2,11 @@ import {useCallback} from 'react';
 import {Bookmark} from 'lucide-react';
 import {useCommunity} from './context.js';
 import {useOperation, useResource} from './hooks.js';
-import {HubError, type HubClient} from './model.js';
+import {HubError, type CommunityClient} from './model.js';
 import {templateLink} from './routes.js';
 import {CatalogLink, Empty, ErrorNotice, Loading, PageHeading, TypeBadge} from './shared.js';
 
-export function FavoritesPage({client, userId, csrfToken}: {client: HubClient; userId: string; csrfToken?: string}) {
+export function FavoritesPage({client, userId}: {client: CommunityClient; userId: string}) {
   const {t, href} = useCommunity();
   const {resource, reload} = useResource(useCallback(async (signal: AbortSignal) => {
     const rows = await client.favorites({signal});
@@ -15,7 +15,7 @@ export function FavoritesPage({client, userId, csrfToken}: {client: HubClient; u
   }, [client, userId]));
   const operation = useOperation();
   async function remove(id: string) {
-    const found = await operation.run(`favorite:${id}:false`, (signal, idempotencyKey) => client.favorite(id, false, {csrfToken, idempotencyKey, signal}));
+    const found = await operation.run(`favorite:${id}:false`, (signal, idempotencyKey) => client.favorite(id, false, {idempotencyKey, signal}));
     if (found === false) reload();
   }
   return <><PageHeading eyebrow="MotionHarness / Favorites" title={t('我的收藏')} description={t('收藏随账号同步，打开的是模板当前版本。已创建的本地工程不会自动更新。')}/>

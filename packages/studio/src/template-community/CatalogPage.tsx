@@ -2,11 +2,11 @@ import {useCallback, useState} from 'react';
 import {ArrowLeft, ArrowRight, Search} from 'lucide-react';
 import {useCommunity} from './context.js';
 import {useResource} from './hooks.js';
-import type {HubClient, ProjectType} from './model.js';
+import type {CommunityClient, ProjectType} from './model.js';
 import {templateLink} from './routes.js';
 import {Empty, ErrorNotice, Loading, PageHeading, TypeBadge} from './shared.js';
 
-export function CatalogPage({client}: {client: HubClient}) {
+export function CatalogPage({client}: {client: CommunityClient}) {
   const {t, href} = useCommunity();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState<{q: string; projectType?: ProjectType; cursor?: string}>({q: ''});

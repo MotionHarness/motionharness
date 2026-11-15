@@ -286,7 +286,6 @@ impl Manager {
                     | "hub/catalog"
                     | "hub/template"
                     | "hub/template-version"
-                    | "hub/capabilities"
                     | "hub/me"
                     | "hub/favorites"
                     | "hub/submissions"

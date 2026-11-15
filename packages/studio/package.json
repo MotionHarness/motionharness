@@ -54,10 +54,6 @@
       "types": "./dist/template-community/index.d.ts",
       "import": "./dist/template-community/index.js"
     },
-    "./template-community/paths": {
-      "types": "./dist/template-community/page-paths.d.ts",
-      "import": "./dist/template-community/page-paths.js"
-    },
     "./template-community.css": "./dist/template-community.css"
   },
   "files": [

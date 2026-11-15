@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ClipboardCopy, RefreshCw } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
 import { Input } from '@motionharness/ui/input';
-import { SubmissionFields, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type HubClient, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
+import { SubmissionFields, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
+import type {StudioCommunityClient} from './studio-community-client.js';
 import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
 
 export type Metadata = SubmissionMetadata & {templateId?:string|null};
@@ -27,7 +28,7 @@ function bytes(value:number) {
 }
 
 export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, externalLinksAllowed, requireAccount}: {
-  draftId:string;openDraft(id:string):void;request:HomeRequest;client:HubClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
+  draftId:string;openDraft(id:string):void;request:HomeRequest;client:StudioCommunityClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
   externalLinksAllowed:boolean;requireAccount():void;
 }) {
   const {t} = useCommunity();
@@ -310,7 +311,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
       {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
-        <p role="status"><SubmissionStatus state={submission.state} phase={submission.job?.phase}/></p>
+        <p role="status"><SubmissionStatus state={submission.state}/>{submission.job?.phase && ` · ${submission.job.phase}`}</p>
         {submission.job?.errorCode && <p role="alert">{submission.job.errorCode}</p>}
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
         {!!submission.diagnostics?.length&&<details><summary>{copy('构建诊断','Build diagnostics')}</summary><ul>{submission.diagnostics.map((item,index)=><li key={index}>{item.phase} · {item.code}{item.message?' · '+item.message:''}</li>)}</ul></details>}
