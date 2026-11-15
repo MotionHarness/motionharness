@@ -59,7 +59,7 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  await page.waitForTimeout(250);
  assert.equal(await page.evaluate(tokens=>window.monitorWorkers.filter(x=>tokens.includes(x.token)).length,oldTokens),oldCount,'retired scene timers stop while the replacement is still loading');
  const footer=await page.locator('.studio-monitor-status').boundingBox(),board=await page.locator('.studio-board-shell').boundingBox();
- assert(footer&&board&&footer.x<board.x+board.width*.45&&footer.y>board.y+board.height*.5,'status remains in the monitor lower left after its old scene is gone');
+ assert(footer&&board&&footer.x>board.x+board.width*.45&&footer.y>board.y+board.height*.5,'status remains in the monitor lower right after its old scene is gone');
  const controls=await page.locator('.studio-stage-float').boundingBox();
  assert(controls&&footer.y+footer.height<=controls.y,'the dedicated footer row stays clear of the floating controls');
  const mask=await page.locator('.studio-preview-loading').boundingBox();
@@ -69,7 +69,11 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  }),'floating controls stay above the loading background');
  assert.doesNotMatch(await save.innerText(),/预览|Preparing|preview/);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-loading.png')});}
- release();await ready();await page.getByText('源码已更新',{exact:true}).waitFor();await page.unrouteAll({behavior:'wait'});
+ release();await ready();
+ const update=page.locator('.studio-monitor-status[data-updated]');await update.waitFor();
+ assert.equal(await update.innerText(),'源码已更新');
+ const updateBox=await update.boundingBox();assert(updateBox);
+ await page.unrouteAll({behavior:'wait'});
  await page.waitForFunction(()=>window.monitorWorkers.some(x=>x.version===2));
  assert.equal(await page.locator('.studio-preview-loading').count(),0);
  assert.equal(await page.evaluate(()=>window.monitorDocument),documentId,'source replacement preserves editor controls');
@@ -83,6 +87,9 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  assert.equal(await notice.locator('details').getAttribute('open'),null);
  const failureBox=await page.locator('.studio-monitor-status').boundingBox(),controlBox=await page.locator('.studio-stage-float').boundingBox();
  assert(failureBox&&controlBox&&failureBox.y+failureBox.height<=controlBox.y,'error details and retry remain above monitor controls');
+ assert(Math.abs(updateBox.x+updateBox.width-failureBox.x-failureBox.width)<1
+  &&Math.abs(updateBox.y+updateBox.height-failureBox.y-failureBox.height)<1,
+  'source feedback and error details share the same lower-right anchor');
  assert.equal(await page.locator('.studio-reconnect-overlay').count(),0);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-error.png')});
  const toggle=page.locator('.studio-monitor-status [data-slot="notice-toggle"]');
@@ -91,7 +98,7 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  assert.equal(await notice.isVisible(),false);
  assert.match(await toggle.innerText(),/新版源码无法预览\s+怎么解决/);
  const compact=await toggle.boundingBox();
- assert(compact&&compact.height<=26&&compact.height<failureBox.height&&Math.abs(compact.x-failureBox.x)<1&&Math.abs(compact.y+compact.height-failureBox.y-failureBox.height)<1,
+ assert(compact&&compact.height<=26&&compact.height<failureBox.height&&Math.abs(compact.x+compact.width-failureBox.x-failureBox.width)<1&&Math.abs(compact.y+compact.height-failureBox.y-failureBox.height)<1,
   'the collapsed notice is one line at the same anchor');
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-collapsed.png')});
  await toggle.click();

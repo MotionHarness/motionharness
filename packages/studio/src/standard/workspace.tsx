@@ -166,7 +166,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;performanceHint?:ReactNode;
   }){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    return <MonitorStatus state={status} performanceHint={performanceHint} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
+    return <MonitorStatus state={status} picture={state.document.settings} performanceHint={performanceHint} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
       retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}: {view:StandardWorkspaceView}) {

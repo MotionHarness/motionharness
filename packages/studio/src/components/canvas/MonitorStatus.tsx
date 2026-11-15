@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {StudioDiagnosticNotice} from '../workspace/DiagnosticNotice.js';
@@ -64,8 +64,8 @@ function MonitorFailure({problem,retry,busy}:{problem:MonitorProblem;retry?:()=>
 }
 
 /** Unscaled monitor feedback, shared by Standard and Pro. */
-export function MonitorStatus({state,retry,busy=false,presentedGeneration,performanceHint}:{
- state:MonitorState;retry?():void|Promise<void>;busy?:boolean;presentedGeneration?:string;performanceHint?:ReactNode;
+export function MonitorStatus({state,retry,busy=false,presentedGeneration,performanceHint,picture}:{
+ state:MonitorState;retry?():void|Promise<void>;busy?:boolean;presentedGeneration?:string;performanceHint?:ReactNode;picture?:{width:number;height:number};
 }){
  const {text}=useStudioI18n(),previous=useRef<string|undefined>(undefined),[updated,setUpdated]=useState<string>();
  useEffect(()=>{
@@ -78,9 +78,11 @@ export function MonitorStatus({state,retry,busy=false,presentedGeneration,perfor
  if(state.phase==='empty')return <div className="studio-monitor-empty" data-monitor-state="empty" role="status">{text('暂无预览')}</div>;
  const showUpdated=state.phase==='normal'&&updated!==undefined&&updated===presentedGeneration;
  if(state.phase==='normal'&&!showUpdated&&!performanceHint)return <span hidden data-monitor-state="normal"/>;
+ const aspect=picture&&picture.width>0&&picture.height>0?picture.width/picture.height:undefined;
  return <>
   {state.phase==='loading'&&<PreviewLoading/>}
-  <div className="studio-monitor-feedback" data-monitor-state={state.phase}>
+  <div className="studio-monitor-feedback" data-monitor-state={state.phase}
+   style={aspect?{'--studio-feedback-fit-width':`${aspect*100}cqh`,'--studio-feedback-fit-height':`${100/aspect}cqw`} as CSSProperties:undefined}>
    {state.phase==='error'?<div className="studio-monitor-status">
     <MonitorFailure key={state.problem.kind} problem={state.problem} busy={busy} retry={retry}/>
    </div>:state.phase==='normal'&&!showUpdated?<div className="studio-monitor-status">{performanceHint}</div>

@@ -67,10 +67,12 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const toggle=page.getByRole('button',{name:'Collapse notice'});
   await toggle.click();
   const row=await page.getByRole('button',{name:/How to fix/}).boundingBox();
-  const frame=await page.locator('.studio-gate-annot[data-at="bl"]').boundingBox();
+  const frame=await page.locator('.studio-canvas-gate').boundingBox();
+  const counter=await page.locator('.studio-gate-annot[data-at="bl"]').boundingBox();
   const toolbar=await page.locator('.studio-stage-float').boundingBox();
-  assert(row&&frame&&toolbar&&row.y>=frame.y+frame.height+4&&row.y+row.height<=toolbar.y,
-    'the compact notice leaves both the retained frame counter and the toolbar clear');
+  assert(row&&frame&&counter&&toolbar&&Math.abs(row.x+row.width-(frame.x+frame.width-7))<2
+    &&row.y>=frame.y+frame.height&&counter.x+counter.width<row.x&&row.y+row.height<=toolbar.y,
+    'the compact notice aligns with the retained picture without obscuring the frame counter or toolbar');
   const resumed=page.waitForEvent('load');const restarted=await f.run('open',project);await resumed;await ready();
   assert.equal(restarted.url,original.url);assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
   assert.deepEqual((await state(restarted)).document,before.document);
