@@ -1,3 +1,5 @@
+import type {ProjectFailure} from '../studio/transport.js';
+import type {ProjectRecoveryState} from '../studio/project-recovery.js';
 import {ProWorkflowProvider,proRequestIds} from '../components/workspace/ProWorkflow.js';
 import {ProSplitEditor} from '../components/canvas/ProSplitMarkers.js';
 import {createRoot} from 'react-dom/client';
@@ -9,7 +11,6 @@ import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
 import {PerformancePanel} from '../components/performance/PerformancePanel.js';
 declare const __MH_PERF__:boolean;
 import {monitorState,type MonitorState} from '../studio/monitor-state.js';
-import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
 import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {Button} from '@motionharness/ui/button';
@@ -72,8 +73,9 @@ import type {StudioTelemetryController} from '../studio/telemetry-controller.js'
 import {StudioFeaturesProvider,type StudioFeatures} from '../studio/studio-product.js';
 
 export interface StandardWorkspaceView {
-  state:StandardState; locked:boolean; disconnected:boolean; localError:string; save:StudioSaveState; zoom:number; hand:boolean;
-  recovery?:{pending:boolean;error?:string};
+  state:StandardState; locked:boolean; disconnected:boolean; previewError:string; operationError:string; save:StudioSaveState; zoom:number; hand:boolean;
+  recovery?:ProjectRecoveryState;
+  connectionError?:ProjectFailure;
   player:ReturnType<typeof createCompositionAudioPlayer>; monitorMuted:boolean; pointMode:boolean; proMode:boolean;
   previewSettings:PreviewSettings;
 }
@@ -157,18 +159,23 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
-  function MonitorFeedback({view:{state,localError,disconnected,recovery},status}:{view:StandardWorkspaceView;status:MonitorState}){
+  function MonitorFeedback({view:{state,previewError,disconnected,recovery},status,presentedGeneration,performanceHint}:{
+    view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;performanceHint?:ReactNode;
+  }){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    return <MonitorStatus state={status} busy={recovery?.pending||starting}
-      retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!localError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
+    return <MonitorStatus state={status} performanceHint={performanceHint} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
+      retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
-  function Workspace({view}:{view:StandardWorkspaceView}) {
-    const {state,locked}=view,{text,locale}=useStudioI18n();
-    const hasCurrentFrame=()=>{const frame=readCanvas();return Boolean(frame&&frame.generation===state.generation);};
-    const hasFrame=useSyncExternalStore(subscribeCanvas,hasCurrentFrame,hasCurrentFrame);
+  function Workspace({view}: {view:StandardWorkspaceView}) {
+    const {state,locked,disconnected,recovery,connectionError}=view,{text,locale}=useStudioI18n();
+    const generation=useSyncExternalStore(subscribeCanvas,()=>readCanvas()?.generation);
+    const presentedGeneration=generation===state.generation?generation:undefined;
     const playbackError=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.error);
-    const monitor=monitorState({hasFrame,preparing:Boolean(state.preparing||!state.sourceCurrent||state.historyOperation?.kind==='restore'),
-      disconnected:view.disconnected,error:view.recovery?.error||state.error||view.localError||playbackError});
+    const monitor=monitorState({
+      hasFrame:!!presentedGeneration,preparing:Boolean(state.preparing||!state.sourceCurrent||state.historyOperation?.kind==='restore'),
+      connection:disconnected?(recovery?.error?recovery:connectionError??{}):undefined,
+      sourceError:state.error,previewError:view.previewError||playbackError,showingPrevious:Boolean(generation&&generation!==state.generation),
+    });
     // The transport may retain a play intent while reconnecting. The playback
     // effect follows the actual controller and shares Pro's local preferences.
     const playing=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.playing);
@@ -177,7 +184,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const {sequential,changeSequential,slow}=usePreviewPlayback({playing,playback:runtime.playback,audio:playbackAudio,audioPlayer:view.player,
       fps:previewFramesPerSecond(state.document.settings.fps,view.previewSettings.frameRate),
       buildId:state.buildId,generation:state.generation,revision:state.document.revision,
-      displayed:runtime.displayed,displayedAt:runtime.displayedAt,failed:actions.fail,once:true});
+      displayed:runtime.displayed,displayedAt:runtime.displayedAt,once:true});
     const audio=useStandardTimelineAudio(actions.audioTracks,state.generation,audioKey);
     useStandardAudioLayout(audioLayout,state,audio);
     const audioEditor=useStandardAudioEditor({state,locked,
@@ -230,7 +237,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
       create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>;
     const complete=!state.documentConflict&&!['saving','error','conflict'].includes(view.save.phase);
-    const saveLabel=view.save.phase==='saving'?text('正在保存'):['error','conflict'].includes(view.save.phase)?(view.save.error??text('保存失败')):state.documentConflict?text('文件有外部修改'):text('已保存');
+    const savePhase=state.documentConflict?'conflict':view.save.phase;
+    const saveLabel=text(savePhase==='saving'?'正在保存':savePhase==='conflict'?'保存冲突':savePhase==='error'?'保存失败':'已保存');
     const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
     const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
     const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
@@ -246,7 +254,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       locked={locked} projectBusy={locked} onExportProject={!actions.features.projectFiles?undefined:()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
       onLaunchProject={actions.features.projectFiles?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
       onReopenProject={actions.features.projectFiles?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
-      saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={view.save.phase} tone={tone}/>}
+      saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={savePhase} tone={tone}/>}
       exportStatus={features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}
       actions={<>
        {diagnostic&&<PerformancePanel context={{projectType:'standard',buildId:state.buildId,revision:state.document.revision,...settings}} locked={locked||view.disconnected||!state.sourceCurrent}
@@ -264,8 +272,9 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
       canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}
-      canvasNotice={<><MonitorFeedback view={view} status={monitor}/>
-        {playing&&slow&&<PlaybackNotice sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}</>}
+      canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration}
+        performanceHint={playing&&slow&&<PlaybackNotice sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}/>}
+      notices={view.operationError?<WorkspaceErrorNotice message={view.operationError} onDismiss={()=>actions.fail(undefined)}/>:undefined}
       stageBusy={Boolean(state.preparing)}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
         <ViewportControls scale={view.zoom} hand={view.hand} onHand={actions.hand} onFit={actions.fit} onScale={actions.setZoom}

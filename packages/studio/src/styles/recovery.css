@@ -1,4 +1,20 @@
 /* Standalone Studio startup shell; monitor feedback uses the shared state UI. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-project-startup{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:20px;background:var(--studio-void)}
+ :scope.studio-project-startup .studio-monitor-feedback[data-monitor-state="error"]{inset:20px;display:grid;place-items:center}
+ :scope.studio-project-startup .studio-monitor-feedback[data-monitor-state="error"] .studio-monitor-status{position:relative;right:auto;bottom:auto}
+}
+
+/* The native entry can recover a project even when it cannot load the editor bundle. */
+@scope ([data-studio-chrome]) {
+ .studio-reconnect-card{width:min(400px,100%);padding:24px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-float);background:var(--studio-plane);color:var(--studio-ink);box-shadow:var(--studio-shadow);font:13px/1.6 var(--studio-sans)}
+ .studio-reconnect-brand{color:var(--studio-orange-label);font:500 11px/1 var(--studio-mono);letter-spacing:.08em}
+ .studio-reconnect-card h1{margin:10px 0 8px;font:600 18px/1.4 var(--studio-sans)}
+ .studio-reconnect-card p{margin:0 0 14px;color:var(--studio-ink-2)}
+ .studio-reconnect-button{appearance:none;min-height:30px;padding:4px 10px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);color:var(--studio-ink);background:var(--studio-raised);font:inherit;cursor:pointer}
+ .studio-reconnect-button:disabled{opacity:.6;cursor:wait}
+ .studio-reconnect-button:focus-visible{outline:2px solid var(--studio-focus);outline-offset:2px}
+ .studio-reconnect-card details{margin-top:12px;color:var(--studio-ink-2);overflow-wrap:anywhere}
+ .studio-reconnect-card summary{cursor:pointer}
+ .studio-reconnect-card pre{white-space:pre-wrap;max-height:140px;overflow:auto;font:11px/1.6 var(--studio-mono)}
 }

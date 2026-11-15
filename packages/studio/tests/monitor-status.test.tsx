@@ -1,42 +1,84 @@
 // @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {MonitorStatus} from '../src/components/canvas/MonitorStatus.js';
 import {monitorState} from '../src/studio/monitor-state.js';
 import {SaveIndicator} from '../src/components/workspace/WorkspaceActions.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
+import {createStudioTransport,projectFailure} from '../src/studio/transport.js';
 import {setLocale} from '@motionharness/core/i18n';
 vi.mock('../src/components/moments/OpeningBall.js',()=>({OpeningBall:()=> <canvas/>}));
-afterEach(()=>{cleanup();setLocale('zh-CN');});
-it('keeps a usable picture unobscured while the target frame catches up, then clears feedback after a rebuild',()=>{
- const view=render(<MonitorStatus state={monitorState({hasFrame:true})}/>);
- expect(view.container.querySelector('.studio-preview-loading')).toBeNull();
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();setLocale('zh-CN');});
+
+it('announces a source update only after the new picture is presented, then clears it',()=>{
+ vi.useFakeTimers();
+ const ready=monitorState({hasFrame:true});
+ const view=render(<MonitorStatus state={ready} presentedGeneration="1"/>);
  expect(screen.queryByRole('status')).toBeNull();
  view.rerender(<MonitorStatus state={monitorState({hasFrame:false,preparing:true})}/>);
  expect(view.container.querySelector('.studio-preview-loading')).toBeTruthy();
- expect(screen.getByRole('status').textContent).toContain('正在准备预览');
- view.rerender(<MonitorStatus state={monitorState({hasFrame:true})}/>);
+ expect(screen.getByRole('status').textContent).toContain('正在更新预览');
+ view.rerender(<MonitorStatus state={ready} presentedGeneration="2"/>);
  expect(view.container.querySelector('.studio-preview-loading')).toBeNull();
- expect(view.container.textContent).toBe('');
+ expect(screen.getByRole('status').textContent).toBe('源码已更新');
+ act(()=>vi.advanceTimersByTime(5001));
+ expect(screen.queryByRole('status')).toBeNull();
 });
-it('shows a failure instead of an endless loader, without changing the independent saved indicator',()=>{
- const state=monitorState({hasFrame:false,preparing:true,error:'scene failed\nfull diagnostic'});
- const view=render(<StudioThemeProvider><SaveIndicator label="已保存" tone="ok" phase="saved"/><MonitorStatus state={state}/></StudioThemeProvider>);
- expect(screen.getByText('已保存')).toBeTruthy();expect(screen.getByRole('alert').textContent).toContain('scene失败');
+
+it('guides a source repair without an ineffective retry or a claim that an old frame is visible',()=>{
+ const state=monitorState({hasFrame:false,preparing:true,sourceError:'scene failed\nfull diagnostic'});
+ const view=render(<StudioThemeProvider><SaveIndicator label="已保存" tone="ok" phase="saved"/><MonitorStatus state={state} retry={vi.fn()}/></StudioThemeProvider>);
+ const alert=screen.getByRole('alert');
+ expect(screen.getByText('已保存')).toBeTruthy();
+ expect(alert.querySelector('strong')?.textContent).toBe('新版源码无法预览');
+ expect(alert.querySelector('p')?.textContent).toContain('如果 Agent 还在修改');
+ expect(within(alert).queryByRole('button',{name:'重试预览'})).toBeNull();
  expect(view.container.querySelector('.studio-preview-loading')).toBeNull();
- const details=view.container.querySelector('details')!;expect(details.open).toBe(false);
- fireEvent.click(details.querySelector('summary')!);expect(details.querySelector('pre')?.textContent).toBe('scene failed\nfull diagnostic');
+ const details=alert.querySelector('details')!;
+ expect(details.open).toBe(false);
+ fireEvent.click(details.querySelector('summary')!);
+ expect(details.querySelector('pre')?.textContent).toBe('scene failed\nfull diagnostic');
 });
-it('keeps reconnect feedback in the same footer and serializes retries, retaining actionable diagnostics after failure',async()=>{
+
+it('has a locally themed reopen action for ambiguous failures and serializes retries',async()=>{
  let reject!:(error:Error)=>void;const retry=vi.fn(()=>new Promise<void>((_,r)=>reject=r));
- const view=render(<StudioThemeProvider><MonitorStatus state={monitorState({hasFrame:true,disconnected:true})} retry={retry}/></StudioThemeProvider>);
- expect(screen.getByRole('alert').textContent).toContain('工程连接已断开');
- expect(view.container.querySelector('.studio-reconnect-overlay')).toBeNull();
- const button=screen.getByRole('button',{name:'重试'});fireEvent.click(button);fireEvent.click(button);
+ const state=monitorState({hasFrame:true,connection:{error:'TypeError: Failed to fetch'}});
+ render(<MonitorStatus state={state} retry={retry}/>,{wrapper:StudioThemeProvider});
+ const alert=screen.getByRole('alert');
+ expect(alert.querySelector('strong')?.textContent).toBe('Studio 连不上本机工程');
+ expect(alert.querySelector('p')?.textContent).toContain('自己的终端');
+ expect(alert.querySelector('details')?.open).toBe(false);
+ const button=screen.getByRole('button',{name:'重新打开工程'});
+ expect(button.closest('[data-mh-ui]')).toBeTruthy();
+ fireEvent.click(button);fireEvent.click(button);
  await act(async()=>{});expect(retry).toHaveBeenCalledOnce();expect((button as HTMLButtonElement).disabled).toBe(true);
  await act(async()=>reject(new Error('Host unavailable')));
- expect(screen.getByRole('button',{name:'重试'})).toBeTruthy();expect(screen.getByRole('alert').textContent).toContain('Host unavailable');
+ expect(screen.getByRole('button',{name:'重新打开工程'})).toBeTruthy();
+ expect(alert.querySelector('pre')?.textContent).toContain('Host unavailable');
 });
+
+it('preserves the host permission code and copies the supplied command rather than inferring it from the diagnostic',async()=>{
+ const command='mh open --browser "/my project"';
+ const writeText=vi.fn().mockResolvedValue(undefined);
+ vi.stubGlobal('navigator',{clipboard:{writeText}});
+ const loader=createStudioTransport('/api',vi.fn().mockResolvedValue(Response.json({error:'permission denied',errorCode:'studio_local_network_denied',retry:command},{status:403})));
+ const failure=await loader.request('state').then(()=>{throw new Error('Expected the request to fail');},projectFailure);
+ const view=render(<MonitorStatus state={monitorState({hasFrame:false,connection:failure})}/>,{wrapper:StudioThemeProvider});
+ expect(screen.getByText('本机服务启动被权限拦截')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'复制打开命令'}));
+ await waitFor(()=>expect(screen.getByRole('status').textContent).toBe('已复制'));
+ expect(writeText).toHaveBeenCalledWith(command);
+ view.rerender(<MonitorStatus state={monitorState({hasFrame:false,connection:{error:'permission denied'}})}/>);
+ expect(screen.queryByRole('button',{name:'复制打开命令'})).toBeNull();
+ expect(screen.getByText('Studio 连不上本机工程')).toBeTruthy();
+});
+
+it('keeps save-conflict guidance with the save indicator',()=>{
+ render(<SaveIndicator phase="conflict" tone="warn" label="保存冲突" detail="The document changed outside this session"/>,{wrapper:StudioThemeProvider});
+ fireEvent.click(screen.getByRole('button',{name:'保存冲突'}));
+ expect(screen.getByRole('alert').querySelector('p')?.textContent).toContain('避免覆盖较新的版本');
+});
+
 it('distinguishes an inactive empty monitor from a valid black or transparent completed frame',()=>{
  const view=render(<MonitorStatus state={monitorState({active:false,hasFrame:false})}/>);
  expect(screen.getByText('暂无预览')).toBeTruthy();expect(view.container.querySelector('.studio-preview-loading')).toBeNull();

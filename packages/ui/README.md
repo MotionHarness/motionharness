@@ -167,6 +167,12 @@ explicit tone, title, optional dismiss callback and localized dismiss label.
 `NoticeDescription` supplies secondary copy, while diagnostic disclosures and
 raw `<pre>` text use the same shared skin.
 
+For a failure the user can act on, use `DiagnosticNotice` from
+`@motionharness/ui/notice`. Supply a short title, one useful next step, and the
+original diagnostic text. The component handles the theme, disclosure and
+copy feedback. The host decides which action to offer and where the notice
+appears.
+
 Use `NoticeStack` and `Notice portal` for monitor feedback. The stack renders a
 themed, scrollable outlet beside its children; nested notices move there without
 remounting the scene or creating a second message store. Without a stack, a

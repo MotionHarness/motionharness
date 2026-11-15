@@ -42,6 +42,9 @@
  [data-slot="notice-content"] details{width:100%;font-size:11px}
  [data-slot="notice-content"] summary{cursor:pointer;color:var(--mh-ui-notice-accent)}
  [data-slot="notice-content"] pre{max-height:min(220px,30vh);max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;user-select:text}
+ :scope[data-slot="diagnostic-notice"]{display:contents}
+ [data-slot="notice-actions"]{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+ [data-slot="notice-copy-result"]{font-size:11px;color:var(--mh-ui-muted)}
  [data-slot="notice-dismiss"]{flex:none;margin:-3px -5px -3px auto}
  [data-slot="dial-wrap"]{display:flex;justify-content:center;padding:3px 0 5px;min-width:0}
  [data-slot="dial"]{position:relative;display:block;flex:none;width:48px;height:48px;min-width:48px;min-height:48px;margin:0;padding:0;border:0;border-radius:50%;background:repeating-conic-gradient(from -135deg,var(--mh-ui-dial-ticks) 0deg 1deg,transparent 1deg 12deg);box-shadow:none;touch-action:none;user-select:none;cursor:ns-resize;transform:none}

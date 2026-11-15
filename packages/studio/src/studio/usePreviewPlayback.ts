@@ -9,7 +9,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   audio: CompositionAudio | (()=>Promise<CompositionAudio|undefined>) | undefined; audioPlayer: ReturnType<typeof createCompositionAudioPlayer>;
   fps: number; buildId: string; generation: string; revision: number;
   displayed: RefObject<DisplayedFrame | undefined>; displayedAt: RefObject<number>;
-  failed(error: unknown): void;
+  failed?(error: unknown): void;
   once?:boolean;framePlayback?:boolean;
 }) {
   const [sequential, setSequential] = useState(readFramePlaybackPreference);
@@ -76,7 +76,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       dispatch({type: 'pause'});
       if (audio) dispatch({type: 'seek', time: at});
       playback.failed(error);
-      onFailure.current(error);
+      onFailure.current?.(error);
     };
     if (audio) playback.preparing(); else playback.started(false);
     if (audio) void (async()=>{

@@ -69,20 +69,24 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  }),'floating controls stay above the loading background');
  assert.doesNotMatch(await save.innerText(),/预览|Preparing|preview/);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-loading.png')});}
- release();await ready();await page.unrouteAll({behavior:'wait'});
+ release();await ready();await page.getByText('源码已更新',{exact:true}).waitFor();await page.unrouteAll({behavior:'wait'});
  await page.waitForFunction(()=>window.monitorWorkers.some(x=>x.version===2));
  assert.equal(await page.locator('.studio-preview-loading').count(),0);
  assert.equal(await page.evaluate(()=>window.monitorDocument),documentId,'source replacement preserves editor controls');
  await writeFile(entry,'export default function { broken source');
  await page.waitForSelector('[data-monitor-state="error"]');
  assert.equal(await page.locator('.studio-preview-loading').count(),0,'failed initialization stops the ball');
- assert(await page.locator('.studio-monitor-status').isVisible());
+ const notice=page.locator('.studio-monitor-status [data-slot="notice"]');
+ assert(await notice.isVisible());
+ assert.match(await notice.locator('strong').innerText(),/新版源码无法预览/);
+ assert.match(await notice.locator('p').innerText(),/Agent/);
+ assert.equal(await notice.locator('details').getAttribute('open'),null);
  const failureBox=await page.locator('.studio-monitor-status').boundingBox(),controlBox=await page.locator('.studio-stage-float').boundingBox();
  assert(failureBox&&controlBox&&failureBox.y+failureBox.height<=controlBox.y,'error details and retry remain above monitor controls');
  assert.equal(await page.locator('.studio-reconnect-overlay').count(),0);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-error.png')});
  await writeFile(entry,type==='standard'?scene(3):composition(3));await ready();
- await page.waitForSelector('[data-monitor-state="normal"]',{state:'attached'});assert.equal(await page.locator('.studio-monitor-status').count(),0);
+ await page.waitForSelector('[data-monitor-state="normal"]',{state:'attached'});assert.equal(await page.locator('.studio-monitor-status [role="alert"]').count(),0);
  assert.equal(await page.locator(type==='standard'?'iframe[data-mh-preview]':'iframe[data-mh-composition-viewport]').count(),1);
  for(let round=0;round<3;round++){
   const restored=await f.run('checkpoint','restore',checkpoint.id,'--project',project);

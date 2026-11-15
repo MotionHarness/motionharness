@@ -130,14 +130,17 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   stage.dataset.testid='composition-stage';area.append(clear,stage);
   let zoom=Number.isFinite(restored?.zoom)?Math.max(.5,Math.min(2.5,restored!.zoom!)):1,hand=false;
   let pan=restored?.pan&&[restored.pan.x,restored.pan.y].every(Number.isFinite)?restored.pan:{x:0,y:0};
-  let monitorMuted=restored?.monitorMuted===true,pointMode=false,proMode=false,localError='';
+  let monitorMuted=restored?.monitorMuted===true,pointMode=false,proMode=false,previewError='',operationError='';
   let projectTransition=false;
   const locked=()=>projectTransition||Boolean(state.historyOperation);
   const preconditions=()=>({expectedRevision:state.document.revision,expectedBuildId:state.buildId});
-  const updateWorkspace=()=>workspace?.update({state,locked:locked(),disconnected:project.getSnapshot().connection==='disconnected',recovery:recovery?.getSnapshot(),save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings});
+  const updateWorkspace=()=>{
+    const snapshot=project.getSnapshot();
+    workspace?.update({state,locked:locked(),disconnected:snapshot.connection==='disconnected',connectionError:snapshot,recovery:recovery?.getSnapshot(),save:snapshot.save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings});
+  };
   const updatePlayback=()=>{const value=playback.read().view;workspace?.updatePlayback({time:value.time,playing:value.playing||resumeAfterPreview,starting:Boolean(value.starting)});};
-  const setLocalError=(value:string)=>{if(value!==localError){localError=value;updateWorkspace();}};
-  const failure=(error:unknown)=>{const value=String(error instanceof Error?error.message:error);setLocalError(value===playback.read().view.error?'':value);};
+  const setPreviewError=(value:string)=>{if(value!==previewError){previewError=value;updateWorkspace();}};
+  const failure=(error:unknown)=>{operationError=error===undefined?'':error instanceof Error?error.message:String(error);updateWorkspace();};
   const pause=()=>{resumeAfterPreview=false;playback.dispatch({type:'pause'});player.stop();};
   recovery=local&&stableEntry?createProjectRecovery({project,entry:stableEntry,sessionUrl:new URL(local.base,location.href).href,events:window,
     beforeReload:async manual=>{
@@ -198,7 +201,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
           layer=candidateLayer;candidateLayer.style.opacity='1';
           if(!firstFrame){firstFrame=true;emitStudioTelemetry(main,'preview.ready',{duration_ms:Math.round(performance.now()-telemetryStarted)});}
           if(recoveryStarted){emitStudioTelemetry(main,'preview.recovery_completed',{duration_ms:Math.round(performance.now()-recoveryStarted)});recoveryStarted=0;}
-          shown=state;displayedTime=frame.time;setLocalError('');delete main.dataset.previewError;delete main.dataset.previewRecovering;
+          shown=state;displayedTime=frame.time;setPreviewError('');delete main.dataset.previewError;delete main.dataset.previewRecovering;
           displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:false};
           displayedAt.current=performance.now();fit();updateReceipt();
           void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
@@ -221,12 +224,12 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
             previewRetried=true;resumeAfterPreview=resume;
             if(resumeAfterPreview)playback.preparing();
             delete main.dataset.previewError;main.dataset.previewRecovering='true';
-            setLocalError('');updateReceipt();requestFrame();
+            setPreviewError('');updateReceipt();requestFrame();
           }else{
             emitStudioTelemetry(main,'preview.recovery_failed',{error_code:'preview_error',error_stage:'recovery'});recoveryStarted=0;
             delete main.dataset.previewRecovering;
-            failure(`预览恢复失败。点击重试、播放或重新定位可再次尝试。\n${error.message}`);
-            main.dataset.previewError=localError;updateReceipt();
+            setPreviewError(error.message);
+            main.dataset.previewError=previewError;updateReceipt();
           }
         },
       },{doubleBuffered:previewSettings.doubleBuffered,drawingPixelRatio:previewSettings.resolution});
@@ -247,18 +250,18 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   addEventListener('resize',displayChanged);displayChanged();
   const setTime=(value:number)=>{
     if(!Number.isFinite(value)||locked())return;
-    previewRetried=false;pause();seekVersion++;delete main.dataset.previewError;setLocalError('');const previous=time;playback.dispatch({type:'seek',time:value});updateReceipt();if(time===previous)requestFrame();
+    previewRetried=false;pause();seekVersion++;delete main.dataset.previewError;setPreviewError('');const previous=time;playback.dispatch({type:'seek',time:value});updateReceipt();if(time===previous)requestFrame();
   };
   const controlPlayback=(operation:PlaybackOperation)=>{
     if(locked())return;
     if(operation.type==='play'&&project.getSnapshot().connection==='disconnected'){
-      if(recovery)void recovery.reopen().catch(failure);return;
+      if(recovery)void recovery.reopen().catch(()=>{});return;
     }
     if(operation.type==='seek')setTime(operation.time);
     else if(operation.type==='pause')pause();
     else if(operation.type==='play'){
       if(playback.read().view.starting)pause();
-      else{previewRetried=false;resumeAfterPreview=false;delete main.dataset.previewError;setLocalError('');requestFrame();playback.dispatch(operation);}
+      else{previewRetried=false;resumeAfterPreview=false;delete main.dataset.previewError;setPreviewError('');requestFrame();playback.dispatch(operation);}
     }
   };
   const unsubscribePlayback=playback.subscribe(()=>{
@@ -315,7 +318,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       if(next.generation!==state.generation||audioChanged){audioCancellation.abort();audioCancellation=new AbortController();audio=undefined;}
       state=next;
       if(changed){
-        pause();previewRetried=false;setLocalError('');delete main.dataset.previewError;seekVersion++;playback.dispatch({type:'configure',duration:state.document.settings.duration});
+        pause();previewRetried=false;setPreviewError('');delete main.dataset.previewError;seekVersion++;playback.dispatch({type:'configure',duration:state.document.settings.duration});
         if(retain){
           // This complete frame has identical visual inputs. Advance only its
           // document receipt, fencing any late work from the previous revision.
@@ -363,7 +366,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     if(signal.aborted||state.generation!==generation)return;
     return audio=createStandardAudio(tracks,signal);
   };
-  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,localError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
+  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
     request:call,command:mutate,exports,telemetry:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
     hostActions:!features.hostExtensions?undefined:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,navigate:url=>{recovery?.dispose();location.assign(url);}}):host.hostActions,
     acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{await call('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined,
@@ -383,7 +386,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       if(locked())return;
       const changed=value.doubleBuffered!==previewSettings.doubleBuffered||value.resolution!==previewSettings.resolution;
       previewSettings=value;savePreviewSettings(value);
-      if(changed){previewRetried=false;seekVersion++;delete main.dataset.previewError;setLocalError('');requestFrame();}
+      if(changed){previewRetried=false;seekVersion++;delete main.dataset.previewError;setPreviewError('');requestFrame();}
       updateWorkspace();
     },
     setZoom:value=>{const clear=safe();changeViewport({type:'zoom',scale:fitScale()*value,anchor:{x:clear.x+clear.width/2,y:clear.y+clear.height/2},limits:viewLimits()});},fit:()=>{zoom=1;pan={x:0,y:0};fit();updateWorkspace();},hand:()=>{hand=!hand;pointMode=false;fit();updateWorkspace();},fail:failure,

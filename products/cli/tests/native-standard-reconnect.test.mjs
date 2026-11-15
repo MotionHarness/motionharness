@@ -47,19 +47,19 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const withDraft=await page.evaluate(()=>window.documentIdentity);
   const draftRequests=openRequests;
   await closeProject();
-  await page.locator('.studio-monitor-status-label').filter({hasText:'Confirm or cancel the current edit before reopening the project.'}).waitFor({state:'attached'});
+  await page.getByText('Confirm or cancel the current edit before reopening the project.',{exact:true}).waitFor({state:'attached'});
   await f.until(()=>openRequests===draftRequests+3,'automatic recovery remains blocked by the unsent note');
-  await f.until(()=>page.getByRole('button',{name:'Retry',exact:true}).isEnabled(),'manual retry after the draft guard');
+  await f.until(()=>page.getByRole('button',{name:'Reopen project',exact:true}).isEnabled(),'manual retry after the draft guard');
   assert.equal(await page.evaluate(()=>window.documentIdentity),withDraft);assert.equal(await note.inputValue(),'Keep this unsent note');
   await note.press('Escape');
-  const manual=page.waitForEvent('load');await page.getByRole('button',{name:'Retry',exact:true}).click();await manual;await ready();
+  const manual=page.waitForEvent('load');await page.getByRole('button',{name:'Reopen project',exact:true}).click();await manual;await ready();
   assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
 
   // A stopped native process cannot be launched by browser JS. Once explicitly
   // restarted, page heartbeats recover even after all fast retries were used.
   const offlineRequests=openRequests;
   await f.run('daemon','stop');
-  await page.getByRole('button',{name:'Retry',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Reopen project',exact:true}).waitFor();
   await f.until(()=>openRequests===offlineRequests+3,'three bounded attempts while the daemon is offline');
   await page.waitForTimeout(1200);assert.equal(openRequests,offlineRequests+3);
   assert.equal(await page.locator('main[data-preview-error]').count(),0,'Project loss must not be reported as a renderer initialization failure');

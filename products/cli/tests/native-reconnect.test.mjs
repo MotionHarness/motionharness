@@ -45,7 +45,7 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   // Successful reads cannot conceal a broken control heartbeat. The editor
   // stays present and exposes a large, usable recovery action.
   disconnected = true; blockRecovery = true;
-  const reconnect = page.getByRole('button', { name: 'Retry', exact: true });
+  const reconnect = page.getByRole('button', { name: 'Reopen project', exact: true });
   await reconnect.waitFor();
   await f.until(async () => await reconnect.isEnabled(), 'manual reconnect becomes available');
   await page.locator('[data-telemetry-id="topbar.project-menu"]').click();

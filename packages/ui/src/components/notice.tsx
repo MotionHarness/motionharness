@@ -40,3 +40,42 @@ export function Notice({title,tone='info',icon,children,portal=false,onDismiss,d
  </div>;
  return !portal||host===undefined?card:host?createPortal(card,host):null;
 }
+
+export type DiagnosticNoticeLabels = {
+ details:string; copy:string; copied:string; copyFailed:string;
+};
+
+function CopyButton({value,label,labels}:{value:string;label:string;labels:DiagnosticNoticeLabels}){
+ const [result,setResult]=useState<'copied'|'failed'>();
+ return <>
+  <Button type="button" variant="ghost" size="xs" onClick={async event=>{
+   try {
+    await event.currentTarget.ownerDocument.defaultView!.navigator.clipboard.writeText(value);
+    setResult('copied');
+   } catch {setResult('failed');}
+  }}>{label}</Button>
+  {result&&<span role="status" data-slot="notice-copy-result">{result==='copied'?labels.copied:labels.copyFailed}</span>}
+ </>;
+}
+
+/** A themed, actionable error. Products supply context and recovery; the UI owns the disclosure and copy controls. */
+export function DiagnosticNotice({advice,diagnostic,labels,action,command,...props}:
+ Omit<NoticeProps,'children'|'tone'> & {
+  advice:ReactNode; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;
+  command?:{label:string;value:string};
+ }){
+ return <UiSurface data-slot="diagnostic-notice">
+  <Notice {...props} tone="error">
+   <NoticeDescription>{advice}</NoticeDescription>
+   {(action||command)&&<div data-slot="notice-actions">
+    {action}
+    {command&&<CopyButton key={command.value} value={command.value} label={command.label} labels={labels}/>}
+   </div>}
+   {(diagnostic||command)&&<details key={diagnostic??command?.value}>
+    <summary>{labels.details}</summary>
+    {diagnostic&&<><pre>{diagnostic}</pre><CopyButton value={diagnostic} label={labels.copy} labels={labels}/></>}
+    {command&&<pre>{command.value}</pre>}
+   </details>}
+  </Notice>
+ </UiSurface>;
+}
