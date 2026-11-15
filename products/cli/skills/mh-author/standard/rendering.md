@@ -149,12 +149,15 @@ remain in `attachments`, with local paths in `attachmentFiles`. Without image in
 position and notes in the source, and ask the user if it stays ambiguous. After
 verifying the whole request, complete with its listed ID and `requestVersion`:
 `mh marker complete --json '{"completions":[{"id":"title-request","requestVersion":3}]}'`.
-Replace the example values with the listed values. Partial work stays pending;
-use `mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"Title done; credits still need a check"}'`
-to leave the latest comment without completing. Once verified, follow the saved
-rule; ordinary Studio notes are automatically removed by default, even if you
-left progress earlier. Only when `markerAgentDecides` is true can the Agent
-choose for ordinary `onResolve=delete` notes: use `decision: "keep"` and a short
-`summary` unless everything is verified and no review note is needed; then use
-`decision: "delete"`. If the request changed, reread before confirming. A receipt with
-`userMarkers.pendingCount: 0` needs no confirming list.
+Follow the saved rule. Omit `summary` when the marker will be removed, which is
+the Studio default. Add a brief `summary` only when it is useful and the marker
+will stay. With `markerAgentDecides` enabled, keep ordinary `onResolve=delete`
+notes unless all requirements are verified and no review note is needed; then
+use `decision: "delete"` without a summary. If the request changed, reread before
+confirming. A receipt with `userMarkers.pendingCount: 0` needs no confirming list.
+
+Leave unfinished work pending. Only write a progress comment if you have to
+stop before finishing and have a useful new update, such as a missing asset or
+what remains for the next Agent:
+`mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"Title updated; waiting for the new credits logo"}'`.
+Use the listed ID and version in both commands.

@@ -204,9 +204,9 @@ fn context_text(mut snapshot: Value) -> Result<String> {
         text.push_str("For pro-edit: read mh skill --reference conversion. Controls are user intent shortcuts, not a required layer schema. Create a separate Pro project from Standard, or extend the current Pro project. Preserve the user's onResolve choice; both keep and delete publish the Pro continuation. After comparing previews and verifying requested edits, complete using mh marker complete with handoff:{project:<absolute Pro path>,instanceIds:[<created IDs>],time:<seconds>} alongside completions. This publishes the editor entry; it does not convert code. ");
     }
     text.push_str("Studio shows each request as #number; use that number when reporting to the user. ");
-    text.push_str("Only after reading attachments, executing and verifying the whole request, use `mh marker complete` with id and requestVersion. For work that is still pending, use `mh marker edit` with operation=progress, id, requestVersion and a brief summary. On completion follow the saved keep/delete rule; ordinary Studio notes are removed by default.");
+    text.push_str("After verifying the whole request, use `mh marker complete` with id and requestVersion. Follow the saved policy: omit summary on removal (Studio default); include it on retention only if useful. Leave unfinished work pending. Only if stopping with a useful new update, use `mh marker edit` with operation=progress, id, requestVersion and summary.");
     if snapshot["markerAgentDecides"] == true || snapshot["previousProjectRequests"]["markerAgentDecides"] == true {
-        text.push_str(" In projects with markerAgentDecides=true, use decision=keep and a brief summary for ordinary onResolve=delete notes unless everything is verified and no review note is needed; then use decision=delete.");
+        text.push_str(" With markerAgentDecides=true, keep ordinary onResolve=delete notes unless all requirements are verified and no review note is needed; then use decision=delete without a summary.");
     }
     Ok(text)
 }

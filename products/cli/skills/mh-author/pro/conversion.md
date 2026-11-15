@@ -100,7 +100,7 @@ After comparing previews and exercising the requested edits, complete the source
 requests with `mh marker complete` and a handoff result:
 
 ```sh
-mh marker complete --project /absolute/source-project --json '{"completions":[{"id":"<read-marker-id>","requestVersion":<read-version>,"summary":"Title editing is ready"}],"handoff":{"project":"/absolute/pro-project","instanceIds":["<read-instance-id>"],"time":1.2}}'
+mh marker complete --project /absolute/source-project --json '{"completions":[{"id":"<read-marker-id>","requestVersion":<read-version>}],"handoff":{"project":"/absolute/pro-project","instanceIds":["<read-instance-id>"],"time":1.2}}'
 ```
 
 Read actual marker versions and destination instance IDs. The destination must

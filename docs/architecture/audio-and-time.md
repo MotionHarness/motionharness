@@ -116,7 +116,7 @@ mh marker complete --json '{"completions":[{"id":"title-request","requestVersion
 
 用户在固定浮窗选择“AI 解决后自动删除”时，保存策略并关闭，不立即删除。管理列表提供多选删除、来源与完成状态筛选，以及批量设置解决后删除或保留。细化交互见[统一 AI 标记系统](../design/ai-markers.md)。
 
-部分完成使用 `mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"已经改完开头，片尾待检查"}'`。进度独立于用户备注，替换上一条 Agent 批注，标记保持待处理。完成时照常执行所设的保留或删除规则；留过进度不改变默认删除。仅当 `markerAgentDecides` 开启时，原会自动删除的普通标记才由 Agent 选择。使用 `decision:"keep"` 与 `summary` 留下批注；已验证全部要求、无需回看才指定 `decision:"delete"`。完成状态表示 Agent 已确认执行和验证，不代表用户已经验收。
+未完成的标记继续待处理。需要暂停或交接且有值得留下的新进展时，使用 `mh marker edit --json '{"operation":"progress","id":"title-request","requestVersion":3,"summary":"已经改完开头，片尾待检查"}'`。进度独立于用户备注，替换上一条 Agent 批注，标记保持待处理。完成时照常执行所设的保留或删除规则；留过进度不改变默认删除。会删除的标记省略 `summary`；会保留且结果值得回看时再附一句说明。仅当 `markerAgentDecides` 开启时，原会自动删除的普通标记才由 Agent 选择。使用 `decision:"keep"` 保留；已验证全部要求、无需回看才指定 `decision:"delete"`。完成状态表示 Agent 已确认执行和验证，不代表用户已经验收。
 
 原生 CLI 新建标记时，未显式指定 `origin` 的标记自动记为 `agent`。Studio 用半高的标记和“Agent 创建”标签区分这些标记，只缩短上半部分，保持尖端形状。用户编辑名称、备注、时间或颜色，或拖动标记后，来源转为 `user`，恢复完整高度；只查看或全局重命名颜色类型不会改变来源。来源随工程保存，撤销会一起恢复。其他自定义 `origin` 值仍保留其原有含义。
 

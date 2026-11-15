@@ -545,7 +545,7 @@ fn standard_description(result: &mut Value, id: &str) {
         result["cli"] = json!("marker list [--kind <name>] [--project <directory>]");
         if let Some(properties) = result.pointer_mut("/requestSchema/properties").and_then(Value::as_object_mut) { properties.shift_remove("instance"); }
     } else if id == "markers" {
-        result["description"] = json!("Edit timed and unpositioned notes, canvas positions and attachments. Read missing screenshotFile and attachmentFiles before acting. Use operation=progress while a request is unfinished and marker complete after verifying every requirement. Both use the listed requestVersion. With markerAgentDecides off, follow the saved keep/delete rule.");
+        result["description"] = json!("Edit timed and unpositioned notes, canvas positions and attachments. Read missing screenshotFile and attachmentFiles before acting. Use operation=progress only if you must stop before completing a request and have a useful update. Use marker complete after verifying every requirement. Both use the listed requestVersion.");
         if let Some(properties) = result.pointer_mut("/requestSchema/properties/markers/items/properties").and_then(Value::as_object_mut) {
             for key in ["source", "target", "context", "intent"] { properties.shift_remove(key); }
             properties.insert("timeSpace".into(), json!({"enum":["project","none"],"default":"project"}));
@@ -611,7 +611,7 @@ pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Val
         },"required":["completions"],"additionalProperties":false});
         if !standard { schema["properties"]["handoff"] = result["requestSchema"]["properties"]["handoff"].clone(); }
         result["cli"] = json!(crate::cli::syntax_for("marker complete"));
-        result["description"] = json!("Complete verified marker requests with id and requestVersion. By default use the saved keep/delete rule. When markerAgentDecides is true, for ordinary onResolve=delete requests use decision=keep and a short summary, or decision=delete after verifying all requirements when no review note is needed.");
+        result["description"] = json!("Complete verified marker requests with id and requestVersion. Follow the saved keep/delete rule. Omit summary when the marker will be removed. When markerAgentDecides is true, keep ordinary onResolve=delete markers unless all requirements are verified and no review note is needed; then use decision=delete.");
     }
     if id == "batch" { schema = schema["properties"]["operations"].clone(); }
     if id == "settings" { schema = schema["properties"]["settings"].clone(); }

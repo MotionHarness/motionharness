@@ -4,6 +4,7 @@ import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionSchema} from '@motionharness/sdk';
 import {Button} from '@motionharness/ui/button';
 import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
+import {Tooltip,TooltipContent,TooltipProvider,TooltipTrigger} from '@motionharness/ui/tooltip';
 import {Settings2,Trash2,X,Paperclip,ArrowDownWideNarrow,Plus} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {representativeTime} from '../../studio/project-time-interval.js';
@@ -134,7 +135,9 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
    </div>
    <Button type="button" variant="ghost" size="sm" className="studio-notes-order" data-telemetry-id="notes.order" aria-label={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')}
     title={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')} onClick={()=>setOrder(value=>value==='time'?'number':'time')}><ArrowDownWideNarrow/><span>{text(order==='time'?'时间':'编号')}</span></Button>
-   <Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="notes.add" aria-label={text('添加标记')} title={text('添加标记')} disabled={locked||busy} onClick={()=>void add()}><Plus/></Button>
+   <TooltipProvider delayDuration={350} disableHoverableContent><Tooltip><TooltipTrigger asChild>
+    <Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="notes.add" aria-label={text('添加标记')} disabled={locked||busy} onClick={()=>void add()}><Plus/></Button>
+   </TooltipTrigger><TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} showArrow={false}>{text('添加一条无时间、无定位的标记')}</TooltipContent></Tooltip></TooltipProvider>
    <Popover open={settingsOpen} onOpenChange={open=>{if(open)setSettingsOpen(true);else void(settings.current?.save(false)??Promise.resolve(true)).then(ok=>{if(ok)setSettingsOpen(false);});}}>
     <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" className="studio-notes-settings-trigger" data-telemetry-id="markers.settings" aria-label={text('AI 标记设置')}
      aria-description={service?.markerAgentDecides?text('由 Agent 决定是否保留 · 本机所有工程'):undefined}

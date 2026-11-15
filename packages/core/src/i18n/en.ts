@@ -411,6 +411,7 @@ export default {
   "AI 处理后": "After AI handles it",
   "依然保留": "Keep marker",
   "无定位": "No position",
+  "添加一条无时间、无定位的标记": "Add a marker with no time or position",
   "由 Agent 决定是否保留": "Let the Agent decide whether to keep markers",
   "由 Agent 决定是否保留 · 本机所有工程": "Agent decides marker retention · All local projects",
   "本机所有工程。默认保留已完成的标记并留下批注。": "All local projects. Completed markers stay with an Agent note by default.",
