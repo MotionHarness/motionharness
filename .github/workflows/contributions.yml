@@ -1,0 +1,142 @@
+name: Contribution checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contribution:
+    name: Contribution check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CONTRIBUTION_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      CONTRIBUTION_HEAD: ${{ github.sha }}
+      CARGO_HOME: ${{ github.workspace }}/.tmp/contribution-checks/cargo-home
+      RUSTUP_HOME: ${{ github.workspace }}/.tmp/contribution-checks/rustup-home
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/contribution-checks/cargo-target-dir
+      npm_config_cache: ${{ github.workspace }}/.tmp/contribution-checks/npm
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/contribution-checks/browsers
+      TURBO_TELEMETRY_DISABLED: '1'
+      MH_NO_BROWSER: '1'
+      MH_TELEMETRY_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          lfs: true
+      - name: Prepare temporary directories
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, mkdirSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          const temporary = resolve('.tmp/contribution-checks/tmp');
+          mkdirSync(temporary, { recursive: true });
+          mkdirSync('.tmp/contribution-checks/npm', { recursive: true });
+          appendFileSync(process.env.GITHUB_ENV, ['TMPDIR', 'TMP', 'TEMP'].map(name => `${name}=${temporary}\n`).join(''));
+          NODE
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+          package-manager-cache: false
+      - name: Plan contribution checks
+        id: plan
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { writeFileSync } from 'node:fs';
+          const args = ['scripts/check-contribution.mjs', '--base', process.env.CONTRIBUTION_BASE || '', '--head', process.env.CONTRIBUTION_HEAD, '--dry-run', '--github-output', process.env.GITHUB_OUTPUT];
+          const result = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+          if (result.error) throw result.error;
+          process.stdout.write(result.stdout);
+          process.stderr.write(result.stderr);
+          if (result.status !== 0) process.exit(result.status ?? 1);
+          writeFileSync('.tmp/contribution-checks/plan.json', result.stdout);
+          NODE
+      - name: Install check dependencies
+        if: steps.plan.outputs.checks == 'true'
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          const plan = JSON.parse(readFileSync('.tmp/contribution-checks/plan.json', 'utf8'));
+          function run(program, args) {
+            const result = spawnSync(program, args, { stdio: 'inherit' });
+            if (result.error) throw result.error;
+            if (result.status !== 0) process.exit(result.status ?? 1);
+          }
+          if (plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root')) {
+            const prefix = resolve('.tmp/contribution-checks/tools');
+            run('npm', ['install', '--global', '--ignore-scripts', '--prefix', prefix, 'pnpm@10.33.0']);
+            const bin = resolve(prefix, 'bin');
+            appendFileSync(process.env.GITHUB_PATH, bin + '\n');
+            run(resolve(bin, 'pnpm'), ['install', '--frozen-lockfile', '--ignore-scripts', '--store-dir', '.tmp/contribution-checks/pnpm-store']);
+          } else {
+            const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+            run('npm', ['install', '--ignore-scripts', '--no-package-lock', '--prefix', '.tmp/contribution-checks/node-checks', `yaml@${manifest.devDependencies.yaml}`]);
+          }
+          NODE
+      - name: Prepare Rust and WASM
+        if: steps.plan.outputs.requiresRust == 'true'
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+          rustup target add wasm32-unknown-unknown --toolchain 1.99.0
+      - name: Verify Chrome or install Chromium
+        if: steps.plan.outputs.requiresBrowser == 'true'
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { appendFileSync } from 'node:fs';
+          import { findBrowserExecutable } from './scripts/browser-executable.mjs';
+          let executable;
+          try { executable = findBrowserExecutable(); }
+          catch (error) {
+            if (process.env.MH_BROWSER_PATH !== undefined) throw error;
+            const result = spawnSync('pnpm', ['exec', 'playwright-core', 'install', '--with-deps', 'chromium'], { stdio: 'inherit' });
+            if (result.error) throw result.error;
+            if (result.status !== 0) process.exit(result.status ?? 1);
+            const { chromium } = await import('playwright-core');
+            executable = findBrowserExecutable({ env: { ...process.env, MH_BROWSER_PATH: chromium.executablePath() } });
+          }
+          appendFileSync(process.env.GITHUB_ENV, `MH_BROWSER_PATH=${executable}\n`);
+          console.log(`Browser verified: ${executable}`);
+          NODE
+      - name: Run contribution checks
+        if: steps.plan.outputs.checks == 'true'
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          const plan = JSON.parse(readFileSync('.tmp/contribution-checks/plan.json', 'utf8'));
+          const packages = plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root');
+          const args = ['--base', process.env.CONTRIBUTION_BASE || '', '--head', process.env.CONTRIBUTION_HEAD];
+          const result = spawnSync(packages ? 'pnpm' : process.execPath, [packages ? 'check:pr' : 'scripts/check-contribution.mjs', ...args], { stdio: 'inherit' });
+          if (result.error) throw result.error;
+          process.exit(result.status ?? 1);
+          NODE
+      - name: Explain empty public scope
+        if: steps.plan.outputs.checks == 'false'
+        run: node -e "console.log('No public contribution checks selected; see the change plan above.')"
+      - name: Keep failed check plan and report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contribution-diagnostics
+          path: |
+            .tmp/contribution-checks/plan.json
+            .tmp/contribution-checks/report.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,4 @@
+/* Standalone Studio startup shell; monitor feedback uses the shared state UI. */
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+ :scope.studio-project-startup{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:20px;background:var(--studio-void)}
+}

@@ -1,0 +1,920 @@
+{
+  "description": "Expected values from analytic linear, quadratic, smoothstep, step, and x(t)=t cubic polynomials; sliced cases use a chord-relative subcurve. Both SDK and Rust tests consume this file.",
+  "tolerance": 1e-07,
+  "cases": [
+    {
+      "name": "linear-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "linear"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.90625
+        },
+        {
+          "time": 0.5,
+          "value": 0.625
+        },
+        {
+          "time": 1,
+          "value": 0.25
+        },
+        {
+          "time": 2,
+          "value": -0.5
+        },
+        {
+          "time": 3,
+          "value": -1.25
+        },
+        {
+          "time": 3.875,
+          "value": -1.90625
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "linear-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "linear",
+            "curveSlice": {
+              "easing": "linear",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.90625
+        },
+        {
+          "time": 0.5,
+          "value": 0.625
+        },
+        {
+          "time": 1,
+          "value": 0.25000000000000017
+        },
+        {
+          "time": 2,
+          "value": -0.49999999999999983
+        },
+        {
+          "time": 3,
+          "value": -1.2499999999999996
+        },
+        {
+          "time": 3.875,
+          "value": -1.90625
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "quad-in-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "quad-in"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.9970703125
+        },
+        {
+          "time": 0.5,
+          "value": 0.953125
+        },
+        {
+          "time": 1,
+          "value": 0.8125
+        },
+        {
+          "time": 2,
+          "value": 0.25
+        },
+        {
+          "time": 3,
+          "value": -0.6875
+        },
+        {
+          "time": 3.875,
+          "value": -1.8154296875
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "quad-in-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "quad-in",
+            "curveSlice": {
+              "easing": "quad-in",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.9389453125
+        },
+        {
+          "time": 0.5,
+          "value": 0.743125
+        },
+        {
+          "time": 1,
+          "value": 0.4525000000000001
+        },
+        {
+          "time": 2,
+          "value": -0.22999999999999987
+        },
+        {
+          "time": 3,
+          "value": -1.0474999999999994
+        },
+        {
+          "time": 3.875,
+          "value": -1.8735546874999998
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "quad-out-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "quad-out"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.8154296875
+        },
+        {
+          "time": 0.5,
+          "value": 0.296875
+        },
+        {
+          "time": 1,
+          "value": -0.3125
+        },
+        {
+          "time": 2,
+          "value": -1.25
+        },
+        {
+          "time": 3,
+          "value": -1.8125
+        },
+        {
+          "time": 3.875,
+          "value": -1.9970703125
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "quad-out-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "quad-out",
+            "curveSlice": {
+              "easing": "quad-out",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.8735546875
+        },
+        {
+          "time": 0.5,
+          "value": 0.5068749999999999
+        },
+        {
+          "time": 1,
+          "value": 0.0474999999999999
+        },
+        {
+          "time": 2,
+          "value": -0.77
+        },
+        {
+          "time": 3,
+          "value": -1.4525000000000001
+        },
+        {
+          "time": 3.875,
+          "value": -1.9389453125000002
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "smooth-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "smooth"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.99139404296875
+        },
+        {
+          "time": 0.5,
+          "value": 0.87109375
+        },
+        {
+          "time": 1,
+          "value": 0.53125
+        },
+        {
+          "time": 2,
+          "value": -0.5
+        },
+        {
+          "time": 3,
+          "value": -1.53125
+        },
+        {
+          "time": 3.875,
+          "value": -1.99139404296875
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "smooth-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "smooth",
+            "curveSlice": {
+              "easing": "smooth",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.9246411132812501
+        },
+        {
+          "time": 0.5,
+          "value": 0.67815625
+        },
+        {
+          "time": 1,
+          "value": 0.3107500000000004
+        },
+        {
+          "time": 2,
+          "value": -0.49999999999999967
+        },
+        {
+          "time": 3,
+          "value": -1.3107499999999992
+        },
+        {
+          "time": 3.875,
+          "value": -1.9246411132812498
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "step-start-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "step-start"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": -2
+        },
+        {
+          "time": 0.125,
+          "value": -2
+        },
+        {
+          "time": 0.5,
+          "value": -2
+        },
+        {
+          "time": 1,
+          "value": -2
+        },
+        {
+          "time": 2,
+          "value": -2
+        },
+        {
+          "time": 3,
+          "value": -2
+        },
+        {
+          "time": 3.875,
+          "value": -2
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "step-start-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "step-start",
+            "curveSlice": {
+              "easing": "step-start",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.90625
+        },
+        {
+          "time": 0.5,
+          "value": 0.625
+        },
+        {
+          "time": 1,
+          "value": 0.25
+        },
+        {
+          "time": 2,
+          "value": -0.5
+        },
+        {
+          "time": 3,
+          "value": -1.25
+        },
+        {
+          "time": 3.875,
+          "value": -1.90625
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "step-end-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "step-end"
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1
+        },
+        {
+          "time": 0.125,
+          "value": 1
+        },
+        {
+          "time": 0.5,
+          "value": 1
+        },
+        {
+          "time": 1,
+          "value": 1
+        },
+        {
+          "time": 2,
+          "value": 1
+        },
+        {
+          "time": 3,
+          "value": 1
+        },
+        {
+          "time": 3.875,
+          "value": 1
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "step-end-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": "step-end",
+            "curveSlice": {
+              "easing": "step-end",
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.90625
+        },
+        {
+          "time": 0.5,
+          "value": 0.625
+        },
+        {
+          "time": 1,
+          "value": 0.25
+        },
+        {
+          "time": 2,
+          "value": -0.5
+        },
+        {
+          "time": 3,
+          "value": -1.25
+        },
+        {
+          "time": 3.875,
+          "value": -1.90625
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "bezier-overshoot-whole",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": {
+              "type": "cubic-bezier",
+              "x1": 0.3333333333333333,
+              "y1": 2,
+              "x2": 0.6666666666666666,
+              "y2": -1
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.48052978515625
+        },
+        {
+          "time": 0.5,
+          "value": -0.60546875
+        },
+        {
+          "time": 1,
+          "value": -1.15625
+        },
+        {
+          "time": 2,
+          "value": -0.5
+        },
+        {
+          "time": 3,
+          "value": 0.15625
+        },
+        {
+          "time": 3.875,
+          "value": -1.48052978515625
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    },
+    {
+      "name": "bezier-overshoot-slice",
+      "remap": {
+        "keyframes": [
+          {
+            "id": "a",
+            "time": 0,
+            "value": 1,
+            "easing": {
+              "type": "cubic-bezier",
+              "x1": 0.3333333333333333,
+              "y1": 2,
+              "x2": 0.6666666666666666,
+              "y2": -1
+            },
+            "curveSlice": {
+              "easing": {
+                "type": "cubic-bezier",
+                "x1": 0.3333333333333333,
+                "y1": 2,
+                "x2": 0.6666666666666666,
+                "y2": -1
+              },
+              "from": 0.2,
+              "to": 0.8,
+              "scale": -3
+            }
+          },
+          {
+            "id": "b",
+            "time": 4,
+            "value": -2,
+            "easing": "linear"
+          }
+        ]
+      },
+      "samples": [
+        {
+          "time": -1,
+          "value": 1
+        },
+        {
+          "time": 0,
+          "value": 1.0
+        },
+        {
+          "time": 0.125,
+          "value": 0.8142944335937505
+        },
+        {
+          "time": 0.5,
+          "value": 0.35921875000000003
+        },
+        {
+          "time": 1,
+          "value": -0.05374999999999969
+        },
+        {
+          "time": 2,
+          "value": -0.49999999999999967
+        },
+        {
+          "time": 3,
+          "value": -0.9462500000000001
+        },
+        {
+          "time": 3.875,
+          "value": -1.8142944335937499
+        },
+        {
+          "time": 4,
+          "value": -2
+        },
+        {
+          "time": 5,
+          "value": -2
+        }
+      ]
+    }
+  ]
+}

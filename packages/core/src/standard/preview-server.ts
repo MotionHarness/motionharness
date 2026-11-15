@@ -1,0 +1,46 @@
+import { validPreviewTarget, type PreviewReceipt, type PreviewReply } from './preview-protocol.js';
+
+/** Preview side of a connected port: the latest valid target is prepared after
+ * the current one; invalidation drops queued work and fences running work. */
+export function servePreviewTargets(port: MessagePort, options: {
+  buildId: string; generation: string; duration: number;
+  prepareFrame(time: number, current: () => boolean): Promise<boolean>;
+  dispose(): void;
+}) {
+  let pending: PreviewReceipt | undefined, activeEpoch = 0, latestId = -1, busy = false, closed = false;
+  const send = (reply: PreviewReply) => { if (!closed) port.postMessage(reply); };
+  async function drain() {
+    if (busy || closed || !pending) return;
+    busy = true;
+    try {
+      while (pending && !closed) {
+        const request = pending; pending = undefined;
+        const current = () => !closed && request.epoch === activeEpoch;
+        try {
+          const presented = await options.prepareFrame(request.time, current);
+          send({ type: 'frame', frame: request, presented });
+        } catch (error) {
+          if (current()) send({ type: 'error', frame: request, message: error instanceof Error ? error.message : String(error) });
+          else send({ type: 'frame', frame: request, presented: false });
+        }
+      }
+    } finally { busy = false; }
+  }
+  const close = () => { if (closed) return; closed = true; port.close(); options.dispose(); };
+  port.onmessage = event => {
+    const message = event.data;
+    if (closed) return;
+    if (message?.type === 'dispose') { close(); return; }
+    if (message?.type === 'invalidate' && Number.isSafeInteger(message.epoch) && message.epoch >= activeEpoch) {
+      activeEpoch = message.epoch; pending = undefined; return;
+    }
+    const target = message?.target as PreviewReceipt;
+    if (message?.type !== 'target' || !validPreviewTarget(target) || target.id <= latestId
+      || target.epoch < activeEpoch || target.time > options.duration
+      || target.buildId !== options.buildId || target.generation !== options.generation) return;
+    latestId = target.id; activeEpoch = target.epoch; pending = target;
+    void drain();
+  };
+  port.start();
+  return { close };
+}

@@ -1,0 +1,126 @@
+import { DavinciExportActions, type BridgePendingStorage } from './bridge-export.js';
+import { createRoot } from 'react-dom/client';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Composition, CompositionSchema } from '@motionharness/sdk';
+import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t } from '@motionharness/core/i18n';
+import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, useLocalExportCapabilities } from '@motionharness/studio/local';
+import { createProjectRecovery } from './project-recovery.js';
+import { SoftwareUpdateButton } from './software-update.js';
+import type { StudioContext } from '@motionharness/studio';
+
+/** The local product owns page metadata, React mounting, paths, preferences and navigation. */
+export async function mountCompositionHost(options: { composition: Composition<any>; schema: CompositionSchema; buildId: string }) {
+  initializeBrowserI18n();
+  const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
+  const api = meta('mh-api'), base = meta('mh-base');
+  const container = document.getElementById('root');
+  if (!api || base === undefined || !container) throw new Error('Local Studio page is missing its host configuration');
+  container.style.height = '100dvh';
+  const project = createHttpProjectSession({ id: base, apiUrl: api, buildBaseUrl: base, clientId: meta('mh-client'), initialBuild: { ...options, styles: [...document.querySelectorAll<HTMLLinkElement>('link[data-mh-style]')] } });
+  const entry = meta('mh-project-entry');
+  const stableEntry = entry?.startsWith('/projects/') ? entry : undefined;
+  if (stableEntry && !new URLSearchParams(location.search).has('telemetry')) history.replaceState(null, '', stableEntry + '/' + location.search + location.hash);
+  let activeStudio: StudioHandle | null = null;
+  const projectIdentity = stableEntry?.split('/').at(-1) ?? base;
+  const restoreKey = 'mh-project-recovery:' + projectIdentity;
+  type ViewState = Pick<StudioContext, 'playback' | 'viewport' | 'selection' | 'timeline'>;
+  let restored: ViewState | undefined;
+  try { const value = sessionStorage.getItem(restoreKey); if (value) restored = JSON.parse(value); sessionStorage.removeItem(restoreKey); } catch { /* Optional view restoration. */ }
+  if (location.hash.startsWith('#mh-resume=') && location.hash.length < 512 * 1024) {
+    try { restored = JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))); } catch { /* A malformed resume fragment cannot change project data. */ }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  const recovery = stableEntry ? createProjectRecovery({ project, entry: stableEntry, sessionUrl: new URL(base, location.origin).href, events: window,
+    beforeReload: async manual => {
+      try { await activeStudio?.prepareProjectReopen(); }
+      catch (error) {
+        if (!manual || !window.confirm(t('当前输入尚未确认。重新打开会放弃这些输入，是否继续？'))) throw error;
+        await activeStudio?.prepareProjectReopen({ discardDraft: true });
+      }
+      if (activeStudio) {
+        const { playback, viewport, selection, timeline } = activeStudio.getContext();
+        try { sessionStorage.setItem(restoreKey, JSON.stringify({ playback, viewport, selection, timeline })); } catch { /* Optional local storage. */ }
+      }
+    },
+    reload: () => location.replace(stableEntry + '/' + location.search + location.hash),
+  }) : undefined;
+  try { await project.refresh(); }
+  catch (error) {
+    recovery?.dispose(); project.dispose();
+    if (stableEntry) { const query = new URLSearchParams(location.search); query.set('recover', '1'); location.replace(stableEntry + '/?' + query); return; }
+    throw error;
+  }
+  const idleRecovery = Object.freeze({ pending: false });
+  const pendingKey = 'mh-bridge-davinci-pending:' + JSON.stringify([projectIdentity]);
+  const bridgePending: BridgePendingStorage = {
+    read: () => { const value = sessionStorage.getItem(pendingKey); return value === null ? undefined : JSON.parse(value); },
+    write: value => sessionStorage.setItem(pendingKey, JSON.stringify(value)),
+    remove: expectedKey => {
+      const raw = sessionStorage.getItem(pendingKey); if (raw === null) return;
+      const value = JSON.parse(raw);
+      if (value?.schemaVersion === 1 && value.action?.request?.idempotencyKey === expectedKey) sessionStorage.removeItem(pendingKey);
+    },
+  };
+  const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
+  const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{await project.request('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined;
+  const telemetry = createStudioTelemetryController(api);
+  function LocalStudio() {
+    const exportCapabilities = useLocalExportCapabilities(project.request);
+    const studio = useRef<StudioHandle>(null);
+    const recoveryState = useSyncExternalStore(recovery?.subscribe ?? (() => () => {}), recovery?.getSnapshot ?? (() => idleRecovery));
+    const [action, setAction] = useState<StudioProjectAction | null>(null);
+    const opener = useRef<HTMLElement | null>(null);
+    const [launchProjectType,setLaunchProjectType]=useState<"standard"|"pro">("standard");
+    const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
+    const state = useSyncExternalStore(project.subscribe, project.getSnapshot, project.getSnapshot).state;
+    useEffect(() => {
+      if (state?.projectEntry?.startsWith('/projects/') && stableEntry && !new URLSearchParams(location.search).has('telemetry'))
+        history.replaceState(null, '', state.projectEntry + '/' + location.search + location.hash);
+    }, [state?.projectEntry]);
+    const theme=state?.uiPreferences?.theme;
+    return <>
+      <Studio theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
+        acknowledgeWelcome={acknowledgeWelcome}
+        hostActions={clientId => <><TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
+        projectRecovery={recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
+        onContextChange={() => {
+          if (!restored || !studio.current || project.getSnapshot().connection !== 'connected') return;
+          const saved = restored; restored = undefined;
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const handle = studio.current, state = project.getSnapshot().state;
+            if (!handle || !state) return;
+            try {
+              if (Number.isFinite(saved.playback?.time)) handle.dispatch({ type: 'playback', operation: { type: 'seek', time: Math.max(0, Math.min(state.document.settings.duration, saved.playback.time)) } });
+              if (saved.selection?.instances) handle.dispatch({ type: 'select', instances: saved.selection.instances.filter(id => Boolean(state.document.instances[id])) });
+              if (saved.viewport && [saved.viewport.x, saved.viewport.y, saved.viewport.scale].every(Number.isFinite) && saved.viewport.scale > 0) {
+                const context = handle.dispatch({ type: 'viewport', operation: { type: 'zoom', scale: saved.viewport.scale, anchor: { x: 0, y: 0 } } });
+                handle.dispatch({ type: 'viewport', operation: { type: 'pan', delta: { x: saved.viewport.x - context.viewport.x, y: saved.viewport.y - context.viewport.y } } });
+              }
+              if (saved.timeline && Number.isFinite(saved.timeline.pixelsPerSecond) && saved.timeline.pixelsPerSecond > 0 && Number.isFinite(saved.timeline.scroll)) {
+                const context = handle.dispatch({ type: 'timeline', operation: { type: 'zoom', pixelsPerSecond: saved.timeline.pixelsPerSecond, anchorPixel: 0 } });
+                handle.dispatch({ type: 'timeline', operation: { type: 'scroll', delta: saved.timeline.scroll - context.timeline.scroll } });
+              }
+            } catch { /* A changed project may invalidate transient view state. */ }
+          }));
+        }}
+        exportPerformance exportCapabilities={exportCapabilities} presentExport={task=>!task.owner?.startsWith('bridge-davinci:')}
+        exportActions={context => <DavinciExportActions context={context} request={project.request} pendingStorage={bridgePending} sourceVersion={state ? `${state.buildId}:${state.document.revision}:${state.sourceRevision ?? 0}` : undefined}/>}
+        onProjectAction={(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
+        projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked} save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })} />}
+        exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
+        />
+      <StudioThemeProvider theme={theme} persist={false}>
+        <ProjectLaunchDialog projectType={launchProjectType} returnFocusTo={opener.current} key={action ?? 'closed'} mode={action === 'save-copy' ? null : action} close={() => setAction(null)}
+          launch={async change => { await studio.current?.prepareProjectAction(); return project.request('project/launch', change); }}
+          navigate={url => { const target = new URL(url); if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1') throw new Error('工程宿主地址无效'); window.location.assign(target.href); }} />
+      </StudioThemeProvider>
+    </>;
+  }
+  const root = createRoot(container);
+  // This standalone page also owns the local path-picker portals outside the React container.
+  const stopTelemetry = installStudioTelemetry(telemetry);
+  root.render(<LocalStudio />);
+  window.addEventListener('pagehide', () => { recovery?.dispose(); stopTelemetry(); telemetry.dispose(); root.unmount(); project.dispose(); }, { once: true });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+}

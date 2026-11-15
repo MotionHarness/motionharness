@@ -1,0 +1,68 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "ui": "stream",
+  "globalEnv": [
+    "NODE_ENV",
+    "CI",
+    "MH_TASK_PLATFORM"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": [
+        "build"
+      ],
+      "outputs": []
+    },
+    "test:run": {
+      "dependsOn": [
+        "build"
+      ],
+      "outputs": []
+    },
+    "@motionharness/cli#test:run": {
+      "cache": false
+    },
+    "@motionharness/core#build": {
+      "outputs": [
+        "dist/**",
+        "src/generated/edit-kernel.ts"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    }
+  },
+  "globalDependencies": [
+    "packages/edit-kernel/src/**",
+    "packages/edit-kernel/Cargo.toml",
+    "packages/edit-kernel/Cargo.lock"
+  ],
+  "globalPassThroughEnv": [
+    "CARGO_HOME",
+    "CARGO_TARGET_DIR",
+    "RUSTUP_HOME",
+    "CARGO_BUILD_JOBS",
+    "CARGO_HTTP_PROXY",
+    "CARGO_HTTP_CAINFO",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "MH_BROWSER_PATH"
+  ]
+}

@@ -1,0 +1,4 @@
+/* Content baseline shared by preview and export; no editor decoration. */
+[data-mh-runtime], [data-mh-runtime] * { box-sizing: border-box; }
+[data-mh-runtime] :where(button, input, textarea, select) { font: inherit; }
+[data-mh-runtime] button { color: inherit; }

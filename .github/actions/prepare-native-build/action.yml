@@ -1,0 +1,54 @@
+name: Prepare native build
+description: Install the pinned package, Rust/WASM and media toolchains for CLI builds
+inputs:
+  target:
+    description: Native Rust target whose locked dependencies are fetched
+    required: true
+  media-tools:
+    description: Install the macOS/Windows FFmpeg build tools; pass false when audited media was restored from cache
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Install pinned pnpm
+      shell: bash
+      run: |
+        npm install --global --ignore-scripts pnpm@10.33.0
+        pnpm --version
+    - name: Prepare Rust and WASM target
+      shell: bash
+      env:
+        RUST_TARGET: ${{ inputs.target }}
+      run: |
+        rustup toolchain install 1.99.0 --profile minimal --no-self-update
+        rustup default 1.99.0
+        # The release target differs from the host when Apple Silicon builds darwin-x64.
+        rustup target add wasm32-unknown-unknown "$RUST_TARGET"
+        cargo fetch --locked --manifest-path products/cli/Cargo.toml --target "$RUST_TARGET"
+    - name: Prepare media build tools on macOS
+      if: runner.os == 'macOS' && inputs.media-tools == 'true'
+      shell: bash
+      run: |
+        if [ "$(uname -m)" = x86_64 ] && ! command -v nasm >/dev/null; then
+          brew install nasm
+        fi
+        python3 -m venv .tmp/media-tools
+        .tmp/media-tools/bin/python -m pip install --cache-dir .tmp/media-pip-cache cmake==3.31.6 ninja==1.11.1.4 meson==1.9.1
+        echo "$GITHUB_WORKSPACE/.tmp/media-tools/bin" >> "$GITHUB_PATH"
+    - name: Prepare media build tools on Windows
+      if: runner.os == 'Windows' && inputs.media-tools == 'true'
+      shell: bash
+      run: |
+        /c/msys64/usr/bin/bash.exe -lc 'pacman -S --needed --noconfirm mingw-w64-x86_64-gcc make nasm patch'
+        python -m venv .tmp/media-tools
+        .tmp/media-tools/Scripts/python -m pip install --cache-dir .tmp/media-pip-cache cmake==3.31.6 ninja==1.11.1.4 meson==1.9.1
+        echo "C:/msys64/usr/bin" >> "$GITHUB_PATH"
+        echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+        echo "$GITHUB_WORKSPACE/.tmp/media-tools/Scripts" >> "$GITHUB_PATH"
+    - name: Prepare system FFmpeg on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install --yes --no-install-recommends ffmpeg

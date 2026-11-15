@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MotionHarness 桥接组件 · 添加侧栏编辑入口</title>
+<link rel="stylesheet" href="guide.css">
+<h1>添加侧栏编辑入口</h1><p>通过桥接发送的素材已关联源工程。添加这个可选效果不会重新导出视频。</p>
+<ol><li>进入达芬奇的<strong>「剪辑」页</strong>，打开左上角的<strong>「特效库」</strong>（魔棒图标）。</li><li>搜索 <strong>MotionHarness 桥接组件</strong>，将 Open FX 中的同名效果拖到时间线上的目标动效片段。</li><li>选中片段，在<strong>「检查器 → 特效 → Open FX」</strong>中点击<strong>「编辑 MotionHarness 工程」</strong>。</li></ol>
+<div class="diagram" role="img" aria-label="特效库、检查器和目标片段的布局示意">
+<section class="panel"><h2>① 特效库</h2><div class="search">⌕ MotionHarness</div><div class="effect">② MotionHarness 桥接组件</div></section>
+<section class="panel"><h2>检查器 → 特效 → Open FX</h2><div class="effect">编辑 MotionHarness 工程</div><p>更新此素材 · 查看状态 · 更多…</p></section>
+<div class="timeline"><div class="clip">③ 目标动效片段 · 将效果拖到这里</div></div></div>
+<p class="caption">布局示意图。名称按组件安装时的语言显示；中英文均可搜索“MotionHarness”。</p><aside><p><strong>快捷方式：</strong>选中片段，按 <kbd>Shift</kbd> + <kbd>Space</kbd>，搜索 MotionHarness 并添加。快捷键被自定义时，请使用特效库。</p><p><strong>找不到效果？</strong>先安装 MotionHarness 桥接组件：<code>mh bridge davinci install</code>。安装完成后保存工程并重启达芬奇。</p><p><strong>也可以使用菜单：</strong>工作区 → 脚本 → Utility → MotionHarness 桥接组件 → 编辑工程。已经添加过效果的片段无需重复添加。</p></aside>
+</html>

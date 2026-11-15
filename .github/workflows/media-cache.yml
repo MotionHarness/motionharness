@@ -1,0 +1,98 @@
+name: Prepare release media
+
+# Release tags can restore caches written on the default branch, but not
+# another tag's cache. Building the audited FFmpeg/ffprobe here keeps tag
+# releases from rebuilding them, and lets darwin-x64 cross-compile on
+# Apple Silicon (see docs/release-ci.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/media-cache.yml'
+      - '.github/actions/prepare-native-build/**'
+      - 'products/cli/release/media/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-media:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: darwin-x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Restore audited standalone media
+        id: media_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/${{ matrix.platform }}/result
+          key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Prepare media toolchain
+        uses: ./.github/actions/prepare-native-build
+        with:
+          target: ${{ matrix.target }}
+          media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
+      - name: Build and audit standalone media
+        env:
+          MEDIA_PLATFORM: ${{ matrix.platform }}
+        run: node products/cli/release/media/build.mjs --work ".tmp/media-build/$MEDIA_PLATFORM" --source-cache .tmp/media-sources
+      - name: Cache audited standalone media for releases
+        if: steps.media_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/${{ matrix.platform }}/result
+          key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
+  windows-media:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Restore audited standalone media
+        id: media_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/win32-x64/result
+          key: media-win32-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Prepare native build toolchains
+        uses: ./.github/actions/prepare-native-build
+        with:
+          target: x86_64-pc-windows-msvc
+          media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
+      - name: Build and audit standalone media
+        run: node products/cli/release/media/build.mjs --work .tmp/media-build/win32-x64 --source-cache .tmp/media-sources
+      - name: Cache audited standalone media
+        if: steps.media_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/win32-x64/result
+          key: media-win32-x64-v1-${{ hashFiles('products/cli/release/media/**') }}

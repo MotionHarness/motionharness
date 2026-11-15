@@ -1,0 +1,9 @@
+MotionHarness UI (@motionharness/ui)
+Copyright 2026 MH contributors
+
+MotionHarness-authored material is licensed under GPL-3.0-only.
+The complete license is included in LICENSE.
+Rights already granted for previously distributed versions are unaffected.
+
+The adapted shadcn/ui components retain their MIT attribution in
+SHADCN_PROVENANCE.md. See THIRD_PARTY_NOTICES.md for other dependency notices.

@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright-core';
+import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture} from './native-harness.mjs';
+
+test('Standard audio writes authoritative config with undo and reference-specific deferred deletion', {timeout:120000}, async t=>{
+ const f=await nativeFixture(t,'standard-audio-edit'),directory=join(f.root,'project');
+ await f.run('new',directory);await mkdir(join(directory,'assets'));
+ const wave=Buffer.alloc(44+96000);wave.write('RIFF');wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(48000,24);wave.writeUInt32LE(96000,28);wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(96000,40);
+ for(let offset=44;offset<wave.length;offset+=2)wave.writeInt16LE(8192,offset);
+ await writeFile(join(directory,'assets','hit.wav'),wave);
+ const config=JSON.parse(await readFile(join(directory,'mh.json'),'utf8'));
+ config.audio=[{src:'assets/hit.wav',start:0,offset:.2,duration:1},{src:'assets/hit.wav',start:2,muted:true}];
+ await writeFile(join(directory,'mh.json'),JSON.stringify(config));
+ const scene=await readFile(join(directory,'src/scene.js'),'utf8');
+ const session=await f.run('open',directory),run=(...args)=>f.run(...args,'--project',directory);
+ const request=async(path,body)=>{const response=await fetch(`${session.sessionUrl}/api/${path}`,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert(response.ok,JSON.stringify(value));return value;};
+ const state=()=>request('state'),disk=async()=>JSON.parse(await readFile(join(directory,'mh.json'),'utf8'));
+ const mutate=async(path,body)=>{const current=await state();return request(path,{...body,origin:'studio',expectedRevision:current.document.revision,expectedBuildId:current.buildId});};
+ const exportSamples=async name=>{
+  const file=join(f.root,name+'.wav');await run('render',file,'--json',JSON.stringify({start:.6,duration:.05}));
+  const wav=await readFile(file);assert.equal(wav.toString('ascii',36,40),'data');assert.equal(wav.length,44+2400*6);return wav.subarray(44);
+ };
+ const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ await page.goto(session.url);await page.locator('main[data-preview-current="true"]').waitFor();
+ const toggle=page.locator('.studio-timeline-toggle');
+ if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+ const clip=page.locator('[data-audio-clip="0"] .studio-audio-clip-move');await clip.waitFor();
+ const box=await clip.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+80,box.y+box.height/2);await page.mouse.up();
+ assert.deepEqual((await disk()).audio,config.audio,'locked clips can be selected without moving');
+ const controls=page.locator('[data-telemetry-id="timeline.standard.audio.controls"]');await controls.click();
+ const panel=page.getByRole('dialog',{name:'音频控制',exact:true}),volume=panel.getByRole('spinbutton',{name:'音量',exact:true});
+ assert(await volume.isDisabled());assert(await panel.getByRole('button',{name:'删除这次音频引用'}).isDisabled());
+ await page.getByRole('button',{name:'解锁全部音频',exact:true}).click();
+ await volume.fill('-4');await volume.press('Enter');
+ await f.until(async()=>(await disk()).audio[0].volume===-4,'audio panel saves authoritative config');
+ await page.locator('main[data-preview-current="true"]').waitFor();
+ await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]:enabled').waitFor();
+ assert.equal(await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]').getAttribute('aria-pressed'),'false');
+ const evidence=fileURLToPath(new URL('../../../.tmp/native-tests/standard-audio-controls/',import.meta.url));await mkdir(evidence,{recursive:true});
+ await page.screenshot({path:join(evidence,'audio-controls.png')});
+ await page.keyboard.press('Escape');await panel.waitFor({state:'detached'});
+ await toggle.click();await toggle.click();
+ assert.equal(await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]').getAttribute('aria-pressed'),'false','folding the timeline retains its edit lock');
+ await page.reload();await page.locator('main[data-preview-current="true"]').waitFor();
+ if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+ await clip.click();assert.equal(await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]').getAttribute('aria-pressed'),'true','reopening relocks audio');
+ assert.deepEqual(errors,[]);
+ // Retire the Studio lease explicitly; fast audio writes must not rely on
+ // compilation delays letting a browser.close() lease expire before CLI pack.
+ await page.goto('about:blank');await browser.close();
+ await run('history','undo');assert.deepEqual((await disk()).audio,config.audio);
+ const before=await state();
+ const edited=await mutate('audio/config',{index:0,patch:{start:.5,offset:.4,duration:.8,volume:-6,fadeIn:.1,fadeOut:.2}});
+ assert.equal(edited.generation,before.generation,'configuration-independent scenes reuse immutable build output');assert.deepEqual((await disk()).audio,edited.document.audio);assert.deepEqual(edited.document.audio[1],config.audio[1]);
+ await run('history','undo');assert.deepEqual((await disk()).audio,config.audio);
+ await run('history','redo');assert.deepEqual((await disk()).audio,edited.document.audio);
+ // The public command uses the same config mutation, without introducing layers.
+ await run('audio','config','--json',JSON.stringify({index:1,patch:{volume:-3}}));
+ assert((await exportSamples('edited')).some(byte=>byte!==0),'the edited reference is audible at its new position');
+ const requested=await mutate('audio/config',{operation:'delete',index:0});
+ const marker=Object.values(requested.document.timeMarkers).find(marker=>marker.intent?.kind==='delete-standard-audio');
+ assert(marker);const identity=requested.document.audio[0].referenceId;assert.equal(identity,marker.intent.reference.id);
+ assert.equal(requested.document.audio[0].muted,true);assert.equal(requested.document.audio[1].muted,true);assert.equal(requested.document.audio[1].referenceId,undefined);
+ assert((await exportSamples('pending')).every(byte=>byte===0),'the same range exports silence while deletion is pending');
+ await assert.rejects(()=>run('marker','complete','--json',JSON.stringify({completions:[{id:marker.id,requestVersion:marker.requestVersion}]})),/still exists/);
+ // Marker removal is cancellation; it persists the original mute state in mh.json.
+ await mutate('markers',{operation:'remove',ids:[marker.id]});assert.equal((await disk()).audio[0].muted,undefined);assert.equal((await disk()).audio[1].muted,true);
+ await run('history','undo');assert.equal((await disk()).audio[0].muted,true);
+ await run('history','redo');assert.equal((await disk()).audio[0].muted,undefined);
+ await mutate('audio/config',{operation:'delete',index:1});
+ const quiet=Object.values((await state()).document.timeMarkers).find(marker=>marker.intent?.kind==='delete-standard-audio');
+ await mutate('markers',{operation:'remove',ids:[quiet.id]});assert.equal((await disk()).audio[1].muted,true);
+ const pending=await mutate('audio/config',{operation:'delete',index:0});
+ const pendingMarker=Object.values(pending.document.timeMarkers).find(marker=>marker.intent?.kind==='delete-standard-audio');
+ const archive=join(f.root,'pending.vmg');await run('pack',archive);const restored=join(f.root,'restored');await f.run('unpack',archive,restored);await f.run('open',restored);
+ const reopened=(await f.run('inspect','--view','full','--project',restored)).document;assert.equal(reopened.audio[0].muted,true);assert.equal(reopened.timeMarkers[pendingMarker.id].intent.reference.id,identity);
+ assert.deepEqual(JSON.parse(await readFile(join(restored,'mh.json'),'utf8')).audio,reopened.audio);
+ // Removing the exact identity permits confirmation; other uses of the file survive.
+ const cleaned=await disk();cleaned.audio=cleaned.audio.filter(track=>track.referenceId!==identity);await writeFile(join(directory,'mh.json'),JSON.stringify(cleaned));
+ await f.until(async()=>{const current=await state();return current.sourceCurrent&&current.document.audio.length===1;},'cleaned configuration prepared');
+ await run('marker','complete','--json',JSON.stringify({completions:[{id:pendingMarker.id,requestVersion:pendingMarker.requestVersion}]}));
+ assert.equal((await state()).document.timeMarkers?.[pendingMarker.id],undefined);
+ assert.equal((await disk()).audio[0].src,'assets/hit.wav');assert.equal(await readFile(join(directory,'src/scene.js'),'utf8'),scene);
+ assert.deepEqual(await readFile(join(directory,'assets','hit.wav')),wave);
+});

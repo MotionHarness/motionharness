@@ -1,0 +1,11 @@
+MotionHarness SDK (@motionharness/sdk)
+Copyright 2026 MH contributors
+
+MotionHarness-authored material is licensed under MIT.
+The complete license is included in LICENSE.
+Rights already granted for previously distributed versions are unaffected.
+
+This SDK distribution contains public document, component and extension type
+contracts. It does not contain the CLI, editor or engine implementation.
+Declared third-party dependencies retain their own licenses. See
+THIRD_PARTY_NOTICES.md for their terms.

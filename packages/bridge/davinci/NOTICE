@@ -1,0 +1,13 @@
+MotionHarness Bridge Component for DaVinci Resolve (@motionharness/bridge-davinci)
+Copyright 2026 MH contributors
+
+MotionHarness-authored material is licensed under GPL-3.0-only.
+The complete license is included in LICENSE.
+Rights already granted for previously distributed versions are unaffected.
+
+This distribution bundles third-party JavaScript dependencies. Their copyright
+and license notices are included in THIRD_PARTY_NOTICES.md; those dependencies
+retain their own licenses.
+
+The native bridge is built against OpenFX 1.4 headers. Their original copyright
+and BSD license are included in OPENFX_LICENSE.

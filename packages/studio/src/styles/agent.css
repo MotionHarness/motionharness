@@ -1,0 +1,257 @@
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+ /* To Agent floats under the picture as one bar of glass holding the pick key and the
+    note. Nothing moves on hover. Clicking anywhere in the bar but the key opens it upward
+    into two rows, the writing above and the note's own controls below, and the key grows
+    with it into a tall key; pressing the key lights it and it widens over the note,
+    carrying the picking hint. The key keeps the bar while a picked place's note is
+    written on the picture. */
+ .studio-agent-pair{
+  position:relative;display:flex;align-items:flex-end;width:440px;max-width:100%;min-height:46px;margin:0 auto;padding:8px 9px 8px 8px;cursor:text;
+  border-radius:var(--studio-radius-float);isolation:isolate;box-shadow:var(--studio-glass-lift);
+  transition:width .34s var(--studio-ease);
+ }
+ .studio-agent-pair[data-pointing]{cursor:default}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]){width:540px}
+ .studio-agent-pair:hover{--mh-ui-rim:rgba(255,255,255,.11)}
+ /* written in: no coloured outline, the glass only catches a little more light at its corners */
+ .studio-agent-pair:has(>.studio-agent-input:is([data-focused],[data-pending])){--mh-ui-rim:rgba(255,255,255,.09);--mh-ui-rim-a:rgba(255,255,255,.52);--mh-ui-rim-b:rgba(255,255,255,.24)}
+ /* the key's bubble always stands the bar's full height, so the key grows and shrinks
+    with the bar on the bar's own transition */
+ .studio-agent-point-bubble{flex:0 0 auto;display:flex;align-self:stretch;min-width:0;max-width:240px;margin-right:6px;overflow:hidden;cursor:default;
+  transition:max-width .34s var(--studio-ease),flex-grow .34s var(--studio-ease),margin .34s var(--studio-ease),opacity .2s var(--studio-ease)}
+ .studio-agent-pair[data-pointing] .studio-agent-point-bubble{flex-grow:1;max-width:100%;margin-right:0}
+ /* The note: at rest one row, the label and then the note across the rest of the bar. */
+ .studio-agent-input{
+  position:relative;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;grid-template-rows:0fr auto;align-items:center;column-gap:10px;row-gap:0;
+  flex:1 1 0;min-width:0;min-height:30px;max-width:880px;padding:0 0 0 6px;
+  transition:max-width .34s var(--studio-ease),opacity .2s var(--studio-ease),grid-template-rows .34s var(--studio-ease),row-gap .34s var(--studio-ease);
+ }
+ .studio-agent-input>*{grid-row:2}
+ .studio-agent-to{grid-column:1}
+ .studio-agent-draft{grid-column:2}
+ .studio-agent-field{grid-column:2/-1}
+ .studio-agent-input>.studio-quick-types{grid-column:3;justify-self:start}
+ .studio-agent-input>[data-telemetry-id="markers.attachment.add"]{grid-column:4}
+ .studio-agent-input>.studio-agent-delete{grid-column:5}
+ .studio-agent-input>.studio-agent-send{grid-column:6}
+ /* Open: the writing takes a row of its own above, two lines at least, with its moment at
+    the top right; the label, the note's number, its type and the two keys stay below. */
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-input{grid-template-rows:1fr auto;row-gap:6px}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-field{grid-row:1;grid-column:1/4;align-self:start;min-height:0;overflow:hidden;animation:studio-agent-arrive .3s var(--studio-ease) .04s both}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-text{min-height:44px}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-text::placeholder{white-space:normal}
+ .studio-agent-timing{grid-row:1!important;grid-column:4/-1;align-self:start;justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:7px;padding-top:5px}
+ .studio-agent-input[data-state="open"] :is(.studio-agent-timing,.studio-quick-types,[data-telemetry-id="markers.attachment.add"],.studio-agent-send){animation:studio-agent-arrive .3s var(--studio-ease) .08s both}
+ @keyframes studio-agent-arrive{from{opacity:0;transform:translateY(4px)}}
+ .studio-agent-pair[data-pointing] .studio-agent-input{max-width:0;padding:0;opacity:0;overflow:hidden;pointer-events:none}
+ .studio-agent-input[data-state="rest"] :is(.studio-agent-timing,.studio-marker-attach,[data-telemetry-id="markers.attachment.add"],.studio-agent-send,.studio-agent-delete){display:none}
+ /* The pick key keeps its own small key inside the bar, a control among the marks: the
+    two bracket corners and dot in orange, M on a keycap. Its edge is the bar's own lit
+    rim in small, and pressed the rim turns orange over a faint orange ground, never a
+    fill. When the bar opens into two rows the key grows with it into a tall key, the
+    glyph rising to its top corner and the name settling at its foot. */
+ .studio-agent-point[data-slot="button"]{position:relative;width:100%;min-width:30px;height:auto;min-height:30px;align-self:stretch;justify-content:flex-start;align-items:flex-end;gap:7px;padding:0 9px 7px 31px;
+  border:0;border-radius:var(--studio-radius-control);
+  --mh-ui-rim:rgba(255,255,255,.07);--mh-ui-rim-a:rgba(255,255,255,.34);--mh-ui-rim-b:rgba(255,255,255,.15);--mh-ui-rim-size-a:86% 120%;--mh-ui-rim-size-b:76% 108%;
+  background:rgb(var(--studio-neutral) / .045);color:var(--studio-ink);font-size:12px;white-space:nowrap;
+  transition:background-color var(--studio-base),color var(--studio-base),padding .34s var(--studio-ease),gap .34s var(--studio-ease)}
+ .studio-agent-point[data-slot="button"]{interpolate-size:allow-keywords}
+ .studio-agent-point[data-slot="button"]>span:not(.studio-agent-point-hint){line-height:16px}
+ .studio-agent-point[data-slot="button"]>:is(span:not(.studio-agent-point-hint),kbd){width:auto;overflow:hidden;transition:width .34s var(--studio-ease),opacity .2s var(--studio-ease)}
+ /* Where the row under the picture leaves the open bar too little room, the tall key
+    keeps only its glyph; narrower still the TO AGENT label gives way, so the note's
+    controls never run over the view controls beside it. */
+ @container studio-float (max-width:700px){
+  .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-point[data-slot="button"]{min-width:40px;gap:0}
+  .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-point[data-slot="button"]>:is(span:not(.studio-agent-point-hint),kbd){width:0;min-width:0;padding:0;opacity:0}
+ }
+ @container studio-float (max-width:680px){.studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-to{display:none}.studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-draft{margin-left:-10px}}
+ .studio-agent-point[data-slot="button"]:hover:not(:disabled){--mh-ui-rim:rgba(255,255,255,.1);--mh-ui-rim-a:rgba(255,255,255,.5);--mh-ui-rim-b:rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:var(--studio-highlight)}
+ .studio-agent-point-glyph{position:absolute;left:9px;top:7.5px;flex:none;color:var(--studio-accent-text);transform-origin:0 0;transition:transform .34s var(--studio-ease),left .34s var(--studio-ease),top .34s var(--studio-ease)}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-point[data-slot="button"]{padding:0 11px 7px 11px}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-point-glyph{left:11px;top:11px;transform:scale(1.2)}
+ .studio-agent-point[data-slot="button"]:hover:not(:disabled) .studio-agent-point-glyph{filter:drop-shadow(0 0 4px rgba(255,106,26,.6))}
+ .studio-agent-point kbd{min-width:16px;height:16px;padding:0 4px;display:inline-grid;place-items:center;border-radius:var(--studio-radius-tag);box-shadow:inset 0 0 0 1px var(--studio-line-2);font:500 10px/1 var(--studio-mono);color:var(--studio-dim)}
+ .studio-agent-point:is([aria-pressed="true"],[data-held])[data-slot="button"],.studio-agent-point:is([aria-pressed="true"],[data-held])[data-slot="button"]:hover{
+  --mh-ui-rim:rgba(255,106,26,.09);--mh-ui-rim-a:rgba(255,196,160,.95);--mh-ui-rim-b:rgba(255,106,26,.7);background:rgba(255,106,26,.1);color:var(--studio-highlight)}
+ .studio-agent-point:is([aria-pressed="true"],[data-held]) .studio-agent-point-glyph{filter:drop-shadow(0 0 4px rgba(255,106,26,.7))}
+ .studio-agent-point-hint{display:inline-flex;align-items:center;gap:7px;min-width:0;line-height:16px;animation:studio-hint-in .26s var(--studio-ease) .1s both}
+ .studio-agent-point[aria-pressed="true"][data-slot="button"]{padding-top:7px}
+ .studio-agent-point-guide{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+ .studio-agent-point-guide strong{color:var(--studio-orange-hot);font-weight:700;white-space:nowrap}
+ .studio-agent-point-exit{display:inline-block;white-space:nowrap}
+ .studio-agent-point-exit kbd{margin:0 4px}
+ .studio-agent-point:is([aria-pressed="true"],[data-held]) kbd{color:var(--studio-orange-hot);box-shadow:inset 0 0 0 1px rgba(255,106,26,.45)}
+ @keyframes studio-hint-in{from{opacity:0;transform:translateX(-4px)}}
+ @media (prefers-reduced-motion: reduce){.studio-agent-pair,.studio-agent-point-bubble,.studio-agent-input{transition:none}.studio-agent-point-hint,.studio-agent-input *{animation:none!important}}
+ .studio-agent-draft{position:relative;align-self:center;width:18px;height:17px;animation:studio-draft-pop .3s var(--studio-spring) both}
+ .studio-agent-draft .studio-mark-tip{display:none}
+ /* the note's number glows in its own type colour, as its corners do */
+ .studio-agent-draft .studio-mark-body{box-shadow:0 0 10px color-mix(in oklab,var(--mark) 45%,transparent)}
+ @keyframes studio-draft-pop{from{opacity:0;transform:scale(.6)}}
+ .studio-agent-elsewhere{display:block;padding:2px 0;font:13px/20px var(--studio-sans);color:var(--studio-glass-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .studio-agent-to{align-self:center;display:inline-flex;align-items:center;font:500 10px/1 var(--studio-mono);letter-spacing:.16em;color:var(--studio-glass-caption);white-space:nowrap}
+ /* the site's prompt head: a lit dot before the address */
+ .studio-agent-to::before{content:"";width:6px;height:6px;margin-right:9px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
+ .studio-agent-field{position:relative;min-width:0;align-self:center;display:flex;flex-direction:column;gap:6px}
+ .studio-agent-text{
+  width:100%;min-height:24px;max-height:92px;padding:2px 0;resize:none;overflow-y:auto;border:0;outline:0;background:transparent;
+  color:var(--studio-highlight);font:14px/20px var(--studio-sans);caret-color:var(--studio-accent-text);scrollbar-width:thin;transition:min-height .34s var(--studio-ease);
+ }
+ .studio-agent-text{height:24px}
+ .studio-agent-text::placeholder{color:var(--studio-glass-caption);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .studio-agent-input:not([data-focused]) .studio-agent-text::placeholder{text-indent:12px}
+ /* at rest the short bar carries a short hint, whole; clicking in brings back the full one */
+ .studio-agent-input[data-state="rest"] .studio-agent-field[data-rest-hint] .studio-agent-text::placeholder{color:transparent}
+ .studio-agent-input[data-state="rest"] .studio-agent-field[data-rest-hint]:has(.studio-agent-text:placeholder-shown)::after{
+  content:attr(data-rest-hint);position:absolute;left:12px;right:0;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:14px/20px var(--studio-sans);color:var(--studio-glass-caption)}
+ /* The resting caret: where the opening's ball comes to rest. */
+ .studio-agent-caret{position:absolute;left:0;bottom:3px;width:2px;height:18px;border-radius:1px;background:var(--studio-orange);box-shadow:0 0 10px rgba(255,106,26,.9),0 0 2px var(--studio-orange);animation:studio-caret-breathe 2.8s ease-in-out infinite;pointer-events:none}
+ .studio-agent-caret[data-hidden]{visibility:hidden;animation:none}
+ @keyframes studio-caret-breathe{50%{opacity:.32;box-shadow:0 0 4px rgba(255,106,26,.4)}}
+ .studio-agent-time{font:500 11px/1 var(--studio-mono);letter-spacing:.04em;color:var(--studio-glass-caption);font-variant-numeric:tabular-nums}
+ .studio-note-options{display:inline-flex;align-items:center;gap:10px;flex:none}
+ .studio-note-range{display:flex;align-items:center;gap:6px;min-width:0;color:var(--studio-glass-caption);font-size:11px}
+ .studio-note-range label{display:flex;align-items:center;gap:5px;min-width:0;flex:none}
+ .studio-note-range label>span{white-space:nowrap}
+ .studio-note-range input{width:84px;min-width:0;flex:0 0 84px;height:26px;padding:2px 5px;font:11px var(--studio-mono);font-variant-numeric:tabular-nums}
+ .studio-note-range small{font:10px var(--studio-mono)}
+ .studio-point-note-body>.studio-note-range{grid-column:2;grid-row:3}
+ .studio-agent-input>.studio-note-range{grid-column:1/-1;grid-row:3}
+ @container studio-workspace (max-width:440px){.studio-note-range label>span{display:none}}
+ .studio-agent-send[data-slot="button"]{box-sizing:border-box;height:30px;min-height:30px;border-radius:var(--studio-radius-control)}
+ .studio-agent-input [data-telemetry-id="markers.attachment.add"],.studio-agent-input .studio-marker-attach{align-self:center}
+ .studio-agent-send[data-slot="button"]{align-self:center;width:30px;color:var(--studio-dim)}
+ .studio-agent-delete[data-slot="button"]{align-self:center;width:24px;height:30px;padding:0;border-radius:6px;color:var(--studio-dim)}
+ .studio-agent-delete[data-slot="button"]:hover:not(:disabled){color:var(--studio-error-text);background:rgba(255,98,82,.1)}
+ /* a note ready to go lights the send key, as the export key is lit: an orange hairline and a faint orange ground */
+ .studio-agent-send[data-slot="button"]:not(:disabled){border:1px solid rgba(255,106,26,.62);background:rgba(255,106,26,.1);color:var(--studio-orange-hot);box-shadow:var(--studio-action-glow)}
+ .studio-agent-send[data-slot="button"]:not(:disabled):hover{background:rgba(255,106,26,.2);color:var(--studio-highlight);box-shadow:var(--studio-action-hover-glow)}
+ .studio-agent-send[data-slot="button"]:not(:disabled):active{background:rgba(255,106,26,.26)}
+ .studio-agent-input>.studio-agent-status{grid-row:auto}
+ .studio-agent-status{position:absolute;left:12px;bottom:calc(100% + 6px);margin:0;padding:5px 9px;border-radius:7px;background:var(--studio-glass-dense);box-shadow:0 0 0 1px var(--studio-line-2);font-size:11.5px;color:var(--studio-ink-2)}
+ .studio-agent-status[role="alert"]{color:var(--studio-error-text)}
+ @container studio-workspace (max-width:760px){.studio-agent-to,.studio-agent-point>kbd,.studio-agent-point>span:not(.studio-agent-point-hint){display:none}.studio-agent-point[data-slot="button"]:not([aria-pressed="true"],[data-held]){padding-right:0}}
+
+ /* Pointing: a guide on the picture and a frame that follows the cursor. */
+ .studio-pointing{position:absolute;inset:0;z-index:12;pointer-events:none}
+ .studio-pointing-ghost{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity var(--studio-fast)}
+ .studio-pointing-ghost[data-visible]{opacity:.9}
+ /* the key, now at the pointer: two corners and a dot around the place being picked */
+ .studio-pointing-reticle{position:absolute;left:-12px;top:-12px;width:24px;height:24px;pointer-events:none;
+  background:
+   linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/1.5px 7px no-repeat,
+   linear-gradient(var(--studio-orange),var(--studio-orange)) 100% 100%/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 100% 100%/1.5px 7px no-repeat;
+  filter:drop-shadow(0 0 3px rgba(255,106,26,.7)) drop-shadow(0 0 1px rgba(0,0,0,.8));animation:studio-reticle-in .26s var(--studio-spring) both}
+ .studio-pointing-reticle::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
+ @keyframes studio-reticle-in{from{opacity:0;transform:scale(1.8)}}
+
+ /* A picked place: the mark's plate widens into the note, held on the same leader
+    over the anchor dot, its corners in the type colour and lit while writing. */
+ .studio-pending-layer{position:absolute;inset:0;z-index:11;pointer-events:none}
+ .studio-pending-point{position:absolute;width:0;height:0}
+ /* the click: the two corners close in on the point and become the small dark plate... */
+ .studio-pending-point::before{content:"";position:absolute;left:-12px;top:-12px;width:24px;height:24px;pointer-events:none;
+  background:
+   linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/1.5px 7px no-repeat,
+   linear-gradient(var(--studio-orange),var(--studio-orange)) 100% 100%/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 100% 100%/1.5px 7px no-repeat,
+   rgba(10,11,13,0);animation:studio-corners-close .2s var(--studio-ease-io) both}
+ @keyframes studio-corners-close{60%{transform:scale(.55);border-radius:6px;background-color:rgba(20,21,24,.86)}to{transform:scale(.7);border-radius:6px;background-color:rgba(20,21,24,.86);opacity:0}}
+ .studio-point-note{--leader:12px;position:absolute;left:0;bottom:var(--leader);width:520px;max-width:min(calc(100cqw - 32px),calc(100vw - 32px));transform:translateX(calc(-50% + var(--shift,0px)));pointer-events:auto}
+ .studio-point-note[data-below]{bottom:auto;top:var(--leader)}
+ .studio-point-note[data-tip-hidden]>.studio-point-note-tip{display:none}
+ /* the note is To Agent's own glass with the same lit rim; as it appears the light runs
+    round the rim and comes to rest at its two corners. No coloured outline while written in. */
+ .studio-point-note-body{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:8px;min-height:46px;padding:10px;overflow:hidden;
+  transition:box-shadow var(--studio-slow) var(--studio-ease);
+  --rise:calc(var(--leader) + 50%);animation:studio-note-rise .38s var(--studio-ease) .12s backwards}
+ :is(.studio-agent-pair,.studio-point-note-body){text-shadow:var(--studio-glass-text-shadow)}
+ .studio-point-note-body::before{animation:mh-ui-rim-flow 1.1s cubic-bezier(.45,.05,.2,1) .26s backwards}
+ .studio-point-note-body:focus-within{--mh-ui-rim:rgba(255,255,255,.09);--mh-ui-rim-a:rgba(255,255,255,.52);--mh-ui-rim-b:rgba(255,255,255,.24)}
+ .studio-point-note[data-below] .studio-point-note-body{--rise:calc(-1 * (var(--leader) + 50%))}
+ .studio-point-note-body>.studio-agent-field{grid-column:2;grid-row:1;min-width:0}
+ .studio-point-note-controls{grid-column:2;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+ .studio-point-note-controls>.studio-quick-types{margin-right:auto}
+ .studio-note-tools{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+ .studio-point-note-controls>.studio-note-options{margin-left:auto}
+ .studio-point-note-body>.studio-point-note-number{grid-column:1;grid-row:1/3;align-self:start;margin-top:1px}
+ /* its number is the mark itself, the same rounded glass plate with its type light on two corners */
+ .studio-point-note-number{--lit:var(--mark);--lit-ring:1px;position:relative;align-self:center;display:grid;place-items:center;min-width:24px;height:22px;padding:0 4px;border-radius:6px;background:rgb(var(--studio-neutral) / .06);color:color-mix(in oklab,var(--mark) var(--studio-marker-tint),var(--studio-marker-ink));font:650 11px/1 var(--studio-mono)}
+ .studio-point-note .studio-agent-text{font-size:13.5px}
+ /* the leader and its anchor dot, on the picked place */
+ .studio-point-note-tip{position:absolute;left:calc(50% - var(--shift,0px));top:100%;width:0;height:var(--leader)}
+ .studio-point-note-tip::before{content:"";position:absolute;left:-.5px;top:0;bottom:2.5px;width:1px;background:var(--studio-thread)}
+ .studio-point-note-tip::after{content:"";position:absolute;left:-2.5px;bottom:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 0 8px color-mix(in oklab,var(--mark) 70%,transparent)}
+ .studio-point-note[data-below] .studio-point-note-tip{top:auto;bottom:100%}
+ .studio-point-note[data-below] .studio-point-note-tip::before{top:2.5px;bottom:0}
+ .studio-point-note[data-below] .studio-point-note-tip::after{bottom:auto;top:-2.5px}
+ .studio-point-note .studio-agent-status{left:0;bottom:calc(100% + 8px)}
+ .studio-point-note[data-below] .studio-agent-status{bottom:auto;top:calc(100% + 8px)}
+ /* ...which grows and rises off the point, widening into the note; the leader is drawn last */
+ @keyframes studio-note-rise{
+  from{transform:translateY(var(--rise)) scale(.5);clip-path:inset(0 calc(50% + var(--shift,0px) - 24px) 0 calc(50% - var(--shift,0px) - 24px) round 12px)}
+  45%{clip-path:inset(0 calc(50% + var(--shift,0px) - 24px) 0 calc(50% - var(--shift,0px) - 24px) round 12px)}
+  to{transform:none;clip-path:inset(0 round 12px)}}
+ .studio-point-note-tip{animation:studio-leader-in .18s ease .4s both}
+ @keyframes studio-leader-in{from{opacity:0}}
+ @media (prefers-reduced-motion: reduce){.studio-point-note-body,.studio-point-note-tip,.studio-pending-point::before,.studio-pointing-reticle,.studio-agent-draft{animation:none}}
+ .studio-gather-mote{position:absolute;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:light-dark(#c78957,white);box-shadow:0 0 5px light-dark(rgb(185 112 60 / .20),rgba(255,255,255,.8));pointer-events:none}
+ .studio-gather-mote[data-warm]{background:var(--studio-orange);box-shadow:0 0 7px light-dark(rgb(204 113 49 / .30),var(--studio-orange))}
+}
+/* The thread lives in the shell and is drawn in its coordinates. */
+@scope ([data-studio-shell]) to ([data-mh-scene]) {
+ /* A note's thread to its moment on the timeline: a hairline drawn down from the
+    note's point (or from a lit dot under To Agent), with a slow orange light running
+    along it. Floating glass covers it as the glass covers the picture. */
+ .studio-timeline-link{position:absolute;inset:0;width:100%;height:100%;z-index:40;pointer-events:none;overflow:hidden}
+ .studio-timeline-link path{fill:none}
+ /* The shared UI connector owns the path, gradient, halo and reduced motion. */
+ /* under To Agent: the lit dot the thread leaves from */
+ .studio-timeline-link-dot{fill:var(--studio-orange);filter:drop-shadow(0 0 3px rgba(255,106,26,.95)) drop-shadow(0 0 7px rgba(255,106,26,.5));transform-box:fill-box;transform-origin:center;animation:studio-link-dot .32s var(--studio-spring) both}
+ @keyframes studio-link-dot{from{opacity:0;transform:scale(.2)}}
+ @media (prefers-reduced-motion: reduce){.studio-timeline-link-line,.studio-timeline-link-dot{animation:none}.studio-timeline-link-halo,.studio-timeline-link-light{display:none}}
+ /* while picking, the corners are the pointer */
+ .standard-monitor[data-pointing]{cursor:none}
+ .standard-monitor[data-pointing] .standard-stage{cursor:none}
+ .studio-canvas-mount>fieldset[data-pointing],.studio-canvas-mount>fieldset[data-pointing] [data-ai-marker-active]{cursor:none}
+}
+
+@scope ([data-studio-shell][data-studio-theme="light"]) to ([data-mh-scene]) {
+ .studio-timeline-link-dot{fill:#bc7546;filter:none}
+}
+
+/* A marker opened in place: the picked-place note, anchored on the clicked mark. Its
+   leader is the mark's own, and its glass grows out of the plate the pointer had opened
+   (the morph runs in script from the plate's measured outline); the plate's words fade
+   as the note's controls arrive. Closing folds it back into the plate. */
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+ :scope.studio-quick-edit-layer{position:fixed;inset:0;z-index:60;pointer-events:none}
+ .studio-quick-edit::before{display:none}
+ .studio-quick-edit .studio-point-note[data-morph] :is(.studio-point-note-body,.studio-point-note-tip){animation:none}
+ .studio-quick-edit .studio-point-note[data-morph] .studio-point-note-body>:not(.studio-quick-ghost){animation:studio-quick-arrive .36s ease both}
+ /* the rim's light runs once the glass has grown out of the plate */
+ .studio-quick-edit .studio-point-note[data-morph] .studio-point-note-body::before{animation-delay:.3s}
+ @keyframes studio-quick-arrive{0%,38%{opacity:0}100%{opacity:1}}
+ .studio-quick-edit .studio-point-note-body[data-settling]{box-shadow:none;transition-duration:.12s}
+ /* the opened plate, as it stood: its number and note, fading as the note takes over */
+ .studio-quick-ghost{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;animation:studio-quick-ghost .36s ease-out both}
+ .studio-quick-ghost *{pointer-events:none!important}
+ @keyframes studio-quick-ghost{0%,8%{opacity:1}36%,100%{opacity:0}}
+ .studio-quick-ghost .studio-mark{position:relative;display:block}
+ .studio-quick-ghost .studio-mark[data-size] .studio-mark-body{position:relative;left:0;bottom:auto;width:auto;height:auto;min-height:var(--cell-h);transform:none;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;transition:none}
+ .studio-quick-ghost .studio-mark-note{opacity:1}
+ .studio-quick-ghost .studio-mark-tip{display:none}
+ .studio-quick-ghost>.studio-mark[data-wide]{height:100%}
+ .studio-quick-ghost>.studio-mark[data-size][data-wide] .studio-mark-body{width:var(--marker-plate-width);height:100%}
+ .studio-point-note[data-leaving],.studio-point-note[data-leaving] *{pointer-events:none!important}
+ @media (prefers-reduced-motion: reduce){.studio-quick-ghost{display:none}}
+ /* the type: the palette as small squares, the chosen one ringed, its name beside */
+ .studio-quick-types{display:flex;align-items:center;gap:5px;min-width:0}
+ .studio-quick-types>button{flex:none;width:11px;height:11px;padding:0;border:0;border-radius:3px;background:var(--swatch);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);cursor:pointer;transition:transform var(--studio-fast)}
+ .studio-quick-types>button:hover:not(:disabled){transform:scale(1.2)}
+ .studio-quick-types>button[aria-checked="true"]{box-shadow:0 0 0 1.5px rgba(20,21,24,.95),0 0 0 2.5px rgba(244,243,238,.85)}
+ .studio-agent-input>.studio-quick-types{align-self:center}
+ /* in the bar the swatches speak for themselves; each names its type on hover */
+ .studio-agent-input>.studio-quick-types>span{display:none}
+ .studio-quick-types>span{min-width:0;margin-left:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;color:var(--studio-glass-caption)}
+}

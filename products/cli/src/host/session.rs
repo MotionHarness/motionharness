@@ -1,0 +1,1517 @@
+mod assets;
+mod audio_layout;
+mod bridge;
+mod edits;
+mod entry;
+mod export;
+mod native_export;
+mod file_output;
+mod native_blur;
+mod history;
+mod lifecycle;
+mod memory;
+mod marker_attachments;
+mod preview;
+mod preparation;
+mod projects;
+mod pro_handoff;
+mod telemetry;
+mod updates;
+mod standard_audio;
+mod standard_preview;
+mod studio_control;
+mod studio_welcome;
+use super::{
+    assets::Assets,
+    browser::{self, Chrome},
+    build, domain,
+    files::{self, ProjectWriter},
+    recovery::{self, Recovery},
+    workspace::{self, Snapshot},
+};
+use anyhow::{bail, Context, Result};
+use axum::{
+    body::{to_bytes, Body},
+    extract::Request,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use chromiumoxide::{cdp::browser_protocol::target::CreateTargetParams, Page};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tokio::sync::{watch, Mutex, OnceCell, RwLock};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
+
+pub struct Manager {
+    pub software_updates: Arc<super::software_updates::Service>,
+    sessions: Mutex<HashMap<PathBuf, Arc<Session>>>,
+    pub(super) entries: Mutex<super::project_entries::ProjectEntries>,
+    histories: Mutex<memory::HistoryCache>,
+    stopping: AtomicBool,
+    empty_since: std::sync::Mutex<std::time::Instant>,
+    runtime: PathBuf,
+    origin: String,
+    operations: TaskTracker,
+    pub(super) cancel: CancellationToken,
+}
+impl Manager {
+    pub fn new(runtime: PathBuf, origin: String) -> Self {
+        Self {
+            software_updates: Arc::new(super::software_updates::Service::default()),
+            sessions: Mutex::new(HashMap::new()),
+            entries: Mutex::new(super::project_entries::ProjectEntries::default()),
+            histories: Mutex::new(memory::HistoryCache::default()),
+            stopping: AtomicBool::new(false),
+            empty_since: std::sync::Mutex::new(std::time::Instant::now()),
+            runtime,
+            origin,
+            operations: TaskTracker::new(),
+            cancel: CancellationToken::new(),
+        }
+    }
+    pub async fn open(self: &Arc<Self>, directory: &Path) -> Result<Value> {
+        self.open_with_options(directory, false, false).await
+    }
+    pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool) -> Result<Value> {
+        if capture_probe && !self.runtime.join("tests/fixtures/composition-capture.tsx").is_file() {
+            bail!("Capture probe requires a development runtime");
+        }
+        let root = fs::canonicalize(directory)
+            .context("Composition project must be an existing directory")?;
+        if !root.is_dir() {
+            bail!("Composition project must be a directory");
+        }
+        let studio_base = self.entries.lock().await.register(&root)?;
+        let session = {
+            let mut sessions = self.sessions.lock().await;
+            if self.stopping.load(Ordering::SeqCst) {
+                bail!("Daemon is stopping");
+            }
+            if let Some(session) = sessions.get(&root) {
+                if capture_probe && !session.capture_probe.load(Ordering::SeqCst) { bail!("Close this session before enabling its capture probe"); }
+                *session.studio_base.lock().unwrap() = Some(studio_base);
+                session.activity.touch();
+                session.clone()
+            } else {
+                let session = Arc::new(Session::new(
+                    root.clone(),
+                    self.runtime.clone(),
+                    &self.origin,
+                    Arc::downgrade(self),
+                )?);
+                *session.studio_base.lock().unwrap() = Some(studio_base);
+                session.capture_probe.store(capture_probe, Ordering::SeqCst);
+                // Recovery must be able to find owned scratch even if startup
+                // is killed before compilation and validation finish.
+                files::atomic_json(&session.root.join(".mh/session.json"), &session.descriptor())?;
+                sessions.insert(root, session.clone());
+                let running = session.clone();
+                session.jobs.spawn(async move {
+                    let result = running
+                        .initialize()
+                        .await
+                        .map_err(|error| format!("{error:#}"));
+                    if let Err(error) = &result {
+                        *running.error.write().await = Some(error.clone());
+                    } else {
+                        crate::telemetry::record_project(&running.root, &running.id, "studio.ready", json!({"source":"system"}));
+                    }
+                    running.ready.send_replace(Some(result));
+                });
+                session
+            }
+        };
+        let _lease = session.activity.enter(true)?;
+        if let Err(error) = session.wait_ready().await {
+            session.close().await;
+            let mut sessions = self.sessions.lock().await;
+            if sessions
+                .get(&session.root)
+                .is_some_and(|current| Arc::ptr_eq(current, &session))
+            {
+                sessions.remove(&session.root);
+            }
+            return Err(error);
+        }
+        if session.cancel.is_cancelled() {
+            bail!("Session is closing");
+        }
+        let mut descriptor = session.descriptor();
+        // One attempt per running project, after successful preparation. A
+        // closed user tab must not be reopened by later edits or exports.
+        if auto_browser && !session.browser_open_attempted.swap(true, Ordering::SeqCst) {
+            descriptor["browser"] = match session.open_browser(false).await {
+                Ok(browser) => browser,
+                Err(error) => json!({"status":"failed","error":format!("{error:#}")}),
+            };
+        }
+        Ok(descriptor)
+    }
+    pub async fn open_browser(self: &Arc<Self>, directory: &Path, capture_probe: bool) -> Result<Value> {
+        let mut descriptor = self.open_with_options(directory, capture_probe, false).await?;
+        let session = self.sessions.lock().await.values()
+            .find(|session| descriptor["sessionId"] == session.id).cloned()
+            .context("Session closed before opening Studio")?;
+        let _lease = session.activity.enter(true)?;
+        descriptor["browser"] = session.open_browser(true).await?;
+        Ok(descriptor)
+    }
+    pub async fn list(&self) -> Value {
+        let sessions = self
+            .sessions
+            .lock()
+            .await
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut result = Vec::new();
+        for session in sessions {
+            let mut value = session.descriptor();
+            value["ready"] = json!(session.active.read().await.is_some());
+            value["closing"] = json!(session.cancel.is_cancelled());
+            value["lifecycle"] = session.lifecycle_status().await;
+            result.push(value);
+        }
+        json!({"sessions":result,"historyCache":self.histories.lock().await.status()})
+    }
+    pub async fn get_token(&self, token: &str) -> Option<Arc<Session>> {
+        self.sessions
+            .lock()
+            .await
+            .values()
+            .find(|session| session.token == token)
+            .cloned()
+    }
+    pub async fn close(&self, id: &str) -> Result<Value> {
+        self.close_idle_safe(id).await
+    }
+    pub async fn shutdown(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        self.cancel.cancel();
+        for session in self.sessions.lock().await.values() {
+            session.cancel.cancel();
+        }
+        self.operations.close();
+        self.operations.wait().await;
+        let sessions = self
+            .sessions
+            .lock()
+            .await
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        futures::future::join_all(sessions.iter().map(|session| session.close())).await;
+        self.sessions.lock().await.clear();
+        *self.histories.lock().await = memory::HistoryCache::default();
+    }
+}
+
+#[derive(Clone)]
+struct Active {
+    state: Value,
+    snapshot: Snapshot,
+    document_hash: String,
+}
+
+enum RuntimeOperation<'a> {
+    TrialRender,
+    Action(&'a Value),
+    Bake(&'a Value),
+}
+
+pub struct Session {
+    maintenance: AtomicBool,
+    recovery: Recovery,
+    pub id: String,
+    activity: lifecycle::Activity,
+    save_error: std::sync::Mutex<Option<String>>,
+    token: String,
+    studio_base: std::sync::Mutex<Option<String>>,
+    root: PathBuf,
+    runtime: PathBuf,
+    manager: std::sync::Weak<Manager>,
+    base: String,
+    url: String,
+    scratch: tempfile::TempDir,
+    writer: Mutex<Option<ProjectWriter>>,
+    mutation: Mutex<()>,
+    chrome: Mutex<Option<Chrome>>,
+    preview_page: Mutex<Option<preview::CapturePage>>,
+    platform: RwLock<Value>,
+    builds: RwLock<HashMap<String, PathBuf>>,
+    build_clients: Mutex<HashMap<String, (u64, HashSet<String>)>>,
+    candidates: RwLock<HashMap<String, Value>>,
+    assets: Mutex<Assets>,
+    decoded: Mutex<HashSet<String>>,
+    active: RwLock<Option<Active>>,
+    preferences: RwLock<Value>,
+    audio_layout: RwLock<Option<Value>>,
+    audio_layout_write: Mutex<()>,
+    studios: Mutex<super::studio::Studios>,
+    browser_open_attempted: AtomicBool,
+    studio_visitors: Mutex<HashSet<String>>,
+    undo: Mutex<domain::undo::History>,
+    bake_operation: std::sync::Mutex<Option<Value>>,
+    exports: Mutex<super::exports::Exports>,
+    checkpoints: Mutex<super::checkpoints::Checkpoints>,
+    history_operation: std::sync::Mutex<Option<Value>>,
+    exporting: AtomicBool,
+    error: RwLock<Option<String>>,
+    cancel: CancellationToken,
+    jobs: TaskTracker,
+    ready: watch::Sender<Option<std::result::Result<(), String>>>,
+    closed: OnceCell<()>,
+    source_epoch: AtomicU64,
+    generation: AtomicU64,
+    building: AtomicUsize,
+    capture_probe: AtomicBool,
+    build_phase: std::sync::Mutex<Option<(u64, uuid::Uuid, &'static str)>>,
+    pending: Mutex<Option<updates::Candidate>>,
+    latest: Mutex<Option<updates::Candidate>>,
+    activation: Mutex<()>,
+    source_update: Mutex<()>,
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    changes: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<()>>>,
+}
+fn studio_preferences(stored: &Value) -> Value {
+    if stored["version"] != 1 {
+        return json!({"theme":"dark","markerDefaultOnResolve":"delete"});
+    }
+    json!({
+        "theme":stored["theme"].as_str().filter(|value| matches!(*value,"dark" | "light")).unwrap_or("dark"),
+        "markerDefaultOnResolve":stored["markerDefaultOnResolve"].as_str().filter(|value| matches!(*value,"keep" | "delete")).unwrap_or("delete"),
+    })
+}
+fn read_studio_preferences(root: &Path) -> Value {
+    studio_preferences(&files::json(&root.join(".mh/studio-preferences.json")).unwrap_or(Value::Null))
+}
+fn update_studio_preferences(current: &Value, input: &Value) -> Result<Value> {
+    if input.get("theme").is_none() && input.get("markerDefaultOnResolve").is_none() {
+        bail!("Specify a Studio preference to update");
+    }
+    let mut next = current.clone();
+    if let Some(theme) = input.get("theme") {
+        if !matches!(theme.as_str(), Some("dark" | "light")) {
+            bail!("Theme must be dark or light");
+        }
+        next["theme"] = theme.clone();
+    }
+    if let Some(policy) = input.get("markerDefaultOnResolve") {
+        if !matches!(policy.as_str(), Some("keep" | "delete")) {
+            bail!("Marker default onResolve must be keep or delete");
+        }
+        next["markerDefaultOnResolve"] = policy.clone();
+    }
+    Ok(next)
+}
+impl Session {
+    fn new(
+        root: PathBuf,
+        runtime: PathBuf,
+        origin: &str,
+        manager: std::sync::Weak<Manager>,
+    ) -> Result<Self> {
+        let writer = ProjectWriter::acquire(&root)?;
+        let recovery = Recovery::open(&root)?;
+        if let Err(error) = files::cleanup_previous_scratch(&root) { eprintln!("Previous scratch cleanup: {error:#}"); }
+        let assets = Assets::open(&root)?;
+        let checkpoints = super::checkpoints::Checkpoints::open(&root)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let token = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        let base = format!("/s/{token}");
+        let url = format!("{origin}{base}");
+        let scratch = tempfile::Builder::new()
+            .prefix("mh-composition-")
+            .tempdir()?;
+        let exports = super::exports::Exports::open(&root, scratch.path())?;
+        files::atomic_json(
+            &scratch.path().join("owner.json"),
+            &json!({"root":root,"pid":std::process::id(),"token":token}),
+        )?;
+        let preferences = read_studio_preferences(&root);
+        let audio_layout = super::audio_layout::read(&root);
+        let (ready, _) = watch::channel(None);
+        Ok(Self {
+            maintenance: AtomicBool::new(false),
+            recovery,
+            id,
+            activity: lifecycle::Activity::default(),
+            save_error: std::sync::Mutex::new(None),
+            token,
+            studio_base: std::sync::Mutex::new(None),
+            root,
+            runtime,
+            manager,
+            base,
+            url,
+            scratch,
+            writer: Mutex::new(Some(writer)),
+            mutation: Mutex::new(()),
+            chrome: Mutex::new(None),
+            preview_page: Mutex::new(None),
+            platform: RwLock::new(json!({})),
+            builds: RwLock::new(HashMap::new()),
+            build_clients: Mutex::new(HashMap::new()),
+            candidates: RwLock::new(HashMap::new()),
+            assets: Mutex::new(assets),
+            decoded: Mutex::new(HashSet::new()),
+            active: RwLock::new(None),
+            preferences: RwLock::new(preferences),
+            audio_layout: RwLock::new(audio_layout),
+            audio_layout_write: Mutex::new(()),
+            studios: Mutex::new(super::studio::Studios::default()),
+            browser_open_attempted: AtomicBool::new(false),
+            studio_visitors: Mutex::new(HashSet::new()),
+            undo: Mutex::new(domain::undo::History::default()),
+            bake_operation: std::sync::Mutex::new(None),
+            exports: Mutex::new(exports),
+            checkpoints: Mutex::new(checkpoints),
+            history_operation: std::sync::Mutex::new(None),
+            exporting: AtomicBool::new(false),
+            error: RwLock::new(None),
+            cancel: CancellationToken::new(),
+            jobs: TaskTracker::new(),
+            ready,
+            closed: OnceCell::new(),
+            source_epoch: AtomicU64::new(0),
+            generation: AtomicU64::new(0),
+            building: AtomicUsize::new(0),
+            capture_probe: AtomicBool::new(false),
+            build_phase: std::sync::Mutex::new(None),
+            pending: Mutex::new(None),
+            latest: Mutex::new(None),
+            activation: Mutex::new(()),
+            source_update: Mutex::new(()),
+            watcher: Mutex::new(None),
+            changes: std::sync::Mutex::new(None),
+        })
+    }
+    fn descriptor(&self) -> Value {
+        let studio_base = self.studio_base.lock().unwrap();
+        let url = studio_base.as_ref().map(|base| format!("{}{base}", self.url.trim_end_matches(&self.base))).unwrap_or_else(|| self.url.clone());
+        let api = if studio_base.is_some() { format!("/session/{}/api", self.token) } else { "/api".into() };
+        json!({"sessionId":self.id,"directory":self.root,"url":url,"sessionUrl":self.url,"api":api,"pid":std::process::id(),"scratch":self.scratch.path(),"telemetrySession":self.id})
+    }
+    async fn open_browser(&self, wait: bool) -> Result<Value> {
+        self.browser_open_attempted.store(true, Ordering::SeqCst);
+        let time = super::studio::now();
+        let mut browser = self.studios.lock().await.request_browser(time)?;
+        let descriptor = self.descriptor();
+        let url = descriptor["url"].as_str().context("Studio URL unavailable")?.to_owned();
+        let launched = browser["status"] == "opened";
+        if launched {
+            let launch_url = url.clone();
+            let result = tokio::task::spawn_blocking(move || crate::platform::open_url(&launch_url)).await;
+            if !matches!(&result, Ok(Ok(()))) {
+                self.studios.lock().await.browser_open_failed(time);
+            }
+            result
+                .context("Browser launch task failed")
+                .and_then(|result| result.context("Could not open Studio in the default browser"))
+                .map_err(|error| super::errors::StudioOpenFailure::browser(error, &url))?;
+        }
+        if wait && (launched || browser["status"] == "opening") {
+            browser = super::studio::wait_for_browser(&self.studios, &self.cancel, &url, Duration::from_secs(30)).await?;
+            if launched && browser["status"] == "reused" { browser["status"] = json!("opened"); }
+        } else if launched {
+            // The system accepted the launch request; no page has confirmed its connection.
+            browser["status"] = json!("opening");
+        }
+        Ok(browser)
+    }
+    async fn wait_ready(&self) -> Result<()> {
+        let mut ready = self.ready.subscribe();
+        loop {
+            if let Some(result) = ready.borrow_and_update().clone() {
+                return result.map_err(anyhow::Error::msg);
+            }
+            tokio::select! {_ = self.cancel.cancelled()=>bail!("Session is closing"),result=ready.changed()=>result.context("Session initialization stopped")?}
+        }
+    }
+    async fn assert_writer(&self) -> Result<()> {
+        if self.cancel.is_cancelled() {
+            bail!("Session is closing");
+        }
+        self.writer
+            .lock()
+            .await
+            .as_ref()
+            .context("Session is closed")?
+            .assert()
+    }
+    async fn page(&self, dimensions: Option<(i64, i64)>) -> Result<Page> {
+        if self.cancel.is_cancelled() {
+            bail!("Session is closing");
+        }
+        let chrome = self.chrome.lock().await;
+        let mut target = CreateTargetParams::new("about:blank");
+        target.new_window = Some(true);
+        let page = chrome
+            .as_ref()
+            .context("Session browser is not ready")?
+            .browser
+            .new_page(target)
+            .await?;
+        drop(chrome);
+        if let Some((width, height)) = dimensions {
+            if let Err(error) = browser::viewport(&page, width, height).await {
+                let _ = page.close().await;
+                return Err(error.into());
+            }
+        }
+        Ok(page)
+    }
+    async fn execute_runtime(
+        &self,
+        state: &Value,
+        document: &Value,
+        operation: RuntimeOperation<'_>,
+    ) -> Result<Value> {
+        let generation = state["generation"].as_str().context("Invalid generation")?;
+        let id = format!("{generation}-{}", uuid::Uuid::new_v4().simple());
+        // Only build activation and Checkpoints trial-render representative frames.
+        // Actions and bake plan their own actual work; edits never enter this path.
+        let mut candidate = json!({"generation":generation,"styles":state["styles"],"buildId":state["buildId"],"schema":state["schema"],"document":document,"sourceAssets":state["sourceAssets"],"times":[]});
+        match operation {
+            RuntimeOperation::Action(input) => candidate["action"] = input.clone(),
+            RuntimeOperation::Bake(input) => candidate["bake"] = input.clone(),
+            RuntimeOperation::TrialRender => {
+                let duration = domain::number(&document["settings"]["duration"])?;
+                let preview = self
+                    .active
+                    .read()
+                    .await
+                    .as_ref()
+                    .and_then(|active| active.state["displayed"]["time"].as_f64())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, duration);
+                let mut times = Vec::new();
+                for time in [0.0, preview, duration / 2.0,
+                    (duration - 1.0 / domain::number(&document["settings"]["fps"])?).max(0.0)] {
+                    if !times.contains(&time) {
+                        times.push(time);
+                    }
+                }
+                candidate["times"] = json!(times);
+            }
+        }
+        self.candidates.write().await.insert(id.clone(), candidate);
+        let work = async {
+            let page = self
+                .page(Some((
+                    domain::number(&document["settings"]["width"])? as i64,
+                    domain::number(&document["settings"]["height"])? as i64,
+                )))
+                .await?;
+            let result = async {
+                page.goto(format!("{}/execute/{id}", self.url)).await?;
+                browser::wait_for(
+                    &page,
+                    "globalThis.__mhMount",
+                    &self.cancel,
+                    Duration::from_secs(15),
+                )
+                .await?;
+                let result = browser::evaluate(
+                    &page,
+                    "globalThis.__mhMount".into(),
+                    &self.cancel,
+                    Duration::from_secs(20),
+                )
+                .await?;
+                Ok(result)
+            }
+            .await;
+            let _ = page.close().await;
+            result
+        }
+        .await;
+        self.candidates.write().await.remove(&id);
+        work
+    }
+    pub async fn close(&self) {
+        self.closed
+            .get_or_init(|| async {
+                self.cancel.cancel();
+                self.watcher.lock().await.take();
+                self.changes.lock().unwrap().take();
+                self.studios.lock().await.close();
+                self.jobs.close();
+                self.jobs.wait().await;
+                let _mutation = self.mutation.lock().await;
+                self.retain_history().await;
+                self.release_preview_page(true).await;
+                if let Some(chrome) = self.chrome.lock().await.take() {
+                    if let Err(error) = chrome.close().await {
+                        eprintln!("Session {} Chrome cleanup: {error:#}", self.id);
+                    }
+                }
+                let path = self.root.join(".mh/session.json");
+                if files::json(&path)
+                    .ok()
+                    .is_some_and(|value| value["sessionId"] == self.id)
+                {
+                    let _ = fs::remove_file(path);
+                }
+                self.exports.lock().await.discard_preview();
+                self.writer.lock().await.take();
+            })
+            .await;
+    }
+    async fn state(&self) -> Result<Value> {
+        let active = self.active.read().await;
+        let mut state = active
+            .as_ref()
+            .context("Composition is preparing")?
+            .state
+            .clone();
+        state["lifecycle"] = self.lifecycle_status().await;
+        if let Some(base) = self.studio_base.lock().unwrap().as_mut() {
+            *base = super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state["document"]["title"].as_str());
+            state["projectEntry"] = json!(base);
+        }
+        state["projectDirectory"] = json!(self.root);
+        state["uiPreferences"] = self.preferences.read().await.clone();
+        if state["projectType"] == "standard" {
+            state["standardAudioFingerprint"] = json!(super::audio_layout::fingerprint(&state["document"]["audio"]));
+            state["standardAudioLayout"] = self.audio_layout.read().await.as_ref()
+                .and_then(|layout| super::audio_layout::matching(layout, &state["document"]["audio"]))
+                .unwrap_or(Value::Null);
+        }
+        match crate::pro_handoff::read(&self.root, &state["document"]) {
+            Ok(Some(handoff)) => state["proHandoff"] = handoff,
+            Err(error) => state["proHandoffError"] = json!(error.to_string()),
+            _ => {}
+        }
+        state["assets"] = self.assets.lock().await.list();
+        // Additional subsystems replace these initial empty states as their
+        // native implementations are connected; legacy runtime is never called.
+        state["studioSessions"] = self.studios.lock().await.list(super::studio::now())?;
+        let undo = self.undo.lock().await;
+        state["undoHistory"] = undo.read();
+        state["editHistory"] = undo.entries();
+        drop(undo);
+        state["history"] = self.checkpoints.lock().await.list();
+        if let Some(operation) = self.history_operation.lock().unwrap().as_ref() {
+            state["historyOperation"] = operation.clone();
+        }
+        state["export"] = self.exports.lock().await.current();
+        if let Some(operation) = self.bake_operation.lock().unwrap().as_ref() {
+            state["bakeOperation"] = operation.clone();
+        }
+        let epoch = self.source_epoch.load(Ordering::SeqCst);
+        let builds = self.building.load(Ordering::SeqCst);
+        // A delayed watcher event for our own saved audio config is not a
+        // visual source change. Verify the entire snapshot before keeping it ready.
+        let current = state["sourceRevision"].as_u64() == Some(epoch)
+            || state["standardAudioMutable"] == true && active.as_ref().unwrap().snapshot.matches_workspace(&self.root)?;
+        state["preparing"] = json!(builds > 0 && !current);
+        state["sourceCurrent"] = json!(self.error.read().await.is_none() && current);
+        state["sourceRevision"] = json!(epoch);
+        state["buildsInFlight"] = json!(builds);
+        state["buildPhase"] = json!(self.build_phase.lock().unwrap().as_ref().filter(|(phase_epoch, _, _)| *phase_epoch == epoch).map(|(_, _, phase)| *phase));
+        if let Some(candidate) = self.pending.lock().await.as_ref() {
+            state["migration"] =
+                json!({"sourceHash":candidate.snapshot.hash,"schema":candidate.state["schema"]});
+        }
+        if let Some(error) = self.error.read().await.as_ref() {
+            state["error"] = json!(error);
+        }
+        if recovery::document_hash(&self.root)?.as_deref()
+            != Some(&active.as_ref().unwrap().document_hash)
+        {
+            state["documentConflict"] = json!({"actualHash":recovery::document_hash(&self.root)?,"message":"Document changed outside this session; reload explicitly before saving"});
+        }
+        Ok(state)
+    }
+    async fn html(
+        &self,
+        state: Option<&Value>,
+        entry: Option<&str>,
+        metas: &str,
+    ) -> Result<String> {
+        let platform = self.platform.read().await;
+        let title = if entry == Some("export") {
+            "MotionHarness Export"
+        } else {
+            "MotionHarness Studio"
+        };
+        let version = env!("CARGO_PKG_VERSION");
+        let studio_base = self.studio_base.lock().unwrap().as_ref().map(|base| super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state.and_then(|state| state["document"]["title"].as_str()))).unwrap_or_else(|| self.base.clone());
+        let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\"><meta name=\"mh-api\" content=\"{}/api\">{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,self.base,serde_json::to_string(&*platform)?);
+        if entry == Some("studio") {
+            let light = self.preferences.read().await["theme"] == "light";
+            let (scheme, surround) = if light { ("light", "#e6e7e9") } else { ("dark", "#121315") };
+            body.push_str(&format!(r#"<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{{background:{surround}}}</style><meta name="color-scheme" content="{scheme}">"#));
+        }
+        body.push_str(&format!("<meta name=\"mh-project-entry\" content=\"{studio_base}\">"));
+        if let Some(state) = state.filter(|state| !(state["schema"]["projectType"] == "standard" && matches!(entry, Some("studio" | "export")))) {
+            for path in state["styles"].as_array().into_iter().flatten() {
+                body.push_str(&format!(
+                    "<link data-mh-style=\"{}\" rel=\"stylesheet\" href=\"{}/build/{}/{}\">",
+                    state["generation"].as_str().unwrap_or(""),
+                    self.base,
+                    state["generation"].as_str().unwrap_or(""),
+                    path.as_str().unwrap_or("")
+                ));
+            }
+        }
+        // Standard trial renders use the same logical viewport as scene iframes.
+        if entry == Some("execution") && state.is_some_and(|state| state["schema"]["projectType"] == "standard") {
+            body.push_str("<style>html,body{width:100%;height:100%}</style>");
+        }
+        body.push_str(if entry == Some("export") {
+            "</head><body style=\"margin:0;background:#111827\"><div id=\"root\"></div>"
+        } else {
+            "</head><body style=\"margin:0\"><div id=\"root\"></div>"
+        });
+        if let (Some(state), Some(entry)) = (state, entry) {
+            body.push_str(&format!(
+                "<script type=\"module\" src=\"{}/build/{}/{entry}.js\"></script>",
+                self.base,
+                state["generation"].as_str().context("Invalid generation")?
+            ));
+        }
+        body.push_str("</body></html>");
+        Ok(body)
+    }
+    pub async fn route(self: &Arc<Self>, path: &str, request: Request<Body>) -> Result<Response> {
+        if matches!(path, "/api/telemetry" | "/api/telemetry/settings" | "/api/telemetry/notice") {
+            return self.telemetry_route(path, request).await;
+        }
+        let observed = telemetry::RequestTelemetry::new(&request);
+        let started = std::time::Instant::now();
+        let result = self.route_request(path, request, &observed).await;
+        if let Err(error) = &result { self.record_request_failure(path, &observed, error, started.elapsed().as_millis() as u64); }
+        result
+    }
+    async fn telemetry_route(&self, path: &str, request: Request<Body>) -> Result<Response> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Enabled { enabled: bool }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Notice { version: u32 }
+
+        if path == "/api/telemetry/settings" && request.method() == "GET" {
+            let settings = tokio::task::spawn_blocking(crate::telemetry::settings).await??;
+            return Ok(Json(settings).into_response());
+        }
+        if request.method() != "POST" {
+            return Ok(StatusCode::METHOD_NOT_ALLOWED.into_response());
+        }
+        let bytes = to_bytes(request.into_body(), 4096).await?;
+        if path == "/api/telemetry/settings" {
+            let input: Enabled = serde_json::from_slice(&bytes)?;
+            let settings = tokio::task::spawn_blocking(move || crate::telemetry::set_enabled(input.enabled)).await??;
+            return Ok(Json(settings).into_response());
+        }
+        if path == "/api/telemetry/notice" {
+            let input: Notice = serde_json::from_slice(&bytes)?;
+            let settings = tokio::task::spawn_blocking(move || crate::telemetry::mark_notice_presented(input.version)).await??;
+            return Ok(Json(settings).into_response());
+        }
+        let input: Value = serde_json::from_slice(&bytes)?;
+        let root = self.root.clone();
+        let session = self.id.clone();
+        let result = tokio::task::spawn_blocking(move || crate::telemetry::record_ui(&root, &session, &input)).await?;
+        match result {
+            Ok(policy) => Ok(Json(json!({"ok":true,"policy":policy})).into_response()),
+            Err(_) => Ok((StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false}))).into_response()),
+        }
+    }
+    async fn route_request(self: &Arc<Self>, path: &str, request: Request<Body>, observed: &telemetry::RequestTelemetry) -> Result<Response> {
+        if self.cancel.is_cancelled() {
+            bail!("Session is closing");
+        }
+        if let Some(operation) = path.strip_prefix("/api/software-update/") {
+            let method = request.method().as_str();
+            if !(method == "GET" && operation == "status" || method == "POST" && matches!(operation, "check" | "start" | "preferences")) { bail!("Invalid software update request"); }
+            let input = if method == "POST" { serde_json::from_slice(&to_bytes(request.into_body(), 4096).await?)? } else { json!({}) };
+            let manager = self.manager.upgrade().context("Project host is closing")?;
+            return Ok(Json(manager.software_updates.handle(&manager, operation, input).await?).into_response());
+        }
+        if self.maintenance.load(Ordering::SeqCst) && request.method() == "POST"
+            && !matches!(path, "/api/studio/report" | "/api/clients/retain" | "/api/clients/release" | "/api/preview/ack" | "/api/telemetry") {
+            bail!("MotionHarness is preparing an update; finish the update before editing");
+        }
+        let renew = (request.method() == "POST" && !matches!(path, "/api/studio/report" | "/api/clients/retain" | "/api/clients/release" | "/api/preview/ack" | "/api/telemetry")) || path == "/";
+        let _lease = self.activity.enter(renew)?;
+        let method = request.method().as_str().to_owned();
+        let telemetry_source = if request.headers().get("x-mh-source").is_some_and(|value| value == "cli") { "cli" } else { "studio" };
+        let telemetry_parent = request.headers().get("x-mh-operation").and_then(|value| value.to_str().ok()).filter(|value| uuid::Uuid::parse_str(value).is_ok()).map(str::to_owned);
+        let _request = self.jobs.token();
+        if path.starts_with("/api/bridge/davinci/") {
+            return self.bridge_route(path, request).await;
+        }
+        if path.starts_with("/api/exports/") || path.starts_with("/export/") {
+            return self.export_route(path, request).await;
+        }
+        if method == "GET" {
+            if path == "/api/project/download" {
+                let _guard = self.mutation.lock().await;
+                self.assert_writer().await?;
+                let root = self.root.clone();
+                let file =
+                    tokio::task::spawn_blocking(move || super::archive::collect_file(&root)).await??;
+                let length = file.metadata()?.len();
+                // Stream the verified package from disk; it may be larger than memory.
+                let body = Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file)));
+                let mut response = (
+                    [
+                        (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                        (header::CACHE_CONTROL, "no-store".to_owned()),
+                        (header::CONTENT_LENGTH, length.to_string()),
+                    ],
+                    body,
+                )
+                    .into_response();
+                response.headers_mut().insert(
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=project.vmg".parse()?,
+                );
+                crate::telemetry::record_project(&self.root, &self.id, "project.packed", json!({"source":telemetry_source,"parent_operation_id":telemetry_parent}));
+                return Ok(response);
+            }
+            if path == "/api/browser-assets" {
+                return Ok(content(
+                    "text/javascript",
+                    tokio::fs::read(self.runtime.join("node/browser-assets.mjs")).await?,
+                ));
+            }
+            if path == "/api/image-tools" {
+                return Ok(content(
+                    "text/javascript",
+                    tokio::fs::read(
+                        self.runtime
+                            .join("node_modules/@motionharness/core/dist/composition/image-original.js"),
+                    )
+                    .await?,
+                ));
+            }
+            if path == "/discover" {
+                return Ok(content(
+                    "text/html",
+                    self.html(None, None, "").await?.into_bytes(),
+                ));
+            }
+            if let Some(path) = path.strip_prefix("/platform/") {
+                return serve_file(&self.scratch.path().join("platform"), path).await;
+            }
+            if let Some(path) = path.strip_prefix("/build/") {
+                let (generation, path) = path.split_once('/').context("Invalid build path")?;
+                let directory = self
+                    .builds
+                    .read()
+                    .await
+                    .get(generation)
+                    .cloned();
+                let Some(directory) = directory else { return Ok((StatusCode::NOT_FOUND, Json(json!({"error":"Unknown build generation"}))).into_response()); };
+                return serve_file(&directory, path).await;
+            }
+            if let Some(id) = path.strip_prefix("/execute/") {
+                let state = self
+                    .candidates
+                    .read()
+                    .await
+                    .get(id)
+                    .cloned()
+                    .context("Candidate expired")?;
+                return Ok(content(
+                    "text/html",
+                    self.html(
+                        Some(&state),
+                        Some("execution"),
+                        &format!("<meta name=\"mh-candidate\" content=\"{id}\">"),
+                    )
+                    .await?
+                    .into_bytes(),
+                ));
+            }
+            if let Some(id) = path.strip_prefix("/api/candidates/") {
+                return Ok(Json(
+                    self.candidates
+                        .read()
+                        .await
+                        .get(id)
+                        .cloned()
+                        .context("Candidate expired")?,
+                )
+                .into_response());
+            }
+            if path == "/" || path.is_empty() || path == "/probe" && self.capture_probe.load(Ordering::SeqCst) {
+                let preview = path == "/probe" || url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key, value)| key == "telemetry" && value == "preview");
+                let welcome = if !preview && tokio::task::spawn_blocking(studio_welcome::pending).await.unwrap_or(false) {
+                    "<meta name=\"mh-studio-welcome\" content=\"pending\">"
+                } else { "" };
+                let _guard = self.mutation.lock().await;
+                let state = self.state().await?;
+                let client = uuid::Uuid::new_v4();
+                self.build_clients.lock().await.insert(client.to_string(), (super::studio::now(), HashSet::from([domain::string(&state["generation"])?.to_owned()])));
+                if preview {
+                    self.studios.lock().await.register_capture(&client.to_string(), super::studio::now())?;
+                } else {
+                    self.studios.lock().await.register(&client.to_string(), super::studio::now())?;
+                }
+                if !preview && crate::telemetry::endpoint().is_some() {
+                    self.studio_visitors.lock().await.insert(client.to_string());
+                    crate::telemetry::record_project(&self.root, &self.id, "studio.connected", json!({"source":"studio","client_id":client.to_string()}));
+                }
+                return Ok(content(
+                    "text/html",
+                    self.html(
+                        Some(&state),
+                        Some(if path == "/probe" { "capture" } else { "studio" }),
+                        &format!("<meta name=\"mh-client\" content=\"{client}\">{welcome}"),
+                    )
+                    .await?
+                    .into_bytes(),
+                ));
+            }
+            if path == "/api/state" {
+                let query = url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).into_owned().collect::<HashMap<_,_>>();
+                if let Some(client) = query.get("client").filter(|id| !id.is_empty() && id.len() <= 80 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')) {
+                    let studios = self.studios.lock().await;
+                    if studios.accepts_build_lease(client, query.get("attachmentId").map(String::as_str)) {
+                        let builds = self.builds.read().await;
+                        let generations = ["host","view","shown"].into_iter().filter_map(|key|query.get(key)).filter(|generation|builds.contains_key(*generation)).cloned().collect();
+                        self.build_clients.lock().await.insert(client.clone(), (super::studio::now(), generations));
+                    }
+                }
+                self.retire_builds().await?;
+                return Ok(Json(self.state().await?).into_response());
+            }
+            if path == "/api/marker-context" {
+                let active = self.active.read().await;
+                let document = &active.as_ref().context("Composition is preparing; retry reading markers")?.state["document"];
+                return Ok(Json(crate::marker_context::snapshot(&self.root, document)?).into_response());
+            }
+            if path == "/api/agent-sync" {
+                let status = tokio::task::spawn_blocking(crate::agent_hooks::status).await??;
+                return Ok(Json(status).into_response());
+            }
+            if matches!(path, "/api/capabilities" | "/api/describe") {
+                let mut state = self.state().await?;
+                state["hasRecoveryWork"] =
+                    json!(self.root.join(".mh/restore-backup.json").is_file());
+                let result = if path.ends_with("/capabilities") {
+                    super::capabilities::catalog(Some(&state))?
+                } else {
+                    let query =
+                        url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
+                            .into_owned()
+                            .collect::<HashMap<_, _>>();
+                    let mut target = json!({});
+                    for key in ["instanceId", "parameter", "batchType"] {
+                        if let Some(value) = query.get(key) {
+                            target[key] = json!(value);
+                        }
+                    }
+                    super::capabilities::describe(
+                        query.get("action").context("Action required")?,
+                        Some(&state),
+                        &target,
+                    )?
+                };
+                return Ok(Json(result).into_response());
+            }
+            if path == "/api/studio/sessions" {
+                return Ok(Json(
+                    json!({"sessions":self.studios.lock().await.list(super::studio::now())?}),
+                )
+                .into_response());
+            }
+            if matches!(path, "/api/assets/catalog" | "/api/assets/info") {
+                let query =
+                    url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
+                        .into_owned()
+                        .collect::<HashMap<_, _>>();
+                if path.ends_with("/catalog") {
+                    let state = self.state().await?;
+                    let filters = query
+                        .get("filters")
+                        .map(|value| serde_json::from_str::<Value>(value))
+                        .transpose()?
+                        .unwrap_or(json!({}));
+                    let usages = domain::library::usages(
+                        &state["document"],
+                        &state["schema"],
+                        state["sourceAssets"].as_array().unwrap(),
+                    )?;
+                    return Ok(Json(json!({"items":super::assets::catalog(&state["assets"],&usages,&state["document"]["assetLibrary"],&filters)?,"revision":state["document"]["revision"]})).into_response());
+                }
+                if query.get("metadata").is_some_and(|value| value == "true") {
+                    return Ok(Json(self.assets.lock().await.info(query.get("hash").context("Asset hash required")?)?).into_response());
+                }
+                let (bytes, _) = self
+                    .assets
+                    .lock()
+                    .await
+                    .read_hash(query.get("hash").context("Asset hash required")?)?;
+                return Ok(Json(
+                    self.inspect_original(
+                        &bytes,
+                        query.get("thumbnail").is_some_and(|value| value == "true"),
+                        query.get("thumbnailFit").is_some_and(|value| value == "source"),
+                    )
+                    .await?,
+                )
+                .into_response());
+            }
+            if path == "/api/assets/device" {
+                let mut items = super::device_assets::list().await?;
+                for item in items.as_array_mut().unwrap() {
+                    item["pinned"] = json!(true);
+                    item["references"] = json!([]);
+                    item["editableReferences"] = json!(0);
+                    item["sourceReferences"] = json!(0);
+                }
+                return Ok(Json(json!({"items":items})).into_response());
+            }
+            if path == "/api/assets/device/info" {
+                let query =
+                    url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
+                        .into_owned()
+                        .collect::<HashMap<_, _>>();
+                let (_, bytes) = super::device_assets::original(
+                    query.get("hash").context("Asset hash required")?.clone(),
+                )
+                .await?;
+                return Ok(Json(
+                    self.inspect_original(
+                        &bytes,
+                        query.get("thumbnail").is_some_and(|value| value == "true"),
+                        query.get("thumbnailFit").is_some_and(|value| value == "source"),
+                    )
+                    .await?,
+                )
+                .into_response());
+            }
+            if let Some(hash) = path.strip_prefix("/api/assets/") {
+                let (bytes, mime) = self.assets.lock().await.read_hash(hash)?;
+                let mut response = content(mime, bytes);
+                response.headers_mut().insert("x-content-type-options", "nosniff".parse()?);
+                response.headers_mut().insert("content-security-policy", "sandbox".parse()?);
+                if mime == "application/octet-stream" {
+                    response.headers_mut().insert(header::CONTENT_DISPOSITION, "attachment".parse()?);
+                }
+                return Ok(response);
+            }
+        }
+        if method == "POST" {
+            let bytes = tokio::select! {
+                result=to_bytes(request.into_body(),if matches!(path,"/api/markers"|"/api/batch"){96*1024*1024}else{32*1024*1024})=>result?,
+                _=self.cancel.cancelled()=>bail!("Session is closing"),
+            };
+            let mut input: Value = serde_json::from_slice(&bytes)?;
+            domain::normalize_numbers(&mut input);
+            if input.get("handoff").is_some() && (path != "/api/markers" || input["operation"] != "complete")
+                || path == "/api/batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item.get("handoff").is_some())) {
+                bail!("Publish a Pro handoff using standalone marker complete");
+            }
+            let pro_handoff = if path == "/api/markers" && input["operation"] == "complete" && input.get("handoff").is_some() {
+                match self.prepare_pro_handoff(&input).await {
+                    Ok(handoff) => Some(handoff),
+                    Err(error) => { let mut fields=observed.fields();fields["error_code"]=json!(crate::telemetry::error_code(&error));crate::telemetry::record_project(&self.root,&self.id,"pro.handoff_failed",fields);return Err(error); }
+                }
+            } else { None };
+            if path == "/api/agent-sync" {
+                let status = tokio::task::spawn_blocking(move || crate::agent_hooks::update(&input)).await??;
+                return Ok(Json(status).into_response());
+            }
+            if path == "/api/studio/welcome/acknowledge" {
+                tokio::task::spawn_blocking(studio_welcome::acknowledge).await??;
+                return Ok(Json(json!({"acknowledged":true})).into_response());
+            }
+            if path == "/api/project/launch" {
+                let manager = self.manager.upgrade().context("Daemon is stopping")?;
+                let work = manager.launch(input);
+                return tokio::select! {result=work=>Ok(Json(result?).into_response()),_=self.cancel.cancelled()=>bail!("Session is closing")};
+            }
+            if path == "/api/project/pack" {
+                let _guard = self.mutation.lock().await;
+                self.assert_writer().await?;
+                let root = self.root.clone();
+                let destination = PathBuf::from(domain::string(&input["output"])?);
+                let result = tokio::task::spawn_blocking(move || super::archive::save(&root, &destination)).await??;
+                crate::telemetry::record_project(&self.root, &self.id, "project.packed", json!({"source":telemetry_source,"parent_operation_id":telemetry_parent}));
+                return Ok(Json(result).into_response());
+            }
+            if path.starts_with("/api/checkpoints/") {
+                let operation = path.strip_prefix("/api/checkpoints/").unwrap();
+                let result = self.history_request(operation, &input).await?;
+                if let Some(name) = match operation { "create" => Some("checkpoint.created"), "restore" => Some("checkpoint.restored"), _ => None } {
+                    crate::telemetry::record_project(&self.root, &self.id, name, json!({"source":telemetry_source,"parent_operation_id":telemetry_parent}));
+                }
+                return Ok(Json(result).into_response());
+            }
+            if path == "/api/assets/device/favorite" {
+                let hash = domain::string(&input["assetId"])?;
+                let (reference, bytes) = {
+                    let assets = self.assets.lock().await;
+                    let entries = assets.list();
+                    let reference = entries
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|entry| entry["reference"]["$asset"] == hash)
+                        .context("Unknown original")?["reference"]
+                        .clone();
+                    let (bytes, _) = assets.read(&reference)?;
+                    (reference, bytes)
+                };
+                self.validate_original(&bytes).await?;
+                let active = self
+                    .active
+                    .read()
+                    .await
+                    .clone()
+                    .context("Composition is preparing")?;
+                let saved = &active.state["document"]["assetLibrary"][hash];
+                let item = super::device_assets::put(
+                    bytes,
+                    domain::string(&reference["name"])?.into(),
+                    saved.get("label").cloned(),
+                    saved.get("tags").cloned().unwrap_or(json!([])),
+                )
+                .await?;
+                return Ok(Json(json!({"item":item})).into_response());
+            }
+            if matches!(
+                path,
+                "/api/assets/device/update" | "/api/assets/device/remove"
+            ) {
+                let hash = domain::string(&input["assetId"])?.to_owned();
+                if path.ends_with("/remove") {
+                    super::device_assets::remove(hash).await?;
+                } else {
+                    super::device_assets::update(hash, input).await?;
+                }
+                return Ok(Json(json!({"updated":true})).into_response());
+            }
+            if path == "/api/preview/prepare" {
+                self.prepare_preview().await?;
+                return Ok(Json(self.state().await?).into_response());
+            }
+            if path == "/api/preview/capture" {
+                return Ok(Json(self.capture_preview(&input).await?).into_response());
+            }
+            if path == "/api/migrate" {
+                self.migrate(&input).await?;
+                return Ok(Json(self.state().await?).into_response());
+            }
+            if path == "/api/studio/attach" {
+                return Ok(Json(self.studios.lock().await.attach(&input, super::studio::now())?).into_response());
+            }
+            if path == "/api/clients/release" {
+                if let Some(id) = input["clientId"].as_str() {
+                    let mut studios = self.studios.lock().await;
+                    if studios.release_request(&input)? {
+                        // Start the ordinary idle grace when the last page
+                        // explicitly leaves, even after a long editing session.
+                        self.activity.touch();
+                        self.build_clients.lock().await.remove(id);
+                        if self.studio_visitors.lock().await.remove(id) {
+                            crate::telemetry::record_project(&self.root, &self.id, "studio.disconnected", json!({"source":"studio","client_id":id}));
+                        }
+                    }
+                }
+                self.retire_builds().await?;
+                return Ok(Json(json!({"released":true})).into_response());
+            }
+            if path == "/api/studio/report" || path == "/api/studio/control" {
+                if path.ends_with("/control") {
+                    return Ok(Json(self.control_studio(&input).await?).into_response());
+                }
+                let restoring = self
+                    .history_operation
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|operation| operation["kind"] == "restore");
+                let active_guard = self.active.read().await;
+                let active = active_guard.as_ref().context("Composition is preparing")?;
+                let guard = |command: &Value, view: &Value| -> Result<()> {
+                    if command["operation"]["type"] == "playback" && command["operation"]["operation"]["type"] == "pause" {
+                        super::studio::WorkVersion::view(view).check(command, "Work changed before Studio pause")?;
+                        if input["ack"]["id"] == command["id"] && (view["playback"]["playing"] == true || view["playback"]["starting"] == true) {
+                            bail!("Studio has not paused playback");
+                        }
+                        return Ok(());
+                    }
+                    if restoring {
+                        bail!("Checkpoint restore is in progress");
+                    }
+                    let version = super::studio::WorkVersion::project(&active.state);
+                    if super::studio::WorkVersion::view(view) != version {
+                        bail!("Studio has not loaded current work; wait and inspect again");
+                    }
+                    if super::studio::needs_current_source(&command["operation"])
+                        && active.state["sourceRevision"].as_u64() != Some(self.source_epoch.load(Ordering::SeqCst)) {
+                        bail!("Source changed while controlling Studio; current work is preparing");
+                    }
+                    version.check(command, "Work changed; inspect before controlling Studio")
+                };
+                return Ok(Json(self.studios.lock().await.report(
+                        &input,
+                        super::studio::now(),
+                        guard,
+                    )?)
+                    .into_response());
+            }
+            if path == "/api/studio/audio-layout" {
+                return Ok(Json(self.store_audio_layout(&input).await?).into_response());
+            }
+            if path == "/api/studio/preferences" {
+                let _guard = self.mutation.lock().await;
+                self.assert_writer().await?;
+                let value = update_studio_preferences(&*self.preferences.read().await, &input)?;
+                let mut stored = value.clone();
+                stored["version"] = json!(1);
+                files::atomic_json(
+                    &self.root.join(".mh/studio-preferences.json"),
+                    &stored,
+                )?;
+                *self.preferences.write().await = value.clone();
+                return Ok(Json(value).into_response());
+            }
+            if path == "/api/preview/ack" {
+                let _guard = self.mutation.lock().await;
+                self.assert_writer().await?;
+                let mut active = self.active.write().await;
+                let active = active.as_mut().context("Composition is preparing")?;
+                if input["buildId"] != active.state["buildId"]
+                    || input["generation"] != active.state["generation"]
+                    || input["revision"] != active.state["document"]["revision"]
+                {
+                    bail!("Preview version changed");
+                }
+                domain::number(&input["time"])?;
+                if active.state["displayed"]["buildId"] != input["buildId"]
+                    || active.state["displayed"]["revision"] != input["revision"]
+                {
+                    self.saved(self.recovery.save_validated(
+                        &active.snapshot,
+                        &active.state["schema"],
+                        &active.state["document"],
+                    ))?;
+                }
+                active.state["displayed"] = json!({"buildId":input["buildId"],"revision":input["revision"],"time":input["time"]});
+                return Ok(Json(json!({"accepted":true})).into_response());
+            }
+            if let Some(operation) = path.strip_prefix("/api/") {
+                let _guard = self.mutation.lock().await;
+                self.assert_writer().await?;
+                let active = self
+                    .active
+                    .read()
+                    .await
+                    .clone()
+                    .context("Composition is preparing")?;
+                if (matches!(operation, "batch" | "history/seek") || input.get("expectedBuildId").is_some())
+                    && input["expectedBuildId"] != active.state["buildId"]
+                {
+                    bail!("Source changed; inspect before editing");
+                }
+                if operation != "document/reload"
+                    && recovery::document_hash(&self.root)?.as_deref()
+                        != Some(&active.document_hash)
+                {
+                    bail!("Document changed outside this session; reload explicitly before saving");
+                }
+                if input["expectedRevision"] != active.state["document"]["revision"] {
+                    bail!("Document changed; inspect the latest values before editing");
+                }
+                let completes_pro = |request: &Value| request["operation"] == "complete" && request["completions"].as_array().is_some_and(|items| items.iter().any(|item| {
+                    item["id"].as_str().is_some_and(|id| domain::markers::is_pro_edit(&active.state["document"]["timeMarkers"][id]))
+                }));
+                if operation == "markers" && completes_pro(&input) && pro_handoff.is_none()
+                    || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && completes_pro(item))) {
+                    bail!("Complete Pro requests with standalone marker complete and handoff.project / handoff.instanceIds so Studio can open the result");
+                }
+                let mut history = self.undo.lock().await.clone();
+                let mut baseline_hash = active.document_hash.clone();
+                let mut imported = None;
+                let authored =
+                    matches!(operation, "component/action" | "component/control" | "bake");
+                let _bake_progress =
+                    (operation == "bake").then(|| edits::BakeProgress(&self.bake_operation));
+                let mut keyframe_occurrences = Vec::new();
+                let next = if operation == "document/reload" {
+                    if input["expectedBuildId"] != active.state["buildId"] {
+                        bail!("Work changed before document reload");
+                    }
+                    let bytes = fs::read(self.root.join("document.json"))?;
+                    let hash = files::hash(&bytes);
+                    if input["fileHash"] != hash {
+                        bail!("External document changed again; inspect before reloading");
+                    }
+                    let mut document: Value = serde_json::from_slice(&bytes)?;
+                    domain::normalize_numbers(&mut document);
+                    domain::document::validate(&document, &active.state["schema"])?;
+                    document["revision"] = json!(
+                        (domain::number(&active.state["document"]["revision"])? + 1.0) as u64
+                    );
+                    baseline_hash = hash;
+                    history.clear();
+                    document
+                } else if operation == "history/seek" {
+                    let id = input["id"].as_str().filter(|id| !id.is_empty()).context("History entry ID is required")?;
+                    history.seek(id, &active.state["document"], &active.state["schema"])?
+                } else if matches!(operation, "undo" | "redo") {
+                    if input["expectedRevision"] != active.state["document"]["revision"]
+                        || input["expectedBuildId"] != active.state["buildId"]
+                    {
+                        bail!("Work changed; inspect before undo/redo");
+                    }
+                    let prepared = history.prepare(
+                        operation,
+                        &active.state["document"],
+                        &active.state["schema"],
+                    )?;
+                    let document = prepared.document.clone();
+                    history.commit(prepared)?;
+                    document
+                } else {
+                    let next = if authored {
+                        self.authored_edit(&active, operation, &input).await?
+                    } else if matches!(
+                        operation,
+                        "assets/import"
+                            | "assets/replace"
+                            | "assets/library-replace"
+                            | "assets/device/use"
+                    ) {
+                        let (next, reference) = self.asset_edit(&active, operation, &input).await?;
+                        imported = reference;
+                        next
+                    } else {
+                        domain::commands::apply_with_occurrences(
+                            &active.state["document"],
+                            &active.state["schema"],
+                            operation,
+                            &input,
+                            &mut keyframe_occurrences,
+                        )?
+                    };
+                    self.save_marker_attachments(operation, &input).await?;
+                    let marker_completion = input["origin"] != "studio" && (
+                        operation == "markers" && input["operation"] == "complete"
+                        || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && item["operation"] == "complete"))
+                    );
+                    if marker_completion {
+                        history.record_marker_completion(&active.state["document"], &next, &active.state["schema"])?;
+                    } else {
+                        history.record(
+                        &active.state["document"],
+                        &next,
+                        &active.state["schema"],
+                        operation != "bake" && input["origin"] == "studio",
+                        )?;
+                    }
+                    next
+                };
+                {
+                    let assets = self.assets.lock().await;
+                    for reference in domain::library::retained(
+                        &next,
+                        &active.state["schema"],
+                        active.state["sourceAssets"].as_array().unwrap(),
+                    )? {
+                        assets.verify(&reference)?;
+                    }
+                    domain::library::validate_removal(&active.state["document"], &next, active.state["sourceAssets"].as_array().unwrap())?;
+                }
+                self.assert_writer().await?;
+                if authored
+                    && (Snapshot::read(&self.root)?.hash != active.snapshot.hash
+                        || active.state["sourceRevision"].as_u64()
+                            != Some(self.source_epoch.load(Ordering::SeqCst)))
+                {
+                    bail!(
+                        "Source or parameters changed during {}; candidate discarded",
+                        if operation == "bake" {
+                            "baking"
+                        } else {
+                            "component edit"
+                        }
+                    );
+                }
+                if next["revision"] == active.state["document"]["revision"] {
+                    return Ok(Json(self.state().await?).into_response());
+                }
+                if domain::standard::is_standard(&next) && next["audio"] != active.state["document"]["audio"] {
+                    self.commit_standard_audio_edit(&active, next, history).await?;
+                    self.record_committed_edit(operation, &input, &active.state["document"], &active.state["document"], observed, false);
+                    return Ok(Json(self.state().await?).into_response());
+                }
+                // Build the receipt from the same validated candidate, before saving.
+                let retimed = operation == "keyframes/selection" && input["operation"] == "scale"
+                    || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|op| op["type"] == "keyframes/selection" && op["operation"] == "scale"));
+                let retiming = retimed.then(|| domain::selection::retiming_summary(
+                    &active.state["document"], &next, &active.state["schema"],
+                )).transpose()?;
+                // A handoff and its marker completion share one recoverable commit,
+                // including when completing the request removes the marker itself.
+                let handoff_committed = pro_handoff.is_some();
+                let hash = self.saved(self.recovery.commit_with_handoff(
+                    &active.snapshot,
+                    &active.state["schema"],
+                    &next,
+                    Some(&baseline_hash),
+                    false,
+                    pro_handoff,
+                ))?;
+                self.record_committed_edit(operation, &input, &active.state["document"], &next, observed, handoff_committed);
+                let mut active = active;
+                active.state["document"] = next;
+                active.document_hash = hash;
+                *self.undo.lock().await = history;
+                *self.active.write().await = Some(active);
+                if operation == "bake" {
+                    *self.bake_operation.lock().unwrap() = None;
+                }
+                self.retry_latest().await;
+                let mut state = self.state().await?;
+                if let Some(reference) = imported {
+                    state["imported"] = reference;
+                }
+                if let Some(retiming) = retiming { state["retiming"] = retiming; }
+                state["keyframeOccurrences"] = json!(keyframe_occurrences);
+                return Ok(Json(state).into_response());
+            }
+        }
+        Ok((StatusCode::NOT_FOUND, Json(json!({"error":"Not found"}))).into_response())
+    }
+}
+fn content(mime: &str, bytes: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+async fn serve_file(directory: &Path, path: &str) -> Result<Response> {
+    let encoded = path.as_bytes();
+    let mut index = 0;
+    while index < encoded.len() {
+        if encoded[index] == b'%' {
+            if index + 2 >= encoded.len()
+                || !encoded[index + 1].is_ascii_hexdigit()
+                || !encoded[index + 2].is_ascii_hexdigit()
+            {
+                bail!("Invalid encoded resource path");
+            }
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    let path = percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .context("Invalid resource path encoding")?;
+    workspace::relative_path(&path)?;
+    let root = fs::canonicalize(directory)?;
+    let file = fs::canonicalize(root.join(path.as_ref()))?;
+    if !file.starts_with(&root) {
+        bail!("Invalid resource path");
+    }
+    let mime = match file.extension().and_then(|ext| ext.to_str()) {
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        _ => "application/octet-stream",
+    };
+    Ok(content(mime, tokio::fs::read(file).await?))
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+    #[test]
+    fn legacy_studio_preferences_default_new_markers_to_auto_delete() {
+        assert_eq!(
+            studio_preferences(&Value::Null),
+            json!({"theme":"dark","markerDefaultOnResolve":"delete"})
+        );
+        assert_eq!(
+            studio_preferences(&json!({"version":1,"theme":"dark"})),
+            json!({"theme":"dark","markerDefaultOnResolve":"delete"})
+        );
+    }
+    #[tokio::test]
+    async fn studio_preferences_survive_theme_updates_and_session_reopen() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let root = fs::canonicalize(project.path())?;
+        let session = Arc::new(Session::new(
+            root.clone(), root.clone(), "http://127.0.0.1:1", std::sync::Weak::new(),
+        )?);
+        for input in [json!({"markerDefaultOnResolve":"keep"}), json!({"theme":"light"})] {
+            let request = Request::post("/api/studio/preferences").body(Body::from(input.to_string()))?;
+            session.route("/api/studio/preferences", request).await?;
+        }
+        let expected = json!({"theme":"light","markerDefaultOnResolve":"keep"});
+        assert_eq!(*session.preferences.read().await, expected);
+        let saved = files::json(&root.join(".mh/studio-preferences.json"))?;
+        let invalid = Request::post("/api/studio/preferences").body(Body::from(json!({"markerDefaultOnResolve":"invalid"}).to_string()))?;
+        assert!(session.route("/api/studio/preferences", invalid).await.is_err());
+        assert_eq!(files::json(&root.join(".mh/studio-preferences.json"))?, saved);
+        drop(session);
+        let reopened = Session::new(
+            root.clone(), root, "http://127.0.0.1:1", std::sync::Weak::new(),
+        )?;
+        assert_eq!(*reopened.preferences.read().await, expected);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn resource_leases_protect_files_until_release_or_expiry() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let root = fs::canonicalize(project.path())?;
+        let session = Session::new(root.clone(), root, "http://127.0.0.1:1", std::sync::Weak::new())?;
+        let held = session.scratch.path().join("held");
+        let expired = session.scratch.path().join("expired");
+        for directory in [&held, &expired] { fs::create_dir(directory)?; fs::write(directory.join("discovery.js"), "export default 1")?; }
+        session.builds.write().await.extend([("held".into(),held.clone()),("expired".into(),expired.clone())]);
+        session.build_clients.lock().await.extend([
+            ("open-tab".into(),(super::super::studio::now(),HashSet::from(["held".into()]))),
+            ("expired-tab".into(),(0,HashSet::from(["expired".into()]))),
+        ]);
+        session.retire_builds().await?;
+        assert!(held.join("discovery.js").is_file());
+        assert!(!expired.exists());
+        session.build_clients.lock().await.remove("open-tab");
+        session.retire_builds().await?;
+        assert!(!held.exists());
+        assert!(session.builds.read().await.is_empty());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn encoded_resource_names_are_decoded_without_allowing_escape() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        fs::write(directory.path().join("空间 a.js"), b"export default 1;")?;
+        let response = serve_file(directory.path(), "%E7%A9%BA%E9%97%B4%20a.js").await?;
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await?.as_ref(),
+            b"export default 1;"
+        );
+        assert!(serve_file(directory.path(), "%2e%2e/escape").await.is_err());
+        assert!(serve_file(directory.path(), "bad%ZZ").await.is_err());
+        Ok(())
+    }
+}

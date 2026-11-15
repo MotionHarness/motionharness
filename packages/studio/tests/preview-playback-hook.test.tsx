@@ -1,0 +1,192 @@
+// @vitest-environment jsdom
+import {act, cleanup, renderHook} from '@testing-library/react';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {createPlaybackController} from '../src/studio/playback.js';
+import {usePreviewPlayback} from '../src/studio/usePreviewPlayback.js';
+import {framePlaybackPreference} from '../src/studio/preview-playback.js';
+import type {DisplayedFrame} from '../src/studio/CompositionPreview.js';
+import type {CompositionAudio, createCompositionAudioPlayer} from '@motionharness/core/composition-audio';
+
+let now=0, id=0;
+const callbacks=new Map<number,FrameRequestCallback>();
+beforeEach(()=>{
+ now=0;id=0;callbacks.clear();localStorage.clear();
+ vi.spyOn(performance,'now').mockImplementation(()=>now);
+ vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>{callbacks.set(++id,fn);return id;});
+ vi.stubGlobal('cancelAnimationFrame',(key:number)=>callbacks.delete(key));
+});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+async function tick(ms:number){await act(async()=>{now=ms;const work=[...callbacks.values()];callbacks.clear();work.forEach(fn=>fn(now));});}
+function setup(withAudio=true,once=false){
+ const playback=createPlaybackController({duration:1.01,playing:true});
+ const displayed={current:undefined as DisplayedFrame|undefined},displayedAt={current:0};
+ let audioTime=0,canAdvance=true;
+ const player={running:true,play:vi.fn<ReturnType<typeof createCompositionAudioPlayer>['play']>(async()=>{}),stop:vi.fn(),stopPlayback:vi.fn(),followFrame:vi.fn(),get time(){return audioTime;},get canAdvanceFrame(){return canAdvance;}};
+ const audio={sampleRate:48000} as CompositionAudio;
+ const options={playing:true,playback,audio:withAudio?audio:undefined,audioPlayer:player as unknown as ReturnType<typeof createCompositionAudioPlayer>,fps:30,buildId:'b',generation:'g',revision:1,displayed,displayedAt,failed:vi.fn(),once};
+ const hook=renderHook(()=>usePreviewPlayback(options));
+ const ready=(time=playback.read().view.time)=>{displayed.current={time,buildId:'b',generation:'g',revision:1,draft:false};displayedAt.current=now;};
+ return {hook,playback,player,audio,ready,failed:options.failed,setFps:(fps:number)=>{options.fps=fps;hook.rerender();},setAudioTime:(time:number)=>{audioTime=time;},setCanAdvance:(value:boolean)=>{canAdvance=value;},setAudio:(enabled:boolean)=>{options.audio=enabled?audio:undefined;hook.rerender();}};
+}
+it('defaults to real-time playback and limits preview updates to 8 fps while retaining wall-clock speed',async()=>{
+ const f=setup(false);expect(f.hook.result.current.sequential).toBe(false);
+ await act(async()=>f.setFps(8));
+ await tick(100);expect(f.playback.read().view.time).toBe(0);
+ await tick(125);expect(f.playback.read().view.time).toBe(.125);
+ await tick(190);expect(f.playback.read().view.time).toBe(.125);
+ await tick(875);expect(f.playback.read().view.time).toBe(.875);
+ expect(f.playback.read().view.duration).toBe(1.01);
+});
+it('reconfigures sequential sound and picture together when the preview frame rate changes',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup();await tick(10);f.ready();await tick(16);
+ const at=f.playback.read().view.time;
+ await act(async()=>f.setFps(8));
+ expect(f.player.play).toHaveBeenLastCalledWith(f.audio,at,1.01,expect.any(Function),{frameFps:8});
+ expect(f.playback.read().view.time).toBe(at);
+ f.ready();await tick(150);expect(f.playback.read().view.time).toBe(.125);
+ await tick(500);expect(f.playback.read().view.time).toBe(.125);
+ f.ready();await tick(516);expect(f.playback.read().view.time).toBe(.25);
+ expect(f.player.followFrame).toHaveBeenLastCalledWith(.125,expect.any(Number));
+});
+it('does not jump backwards when lowering the preview rate at an off-grid playhead, and still loops',async()=>{
+ localStorage.setItem(framePlaybackPreference,'false');const f=setup(false);
+ await act(async()=>f.playback.dispatch({type:'seek',time:.7}));
+ await act(async()=>f.setFps(8));
+ await tick(10);expect(f.playback.read().view.time).toBe(.7);
+ await tick(100);expect(f.playback.read().view.time).toBe(.75);
+ await tick(320);expect(f.playback.read().view.time).toBe(0);
+});
+it('does not mistake a rounded audio sample for a loop when lowering preview FPS',async()=>{
+ localStorage.setItem(framePlaybackPreference,'false');const f=setup();
+ f.setAudioTime(.7);
+ await act(async()=>f.playback.dispatch({type:'seek',time:.70001}));
+ await act(async()=>f.setFps(8));
+ await tick(10);expect(f.playback.read().view.time).toBe(.70001);
+ f.setAudioTime(.8);await tick(100);expect(f.playback.read().view.time).toBe(.75);
+ f.setAudioTime(.02);await tick(330);expect(f.playback.read().view.time).toBe(0);
+});
+it('uses complete sequential frames even with audio, and waits through slow preparation',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup();await tick(10);
+ expect(f.player.play).toHaveBeenCalledWith(f.audio,0,1.01,expect.any(Function),{frameFps:30});
+ expect(f.playback.read().view.time).toBe(0);
+ f.ready();await tick(16);expect(f.playback.read().view.time).toBeCloseTo(1/30);
+ await tick(250);expect(f.playback.read().view.time).toBeCloseTo(1/30);expect(f.hook.result.current.slow).toBe(true);
+ f.ready();await tick(266);expect(f.playback.read().view.time).toBeCloseTo(2/30);
+ expect(f.player.followFrame.mock.calls.at(-1)![1]).toBeLessThan(.4);
+});
+it('does not repeatedly grant a frame while waiting for the bounded audio cursor',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup();await tick(10);f.ready();f.setCanAdvance(false);
+ await tick(16);await tick(32);await tick(48);
+ expect(f.player.followFrame).toHaveBeenCalledTimes(1);expect(f.playback.read().view.time).toBe(0);
+ f.setCanAdvance(true);await tick(64);expect(f.playback.read().view.time).toBeCloseTo(1/30);
+});
+it('combines one-shot playback with sequential audio and waits for its final grant before stopping',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup(true,true);await tick(10);
+ expect(f.player.play).toHaveBeenLastCalledWith(f.audio,0,1.01,expect.any(Function),{once:true,frameFps:30});
+ await act(async()=>f.playback.dispatch({type:'seek',time:1}));f.ready();f.setCanAdvance(false);
+ await tick(30);expect(f.playback.read().view).toMatchObject({time:1,playing:true});
+ expect(f.player.followFrame).toHaveBeenLastCalledWith(1,expect.any(Number));
+ f.setCanAdvance(true);await tick(60);
+ expect(f.playback.read().view).toMatchObject({time:1.01,playing:false});
+ await tick(1000);expect(f.playback.read().view.time).toBe(1.01);
+});
+it('paces a one-shot silent preview at the selected rate and stops at its exact end',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup(false,true);await act(async()=>f.setFps(8));f.ready();
+ await tick(125);expect(f.playback.read().view.time).toBe(.125);
+ await tick(500);expect(f.playback.read().view.time).toBe(.125);
+ await act(async()=>f.playback.dispatch({type:'seek',time:1}));f.ready();await tick(750);
+ expect(f.playback.read().view).toMatchObject({time:1.01,playing:false});
+});
+it('restarts audio on a seek from any transport path and cancels stale work',async()=>{
+ localStorage.setItem(framePlaybackPreference,'true');
+ const f=setup();await tick(10);f.ready();await tick(16);
+ await act(async()=>{f.playback.dispatch({type:'seek',time:.7});});
+ expect(f.player.stop).toHaveBeenCalled();
+ expect(f.player.play).toHaveBeenLastCalledWith(f.audio,.7,1.01,expect.any(Function),{frameFps:30});
+ await tick(500);expect(f.playback.read().view.time).toBe(.7);
+});
+it('allows real-time skipping with or without audio and detects load while the switch is off',async()=>{
+ localStorage.setItem(framePlaybackPreference,'false');
+ const f=setup(false);await tick(100);expect(f.playback.read().view.time).toBeCloseTo(.1);
+ await tick(300);expect(f.playback.read().view.time).toBeCloseTo(.3);expect(f.hook.result.current.slow).toBe(true);
+ await act(async()=>f.hook.result.current.changeSequential(true));
+ expect(localStorage.getItem(framePlaybackPreference)).toBe('true');
+ await tick(600);expect(f.playback.read().view.time).toBeCloseTo(.3);
+ f.ready();await tick(616);expect(f.playback.read().view.time).toBeCloseTo(1/3);
+});
+it('retains the real-time audio clock when disabled and stops it on pause',async()=>{
+ localStorage.setItem(framePlaybackPreference,'false');const f=setup();await tick(10);
+ f.setAudioTime(.8);await tick(30);expect(f.playback.read().view.time).toBeCloseTo(.8);
+ expect(f.player.play.mock.calls[0][4]).toBeUndefined();
+ await act(async()=>{f.playback.dispatch({type:'pause'});});
+ expect(f.player.stop).toHaveBeenCalled();expect(callbacks.size).toBe(0);
+});
+it('hides the load shortcut after recovery despite normal display-refresh jitter',async()=>{
+ localStorage.setItem(framePlaybackPreference,'false');const f=setup(false);
+ await tick(0);f.ready();await tick(200);expect(f.hook.result.current.slow).toBe(true);
+ let elapsed=200;
+ for(let i=0;i<120;i++){f.ready();elapsed+=[25,42,33][i%3];await tick(elapsed);}
+ expect(f.hook.result.current.slow).toBe(false);
+});
+it.each([true,false])('continues picture playback while monitoring is off and resumes sound at the playhead (sequential=%s)',async sequential=>{
+ localStorage.setItem(framePlaybackPreference,String(sequential));const f=setup();await tick(10);
+ if(sequential){f.ready();await tick(16);}else{f.setAudioTime(.4);await tick(16);}
+ const before=f.playback.read().view.time;
+ await act(async()=>f.setAudio(false));const plays=f.player.play.mock.calls.length,grants=f.player.followFrame.mock.calls.length;
+ expect(f.player.stopPlayback).toHaveBeenCalled();expect(f.playback.read().view.playing).toBe(true);expect(f.playback.read().view.time).toBe(before);
+ await tick(100);expect(f.player.play).toHaveBeenCalledTimes(plays);expect(f.player.followFrame).toHaveBeenCalledTimes(grants);
+ if(sequential){expect(f.playback.read().view.time).toBe(before);f.ready();await tick(116);}
+ expect(f.playback.read().view.time).toBeGreaterThan(before);
+ const resume=f.playback.read().view.time;await act(async()=>f.setAudio(true));
+ expect(f.player.play).toHaveBeenLastCalledWith(f.audio,resume,1.01,expect.any(Function),sequential?{frameFps:30}:undefined);
+ expect(f.playback.read().view.time).toBe(resume);expect(f.playback.read().view.playing).toBe(true);
+});
+
+it('pauses Pro playback and reports audio activation failure without a late clock advance',async()=>{
+ const f=setup();await tick(10);
+ const failed=f.player.play.mock.calls[0][3],error=new Error('请在 Studio 点击播放');
+ await act(async()=>failed(error));
+ expect(f.playback.read().view.playing).toBe(false);expect(f.failed).toHaveBeenCalledWith(error);
+ const at=f.playback.read().view.time;await tick(5000);expect(f.playback.read().view.time).toBe(at);
+});
+
+it('keeps the play intent when muting during asynchronous audio preparation and ignores its late completion',async()=>{
+ const playback=createPlaybackController({duration:1.01,playing:true});
+ let release!:(audio:CompositionAudio)=>void;
+ const load=vi.fn(()=>new Promise<CompositionAudio>(resolve=>{release=resolve;}));
+ const player={running:false,play:vi.fn(),stop:vi.fn(),stopPlayback:vi.fn(),time:0};
+ const options={playing:true,playback,audio:load as (()=>Promise<CompositionAudio>)|undefined,audioPlayer:player as unknown as ReturnType<typeof createCompositionAudioPlayer>,fps:30,buildId:'b',generation:'1',revision:1,displayed:{current:undefined},displayedAt:{current:0},failed:vi.fn(),once:true,framePlayback:false};
+ const hook=renderHook(()=>usePreviewPlayback(options));
+ expect(playback.read().view.starting).toBe(true);
+ await act(async()=>{options.audio=undefined;hook.rerender();});
+ expect(playback.read().view.playing).toBe(true);expect(playback.read().view.starting).toBeUndefined();
+ await tick(500);expect(playback.read().view.time).toBe(.5);
+ await act(async()=>release({sampleRate:48000} as CompositionAudio));
+ expect(player.play).not.toHaveBeenCalled();expect(options.failed).not.toHaveBeenCalled();
+ await tick(1011);expect(playback.read().view).toMatchObject({time:1.01,playing:false});
+ await tick(1500);expect(playback.read().view.time).toBe(1.01);
+});
+it('does not start asynchronously loaded audio after a pause or renderer replacement',async()=>{
+ const playback=createPlaybackController({duration:3,playing:true});
+ let release!:(audio:CompositionAudio)=>void;
+ const player={running:false,play:vi.fn(),stop:vi.fn(),stopPlayback:vi.fn(),time:0};
+ const hook=renderHook(()=>usePreviewPlayback({playing:true,playback,audio:()=>new Promise<CompositionAudio>(resolve=>{release=resolve;}),audioPlayer:player as unknown as ReturnType<typeof createCompositionAudioPlayer>,fps:30,buildId:'b',generation:'1',revision:1,displayed:{current:undefined},displayedAt:{current:0},failed:vi.fn(),once:true,framePlayback:false}));
+ await act(async()=>{playback.dispatch({type:'pause'});});hook.unmount();
+ await act(async()=>release({sampleRate:48000} as CompositionAudio));
+ expect(player.play).not.toHaveBeenCalled();expect(playback.read().view.time).toBe(0);
+});
+
+it('keeps the requested playhead when loading an asynchronous audio source fails',async()=>{
+ const playback=createPlaybackController({duration:4,time:1.25,playing:true});
+ const player={running:false,play:vi.fn(),stop:vi.fn(),stopPlayback:vi.fn(),time:.1};
+ const failed=vi.fn(),error=new Error('Audio module failed to load');
+ renderHook(()=>usePreviewPlayback({playing:true,playback,audio:async()=>{throw error;},audioPlayer:player as unknown as ReturnType<typeof createCompositionAudioPlayer>,fps:30,buildId:'b',generation:'1',revision:1,displayed:{current:undefined},displayedAt:{current:0},failed,once:true,framePlayback:false}));
+ await act(async()=>{});
+ expect(playback.read().view).toMatchObject({playing:false,time:1.25,error:error.message,lastFailure:{time:1.25}});
+ expect(player.play).not.toHaveBeenCalled();expect(failed).toHaveBeenCalledWith(error);
+});

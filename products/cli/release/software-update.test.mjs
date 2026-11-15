@@ -1,0 +1,201 @@
+import { repository } from '../../../scripts/repository.mjs';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { browserPortAllowed, compareVersions, replaceInstallation, treeHash } from './software-update.mjs';
+
+const workspace = fileURLToPath(new URL('../../../', import.meta.url));
+const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
+const entryName = '@motionharness/cli', platformId = `${process.platform}-${process.arch}`, platformName = `@motionharness/cli-${platformId}`;
+const supported = { skip: !['darwin-arm64', 'darwin-x64', 'linux-x64'].includes(platformId), timeout: 90000 };
+const json = async path => JSON.parse(await readFile(path, 'utf8'));
+function execute(program, args, env, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = '', stderr = '';
+    child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes);
+    child.once('error', reject); child.once('close', code => code === 0 ? resolve(stdout.trim()) : reject(new Error(`Subprocess failed (${code}): ${stderr}`)));
+  });
+}
+async function waitFor(read, predicate, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) { const value = await read().catch(() => undefined); if (value && predicate(value)) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
+  throw new Error('Timed out waiting for update state');
+}
+async function fixture(t) {
+  const base = join(workspace, '.tmp/software-update-tests'); await mkdir(base, { recursive: true });
+  const directory = await mkdtemp(join(base, 'npm-'));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const prefix = join(directory, 'prefix with spaces'), updates = join(directory, 'updates');
+  await mkdir(updates); await writeFile(join(directory, 'npmrc'), '');
+  const packages = new Map(), requests = [];
+  const server = createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); requests.push(path);
+    for (const [name, versions] of packages) {
+      for (const item of versions) if (path === '/' + item.filename) { res.end(item.bytes); return; }
+      if (path === '/' + name) {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ name, 'dist-tags': { latest: versions.at(-1).manifest.version }, versions: Object.fromEntries(versions.map(item => [item.manifest.version, { ...item.manifest,
+          dist: { tarball: `http://127.0.0.1:${server.address().port}/${item.filename}`, integrity: item.integrity } }])) })); return;
+      }
+    }
+    res.writeHead(404).end('{}');
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const env = { ...process.env, CI: 'true', npm_config_prefix: prefix, npm_config_cache: join(directory, 'cache'),
+    npm_config_registry: `http://127.0.0.1:${server.address().port}/`, npm_config_userconfig: join(directory, 'npmrc'), npm_config_globalconfig: join(directory, 'global-npmrc'),
+    MH_TELEMETRY_ENDPOINT: '', TMPDIR: directory };
+  for (const name of Object.keys(env)) if (/^NPM_CONFIG_/i.test(name) && name !== name.toLowerCase()) delete env[name];
+  const run = (program, args, cwd = directory) => execute(program, args, env, cwd);
+  for (const version of ['1.0.0', '1.1.0']) for (const name of [entryName, platformName]) {
+    const folder = join(directory, name.replaceAll('/', '-') + version); await mkdir(join(folder, 'bin'), { recursive: true });
+    const manifest = { name, version, type: 'module', ...(name === entryName ? { engines: { node: '>=22.15.0' }, bin: { mh: 'bin/mh' }, optionalDependencies: { [platformName]: version } } : { os: [process.platform], cpu: [process.arch] }) };
+    await writeFile(join(folder, 'package.json'), JSON.stringify(manifest));
+    if (name === entryName) {
+      for (const [source, target] of [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs'], ['windows-update.mjs', 'windows-update.mjs']]) await cp(new URL(source, import.meta.url), join(folder, 'bin', target));
+    } else {
+      await writeFile(join(folder, 'bin/MotionHarness'), `#!/usr/bin/env node
+const version=${JSON.stringify(version)};
+const args=process.argv.slice(2);
+if(args[0]==='--version')console.log('mh '+version);
+else if(args[0]==='--internal-bridge-compatibility')console.log(JSON.stringify({format:'mh-bridge-compatibility-v1',host:{cliVersion:version,protocol:1,componentPackage:'@motionharness/bridge-davinci'},component:{installed:process.env.MH_UPDATE_TEST_BRIDGE==='1',installationPending:false,available:version==='1.0.0'||process.env.MH_UPDATE_TEST_INCOMPATIBLE!=='1',manifestSha256:'same-component'}}));
+else if(args[0]==='--internal-software-update-guard'){console.log('ready');process.stdin.resume();process.stdin.on('end',()=>process.exit(0));}
+else if(args[0]==='--internal-software-update-health'){if(process.env.MH_UPDATE_TEST_HEALTH_FAIL==='1'&&version==='1.1.0')process.exitCode=1;else console.log(JSON.stringify({ok:true,version}));}
+else if(args[0]==='open')console.log(JSON.stringify({url:process.env.MH_UPDATE_TEST_REOPEN_URL,api:'/api'}));
+else process.exitCode=1;
+`, { mode: 0o755 });
+    }
+    await chmod(join(folder, name === entryName ? 'bin/mh' : 'bin/MotionHarness'), 0o755);
+    const [packed] = JSON.parse(await run('npm', ['pack', '--json', '--ignore-scripts', folder, '--pack-destination', directory]));
+    const bytes = await readFile(join(directory, packed.filename));
+    const item = { manifest, filename: packed.filename, bytes, integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') };
+    packages.set(name, [...packages.get(name) ?? [], item]);
+  }
+  await run('npm', ['install', '--global', `${entryName}@1.0.0`, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund']);
+  const entry = join(prefix, 'lib/node_modules', entryName), packageJson = join(entry, 'package.json');
+  const worker = join(directory, 'standalone-worker.mjs');
+  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
+  const request = { directory: updates, packageJson, currentVersion: '1.0.0', download: true };
+  const prepare = async (extra = {}) => {
+    const path = join(directory, 'prepare.json'); await writeFile(path, JSON.stringify({ ...request, ...extra }));
+    return JSON.parse(await run(process.execPath, [worker, 'prepare', path]));
+  };
+  return { directory, prefix, updates, entry, packageJson, packages, requests, env, run, request, prepare, worker };
+}
+
+test('version ordering rejects malformed releases and never mistakes build metadata for an upgrade', () => {
+  assert.equal(compareVersions('1.0.0+build2', '1.0.0+build1'), 0);
+  assert.equal(compareVersions('1.0.0', '1.0.0-beta.9'), 1);
+  assert.equal(compareVersions('1.0.0-beta.10', '1.0.0-beta.9'), 1);
+  assert.equal(compareVersions('999999999999999999999.0.0', '2.0.0'), 1);
+  for (const value of ['01.0.0', '1.0', '1.0.0-01', '1.0.0-a..b', '1.0.0;echo']) assert.throws(() => compareVersions(value, '1.0.0'));
+});
+
+test('progress servers avoid Chromium-blocked ports', () => {
+  for (const port of [80, 443, 1023, 4045, 6000, 6667, 10080]) assert.equal(browserPortAllowed(port), false);
+  for (const port of [1024, 3000, 8000, 49152, 65535]) assert.equal(browserPortAllowed(port), true);
+});
+
+test('real npm prepares and verifies a complete release without replacing the working installation', supported, async t => {
+  const f = await fixture(t), before = await treeHash(f.entry);
+  await writeFile(join(f.updates, '.npmrc'), 'registry=http://127.0.0.1:1/\n');
+  const result = await f.prepare();
+  assert.equal(result.latestVersion, '1.1.0'); assert(result.prepared); assert(result.installSupported);
+  assert.equal(result.releaseNotesUrl, `https://github.com/${repository}/compare/v1.0.0...v1.1.0`);
+  assert.equal(await treeHash(f.entry), before);
+  const prepared = await json(join(f.updates, 'prepared.json'));
+  assert.equal(prepared.sha256, await treeHash(prepared.entry));
+  const downloads = f.requests.filter(path => path.endsWith('.tgz')).length;
+  assert((await f.prepare()).prepared); assert.equal(f.requests.filter(path => path.endsWith('.tgz')).length, downloads);
+  assert.equal(await f.run(join(f.prefix, 'bin/mh'), ['--version']), 'mh 1.0.0');
+});
+
+test('missing platform packages and incompatible installed components preserve the complete old installation', supported, async t => {
+  const f = await fixture(t), before = await treeHash(f.entry);
+  f.env.MH_UPDATE_TEST_BRIDGE = '1'; f.env.MH_UPDATE_TEST_INCOMPATIBLE = '1';
+  await assert.rejects(f.prepare(), /incompatible/);
+  assert.equal(await treeHash(f.entry), before);
+  delete f.env.MH_UPDATE_TEST_BRIDGE; delete f.env.MH_UPDATE_TEST_INCOMPATIBLE;
+  f.packages.set(platformName, f.packages.get(platformName).slice(0, 1));
+  await rm(join(f.updates, 'npm-cache'), { recursive: true, force: true });
+  await assert.rejects(f.prepare()); assert.equal(await treeHash(f.entry), before);
+});
+
+test('startup verification failure restores the exact previous directory and the npm launcher', supported, async t => {
+  const f = await fixture(t), before = await treeHash(f.entry); await f.prepare();
+  const prepared = await json(join(f.updates, 'prepared.json'));
+  await assert.rejects(replaceInstallation({ entry: f.entry }, prepared, f.updates, async () => { throw new Error('Startup failed'); }), /Startup failed/);
+  assert.equal(await treeHash(f.entry), before);
+  assert.equal((await json(join(f.updates, 'transaction.json'))).phase, 'rolled-back');
+  assert.equal(await f.run(join(f.prefix, 'bin/mh'), ['--version']), 'mh 1.0.0');
+  assert(!(await readdir(dirname(f.entry))).some(name => name.startsWith('.cli-incoming-')));
+});
+
+test('changed downloaded bytes are rejected before the current installation is moved', supported, async t => {
+  const f = await fixture(t), before = await treeHash(f.entry); await f.prepare();
+  const prepared = await json(join(f.updates, 'prepared.json'));
+  await writeFile(join(prepared.entry, 'unexpected'), 'changed');
+  await assert.rejects(replaceInstallation({ entry: f.entry }, prepared, f.updates, async () => {}), /changed/);
+  assert.equal(await treeHash(f.entry), before);
+});
+
+async function runHandoff(t, { failHealth = false, automatic = false } = {}) {
+  const f = await fixture(t); await f.prepare();
+  const daemonDirectory = join(f.directory, 'daemon'); await mkdir(daemonDirectory);
+  const daemonSource = join(f.directory, 'daemon.mjs');
+  await writeFile(daemonSource, `import{createServer}from'node:http';import{writeFile}from'node:fs/promises';let commits=0;const server=createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url.endsWith('/commit')&&++commits===1){res.writeHead(409).end(JSON.stringify({error:'Project is active; retry after the current operation finishes'}));return;}res.end('{}');if(req.url.endsWith('/commit'))setTimeout(()=>process.exit(0),50);});server.listen(0,'127.0.0.1',async()=>{await writeFile(process.argv[2],JSON.stringify({pid:process.pid,url:'http://127.0.0.1:'+server.address().port,token:'fixture'}));});`);
+  const daemon = spawn(process.execPath, [daemonSource, join(daemonDirectory, 'daemon.json')], { stdio: 'ignore' });
+  t.after(() => daemon.kill());
+  const descriptor = await waitFor(() => json(join(daemonDirectory, 'daemon.json')), value => Boolean(value.url));
+  const reopened = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ document: { title: 'Preserved project' } })); });
+  reopened.listen(0, '127.0.0.1'); await once(reopened, 'listening');
+  t.after(() => new Promise(resolve => { reopened.closeAllConnections(); reopened.close(resolve); }));
+  const runDirectory = join(f.updates, 'run'); await mkdir(runDirectory);
+  const views = [{ id: 'tab-a', state: { playback: { time: 1.25 }, selection: { instances: ['root'] } } }, { id: 'tab-b', state: { playback: { time: 2 } } }];
+  const projects = automatic ? [] : [{ directory: f.directory, url: descriptor.url + '/old-project', views }];
+  const request = join(runDirectory, 'request.json');
+  await writeFile(request, JSON.stringify({ ...f.request, runDirectory, projects, daemon: descriptor, daemonDirectory }));
+  const child = spawn(process.execPath, [f.worker, 'serve', request], { env: { ...f.env, MH_UPDATE_TEST_REOPEN_URL: `http://127.0.0.1:${reopened.address().port}/project`, MH_UPDATE_TEST_HEALTH_FAIL: failHealth ? '1' : '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = ''; child.stderr.on('data', bytes => stderr += bytes); child.stdout.resume();
+  t.after(() => child.kill());
+  const { handoffUrl } = await waitFor(() => json(join(runDirectory, 'handoff.json')), value => Boolean(value.handoffUrl)).catch(error => { throw new Error(error.message + '\n' + stderr); });
+  if (!automatic) {
+    assert.equal((await fetch(handoffUrl, { headers: { origin: 'https://untrusted.invalid' } })).status, 403);
+    await fetch(handoffUrl + '/status?client=tab-a');
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal((await json(f.packageJson)).version, '1.0.0', 'one tab cannot restart another unprepared tab');
+    await fetch(handoffUrl + '/status?client=tab-b');
+  }
+  const result = await waitFor(() => json(join(f.updates, 'result.json')), value => ['complete', 'rolled-back', 'error'].includes(value.phase));
+  if (failHealth) { assert.equal(result.phase, 'rolled-back', result.message); assert.equal((await json(f.packageJson)).version, '1.0.0'); }
+  else { assert.equal(result.phase, 'complete', result.message); assert.equal((await json(f.packageJson)).version, '1.1.0'); }
+  if (!automatic) {
+    const status = await (await fetch(handoffUrl + '/status?client=tab-a')).json();
+    const destination = new URL(status.redirect);
+    assert.equal(JSON.parse(decodeURIComponent(destination.hash.slice('#mh-resume='.length))).playback.time, 1.25);
+  }
+  await waitFor(async () => ({ unlocked: !(await readdir(join(f.prefix, 'lib/node_modules/@motionharness'))).includes('.mh-update.lock') }), value => value.unlocked);
+  assert.equal(await f.run(join(f.prefix, 'bin/mh'), ['--version']), failHealth ? 'mh 1.0.0' : 'mh 1.1.0');
+}
+
+test('independent updater waits for both Studio handoffs, installs, verifies and restores each playhead', supported, async t => runHandoff(t));
+test('failed new executable startup restores the previous version and reopens saved projects', supported, async t => runHandoff(t, { failHealth: true }));
+test('automatic installation completes without a browser when all project sessions are closed', supported, async t => runHandoff(t, { automatic: true }));
+
+test('a copied standalone update worker loads without any source-tree modules', async t => {
+  const base = join(workspace, '.tmp/software-update-isolation');
+  await mkdir(base, { recursive: true });
+  const directory = await mkdtemp(join(base, 'worker-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const worker = join(directory, 'a/b/c/worker.mjs');
+  await mkdir(dirname(worker), { recursive: true });
+  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
+  const result = await execute(process.execPath, ['--input-type=module', '-e', `const worker = await import(${JSON.stringify(pathToFileURL(worker).href)}); if(worker.compareVersions('1.1.0','1.0.0') !== 1) throw new Error('standalone worker did not load');`], process.env, directory);
+  assert.equal(result, '');
+});

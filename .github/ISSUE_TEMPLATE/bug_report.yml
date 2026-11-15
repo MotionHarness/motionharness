@@ -1,0 +1,68 @@
+name: 报告 bug
+description: 报告 MotionHarness 的可重现问题。
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先搜索已有 Issue。贡献范围和本地验证见 [贡献指南](https://github.com/MotionHarness/motionharness/blob/main/CONTRIBUTING.md)。
+        安全问题先阅读 [SECURITY.md](https://github.com/MotionHarness/motionharness/blob/main/SECURITY.md)，按其中说明选择报告方式。此表单公开，不要填写漏洞利用细节、凭据或私有工程内容。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 版本与平台
+      description: 填写 MotionHarness 版本或源码提交、安装方式、操作系统与版本、CPU 架构、Chrome/Chromium 版本。源码开发时补充 Node.js、pnpm 和 Rust 版本。
+      placeholder: |
+        MotionHarness 版本或提交：
+        安装方式（npm 发行包或源码构建）：
+        操作系统与版本、CPU 架构：
+        Chrome/Chromium 版本：
+        Node.js / pnpm / Rust 版本（源码开发时）：
+    validations:
+      required: true
+  - type: dropdown
+    id: project_type
+    attributes:
+      label: 工程类型
+      options:
+        - Standard
+        - Pro
+        - 两种工程均受影响
+        - 不涉及工程或尚不确定
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 最小重现步骤
+      description: 从创建或打开工程开始，列出操作或完整命令、参数和触发时刻。提供可公开的最小工程或源码更有助于定位问题。
+      placeholder: |
+        1. 创建或打开……
+        2. 执行命令或操作……
+        3. 在……时出现问题。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      description: 描述你期望看到的画面、输出文件或编辑行为。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 描述实际行为及出现频率，附上已脱敏的错误信息、截图或日志。预览与导出不一致时，提供同一时间点的对比。
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 已做的验证
+      description: 记录尝试过的命令、最小工程验证或检查结果。未运行或受阻时写明原因，不要求运行全仓检查。
+      placeholder: |
+        已运行的命令或操作及结果：
+        未运行或受阻的相关检查及原因：
+    validations:
+      required: true
