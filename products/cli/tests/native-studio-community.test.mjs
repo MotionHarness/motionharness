@@ -84,7 +84,9 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
  const context=await browser.newContext({locale:'en-US'});
  const page=await context.newPage();
- const id='7db79770-e39c-4668-93ca-dfff361ae358', owner='creator', credential='creator-device';
+ const id='7db79770-e39c-4668-93ca-dfff361ae358', nextId='27ea58d5-fa21-4798-8d64-4d95138be56d';
+ const owner='creator', templateId='813d2b74-93e1-4e97-982f-8c25a4f0fb4a', otherTemplate='2812ffee-eda5-4947-9961-e3714267c8fc';
+ let accountId=owner, credential='creator-device', failChoices=false;
  let metadata={title:'Winter package',description:'',license:'CC BY 4.0',attribution:'',externalSourceUrl:'https://github.com/example/example'};
  let draft={id,revision:1,metadata,source:'/original/project',directory:'/managed/publishing-copy',sourceChanged:false,
   inspection:{originalPackageBytes:2500000,packageBytes:2170000,limitBytes:3000000,items:[]}};
@@ -95,12 +97,27 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
   const action=url.pathname.split('/api/')[1];
   const body=route.request().postDataJSON?.()??Object.fromEntries(url.searchParams);
   switch(action){
-   case 'account/status': return json(route,{status:'signed_in',user:{id:owner},credential:{id:credential}});
-   case 'hub/me': return json(route,{userId:owner,externalSourceLinksAllowed:false});
-   case 'publish/get': assert.equal(body.id,id);return json(route,draft);
+   case 'account/status': return json(route,{status:'signed_in',user:{id:accountId},credential:{id:credential}});
+   case 'hub/me': return json(route,{userId:accountId,externalSourceLinksAllowed:false});
+   case 'hub/submissions':
+    assert.equal(body.accountId,accountId);assert.equal(body.credentialId,credential);
+    if(failChoices){failChoices=false;return route.fulfill({status:503,json:{error:'Templates are temporarily unavailable'}});}
+    return json(route,{items:accountId===owner?[
+      {templateId,title:'Old title',version:1,state:'published'},
+      {templateId,title:'My winter template',version:2,state:'published'},
+    ]:[{templateId:otherTemplate,title:'Another account template',version:1,state:'published'}]});
+   case 'publish/get': assert.equal(body.id,draft.id);return json(route,draft);
+   case 'publish/create':
+    assert.equal(body.source,'/original/project');
+    draft={id:nextId,revision:1,metadata:{...metadata,templateId:null},source:'/original/project',directory:'/managed/next-copy',sourceChanged:false};
+    return json(route,draft);
+   case 'publish/status':
+    assert.equal(body.accountId,owner);assert.equal(body.credentialId,credential);
+    draft={...draft,submission:{...draft.submission,state:'published',version:3}};
+    return json(route,draft);
    case 'publish/metadata':
     assert.equal(body.revision,draft.revision);
-    metadata=body.metadata;assert.equal(metadata.externalSourceUrl,'');
+    metadata=body.metadata;assert.equal(metadata.externalSourceUrl,null);assert.equal(metadata.templateId,templateId);
     draft={...draft,revision:draft.revision+1,metadata};
     return json(route,draft);
    case 'publish/preview':
@@ -120,7 +137,7 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
      return route.fulfill({status:503,json:{error:'Submission reply was lost'}});
     }
     assert.equal(draft.submissionAttempt.state,'pending');
-    draft={...draft,submissionAttempt:{owner,state:'accepted'},submission:{id,templateId:id,state:'pending_review'}};
+    draft={...draft,submissionAttempt:{owner,state:'accepted'},submission:{id,templateId,state:'pending_review'}};
     return json(route,draft);
    default:
     if(url.pathname.endsWith('sample-preview'))return route.fulfill({contentType:'text/html',body:'<h1>Reopened preview</h1>'});
@@ -129,10 +146,26 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  });
  await page.goto(home.url+'?tab=publish&draft='+id+'&lang=en');
  await page.getByRole('heading',{name:'Winter package'}).waitFor();
+ const target=page.getByRole('combobox',{name:'Publish to'});
+ await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
+ assert.equal(await target.getByRole('option',{name:'Old title · V1'}).count(),0);
+ await target.selectOption(templateId);
  assert.equal(await page.getByRole('textbox',{name:'External source link (optional)'}).isDisabled(),true);
  await page.getByRole('button',{name:'Clear the draft’s external link'}).click();
  await page.getByRole('button',{name:'Save submission details'}).click();
  await page.getByText('Submission details saved.',{exact:true}).waitFor();
+ accountId='someone-else';credential='other-device';
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await target.getByRole('option',{name:'Another account template · V1'}).waitFor({state:'attached'});
+ assert.equal(await target.getByRole('option',{name:'My winter template · V2'}).count(),0);
+ assert.equal(await target.inputValue(),templateId,'retain the saved target without exposing the old account title');
+ assert.equal(await page.getByRole('button',{name:'Confirm preview and lock upload package'}).isDisabled(),true);
+ accountId=owner;credential='creator-new-device';failChoices=true;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.getByRole('alert').filter({hasText:'Templates are temporarily unavailable'}).waitFor();
+ await page.getByRole('button',{name:'Retry loading your templates'}).click();
+ await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
+ assert.equal(await target.inputValue(),templateId);
  assert.equal(await page.getByRole('button',{name:'Upload and submit for manual review'}).isDisabled(),true);
  await page.getByRole('button',{name:'Open publishing copy preview'}).click();
  await page.getByRole('link',{name:'View validation frames'}).waitFor();
@@ -144,4 +177,9 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  await page.getByRole('button',{name:'Resume the same submission'}).click();
  await page.getByText('Awaiting manual review',{exact:true}).waitFor();
  assert.equal(attempts,2);
+ await page.getByRole('button',{name:'Refresh status'}).click();
+ await page.getByRole('button',{name:'Prepare a new version from the original'}).click();
+ await page.waitForURL('**/?*draft='+nextId+'*');
+ await target.getByRole('option',{name:'My winter template · V2'}).waitFor({state:'attached'});
+ assert.equal(await target.inputValue(),templateId,'new version is preselected by title');
 });

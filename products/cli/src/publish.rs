@@ -190,7 +190,7 @@ pub(crate) fn create(source: &Path) -> Result<Value> {
                 .map(|name| name.to_string_lossy().into_owned())
         })
         .unwrap_or_default();
-    let quota = hub::upload_limit(None).unwrap_or(DEFAULT_LIMIT);
+    let quota = hub::upload_limit(None);
     let value = json!({"quotaBytes":quota,"id":id,"revision":1,"source":source,"sourceStamp":stamp,"generation":generation,
         "baseline":"baseline.vmg","removedAuthorMarkers":markers,"updatedAt":now(),"metadata":{"title":title,"description":"","license":"","attribution":"","templateId":null,"externalSourceUrl":null}});
     files::atomic_json(&base.join("draft.json"), &value)?;
@@ -394,7 +394,7 @@ fn inspect(draft: &mut Draft) -> Result<Value> {
         draft.value["verification"] = Value::Null;
         draft.value["frozen"] = Value::Null;
     }
-    draft.value["inspection"] = json!({"packageBytes":bytes,"sha256":sha,"limitBytes":draft.value["quotaBytes"].as_u64().unwrap_or(DEFAULT_LIMIT),"originalPackageBytes":fs::metadata(draft.base.join(text(&draft.value,"baseline")?))?.len(),"items":items});
+    draft.value["inspection"] = json!({"packageBytes":bytes,"sha256":sha,"limitBytes":draft.value["quotaBytes"].as_u64().unwrap_or(DEFAULT_LIMIT),"limitConfirmed":draft.value["quotaBytes"].is_number(),"originalPackageBytes":fs::metadata(draft.base.join(text(&draft.value,"baseline")?))?.len(),"items":items});
     draft.save()?;
     draft.receipt()
 }
@@ -772,9 +772,9 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
     match action {
         "get" => draft.receipt(),
         "inspect" => {
-            if let Some(limit) = hub::upload_limit(input["server"].as_str().map(str::to_owned)) {
-                draft.value["quotaBytes"] = json!(limit);
-            }
+            draft.value["quotaBytes"] = json!(hub::upload_limit(
+                input["server"].as_str().map(str::to_owned)
+            ));
             inspect(&mut draft)
         }
         "cancel" => {
@@ -827,7 +827,16 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
                         value.is_null() || value.as_str().is_some_and(|s| s.len() <= 16_384),
                         "Invalid publication {key}"
                     );
-                    draft.value["metadata"][key] = value.clone();
+                    draft.value["metadata"][key] =
+                        if matches!(key, "templateId" | "externalSourceUrl") {
+                            value
+                                .as_str()
+                                .map(str::trim)
+                                .filter(|value| !value.is_empty())
+                                .map_or(Value::Null, |value| json!(value))
+                        } else {
+                            value.clone()
+                        };
                 }
             }
             if previous != draft.value["metadata"] {
@@ -895,13 +904,20 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
                 verification["sha256"] == sha,
                 "Draft source changed after verification; run preview again"
             );
-            let limit = hub::upload_limit(input["server"].as_str().map(str::to_owned))
-                .or_else(|| draft.value["quotaBytes"].as_u64())
-                .unwrap_or(DEFAULT_LIMIT);
-            ensure!(
-                bytes <= limit,
-                "Package exceeds the community upload size limit ({limit} bytes)"
-            );
+            let limit = hub::upload_limit(input["server"].as_str().map(str::to_owned));
+            // Offline estimates inform the author; the real server decides
+            // whether a transfer is within the current account's limits.
+            if let Some(limit) = limit {
+                ensure!(
+                    bytes <= limit,
+                    "Package exceeds the community upload size limit ({limit} bytes)"
+                );
+            }
+            draft.value["quotaBytes"] = json!(limit);
+            if draft.value["inspection"].is_object() {
+                draft.value["inspection"]["limitConfirmed"] = json!(limit.is_some());
+                draft.value["inspection"]["limitBytes"] = json!(limit.unwrap_or(DEFAULT_LIMIT));
+            }
             if !path.exists() {
                 fs::rename(&current, &path)?;
                 crate::platform::sync_directory(&draft.base)?;

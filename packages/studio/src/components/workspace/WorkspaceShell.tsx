@@ -389,7 +389,7 @@ export function WorkspaceShell({
         title={title}
         projectType={projectType}
         hostVersion={hostVersion}
-        hostActions={<>{hostActions}{managedTutorial&&<Button type="button" variant="ghost" size="sm" onClick={finishQuickStart}>{locale==='en'?'Exit tutorial':'退出教程'}</Button>}</>}
+        hostActions={<>{hostActions}{managedTutorial&&<Button data-telemetry-id="studio.quick-start.exit" type="button" variant="ghost" size="sm" onClick={finishQuickStart}>{locale==='en'?'Exit tutorial':'退出教程'}</Button>}</>}
         saveStatus={saveStatus}
         exportStatus={exportStatus}
         actions={actions}
@@ -528,7 +528,7 @@ export function WorkspaceShell({
         </DialogContent>
       </Dialog>}
       {overlays}
-      {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
+      {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
       {quickStart === "welcome" && showQuickStart &&
         <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={finishQuickStart} />}
       {quickStart === "overview" &&

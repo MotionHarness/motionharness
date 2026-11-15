@@ -203,42 +203,42 @@ export function StudioHome({request}: {request:HomeRequest}) {
 
   return <div className="mh-home" data-mh-ui="" data-mh-ui-theme="dark">
     <header className="home-top">
-      <button className="home-wordmark" onClick={()=>switchTab('home')}>MotionHarness <span>Studio</span></button>
+      <button data-telemetry-id="studio.home.wordmark" className="home-wordmark" onClick={()=>switchTab('home')}>MotionHarness <span>Studio</span></button>
       <nav aria-label={copy('Studio 导航','Studio navigation')}>
         {([['home',FolderOpen,copy('最近工程','Recent projects')],['community',LayoutGrid,copy('模板社区','Template community')],['favorites',Heart,copy('我的收藏','Saved templates')],['publish',Upload,copy('投稿工作台','Publishing workspace')]] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>
-          <Button key={item} variant={tab===item?'secondary':'ghost'} aria-current={tab===item?'page':undefined} onClick={()=>switchTab(item,item==='publish'?draftId:'')}><Icon size={16}/>{label}</Button>)}
+          <Button data-telemetry-id={`studio.home.tab.${item}`} key={item} variant={tab===item?'secondary':'ghost'} aria-current={tab===item?'page':undefined} onClick={()=>switchTab(item,item==='publish'?draftId:'')}><Icon size={16}/>{label}</Button>)}
       </nav>
       <div className="home-actions">
-        <Button variant="ghost" onClick={()=>setLocale(locale==='en'?'zh-CN':'en')} aria-label={copy('切换界面语言','Change language')}>{locale==='en'?'中文':'English'}</Button>
-        {enabled&&<Button variant="outline" onClick={accountClick}><UserRound size={16}/>{auth.user?.displayName || auth.user?.id || copy('账号','Account')}</Button>}
+        <Button data-telemetry-id="studio.home.change-language" variant="ghost" onClick={()=>setLocale(locale==='en'?'zh-CN':'en')} aria-label={copy('切换界面语言','Change language')}>{locale==='en'?'中文':'English'}</Button>
+        {enabled&&<Button data-telemetry-id="studio.home.account" variant="outline" onClick={accountClick}><UserRound size={16}/>{auth.user?.displayName || auth.user?.id || copy('账号','Account')}</Button>}
       </div>
     </header>
     <main className="home-main">
       {loading===0&&!state&&!loadError && <p role="status">{copy('正在启动 Studio…','Starting Studio…')}</p>}
-      {loadError && <p role="alert">{loadError} <Button onClick={()=>setLoading(loading+1)}>{copy('重试','Retry')}</Button></p>}
+      {loadError && <p role="alert">{loadError} <Button data-telemetry-id="studio.home.retry-state" onClick={()=>setLoading(loading+1)}>{copy('重试','Retry')}</Button></p>}
       {tutorialBusy && <p role="status">{copy('正在准备独立的教程工程…','Preparing a separate tutorial project…')}</p>}
-      {tutorialError && <p className="home-band home-error" role="alert">{tutorialError} <Button onClick={()=>void runTutorial()}>{copy('重试打开教程','Retry opening the tutorial')}</Button></p>}
+      {tutorialError && <p className="home-band home-error" role="alert">{tutorialError} <Button data-telemetry-id="studio.home.retry-tutorial" onClick={()=>void runTutorial()}>{copy('重试打开教程','Retry opening the tutorial')}</Button></p>}
       {state && (tab==='home'||!enabled) && <section className="home-stack">
         <p className="home-kicker">MotionHarness Studio {state.version ? '· '+state.version : ''}</p>
         <h1>{copy('最近工程','Recent projects')}</h1>
         <p>{copy('打开本机工程，或从社区模板开始。','Open a local project or start with a community template.')}</p>
         <div className="home-actions">
-          <Button onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('create');}}><Plus/>{copy('新建工程','New project')}</Button>
-          <Button variant="outline" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('open');}}><FolderOpen/>{copy('打开工程','Open project')}</Button>
-          <Button variant="outline" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('import');}}>{copy('导入 .vmg','Import .vmg')}</Button>
-          <Button variant="ghost" onClick={()=>void runTutorial()} disabled={tutorialBusy}><BookOpen/>{copy('快速上手','Quick start')}</Button>
+          <Button data-telemetry-id="studio.home.new-project" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('create');}}><Plus/>{copy('新建工程','New project')}</Button>
+          <Button data-telemetry-id="studio.home.open-project" variant="outline" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('open');}}><FolderOpen/>{copy('打开工程','Open project')}</Button>
+          <Button data-telemetry-id="studio.home.import-package" variant="outline" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('import');}}>{copy('导入 .vmg','Import .vmg')}</Button>
+          <Button data-telemetry-id="studio.home.start-tutorial" variant="ghost" onClick={()=>void runTutorial()} disabled={tutorialBusy}><BookOpen/>{copy('快速上手','Quick start')}</Button>
         </div>
-        {state.recent.length===0 && <div className="home-panel home-empty"><MonitorPlay size={36}/><h2>{copy('这里还没有最近工程','No recent projects yet')}</h2>{enabled&&<Button variant="outline" onClick={()=>switchTab('community')}>{copy('浏览社区模板','Browse community templates')}</Button>}</div>}
+        {state.recent.length===0 && <div className="home-panel home-empty"><MonitorPlay size={36}/><h2>{copy('这里还没有最近工程','No recent projects yet')}</h2>{enabled&&<Button data-telemetry-id="studio.home.browse-community" variant="outline" onClick={()=>switchTab('community')}>{copy('浏览社区模板','Browse community templates')}</Button>}</div>}
         {openError && <p role="alert">{openError}</p>}
         <ul className="home-list">{state.recent.map(project=>{
           const pinned=project.template, latest=pinned&&latestVersions[pinned.templateId];
           return <li key={project.directory}>
           <span><strong>{project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory}</strong><small>{project.directory}</small></span>
           <div className="home-actions">
-            {pinned&&latest&&latest!==pinned.versionId&&<Button size="sm" variant="ghost" onClick={()=>{
+            {pinned&&latest&&latest!==pinned.versionId&&<Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" onClick={()=>{
               saveHandoff({...emptyHandoff,templateId:pinned.templateId,versionId:latest});switchTab('community');
             }}>{copy('有新版模板','New template version')}</Button>}
-            <Button variant="outline" disabled={Boolean(opening)} onClick={()=>void openRecent(project.directory)}>{opening===project.directory ? copy('正在打开…','Opening…') : copy('打开','Open')}</Button>
+            <Button data-telemetry-id="studio.home.open-recent" variant="outline" disabled={Boolean(opening)} onClick={()=>void openRecent(project.directory)}>{opening===project.directory ? copy('正在打开…','Opening…') : copy('打开','Open')}</Button>
           </div>
         </li>;})}</ul>
       </section>}
@@ -251,13 +251,13 @@ export function StudioHome({request}: {request:HomeRequest}) {
         <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
         {auth.status==='signed_in' ? <>
           <p>{auth.user?.displayName || auth.user?.id}</p>
-          <Button variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('退出登录','Sign out')}</Button>
+          <Button data-telemetry-id="studio.home.sign-out" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('退出登录','Sign out')}</Button>
         </> : auth.status==='authorization_pending' ? <>
           <p role="status">{copy('等待在浏览器确认授权…','Waiting for authorization in the browser…')}</p>
           {auth.userCode && <p>{copy('设备代码','Device code')}: <code>{auth.userCode}</code></p>}
           {authUrl && <a href={authUrl} target="_blank" rel="noopener noreferrer">{copy('打开授权页','Open authorization page')} <ArrowUpRight size={13}/></a>}
-          <Button variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('取消授权','Cancel authorization')}</Button>
-        </> : <Button disabled={accountAction} onClick={()=>void changeAccount('login')}>{copy('在浏览器中登录并授权','Sign in and authorize in browser')}</Button>}
+          <Button data-telemetry-id="studio.home.cancel-authorization" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('取消授权','Cancel authorization')}</Button>
+        </> : <Button data-telemetry-id="studio.home.start-authorization" disabled={accountAction} onClick={()=>void changeAccount('login')}>{copy('在浏览器中登录并授权','Sign in and authorize in browser')}</Button>}
         {accountError && <p role="alert">{accountError}</p>}
       </DialogContent>
     </Dialog>

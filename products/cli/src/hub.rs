@@ -309,8 +309,8 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         "sourceSha256": sha256,
     });
     let mut request = request;
-    if let Some(value) = matches.get_one::<String>("external-source-url") {
-        request["externalSourceUrl"] = json!(value.trim());
+    if let Some(value) = matches.get_one::<String>("external-source-url").map(|value|value.trim()).filter(|value|!value.is_empty()) {
+        request["externalSourceUrl"] = json!(value);
     }
     let owner = hub.owner(None,None)?;
     let key = request_key(hub, &owner, &request, matches.get_flag("new-attempt"))?;
@@ -480,6 +480,7 @@ pub(crate) fn studio(action: &str, input: &Value) -> Result<Value> {
             card
         },
         "hub/me" => hub.get("me")?,
+        "hub/submissions" => hub.get("submissions")?,
         "hub/favorites" => hub.get("favorites")?,
         "hub/favorite" => hub.call("POST", &format!("{}/favorite", template_path(string("templateId")?, None)?), Some(&json!({"saved":input["saved"].as_bool().context("Missing saved state")?})), None)?,
         "hub/download" => grant(&hub, string("link")?)?,

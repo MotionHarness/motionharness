@@ -40,11 +40,11 @@ function Playback({grant, template, copy, stop}: {grant: RuntimeGrant; template:
     {(error || state.error) && <p role="alert">{error || state.error}</p>}
     {!error && !state.ready && <p role="status">{copy('正在准备画面…','Preparing preview…')}</p>}
     <div className="home-actions">
-      <Button disabled={!state.ready} onClick={() => state.playing ? controller?.pause() : controller?.play()}>{state.playing ? copy('暂停','Pause') : copy('播放','Play')}</Button>
-      <input type="range" min={0} max={duration} step={0.01} value={state.time} disabled={!state.ready}
+      <Button data-telemetry-id="studio.home.library.playback-toggle" disabled={!state.ready} onClick={() => state.playing ? controller?.pause() : controller?.play()}>{state.playing ? copy('暂停','Pause') : copy('播放','Play')}</Button>
+      <input data-telemetry-id="studio.home.library.playback-seek" type="range" min={0} max={duration} step={0.01} value={state.time} disabled={!state.ready}
         aria-label={copy('预览时间','Preview time')} onChange={event => controller?.seek(Number(event.target.value))}/>
       <output>{state.time.toFixed(2)} / {duration.toFixed(2)} s</output>
-      <Button variant="ghost" onClick={stop}>{copy('结束预览','Close preview')}</Button>
+      <Button data-telemetry-id="studio.home.library.playback-close" variant="ghost" onClick={stop}>{copy('结束预览','Close preview')}</Button>
     </div>
   </>;
 }
@@ -132,19 +132,19 @@ export function Library({request, copy, hubUrl, mode, scope, scopeNow, requireAc
   };
 
   if (handoff.templateId) {
-    if (!template || template.id!==handoff.templateId || template.version.id!==handoff.versionId) return <section><Button variant="ghost" onClick={() => saveHandoff(emptyHandoff)}><ArrowLeft/>{copy('返回列表','Back to list')}</Button>
-      {detailError ? <p role="alert">{detailError} <Button onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p> : <p role="status">{copy('正在读取模板…','Loading template…')}</p>}</section>;
+    if (!template || template.id!==handoff.templateId || template.version.id!==handoff.versionId) return <section><Button data-telemetry-id="studio.home.library.back" variant="ghost" onClick={() => saveHandoff(emptyHandoff)}><ArrowLeft/>{copy('返回列表','Back to list')}</Button>
+      {detailError ? <p role="alert">{detailError} <Button data-telemetry-id="studio.home.library.retry-template" onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p> : <p role="status">{copy('正在读取模板…','Loading template…')}</p>}</section>;
     const version = template.version, link = templateLink(hubUrl,template.id,version.id), cover = webUrl(template.coverUrl);
     const external = webUrl(version.externalSourceUrl);
     const saved = favorites?.some(item => item.id === template.id) ?? false;
     const fixedVersion = version.id !== template.currentVersionId;
     return <section>
-      <Button variant="ghost" onClick={() => saveHandoff(emptyHandoff)}><ArrowLeft/>{copy('返回列表','Back to list')}</Button>
+      <Button data-telemetry-id="studio.home.library.back" variant="ghost" onClick={() => saveHandoff(emptyHandoff)}><ArrowLeft/>{copy('返回列表','Back to list')}</Button>
       <div className="home-template-detail">
         <div>
           {grant && subject(grant.scope) ? <Playback grant={grant.runtime} template={template} copy={copy} stop={() => setGrant(undefined)}/> : <div className="home-preview">
             {cover && <img src={cover} alt="" referrerPolicy="no-referrer"/>}
-            <Button disabled={Boolean(action)} onClick={() => void perform('preview',async(current,valid) => {
+            <Button data-telemetry-id="studio.home.library.preview" disabled={Boolean(action)} onClick={() => void perform('preview',async(current,valid) => {
               const runtime = await request<RuntimeGrant>('hub/preview',{templateId:template.id,versionId:version.id,accountId:current.accountId,credentialId:current.credentialId});
               if (valid()) setGrant({runtime,scope:current});
             })}><Play/>{copy('预览模板','Preview template')}</Button>
@@ -157,16 +157,16 @@ export function Library({request, copy, hubUrl, mode, scope, scopeNow, requireAc
           <dl className="home-facts"><dt>{copy('许可','License')}</dt><dd>{version.license}</dd><dt>{copy('署名','Attribution')}</dt><dd>{version.attribution}</dd>
             {external && <><dt>{copy('外部来源','External source')}</dt><dd><a href={external} target="_blank" rel="noopener noreferrer">{new URL(external).hostname} <ArrowUpRight size={13}/></a></dd></>}
           </dl>
-          {fixedVersion && <p className="home-band">{copy('有新版本。选择新版只更改本次模板选择，不会覆盖已建工程。','A newer version is available. Switching here leaves existing projects unchanged.')} <Button size="sm" variant="outline" onClick={() => chooseVersion(template.currentVersionId)}>{copy('查看最新版','View latest')}</Button></p>}
-          <label>{copy('你想怎么改？','What would you like to change?')}<Textarea value={handoff.requirements} maxLength={12000} onChange={event => saveHandoff({...handoff,requirements:event.target.value})}/></label>
+          {fixedVersion && <p className="home-band">{copy('有新版本。选择新版只更改本次模板选择，不会覆盖已建工程。','A newer version is available. Switching here leaves existing projects unchanged.')} <Button data-telemetry-id="studio.home.library.view-latest" size="sm" variant="outline" onClick={() => chooseVersion(template.currentVersionId)}>{copy('查看最新版','View latest')}</Button></p>}
+          <label>{copy('你想怎么改？','What would you like to change?')}<Textarea data-telemetry-id="studio.home.library.requirements" value={handoff.requirements} maxLength={12000} onChange={event => saveHandoff({...handoff,requirements:event.target.value})}/></label>
           <p>{copy('复制后，新建一个 Agent 会话并粘贴提示词。Agent 会在独立目录中创建工程。','Open a new Agent session and paste the copied instructions. The Agent will create a project in a separate directory.')}</p>
           <div className="home-actions">
-            <Button disabled={Boolean(action)} onClick={() => void perform('copy',async (_current,valid) => {
+            <Button data-telemetry-id="studio.home.library.copy-agent-instructions" disabled={Boolean(action)} onClick={() => void perform('copy',async (_current,valid) => {
               await navigator.clipboard.writeText(clipboardText(copy,link,handoff.requirements));
               if (valid()) setNotice(copy('已复制。请新建 Agent 会话并粘贴。','Copied. Open a new Agent session and paste.'));
             },false)}><ClipboardCopy/>{copy('复制给 Agent','Copy for Agent')}</Button>
-            <Button variant="outline" disabled={Boolean(action)} onClick={() => setCreating(!creating)}>{copy('创建本地工程并打开…','Create and open a local project…')}</Button>
-            <Button variant="ghost" disabled={Boolean(action)||Boolean(scope.accountId && !favorites)} aria-pressed={saved} onClick={() => void perform('favorite',async(current,valid) => {
+            <Button data-telemetry-id="studio.home.library.show-import" variant="outline" disabled={Boolean(action)} onClick={() => setCreating(!creating)}>{copy('创建本地工程并打开…','Create and open a local project…')}</Button>
+            <Button data-telemetry-id="studio.home.library.import-directory" variant="ghost" disabled={Boolean(action)||Boolean(scope.accountId && !favorites)} aria-pressed={saved} onClick={() => void perform('favorite',async(current,valid) => {
               const result = await request<{saved:boolean}>('hub/favorite',{templateId:template.id,saved:!saved,accountId:current.accountId,credentialId:current.credentialId});
               if (valid()) setFavoriteItems(items => [...(items ?? []).filter(item => item.id !== template.id), ...(result.saved ? [template] : [])]);
             })}><Heart fill={saved?'currentColor':'none'}/>{saved ? copy('已收藏','Saved') : copy('收藏','Save')}</Button>
@@ -185,12 +185,12 @@ export function Library({request, copy, hubUrl, mode, scope, scopeNow, requireAc
               try {sessionStorage.setItem('mh-studio-template-created',JSON.stringify({path:next.pathname,instructions}));} catch {/* Optional convenience. */}
               location.assign(next);
             });
-          }}><label>{copy('新工程的绝对路径','Absolute path of the new project')}<Input required value={handoff.directory} autoComplete="off" onChange={event => saveHandoff({...handoff,directory:event.target.value})}/></label>
+          }}><label>{copy('新工程的绝对路径','Absolute path of the new project')}<Input data-telemetry-id="studio.home.library.toggle-favorite" required value={handoff.directory} autoComplete="off" onChange={event => saveHandoff({...handoff,directory:event.target.value})}/></label>
             <p>{copy('选择一个尚不存在的目录。你的当前工程不会被覆盖。','Choose a directory that does not exist yet. Your current project will stay unchanged.')}</p>
-            <Button type="submit" disabled={Boolean(action)||!handoff.directory.trim()}>{copy('创建并打开','Create and open')}</Button></form>}
-          {created&&<div className="home-band"><p>{copy('工程已保存到','Project saved at')}: <code>{created.directory}</code></p><Button variant="outline" onClick={() => void perform('copy',async(_current,valid) => {await navigator.clipboard.writeText(created.instructions);if(valid())setNotice(copy('已复制。','Copied.'));},false)}>{copy('复制已建工程的 Agent 指令','Copy Agent instructions for the created project')}</Button></div>}
+            <Button data-telemetry-id="studio.home.library.import" type="submit" disabled={Boolean(action)||!handoff.directory.trim()}>{copy('创建并打开','Create and open')}</Button></form>}
+          {created&&<div className="home-band"><p>{copy('工程已保存到','Project saved at')}: <code>{created.directory}</code></p><Button data-telemetry-id="studio.home.library.copy-imported-project-instructions" variant="outline" onClick={() => void perform('copy',async(_current,valid) => {await navigator.clipboard.writeText(created.instructions);if(valid())setNotice(copy('已复制。','Copied.'));},false)}>{copy('复制已建工程的 Agent 指令','Copy Agent instructions for the created project')}</Button></div>}
           <details><summary>{copy('更多操作','More actions')}</summary>
-            <Button disabled={Boolean(action)} variant="ghost" onClick={() => void perform('download',async(current,valid) => {
+            <Button data-telemetry-id="studio.home.library.download-original" disabled={Boolean(action)} variant="ghost" onClick={() => void perform('download',async(current,valid) => {
               const result = await request<{url:string}>('hub/download',{link,accountId:current.accountId,credentialId:current.credentialId});
               if (!valid()) return;
               const url = webUrl(result.url);if (!url) throw new Error(copy('下载地址无效。','Invalid download address.'));
@@ -199,7 +199,7 @@ export function Library({request, copy, hubUrl, mode, scope, scopeNow, requireAc
           </details>
           {notice && <p role="status">{notice}</p>}{action && <p role="status">{copy('正在处理…','Working…')}</p>}
           {actionError && <p role="alert">{actionError}</p>}
-          {favoriteError && <p role="alert">{favoriteError} <Button size="sm" onClick={() => setRetry(retry+1)}>{copy('重试读取收藏','Retry loading saved templates')}</Button></p>}
+          {favoriteError && <p role="alert">{favoriteError} <Button data-telemetry-id="studio.home.library.retry-favorites" size="sm" onClick={() => setRetry(retry+1)}>{copy('重试读取收藏','Retry loading saved templates')}</Button></p>}
         </div>
       </div>
     </section>;
@@ -210,22 +210,22 @@ export function Library({request, copy, hubUrl, mode, scope, scopeNow, requireAc
   return <section className="home-stack">
     <h1>{mode === 'community' ? copy('模板社区','Template community') : copy('我的收藏','Saved templates')}</h1>
     {mode === 'community' && <form className="home-actions" onSubmit={event => {event.preventDefault();setSearch(query.trim());}}>
-      <Input value={query} aria-label={copy('搜索模板','Search templates')} placeholder={copy('搜索模板','Search templates')} onChange={event => setQuery(event.target.value)}/>
-      <Button type="submit" variant="outline"><Search/>{copy('搜索','Search')}</Button>
+      <Input data-telemetry-id="studio.home.library.search-query" value={query} aria-label={copy('搜索模板','Search templates')} placeholder={copy('搜索模板','Search templates')} onChange={event => setQuery(event.target.value)}/>
+      <Button data-telemetry-id="studio.home.library.search" type="submit" variant="outline"><Search/>{copy('搜索','Search')}</Button>
     </form>}
-    {error && <p role="alert">{error} <Button size="sm" onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p>}
+    {error && <p role="alert">{error} <Button data-telemetry-id="studio.home.library.retry-list" size="sm" onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p>}
     {!error && !items && (mode !== 'favorites' || scope.accountId) && <p role="status">{copy('正在读取模板…','Loading templates…')}</p>}
-    {mode === 'favorites' && !scope.accountId && <p>{copy('登录后，可以在 Studio 和官网同步收藏。','Sign in to sync saved templates between Studio and the website.')} <Button onClick={requireAccount}>{copy('登录','Sign in')}</Button></p>}
-    {mode === 'favorites' && favoritesGeneration===scope.generation && unavailable.map(id => <p className="home-band" key={id}>{copy('这条收藏的模板已下架。','This saved template was withdrawn.')} <Button variant="outline" size="sm" disabled={Boolean(action)} onClick={() => void perform('remove',async(current,valid) => {
+    {mode === 'favorites' && !scope.accountId && <p>{copy('登录后，可以在 Studio 和官网同步收藏。','Sign in to sync saved templates between Studio and the website.')} <Button data-telemetry-id="studio.home.library.sign-in" onClick={requireAccount}>{copy('登录','Sign in')}</Button></p>}
+    {mode === 'favorites' && favoritesGeneration===scope.generation && unavailable.map(id => <p className="home-band" key={id}>{copy('这条收藏的模板已下架。','This saved template was withdrawn.')} <Button data-telemetry-id="studio.home.library.remove-unavailable-favorite" variant="outline" size="sm" disabled={Boolean(action)} onClick={() => void perform('remove',async(current,valid) => {
       await request('hub/favorite',{templateId:id,saved:false,accountId:current.accountId,credentialId:current.credentialId});
       if(valid())setUnavailable(ids=>ids.filter(saved=>saved!==id));
     })}>{copy('移除收藏','Remove saved template')}</Button></p>)}
     {mode === 'favorites' && actionError && <p role="alert">{actionError}</p>}
     {items?.length === 0 && <p>{copy('这里还没有模板。','There are no templates here yet.')}</p>}
-    <div className="home-template-grid">{items?.map(item => <button className="home-template-card" key={item.id} onClick={() => choose(item)}>
+    <div className="home-template-grid">{items?.map(item => <button data-telemetry-id="studio.home.library.select-template" className="home-template-card" key={item.id} onClick={() => choose(item)}>
       <span className="home-template-cover">{webUrl(item.coverUrl) && <img src={webUrl(item.coverUrl)} alt="" loading="lazy" referrerPolicy="no-referrer"/>}</span>
       <strong>{item.version.title}</strong><small>{item.version.projectType} · V{item.version.version}</small><p>{item.version.description}</p>
     </button>)}</div>
-    {mode === 'community' && catalog?.nextCursor && <Button disabled={catalogPending} variant="outline" onClick={() => void more()}>{copy('加载更多','Load more')}</Button>}
+    {mode === 'community' && catalog?.nextCursor && <Button data-telemetry-id="studio.home.library.load-more" disabled={catalogPending} variant="outline" onClick={() => void more()}>{copy('加载更多','Load more')}</Button>}
   </section>;
 }

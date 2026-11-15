@@ -21,7 +21,7 @@ export type HomeRequest = <T>(action: string, body?: Record<string, unknown>, si
 export function createHomeRequest(base: string, fetcher = fetch): HomeRequest {
   const url = new URL(base, location.href);
   if (url.origin !== location.origin || !/^\/home\/[\w-]+\/api\/?$/.test(url.pathname)) throw new Error('Invalid Studio homepage endpoint');
-  const reads = new Set(['state','account/status','hub/catalog','hub/template','hub/favorites','hub/me','publish/list','publish/get','publish/status','handoff/get']);
+  const reads = new Set(['state','account/status','hub/catalog','hub/template','hub/favorites','hub/me','hub/submissions','publish/list','publish/get','publish/status','handoff/get']);
   return async (action, body = {}, signal) => {
     if (!/^[a-z/-]+$/.test(action) || action.includes('//')) throw new Error('Invalid Studio action');
     const resource = new URL(url.pathname.replace(/\/$/, '')+'/'+action, url);

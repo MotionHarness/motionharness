@@ -279,6 +279,7 @@ impl Manager {
                     | "hub/template"
                     | "hub/me"
                     | "hub/favorites"
+                    | "hub/submissions"
                     | "publish/list"
                     | "publish/get"
                     | "publish/status"

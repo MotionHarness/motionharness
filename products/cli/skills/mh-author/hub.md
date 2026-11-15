@@ -60,7 +60,9 @@ upload or response was interrupted. A rejected field can be edited and submitted
 again; a request with an uncertain receipt must be resumed before changing it.
 Templates already used to create projects stay pinned to their imported version.
 
-## Submit an already verified VMG
+## Submit
+
+For an already verified VMG:
 
 ```sh
 mh hub submit .tmp/project.vmg --title "…" --license "…"

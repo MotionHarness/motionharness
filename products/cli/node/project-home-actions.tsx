@@ -39,15 +39,15 @@ export function ProjectHomeActions({request,prepare,preparePublish,navigate}:{
   if(!home||isDemo())return null;
   const go = (url:string) => run(async()=>{await prepare();navigate(url);});
   return <>
-    <Button variant="ghost" size="sm" disabled={busy} onClick={()=>void go(home)}><House size={15}/>{en?'Studio home':'Studio 首页'}</Button>
-    <Button variant="ghost" size="sm" disabled={busy} onClick={()=>void run(async()=>{
+    <Button data-telemetry-id="project.studio-home" variant="ghost" size="sm" disabled={busy} onClick={()=>void go(home)}><House size={15}/>{en?'Studio home':'Studio 首页'}</Button>
+    <Button data-telemetry-id="project.publish-template" variant="ghost" size="sm" disabled={busy} onClick={()=>void run(async()=>{
       await preparePublish();
       const {homeUrl}=await request<{homeUrl:string}>('studio/publish/create',{});
       const url=new URL(homeUrl,location.href);
       if(url.origin!==location.origin||url.pathname!==new URL(home).pathname)throw new Error(en?'Invalid publishing workspace address.':'投稿工作台地址无效。');
       navigate(url.href);
     })}><Upload size={15}/>{en?'Publish template…':'投稿模板…'}</Button>
-    {created&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run(async()=>{
+    {created&&<Button data-telemetry-id="project.copy-template-agent-instructions" variant="outline" size="sm" disabled={busy} onClick={()=>void run(async()=>{
       await navigator.clipboard.writeText(created);setMessage(en?'Copied the new project path and Agent instructions.':'已复制新工程路径和 Agent 指令。');
     })}><ClipboardCopy size={15}/>{en?'Copy for Agent':'复制给 Agent'}</Button>}
     {message&&<span className="studio-product-notice" role="status">{message}</span>}

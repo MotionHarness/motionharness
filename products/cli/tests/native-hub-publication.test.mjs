@@ -5,6 +5,7 @@ import {readFile,writeFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {PNG} from 'pngjs';
+import jpeg from 'jpeg-js';
 import {unzipSync} from 'fflate';
 import {nativeFixture,execute} from './native-harness.mjs';
 
@@ -21,7 +22,7 @@ const request = async (home, action, value) => {
 };
 
 async function hubFixture(t,f) {
-  const state={generation:0,owner:'author-a',receipts:new Map(),calls:[],loseCreate:false,loseComplete:false,rejectMetadata:false,uploaded:null,content:null,dropCounts:0,downloads:0};
+  const state={generation:0,owner:'author-a',receipts:new Map(),calls:[],loseCreate:false,loseComplete:false,rejectMetadata:false,uploaded:null,content:null,dropCounts:0,downloads:0,limit:300*1024*1024};
   const server=createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     const body=Buffer.concat(await Array.fromAsync(req));
@@ -29,6 +30,7 @@ async function hubFixture(t,f) {
       res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));
     };
     const session=()=>({user:{id:state.owner,providerKey:'test:creator',displayName:'Creator'},credential:{id:epoch+state.generation,deviceName:'Test CLI',createdAt:now(),expiresAt:now()+3600,scope:'hub'}});
+    if(path==='/v1/hub/capabilities') return state.limit===null ? reply({error:'network_error'},503) : reply({maxUploadBytes:state.limit});
     if(path==='/auth/device/code'){
       state.generation++;
       return reply({device_code:'d'.repeat(43),user_code:'ABCD-EFGH',verification_uri:origin+'/device',expires_in:600,interval:1});
@@ -139,6 +141,15 @@ const photo = (w,h) => {
   return PNG.sync.write(png,{deflateLevel:0});
 };
 
+// A real JPEG with TIFF orientation=6 (the displayed image is rotated 90°).
+const orientedPhoto = () => {
+  const decoded=PNG.sync.read(photo(170,88));
+  const encoded=Buffer.from(jpeg.encode(decoded,95).data);
+  const metadata=Buffer.from('45786966000049492a0008000000010012010300010000000600000000000000','hex');
+  const header=Buffer.alloc(4);header.writeUInt16BE(0xffe1);header.writeUInt16BE(metadata.length+2,2);
+  return Buffer.concat([encoded.subarray(0,2),header,metadata,encoded.subarray(2)]);
+};
+
 test('publication snapshot restores media and survives policy rejection, reopening and ambiguous receipt', {timeout:180000},async t=>{
   const f=await nativeFixture(t,'hub-publish');
   const hub=await hubFixture(t,f);
@@ -147,6 +158,8 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   await f.run('new',source);
   const original=photo(450,380);
   await writeFile(join(source,'photo.png'),original);
+  const oriented=orientedPhoto();
+  await writeFile(join(source,'oriented.jpg'),oriented);
   const ff=f.env.MH_FFMPEG??'ffmpeg';
   await execute(ff,['-v','error','-f','lavfi','-i','sine=sample_rate=48000:duration=1','-c:a','pcm_s24le',join(source,'tone.wav')],f.env,f.root);
   const config=JSON.parse(await readFile(join(source,'mh.json'),'utf8'));
@@ -154,9 +167,11 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   await writeFile(join(source,'src/scene.js'),"import photo from '../photo.png'; export default ({root})=>{const img=document.createElement('img');img.src=photo;img.style.cssText='width:100%;height:100%;object-fit:contain';root.append(img);return {async prepareFrame(){await img.decode()},dispose(){img.remove()}}}");
   const item=await draft(f,'create',{source});
   const byPath=(item,path)=>item.inspection.items.find(x=>x.path===path);
+  assert.equal(item.inspection.limitConfirmed,true);
+  assert.equal(item.inspection.limitBytes,300*1024*1024);
   assert.ok(byPath(item,'photo.png').optimizable);
   assert.ok(byPath(item,'tone.wav').optimizable);
-  await draft(f,'process',{...ref(item),items:[{path:'photo.png',action:'optimize',maxEdge:256},{path:'tone.wav',action:'optimize'}]});
+  await draft(f,'process',{...ref(item),items:[{path:'photo.png',action:'optimize',maxEdge:256},{path:'tone.wav',action:'optimize'},{path:'oriented.jpg',action:'optimize',maxEdge:128}]});
   const ready=()=>f.until(async()=>{
     const value=await draft(f,'get',{id:item.id});
     return value.task?.status==='running'?null:value;
@@ -164,6 +179,8 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   const optimized=await ready();
   assert.equal(optimized.task.status,'completed',JSON.stringify(optimized.task));
   assert.ok(optimized.inspection.packageBytes<item.inspection.packageBytes);
+  assert.match(optimized.task.results.find(entry=>entry.path==='oriented.jpg').reason,/EXIF/);
+  assert.deepEqual(await readFile(join(optimized.directory,'oriented.jpg')),oriented);
   assert.equal(byPath(optimized,'photo.png').modified,true);
   assert.ok(Math.abs(PNG.sync.read(await readFile(join(optimized.directory,'photo.png'))).data[3]-128)<=1);
   assert.deepEqual(await readFile(join(source,'photo.png')),original);
@@ -179,7 +196,11 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   assert.equal(verified.verification.packageBytes,verified.inspection.packageBytes);
   assert.match(verified.studioUrl,/\/s\//);
   assert.equal((await fetch(verified.evidenceUrl)).headers.get('content-type'),'image/png');
+  hub.state.limit=1;
+  await assert.rejects(draft(f,'freeze',ref(verified)),/upload size limit/);
+  hub.state.limit=null;
   const frozen=await draft(f,'freeze',ref(verified));
+  assert.equal(frozen.inspection.limitConfirmed,false);
   assert.equal(frozen.frozen.sha256,verified.verification.sha256);
   hub.state.rejectMetadata=true;
   await assert.rejects(draft(f,'submit',ref(frozen)),/invalid_metadata|Check license metadata/);
@@ -288,4 +309,30 @@ test('managed media replacement updates JSON references, excludes old bytes and 
   const draftDoc=JSON.parse(await readFile(join(result.directory,'document.json'),'utf8'));
   assert.equal(originalDoc.timeMarkers['author-practice'].label,'Private author note');
   assert.deepEqual(draftDoc.timeMarkers,{});
+});
+
+test('cancelling a running media preparation prevents late results replacing the newer draft', {
+  timeout:60000,skip:process.platform==='win32',
+},async t=>{
+  const f=await nativeFixture(t,'hub-cancel-processing');
+  await hubFixture(t,f);
+  const shim=join(f.root,'slow-ffmpeg'),entered=join(f.root,'ffmpeg-entered');
+  await writeFile(shim,'#!/bin/sh\nprintf started > "$MH_TEST_OPTIMIZE_ENTERED"\nsleep 30\n',{mode:0o755});
+  Object.assign(f.env,{MH_FFMPEG:shim,MH_TEST_OPTIMIZE_ENTERED:entered});
+  const source=join(f.root,'cancellable-source');
+  await f.run('new',source);
+  const image=photo(300,220);
+  await writeFile(join(source,'scene.png'),image);
+  const first=await draft(f,'create',{source});
+  const running=await draft(f,'process',{...ref(first),items:[{path:'scene.png',action:'optimize'}]});
+  await f.until(()=>access(entered).then(()=>true,()=>false),'encoder entered');
+  const canceled=await draft(f,'cancel',{id:first.id,taskId:running.task.id});
+  assert.equal(canceled.task.status,'cancelled');
+  const next=await draft(f,'metadata',{...ref(canceled),metadata:{title:'New work while old encoder closes'}});
+  assert.equal(next.revision,first.revision+1);
+  // Daemon-visible build state and draft bytes remain at the newer revision.
+  const active=await draft(f,'get',{id:first.id});
+  assert.equal(active.metadata.title,'New work while old encoder closes');
+  assert.equal(active.revision,next.revision);
+  assert.deepEqual(await readFile(join(active.directory,'scene.png')),image);
 });
