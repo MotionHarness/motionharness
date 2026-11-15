@@ -59,7 +59,7 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  await page.waitForTimeout(250);
  assert.equal(await page.evaluate(tokens=>window.monitorWorkers.filter(x=>tokens.includes(x.token)).length,oldTokens),oldCount,'retired scene timers stop while the replacement is still loading');
  const footer=await page.locator('.studio-monitor-status').boundingBox(),board=await page.locator('.studio-board-shell').boundingBox();
- assert(footer&&board&&footer.x>board.x+board.width*.45&&footer.y>board.y+board.height*.5,'status remains in the monitor lower right after its old scene is gone');
+ assert(footer&&board&&footer.x<board.x+board.width*.45&&footer.y>board.y+board.height*.5,'status remains in the monitor lower left after its old scene is gone');
  const controls=await page.locator('.studio-stage-float').boundingBox();
  assert(controls&&footer.y+footer.height<=controls.y,'the dedicated footer row stays clear of the floating controls');
  const mask=await page.locator('.studio-preview-loading').boundingBox();
@@ -85,6 +85,18 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  assert(failureBox&&controlBox&&failureBox.y+failureBox.height<=controlBox.y,'error details and retry remain above monitor controls');
  assert.equal(await page.locator('.studio-reconnect-overlay').count(),0);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-error.png')});
+ const toggle=page.locator('.studio-monitor-status [data-slot="notice-toggle"]');
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ assert.equal(await notice.isVisible(),false);
+ assert.match(await toggle.innerText(),/新版源码无法预览\s+怎么解决/);
+ const compact=await toggle.boundingBox();
+ assert(compact&&compact.height<=26&&compact.height<failureBox.height&&Math.abs(compact.x-failureBox.x)<1&&Math.abs(compact.y+compact.height-failureBox.y-failureBox.height)<1,
+  'the collapsed notice is one line at the same anchor');
+ if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-collapsed.png')});
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+ assert(await notice.isVisible());
  await writeFile(entry,type==='standard'?scene(3):composition(3));await ready();
  await page.waitForSelector('[data-monitor-state="normal"]',{state:'attached'});assert.equal(await page.locator('.studio-monitor-status [role="alert"]').count(),0);
  assert.equal(await page.locator(type==='standard'?'iframe[data-mh-preview]':'iframe[data-mh-composition-viewport]').count(),1);

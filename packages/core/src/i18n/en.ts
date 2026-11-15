@@ -3338,6 +3338,8 @@ export default {
   "还没有创作记录。编辑作品后会显示在这里。": "No history yet. Edits will appear here.",
   "正在更新预览…": "Updating preview…",
   "复制诊断": "Copy diagnostics",
+  "收起提示": "Collapse notice",
+  "怎么解决": "How to fix",
   "复制打开命令": "Copy open command",
   "无法自动复制，请展开诊断详情后手动复制。": "Copy failed. Open the diagnostic details and copy the text manually.",
   "重新连接": "Reconnect",

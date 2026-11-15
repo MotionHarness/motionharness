@@ -53,6 +53,7 @@ function MonitorFailure({problem,retry,busy}:{problem:MonitorProblem;retry?:()=>
   {...problem,failure:retryFailure}:problem,local);
  return <StudioDiagnosticNotice title={text(feedback.title)} advice={text(feedback.advice)}
   diagnostic={retryFailure?.error??feedback.diagnostic} aria-busy={busy||working}
+  collapseLabels={problem.kind!=='startup'?{collapse:text('收起提示'),expand:text('怎么解决')}:undefined}
   command={feedback.command?{label:text('复制打开命令'),value:feedback.command}:undefined}
   action={retry&&feedback.retry&&<Button type="button" variant="outline" size="xs" data-telemetry-id="monitor.retry"
    disabled={busy||working} onClick={()=>{

@@ -42,7 +42,15 @@
  [data-slot="notice-content"] details{width:100%;font-size:11px}
  [data-slot="notice-content"] summary{cursor:pointer;color:var(--mh-ui-notice-accent)}
  [data-slot="notice-content"] pre{max-height:min(220px,30vh);max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;user-select:text}
+ [data-slot="notice"][hidden]{display:none}
  :scope[data-slot="diagnostic-notice"]{display:contents}
+ :scope[data-slot="diagnostic-notice"][data-collapsible]{display:block;position:relative;min-width:0}
+ :scope[data-slot="diagnostic-notice"][data-collapsible] [data-slot="notice-content"]>strong{padding-inline-end:22px}
+ :scope[data-slot="diagnostic-notice"]>[data-slot="notice-toggle"]{position:absolute;inset-block-start:6px;inset-inline-end:6px}
+ :scope[data-slot="diagnostic-notice"][data-collapsed]{display:flex}
+ :scope[data-slot="diagnostic-notice"][data-collapsed]>[data-slot="notice-toggle"]{position:static;max-width:100%;min-width:0;font-weight:500}
+ [data-slot="notice-short-title"]{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--mh-ui-foreground)}
+ [data-slot="notice-toggle"]>svg:first-child:not(:only-child){color:var(--mh-ui-danger)}
  [data-slot="notice-actions"]{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
  [data-slot="notice-copy-result"]{font-size:11px;color:var(--mh-ui-muted)}
  [data-slot="notice-dismiss"]{flex:none;margin:-3px -5px -3px auto}

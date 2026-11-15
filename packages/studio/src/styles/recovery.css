@@ -2,7 +2,7 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-project-startup{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:20px;background:var(--studio-void)}
  :scope.studio-project-startup .studio-monitor-feedback[data-monitor-state="error"]{inset:20px;display:grid;place-items:center}
- :scope.studio-project-startup .studio-monitor-feedback[data-monitor-state="error"] .studio-monitor-status{position:relative;right:auto;bottom:auto}
+ :scope.studio-project-startup .studio-monitor-feedback[data-monitor-state="error"] .studio-monitor-status{position:relative;left:auto;bottom:auto}
 }
 
 /* The native entry can recover a project even when it cannot load the editor bundle. */

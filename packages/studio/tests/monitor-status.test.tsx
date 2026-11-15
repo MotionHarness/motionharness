@@ -57,6 +57,28 @@ it('has a locally themed reopen action for ambiguous failures and serializes ret
  expect(alert.querySelector('pre')?.textContent).toContain('Host unavailable');
 });
 
+it('starts expanded, keeps the compact warning through retries, and expands for a new failure after recovery',()=>{
+ const state=(error:string)=>monitorState({hasFrame:true,connection:{error}});
+ const first=state('TypeError: Failed to fetch');
+ const view=render(<MonitorStatus state={first} retry={vi.fn()}/>,{wrapper:StudioThemeProvider});
+ expect(screen.getByRole('alert')).toBeTruthy();
+ const toggle=screen.getByRole('button',{name:'收起提示'});
+ fireEvent.click(toggle);
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ expect(screen.queryByRole('alert')).toBeNull();
+ expect(screen.getByRole('button',{name:/Studio 连不上本机工程.*怎么解决/})).toBe(toggle);
+ view.rerender(<MonitorStatus state={state('Still unavailable')} busy retry={vi.fn()}/>);
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ fireEvent.click(toggle);
+ expect(toggle.getAttribute('aria-expanded')).toBe('true');
+ expect(screen.getByRole('alert').querySelector('pre')?.textContent).toBe('Still unavailable');
+ fireEvent.click(toggle);
+ view.rerender(<MonitorStatus state={monitorState({hasFrame:true})}/>);
+ expect(screen.queryByRole('button',{name:/怎么解决/})).toBeNull();
+ view.rerender(<MonitorStatus state={first}/>);
+ expect(screen.getByRole('button',{name:'收起提示'}).getAttribute('aria-expanded')).toBe('true');
+});
+
 it('preserves the host permission code and copies the supplied command rather than inferring it from the diagnostic',async()=>{
  const command='mh open --browser "/my project"';
  const writeText=vi.fn().mockResolvedValue(undefined);
