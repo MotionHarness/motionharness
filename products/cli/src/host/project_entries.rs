@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Instant};
 pub struct ProjectEntries {
     file: Option<PathBuf>,
     projects: BTreeMap<String, PathBuf>,
+    recent: BTreeMap<String, u64>,
     pages: BTreeMap<(String, String), Instant>,
     released_pages: BTreeMap<(String, String), Instant>,
 }
@@ -16,34 +17,48 @@ pub struct ProjectEntries {
 struct StoredEntries {
     version: u32,
     projects: BTreeMap<String, PathBuf>,
+    #[serde(default)]
+    recent: BTreeMap<String, u64>,
 }
 impl ProjectEntries {
     pub fn load(file: PathBuf) -> Result<Self> {
-        let projects = match fs::read(&file) {
+        let (projects, recent) = match fs::read(&file) {
             Ok(bytes) => {
                 let stored: StoredEntries = serde_json::from_slice(&bytes).context("Invalid project entry registry")?;
                 ensure!(stored.version == 1, "Unsupported project entry registry version");
                 ensure!(stored.projects.iter().all(|(token, path)| valid_token(token) && path.is_absolute()), "Invalid project entry registry");
-                stored.projects
+                (stored.projects, stored.recent)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), BTreeMap::new()),
             Err(error) => return Err(error.into()),
         };
-        Ok(Self { file: Some(file), projects, pages: BTreeMap::new(), released_pages: BTreeMap::new() })
+        Ok(Self { file: Some(file), projects, recent, pages: BTreeMap::new(), released_pages: BTreeMap::new() })
     }
     pub fn register(&mut self, directory: &Path) -> Result<String> {
         let title = files::json(&directory.join("document.json")).ok().and_then(|value| value["title"].as_str().map(str::to_owned));
-        if let Some((token, _)) = self.projects.iter().find(|(_, path)| path.as_path() == directory) {
-            return Ok(entry_path(directory, token, title.as_deref()));
-        }
-        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes());
+        let token = self.projects.iter().find(|(_, path)| path.as_path() == directory).map(|(token,_)| token.clone())
+            .unwrap_or_else(|| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes()));
         let mut projects = self.projects.clone();
+        let mut recent = self.recent.clone();
         projects.insert(token.clone(), directory.to_owned());
+        recent.insert(token.clone(), super::studio::now());
         if let Some(file) = &self.file {
-            files::atomic_json(file, &StoredEntries { version: 1, projects: projects.clone() })?;
+            files::atomic_json(file, &StoredEntries { version: 1, projects: projects.clone(), recent:recent.clone() })?;
         }
         self.projects = projects;
+        self.recent = recent;
         Ok(entry_path(directory, &token, title.as_deref()))
+    }
+    pub fn recent(&self, origin: &str) -> Vec<serde_json::Value> {
+        let mut projects = self.projects.iter().filter(|(_,path)| path.join("mh.json").is_file() || path.join("vmg.json").is_file()).collect::<Vec<_>>();
+        projects.sort_by_key(|(token,_)| std::cmp::Reverse(self.recent.get(*token).copied().unwrap_or(0)));
+        projects.into_iter().take(30).map(|(token,directory)| {
+            let title = files::json(&directory.join("document.json")).ok().and_then(|v| v["title"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            let template = files::json(&directory.join(".mh/template-origin.json")).unwrap_or_default();
+            serde_json::json!({"title":title,"directory":directory,"url":format!("{origin}{}",entry_path(directory,token,Some(&title))),
+                "template":if template.is_object(){serde_json::json!({"templateId":template["templateId"],"versionId":template["versionId"],"link":template["link"]})}else{serde_json::Value::Null}})
+        }).collect()
     }
     pub fn directory(&self, token: &str) -> Option<PathBuf> {
         self.projects.get(token).cloned()

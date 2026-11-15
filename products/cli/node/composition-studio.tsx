@@ -7,6 +7,7 @@ import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, 
 import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, useLocalExportCapabilities } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
+import { ProjectHomeActions, isDemo, localHome } from './project-home-actions.js';
 import type { StudioContext } from '@motionharness/studio';
 
 /** The local product owns page metadata, React mounting, paths, preferences and navigation. */
@@ -63,12 +64,27 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
   };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
-  const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{await project.request('studio/welcome/acknowledge',{}, {keepalive:true});}:undefined;
-  const telemetry = createStudioTelemetryController(api);
+  const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial'), communityUrl=localHome('community');
+  const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
+    const result=await project.request<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
+    if(demo){
+      const fallback=localHome('community');
+      const destination=new URL(result.homeUrl??fallback??'',location.href);
+      if(!fallback||destination.origin!==location.origin||destination.pathname!==new URL(fallback).pathname)throw new Error('Invalid Studio homepage address');
+      try {const id=JSON.parse(sessionStorage.getItem('mh-studio-handoff-id')??'null');if(typeof id==='string')destination.searchParams.set('handoff',id);} catch {/* Optional handoff state. */}
+      location.replace(destination);
+    }
+  }:undefined;
+  const telemetry = !demo&&!publication ? createStudioTelemetryController(api) : undefined;
   function LocalStudio() {
     const exportCapabilities = useLocalExportCapabilities(project.request);
     const studio = useRef<StudioHandle>(null);
     const recoveryState = useSyncExternalStore(recovery?.subscribe ?? (() => () => {}), recovery?.getSnapshot ?? (() => idleRecovery));
+    const [navigationError,setNavigationError]=useState('');
+    const openHome=async(url:string)=>{
+      try {await studio.current?.prepareProjectReopen();await project.transport.flush();recovery?.dispose();location.assign(url);}
+      catch(cause){setNavigationError(cause instanceof Error?cause.message:String(cause));}
+    };
     const [action, setAction] = useState<StudioProjectAction | null>(null);
     const opener = useRef<HTMLElement | null>(null);
     const [launchProjectType,setLaunchProjectType]=useState<"standard"|"pro">("standard");
@@ -80,10 +96,10 @@ export async function mountCompositionHost(options: { composition: Composition<a
     }, [state?.projectEntry]);
     const theme=state?.uiPreferences?.theme;
     return <>
-      <Studio theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
-        acknowledgeWelcome={acknowledgeWelcome}
-        hostActions={clientId => <><TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
-        projectRecovery={recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
+      <Studio product={publication?'publication-preview':'local'} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
+        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined} onTemplateCommunity={!demo&&!publication&&communityUrl?()=>void openHome(communityUrl):undefined}
+        hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions request={project.request} prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} preparePublish={async()=>{await studio.current?.prepareProjectArchive();}} navigate={url=>{recovery?.dispose();location.assign(url);}}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
+        projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
           if (!restored || !studio.current || project.getSnapshot().connection !== 'connected') return;
           const saved = restored; restored = undefined;
@@ -105,8 +121,8 @@ export async function mountCompositionHost(options: { composition: Composition<a
           }));
         }}
         exportPerformance exportCapabilities={exportCapabilities} presentExport={task=>!task.owner?.startsWith('bridge-davinci:')}
-        exportActions={context => <DavinciExportActions context={context} request={project.request} pendingStorage={bridgePending} sourceVersion={state ? `${state.buildId}:${state.document.revision}:${state.sourceRevision ?? 0}` : undefined}/>}
-        onProjectAction={(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
+        exportActions={demo?undefined:context => <DavinciExportActions context={context} request={project.request} pendingStorage={bridgePending} sourceVersion={state ? `${state.buildId}:${state.document.revision}:${state.sourceRevision ?? 0}` : undefined}/>}
+        onProjectAction={demo?undefined:(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
         projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked} save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })} />}
         exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
         />
@@ -119,8 +135,8 @@ export async function mountCompositionHost(options: { composition: Composition<a
   }
   const root = createRoot(container);
   // This standalone page also owns the local path-picker portals outside the React container.
-  const stopTelemetry = installStudioTelemetry(telemetry);
+  const stopTelemetry = telemetry?installStudioTelemetry(telemetry):undefined;
   root.render(<LocalStudio />);
-  window.addEventListener('pagehide', () => { recovery?.dispose(); stopTelemetry(); telemetry.dispose(); root.unmount(); project.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => { recovery?.dispose(); stopTelemetry?.(); telemetry?.dispose(); root.unmount(); project.dispose(); }, { once: true });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }

@@ -28,9 +28,6 @@ import { PerformanceMenuSlot, type PerformanceControls } from "./performance-men
 import { useMenuSelection } from "../common/useMenuSelection.js";
 import { useStudioFeatures } from "../../studio/studio-product.js";
 
-// The template community is reachable by direct link only until its public launch.
-const TEMPLATE_COMMUNITY_ENTRY = false;
-
 // The mark writes itself once per page load, not on every remount.
 let markWritten = false;
 
@@ -45,6 +42,7 @@ export function WorkspaceTopbar({
   onDock,
   onThemeChange,
   onQuickStart,
+  onTemplateCommunity,
   quickStartDisabled,
   dockOpen,
   dockId,
@@ -65,6 +63,7 @@ export function WorkspaceTopbar({
   actions: ReactNode;
   onThemeChange?(theme:StudioTheme): void;
   onQuickStart?(opener:HTMLButtonElement|null): void;
+  onTemplateCommunity?():void;
   quickStartDisabled?: boolean;
   onDock(tab: "history" | "global"): void;
   dockOpen?: boolean;
@@ -90,11 +89,11 @@ export function WorkspaceTopbar({
   const [writing]=useState(()=>{const first=!markWritten;markWritten=true;return first;});
   // Callback identity changes with parent renders; events must still use the
   // latest committed handlers without invalidating static chrome subtrees.
-  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart});
+  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart,onTemplateCommunity});
   const {afterClose,onCloseAutoFocus}=useMenuSelection();
-  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart};});
+  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart,onTemplateCommunity};});
   const hasReopen=Boolean(onReopenProject),hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
-  const hasQuickStart=Boolean(onQuickStart);
+  const hasQuickStart=Boolean(onQuickStart), hasCommunity=Boolean(onTemplateCommunity);
   const {theme,setTheme}=useStudioTheme();
   const en=locale==="en";
   const brand=useMemo(()=><div className="studio-brand">
@@ -120,7 +119,7 @@ export function WorkspaceTopbar({
         </>}
         {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>afterClose(()=>callbacks.current.onExportProject?.(),true)}><Download/>{text("导出工程")}</DropdownMenuItem>}
         {hasReopen&&<DropdownMenuItem data-telemetry-id="project.reopen-menu" disabled={reopenBusy} onSelect={()=>callbacks.current.onReopenProject?.()}><RotateCw/>{text('重新打开当前工程')}</DropdownMenuItem>}
-        {TEMPLATE_COMMUNITY_ENTRY&&<DropdownMenuItem asChild data-telemetry-id="project.templates"><a href={'https://motionharness.top/templates/?lang='+locale} target="_blank" rel="noopener noreferrer"><LayoutGrid/>{en?'Template community':'模板社区'}</a></DropdownMenuItem>}
+        {hasCommunity&&<DropdownMenuItem data-telemetry-id="project.templates" disabled={projectBusy} onSelect={()=>afterClose(()=>callbacks.current.onTemplateCommunity?.())}><LayoutGrid/>{en?'Template community':'模板社区'}</DropdownMenuItem>}
         <DropdownMenuSeparator/>
         <DropdownMenuItem data-telemetry-id="project.history" onSelect={() => callbacks.current.onDock("history")}><History />{text("版本与历史")}</DropdownMenuItem>
         <DropdownMenuItem data-telemetry-id="project.settings" onSelect={() => callbacks.current.onDock("global")}><Info />{text(projectType==="standard"?"工程信息":"工程设置")}</DropdownMenuItem>
@@ -150,7 +149,7 @@ export function WorkspaceTopbar({
       </DropdownMenuContent>
     </DropdownMenu>
     {hostActions}
-  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect,afterClose,onCloseAutoFocus]);
+  </div>,[locale,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,hasCommunity,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect,afterClose,onCloseAutoFocus]);
   return (
     <PerformanceMenuSlot.Provider value={setPerformanceControls}>
     <StudioChrome className="studio-topbar" data-telemetry-region="topbar" role="banner">

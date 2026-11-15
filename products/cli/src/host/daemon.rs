@@ -390,6 +390,14 @@ async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Res
             None => error(StatusCode::NOT_FOUND, "Unknown session"),
         };
     }
+    if let Some(path) = path.strip_prefix("/home/") {
+        let (token, route) = path.split_once('/').unwrap_or((path, ""));
+        let route = format!("/{route}");
+        return match daemon.sessions.route_home(token, &route, request).await {
+            Ok(response) => response,
+            Err(cause) => (StatusCode::CONFLICT, Json(super::errors::response(&cause))).into_response(),
+        };
+    }
     let authorized = request
         .headers()
         .get(header::AUTHORIZATION)
@@ -412,6 +420,28 @@ async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Res
         Request::from_parts(parts, Body::empty())
     } else { request };
     match (request.method().as_str(), request.uri().path()) {
+        ("POST", "/daemon/home") => {
+            let result = async {
+                let input: Value = serde_json::from_slice(&axum::body::to_bytes(request.into_body(), 4096).await?)?;
+                daemon.sessions.open_home(input["browser"] != false, input["firstInstall"] == true, &input).await
+            }.await;
+            match result {
+                Ok(value) => Json(value).into_response(),
+                Err(cause) => (StatusCode::CONFLICT, Json(super::errors::response(&cause))).into_response()
+            }
+        },
+        #[cfg(feature = "auth")]
+        ("POST", "/daemon/publication") => {
+            let result = async {
+                let input: Value = serde_json::from_slice(&axum::body::to_bytes(request.into_body(), 256 * 1024).await?)?;
+                let action = input["action"].as_str().context("Publication action required")?.to_owned();
+                daemon.sessions.publish_route(&action,input["input"].clone()).await
+            }.await;
+            match result {
+                Ok(value) => Json(value).into_response(),
+                Err(cause) => (StatusCode::CONFLICT, Json(super::errors::response(&cause))).into_response()
+            }
+        },
         ("GET", "/daemon/status") => {
             let state = daemon.sessions.list().await;
             Json(json!({"running":true,"pid":std::process::id(),"protocol":PROTOCOL,"version":env!("CARGO_PKG_VERSION"),"instanceId":daemon.descriptor.instance_id,"hostIdentity":daemon.host_identity,"idleTimeoutSeconds":600,"sessions":state["sessions"],"historyCache":state["historyCache"]})).into_response()
@@ -505,6 +535,11 @@ pub async fn serve() -> Result<()> {
         runtime.root,
         descriptor.url.clone(),
     );
+    manager.load_home_capability(&directory)?;
+    // These roots are owned exclusively by this daemon directory. A killed
+    // prior process never resumes tutorial practice or its stale static files.
+    let practice=directory.join("tutorial");
+    if practice.is_dir() { fs::remove_dir_all(practice).context("Clean up abandoned tutorial")?; }
     *manager.entries.get_mut() = super::project_entries::ProjectEntries::load(directory.join("projects.json"))?;
     let sessions = Arc::new(manager);
     let host_identity = crate::bridge::runtime_identity().ok();

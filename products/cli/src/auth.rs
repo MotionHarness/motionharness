@@ -434,26 +434,26 @@ impl Files {
     }
 }
 
-fn show_session(session: Session) -> Result<()> {
+fn show_session(session: Session) -> Result<serde_json::Value> {
     session.validate()?;
-    crate::cli::output(
-        &json!({"status":"signed_in", "user":session.user, "credential":session.credential}),
+    Ok(
+        json!({"status":"signed_in", "user":session.user, "credential":session.credential}),
     )
 }
-fn show_pending(pending: &Pending, browser: bool) -> Result<()> {
+fn show_pending(pending: &Pending, browser: bool) -> Result<serde_json::Value> {
     let browser_opened = if browser {
         crate::platform::open_url(pending.verification_uri_complete.as_deref().unwrap_or(&pending.verification_uri)).is_ok()
     } else {
         false
     };
-    crate::cli::output(
-        &json!({"status":"authorization_pending", "userCode":pending.user_code,
+    Ok(
+        json!({"status":"authorization_pending", "userCode":pending.user_code,
         "verificationUri":pending.verification_uri, "verificationUriComplete":pending.verification_uri_complete,
         "expiresAt":pending.expires_at, "interval":pending.interval, "browserOpened":browser_opened,
         "next":"Open the MotionHarness website, sign in if needed, and confirm the code. Resume with mh auth wait."}),
     )
 }
-fn status(api: &Api) -> Result<()> {
+fn status(api: &Api) -> Result<serde_json::Value> {
     let files = Files::open(&api.server)?;
     if let Some(saved) = files.saved()? {
         match api.request::<Session>("/auth/cli/session", Some(&saved.access_token), None, false) {
@@ -463,8 +463,8 @@ fn status(api: &Api) -> Result<()> {
                     .is_some_and(|e| e.status == 401 && e.code == "invalid_token") =>
             {
                 files.remove(&files.credential)?;
-                return crate::cli::output(
-                    &json!({"status":"signed_out","reason":"revoked_or_expired"}),
+                return Ok(
+                    json!({"status":"signed_out","reason":"revoked_or_expired"}),
                 );
             }
             Err(e) => return Err(e),
@@ -474,13 +474,13 @@ fn status(api: &Api) -> Result<()> {
         if pending.expires_at > now() {
             return show_pending(&pending, false);
         }
-        return crate::cli::output(
-            &json!({"status":"signed_out","reason":"authorization_expired"}),
+        return Ok(
+            json!({"status":"signed_out","reason":"authorization_expired"}),
         );
     }
-    crate::cli::output(&json!({"status":"signed_out"}))
+    Ok(json!({"status":"signed_out"}))
 }
-fn login(api: &Api, matches: &ArgMatches) -> Result<()> {
+fn begin_login(api: &Api, name: Option<String>, browser: bool) -> Result<serde_json::Value> {
     {
         let files = Files::open(&api.server)?;
         if let Some(saved) = files.saved()? {
@@ -509,9 +509,7 @@ fn login(api: &Api, matches: &ArgMatches) -> Result<()> {
         let pending = if let Some(pending) = pending {
             pending
         } else {
-            let name = matches
-                .get_one::<String>("name")
-                .cloned()
+            let name = name
                 .or_else(|| std::env::var("HOSTNAME").ok())
                 .or_else(|| std::env::var("COMPUTERNAME").ok())
                 .or_else(|| {
@@ -559,16 +557,11 @@ fn login(api: &Api, matches: &ArgMatches) -> Result<()> {
             files.write(&files.pending, &pending)?;
             pending
         };
-        show_pending(&pending, matches.get_flag("browser"))?;
-    }
-    if matches.get_flag("no-wait") {
-        Ok(())
-    } else {
-        wait(api)
+        show_pending(&pending, browser)
     }
 }
 
-fn wait(api: &Api) -> Result<()> {
+fn wait(api: &Api, once: bool) -> Result<serde_json::Value> {
     loop {
         let (files, mut pending) = {
             let files = Files::open(&api.server)?;
@@ -586,6 +579,7 @@ fn wait(api: &Api) -> Result<()> {
                 return Err(failure("expired_token", 0).into());
             }
             if pending.next_poll_at > current_time {
+                if once { return show_pending(&pending, false); }
                 let delay = pending.next_poll_at.min(pending.expires_at) - current_time;
                 drop(files);
                 std::thread::sleep(Duration::from_secs(delay));
@@ -657,6 +651,7 @@ fn wait(api: &Api) -> Result<()> {
                 }
                 pending.next_poll_at = after_interval(pending.interval);
                 files.write(&files.pending, &pending)?;
+                if once { return show_pending(&pending, false); }
             }
         }
     }
@@ -678,7 +673,7 @@ fn cancel(api: &Api, pending: &Pending) -> Result<()> {
     Ok(())
 }
 
-fn logout(api: &Api) -> Result<()> {
+fn logout(api: &Api) -> Result<serde_json::Value> {
     let files = Files::open(&api.server)?;
     if let Some(saved) = files.saved()? {
         let response: serde_json::Value =
@@ -693,13 +688,14 @@ fn logout(api: &Api) -> Result<()> {
         cancel(api, &pending)?;
         files.remove(&files.pending)?;
     }
-    crate::cli::output(&json!({"status":"signed_out"}))
+    Ok(json!({"status":"signed_out"}))
 }
 
 pub(crate) fn server(matches: &ArgMatches) -> Result<Url> {
-    let server = matches
-        .get_one::<String>("server")
-        .cloned()
+    configured_server(matches.get_one::<String>("server").cloned())
+}
+pub(crate) fn configured_server(server: Option<String>) -> Result<Url> {
+    let server = server
         .or_else(|| std::env::var("MH_API_BASE_URL").ok())
         .unwrap_or_else(|| DEFAULT_SERVER.into());
     ensure!(!server.is_empty(), "No account server is configured. Pass --server <HTTPS origin> or set MH_API_BASE_URL.");
@@ -716,13 +712,42 @@ pub(crate) fn saved_token(server: &Url) -> Result<String> {
 
 pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
     let api = Api::new(server(matches)?);
-    match command {
-        "login" => login(&api, matches),
-        "wait" => wait(&api),
+    let value = match command {
+        "login" => {
+            let pending = begin_login(&api, matches.get_one::<String>("name").cloned(), matches.get_flag("browser"))?;
+            if matches.get_flag("no-wait") || pending["status"] == "signed_in" { pending }
+            else { crate::cli::output(&pending)?; wait(&api, false)? }
+        }
+        "wait" => wait(&api, false)?,
+        "status" => status(&api)?,
+        "logout" => logout(&api)?,
+        _ => unreachable!(),
+    };
+    crate::cli::output(&value)
+}
+
+/// Studio uses the same credential files, cadence and device authorization as the CLI.
+pub(crate) fn studio_account(action: &str) -> Result<serde_json::Value> {
+    let api = Api::new(configured_server(None)?);
+    match action {
+        "login" => begin_login(&api, Some("MotionHarness Studio".into()), true),
+        "wait" => wait(&api, true),
         "status" => status(&api),
         "logout" => logout(&api),
-        _ => unreachable!(),
+        _ => bail!("Unknown account action"),
     }
+}
+
+pub(crate) fn while_token_current<T>(server:&Url, token:&str, operation:impl FnOnce()->Result<T>)->Result<T>{
+    let files=Files::open(server)?;
+    ensure!(files.saved()?.is_some_and(|saved|saved.access_token==token),"MotionHarness authorization changed; retry under the current account");
+    operation()
+}
+
+pub(crate) fn token_identity(server: &Url, token: &str) -> Result<(String,String)> {
+    let session: Session = Api::new(server.clone()).request("/auth/cli/session", Some(token), None, false)?;
+    session.validate()?;
+    Ok((session.user.id,session.credential.id))
 }
 
 #[cfg(test)]

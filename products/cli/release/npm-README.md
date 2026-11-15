@@ -53,7 +53,7 @@ platform package. `@motionharness/cli-darwin-arm64` and
 `@motionharness/cli-win32-x64` contains `MotionHarness.exe`. The native process uses
 this full product name; the command remains `mh`. Install the main package
 for the command. The Linux packages target x64 and Arm64 with glibc. Keep optional dependencies enabled. Installation works with
-`--ignore-scripts`: there are no postinstall hooks or extra binary downloads.
+`--ignore-scripts`: installation still works; run `mh studio home` to open Studio and start the guide. The postinstall hook can open Studio on desktop installs and does not download another binary.
 
 For installations predating this native filename, update with
 `npm install -g @motionharness/cli@latest --include=optional`.

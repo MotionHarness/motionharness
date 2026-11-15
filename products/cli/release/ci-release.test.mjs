@@ -57,8 +57,8 @@ async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxA
         contents['dist/index.js'] = 'export const fixture = true;\n'; contents['dist/index.d.ts'] = 'export declare const fixture: boolean;\n';
         manifest.files.push('dist');
       } else if (entry) {
-        Object.assign(manifest, { os: ['darwin', 'linux', 'win32'], cpu: ['arm64', 'x64'], bin: { mh: 'bin/mh' }, optionalDependencies: Object.fromEntries(nativeNames.map(name => [name, version])) });
-        for (const path of ['bin/mh', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) { contents[path] = '#!/usr/bin/env node\n'; manifest.files.push(path); }
+        Object.assign(manifest, { os: ['darwin', 'linux', 'win32'], cpu: ['arm64', 'x64'], bin: { mh: 'bin/mh' }, scripts: {postinstall: 'node bin/install-studio.mjs'}, optionalDependencies: Object.fromEntries(nativeNames.map(name => [name, version])) });
+        for (const path of ['bin/mh', 'bin/install-studio.mjs', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) { contents[path] = '#!/usr/bin/env node\n'; manifest.files.push(path); }
       } else if (name === bridgePackageName) {
         Object.assign(manifest, { os: ['darwin'], cpu: ['arm64', 'x64'], exports: { '.': './dist/runner.mjs' } });
         contents['dist/runner.mjs'] = 'export const fixture = true;\n'; contents['OPENFX_LICENSE'] = 'OpenFX fixture license\n';

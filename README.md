@@ -33,7 +33,7 @@ pnpm check:pr
 - `pnpm check` 构建、类型检查、常规测试、独立 SDK 消费及发行规则检查。
 - `pnpm check --browser` 增加新 React 创作、编辑、实时修改和 Checkpoint 验收。
 - `pnpm check --capture` 再运行真实 PNG/MP4 输出、取消和故障恢复。
-- 动效工程使用 `mh open <工程目录>` 打开 Studio。`mh new <新目录>` 默认创建 Standard；`--type pro` 创建独立 Pro 工程。
+- 使用 `mh studio home` 打开 Studio 首页，查看最近工程、模板社区、收藏和投稿。`mh open <工程目录>` 直接打开指定工程。`mh new <新目录>` 默认创建 Standard；`--type pro` 创建独立 Pro 工程。
 - `pnpm release:cli:npm --candidate --out .tmp/mh-candidate` 构建当前平台的 npm 安装候选，不自动发布。
 
 构建图由 Turbo 管理。浏览器验收、原生构建和独立消费顺序执行，避免多个进程同时清理共享产物。`pnpm check --dry-run` 查看计划。

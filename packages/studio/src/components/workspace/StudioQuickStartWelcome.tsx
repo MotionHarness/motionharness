@@ -93,7 +93,7 @@ function WelcomeCollage(){
  </div>;
 }
 
-export function StudioQuickStartWelcome({onNext,onSkip}:{onNext():void;onSkip():void}){
+export function StudioQuickStartWelcome({onNext,onSkip,error}:{onNext():void;onSkip():void;error?:string}){
  const {text}=useStudioI18n();
  const heading=useRef<HTMLHeadingElement>(null),card=useRef<HTMLDivElement>(null);
  const exit=useRef<Animation[]>([]);
@@ -130,6 +130,7 @@ export function StudioQuickStartWelcome({onNext,onSkip}:{onNext():void;onSkip():
      <DialogTitle ref={heading} tabIndex={-1}>{text('欢迎使用 MotionHarness')}</DialogTitle>
      <WelcomeBrand/>
     </div>
+    {error&&<p role="alert">{error}</p>}
     <footer>
      <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" onClick={onSkip}>{text('跳过')}</Button>
      <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={leaving} onClick={begin}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>

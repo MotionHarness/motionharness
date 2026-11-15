@@ -47,6 +47,7 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
+    if matches!(name, "no-browser" | "first-install" | "new-attempt") { return true; }
     matches!(name, "browser" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
@@ -105,7 +106,37 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"auth logout", command:"auth", prefix:"logout", fields:&["--server?"], about:"Revoke this CLI credential and cancel pending authorization" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license", "--description?", "--attribution?", "--template?", "--server?", "--no-wait?"], about:"Submit a packed .vmg to the template community; the server builds it and a reviewer approves it. Requires mh auth login" },
+    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license", "--description?", "--attribution?", "--template?", "--external-source-url?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a packed .vmg to the template community; the server builds it and a reviewer approves it. Requires mh auth login" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft create", command:"publish", prefix:"create", fields:&["@"], about:"Create a resumable draft from a project directory or VMG" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft list", command:"publish", prefix:"list", fields:&["@?"], about:"List local resumable publication drafts" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft get", command:"publish", prefix:"get", fields:&["@"], about:"Read a publication draft and task state" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft inspect", command:"publish", prefix:"inspect", fields:&["@"], about:"Check actual package size and media references" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, template ID or external link" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft process", command:"publish", prefix:"process", fields:&["@"], about:"Optimize or replace selected media in the publication copy" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft restore", command:"publish", prefix:"restore", fields:&["@"], about:"Restore an item from the original publication snapshot" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft regenerate", command:"publish", prefix:"regenerate", fields:&["@"], about:"Regenerate the copy from the original project" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft preview", command:"publish", prefix:"preview", fields:&["@"], about:"Reopen the exact package and verify rendered frames" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft freeze", command:"publish", prefix:"freeze", fields:&["@"], about:"Freeze the exact verified package for upload" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft submit", command:"publish", prefix:"submit", fields:&["@"], about:"Start or resume the frozen request under its original account" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft status", command:"publish", prefix:"status", fields:&["@"], about:"Refresh the server build and review status" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft retry", command:"publish", prefix:"retry", fields:&["@"], about:"Retry a failed build for the same submitted package" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub draft cancel", command:"publish", prefix:"cancel", fields:&["@"], about:"Cancel an in-progress media preparation task" },
     #[cfg(feature = "auth")]
     Spec { path:"hub status", command:"hub", prefix:"status", fields:&["submission", "--server?"], about:"Show one submission's state, build phase and failure diagnostics" },
     #[cfg(feature = "auth")]
@@ -619,6 +650,13 @@ const SPECS: &[Spec] = &[
         about: "Asset use-device",
     },
     Spec {
+        path: "studio home",
+        command: "studio-home",
+        prefix: "",
+        fields: &["--no-browser?", "--first-install?", "--template?", "--requirements?"],
+        about: "Open the local Studio home without an existing project",
+    },
+    Spec {
         path: "studio sessions",
         command: "studio",
         prefix: "list",
@@ -830,7 +868,7 @@ fn group_description(path: &str) -> &'static str {
 }
 
 fn default_command(path: &str) -> bool {
-    crate::host::capabilities::standard_action(operation_id(path))
+    path == "studio home" || crate::host::capabilities::standard_action(operation_id(path))
         || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth" | "hub")
 }
 
@@ -1038,8 +1076,24 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         };
         return output(&serde_json::to_value(settings)?);
     }
+    if spec.command == "studio-home" {
+        if matches.get_flag("first-install") && !crate::host::session::studio_welcome::claim_install_launch()? {
+            return output(&json!({"status":if crate::host::session::studio_welcome::pending() {"automaticLaunchAlreadyHandled"} else {"alreadyAcknowledged"},"next":"Run mh studio home to open Studio."}));
+        }
+        let daemon = crate::host::daemon::ensure()?;
+        return output(&crate::host::daemon::request(&daemon, "POST", "/daemon/home", Some(json!({
+            "browser":!matches.get_flag("no-browser"),"firstInstall":matches.get_flag("first-install"),
+            "template":matches.get_one::<String>("template"),"requirements":matches.get_one::<String>("requirements")
+        })))?);
+    }
     #[cfg(feature = "auth")]
     if spec.command == "auth" { return crate::auth::command(spec.prefix, matches); }
+    #[cfg(feature = "auth")]
+    if spec.command == "publish" {
+        let input: Value = payload(matches)?.map(|value|serde_json::from_str(&value)).transpose()?.unwrap_or_else(||json!({}));
+        let daemon = crate::host::daemon::ensure()?;
+        return output(&crate::host::daemon::request(&daemon, "POST", "/daemon/publication", Some(json!({"action":spec.prefix,"input":input})))?);
+    }
     #[cfg(feature = "auth")]
     if spec.command == "hub" { return crate::hub::command(spec.prefix, matches); }
     let project = parsed
@@ -1364,7 +1418,8 @@ pub fn project_directory(raw: &[OsString]) -> Option<std::path::PathBuf> {
     let args = describe_arguments(raw);
     let raw = args.as_slice();
     let parsed = grammar().try_get_matches_from(raw).ok()?;
-    let (top, _) = parsed.subcommand()?;
+    let (top, child) = parsed.subcommand()?;
+    if top == "studio" && child.subcommand_name() == Some("home") { return None; }
     if matches!(top, "daemon" | "skill" | "doctor" | "update" | "bridge" | "telemetry") {
         return None;
     }
@@ -1476,7 +1531,7 @@ mod tests {
     fn group_descriptions_share_help_visibility_and_leave_executable_commands_alone() {
         let studio = describe_group("studio").unwrap();
         let names = studio["commands"].as_array().unwrap().iter().map(|item| item["command"].as_str().unwrap()).collect::<Vec<_>>();
-        assert_eq!(names, vec!["studio control", "studio pause", "studio play", "studio seek", "studio sessions"]);
+        assert_eq!(names, vec!["studio control", "studio home", "studio pause", "studio play", "studio seek", "studio sessions"]);
         assert!(describe_group("project migrate").unwrap()["commands"].as_array().unwrap().len() > 0);
         assert!(describe_group("keyframe").unwrap()["commands"].as_array().unwrap().len() > 0);
         let project = describe_group("project").unwrap();

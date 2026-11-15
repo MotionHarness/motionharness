@@ -222,8 +222,32 @@ impl Manager {
                 *self.empty_since.lock().unwrap() = Instant::now();
             }
         }
+        #[cfg(feature="auth")]
+        let has_live_publication = {
+            let previews=self.home.verifications.lock().await.values().cloned().collect::<Vec<_>>();
+            for preview in previews {
+                preview.release_preview_page(false).await;
+                if preview.claim_close(Some(session_timeout)).await.is_ok() {
+                    self.home.verifications.lock().await.remove(&preview.token);
+                    preview.close().await;
+                }
+            }
+            !self.home.verifications.lock().await.is_empty()
+        };
+        #[cfg(not(feature="auth"))]
+        let has_live_publication = false;
+        let expired = {
+            let mut active = self.home.tutorial.lock().await;
+            if let Some(demo) = active.as_ref() {
+                if !demo.cancel.is_cancelled() && demo.claim_close(Some(session_timeout)).await.is_ok() { active.take() } else { None }
+            } else { None }
+        };
+        if let Some(demo) = expired {
+            demo.close().await;
+            self.home.touch();
+        }
         let sessions = self.sessions.lock().await;
-        if !sessions.is_empty() || !self.operations.is_empty() || self.entries.lock().await.has_pages()
+        if !sessions.is_empty() || has_live_publication || self.home.has_recent_page() || self.home.tutorial.lock().await.is_some() || !self.operations.is_empty() || self.entries.lock().await.has_pages()
             || !self.histories.lock().await.is_empty() {
             *self.empty_since.lock().unwrap() = Instant::now();
             return false;
@@ -342,6 +366,31 @@ mod tests {
         assert!(manager.reap_idle().await);
         Ok(())
     }
+    #[cfg(feature="auth")]
+    #[tokio::test]
+    async fn open_publication_preview_retains_the_daemon_after_home_has_expired() -> Result<()> {
+        let scratch=tempfile::tempdir()?;
+        let path=fs::canonicalize(scratch.path())?;
+        let manager=Arc::new(Manager::new(path.clone(),"http://127.0.0.1:1".into()));
+        let preview=Arc::new(Session::new(path.clone(),path,"http://127.0.0.1:1",Arc::downgrade(&manager))?);
+        preview.ready.send_replace(Some(Ok(())));
+        let attachment=json!({"clientId":"preview-tab","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
+        preview.studios.lock().await.attach(&attachment,super::super::super::studio::now())?;
+        manager.home.verifications.lock().await.insert(preview.token.clone(),preview.clone());
+        let budget=Duration::from_millis(1);
+        let expire=|| Instant::now()-Duration::from_millis(10);
+        *manager.empty_since.lock().unwrap()=expire();
+        preview.activity.state.lock().unwrap().last=expire();
+        assert!(!manager.reap_idle_with(budget,budget).await);
+        assert!(manager.sessions.lock().await.is_empty());
+        assert!(manager.get_token(&preview.token).await.is_some());
+        *preview.studios.lock().await=super::super::super::studio::Studios::default();
+        *manager.empty_since.lock().unwrap()=expire();
+        assert!(manager.reap_idle_with(budget,budget).await);
+        assert!(preview.cancel.is_cancelled());
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires installed Chrome; run explicitly for lifecycle verification"]
     async fn chrome_retires_with_its_session_on_idle_or_browser_failure() -> Result<()> {

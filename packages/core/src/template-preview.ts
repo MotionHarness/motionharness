@@ -210,7 +210,7 @@ export function createTemplateExperience(options: {
     identity = {protocol: TEMPLATE_PREVIEW_PROTOCOL, session: crypto.randomUUID(), versionId: options.versionId, manifestSha256: options.manifestSha256, buildId: runtime.buildId};
     iframe = window.document.createElement('iframe');
     iframe.title = runtime.projectType === 'pro' ? 'MotionHarness Pro template experience' : 'MotionHarness Standard template experience';
-    iframe.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('allow', 'autoplay');
+    iframe.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('allow', 'autoplay'); iframe.referrerPolicy = 'no-referrer';
     iframe.style.cssText = `display:block;width:100%;height:${runtime.settings.height}px;border:0;`;
     surface = window.document.createElement('div'); surface.style.cssText = 'width:100%;overflow:hidden;position:relative;';
     surface.append(iframe); options.container.append(surface);

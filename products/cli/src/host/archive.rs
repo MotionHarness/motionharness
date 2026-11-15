@@ -557,8 +557,9 @@ pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?,
         )
         .unix_permissions(0o644);
+    let deflated = options.compression_method(CompressionMethod::Deflated).compression_level(Some(6));
     let mut total = 0u64;
-    // Stored ZIP32 without ZIP64 cannot address more than 4 GiB.
+    // ZIP32 without ZIP64 cannot address more than 4 GiB.
     let mut count = |size: u64| -> Result<()> {
         total += size;
         if total > u64::from(u32::MAX) {
@@ -570,7 +571,7 @@ pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
     for (path, bytes) in &inputs {
         count(bytes.len() as u64)?;
         declarations.push(json!({"path":path,"size":bytes.len(),"sha256":files::hash(bytes)}));
-        zip.start_file(path.as_str(), options)?;
+        zip.start_file(path.as_str(), if bytes.len() >= 256 && super::assets::identify(bytes).is_err() { deflated } else { options })?;
         zip.write_all(bytes)?;
     }
     for (reference, path) in references.values().zip(&original_paths) {
@@ -590,7 +591,7 @@ pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
     // Readers of older packages can derive the same reopen/dependency guidance.
     let mut manifest = json!({"format":"mh-project","version":2,"projectType":project_type,"workState":"unverified","files":declarations,"delivery":delivery});
     if let Some(layout) = layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
-    zip.start_file("manifest.json", options)?;
+    zip.start_file("manifest.json", deflated)?;
     zip.write_all(&serde_json::to_vec(&manifest)?)?;
     let writer = zip.finish()?;
     let after = match fs::read(root.join("document.json")) {
@@ -635,6 +636,12 @@ pub fn save(root: &Path, output: &Path) -> Result<Value> {
     )
 }
 pub fn open(input: &Path, directory: &Path) -> Result<Value> {
+    open_guarded(input,directory,|_,commit|commit())
+}
+
+/// Provide a fence for identity-bound imports after validating all bytes and
+/// before making the new destination visible.
+pub fn open_guarded(input:&Path,directory:&Path,commit:impl FnOnce(&Path,&dyn Fn()->Result<()>)->Result<()>) -> Result<Value> {
     let mut source = fs::File::open(input).with_context(|| format!("Read project package {}", input.display()))?;
     let parent_path = directory.parent().context("Import destination needs a parent directory")?;
     let target = directory.file_name().context("Invalid import destination")?;
@@ -689,8 +696,8 @@ pub fn open(input: &Path, directory: &Path) -> Result<Value> {
         assets.register_verified_originals(&originals).context("Import original assets")?;
         crate::platform::sync_directory(&objects).context("Flush imported original assets")?;
         crate::platform::sync_directory(staged).context("Flush staged project import")?;
-        crate::atomic_directory::rename_new(&parent, staged.file_name().unwrap(), target)
-            .with_context(|| format!("Publish project import at {}", directory.display()))?;
+        commit(staged,&|| crate::atomic_directory::rename_new(&parent, staged.file_name().unwrap(), target)
+            .with_context(|| format!("Publish project import at {}", directory.display())))?;
         crate::platform::sync_directory(parent_path).context("Flush project import destination")?;
         Ok(
             json!({"directory":directory,"projectType":project_type,"workState":package.manifest["workState"],"history":"empty",

@@ -5,7 +5,7 @@ import { createContext, useContext } from 'react';
  * `template` is the online template Studio, whose browser host keeps edits in a
  * local draft and supports neither files, exports nor an Agent.
  */
-export type StudioProduct = 'local' | 'template';
+export type StudioProduct = 'local' | 'template' | 'publication-preview';
 
 export interface StudioFeatures {
   /** Video export: the export button, status and panel. */
@@ -33,6 +33,7 @@ const template: StudioFeatures = {
 };
 
 export function studioFeatures(product: StudioProduct = 'local'): StudioFeatures {
+  if(product==='publication-preview')return { ...template, notice:'发布副本预览 · 只读' };
   return product === 'template' ? template : local;
 }
 
