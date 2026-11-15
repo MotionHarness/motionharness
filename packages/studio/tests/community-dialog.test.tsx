@@ -87,12 +87,27 @@ it("marks a failed image without affecting the other group and never falls back 
  expect(await screen.findByText("二维码图片加载失败，请添加微信 RemoteWechat 邀请入群。")).toBeTruthy();
  expect(screen.getByAltText("MotionHarness QQ 内测群二维码")).toBeTruthy();
 });
-it("hides the code when the open dialog crosses the expiry moment",async()=>{
- vi.stubGlobal("fetch",vi.fn(async()=>ok(config(qr(HASH_A,new Date(Date.now()+400).toISOString()),null))));
- open();
- expect(await screen.findByAltText("MotionHarness 微信内测群二维码")).toBeTruthy();
- await waitFor(()=>expect(screen.getByText(/微信群二维码已过期/)).toBeTruthy(),{timeout:3000});
- expect(screen.queryByRole("img")).toBe(null);expect(screen.getByText("RemoteWechat")).toBeTruthy();
+it("hides the code even when React handles an early timer after the expiry moment",async()=>{
+ const expiresAt=Date.UTC(2026,0,1);
+ vi.useFakeTimers({now:expiresAt-400});
+ const schedule=globalThis.setTimeout;
+ const earlyTimer=vi.spyOn(globalThis,"setTimeout").mockImplementation((handler,delay,...args)=>
+  schedule(handler,delay===400?399:delay,...args));
+ try{
+  vi.stubGlobal("fetch",vi.fn(async()=>ok(config(qr(HASH_A,new Date(expiresAt).toISOString()),null))));
+  await act(async()=>{open();});
+  expect(screen.getByAltText("MotionHarness 微信内测群二维码")).toBeTruthy();
+  await act(async()=>{
+   vi.advanceTimersByTime(399);
+   vi.setSystemTime(expiresAt);
+  });
+  await act(async()=>{vi.advanceTimersByTime(1);});
+  expect(screen.getByText(/微信群二维码已过期/)).toBeTruthy();
+  expect(screen.queryByRole("img")).toBe(null);expect(screen.getByText("RemoteWechat")).toBeTruthy();
+ }finally{
+  earlyTimer.mockRestore();
+  vi.useRealTimers();
+ }
 });
 
 it("retries failed images on reopening the dialog",async()=>{
