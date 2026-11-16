@@ -51,7 +51,7 @@ async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxA
     for (const name of names) {
       const sdk = name === sdkName, entry = name === entryName;
       const contents = { 'LICENSE': 'MotionHarness\nAll rights reserved.\n', 'README.md': 'fixture\n' };
-      const manifest = { name, version, license: 'UNLICENSED', type: 'module', files: ['LICENSE', 'README.md'], repository: { type: 'git', url: repositoryUrl } };
+      const manifest = { name, version, license: name === '@motionharness/sdk' ? 'MIT' : 'GPL-3.0-only', type: 'module', files: ['LICENSE', 'README.md'], repository: { type: 'git', url: repositoryUrl } };
       if (sdk) {
         manifest.exports = { '.': { import: './dist/index.js', types: './dist/index.d.ts' } };
         contents['dist/index.js'] = 'export const fixture = true;\n'; contents['dist/index.d.ts'] = 'export declare const fixture: boolean;\n';
@@ -387,15 +387,18 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
   const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': '${{ needs.preflight.outputs.darwin-x64-runner }}', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
   const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
-  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', ...platforms.map(id => `build-${id}`), ...platforms.map(id => `publish-${id}`), 'publish']);
-  const buildSteps = workflow.jobs['build-darwin-arm64'].steps;
+  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', ...platforms.map(id => `publish-${id}`), 'publish']);
+  const buildSteps = workflow.jobs.build.steps;
   for (const platform of platforms) {
-    const build = workflow.jobs[`build-${platform}`], publish = workflow.jobs[`publish-${platform}`];
-    // Only darwin-x64 waits for preflight, which chooses its runner; the build itself rechecks versions.
-    assert.equal(build.needs, platform === 'darwin-x64' ? 'preflight' : undefined); assert.equal(build['timeout-minutes'], 90); assert.equal(build['runs-on'], runners[platform]);
-    assert.deepEqual(build.strategy.matrix.include, [{ platform, target: targets[platform], 'node-arch': platform === 'darwin-x64' ? 'x64' : '' }]);
-    assert.deepEqual(build.steps, buildSteps); assert.equal(build.permissions?.['id-token'], undefined);
-    assert.deepEqual(publish.needs, [`build-${platform}`, 'typecheck']); assert.equal(publish['runs-on'], 'ubuntu-24.04');
+    const build = workflow.jobs.build, publish = workflow.jobs[`publish-${platform}`];
+    assert.deepEqual(build.needs, ['preflight', 'typecheck']);
+    assert.equal(build.strategy['fail-fast'], true);
+    assert.equal(build['runs-on'], '${{ matrix.runner }}');
+    assert.equal(build['timeout-minutes'], 90);
+    assert.deepEqual(build.strategy.matrix.include.find(item => item.platform === platform),
+      { platform, runner: runners[platform], target: targets[platform], 'node-arch': platform === 'darwin-x64' ? 'x64' : '' });
+    assert.equal(build.permissions?.['id-token'], undefined);
+    assert.equal(publish.needs, 'build'); assert.equal(publish['runs-on'], 'ubuntu-24.04');
     assert.deepEqual(publish.strategy.matrix.platform, [platform]); assert.equal(publish.permissions['id-token'], 'write');
     assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-platform')));
   }

@@ -164,7 +164,7 @@ function validatePackage(actual, item, build, platform) {
   assert.equal(actual.integrity, item.integrity, `Archive integrity differs: ${item.name}`);
   assert.equal(manifest.name, item.name); assert.equal(manifest.version, item.version);
   assert.equal(manifest.repository?.type, 'git'); assert.equal(manifest.repository?.url, repositoryUrl, 'Package repository must match the trusted publisher');
-  assert.equal(manifest.license, 'UNLICENSED'); assert(files.has('LICENSE'), 'Missing package license');
+  assert.equal(manifest.license, item.name === sdkPackageName ? 'MIT' : 'GPL-3.0-only'); assert(files.has('LICENSE'), 'Missing package license');
   assert(!manifest.private, 'Cannot publish a private workspace manifest');
   if (item.name === sdkPackageName) {
     assert(files.has('dist/index.js') && files.has('dist/index.d.ts'), 'SDK runtime or declarations missing');

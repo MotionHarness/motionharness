@@ -7,12 +7,12 @@ flowchart TD
     A["本地工作区<br/>同步全部版本并提交"] --> B["推送 annotated tag：vX.Y.Z"]
     B --> C["ubuntu-24.04 / Node.js 22.15.0<br/>校验 tag 与源码版本<br/>查询 darwin-x64 媒体缓存"]
     B --> TC["ubuntu-24.04<br/>CLI 依赖类型检查"]
-    B --> M["macos-15 / arm64<br/>构建、审计"]
+    TC --> M["macos-15 / arm64<br/>构建、审计"]
     C --> I["darwin-x64：缓存命中时 macos-15 交叉编译<br/>（x64 Node 经 Rosetta 运行审计）<br/>未命中时 macos-15-intel 原生构建"]
-    B --> W["windows-2022 / x64 + MSVC<br/>构建、审计"]
-    B --> A64["ubuntu-24.04-arm / arm64<br/>原生构建、审计、浏览器导出交付"]
-    B --> U["ubuntu-24.04 / x64<br/>构建、审计"]
-    M --> PM["Ubuntu 发布任务：校验本平台产物<br/>发布 SDK、Mac arm64 平台包、达芬奇桥接包"]
+    TC --> W["windows-2022 / x64 + MSVC<br/>构建、审计"]
+    TC --> A64["ubuntu-24.04-arm / arm64<br/>原生构建、审计、浏览器导出交付"]
+    TC --> U["ubuntu-24.04 / x64<br/>构建、审计"]
+    M --> PM["全部构建通过后，Ubuntu 发布任务：校验本平台产物<br/>发布 SDK、Mac arm64 平台包、达芬奇桥接包"]
     I --> PI["Ubuntu 发布任务：校验并发布 Mac Intel 平台包"]
     W --> PW["Ubuntu 发布任务：校验并发布 Windows 平台包"]
     A64 --> PA["Ubuntu 发布任务：校验并发布 Linux Arm64 平台包"]
@@ -22,12 +22,15 @@ flowchart TD
         Q -- 是 --> E["发布 CLI 入口包"]
         Q -- 否 --> R["跳过 CLI 入口发布"]
     end
-    TC -. 全部平台发布任务都等待 .-> PM
+    TC --> I
+    C --> M & W & A64 & U
     PM --> V
     PI --> V
     PW --> V
     PA --> V
     PU --> V
+    M & I & W & A64 & U --> G["全部平台构建通过"]
+    G --> PM & PI & PW & PA & PU
     T["GitHub Actions OIDC<br/>npm Trusted Publisher"] -. 短期凭证 .-> PM
     T -. 短期凭证 .-> E
     E --> OK["等待入口可下载<br/>核验全部 npm latest"]
@@ -42,7 +45,7 @@ flowchart TD
 
 Mac 两种架构和 Windows 按媒体配方摘要复用已审计的 FFmpeg／ffprobe。preflight 任务只查询 darwin-x64 缓存是否存在：存在时 darwin-x64 在 Apple Silicon（macos-15）上构建，Rust 以原生 arm64 编译器交叉编译 `x86_64-apple-darwin`，发布脚本和审计由 Rosetta 下的 x64 Node 执行，因此平台判断、媒体审计、`--version` 与 `doctor` 自检都针对实际的 x64 二进制；缓存缺失时退回 macos-15-intel 原生构建并重建媒体工具，避免在 arm64 主机上交叉构建 FFmpeg。缓存命中后仍校验配方、平台、二进制摘要与许可证，且跳过安装 CMake、Ninja、Meson、MSYS2 等仅用于重建媒体工具的软件。媒体缓存工作流在 main 写入共享缓存，tag 发布从默认分支读取；不能依赖上一个版本 tag 的缓存，因为 GitHub 不同 tag 相互隔离。缓存不代替发行审计，首次运行或配方变化时正常重建。JavaScript 构建统一走 Turbo，复用同一任务中类型检查阶段的构建结果，并排除仅测试所用的浏览器 Renderer。本次不引入没有默认分支来源的 Rust/Turbo 跨版本缓存。
 
-各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。独立的 Ubuntu 任务与各平台构建并行，对 SDK、project-format、core、builder、ui、studio 执行类型检查；五个平台发布任务都等待它通过，类型错误会阻止全部包发布。除 darwin-x64 需要 preflight 选择 runner 外，各平台构建不等待 preflight，构建脚本自身会再次校验 tag 与源码版本。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖五个平台的同一版本。正式发布任务不运行全仓测试；新 Linux Arm64 任务额外用刚构建的发行二进制验证 Standard / Pro 的浏览器导出交付。Arm64 runner 没有预装 Chrome，因此使用工作区锁定的 Playwright 工具安装 Chromium，并通过 MH_BROWSER_PATH 指定；浏览器和 Playwright 都不进入发行负载。
+各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。独立的 Ubuntu 任务在各平台构建之前，对 SDK、project-format、core、builder、ui、studio 执行类型检查；五个平台构建都等待它通过，类型错误会阻止全部包发布。所有平台构建均等待 preflight 和类型检查通过，构建脚本自身会再次校验 tag 与源码版本。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖五个平台的同一版本。正式发布任务不运行全仓测试；新 Linux Arm64 任务额外用刚构建的发行二进制验证 Standard / Pro 的浏览器导出交付。Arm64 runner 没有预装 Chrome，因此使用工作区锁定的 Playwright 工具安装 Chromium，并通过 MH_BROWSER_PATH 指定；浏览器和 Playwright 都不进入发行负载。
 
 Apple Silicon 任务同时构建完整达芬奇桥接包，供两种 Mac 共用。OpenFX 1.4 头文件从官方仓库锁定提交 `a35599143c1b9b3b3e0c66eceaec7a3fd1b5c3e8` 获取，无需在 CI 安装 Resolve。包内包含 arm64/x86_64 的状态窗口、OFX 和权限程序，以及 OpenFX 许可；Linux 发布前再次核对三份 universal Mach-O、所有运行时脚本、组件与 CLI 版本、文件摘要及可执行权限。桥接包仍为可选安装，不并入主 CLI 负载。
 
@@ -50,7 +53,7 @@ CLI 发行配置使用 thin LTO（`codegen-units = 1`）：最终链接可并行
 
 pnpm 固定为 10.33.0，通过 `npm install --global pnpm@10.33.0` 在远程 runner 中正常安装。Windows 的 JavaScript 构建脚本和 Rust 进程守卫都能解析标准启动脚本布局。资源审计在所有文件中拒绝实际项目路径，在项目自己的资源和包中额外拒绝用户目录路径；第三方原生依赖可保留自身公开构建目录，二进制内容不做改写。本地开发临时文件仍遵守项目 `.tmp/` 约定。
 
-每个平台构建完成后，独立的 Ubuntu 发布任务只下载该平台的产物并立即发布，npm 扫描因此与其余平台的构建重叠。各发布任务和最终入口任务都读取实际 tarball，校验包清单、源码提交、版本、平台与二进制架构、SDK 导出、CLI 文件清单、SHA-256、SHA-512 integrity 及入口包的精确平台依赖。发布前查询每个包的指定版本与 `latest`，只有 HTTP 404 表示缺失；其他查询错误、已有版本内容冲突或会降低 `latest` 的版本都会阻止对应批次发布。已存在且 integrity 相同的包跳过。
+所有平台构建、审计通过后，独立的 Ubuntu 发布任务并行下载并发布各平台产物。构建使用同一个 fail-fast 矩阵，任一平台失败即取消其余构建，所有发布任务均跳过。类型检查与 preflight 先于构建完成。各发布任务和最终入口任务都读取实际 tarball，校验包清单、源码提交、版本、平台与二进制架构、SDK 导出、CLI 文件清单、SHA-256、SHA-512 integrity 及入口包的精确平台依赖。发布前查询每个包的指定版本与 `latest`，只有 HTTP 404 表示缺失；其他查询错误、已有版本内容冲突或会降低 `latest` 的版本都会阻止对应批次发布。已存在且 integrity 相同的包跳过。
 
 Ubuntu Arm64 的 CI 为下载的 Chromium 精确路径加载 AppArmor 配置，允许它创建沙箱所需的用户命名空间；编译前先检查沙箱启动。该配置仅用于临时 runner，浏览器与发行包保持分离。配置依据 [Chromium 的 AppArmor 说明](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)。
 
@@ -103,7 +106,7 @@ node products/cli/release/maintainer-release.mjs wait v<version>
 
 同一时刻仅运行一个版本的发布工作流，运行中的任务不会因新 tag 被取消。GitHub concurrency 只保留一个待运行任务，新 tag 可能替换尚未开始的待运行任务，因此应等当前版本完成后再推下一版本。
 
-各平台任务在本平台构建完成后立即发布其包（Apple Silicon 任务还发布 SDK 和达芬奇桥接包），一个平台失败不影响其他平台。因此若某个平台随后构建失败，已发布的平台包会占用该版本号；CLI 入口不会发布，默认安装仍指向前一个版本。入口任务在全部平台任务成功后运行，自身不发布依赖包，最多等 45 分钟，从 npm 实际安装地址下载各压缩包并核对 SHA-512。未通过校验时不发布 CLI 入口，默认安装仍使用前一个版本。续跑时不重复上传已成功的包，但仍验证各依赖包可下载。平台任务的结果写入 `publication-<平台>` artifact，入口任务将八个包的汇总写入 Actions summary 与 `publication-results` artifact，失败时保留已发布的包。
+五个平台全部构建通过后才开始并行发布（Apple Silicon 发布任务还发布 SDK 和达芬奇桥接包）。构建失败时没有包进入 npm；发布阶段失败则保留已经成功的包，复用产物续跑失败任务。CLI 入口只在所有平台发布通过后运行。入口任务在全部平台任务成功后运行，自身不发布依赖包，最多等 45 分钟，从 npm 实际安装地址下载各压缩包并核对 SHA-512。未通过校验时不发布 CLI 入口，默认安装仍使用前一个版本。续跑时不重复上传已成功的包，但仍验证各依赖包可下载。平台任务的结果写入 `publication-<平台>` artifact，入口任务将八个包的汇总写入 Actions summary 与 `publication-results` artifact，失败时保留已发布的包。
 
 npm 在新版本公开可用前执行自动扫描。`npm publish` 退出成功表示提交已接收，不保证版本立即可安装；维护者在 npm 版本页可看到 `Validating` 状态。通常等待约 5 分钟，包的内容、大小或高峰负载可能使等待超过 15 分钟。有时版本和 `latest` 已可见，但压缩包地址仍返回 404。入口最后发布也有自己的可用延迟；验收脚本会继续等待全部压缩包可下载且通过校验。等待一旦校验通过就立即结束，45 分钟是上限而非固定延时；最终发布任务上限为 120 分钟。扫描期间不要重复发布已提交的版本，续跑前应等待成功包完成扫描。[npm 官方说明](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/)
 

@@ -1,7 +1,8 @@
 import {readFile,writeFile} from 'node:fs/promises';
 
 const root=new URL('../',import.meta.url);
-const read=path=>readFile(new URL(path,root),'utf8');
+// Git may check text out as CRLF on Windows; generated artwork uses LF.
+const read=async path=>(await readFile(new URL(path,root),'utf8')).replace(/\r\n/g,'\n');
 function artwork(svg,prefix){
  return svg.slice(svg.indexOf('>',svg.indexOf('<svg'))+1,svg.lastIndexOf('</svg>'))
   .replace(/<(title|desc)\b[^>]*>[\s\S]*?<\/\1>/g,'')
