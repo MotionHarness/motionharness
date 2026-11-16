@@ -1,3 +1,4 @@
+import {projectFailure,type ProjectFailure} from './transport.js';
 import {waitForFrameCommit,isFrameNavigation} from './frame-commit.js';
 import type { AssetReference, CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from '@motionharness/core/composition';
@@ -20,7 +21,7 @@ export interface ProjectState {
   proHandoff?:import('../components/workspace/ProWorkflow.js').ProHandoff;
   editHistory?: CompositionEditHistoryEntry[];
   undoHistory?: { undo: number; redo: number };
-  uiPreferences?: { theme: 'dark' | 'light'; /** Legacy host field; creation ignores it. */ markerDefaultOnResolve?: 'keep' | 'delete' };
+  uiPreferences?: { theme: 'dark' | 'light'; /** Legacy host field; creation ignores it. */ markerDefaultOnResolve?: 'keep' | 'delete'; markerAgentDecides?: boolean };
   export?: StudioExport | null;
   history: { revision: number; cursor: string | null; entries: { id: string; label: string; created: string }[] };
   historyOperation?: { kind: string };
@@ -73,10 +74,9 @@ export interface ProjectContent {
   downloadProject(): Promise<Blob>;
   exportArtifactUrl(id: string): string;
 }
-export interface ProjectSessionSnapshot<S extends HostProjectState = ProjectState> {
+export interface ProjectSessionSnapshot<S extends HostProjectState = ProjectState> extends ProjectFailure {
   readonly state: S | null;
   readonly connection: 'connecting' | 'connected' | 'disconnected' | 'closed';
-  readonly error?: string;
   readonly save: StudioSaveState;
 }
 export interface ProjectView {
@@ -151,9 +151,9 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
     if (order < 0 || order === 0 && serial < acceptedSerial) return;
     acceptedSerial = Math.max(acceptedSerial, serial);
     const nextIdentity = stateIdentity(state);
-    if (identity === nextIdentity) { if (connected) notify({ connection: 'connected', error: undefined }); return; }
+    if (identity === nextIdentity) { if (connected) notify({ connection: 'connected', error: undefined, errorCode:undefined, retryCommand:undefined }); return; }
     identity = nextIdentity;
-    notify({ state, ...(connected ? { connection: 'connected' as const, error: undefined } : {}) });
+    notify({ state, ...(connected ? { connection: 'connected' as const, error: undefined, errorCode:undefined, retryCommand:undefined } : {}) });
   };
   const request: StudioRequest = async <T>(path: string, body?: unknown, requestOptions?: Parameters<StudioRequest>[2]) => {
     if (closed) throw new Error('Project session is closed');
@@ -184,7 +184,7 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
         const state = await request<S>('state');
         return snapshot.state ?? state;
       }
-      catch (error) { notify({ connection: 'disconnected', error: String(error) }); throw error; }
+      catch (error) { notify({ connection: 'disconnected', ...projectFailure(error) }); throw error; }
     },
     reconnect() {
       if (closed) return Promise.reject(new Error('Project session is closed'));
@@ -268,7 +268,7 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
           updateFrame();
           const response = await report();
           failures = 0; nextAttempt = 0;
-          notify({ connection: 'connected', error: stateError });
+          notify({ connection: 'connected', error: stateError, errorCode:undefined, retryCommand:undefined });
           if (disposed) return;
           if(pendingFrame&&pendingFrame.id!==response.command?.id){pendingFrame.wait.cancel();pendingFrame=undefined;}
           if(pendingPlay){
@@ -308,7 +308,7 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
                 controlProgress={id:command.id,phase:'waiting-frame'};
                 void wait.promise.then(()=>undefined,cause=>String(cause)).then(error=>{
                   completed.set(command.id,error);
-                  return acknowledge(command.id,error).catch(cause=>{if(!disposed)notify({connection:'disconnected',error:String(cause)});});
+                  return acknowledge(command.id,error).catch(cause=>{if(!disposed)notify({connection:'disconnected',...projectFailure(cause)});});
                 }).finally(()=>{
                   if(pendingFrame?.wait===wait)pendingFrame=undefined;
                   if(completed.size>128)completed.delete(completed.keys().next().value!);
@@ -330,7 +330,7 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
               attachment.attachmentEpoch = (attachmentEpochs.get(view.clientId) ?? attachment.attachmentEpoch) + 1;
               attachmentEpochs.set(view.clientId, attachment.attachmentEpoch);
             }
-            notify({ connection: 'disconnected', error: String(error) });
+            notify({ connection: 'disconnected', ...projectFailure(error) });
             throw error;
           }
         } })().finally(() => { polling = undefined; });

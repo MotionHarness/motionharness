@@ -182,7 +182,7 @@ for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label
   t.diagnostic(`${label} animation preview: ${Date.now()-imageStarted} ms`);
   const imageResult=await image.evaluate(async el=>{await el.decode();const b=await(await fetch(el.src)).blob();const data=new Uint8Array(await b.arrayBuffer());return {type:b.type,animated:new TextDecoder('latin1').decode(data).includes('acTL'),width:el.naturalWidth};});
   assert.equal(imageResult.type,'image/apng');assert.equal(imageResult.animated,true);assert.equal(imageResult.width,96);
-  await action('export.format.wav').click();assert.equal(await action('export.blur.enabled').count(),0);assert.equal(await action('export.preview.frame').count(),0);
+  await action('export.format.wav').click();assert.equal(await page.getByRole('group',{name:'运动模糊',exact:true}).count(),0);assert.equal(await action('export.preview.frame').count(),0);
   const audioStarted=Date.now();await action('export.preview.clip').click();const audio=page.locator('.studio-export-rendered-preview audio');await audio.waitFor({timeout:60000}).catch(async error=>{throw Error([error.message,await page.locator('[role=alert]').allTextContents(),await page.locator('.studio-export-effect-preview').innerText(),mode,errors,JSON.stringify({failures,slow,network})].join(' | '));});
   t.diagnostic(`${label} audio preview: ${Date.now()-audioStarted} ms`);
   const meta=await audio.evaluate(async el=>{const blob=await(await fetch(el.src)).blob();const v=new DataView(await blob.arrayBuffer());return [blob.type,v.getUint32(24,true),v.getUint16(34,true)];});

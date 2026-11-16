@@ -51,7 +51,7 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
   const http = await (await fetch(`${session.sessionUrl}/api/describe?action=markers`)).json();
   assert.equal(http.available, true);
   assert(http.requestSchema.required.includes('expectedRevision'));
-  assert.equal(http.requestSchema.properties.markers.items.properties.timeSpace.const, 'project');
+  assert.deepEqual(http.requestSchema.properties.markers.items.properties.timeSpace.enum, ['project', 'none']);
   assert.equal(http.requestSchema.properties.markers.items.properties.target, undefined);
   const render = await f.run('describe', 'render', ...args);
   assert.equal(render.requestSchema, undefined);

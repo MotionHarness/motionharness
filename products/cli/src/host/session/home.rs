@@ -336,6 +336,7 @@ impl Manager {
                 result["studioUrl"] = result["url"].clone();
                 result
             }
+            "project/pick-path" => json!(super::super::file_picker::pick(input, &self.cancel).await?),
             "tutorial/start" => self.start_tutorial().await?,
             "tutorial/finish" => self.finish_tutorial(input["generation"].as_str()).await?,
             "handoff/get" | "handoff/set" => {

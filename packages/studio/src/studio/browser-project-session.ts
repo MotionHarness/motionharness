@@ -60,7 +60,7 @@ const unsupported = (route: string) => new StudioRequestError(`${unsupportedMess
 const conflict = (error: unknown) => error instanceof StudioRequestError ? error
   : Object.assign(new StudioRequestError(error instanceof Error ? error.message : String(error), 409), (error as { operationIndex?: number })?.operationIndex === undefined ? {} : { operationIndex: (error as { operationIndex: number }).operationIndex });
 // Host features that need a file system, native media, exports or an Agent.
-const unsupportedRoutes = new Set(['document/reload', 'migrate', 'agent-sync', 'project/launch', 'project/download', 'preview/capture', 'studio/audio-layout', 'studio/control']);
+const unsupportedRoutes = new Set(['document/reload', 'migrate', 'agent-sync', 'project/launch', 'project/pick-path', 'project/download', 'preview/capture', 'studio/audio-layout', 'studio/control']);
 const unsupportedPrefixes = ['exports/', 'assets/', 'checkpoints/'];
 const isStandard = (document: unknown) => (document as { projectType?: unknown } | null)?.projectType === 'standard';
 type Input = Record<string, any>;

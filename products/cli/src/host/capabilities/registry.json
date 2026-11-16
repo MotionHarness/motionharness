@@ -3408,7 +3408,7 @@
     },
     {
       "id": "markers.list",
-      "description": "Read unified AI markers in project, source or object space, notes, original context, target availability, completion and requestVersion. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Source markers retain the original asset hash and stream and report every projected occurrence. markerSnapshot identifies the current user-marker version; complete is false when this list is filtered. Use a complete current-turn snapshot without rereading an unchanged userMarkers reminder. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target.",
+      "description": "Read timed, object and unpositioned AI markers, notes, progress, completion, requestVersion and the current local markerAgentDecides setting. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Source markers retain the original asset hash and stream and report every projected occurrence. markerSnapshot identifies the current user-marker version; complete is false when this list is filtered. Use a complete current-turn snapshot without rereading an unchanged userMarkers reminder. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target.",
       "versioned": false,
       "request": {
         "properties": {
@@ -3424,7 +3424,7 @@
     },
     {
       "id": "markers",
-      "description": "Edit marker annotations and the project color/type palette. For Agent-created music cues, default to intended visual changes or significant musical changes/accents with meaningful labels. Detected onsets and BPM/bar grids are timing candidates; write every beat only when explicitly requested and within the requested range. Preserve user marks unless cleanup is requested. Types map #RRGGBB colors to user-defined names; a type edit affects every marker of that color. Animation changes are separate ordinary timing/keyframe edits. AI annotations can target stable instances, component definitions, parameter paths and native timing/time-remap channels. Object annotations have no time; project canvas anchors use composition pixels. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Listed requestVersion and original context are kernel-owned. After performing and verifying the requested edit, explicitly complete with the listed requestVersion; stale confirmations fail. onResolve=delete removes the annotation atomically on successful confirmation; otherwise completion is retained. Never confirm partially completed instructions. Use marker complete --json with completions containing id and requestVersion to acknowledge verified work. Deletion intent is kernel-owned. Removing a deletion marker cancels the request and restores prior visibility. Completing it requires the target instance to be absent; hiding alone does not complete deletion. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target. For intent.kind=pro-edit, controls are optional user-intent shortcuts. Follow the Pro conversion guide. Keep these requests and publish the prepared Pro destination using marker complete with handoff.project (absolute path), handoff.instanceIds and optional handoff.time. Handoff is supported by standalone marker complete, not batch.",
+      "description": "Edit marker annotations and the project color/type palette. For Agent-created music cues, default to intended visual changes or significant musical changes/accents with meaningful labels. Detected onsets and BPM/bar grids are timing candidates; write every beat only when explicitly requested and within the requested range. Preserve user marks unless cleanup is requested. Types map #RRGGBB colors to user-defined names; a type edit affects every marker of that color. Animation changes are separate ordinary timing/keyframe edits. AI annotations can target stable instances, component definitions, parameter paths and native timing/time-remap channels. Use timeSpace=none for a note without a time, target or frame. Object annotations have only a target; canvas anchors use project time and composition pixels. For project markers with anchor, prioritize start/end, global composition-pixel anchor and notes; inspect that frame before choosing what to edit. The hit target, context and targetInfo are supplementary hints and may point to a mask or overlay. Explicit object, component, parameter and timing targets without a canvas anchor remain primary. Listed requestVersion and original context are kernel-owned. After performing and verifying the requested edit, explicitly complete with the listed requestVersion; stale confirmations fail. Use operation=progress on unfinished requests to leave an Agent comment without completing. Use marker complete on verified requests, following the saved keep/delete rule by default. When markerAgentDecides is true, ordinary onResolve=delete notes stay with a summary unless the Agent explicitly chooses decision=delete after verification. Deletion intent is kernel-owned. Removing a deletion marker cancels the request and restores prior visibility. Completing it requires the target instance to be absent; hiding alone does not complete deletion. Attachments are ordered user-added stored-file references; marker list and Hook context provide attachmentFiles with 1-based attachment numbers and local paths. Automatic screenshots are separate hidden context in screenshot and screenshotFile, without an attachment number. Open screenshotFile and image attachments with your image-viewing tool and other files with an appropriate reader before acting on the comment. Monitor annotations omit object information unless the user explicitly associates a target. For intent.kind=pro-edit, controls are optional user-intent shortcuts. Follow the Pro conversion guide. Keep these requests and publish the prepared Pro destination using marker complete with handoff.project (absolute path), handoff.instanceIds and optional handoff.time. Handoff is supported by standalone marker complete, not batch.",
       "route": "markers",
       "versioned": true,
       "batchOrder": 23,
@@ -3435,7 +3435,8 @@
               "upsert",
               "remove",
               "replace",
-              "complete"
+              "complete",
+              "progress"
             ]
           },
           "ids": {
@@ -3516,7 +3517,8 @@
                   "enum": [
                     "project",
                     "source",
-                    "object"
+                    "object",
+                    "none"
                   ],
                   "default": "project"
                 },
@@ -3689,6 +3691,19 @@
               ]
             }
           },
+          "id": {
+            "type": "string",
+            "description": "Pending user marker ID for a progress note."
+          },
+          "requestVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Version read for this progress note."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Agent comment: what changed and what remains."
+          },
           "completions": {
             "type": "array",
             "minItems": 1,
@@ -3703,7 +3718,12 @@
                   "minimum": 0
                 },
                 "summary": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Optional Agent comment about what changed and how it was verified."
+                },
+                "decision": {
+                  "enum": ["keep", "delete"],
+                  "description": "Only for ordinary onResolve=delete notes when markerAgentDecides is true. Omit to keep."
                 }
               },
               "required": [
@@ -3811,6 +3831,22 @@
             "then": {
               "required": [
                 "completions"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "progress"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "id",
+                "requestVersion",
+                "summary"
               ]
             }
           }

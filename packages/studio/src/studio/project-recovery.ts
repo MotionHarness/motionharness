@@ -1,3 +1,4 @@
+import {projectFailure,responseError,StudioRequestError,type ProjectFailure} from './transport.js';
 import type { ProjectSessionSnapshot } from './project-session.js';
 import {emitStudioTelemetry,telemetryId} from './ui-telemetry.js';
 
@@ -33,6 +34,8 @@ export function retainProjectEntry(entry: string, options: { events: Window; fet
 
 /** Product-owned recovery can locate a replacement session. Ordinary Studio
  * polling only reconnects the existing host and never retries a data write. */
+export type ProjectRecoveryState = ProjectFailure & {pending:boolean};
+
 export function createProjectRecovery(options: {
   project: {
     reconnect(): Promise<void>;
@@ -48,7 +51,7 @@ export function createProjectRecovery(options: {
 }) {
   let closed = false, attempts = 0, waitingForHost = false, timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
-  let snapshot: { pending: boolean; error?: string } = Object.freeze({ pending: false });
+  let snapshot: ProjectRecoveryState = Object.freeze({ pending: false });
   const listeners = new Set<() => void>(), controller = new AbortController();
   const report=(name:string,fields:Record<string,unknown>={})=>emitStudioTelemetry(options.events?.document??null,name,fields);
   let previousConnection=options.project.getSnapshot().connection;
@@ -74,14 +77,15 @@ export function createProjectRecovery(options: {
       }).catch(error => { waitingForHost = true; throw error; });
       waitingForHost = false;
       const result = await response.json();
-      if (!response.ok) throw new Error(String(result.error ?? 'Could not reopen project'));
+      if (!response.ok) throw responseError(result,response.status,'Could not reopen project');
       if (closed) return;
       if (typeof result.sessionUrl !== 'string' || new URL(result.sessionUrl, options.sessionUrl).origin !== new URL(options.sessionUrl).origin) throw new Error('Invalid project recovery response');
       if (manual || new URL(result.sessionUrl, options.sessionUrl).href !== new URL(options.sessionUrl).href) {
-        await options.beforeReload(manual);
+        try { await options.beforeReload(manual); }
+        catch(error){throw new StudioRequestError(error instanceof Error?error.message:String(error),409,'PROJECT_REOPEN_BLOCKED');}
         if (!closed) {report('studio.reopen_completed',{operation_id,duration_ms:Math.round(performance.now()-started)});options.reload();}
       } else {await options.project.reconnect();report('studio.reopen_completed',{operation_id,duration_ms:Math.round(performance.now()-started)});}
-    })().catch(error => { if(!closed)report('studio.reopen_failed',{operation_id,duration_ms:Math.round(performance.now()-started),error_code:waitingForHost?'unavailable':'operation_error',error_stage:'reopen'});notify({ pending: false, error: String(error) }); throw error; })
+    })().catch(error => { if(!closed)report('studio.reopen_failed',{operation_id,duration_ms:Math.round(performance.now()-started),error_code:waitingForHost?'unavailable':'operation_error',error_stage:'reopen'});notify({ pending: false, ...projectFailure(error) }); throw error; })
       .finally(() => { running = undefined; if (!snapshot.error) notify({ pending: false }); schedule(); });
     return running;
   };

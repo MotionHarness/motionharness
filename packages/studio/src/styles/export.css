@@ -77,6 +77,8 @@
  .studio-export-source-size+.studio-export-fields{margin-top:10px}
  .studio-export-quality{display:flex;align-items:center;gap:10px;margin-top:12px}
  .studio-export-motion-blur{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--studio-border)}
+ .studio-export-blur-quality{margin-top:0}
+ .studio-export-blur-quality>span{display:flex;align-items:center;gap:4px}
  .studio-export-motion-blur>label{display:flex;align-items:center;gap:8px;font-size:12px}
  .studio-export-motion-blur label>span{flex:none;white-space:nowrap}
  .studio-export-rendered-preview{display:flex;justify-content:center;background:repeating-conic-gradient(#8883 0 25%,transparent 0 50%) 0/16px 16px}
@@ -249,7 +251,6 @@
  .studio-export-motion-blur small,.studio-export-effect-preview small{display:block;font:12px/1.55 var(--studio-sans);color:var(--studio-ink-2)}
  .studio-export-motion-blur summary{width:fit-content;cursor:pointer;font:12px/1.5 var(--studio-sans);color:var(--studio-ink-2)}
  .studio-export-motion-blur details>label{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px}
- .studio-export-motion-blur [data-slot="checkbox"]{flex:none}
  .studio-export-dialog>footer .studio-export-action{min-width:0;min-height:34px;padding-inline:12px}
  .studio-bridge-hint{flex-basis:100%;padding:12px 14px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);background:var(--studio-raised-2);font:12px/1.65 var(--studio-sans)}
  .studio-bridge-hint p{margin:4px 0 8px;color:var(--studio-ink-2)}

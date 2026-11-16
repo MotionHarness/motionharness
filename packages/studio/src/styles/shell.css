@@ -206,6 +206,9 @@
  .studio-mode-switch[data-slot="button-group"] > [data-slot="button"]:hover { color: var(--studio-ink); }
  /* save state: a dot, then words */
  .studio-save-status{display:inline-flex;align-items:center;gap:7px;min-width:0}
+ button.studio-save-status{appearance:none;background:transparent;border:0;padding:2px 4px;font:inherit;cursor:pointer;white-space:nowrap}
+ button.studio-save-status:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+ .studio-save-feedback[data-slot="popover-content"]{padding:0;width:min(320px,calc(100vw - 24px));border:0;background:transparent;box-shadow:none}
  .studio-save-status>i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--studio-faint)}
  .studio-save-status[data-tone="ok"]>i{background:var(--studio-ok);box-shadow:0 0 6px light-dark(rgb(36 112 68 / .18),rgba(79,209,139,.55))}
  .studio-save-status[data-tone="busy"]>i{background:var(--studio-orange);box-shadow:0 0 8px light-dark(rgb(190 91 30 / .2),var(--studio-orange));animation:studio-save-pulse 1.2s ease-in-out infinite}

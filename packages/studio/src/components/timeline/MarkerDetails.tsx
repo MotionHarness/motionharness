@@ -25,6 +25,7 @@ import {MarkerAttachmentStrip,MarkerAttachmentPicker,type MarkerAttachmentAccess
 import {useMarkerAttachments} from '../../studio/useMarkerAttachments.js';
 import {MarkerAttachmentFeedback} from '../markers/MarkerAttachmentFeedback.js';
 import {PointNoteBody,type PointNoteComposer} from '../agent/AgentInput.js';
+import {MarkerAgentComment} from '../markers/MarkerAgentComment.js';
 
 export const displayMarkerSeconds=(value:number)=>String(Number(value.toFixed(4)));
 export function MarkerPolicyStatus({onResolve}:{onResolve?:'keep'|'delete'}){
@@ -32,8 +33,8 @@ export function MarkerPolicyStatus({onResolve}:{onResolve?:'keep'|'delete'}){
  return <span className="studio-marker-policy-status" title={text(onResolve==='delete'?'AI 确认完成后，自动移除这条标记。':'AI 处理后依然保留')}>{text(onResolve==='delete'?'自动解决':'依然保留')}</span>;
 }
 export type MarkerDetailsHandle={save(closeAfter?:boolean):Promise<boolean>;remove?():Promise<boolean>;revision?():number};
-type Props=MarkerAttachmentAccess&{pointNote?:{header:ReactNode};candidateTarget?:MarkerTarget;selectedMarkerIds?:readonly string[];creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;document?:CompositionDocument;schema?:CompositionSchema;marker:ListedTimeMarker;types:Record<string,string>;revision:number;locked:boolean;owner?:string;focusNotes?:boolean;select(at:number):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
-export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function MarkerDetails({pointNote,assetUrl,preview,captureFrame,candidateTarget,selectedMarkerIds,creation,document,schema,marker,types,revision,locked,owner,focusNotes,select,close,command},ref){
+type Props=MarkerAttachmentAccess&{pointNote?:{header:ReactNode};candidateTarget?:MarkerTarget;selectedMarkerIds?:readonly string[];creation?:MarkerCreation<Pick<CompositionDocument,'revision'|'timeMarkers'>>;newNote?:boolean;document?:CompositionDocument;schema?:CompositionSchema;marker:ListedTimeMarker;types:Record<string,string>;revision:number;locked:boolean;owner?:string;focusNotes?:boolean;select(at:number):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
+export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function MarkerDetails({pointNote,assetUrl,preview,captureFrame,candidateTarget,selectedMarkerIds,creation,newNote,document,schema,marker,types,revision,locked,owner,focusNotes,select,close,command},ref){
  const {text}=useStudioI18n();
  const notesId=useId();
  const deleting=(marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio');
@@ -57,6 +58,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const [startEdited,setStartEdited]=useState(false),[durationEdited,setDurationEdited]=useState(false);
  const [typeChanges,setTypeChanges]=useState<Record<string,string>>({}),[editingType,setEditingType]=useState(false);
  const pending=useRef<Promise<boolean>|undefined>(undefined),notesInput=useRef<HTMLTextAreaElement>(null);
+ const savedNewNote=useRef(false);
  const committedRevision=useRef(revision);committedRevision.current=Math.max(committedRevision.current,revision);
  // A new time marker carries the frame the user saw, so an Agent with image
  // input needs no preview. Only saving waits for it; failure leaves the marker as typed.
@@ -114,14 +116,14 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   setBusy(true);setError('');try{const created=await creation?.save();if(!body)return true;if(created)body={...body,expectedRevision:Math.max(Number(body.expectedRevision),created.revision)};const result=await command('markers',body) as {document?:{revision:number}}|undefined;if(result?.document)committedRevision.current=result.document.revision;return true;}catch(cause){setError(String(cause));return false;}finally{setBusy(false);}
  };
  const readUpdate=(files:MarkerAttachmentDraft[]):MarkerUpdate|null=>{
-  const original=initial.marker,update:MarkerUpdate={id:marker.id};
+  const original=initial.marker,update:MarkerUpdate=newNote?{id:marker.id,timeSpace:'none',label:marker.label,color,origin:'user',onResolve}:{id:marker.id};
   if(color!==markerColor(original))update.color=color;
   if(notes!==(original.notes??''))update.notes=notes||null;
   if(markerAttachmentIdentity(files)!==markerAttachmentIdentity(savedMarkerAttachments(original.attachments)))update.attachments=files.length?files.map(item=>item.reference):null;
   if(markerTargetIdentity(target)!==markerTargetIdentity(original.target))update.target=target??null;
   if(proEditing&&JSON.stringify(proControls)!==JSON.stringify(original.intent?.kind==='pro-edit'?original.intent.controls??[]:[]))update.intent={kind:'pro-edit',controls:proControls};
   if(onResolve!==(original.onResolve??'keep'))update.onResolve=onResolve;
-  if(original.timeSpace!=='object'){
+  if(original.start!==undefined){
   const at=startEdited?Number(start):original.start,length=durationEdited?Number(duration):(original.end===undefined?0:original.end-original.start);
   if(!start.trim()||!duration.trim()||!Number.isFinite(at)||!Number.isFinite(length)||length<0)return null;
   if(at!==original.start)update.start=at;
@@ -132,8 +134,10 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const changedTypes=Object.fromEntries(Object.entries(typeChanges).filter(([key,name])=>name!==(types[key]??'')));
  const renamedType=Object.keys(changedTypes).length>0;
  const draft=readUpdate(attachments);
- const hasDraft=preparingAttachments||attachmentState.hasFailed||!draft||Object.keys(draft).length>1||renamedType;
+ const newNoteContent=Boolean(notes.trim()||attachments.length);
+ const hasDraft=preparingAttachments||attachmentState.hasFailed||(newNote?newNoteContent:!draft||Object.keys(draft).length>1||renamedType);
  const save=async(closeAfter=true):Promise<boolean>=>{
+  if(savedNewNote.current)return true;
   if(!await attachmentState.settled())return false;
   await frame.current?.work;
   // The frame shows the time it was taken at; a marker moved before saving drops it.
@@ -142,6 +146,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   if(conflict)return false;
   if(pending.current){const result=await pending.current;if(result&&closeAfter)close();return result;}
   const files=attachmentDraft.current,update=readUpdate(files);
+  if(newNote&&!notes.trim()&&!files.length){if(closeAfter)close();return true;}
   if(!update){setError(text('请输入有效时间和非负时长。'));return false;}
   if(screenshot?.reference.kind==='image')update.screenshot=screenshot.reference;
   if(initial.marker.origin==='agent'&&(Object.keys(update).length>1||renamedType))update.origin='user';
@@ -150,7 +155,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   if(locked)return false;
   const attachmentUploads=[...(screenshot?[screenshot]:[]),...files].flatMap(item=>item.upload?[item.upload]:[]);
   pending.current=run(changed?{operation:'upsert',markers:Object.keys(update).length>1?[update]:[],types:changedTypes,...(attachmentUploads.length?{attachmentUploads}:{}),expectedRevision:initial.revision}:undefined);
-  const result=await pending.current;pending.current=undefined;if(result){if(frame.current)frame.current.draft=undefined;setAttachments(attachmentDraft.current.map(({upload,...item})=>item));setTypeChanges({});setStartEdited(false);setDurationEdited(false);if(closeAfter)close();}return result;
+  const result=await pending.current;pending.current=undefined;if(result){if(frame.current)frame.current.draft=undefined;setAttachments(attachmentDraft.current.map(({upload,...item})=>item));setTypeChanges({});setStartEdited(false);setDurationEdited(false);if(newNote)savedNewNote.current=true;if(newNote||closeAfter)close();}return result;
  };
  const removeIds=selectedMarkerIds?.includes(marker.id)?[...new Set(selectedMarkerIds)]:[marker.id];
  const remove=async()=>{
@@ -180,8 +185,10 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   {marker.anchor&&<section className="studio-marker-target-info studio-marker-position-info" title={text('AI 优先根据时间、画面位置和备注定位，关联对象仅供参考。')}><small>{text('画面位置')}</small><b>X {Number(marker.anchor.x.toFixed(1))} · Y {Number(marker.anchor.y.toFixed(1))}</b></section>}
   {marker.anchor&&document&&schema&&<label className="studio-marker-object-option"><Checkbox data-telemetry-id="markers.target.associate" aria-label={text('关联对象')} checked={Boolean(target)} disabled={locked||busy} onCheckedChange={checked=>{if(!checked)lastTarget.current=target;setTarget(checked?(lastTarget.current??{kind:'instance',instanceId:Object.keys(document.instances).find(id=>id!==document.rootInstanceId)??document.rootInstanceId}):undefined);setEditingTarget(Boolean(checked));}}/>{text('关联对象')}<small>{text('可选')}</small></label>}
   {target&&document&&schema&&<section className="studio-marker-target-info"><div className="studio-marker-field-heading"><small>{text(marker.anchor?'关联对象（辅助参考）':'修改目标')}</small><Button data-telemetry-id="markers.target.change" type="button" variant="ghost" size="icon-xs" disabled={locked||busy||deleting} aria-label={text('重新关联目标')} onClick={()=>setEditingTarget(value=>!value)}><Pencil size={12}/></Button></div><b>{((markerTargetIdentity(target)===markerTargetIdentity(marker.target)?marker.targetInfo?.name??marker.context?.name:undefined)??(target.kind==='component'?target.componentId:document.instances[target.instanceId]?.name??document.instances[target.instanceId]?.componentId??target.instanceId))}</b>{target.kind==='parameter'&&<code>{[target.parameter,target.effectId,target.name,target.rowId,target.column].filter(value=>value!==undefined).join(' / ')}</code>}{target.kind==='timing'&&<small>{text(target.channel==='time-remap'?'时间与速度':'片段时间')}</small>}{target.kind==='component'&&<p>{text('这是组件定义标记，修改可能影响所有使用这个组件的实例。')}</p>}{marker.targetStatus==='missing'&&markerTargetIdentity(target)===markerTargetIdentity(marker.target)&&<p role="alert">{text(deleting?'目标图层已不存在，等待 Agent 验证并完成此请求。':marker.anchor?'关联对象已失效，AI 仍可根据画面位置和备注定位。':'目标已失效，备注已保留。请重新指定修改目标。')}</p>}{editingTarget&&target&&<MarkerTargetPicker target={target} document={document} schema={schema} disabled={locked||busy} change={setTarget}/>}</section>}
-  {marker.completion&&<div className="studio-marker-completion-summary">{marker.completion.summary&&<p>{marker.completion.summary}</p>}<Button data-telemetry-id="markers.reopen" type="button" size="sm" variant="ghost" disabled={locked||busy} onClick={()=>void run({operation:'upsert',markers:[{id:marker.id,completion:null}],expectedRevision:initial.revision})}>{text('重新设为待处理')}</Button></div>}
-  {marker.timeSpace!=='object'&&<div className="studio-marker-times"><label><span>{text('时间')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.start" aria-label={text('AI 标记时间')} type="number" required step="any" value={start} disabled={locked||busy} onChange={event=>{setStart(event.target.value);setStartEdited(true);}}/><small>s</small></span></label><label><span>{text('范围时长')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.duration" aria-label={text('AI 标记范围时长')} type="number" required step="any" min={0} value={duration} disabled={locked||busy} onChange={event=>{setDuration(event.target.value);setDurationEdited(true);}}/><small>s</small></span></label></div>}
+  {(marker.agentComment||marker.completion)&&<div className="studio-marker-agent-comment"><MarkerAgentComment marker={marker}/>
+   {marker.completion&&<Button data-telemetry-id="markers.reopen" type="button" size="sm" variant="ghost" disabled={locked||busy} onClick={()=>void run({operation:'upsert',markers:[{id:marker.id,completion:null}],expectedRevision:initial.revision})}>{text('重新设为待处理')}</Button>}
+  </div>}
+  {marker.start!==undefined&&<div className="studio-marker-times"><label><span>{text('时间')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.start" aria-label={text('AI 标记时间')} type="number" required step="any" value={start} disabled={locked||busy} onChange={event=>{setStart(event.target.value);setStartEdited(true);}}/><small>s</small></span></label><label><span>{text('范围时长')}</span><span className="studio-marker-time-input"><Input data-telemetry-id="markers.duration" aria-label={text('AI 标记范围时长')} type="number" required step="any" min={0} value={duration} disabled={locked||busy} onChange={event=>{setDuration(event.target.value);setDurationEdited(true);}}/><small>s</small></span></label></div>}
   {marker.timeSpace==='source'&&owner&&<p className="studio-marker-owner">{owner} · {text('原件时间')}</p>}
   <div className="studio-marker-notes-field" onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked||busy?'none':'copy';}}} onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();event.stopPropagation();addAttachments(Array.from(event.dataTransfer.files));}}>
    <div className="studio-marker-notes-heading"><label htmlFor={notesId}>{text('评论')}</label><div className="studio-marker-ai-visible"><MarkerAttachmentPicker disabled={locked||busy||preparingAttachments} add={addAttachments}/><small>{text('AI 可见')}</small><Help label={text('AI 可见说明')} description={text('Agent 可以读取这条评论和你添加的附件。')} contentClassName="studio-marker-help" telemetryId="markers.comment.help"/></div></div>
@@ -200,6 +207,6 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
     <Button type="button" size="sm" variant="ghost" data-telemetry-id="markers.type.rename" aria-label={text(editingType?'收起类型名称':'编辑类型')} aria-expanded={editingType} disabled={locked||busy} onClick={()=>setEditingType(value=>!value)}><Pencil size={12}/>{text(editingType?'收起':'编辑类型')}</Button></div>
    </div>
   </section>}
-  <ActionBar><Button type="button" className="studio-marker-delete" data-telemetry-id="markers.delete" variant="ghost" size="sm" title={removeIds.length>1?text('删除选中 AI 标记'):undefined} disabled={locked||busy||Boolean(creation)} onClick={()=>void remove()}><Trash2 size={14}/>{text(deleting?'取消删除':'删除')}</Button><div className="studio-marker-resolve-actions"><MarkerKeepSwitch checked={onResolve==='keep'} onChange={keep=>setOnResolve(keep?'keep':'delete')} disabled={locked||busy||deleting||conflict} telemetry="markers.details.keep"/><Button type="submit" size="sm" data-telemetry-id={proEditing?'pro.save-marker':'markers.save'} disabled={locked||busy||preparingAttachments||capturingFrame||conflict}>{proEditing?(locale==='en'?'Save request':'保存拆分标记'):text('保存')}</Button></div></ActionBar>
+  <ActionBar>{newNote?<Button type="button" variant="ghost" size="sm" data-telemetry-id="notes.add.cancel" disabled={busy} onClick={close}>{text('取消')}</Button>:<Button type="button" className="studio-marker-delete" data-telemetry-id="markers.delete" variant="ghost" size="sm" title={removeIds.length>1?text('删除选中 AI 标记'):undefined} disabled={locked||busy||Boolean(creation)} onClick={()=>void remove()}><Trash2 size={14}/>{text(deleting?'取消删除':'删除')}</Button>}<div className="studio-marker-resolve-actions"><MarkerKeepSwitch ordinary={!marker.intent} checked={onResolve==='keep'} onChange={keep=>setOnResolve(keep?'keep':'delete')} disabled={locked||busy||deleting||conflict} telemetry="markers.details.keep"/><Button type="submit" size="sm" data-telemetry-id={proEditing?'pro.save-marker':'markers.save'} disabled={locked||busy||preparingAttachments||capturingFrame||conflict||(newNote&&!newNoteContent)}>{proEditing?(locale==='en'?'Save request':'保存拆分标记'):text('保存')}</Button></div></ActionBar>
  </form>;
 });

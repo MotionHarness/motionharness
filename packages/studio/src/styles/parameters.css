@@ -382,7 +382,8 @@
  .studio-custom-control>fieldset{min-width:0;margin:0;padding:0;border:0;}
  .studio-history-empty{padding:20px 10px;text-align:center;color:var(--studio-muted);border:1px dashed var(--studio-border);border-radius:var(--studio-radius);}
  .studio-project-launch{display:grid;gap:14px;}
- .studio-project-launch>label{display:grid;gap:6px;font-size:12px;}
+ .studio-project-path{display:grid;gap:6px;justify-items:start;min-width:0;}
+ .studio-project-path>span{color:var(--muted-foreground);font-size:12px;overflow-wrap:anywhere;}
  .studio-export-progress{display:grid;gap:6px;font-size:12px;color:var(--studio-muted);}
  .studio-export-progress progress{width:100%;height:10px;accent-color:var(--studio-primary);}
  .studio-export-progress progress{-webkit-appearance:none;appearance:none;border:1px solid var(--studio-recess-edge);border-radius:6px;overflow:hidden;background:var(--studio-recess);box-shadow:inset 0 1px 3px var(--studio-recess-shadow);}

@@ -541,14 +541,14 @@ fn standard_description(result: &mut Value, id: &str) {
             }
         }
     } else if id == "markers.list" {
-        result["description"] = json!("Read project-time markers, canvas positions, notes, hidden screenshotFile and user-added attachmentFiles. Reuse a complete current snapshot for the same project and unchanged userMarkers version. Reuse already-read screenshotFile, attachmentFiles and relevant current frames; read or capture only what is missing. Complete verified requests with their listed requestVersion.");
+        result["description"] = json!("Read timed and unpositioned notes, progress, canvas positions, hidden screenshotFile, user-added attachmentFiles, and the local markerAgentDecides setting. Reuse a complete snapshot while userMarkers.version is unchanged. Complete only verified requests using their listed requestVersion.");
         result["cli"] = json!("marker list [--kind <name>] [--project <directory>]");
         if let Some(properties) = result.pointer_mut("/requestSchema/properties").and_then(Value::as_object_mut) { properties.shift_remove("instance"); }
     } else if id == "markers" {
-        result["description"] = json!("Edit project-time markers, canvas positions, notes and attachments. Preserve pending requests. After verifying the change, use marker complete with completions containing id and the listed requestVersion; stale confirmations fail. The saved onResolve policy keeps or deletes the completed marker. Screenshots and user-added attachments are reference material; read missing screenshotFile and attachmentFiles before acting and reuse those already read in the current context.");
+        result["description"] = json!("Edit timed and unpositioned notes, canvas positions and attachments. Read missing screenshotFile and attachmentFiles before acting. Use operation=progress only if you must stop before completing a request and have a useful update. Use marker complete after verifying every requirement. Both use the listed requestVersion.");
         if let Some(properties) = result.pointer_mut("/requestSchema/properties/markers/items/properties").and_then(Value::as_object_mut) {
             for key in ["source", "target", "context", "intent"] { properties.shift_remove(key); }
-            properties.insert("timeSpace".into(), json!({"const":"project","default":"project"}));
+            properties.insert("timeSpace".into(), json!({"enum":["project","none"],"default":"project"}));
         }
     }
 }
@@ -609,8 +609,9 @@ pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Val
             "operation":{"const":"complete","description":"Optional; supplied by marker complete."},
             "completions":schema["properties"]["completions"]
         },"required":["completions"],"additionalProperties":false});
+        if !standard { schema["properties"]["handoff"] = result["requestSchema"]["properties"]["handoff"].clone(); }
         result["cli"] = json!(crate::cli::syntax_for("marker complete"));
-        result["description"] = json!("Complete verified marker requests using their listed id and requestVersion. Stale confirmations fail; the saved keep/delete policy is applied.");
+        result["description"] = json!("Complete verified marker requests with id and requestVersion. Follow the saved keep/delete rule. Omit summary when the marker will be removed. When markerAgentDecides is true, keep ordinary onResolve=delete markers unless all requirements are verified and no review note is needed; then use decision=delete.");
     }
     if id == "batch" { schema = schema["properties"]["operations"].clone(); }
     if id == "settings" { schema = schema["properties"]["settings"].clone(); }
@@ -746,7 +747,7 @@ mod tests {
         assert_eq!(description["available"], true);
         assert!(description["requestSchema"]["required"].as_array().unwrap().contains(&json!("expectedRevision")));
         let marker = &description["requestSchema"]["properties"]["markers"]["items"]["properties"];
-        assert_eq!(marker["timeSpace"]["const"], "project");
+        assert_eq!(marker["timeSpace"]["enum"], json!(["project","none"]));
         assert!(marker.get("target").is_none());
         assert!(marker.get("source").is_none());
         let cli = cli_view(description.clone(), true, Some("marker complete"));

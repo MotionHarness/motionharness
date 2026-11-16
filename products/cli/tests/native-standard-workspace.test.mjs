@@ -199,6 +199,11 @@ test('Standard explains project types, opens Pro creation and exposes shared his
   await control(page, 'topbar.project-menu').focus();
 
   let submitted;
+  const destination = join(f.root, 'new-pro');
+  await page.route('**/api/project/pick-path', async route => {
+    assert.equal(route.request().postDataJSON().kind,'destination');
+    await route.fulfill({json:{path:destination}});
+  });
   await page.route('**/api/project/launch', async route => {
     submitted = route.request().postDataJSON();
     await route.fulfill({status:400, contentType:'application/json', body:JSON.stringify({error:'UI verification: creation intercepted'})});
@@ -207,13 +212,13 @@ test('Standard explains project types, opens Pro creation and exposes shared his
   const dialog = page.getByRole('dialog', {name:'新建工程', exact:true});
   await dialog.waitFor();
   assert.equal((await dialog.getByRole('combobox', {name:'工程类型', exact:true}).innerText()).trim(), 'Pro');
-  const destination = join(f.root, 'new-pro');
-  await dialog.getByLabel('工程目录路径', {exact:true}).fill(destination);
+  await dialog.getByRole('button', {name:'选择保存位置…'}).click();
   await dialog.getByRole('button', {name:'新建工程', exact:true}).click();
   await dialog.getByRole('alert').waitFor();
   assert.deepEqual(submitted, {operation:'create', directory:destination, projectType:'pro', origin:'studio'});
   await dialog.getByRole('button', {name:'取消', exact:true}).click();
   await page.unroute('**/api/project/launch');
+  await page.unroute('**/api/project/pick-path');
   const after = await request('state');
   assert.equal(after.projectType, 'standard');
   assert.equal(after.sourceHash, before.sourceHash);

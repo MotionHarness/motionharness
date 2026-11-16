@@ -47,22 +47,33 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const withDraft=await page.evaluate(()=>window.documentIdentity);
   const draftRequests=openRequests;
   await closeProject();
-  await page.locator('.studio-monitor-status-label').filter({hasText:'Confirm or cancel the current edit before reopening the project.'}).waitFor({state:'attached'});
+  await page.getByText('Confirm or cancel the current edit before reopening the project.',{exact:true}).waitFor({state:'attached'});
   await f.until(()=>openRequests===draftRequests+3,'automatic recovery remains blocked by the unsent note');
-  await f.until(()=>page.getByRole('button',{name:'Retry',exact:true}).isEnabled(),'manual retry after the draft guard');
+  await f.until(()=>page.getByRole('button',{name:'Reopen project',exact:true}).isEnabled(),'manual retry after the draft guard');
   assert.equal(await page.evaluate(()=>window.documentIdentity),withDraft);assert.equal(await note.inputValue(),'Keep this unsent note');
   await note.press('Escape');
-  const manual=page.waitForEvent('load');await page.getByRole('button',{name:'Retry',exact:true}).click();await manual;await ready();
+  const manual=page.waitForEvent('load');await page.getByRole('button',{name:'Reopen project',exact:true}).click();await manual;await ready();
   assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
 
   // A stopped native process cannot be launched by browser JS. Once explicitly
   // restarted, page heartbeats recover even after all fast retries were used.
   const offlineRequests=openRequests;
   await f.run('daemon','stop');
-  await page.getByRole('button',{name:'Retry',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Reopen project',exact:true}).waitFor();
   await f.until(()=>openRequests===offlineRequests+3,'three bounded attempts while the daemon is offline');
   await page.waitForTimeout(1200);assert.equal(openRequests,offlineRequests+3);
   assert.equal(await page.locator('main[data-preview-error]').count(),0,'Project loss must not be reported as a renderer initialization failure');
+  // A disconnected editor still displays its last frame and frame counter.
+  const toggle=page.getByRole('button',{name:'Collapse notice'});
+  await toggle.click();
+  const row=await page.getByRole('button',{name:/How to fix/}).boundingBox();
+  const frame=await page.locator('.studio-canvas-gate').boundingBox();
+  const counter=await page.locator('.studio-gate-annot[data-at="bl"]').boundingBox();
+  const toolbar=await page.locator('.studio-stage-float').boundingBox();
+  assert(row&&frame&&counter&&toolbar&&Math.abs(row.x+row.width-(frame.x+frame.width-(counter.x-frame.x)))<2
+    &&Math.abs(row.y+row.height/2-counter.y-counter.height/2)<1
+    &&counter.x+counter.width<row.x&&row.y+row.height<=toolbar.y,
+    'the compact notice shares the frame counter line with a mirrored inset and clears the toolbar');
   const resumed=page.waitForEvent('load');const restarted=await f.run('open',project);await resumed;await ready();
   assert.equal(restarted.url,original.url);assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
   assert.deepEqual((await state(restarted)).document,before.document);

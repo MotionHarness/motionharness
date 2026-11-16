@@ -46,11 +46,14 @@ export type TimeMarker = {
   * restores visibility; completing it requires the instance to be absent. */
  readonly intent?:{kind:'delete-instance';restoreVisible:boolean}|{kind:'delete-standard-audio';reference:{id:string;index:number;clip:Record<string,unknown>};restoreMuted:boolean|null}|ProEditIntent;
  onResolve?:'keep'|'delete';
+ /** Latest Agent update for a request that is still pending. */
+ readonly agentComment?:string;
  readonly completion?:{requestVersion:number;summary?:string};
 } & (
  {timeSpace: 'project';start:number;end?:number; source?: never} |
  {timeSpace: 'source';start:number;end?:number; source: {instanceId: string; asset: AssetReference<'audio'|'video'>; stream: number; duration: number}} |
- {timeSpace:'object';target:MarkerTarget;start?:never;end?:never;source?:never;anchor?:never}
+ {timeSpace:'object';target:MarkerTarget;start?:never;end?:never;source?:never;anchor?:never} |
+ {timeSpace:'none';start?:never;end?:never;source?:never;anchor?:never;target?:never;context?:never;screenshot?:never;intent?:never}
 );
 /** Omitted fields retain saved values; null removes an optional field. */
 export type MarkerUpdate = {
@@ -60,8 +63,8 @@ export type MarkerUpdate = {
  attachments?: readonly MarkerAttachment[]|null;
  screenshot?: AssetReference<'image'>|null;
  origin?: string|null;
- timeSpace?: 'project'|'source'|'object'; source?: (Omit<Extract<TimeMarker, {timeSpace:'source'}>['source'],'asset'>&{asset:AssetReference<'audio'|'video'>|string})|null;
+ timeSpace?: 'project'|'source'|'object'|'none'; source?: (Omit<Extract<TimeMarker, {timeSpace:'source'}>['source'],'asset'>&{asset:AssetReference<'audio'|'video'>|string})|null;
  target?:MarkerTarget|null;anchor?:MarkerAnchor|null;
  onResolve?:'keep'|'delete';completion?:null;
 };
-export type MarkerCompletion={id:string;requestVersion:number;summary?:string};
+export type MarkerCompletion={id:string;requestVersion:number;summary?:string;decision?:'keep'|'delete'};

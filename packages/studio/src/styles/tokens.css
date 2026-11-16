@@ -34,6 +34,10 @@
   --studio-warn: #f2b84b;
   --studio-sans: "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
   --studio-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  --studio-gate-label-inset: 7px;
+  --studio-gate-label-height: 9.5px;
+  --studio-gate-label-font: 500 var(--studio-gate-label-height)/1 var(--studio-mono);
+  --studio-gate-label-tracking: .06em;
   --studio-ease: cubic-bezier(.2, .8, .2, 1);
   --studio-ease-io: cubic-bezier(.7, 0, .2, 1);
   --studio-spring: cubic-bezier(.3, 1.4, .5, 1);

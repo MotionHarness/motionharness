@@ -314,12 +314,12 @@ Studio 播放问题排查。后台标签页可能暂停画面更新，不作为�
 
 ## AI 标记与完成确认
 
-`mh marker list` 返回统一的时间／对象标记、稳定目标、原始 `context`、当前 `targetInfo`、目标可用状态及 `requestVersion`。`mh marker edit` 支持对象备注、画面锚点与解决后保留／删除策略。处理备注对应的修改并验证后，用 `mh marker complete --json '{"completions":[{"id":"MARKER_ID","requestVersion":3,"summary":"已修改并验证"}]}'` 明确确认；版本来自实际读取结果，示例值 3 不可直接套用。部分完成不确认，备注或目标变化后的旧确认会失败。完成和删除使用同一套共享内核规则，无需外部聊天客户端回调。
+`mh marker list` 返回时间、对象及无定位标记、稳定目标、当前进度、`requestVersion` 和本机 `markerAgentDecides`。`mh marker edit` 支持对象备注、画面锚点与解决后保留／删除策略。处理备注对应的修改并验证后，用 `mh marker complete --json '{"completions":[{"id":"MARKER_ID","requestVersion":3}]}'` 明确确认；版本来自实际读取结果，示例值 3 不可直接套用。未完成且这轮需要停下时，有值得留下的新进展再用 `mh marker edit --json '{"operation":"progress","id":"MARKER_ID","requestVersion":3,"summary":"已完成标题，片尾待验证"}'` 留下批注。完成和删除使用同一套共享内核规则，无需外部聊天客户端回调。
 
 画面标记带有 `anchor`，Agent 优先依据工程时间、全局画布位置和备注，并查看对应帧确定修改内容。自动命中的 `target` 及其上下文只作辅助参考，顶层蒙版或容器可能成为命中对象；无画面锚点、直接指向对象、组件、参数或时间通道的标记仍以明确目标为准。此规则不增加蒙版检测或自动重新绑定。
 
-`timeSpace` 支持 `project`（工程秒）、`source`（素材原件秒）和 `object`（无时间对象备注）；对象备注必须提供 `target`，不保存时间、素材源或画面锚点字段。`context` 是创建或重新关联时的信息，`targetInfo` 是当前保存的信息，不等于对应帧计算后的值；目标失效时保留备注并报告 `targetStatus=missing`。列表顶层的 `revision/buildId` 不能代替标记的 `requestVersion`。
+`timeSpace` 支持 `project`（工程秒）、`source`（素材原件秒）、`object`（无时间对象备注）和 `none`（无定位备注）；对象备注必须提供 `target`，不保存时间、素材源或画面锚点字段。`context` 是创建或重新关联时的信息，`targetInfo` 是当前保存的信息，不等于对应帧计算后的值；目标失效时保留备注并报告 `targetStatus=missing`。列表顶层的 `revision/buildId` 不能代替标记的 `requestVersion`。
 
-默认 `onResolve=keep`，确认后保留并显示“Agent 已修改”；`onResolve=delete` 仅在确认成功时原子删除，设置策略不会立即删除。要求变化后应重新读取并处理新要求，不能只换新版本号重试；完成记录表示 Agent 确认，不代表用户验收，Studio 备注浮窗的“完成”仅保存备注。
+普通 `onResolve=delete` 标记在确认完成后照常删除，即使待处理时写过批注。会删除的标记无需传 `summary`；会保留的标记仅在结果值得回看时附上简短说明。开启 `markerAgentDecides` 后，原本自动删除的普通标记才改由 Agent 判断：通常用 `decision:"keep"`；全部验证且无需回看才用 `decision:"delete"`。未传选择时保留。用户指定保留和特殊请求仍按各自的规则。要求变化后应重新读取并处理新要求，不能只换新版本号重试；完成记录表示 Agent 确认，不代表用户验收，Studio 备注浮窗的“完成”仅保存备注。
 
 随 CLI 提供的完整流程可通过 `mh skill --reference audio --section "Reading and editing markers"` 读取；请求契约通过 `mh describe "marker edit"` 查询。仓库内完整字段、例子及行为见[AI 标记接口](../../docs/architecture/audio-and-time.md#ai-标记接口)。

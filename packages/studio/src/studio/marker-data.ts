@@ -8,7 +8,7 @@ export function markerLayerInstanceId(marker:ListedTimeMarker):string|undefined{
 
 /** Layer copies use the same owner for rendering and hit-testing. */
 export function markerTimelineLane(document:CompositionDocument,marker:ListedTimeMarker,hidden:readonly string[]=[],visible?:ReadonlySet<string>):string|undefined{
- if(marker.timeSpace==='object')return;
+ if(marker.start===undefined)return;
  const id=markerLayerInstanceId(marker);
  return id&&id!==document.rootInstanceId&&document.instances[id]&&!hidden.includes(id)&&(!visible||visible.has(id))?id:undefined;
 }

@@ -13,6 +13,7 @@ mod runtime_resources;
 mod media_tools;
 mod skill;
 mod marker_context;
+mod marker_policy;
 mod pro_handoff;
 mod agent_hooks;
 mod telemetry;
@@ -69,6 +70,10 @@ fn main() {
     }
     #[cfg(windows)]
     if let Err(error)=platform::windows::isolate_standard_handles() { eprintln!("{error:#}");std::process::exit(1); }
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--internal-file-picker") {
+        if let Err(error) = host::file_picker::run() { eprintln!("{error:#}"); std::process::exit(1); }
+        return;
+    }
     #[cfg(unix)]
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--internal-bridge-worker") {
         let result = bridge::run_worker(&std::env::args_os().skip(2).collect::<Vec<_>>());

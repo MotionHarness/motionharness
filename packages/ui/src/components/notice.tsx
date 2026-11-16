@@ -1,6 +1,6 @@
-import {createContext,useContext,useState,type ComponentProps,type ReactNode,type SyntheticEvent} from 'react';
+import {createContext,useContext,useId,useState,type ComponentProps,type ReactNode,type SyntheticEvent} from 'react';
 import {createPortal} from 'react-dom';
-import {Info,TriangleAlert,X} from 'lucide-react';
+import {ChevronDown,ChevronUp,Info,TriangleAlert,X} from 'lucide-react';
 import {Button} from './button.js';
 import {UiSurface} from '../provider.js';
 
@@ -39,4 +39,53 @@ export function Notice({title,tone='info',icon,children,portal=false,onDismiss,d
   {onDismiss&&<Button type="button" variant="ghost" size="icon-sm" data-slot="notice-dismiss" data-telemetry-id={dismissTelemetryId} aria-label={dismissLabel??'Close'} onClick={onDismiss}><X size={14}/></Button>}
  </div>;
  return !portal||host===undefined?card:host?createPortal(card,host):null;
+}
+
+export type DiagnosticNoticeLabels = {
+ details:string; copy:string; copied:string; copyFailed:string;
+};
+
+function CopyButton({value,label,labels}:{value:string;label:string;labels:DiagnosticNoticeLabels}){
+ const [result,setResult]=useState<'copied'|'failed'>();
+ return <>
+  <Button type="button" variant="ghost" size="xs" onClick={async event=>{
+   try {
+    await event.currentTarget.ownerDocument.defaultView!.navigator.clipboard.writeText(value);
+    setResult('copied');
+   } catch {setResult('failed');}
+  }}>{label}</Button>
+  {result&&<span role="status" data-slot="notice-copy-result">{result==='copied'?labels.copied:labels.copyFailed}</span>}
+ </>;
+}
+
+/** A themed, actionable error. Products supply context and recovery; the UI owns the disclosure and copy controls. */
+export function DiagnosticNotice({advice,diagnostic,labels,action,command,collapseLabels,id,...props}:
+ Omit<NoticeProps,'children'|'tone'> & {
+  advice:ReactNode; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;
+  command?:{label:string;value:string};
+  collapseLabels?:{collapse:string;expand:string};
+ }){
+ const generatedId=useId(),noticeId=id??generatedId;
+ const [collapsed,setCollapsed]=useState(false);
+ const toggle=props.portal?undefined:collapseLabels;
+ return <UiSurface data-slot="diagnostic-notice" data-collapsible={toggle?'':undefined} data-collapsed={toggle&&collapsed?'':undefined}>
+  <Notice {...props} id={noticeId} tone="error" hidden={props.hidden||Boolean(toggle&&collapsed)}>
+   <NoticeDescription>{advice}</NoticeDescription>
+   {(action||command)&&<div data-slot="notice-actions">
+    {action}
+    {command&&<CopyButton key={command.value} value={command.value} label={command.label} labels={labels}/>}
+   </div>}
+   {(diagnostic||command)&&<details key={diagnostic??command?.value}>
+    <summary>{labels.details}</summary>
+    {diagnostic&&<><pre>{diagnostic}</pre><CopyButton value={diagnostic} label={labels.copy} labels={labels}/></>}
+    {command&&<pre>{command.value}</pre>}
+   </details>}
+  </Notice>
+  {toggle&&<Button type="button" variant="ghost" size={collapsed?'xs':'icon-xs'} data-slot="notice-toggle"
+   aria-expanded={!collapsed} aria-controls={noticeId} aria-label={collapsed?undefined:toggle.collapse}
+   title={collapsed?undefined:toggle.collapse} onClick={()=>setCollapsed(!collapsed)}>
+   {collapsed?<><TriangleAlert aria-hidden="true"/><span data-slot="notice-short-title">{props.title}</span><span>{toggle.expand}</span><ChevronUp aria-hidden="true"/></>
+    :<ChevronDown aria-hidden="true"/>}
+  </Button>}
+ </UiSurface>;
 }

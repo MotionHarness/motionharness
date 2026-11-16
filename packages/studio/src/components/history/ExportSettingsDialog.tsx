@@ -1,6 +1,5 @@
 import {exportFormats,formatAvailable,alphaImages,is422,outputLabel} from '../../studio/export-formats.js';
 import type {RenderedExportPreview} from '../../studio/export-task.js';
-import {Checkbox} from '@motionharness/ui/checkbox';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import type { ExportFileDestination } from "../../studio/export-file.js";
 import { ExportRangeTimeline } from './ExportRangeTimeline.js';
@@ -17,12 +16,19 @@ import { DialogTitle,DialogDescription } from "@motionharness/ui/dialog";
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
 import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from "@motionharness/ui/select";
+import { InfoHelp } from '../common/InfoHelp.js';
 import type { StudioExportActions, StudioExportCapabilities, StudioExportOptions } from '../../studio/export-actions.js';
 import type { RenderExportPreview } from '../../studio/export-task.js';
 import type { StudioExport } from '../../studio/ExportDialog.js';
 export type ExportOptions = StudioExportOptions;
 export interface ExportSettingsDraft {format:ExportOptions['format'];codec?:ExportOptions['codec'];mp4Codec?:'h264'|'hevc';gifFps?:string;otherFps?:string;alpha?:ExportOptions['alpha'];motionBlur?:ExportOptions['motionBlur'];values:{width:string;height:string;fps:string};range:ExportRange;boundaries:{start:string;end:string};frameTime:number;frameInput:string;previewTime:number;quality:ExportOptions['quality'];output:ExportFileDestination|null;download:boolean;customSize:boolean;customFps:boolean}
 export interface ExportPlan {request:ExportOptions;frameCount:number;encodedDuration:number;targetBitrate:number|null;estimatedBytes:number|null}
+const standardBlurSamples=4,highBlurSamples=8;
+const motionBlurPresets=[
+ {id:'off',label:'关',samples:0},
+ {id:'standard',label:'标准',samples:standardBlurSamples},
+ {id:'high',label:'高质量',samples:highBlurSamples},
+] as const;
 export function ExportSettingsDialog({format:initialFormat,settings,time,preview,renderPreview,close,plan,start,chooseDestination,onBusyChange,draft,capabilities,actions,locked=false}:{capabilities?:StudioExportCapabilities;actions?:StudioExportActions;locked?:boolean;preview?:ExportPreviewSource;renderPreview?:RenderExportPreview;draft?:{current:ExportSettingsDraft|undefined};onBusyChange?(busy:boolean):void;format:ExportOptions['format'];settings:{width:number;height:number;fps:number;duration:number};time:number;close():void;plan(options:ExportOptions):Promise<ExportPlan>;start(options:ExportOptions,output?:ExportFileDestination):Promise<void>;chooseDestination?(format:ExportOptions['format']):Promise<ExportFileDestination|null>}){
  const {text}=useStudioI18n();
  const formId=useId();
@@ -36,6 +42,7 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
  const otherFps=useRef(saved?.otherFps??String(settings.fps)),gifFps=useRef(saved?.gifFps??String(Math.min(20,settings.fps)));
  const [alpha,setAlpha]=useState<NonNullable<ExportOptions['alpha']>>(saved?.alpha??'straight');
  const [motionBlur,setMotionBlur]=useState(saved?.motionBlur);
+ const blurPreset=!motionBlur?'off':motionBlur.samples===standardBlurSamples?'standard':'high';
  const [rendered,setRendered]=useState<{key:string;url:string;format:RenderedExportPreview['format']}>();
  const [previewJob,setPreviewJob]=useState<StudioExport>();
  const [previewRunning,setPreviewRunning]=useState(false),[previewCancelling,setPreviewCancelling]=useState(false);
@@ -269,11 +276,21 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
       {format==='apng'&&<small className="studio-export-source-size">{text('无损循环 PNG 动画，无声音。')}</small>}
       {format==='png-sequence'&&<small className="studio-export-source-size">{text('按顺序编号的 PNG 和帧率说明将保存为 ZIP。')}</small>}
       {format!=='wav'&&capabilities?.motionBlur&&<div className="studio-export-motion-blur">
-       <label><Checkbox data-telemetry-id="export.blur.enabled" aria-label={text('运动模糊')} checked={Boolean(motionBlur)} disabled={controlsBusy} onCheckedChange={checked=>setMotionBlur(checked===true?{shutterAngle:180,samples:8}:undefined)}/><span>{text('运动模糊')}</span></label>
+       <div className="studio-export-quality studio-export-blur-quality">
+        <span>{text('运动模糊')} <InfoHelp label={text('运动模糊说明')} description={text('开启后，每帧会渲染多次，导出会明显变慢。高质量的拖影更平滑，耗时也更长。')}/></span>
+        <div role="group" aria-label={text('运动模糊')}>
+         {motionBlurPresets.map(({id,label,samples})=><Button key={id} type="button" variant="outline" data-telemetry-id={`export.blur.mode.${id}`} aria-pressed={blurPreset===id} disabled={controlsBusy} onClick={()=>{
+          if(blurPreset!==id)setMotionBlur(samples?{shutterAngle:motionBlur?.shutterAngle??180,samples}:undefined);
+         }}>{text(label)}</Button>)}
+        </div>
+       </div>
        {motionBlur&&<>
         <label><span>{text('快门角度')}</span><Select value={String(motionBlur.shutterAngle)} disabled={controlsBusy} onValueChange={value=>setMotionBlur({...motionBlur,shutterAngle:Number(value)})}><SelectTrigger data-telemetry-id="export.blur.shutter" aria-label={text('快门角度')}><SelectValue/></SelectTrigger><SelectContent>{[90,180,270,360].map(angle=><SelectItem key={angle} data-telemetry-id={`export.blur.shutter.${angle}`} value={String(angle)}>{angle}°</SelectItem>)}</SelectContent></Select></label>
-        <details><summary>{text('采样质量')}</summary><label><span>{text('每帧采样次数')}</span><Select value={String(motionBlur.samples)} disabled={controlsBusy} onValueChange={value=>setMotionBlur({...motionBlur,samples:Number(value)})}><SelectTrigger data-telemetry-id="export.blur.samples" aria-label={text('每帧采样次数')}><SelectValue/></SelectTrigger><SelectContent>{[4,8,16,32].map(samples=><SelectItem key={samples} data-telemetry-id={`export.blur.samples.${samples}`} value={String(samples)}>{text('{0} 次',[samples])}</SelectItem>)}</SelectContent></Select></label></details>
-        <small>{text('采样越多，运动拖影越平滑，导出也越慢。')}</small>
+        {blurPreset==='high'&&<details>
+         <summary>{text('采样质量')}</summary>
+         <label><span>{text('每帧采样次数')}</span><Select value={String(motionBlur.samples)} disabled={controlsBusy} onValueChange={value=>setMotionBlur({...motionBlur,samples:Number(value)})}><SelectTrigger data-telemetry-id="export.blur.samples" aria-label={text('每帧采样次数')}><SelectValue/></SelectTrigger><SelectContent>{[highBlurSamples,16,32].map(samples=><SelectItem key={samples} data-telemetry-id={`export.blur.samples.${samples}`} value={String(samples)}>{text('{0} 次',[samples])}</SelectItem>)}</SelectContent></Select></label>
+         <small>{text('采样越多，运动拖影越平滑，导出也越慢。')}</small>
+        </details>}
        </>}
        <small>{text('作品已包含运动拖影时请关闭此项，避免重复模糊。普通景深或阴影模糊不受影响。')}</small>
       </div>}

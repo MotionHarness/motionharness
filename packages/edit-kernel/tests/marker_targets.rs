@@ -14,6 +14,63 @@ fn edit(document: &Value, schema: &Value, input: Value) -> Value {
 }
 
 #[test]
+fn unpositioned_requests_keep_one_versioned_progress_note_without_completing() {
+    let standard = json!({"version":3,"projectType":"standard","runtimeVersion":1,"entry":"src/scene.js","width":640,"height":360,"duration":4,"fps":30});
+    for (schema, document) in [fixture(), (standard.clone(), mh_edit_kernel::standard::create(&standard).unwrap())] {
+        let doc = edit(&document, &schema, json!({"operation":"upsert","markers":[
+            {"id":"note","timeSpace":"none","label":"Whole project","notes":"Check titles and credits","onResolve":"delete"}
+        ]}));
+        let version = doc["timeMarkers"]["note"]["requestVersion"].clone();
+        let listed = markers::list(&doc, &schema, &json!({})).unwrap();
+        let marker = &listed["markers"][0];
+        assert_eq!(marker["occurrences"], json!([]));
+        assert!(["start","target","anchor","screenshot"].iter().all(|key| marker.get(key).is_none()));
+        assert!(commands::apply(&doc, &schema,"markers",&json!({"operation":"upsert","expectedRevision":doc["revision"],"markers":[{"id":"note","start":0}]})).is_err());
+        let first = edit(&doc, &schema, json!({"operation":"progress","id":"note","requestVersion":version,"summary":"Titles checked; credits remaining"}));
+        let updated = edit(&first, &schema, json!({"operation":"progress","id":"note","requestVersion":version,"summary":"Reviewing credit placement"}));
+        let [pending]: [_; 1] = markers::pending(&updated).unwrap().try_into().unwrap();
+        assert_eq!(pending["notes"], "Check titles and credits");
+        assert_eq!(pending["agentComment"], "Reviewing credit placement");
+        assert_eq!(pending["requestVersion"], version);
+        assert!(pending.get("completion").is_none());
+        let changed = edit(&updated, &schema, json!({"operation":"upsert","markers":[{"id":"note","notes":"Use smaller labels"}]}));
+        assert!(changed["timeMarkers"]["note"].get("agentComment").is_none());
+        let stale = commands::apply(&changed, &schema,"markers",&json!({"operation":"progress","expectedRevision":changed["revision"],"id":"note","requestVersion":version,"summary":"Obsolete progress"})).unwrap_err();
+        assert!(stale.to_string().contains("instruction changed"));
+    }
+}
+
+#[test]
+fn agent_decision_is_opt_in_and_progress_does_not_change_default_removal() {
+    let (schema, document) = fixture();
+    let doc = edit(&document, &schema, json!({"operation":"upsert","markers":[
+        {"id":"keep","timeSpace":"none","label":"Leave a review note","onResolve":"delete"},
+        {"id":"remove","timeSpace":"none","label":"A verified change","onResolve":"delete"},
+        {"id":"always","timeSpace":"none","label":"Always keep","onResolve":"keep"}
+    ]}));
+    let version = &doc["timeMarkers"]["keep"]["requestVersion"];
+    let doc = edit(&doc,&schema,json!({"operation":"progress","id":"keep","requestVersion":version,"summary":"Working on it"}));
+    let apply = |doc: &Value, mut req: Value, agent_decides| {
+        req["expectedRevision"] = doc["revision"].clone();
+        commands::apply_with_marker_policy(doc,&schema,"markers",&req,&mut Vec::new(),agent_decides)
+    };
+    let ordinary = json!({"operation":"complete","completions":[{"id":"keep","requestVersion":version,"summary":"Updated and checked"}]});
+    assert!(apply(&doc,ordinary.clone(),false).unwrap()["timeMarkers"].get("keep").is_none());
+    let opted_in = json!({"operation":"complete","completions":[
+        {"id":"keep","requestVersion":version,"summary":"Updated and checked"},
+        {"id":"remove","requestVersion":version,"decision":"delete"},
+        {"id":"always","requestVersion":version}
+    ]});
+    assert!(apply(&doc,opted_in.clone(),false).unwrap_err().to_string().contains("decisions are off"));
+    let done = apply(&doc,opted_in,true).unwrap();
+    assert_eq!(done["timeMarkers"]["keep"]["completion"]["summary"],"Updated and checked");
+    assert!(done["timeMarkers"]["keep"].get("agentComment").is_none());
+    assert!(done["timeMarkers"]["always"]["completion"].is_object());
+    assert!(done["timeMarkers"].get("remove").is_none());
+    assert_eq!(apply(&done,ordinary,false).unwrap()["timeMarkers"],done["timeMarkers"]);
+}
+
+#[test]
 fn timing_annotations_read_native_clip_time_and_speed_curve_without_fake_parameters() {
     let (schema,document)=fixture();
     let id=document["rootInstanceId"].as_str().unwrap();

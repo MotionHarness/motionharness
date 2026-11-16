@@ -1,7 +1,18 @@
 import type {KeyframeReference} from '@motionharness/core/composition-keyframes';
 export class StudioRequestError extends Error {
- constructor(message:string,readonly status:number){super(message);this.name='StudioRequestError';}
+ constructor(message:string,readonly status:number,readonly errorCode?:string,readonly retryCommand?:string){super(message);this.name='StudioRequestError';}
  get conflict(){return this.status===409&&/changed|conflict|stale|版本|冲突/i.test(this.message);}
+}
+export interface ProjectFailure {error?:string;errorCode?:string;retryCommand?:string}
+export function projectFailure(error:unknown):ProjectFailure {
+ return {error:String(error),errorCode:error instanceof StudioRequestError?error.errorCode:undefined,
+  retryCommand:error instanceof StudioRequestError?error.retryCommand:undefined};
+}
+export function responseError(data:unknown,status:number,fallback=`Request failed: ${status}`){
+ const body=data as {error?:unknown;code?:unknown;errorCode?:unknown;retry?:unknown}|null;
+ const code=body?.errorCode??body?.code;
+ return new StudioRequestError(String(body?.error??fallback),status,typeof code==='string'?code:undefined,
+  code==='studio_local_network_denied'&&typeof body?.retry==='string'?body.retry:undefined);
 }
 export interface StudioSaveState {readonly pending:number;readonly phase:'idle'|'saving'|'saved'|'error'|'conflict';readonly error?:string;readonly savedRevision?:number}
 export interface StudioRequestOptions {signal?:AbortSignal;keepalive?:boolean}
@@ -18,7 +29,7 @@ export function createStudioTransport(base:string,fetcher:typeof fetch=fetch,ori
   const signal=AbortSignal.any([...(options?.signal?[options.signal]:[]),AbortSignal.timeout(polling?30000:180000)]);
   const response=await fetcher(`${base}/${path}`,body===undefined?{...options,signal}:{...options,signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body as object,origin})});
   let data:unknown;try{data=await response.json();}catch{throw new StudioRequestError('Studio response was not readable; inspect current work before retrying',response.status);}
-  if(!response.ok)throw new StudioRequestError(String((data as {error?:unknown})?.error??`Request failed: ${response.status}`),response.status);
+  if(!response.ok)throw responseError(data,response.status);
   return data as T;
  });
 }

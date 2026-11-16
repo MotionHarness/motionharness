@@ -46,9 +46,10 @@ it('returns from a preview to settings with the previous delivery still on Recen
 it('localizes retained export failures when switching languages',()=>{
  const task={id:'failed-i18n',phase:'failed',locked:false,cancelRequested:false,rendered:false,saved:false,error:'Original asset is unavailable for export'};
  render(<ExportDialog task={task} cancel={()=>{}}/>,{wrapper:StudioThemeProvider});
- expect(screen.getByRole('alert').textContent).toBe('导出所需的素材原件不可用');
+ expect(screen.getByRole('alert').querySelector('strong')?.textContent).toBe('导出所需的素材原件不可用');
+ expect(screen.getByRole('alert').querySelector('p')?.textContent).toContain('替换素材');
  act(()=>setLocale('en'));
- expect(screen.getByRole('alert').textContent).toBe(task.error);
+ expect(screen.getByRole('alert').querySelector('strong')?.textContent).toBe(task.error);
 });
 it("keeps cancellation locked through cleanup and reveals the artifact only on completed saved output",()=>{
  const cancel=vi.fn(),task={id:'job',phase:'rendering',locked:true,cancelRequested:false,rendered:false,saved:false,progress:{completed:2,total:10}};

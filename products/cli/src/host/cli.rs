@@ -279,7 +279,9 @@ pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Res
         );
     }
     if let (Some(root),Some(document)) = (session["directory"].as_str(),result.get("document").filter(|value| value.is_object())) {
-        crate::cli::set_marker_reminder(&crate::marker_context::snapshot(std::path::Path::new(root),document)?);
+        if let Ok(snapshot) = crate::marker_context::snapshot(std::path::Path::new(root),document) {
+            crate::cli::set_marker_reminder(&snapshot);
+        }
     }
     Ok(result)
 }
@@ -535,12 +537,14 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
     if command=="markers"&&args.first().is_some_and(|arg|arg=="list"){
         let options:Value=args.get(1).map(|value|serde_json::from_str(value)).transpose()?.unwrap_or(json!({}));let mut query=json!({});
         if state["projectType"] == "standard" && options.get("instance").is_some() {
-            bail!("Standard markers use project time and canvas positions, not instances. Use mh marker list without --instance.");
+            bail!("Standard markers have no instance targets. Use mh marker list without --instance.");
         }
         if let Some(id)=options.get("instance"){query["instanceId"]=id.clone();}if let Some(kind)=options.get("kind"){query["kind"]=kind.clone();}
         let mut result=super::domain::markers::list(&state["document"],&state["schema"],&query)?;result["revision"]=state["document"]["revision"].clone();result["buildId"]=state["buildId"].clone();
         crate::marker_context::attachment_files(&fs::canonicalize(&root)?,result["markers"].as_array_mut().context("Invalid marker list")?)?;
-        result["markerSnapshot"] = crate::marker_context::reminder(&crate::marker_context::snapshot(&fs::canonicalize(&root)?, &state["document"])?);
+        let snapshot = crate::marker_context::snapshot(&fs::canonicalize(&root)?, &state["document"])?;
+        result["markerAgentDecides"] = snapshot["markerAgentDecides"].clone();
+        result["markerSnapshot"] = crate::marker_context::reminder(&snapshot);
         result["markerSnapshot"]["complete"] = json!(query.as_object().unwrap().is_empty());
         result["readHint"] = json!(crate::marker_context::reading_hint(&result["markerSnapshot"]));
         return output(&result);

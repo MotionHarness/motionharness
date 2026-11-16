@@ -40,6 +40,7 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
    case 'hub/favorites':latestFavorites.push(body);return route.fulfill({json:{userId:body.accountId,items:[],unavailableTemplateIds:[]}});
    case 'hub/favorite':assert.equal(body.credentialId,'credential-a');return route.fulfill({json:{saved:body.saved}});
    case 'hub/download':downloads++;assert.equal(body.credentialId,'credential-a');grantStarted();await holdOld;return route.fulfill({json:{url:new URL('unexpected-download',home.url).href}});
+   case 'project/pick-path':assert.equal(body.kind,'destination');return route.fulfill({json:{path:'/independent/new-project'}});
    case 'hub/import':imports++;assert.match(body.link,new RegExp('version='+version.id));assert.equal(body.credentialId,'credential-b');
     assert.equal(body.directory,'/independent/new-project');
     return route.fulfill({json:{directory:body.directory,openError:'Simulated Studio launch failure'}});
@@ -68,8 +69,9 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.getByRole('button',{name:'Create and open a local project…'}).click();
  await page.getByRole('button',{name:'Sign in and authorize in browser'}).click();
  await page.getByText('CODE',{exact:true}).waitFor();
- const launchPath=page.getByRole('textbox',{name:/project folder path/i});
- await launchPath.fill('/independent/new-project');
+ await page.getByRole('button',{name:'Choose save location…'}).click();
+ const launchPath=page.getByRole('dialog').getByText('/independent/new-project',{exact:true});
+ await launchPath.waitFor();
  assert.equal(imports+downloads,0,'authorizing does not import before directory confirmation');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Save template',exact:true}).click();
@@ -86,7 +88,7 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.keyboard.press('Escape');
  releaseOld();
  await page.getByRole('button',{name:'Create and open a local project…'}).click();
- assert.equal(await launchPath.inputValue(),'/independent/new-project','keep the directory across same-account credential changes');
+ await launchPath.waitFor(); // Keep the directory across same-account credential changes.
  await page.getByRole('button',{name:'Create and open',exact:true}).click();
  await page.getByText('Simulated Studio launch failure',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Copy Agent instructions for this project'}).click();
@@ -108,8 +110,8 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  let accountId=owner, credential='creator-device', failChoices=false;
  let metadata={title:'Winter package',description:'',license:'CC BY 4.0',attribution:'',externalSourceUrl:'https://github.com/example/example'};
  let draft={id,revision:1,metadata,source:'/original/project',directory:'/managed/publishing-copy',sourceChanged:false,
-  inspection:{originalPackageBytes:2500000,packageBytes:2170000,limitBytes:3000000,items:[]}};
- let attempts=0;
+  inspection:{originalPackageBytes:2500000,packageBytes:2170000,limitBytes:3000000,items:[{path:'assets/snow.png',name:'snow.png',kind:'image',bytes:123}]}};
+ let attempts=0, creates=0, replacements=0;
  const json=(route,value)=>route.fulfill({json:value});
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -127,10 +129,19 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
       entry(templateId,'My winter template',2),
     ]:[entry(otherTemplate,'Another account template',1)]});
    case 'publish/get': assert.equal(body.id,draft.id);return json(route,draft);
+   case 'publish/list':return json(route,{items:[]});
+   case 'project/pick-path':
+    assert(['file','vmg','directory'].includes(body.kind));
+    return json(route,{path:body.kind==='file'?'/selected/new snow.png':body.kind==='vmg'?'/selected/source.vmg':null});
    case 'publish/create':
+    if(creates++===0){assert.equal(body.source,'/selected/source.vmg');return json(route,draft);}
     assert.equal(body.source,'/original/project');
     draft={id:nextId,revision:1,metadata:{...metadata,templateId:null},source:'/original/project',directory:'/managed/next-copy',sourceChanged:false};
     return json(route,draft);
+   case 'publish/preferences':assert.equal(body.preferences.replacements['assets/snow.png'],'/selected/new snow.png');return json(route,draft);
+   case 'publish/process':
+    assert.deepEqual(body.items,[{path:'assets/snow.png',action:'replace',source:'/selected/new snow.png'}]);
+    replacements++;return json(route,draft);
    case 'publish/status':
     assert.equal(body.accountId,owner);assert.equal(body.credentialId,credential);
     draft={...draft,submission:{...draft.submission,state:'published',version:3}};
@@ -164,8 +175,23 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
     return route.continue();
   }
  });
- await page.goto(home.url+'?tab=publish&draft='+id+'&lang=en');
+ await page.goto(home.url+'?tab=publish&lang=en');
+ const create=page.getByRole('button',{name:'Create and inspect publishing copy'});
+ await page.getByRole('button',{name:'Choose project folder…'}).click();
+ await page.getByRole('button',{name:'Choose project folder…'}).waitFor();
+ assert.equal(await create.isDisabled(),true);
+ await page.getByRole('button',{name:'Choose .vmg file…'}).click();
+ await page.getByText('/selected/source.vmg',{exact:true}).waitFor();
+ assert.equal(creates,0);
+ await create.click();
  await page.getByRole('heading',{name:'Winter package'}).waitFor();
+ await page.getByRole('button',{name:'Choose replacement file for snow.png'}).click();
+ await page.getByText('/selected/new snow.png',{exact:true}).waitFor();
+ assert.equal(replacements,0);
+ const processed=page.waitForResponse('**/api/publish/process');
+ await page.getByRole('button',{name:'Replace',exact:true}).click();
+ await processed;
+ assert.equal(replacements,1);
  const target=page.getByRole('combobox',{name:'Submission type'});
  await target.getByRole('option',{name:/My winter template/}).waitFor({state:'attached'});
  assert.equal(await target.getByRole('option',{name:/Old title/}).count(),0);

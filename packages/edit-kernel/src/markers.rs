@@ -12,6 +12,24 @@ const DEFAULT_COLOR: &str = "#169cff";
 pub const MAX_ATTACHMENTS: usize = 6;
 pub fn is_deletion(marker: &Value) -> bool { marker["intent"]["kind"] == "delete-instance" || crate::standard_audio::is_deletion(marker) }
 pub fn is_pro_edit(marker: &Value) -> bool { marker["intent"]["kind"] == "pro-edit" }
+
+fn ordinary_request(marker: &Value) -> bool {
+    marker.get("intent").is_none() && marker["origin"] != "agent"
+}
+
+pub fn can_delegate_resolution(marker: &Value) -> bool {
+    ordinary_request(marker) && marker["onResolve"] == "delete"
+}
+
+fn remove_on_completion(marker: &Value, completion: &Value, agent_decides: bool) -> Result<bool> {
+    if can_delegate_resolution(marker) {
+        if agent_decides { return Ok(completion["decision"] == "delete"); }
+        if completion.get("decision").is_some() {
+            bail!("Agent marker decisions are off; read the marker again before completing");
+        }
+    }
+    Ok(marker["onResolve"] == "delete")
+}
 fn validate_pro_intent(intent: &Value) -> Result<()> {
     if intent["kind"] != "pro-edit" || object(intent)?.keys().any(|key| !["kind","controls"].contains(&key.as_str())) { bail!("Invalid Pro editing request"); }
     if let Some(controls) = intent.get("controls") {
@@ -258,7 +276,7 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
         {
             bail!("Invalid time marker identity");
         }
-        let start = if marker["timeSpace"] == "object" { 0.0 } else { number(&marker["start"])? };
+        let start = if matches!(marker["timeSpace"].as_str(), Some("object" | "none")) { 0.0 } else { number(&marker["start"])? };
         string(&marker["label"])?;
         if marker
             .get("end")
@@ -271,7 +289,7 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
         if marker.get("kind").is_some() {
             bail!("Marker kind is not stored; use color and the project types map");
         }
-        for field in ["origin", "lineageId", "notes"] {
+        for field in ["origin", "lineageId", "notes", "agentComment"] {
             if let Some(value) = marker.get(field) {
                 string(value)?;
             }
@@ -367,19 +385,34 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
             "object" => {
                 if marker.get("target").is_none() || ["start","end","source","anchor"].iter().any(|name|marker.get(*name).is_some()) { bail!("Object markers require a target and have no time or canvas anchor"); }
             }
-            _ => bail!("Marker timeSpace must be project, source or object"),
+            "none" => {
+                if ["start","end","source","target","anchor","context","screenshot","intent"].iter().any(|name|marker.get(*name).is_some()) {
+                    bail!("Unpositioned markers have no time, target, canvas anchor or captured frame");
+                }
+            }
+            _ => bail!("Marker timeSpace must be project, source, object or none"),
         }
     }
     Ok(())
 }
 /// Retain edits across updates. Replacing/deleting a set always names its IDs.
-pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
+pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides: bool) -> Result<()> {
     let operation = crate::string_field(request, "operation")?;
     let (markers, mut types) = annotations(document)?;
     document["timeMarkers"] = json!(markers);
+    if operation == "progress" {
+        let id = string(&request["id"])?;
+        let marker = document["timeMarkers"].get_mut(id).context("Unknown marker progress ID")?;
+        if !ordinary_request(marker) || marker.get("completion").is_some() { bail!("Progress is only available for pending user notes"); }
+        if request["requestVersion"] != request_version(marker) { bail!("Marker instruction changed; read the marker again before reporting progress: {id}"); }
+        let summary = string(&request["summary"])?.trim();
+        if summary.is_empty() { marker.as_object_mut().unwrap().shift_remove("agentComment"); }
+        else { marker["agentComment"] = json!(summary); }
+    }
     if operation == "complete" {
         let completions = request["completions"].as_array().filter(|items| !items.is_empty()).context("Specify marker IDs and request versions to complete")?;
         let mut seen = std::collections::HashSet::new();
+        let mut removals = Vec::with_capacity(completions.len());
         // Check every item before applying any completion or automatic removal.
         for completion in completions {
             let id = string(&completion["id"])?;
@@ -392,16 +425,21 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
             crate::standard_audio::ensure_removed(document,marker)?;
             if !crate::safe_integer(&completion["requestVersion"]) || number(&completion["requestVersion"])? < 0.0 { bail!("Invalid completion request version"); }
             if let Some(summary) = completion.get("summary") { string(summary)?; }
-            if object(completion)?.keys().any(|key| !["id","requestVersion","summary"].contains(&key.as_str())) { bail!("Unknown completion field"); }
+            if object(completion)?.keys().any(|key| !["id","requestVersion","summary","decision"].contains(&key.as_str())) { bail!("Unknown completion field"); }
+            removals.push(marker.get("completion").is_none() && remove_on_completion(marker, completion, agent_decides)?);
         }
-        for completion in completions {
+        for (completion, remove) in completions.iter().zip(removals) {
             let id = string(&completion["id"])?;
-            if document["timeMarkers"][id]["onResolve"] == "delete" {
+            let marker = &mut document["timeMarkers"][id];
+            // A retry of the same completion cannot change a retained result into a deletion.
+            if marker.get("completion").is_some() { continue; }
+            if remove {
                 document["timeMarkers"].as_object_mut().unwrap().shift_remove(id);
             } else {
                 let mut status = json!({"requestVersion":completion["requestVersion"]});
                 if let Some(summary) = completion.get("summary") { status["summary"] = summary.clone(); }
-                document["timeMarkers"][id]["completion"] = status;
+                marker.as_object_mut().unwrap().shift_remove("agentComment");
+                marker["completion"] = status;
             }
         }
     }
@@ -424,7 +462,7 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
             .as_array()
             .context("Specify marker updates")?
         {
-            for name in ["requestVersion", "context", "number"] { if update.get(name).is_some() { bail!("Marker {name} is managed by the editing kernel"); } }
+            for name in ["requestVersion", "context", "number", "agentComment"] { if update.get(name).is_some() { bail!("Marker {name} is managed by the editing kernel"); } }
             if let Some(intent) = update.get("intent").filter(|value| !value.is_null()) { validate_pro_intent(intent)?; }
             if update.get("completion").is_some_and(|value| !value.is_null()) { bail!("Use the complete operation to confirm a marker"); }
             if update.get("space").is_some() {
@@ -471,6 +509,7 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
                 || update.get("completion").is_some_and(Value::is_null) && previous.as_ref().is_some_and(|saved| saved.get("completion").is_some()) {
                 marker["requestVersion"] = json!(number(&document["revision"])? as u64 + 1);
                 marker.as_object_mut().unwrap().shift_remove("completion");
+                marker.as_object_mut().unwrap().shift_remove("agentComment");
             }
             let chosen = color(
                 marker
@@ -495,7 +534,7 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
             types.entry(chosen).or_insert(json!(""));
             document["timeMarkers"][id] = marker;
         }
-    } else if !matches!(operation, "remove" | "complete") {
+    } else if !matches!(operation, "remove" | "complete" | "progress") {
         bail!("Unknown marker operation");
     }
     assign_numbers(document)?;
@@ -542,6 +581,7 @@ pub fn copy_attached(document: &mut Value, from: &str, to: &str) -> Result<()> {
         if marker["target"]["instanceId"] == from { marker["target"]["instanceId"] = json!(to); }
         marker["requestVersion"] = json!(number(&document["revision"])? as u64 + 1);
         marker.as_object_mut().unwrap().shift_remove("completion");
+        marker.as_object_mut().unwrap().shift_remove("agentComment");
         marker.as_object_mut().unwrap().shift_remove("number");
         document["timeMarkers"][string(&id)?] = marker;
     }
@@ -609,7 +649,7 @@ pub fn stale(document: &Value, schema: &Value, marker: &Value) -> Result<bool> {
     )
 }
 pub fn project(document: &Value, schema: &Value, marker: &Value) -> Result<Vec<Projection>> {
-    if marker["timeSpace"] == "object" { return Ok(vec![]); }
+    if matches!(marker["timeSpace"].as_str(), Some("object" | "none")) { return Ok(vec![]); }
     let start = number(&marker["start"])?;
     let end = marker.get("end").map(number).transpose()?.unwrap_or(start);
     if marker["timeSpace"] == "project" {

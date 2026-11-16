@@ -537,7 +537,7 @@ export function CompositionTimeline({
         if(row.property||!selectMarquee)for(const marker of row.markers){const pixel=timelineTimeToPixel(current,marker.time);if(pixel<0||pixel>current.width)continue;items.push({kind:'key',keys:marker.members,bounds:{x:rulerRect.left+pixel*rulerRect.width/current.width-6*scale,y:y+height/2-6*scale,width:12*scale,height:12*scale}});}
       });
       if(aiMarkers?.showTimeline!==false){
-        items.push(...timelineMarkerItems(markerData,current,rulerRect,marker=>marker.timeSpace==='object'?undefined:{y:rulerRect.bottom-20*scale,height:18*scale}));
+        items.push(...timelineMarkerItems(markerData,current,rulerRect,marker=>marker.start===undefined?undefined:{y:rulerRect.bottom-20*scale,height:18*scale}));
         items.push(...timelineMarkerItems(markerData,current,rulerRect,marker=>{const id=markerTimelineLane(document,marker,displayHidden,visibleMarkerInstances);return id?markerRows.get(id):undefined;}));
       }
       return hitTimelineSelection(box,items);

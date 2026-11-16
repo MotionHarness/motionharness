@@ -9,11 +9,11 @@ import {PlaybackNotice} from '../src/components/workspace/PlaybackNotice.js';
 import {WorkspaceErrorNotice} from '../src/components/workspace/WorkspaceErrorNotice.js';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
-it('shares playback, nested pause feedback and complete diagnostics in a themed unscaled stack',()=>{
+it('keeps nested notices in the themed unscaled stack and playback advice inline',()=>{
  const retry=vi.fn(),message='Source failed: Title.tsx:23 expected expression\n    at build (source.js:12)';
  const ui=(theme:'light'|'dark')=><StudioThemeProvider theme={theme} persist={false}><MonitorNotices><div data-mh-scene data-testid="scene" style={{transform:'scale(2)'}}><MonitorNotice>预览已暂停</MonitorNotice></div><PlaybackNotice sequential/><WorkspaceErrorNotice message={message} action={<button onClick={retry}>重试</button>}/></MonitorNotices></StudioThemeProvider>;
  const view=render(ui('light')),scene=screen.getByTestId('scene'),host=view.container.querySelector('[data-slot="notice-viewport"]')!;
- expect(host.querySelectorAll('[data-slot="notice"]')).toHaveLength(3);expect(scene.contains(screen.getByText('预览已暂停'))).toBe(false);
+ expect(host.querySelectorAll('[data-slot="notice"]')).toHaveLength(2);expect(host.contains(screen.getByRole('note',{name:'预览性能提示'}))).toBe(false);expect(scene.contains(screen.getByText('预览已暂停'))).toBe(false);
  expect(host.getAttribute('data-mh-ui-theme')).toBe('light');view.rerender(ui('dark'));expect(host.getAttribute('data-mh-ui-theme')).toBe('dark');expect(screen.getByTestId('scene')).toBe(scene);
  const error=screen.getByRole('alert');expect(error.querySelector('pre')?.textContent).toBe(message);fireEvent.click(within(error).getByRole('button',{name:'重试'}));expect(retry).toHaveBeenCalledOnce();
 });

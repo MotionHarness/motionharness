@@ -106,7 +106,7 @@ mh hook context --agent codex --project /absolute/path/to/project
 完整快照包含 `protocol`、规范化工程路径 `project`、标记集合的内容哈希 `version`、
 `pendingCount`、`complete` 和 `markers`。共享内核筛选未完成的用户请求：
 `origin=agent` 的辅助标记不进入任务集；用户接管后的标记进入；旧工程缺少来源字段
-的标记保守保留；特殊删除请求始终进入。单条请求的 `requestVersion` 仍用于完成校验。
+的标记保守保留；特殊删除请求始终进入。单条请求的 `requestVersion` 仍用于完成校验。待处理请求带上最新 Agent 批注。开启本机 Agent 留删时，涉及普通自动移除标记的快照会带上 `markerAgentDecides`；保留关闭开关时的原完成行为。
 
 快照哈希由稳定排序后的请求内容生成，不由整份工程 revision 生成。参数变化和
 标记纯展示颜色变化不触发补读；新增、修改、完成、取消或恢复请求会改变版本。

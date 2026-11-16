@@ -1,3 +1,5 @@
+import {Popover,PopoverTrigger,PopoverContent} from '@motionharness/ui/popover';
+import {StudioDiagnosticNotice} from './DiagnosticNotice.js';
 import {Download,Redo2,Undo2} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {useStudioI18n} from '../../lib/i18n.js';
@@ -21,7 +23,14 @@ export function WorkspaceActions({undo,redo,openExport,exportLabel='导出',expo
 
 export function SaveIndicator({label,tone,phase,detail}:{detail?:string;label:string;tone:'ok'|'busy'|'warn';phase:StudioSaveState['phase']}){
  const {text}=useStudioI18n();
- return <span role="status" aria-label={text('保存状态')} title={detail??label} className="studio-save-status" data-tone={tone} data-save-phase={phase} data-save-complete={tone==='ok'||undefined}>
-  <i aria-hidden="true"/><span className="studio-save-label">{label}</span>{tone==='ok'&&<span className="studio-save-check" aria-hidden="true">✓</span>}
- </span>;
+ const marker=<><i aria-hidden="true"/><span className="studio-save-label">{label}</span>{tone==='ok'&&<span className="studio-save-check" aria-hidden="true">✓</span>}</>;
+ const attrs={className:'studio-save-status','data-tone':tone,'data-save-phase':phase,'data-save-complete':tone==='ok'||undefined};
+ if(phase==='conflict'||phase==='error')return <Popover>
+  <PopoverTrigger asChild><button type="button" {...attrs} aria-label={label} title={label} data-telemetry-id="studio.save.feedback">{marker}</button></PopoverTrigger>
+  <PopoverContent align="start" className="studio-save-feedback">
+   <StudioDiagnosticNotice title={label} diagnostic={detail}
+    advice={text(phase==='conflict'?'保存前请先核对本机工程和界面里的修改，避免覆盖较新的版本。':'请检查工程目录是否可写，并确认上一次修改是否保存成功，再继续编辑。')}/>
+  </PopoverContent>
+ </Popover>;
+ return <span role="status" aria-label={text('保存状态')} title={detail??label} {...attrs}>{marker}</span>;
 }

@@ -104,7 +104,11 @@ pub fn apply(document: &Value, schema: &Value, operation: &str, request: &Value)
 
 /// Transaction-local UI receipt. Never persisted in authored documents or history.
 pub fn apply_with_occurrences(document: &Value, schema: &Value, operation: &str, request: &Value, occurrences: &mut Vec<Value>) -> Result<Value> {
-    if crate::standard::is_standard(document) { return crate::standard::apply(document, schema, operation, request); }
+    apply_with_marker_policy(document, schema, operation, request, occurrences, false)
+}
+
+pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &str, request: &Value, occurrences: &mut Vec<Value>, agent_decides: bool) -> Result<Value> {
+    if crate::standard::is_standard(document) { return crate::standard::apply_with_marker_policy(document, schema, operation, request, agent_decides); }
     document::validate(document, schema)?;
     if crate::number_field(request, "expectedRevision")? != number(&document["revision"])? {
         bail!("Document changed; inspect the latest values before editing");
@@ -352,7 +356,7 @@ pub fn apply_with_occurrences(document: &Value, schema: &Value, operation: &str,
                 }
             }
         }
-        "markers" => crate::markers::edit(&mut next, schema, request)?,
+        "markers" => crate::markers::edit(&mut next, schema, request, agent_decides)?,
         "instances/delete" => crate::deletion::edit(&mut next, schema, request)?,
         "audio" => crate::audio::edit(&mut next, schema, request)?,
         "elements" => crate::elements::edit(&mut next, schema, request)?,
@@ -388,7 +392,7 @@ pub fn apply_with_occurrences(document: &Value, schema: &Value, operation: &str,
                         input["origin"] = origin.clone();
                     }
                     input["expectedRevision"] = next["revision"].clone();
-                    apply_with_occurrences(&next, schema, kind, &input, occurrences)
+                    apply_with_marker_policy(&next, schema, kind, &input, occurrences, agent_decides)
                 })();
                 next = result.context(crate::errors::Detail::Batch(index + 1))?;
             }

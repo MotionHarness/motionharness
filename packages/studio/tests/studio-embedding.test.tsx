@@ -72,14 +72,14 @@ it('retries the failed playback from the Pro monitor and retains diagnostics unt
  await waitFor(()=>expect(ref.current).not.toBeNull());
  act(()=>playback.failed(new Error('Audio device unavailable')));
  expect(ui.getByRole('alert').textContent).toContain('Audio device unavailable');
- fireEvent.click(ui.getByRole('button',{name:'Retry'}));
+ fireEvent.click(ui.getByRole('button',{name:'Retry preview'}));
  await waitFor(()=>expect(playback.read().view.playing).toBe(true));
  expect(playback.read().view.error).toBe('Audio device unavailable');
  act(()=>playback.started());
  expect(ui.queryByRole('alert')).toBeNull();
 });
 
-it('shows initial build failures in the shared monitor footer and retries without an active scene',async()=>{
+it('shows initial build failures in the shared recovery surface and retries without an active scene',async()=>{
  const f=fixture('startup-retry'),ref=createRef<StudioHandle>();
  f.loadBuild.mockRejectedValueOnce(new Error('Initial build failed\nStartup diagnostic'));
  const view=render(<Studio ref={ref} project={f.project} locale="en"/>),ui=within(view.container);
@@ -87,7 +87,7 @@ it('shows initial build failures in the shared monitor footer and retries withou
  expect(view.container.querySelector('.studio-project-startup [data-monitor-state="error"]')).toBeTruthy();
  expect(view.container.querySelector('.studio-preview-loading')).toBeNull();
  expect(view.container.querySelector('details pre')?.textContent).toContain('Startup diagnostic');
- fireEvent.click(ui.getByRole('button',{name:'Retry'}));
+ fireEvent.click(ui.getByRole('button',{name:'Reopen project'}));
  await waitFor(()=>expect(ref.current).not.toBeNull());
  expect(ui.queryByRole('alert')).toBeNull();expect(f.loadBuild).toHaveBeenCalledTimes(2);
 });

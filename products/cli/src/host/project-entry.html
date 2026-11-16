@@ -28,12 +28,18 @@
     try {
       const response = await fetch(entry + '/open', {method:'POST', signal:AbortSignal.timeout(180000)});
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not open project');
+      if (!response.ok) {
+        const error = new Error(result.error || 'Could not open project');
+        error.reachable = true;
+        throw error;
+      }
       const query = new URLSearchParams(location.search); query.delete('recover');
       location.replace(entry + '/' + (query.size ? '?' + query : '') + location.hash);
     } catch (error) {
       document.getElementById('title').textContent = label('暂时无法打开工程','Unable to open project');
-      document.getElementById('description').textContent = label('请检查本地服务和工程目录，然后重试。','Check the local service and project folder, then try again.');
+      document.getElementById('description').textContent = error.reachable
+        ? label('请确认工程目录仍可访问；若 Agent 已完成源码修改，可把诊断发给它排查。','Make sure the project folder is accessible. If the agent has finished editing, share the diagnostics with it.')
+        : label('请在自己的终端打开工程；如果是 Agent 启动的，请确认它有权限在本机启动 MotionHarness。','Open the project from your own terminal. If an agent started it, check that it can run MotionHarness on your computer.');
       document.getElementById('error').textContent = String(error);
       document.getElementById('details').hidden = false;
       button.textContent = label('重新打开工程','Reopen project');

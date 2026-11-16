@@ -158,7 +158,7 @@ it('rejects host features this environment does not provide', async () => {
   for (const [route, body] of [
     ['exports/start', {}], ['exports/capabilities', undefined], ['assets/import', version], ['assets/replace', version],
     ['assets/library-replace', version], ['assets/device/use', version], ['document/reload', version], ['migrate', version],
-    ['agent-sync', {}], ['project/launch', {}], ['preview/capture', {}], ['checkpoints/create', { label: 'x' }],
+    ['agent-sync', {}], ['project/launch', {}], ['project/pick-path', {kind:'directory'}], ['preview/capture', {}], ['checkpoints/create', { label: 'x' }],
     ['checkpoints/restore', { id: 'x' }], ['studio/audio-layout', {}], ['assets/catalog', undefined],
     ['component/action', { instanceId: id, action: 'grow', time: 0, ...version }],
   ] as const) {

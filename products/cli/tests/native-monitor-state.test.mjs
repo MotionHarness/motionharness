@@ -69,20 +69,43 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
  }),'floating controls stay above the loading background');
  assert.doesNotMatch(await save.innerText(),/预览|Preparing|preview/);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-loading.png')});}
- release();await ready();await page.unrouteAll({behavior:'wait'});
+ release();await ready();
+ const update=page.locator('.studio-monitor-status[data-updated]');await update.waitFor();
+ assert.equal(await update.innerText(),'源码已更新');
+ const updateBox=await update.boundingBox();assert(updateBox);
+ await page.unrouteAll({behavior:'wait'});
  await page.waitForFunction(()=>window.monitorWorkers.some(x=>x.version===2));
  assert.equal(await page.locator('.studio-preview-loading').count(),0);
  assert.equal(await page.evaluate(()=>window.monitorDocument),documentId,'source replacement preserves editor controls');
  await writeFile(entry,'export default function { broken source');
  await page.waitForSelector('[data-monitor-state="error"]');
  assert.equal(await page.locator('.studio-preview-loading').count(),0,'failed initialization stops the ball');
- assert(await page.locator('.studio-monitor-status').isVisible());
+ const notice=page.locator('.studio-monitor-status [data-slot="notice"]');
+ assert(await notice.isVisible());
+ assert.match(await notice.locator('strong').innerText(),/新版源码无法预览/);
+ assert.match(await notice.locator('p').innerText(),/Agent/);
+ assert.equal(await notice.locator('details').getAttribute('open'),null);
  const failureBox=await page.locator('.studio-monitor-status').boundingBox(),controlBox=await page.locator('.studio-stage-float').boundingBox();
  assert(failureBox&&controlBox&&failureBox.y+failureBox.height<=controlBox.y,'error details and retry remain above monitor controls');
+ assert(Math.abs(updateBox.x+updateBox.width-failureBox.x-failureBox.width)<1
+  &&Math.abs(updateBox.y+updateBox.height-failureBox.y-failureBox.height)<1,
+  'source feedback and error details share the same lower-right anchor');
  assert.equal(await page.locator('.studio-reconnect-overlay').count(),0);
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-error.png')});
+ const toggle=page.locator('.studio-monitor-status [data-slot="notice-toggle"]');
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ assert.equal(await notice.isVisible(),false);
+ assert.match(await toggle.innerText(),/新版源码无法预览\s+怎么解决/);
+ const compact=await toggle.boundingBox();
+ assert(compact&&compact.height<=26&&compact.height<failureBox.height&&Math.abs(compact.x+compact.width-failureBox.x-failureBox.width)<1&&Math.abs(compact.y+compact.height-failureBox.y-failureBox.height)<1,
+  'the collapsed notice is one line at the same anchor');
+ if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR)await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-collapsed.png')});
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+ assert(await notice.isVisible());
  await writeFile(entry,type==='standard'?scene(3):composition(3));await ready();
- await page.waitForSelector('[data-monitor-state="normal"]',{state:'attached'});assert.equal(await page.locator('.studio-monitor-status').count(),0);
+ await page.waitForSelector('[data-monitor-state="normal"]',{state:'attached'});assert.equal(await page.locator('.studio-monitor-status [role="alert"]').count(),0);
  assert.equal(await page.locator(type==='standard'?'iframe[data-mh-preview]':'iframe[data-mh-composition-viewport]').count(),1);
  for(let round=0;round<3;round++){
   const restored=await f.run('checkpoint','restore',checkpoint.id,'--project',project);

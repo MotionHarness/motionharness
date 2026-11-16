@@ -1,3 +1,4 @@
+import type { ProjectRecoveryState } from './project-recovery.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
@@ -207,7 +208,7 @@ export interface StudioProps {
   onLocaleChange?(locale: Locale): void;
   onProjectAction?(action: StudioProjectAction, options?: { projectType?: "standard" | "pro" }): void | Promise<void>;
   onContextChange?(context: StudioContext): void;
-  projectRecovery?: { pending: boolean; error?: string; reopen(): Promise<void> };
+  projectRecovery?: ProjectRecoveryState & { reopen(): Promise<void> };
   /** Optional product-owned save UI; server filesystem paths never belong to Studio. */
   projectSave?(context: { locked: boolean; prepare(): Promise<void> }): ReactNode;
   exportDismissal?: ExportDismissal;
@@ -774,7 +775,6 @@ function StudioView({
   const {sequential: framePlayback, changeSequential: changeFramePlayback, slow: slowPlayback} = usePreviewPlayback({
     playing, playback, audio, audioPlayer, fps: previewFramesPerSecond(state.document.settings.fps, previewSettings.frameRate), buildId,
     generation: state.generation, revision: state.document.revision, displayed: displayedRef, displayedAt: displayedAtRef,
-    failed: () => {},
   });
 
   const edit = async (
@@ -990,9 +990,10 @@ function StudioView({
   const targetState=projectSnapshot.state??state;
   const previewResetting=Boolean(projectTransition||targetState.preparing||targetState.sourceCurrent===false||targetState.historyOperation?.kind==='restore'||targetState.generation!==state.generation);
   const previewMounted=!previewResetting&&!targetState.error;
-  const monitor=monitorState({hasFrame:Boolean(previewMounted&&displayed&&displayed.generation===state.generation&&displayed.buildId===buildId),
-    preparing:previewResetting,disconnected:projectSnapshot.connection==='disconnected',
-    error:(projectSnapshot.connection==='disconnected'?(props.projectRecovery?.error??projectSnapshot.error):undefined)||updateError||targetState.error||frameError||playbackView.error});
+  const currentFrame=previewMounted&&displayed?.generation===state.generation&&displayed.buildId===buildId?displayed:undefined;
+  const monitor=monitorState({hasFrame:!!currentFrame,
+    preparing:previewResetting,connection:projectSnapshot.connection==='disconnected'?(props.projectRecovery?.error?props.projectRecovery:projectSnapshot):undefined,
+    sourceError:targetState.error,previewError:updateError||frameError||playbackView.error});
   useLayoutEffect(()=>{if(!previewMounted){setDisplayed(undefined);setFrameError('');setPlaying(false);}},[previewMounted]);
   const retryMonitor=()=>{
     if(projectSnapshot.connection==='disconnected')return (props.projectRecovery?.reopen??(()=>project.reconnect()))();
@@ -1250,6 +1251,9 @@ function StudioView({
   const aiMarkerServices=useMemo<AiMarkerServices>(()=>({
     // Without a request there is no marker sync with Agents.
     request:features.agent?request:undefined,
+    markerAgentDecides:state.uiPreferences?.markerAgentDecides,setMarkerAgentDecides:async enabled=>{
+      await request('studio/preferences',{markerAgentDecides:enabled});await project.refresh();
+    },
     active:aiMarkerActive,locked:editingLocked||Boolean(markerCreation),creationColor,markers:timeMarkers,pendingSaves:markerNotes.saves,selected:markerCreation?[{id:markerCreation.marker.id}]:studioView.selection.markers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,
     add:(location,anchor)=>{
       if(proMarking)return aiMarkerPorts.current.addMarker({...location,intent:{kind:'pro-edit' as const}},anchor);
@@ -1264,7 +1268,7 @@ function StudioView({
     commit:(markers,revision)=>aiMarkerPorts.current.commands.mutate('markers',{operation:'upsert',markers,expectedRevision:revision}),
     error:message=>aiMarkerPorts.current.setError(message),
     manage:()=>aiMarkerPorts.current.setMarkerEditor({view:'manager'}),
-  }),[request,features,proMarking,aiMarkerActive,editingLocked,markerCreation,creationColor,timeMarkers,markerNotes.saves,studioView.selection.markers,showCanvas,showTimeline]);
+  }),[request,project,features,proMarking,aiMarkerActive,editingLocked,markerCreation,creationColor,timeMarkers,markerNotes.saves,studioView.selection.markers,showCanvas,showTimeline,state.uiPreferences?.markerAgentDecides]);
   useEffect(()=>{if(aiMarkerActive)setPlaying(false);},[aiMarkerActive]);
   const {retimeInstances,retimeTarget,graphFocus,setGraphFocus,openRetime,openRetimeCurve,closeRetime,closeAllRetime}=useRetimeControls({
     document:state.document,schema,selection:studioView.selection,time,pause:()=>setPlaying(false),openPro,
@@ -1859,8 +1863,9 @@ function StudioView({
       }
       canvasToolbar={authorSurface("toolbar")}
       canvasOverlay={authorSurface("overlay")}
-      canvasNotice={<><MonitorStatus state={monitor} busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}/>
-        {playing&&slowPlayback&&<PlaybackNotice sequential={framePlayback} canMuteAudio={Boolean(audio)}/>}</>}
+      canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined}
+        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}
+        performanceHint={playing&&slowPlayback&&<PlaybackNotice sequential={framePlayback} canMuteAudio={Boolean(audio)}/>}/>}
 
       canvas={(size, mode) => (
         <fieldset
@@ -2141,7 +2146,7 @@ function StudioView({
           />
         ),
       }}
-      notices={error&&error!==frameError?<WorkspaceErrorNotice message={error}/>:undefined}
+      notices={error&&error!==frameError?<WorkspaceErrorNotice message={error} onDismiss={()=>setError('')}/>:undefined}
       overlays={<>
         {agentDraft?.timelineAnchor&&<PendingTimelineNote key={`${agentDraft.time}:${agentDraft.number}`} pending={agentDraft} locked={editingLocked} types={markerData.types}
           onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}} onCancelPending={()=>setAgentDraft(undefined)} submit={submitAgentNote}
@@ -2218,7 +2223,7 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
           <StudioFeaturesProvider value={studioFeatures(props.product)}>
           {active ? <StudioView key={active.key} initial={active.state} work={active.runtime.build.runtime} schema={active.state.schema} buildId={active.state.buildId}
             resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref} />
-            : <StudioChrome className="studio-project-startup" data-studio-shell="" style={{position:'relative',width:'100%',height:'100%'}}><MonitorStatus state={monitorState({hasFrame:false,error:failure})} retry={()=>retry(value=>value+1)}/></StudioChrome>}
+            : <StudioChrome className="studio-project-startup" data-studio-shell="" style={{position:'relative',width:'100%',height:'100%'}}><MonitorStatus state={monitorState({hasFrame:false,startupError:failure})} retry={()=>retry(value=>value+1)}/></StudioChrome>}
           </StudioFeaturesProvider>
         </StudioThemeProvider>
       </StudioI18nProvider>

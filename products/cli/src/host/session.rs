@@ -606,6 +606,9 @@ impl Session {
         }
         state["projectDirectory"] = json!(self.root);
         state["uiPreferences"] = self.preferences.read().await.clone();
+        if let Ok(agent_decides) = crate::marker_policy::read() {
+            state["uiPreferences"]["markerAgentDecides"] = json!(agent_decides);
+        }
         if state["projectType"] == "standard" {
             state["standardAudioFingerprint"] = json!(super::audio_layout::fingerprint(&state["document"]["audio"]));
             state["standardAudioLayout"] = self.audio_layout.read().await.as_ref()
@@ -766,7 +769,7 @@ impl Session {
         if self.cancel.is_cancelled() {
             bail!("Session is closing");
         }
-        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/studio/publish/create") {
+        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/project/pick-path" | "/api/studio/publish/create") {
             bail!("Practice actions stay in the tutorial");
         }
         if self.publication_preview.is_some() && request.method() == "POST" &&
@@ -1092,6 +1095,9 @@ impl Session {
                 let work = manager.launch(input);
                 return tokio::select! {result=work=>Ok(Json(result?).into_response()),_=self.cancel.cancelled()=>bail!("Session is closing")};
             }
+            if path == "/api/project/pick-path" {
+                return Ok(Json(super::file_picker::pick(input, &self.cancel).await?).into_response());
+            }
             if path == "/api/project/pack" {
                 let _guard = self.mutation.lock().await;
                 self.assert_writer().await?;
@@ -1227,6 +1233,14 @@ impl Session {
                 return Ok(Json(self.store_audio_layout(&input).await?).into_response());
             }
             if path == "/api/studio/preferences" {
+                if let Some(value) = input.get("markerAgentDecides") {
+                    let enabled = value.as_bool().context("Specify whether the Agent should decide marker retention")?;
+                    if input.get("theme").is_some() || input.get("markerDefaultOnResolve").is_some() {
+                        bail!("Save the local marker policy separately from project preferences");
+                    }
+                    crate::marker_policy::set(enabled)?;
+                    return Ok(Json(json!({"markerAgentDecides":enabled})).into_response());
+                }
                 let _guard = self.mutation.lock().await;
                 self.assert_writer().await?;
                 let value = update_studio_preferences(&*self.preferences.read().await, &input)?;
@@ -1293,6 +1307,7 @@ impl Session {
                     || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && completes_pro(item))) {
                     bail!("Complete Pro requests with standalone marker complete and handoff.project / handoff.instanceIds so Studio can open the result");
                 }
+                let agent_decides = crate::marker_policy::for_edit(operation, &input)?;
                 let mut history = self.undo.lock().await.clone();
                 let mut baseline_hash = active.document_hash.clone();
                 let mut imported = None;
@@ -1350,12 +1365,13 @@ impl Session {
                         imported = reference;
                         next
                     } else {
-                        domain::commands::apply_with_occurrences(
+                        domain::commands::apply_with_marker_policy(
                             &active.state["document"],
                             &active.state["schema"],
                             operation,
                             &input,
                             &mut keyframe_occurrences,
+                            agent_decides,
                         )?
                     };
                     self.save_marker_attachments(operation, &input).await?;

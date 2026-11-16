@@ -44,7 +44,7 @@ const scale=()=>{
 
 it('shows the playback hint inside the Standard monitor only while slow playback is running',async()=>{
  await mount();
- const hint=()=>document.querySelector('.studio-monitor-notices [role="note"]');
+ const hint=()=>document.querySelector('.studio-monitor-status [role="note"]');
  act(()=>mocks.playback!.dispatch({type:'play'}));expect(hint()).toBeNull();
  act(()=>mocks.playback!.dispatch({type:'pause'}));
  mocks.previewPlayback.slow=true;mocks.previewPlayback.sequential=true;

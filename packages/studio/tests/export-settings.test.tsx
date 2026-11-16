@@ -16,6 +16,7 @@ function edit(label:string,value:string){const field=input(label);fireEvent.focu
 const settings={width:1280,height:720,fps:30,duration:6.4};
 const plan=async(request:ExportOptions)=>({request,frameCount:Math.ceil(request.duration*request.fps-1e-8),encodedDuration:Math.ceil(request.duration*request.fps-1e-8)/request.fps,targetBitrate:2400000,estimatedBytes:12000});
 function mount(props:Partial<Parameters<typeof ExportSettingsDialog>[0]>={}){return render(<ExportSettingsDialog format="mp4" settings={settings} time={0} plan={plan} start={async()=>{}} close={()=>{}} {...props}/>,{wrapper:SettingsWrapper});}
+const blurMode=(name:'关'|'标准'|'高质量')=>within(screen.getByRole('group',{name:'运动模糊'})).getByRole('button',{name});
 it('shows native image and audio formats while optional encoders are being discovered',async()=>{
  let complete!:(value:unknown)=>void;
  const request:StudioRequest=<T,>()=>new Promise<T>(resolve=>{complete=value=>resolve(value as T);});
@@ -40,22 +41,24 @@ it('submits the export form of the correct Studio when two dialogs are mounted',
  await waitFor(()=>expect(second).toHaveBeenCalledOnce());expect(first).not.toHaveBeenCalled();
 });
 it('does not offer native motion blur when the host has no capability',()=>{
- mount();expect(screen.queryByRole('checkbox',{name:'运动模糊'})).toBeNull();
+ mount();expect(screen.queryByRole('group',{name:'运动模糊'})).toBeNull();
 });
-it('defaults motion blur off, preserves it in the dialog draft, and omits it again when disabled',async()=>{
+it('defaults motion blur off, sends the selected preset, and restores it from the dialog draft',async()=>{
  const draft:{current:import('../src/components/history/ExportSettingsDialog.js').ExportSettingsDraft|undefined}={current:undefined};
  const start=vi.fn(async(_options:ExportOptions)=>{});const first=mount({draft,start,capabilities:{motionBlur:true}});
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledOnce());expect(start.mock.calls[0]?.[0]).not.toHaveProperty('motionBlur');
- fireEvent.click(screen.getByRole('checkbox',{name:'运动模糊'}));
- expect(screen.getByText(/作品已包含运动拖影/)).toBeTruthy();
+ fireEvent.click(blurMode('标准'));
+ fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
+ await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:4}}),undefined));
+ fireEvent.click(blurMode('高质量'));
  first.unmount();mount({draft,start,capabilities:{motionBlur:true}});
- expect(screen.getByRole('checkbox',{name:'运动模糊'}).getAttribute('aria-checked')).toBe('true');
+ expect(blurMode('高质量').getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:8}}),undefined));
- fireEvent.click(screen.getByRole('checkbox',{name:'运动模糊'}));
+ fireEvent.click(blurMode('关'));
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
- await waitFor(()=>expect(start).toHaveBeenCalledTimes(3));expect(start.mock.calls[2]?.[0]).not.toHaveProperty('motionBlur');
+ await waitFor(()=>expect(start).toHaveBeenCalledTimes(4));expect(start.mock.calls[3]?.[0]).not.toHaveProperty('motionBlur');
 });
 it('renders an explicit effect preview without file delivery, invalidates changed settings, and cancels pending work',async()=>{
  const create=vi.spyOn(URL,'createObjectURL').mockReturnValue('blob:test-preview'),revoke=vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});
@@ -63,11 +66,11 @@ it('renders an explicit effect preview without file delivery, invalidates change
  let signal:AbortSignal|undefined;
  const renderPreview=vi.fn(async(_request:ExportOptions,_selection:unknown,abort:AbortSignal)=>{signal=abort;return {blob:new Blob(['png']),format:'png' as const};});
  const view=mount({start,chooseDestination:choose,renderPreview,capabilities:{motionBlur:true}});
- fireEvent.click(screen.getByRole('checkbox',{name:'运动模糊'}));
+ fireEvent.click(blurMode('标准'));
  fireEvent.click(screen.getByRole('button',{name:'预览当前帧效果'}));
  await screen.findByAltText('导出效果');expect(start).not.toHaveBeenCalled();expect(choose).not.toHaveBeenCalled();
- expect(renderPreview).toHaveBeenCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:8}}),{kind:'frame',time:0},expect.any(AbortSignal),expect.any(Function));
- fireEvent.click(screen.getByRole('checkbox',{name:'运动模糊'}));expect(screen.queryByAltText('导出效果')).toBeNull();
+ expect(renderPreview).toHaveBeenCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:4}}),{kind:'frame',time:0},expect.any(AbortSignal),expect.any(Function));
+ fireEvent.click(blurMode('高质量'));expect(screen.queryByAltText('导出效果')).toBeNull();
  renderPreview.mockImplementation(async(_request,_selection,abort)=>{signal=abort;await new Promise<void>((_resolve,reject)=>abort.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));return {blob:new Blob(),format:'png'};});
  fireEvent.click(screen.getByRole('button',{name:'预览当前帧效果'}));await screen.findByRole('button',{name:'取消预览'});
  fireEvent.click(screen.getByRole('button',{name:'取消预览'}));await waitFor(()=>expect(signal?.aborted).toBe(true));
@@ -196,16 +199,16 @@ it.each(['completed','failed','cancelled'] as const)('observes an existing task 
 it('keeps image, audio and video output settings separate when switching formats',async()=>{
  const start=vi.fn(async(_options:ExportOptions)=>{});mount({start,capabilities:{formats:['mp4','png','gif','apng','wav','png-sequence'],motionBlur:true,hevc:true}});
  expect(screen.queryByRole('button',{name:'导出动态 WebP'})).toBeNull();
- fireEvent.click(screen.getByRole('checkbox',{name:'运动模糊'}));
+ fireEvent.click(blurMode('标准'));
  fireEvent.click(screen.getByRole('button',{name:'导出 GIF 动图'}));
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'gif',fps:20,alpha:'straight'}),undefined));
  fireEvent.click(screen.getByRole('button',{name:'导出 WAV 混音'}));
- expect(screen.queryByRole('checkbox',{name:'运动模糊'})).toBeNull();expect(screen.queryByRole('combobox',{name:'导出分辨率'})).toBeNull();
+ expect(screen.queryByRole('group',{name:'运动模糊'})).toBeNull();expect(screen.queryByRole('combobox',{name:'导出分辨率'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start.mock.calls.at(-1)?.[0].format).toBe('wav'));
  expect(start.mock.calls.at(-1)?.[0]).not.toHaveProperty('motionBlur');
  fireEvent.click(screen.getByRole('button',{name:'导出 PNG 序列'}));
- expect(screen.getByRole('checkbox',{name:'运动模糊'}).getAttribute('aria-checked')).toBe('true');
+ expect(blurMode('标准').getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(screen.getByRole('button',{name:'导出 MP4'}));expect(screen.getByRole('combobox',{name:'视频编码'})).toBeTruthy();
 });
