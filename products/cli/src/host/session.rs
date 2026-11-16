@@ -668,10 +668,10 @@ impl Session {
         metas: &str,
     ) -> Result<String> {
         let platform = self.platform.read().await;
-        let title = if entry == Some("export") {
-            "MotionHarness Export"
-        } else {
-            "MotionHarness Studio"
+        let title = match entry {
+            Some("export") => "MotionHarness Export",
+            Some("frame") => "MotionHarness Preview",
+            _ => "MotionHarness Studio",
         };
         let version = env!("CARGO_PKG_VERSION");
         let studio_base = self.studio_base.lock().unwrap().as_ref().map(|base| super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state.and_then(|state| state["document"]["title"].as_str()))).unwrap_or_else(|| self.base.clone());
@@ -697,8 +697,15 @@ impl Session {
         if entry == Some("execution") && state.is_some_and(|state| state["schema"]["projectType"] == "standard") {
             body.push_str("<style>html,body{width:100%;height:100%}</style>");
         }
+        if entry == Some("frame") && state.is_some_and(|state| state["schema"]["projectType"] == "standard") {
+            // Match the Standard scene iframe; a transparent scene captures
+            // against Chrome's usual white page background.
+            body.push_str("<style>html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}</style>");
+        }
         body.push_str(if entry == Some("export") {
             "</head><body style=\"margin:0;background:#111827\"><div id=\"root\"></div>"
+        } else if entry == Some("frame") {
+            "</head><body style=\"margin:0;overflow:hidden\"><div id=\"root\"></div>"
         } else {
             "</head><body style=\"margin:0\"><div id=\"root\"></div>"
         });
@@ -847,6 +854,9 @@ impl Session {
                     "text/html",
                     self.html(None, None, "").await?.into_bytes(),
                 ));
+            }
+            if let Some(generation) = path.strip_prefix("/preview/frame/") {
+                return self.preview_frame_page(generation, false).await;
             }
             if let Some(path) = path.strip_prefix("/platform/") {
                 return serve_file(&self.scratch.path().join("platform"), path).await;

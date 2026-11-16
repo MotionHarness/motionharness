@@ -356,6 +356,56 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
             _ => bail!("Usage: mh studio sessions | control --file <request.json> [--project <directory>]"),
         };
     }
+    if command == "preview" {
+        let options: Value = serde_json::from_str(argument(args, 0)?)?;
+        let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+        let mut retry = super::preview::split_retry(&options, &root, None, false).unwrap_or_else(|| format!("mh preview --project {} {}{}", quote(&super::files::display_path(&root)),
+            if let Some(times) = options["times"].as_str() { format!("--times {}", quote(times)) }
+            else { format!("--time {} --output {}", quote(options["time"].as_str().unwrap_or("0")), quote(options["output"].as_str().unwrap_or("frame.png"))) },
+            if options["contact-sheet"] == true {
+                format!(" --contact-sheet{}", options["columns"].as_str().map(|columns| format!(" --columns {}", quote(columns))).unwrap_or_default())
+            } else { String::new() }));
+        let state = project_request(&session, "preview/prepare", Some(json!({})))
+            .map_err(|error| super::preview::failure(error, None, retry.clone()))?;
+        if let Some(split) = super::preview::split_retry(&options, &root, state["document"]["settings"]["duration"].as_f64(), false) { retry = split; }
+        if let Some(times) = options["times"].as_str() {
+            let directory = match options["output-dir"].as_str() {
+                Some(path) => absolute(path)?,
+                None => root.join(".tmp/previews").join(uuid::Uuid::new_v4().to_string()),
+            };
+            let columns = options["columns"].as_str().map(str::parse::<u64>).transpose().context("--columns requires an integer from 1 to 8")?.unwrap_or(4);
+            if !(1..=8).contains(&columns) { bail!("--columns requires an integer from 1 to 8"); }
+            let manifest_path = directory.join("manifest.json");
+            let mut claimed = false;
+            let manifest = super::preview::sequence(&session, &state, serde_json::from_str(times)?, &directory, options["contact-sheet"] == true, columns, &mut claimed)
+                .map_err(|error| super::preview::failure(error, (claimed && manifest_path.exists()).then_some(manifest_path.as_path()), retry.clone()))?;
+            output(&super::preview::cli_view(&manifest))?;
+            if manifest["complete"] != true {
+                let error = super::preview::error(manifest["errorCode"].as_str().unwrap_or("preview_failed"), manifest["error"].as_str().unwrap_or("Preview sequence failed"));
+                return Err(super::preview::failure(error, Some(&manifest_path), retry));
+            }
+            return Ok(());
+        }
+        let time = numeric(options["time"].as_str().context("--time is required")?)?;
+        let destination = absolute(options["output"].as_str().context("--output is required")?)?;
+        let format = destination
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("png")
+            .to_ascii_lowercase();
+        let result = project_request(
+            &session,
+            "preview/capture",
+            Some(
+                json!({"time":time,"format":format,"expectedRevision":state["document"]["revision"],"expectedBuildId":state["buildId"]}),
+            ),
+        ).map_err(|error| super::preview::failure(error, None, retry.clone()))?;
+        let mut saved = super::preview::save_frame(result, &destination)
+            .map_err(|error| super::preview::failure(error, None, retry))?;
+        saved["audio"] = json!("not-applicable");
+        saved["studioUrl"] = session["url"].clone();
+        return output(&saved);
+    }
     let state = project_request(&session, "state", None)?;
     if command == "checkpoint" {
         let operation = args.first().map(String::as_str).unwrap_or("list");
@@ -409,56 +459,6 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
             json!({"instanceId":argument(args,0)?,"parameter":argument(args,1)?,"name":path,"base64":base64::engine::general_purpose::STANDARD.encode(fs::read(&path)?)}),
             json!({}),
         );
-    }
-    if command == "preview" {
-        let options: Value = serde_json::from_str(argument(args, 0)?)?;
-        let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-        let mut retry = super::preview::split_retry(&options, &root, None, false).unwrap_or_else(|| format!("mh preview --project {} {}{}", quote(&super::files::display_path(&root)),
-            if let Some(times) = options["times"].as_str() { format!("--times {}", quote(times)) }
-            else { format!("--time {} --output {}", quote(options["time"].as_str().unwrap_or("0")), quote(options["output"].as_str().unwrap_or("frame.png"))) },
-            if options["contact-sheet"] == true {
-                format!(" --contact-sheet{}", options["columns"].as_str().map(|columns| format!(" --columns {}", quote(columns))).unwrap_or_default())
-            } else { String::new() }));
-        let state = project_request(&session, "preview/prepare", Some(json!({})))
-            .map_err(|error| super::preview::failure(error, None, retry.clone()))?;
-        if let Some(split) = super::preview::split_retry(&options, &root, state["document"]["settings"]["duration"].as_f64(), false) { retry = split; }
-        if let Some(times) = options["times"].as_str() {
-            let directory = match options["output-dir"].as_str() {
-                Some(path) => absolute(path)?,
-                None => root.join(".tmp/previews").join(uuid::Uuid::new_v4().to_string()),
-            };
-            let columns = options["columns"].as_str().map(str::parse::<u64>).transpose().context("--columns requires an integer from 1 to 8")?.unwrap_or(4);
-            if !(1..=8).contains(&columns) { bail!("--columns requires an integer from 1 to 8"); }
-            let manifest_path = directory.join("manifest.json");
-            let mut claimed = false;
-            let manifest = super::preview::sequence(&session, &state, serde_json::from_str(times)?, &directory, options["contact-sheet"] == true, columns, &mut claimed)
-                .map_err(|error| super::preview::failure(error, (claimed && manifest_path.exists()).then_some(manifest_path.as_path()), retry.clone()))?;
-            output(&super::preview::cli_view(&manifest))?;
-            if manifest["complete"] != true {
-                let error = super::preview::error(manifest["errorCode"].as_str().unwrap_or("preview_failed"), manifest["error"].as_str().unwrap_or("Preview sequence failed"));
-                return Err(super::preview::failure(error, Some(&manifest_path), retry));
-            }
-            return Ok(());
-        }
-        let time = numeric(options["time"].as_str().context("--time is required")?)?;
-        let destination = absolute(options["output"].as_str().context("--output is required")?)?;
-        let format = destination
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or("png")
-            .to_ascii_lowercase();
-        let result = project_request(
-            &session,
-            "preview/capture",
-            Some(
-                json!({"time":time,"format":format,"expectedRevision":state["document"]["revision"],"expectedBuildId":state["buildId"]}),
-            ),
-        ).map_err(|error| super::preview::failure(error, None, retry.clone()))?;
-        let mut saved = super::preview::save_frame(result, &destination)
-            .map_err(|error| super::preview::failure(error, None, retry))?;
-        saved["audio"] = json!("not-applicable");
-        saved["studioUrl"] = session["url"].clone();
-        return output(&saved);
     }
     if command == "render-status" {
         return output(&super::exports::cli_status(&state["export"]));

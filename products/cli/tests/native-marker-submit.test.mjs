@@ -11,7 +11,7 @@ const proSource=`import {defineComponent,defineComposition,field,useTime} from '
 const Scene=defineComponent({id:'scene',parameters:{late:field.text({label:'Late colour',default:'#0000ff'})},component({late}){const time=useTime();return <div style={{width:160,height:90,background:time<1?'#ff0000':late}}/>;}});
 export default defineComposition({id:'capture',component:Scene,width:160,height:90,duration:3,fps:30});`;
 const standardSource=`export default function({root}){const scene=document.createElement('div');Object.assign(scene.style,{width:'100%',height:'100%'});root.append(scene);return {prepareFrame(time){scene.style.background=time<1?'#ff0000':'#0000ff';},dispose(){scene.remove();}};}`;
-function pixel(frame){const png=PNG.sync.read(Buffer.from(frame.base64,'base64')),at=(Math.floor(png.height/2)*png.width+Math.floor(png.width/2))*4;return [...png.data.subarray(at,at+4)];}
+function pixel(frame){const png=PNG.sync.read(Buffer.from(frame.base64,'base64'));assert.deepEqual([png.width,png.height],[160,90]);const at=(45*png.width+80)*4;return [...png.data.subarray(at,at+4)];}
 
 for(const type of ['standard','pro'])test(`${type}: marker submission folds the composer before slow capture and keeps saves retryable`,{timeout:180000},async t=>{
  let release;t.after(()=>release?.());
@@ -32,8 +32,16 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
  const profiles=(await readdir(session.scratch)).filter(name=>name.startsWith('chrome-'));
  assert.equal(profiles.length,1,'captures share the existing session browser');
  const port=Number((await readFile(join(session.scratch,profiles[0],'DevToolsActivePort'),'utf8')).split('\n')[0]);
- const targets=()=>fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json()).then(items=>items.filter(item=>item.url.includes('telemetry=preview')).map(item=>item.id));
+ const capturePages=()=>fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json()).then(items=>items.filter(item=>item.type==='page'&&item.url.includes('/preview/frame/')));
+ const targets=async()=>(await capturePages()).map(item=>item.id);
  const first=await targets();assert.equal(first.length,1);
+ const [capturePage]=await capturePages();
+ assert.equal(new URL(capturePage.url).hostname,type==='standard'?'localhost':'127.0.0.1','Standard keeps its read-only preview origin');
+ assert.deepEqual((await state()).studioSessions,[],'capture does not mount or attach Studio');
+ if(type==='standard'){
+  const previewApi=new URL(session.sessionUrl+'/api/state');previewApi.hostname='localhost';
+  assert.equal((await fetch(previewApi)).status,403,'a Standard capture cannot read project APIs');
+ }
  assert.deepEqual(pixel(await capture(1.5)),[0,0,255,255]);assert.deepEqual(await targets(),first,'reuse the loaded capture page');
  const sequence=await post('preview/capture',{times:[1.5,.2],format:'png',contactSheet:true,expectedBuildId:current.buildId,expectedRevision:current.document.revision});
  assert.equal(sequence.complete,true);assert.deepEqual(sequence.frames.map(pixel),[[0,0,255,255],[255,0,0,255]]);assert(sequence.contactSheet.base64);

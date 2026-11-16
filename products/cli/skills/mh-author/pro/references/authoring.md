@@ -834,9 +834,8 @@ Use `mh studio sessions --project <project>` to inspect connected Studio tabs. E
 `clientId` and transient `state`: view revision, build/data version, playback,
 viewport, timeline and stable instance/keyframe selection. `preview.displayed`
 is a separate prepared-frame receipt; applying a command does not imply the new
-frame has finished rendering. An independent `mh preview` may appear as a capture
-session; it never controls the user's interactive session and is excluded from
-implicit Studio control targeting.
+frame has finished rendering. An independent `mh preview` uses a frame renderer
+without joining or moving any Studio session.
 
 For an authorized playback diagnostic, use the focused commands:
 

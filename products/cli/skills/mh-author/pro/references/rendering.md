@@ -11,10 +11,10 @@ register asynchronous drawing with the Scene. Honor the supplied AbortSignal;
 await work that contributes to a frame. Canvas callbacks receive logical dimensions
 and actual pixel dimensions so higher-resolution exports preserve layout.
 
-`mh preview --time <seconds> --output <output.png>` checks the visible frame and reports
-current source/data. It waits for the current source to compile and activate before
-capture, then returns only after the image is saved. No sleep or status polling is
-needed after editing source. Build errors, pending migrations and external data
+`mh preview --time <seconds> --output <output.png>` renders the requested project
+frame and reports current source/data. It waits for the current source to compile
+and activate before capture, then returns only after the image is saved. No sleep
+or status polling is needed after editing source. Build errors, pending migrations and external data
 conflicts return a diagnosis instead of a frame from old source.
 
 For several poses, `mh preview --times '[0.4,2.15,3.5,4]' --contact-sheet`

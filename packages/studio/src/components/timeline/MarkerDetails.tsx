@@ -20,7 +20,7 @@ import {MarkerTargetPicker} from './MarkerTargetPicker.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionSchema} from '@motionharness/sdk';
 import {markerTargetIdentity} from '../../studio/ai-markers.js';
-import {markerAttachmentIdentity,markedFrameFile,prepareMarkerAttachment,savedMarkerAttachments,type MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
+import {markerAttachmentIdentity,markerCaptureTimeoutMs,markedFrameFile,prepareMarkerAttachment,savedMarkerAttachments,type MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
 import {MarkerAttachmentStrip,MarkerAttachmentPicker,type MarkerAttachmentAccess} from './MarkerAttachments.js';
 import {useMarkerAttachments} from '../../studio/useMarkerAttachments.js';
 import {MarkerAttachmentFeedback} from '../markers/MarkerAttachmentFeedback.js';
@@ -67,7 +67,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  useEffect(()=>{
   const time=marker.start;
   if(!creation||!captureFrame||marker.timeSpace!=='project'||typeof time!=='number')return;
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),markerCaptureTimeoutMs);
   const current:{time:number;work:Promise<void>;draft?:MarkerAttachmentDraft}={time,work:Promise.resolve()};
   frame.current=current;setCapturingFrame(true);
   current.work=(async()=>{

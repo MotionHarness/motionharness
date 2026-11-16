@@ -5,6 +5,7 @@ import {markerTone} from '../components/markers/MarkerToken.js';
 import {emitStudioTelemetry} from './ui-telemetry.js';
 
 export const markerAttachmentLimits = {count:6,bytes:10*1024*1024} as const;
+export const markerCaptureTimeoutMs = 30_000;
 
 export type MarkerAttachmentDraft={
  reference:MarkerAttachment;
@@ -36,7 +37,7 @@ export const markerFrameCapture=(request:ProjectRequest,read:()=>{buildId:string
 /** Input-row notes use the same optional marked frame as the detail editor. */
 export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string):Promise<MarkerAttachmentDraft|undefined>{
  try{
-  const {image,width}=await capture(time,AbortSignal.any([AbortSignal.timeout(10000),...(signal?[signal]:[])]));
+  const {image,width}=await capture(time,AbortSignal.any([AbortSignal.timeout(markerCaptureTimeoutMs),...(signal?[signal]:[])]));
   if(signal?.aborted)return;
   const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor,width,...(color?{color}:{})}));
   if(draft.url)URL.revokeObjectURL(draft.url);

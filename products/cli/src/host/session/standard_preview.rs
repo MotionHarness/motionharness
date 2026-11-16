@@ -9,6 +9,9 @@ impl Session {
             let directory = self.builds.read().await.get(generation).cloned().context("Preview build expired")?;
             return serve_file(&directory, file).await;
         }
+        if let Some(generation) = path.strip_prefix("/preview/frame/") {
+            return self.preview_frame_page(generation, true).await;
+        }
         let generation = path.strip_prefix("/preview/").context("Unknown preview route")?;
         if !self.builds.read().await.contains_key(generation) { bail!("Preview build expired"); }
         let parent_origin = self.url.strip_suffix(&self.base).context("Invalid project URL")?;

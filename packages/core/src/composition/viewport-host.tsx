@@ -40,7 +40,7 @@ export interface ViewportFrameInput {
   pixelRatio: number;
   transparent?: boolean;
   doubleBuffered?: boolean;
-  source: CompositionViewportSource;
+  source: Pick<CompositionViewportSource, 'assets' | 'assetUrl'>;
 }
 export interface ViewportFrameBridge {
   metrics?(read: () => MetricSession | undefined): void;
