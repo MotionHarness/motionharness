@@ -919,6 +919,9 @@ mod tests {
             for purpose in fixture["purposes"].as_array().unwrap() {
                 validate("export.completed", None, json!({"source":"studio","project_type":"standard","purpose":purpose,"export_format":format}));
             }
+            for range in fixture["exportRanges"].as_array().unwrap() {
+                validate("export.completed", None, json!({"source":"cli","project_type":"pro","purpose":"delivery","export_format":format,"export_range":range}));
+            }
         }
         for name in fixture["workflowEvents"].as_array().unwrap() {
             validate(name.as_str().unwrap(), None, json!({"source":"system"}));

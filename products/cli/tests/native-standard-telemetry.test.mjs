@@ -31,5 +31,12 @@ test('Standard reports real controls, one right click, first frame and separate 
  await f.until(()=>events().some(event=>event.event_name==='export.completed'&&event.operation_id===preview.id),'export preview telemetry',15000);
  const delivery=events().find(event=>event.event_name==='export.completed'&&event.operation_id!==preview.id);assert.equal(delivery.source,'cli');assert.equal(delivery.purpose,'delivery');
  const previewEvent=events().find(event=>event.event_name==='export.completed'&&event.operation_id===preview.id);assert.equal(previewEvent.source,'studio');assert.equal(previewEvent.purpose,'preview_frame');
+ assert.equal(delivery.export_range,'frame');assert.equal(previewEvent.export_range,'frame');
+ const completed=new Set(events().filter(event=>event.event_name==='export.completed').map(event=>event.operation_id));
+ await f.run('render',join(f.root,'full.wav'),'--project',project);
+ await f.run('render',join(f.root,'part.wav'),'--json','{"start":0,"duration":0.5}','--project',project);
+ await f.until(()=>events().filter(event=>event.event_name==='export.completed'&&!completed.has(event.operation_id)).length===2,'audio export telemetry',15000);
+ const audio=events().filter(event=>event.event_name==='export.completed'&&!completed.has(event.operation_id));
+ assert.deepEqual(audio.map(event=>[event.export_format,event.purpose,event.export_range]).sort(),[['wav','delivery','full'],['wav','delivery','partial']]);
  await page.close();assert.deepEqual(errors,[]);
 });

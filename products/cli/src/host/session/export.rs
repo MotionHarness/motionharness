@@ -54,6 +54,17 @@ fn preview_request(settings: &Value, request: &Value, preview: &Value) -> Result
     Ok((request, json!({"kind":kind,"time":time,"rangeStart":lower,"rangeEnd":upper})))
 }
 
+/// Telemetry fact for how much of the timeline an export samples. A single
+/// sample is a still; otherwise the planned range is compared with the work.
+fn export_range(plan: &Value, composition_duration: Option<f64>) -> Option<&'static str> {
+    if plan["frameCount"].as_f64() == Some(1.0) { return Some("frame"); }
+    let start = plan["request"]["start"].as_f64()?;
+    let end = start + plan["request"]["duration"].as_f64()?;
+    let total = composition_duration?;
+    let tolerance = 1e-6 * total.max(1.0);
+    Some(if start <= tolerance && end >= total - tolerance { "full" } else { "partial" })
+}
+
 impl Session {
     pub(super) async fn verify_export(&self, id: &str) -> Result<()> {
         let inputs = self.exports.lock().await.job(id)?.inputs.originals.clone();
@@ -141,6 +152,7 @@ impl Session {
                 let assets = self.assets.lock().await;
                 for reference in &inputs { assets.verify(reference).context("Original asset is unavailable for export")?; }
             }
+            let composition_duration = snapshot["document"]["settings"]["duration"].as_f64();
             snapshot["exportPreview"] = preview;
             snapshot["recordPerformance"] = json!(input["recordPerformance"] == true);
             let job =
@@ -176,7 +188,7 @@ impl Session {
             self.exporting.store(true, Ordering::SeqCst);
             let id = job["id"].as_str().unwrap().to_owned();
             let purpose = match input["preview"]["kind"].as_str() { Some("frame") => "preview_frame", Some("clip") => "preview_clip", _ if input["owner"].as_str().is_some_and(|owner| owner.starts_with("bridge-davinci:")) => "bridge", _ => "delivery" };
-            let mut telemetry = json!({"source":source,"operation_id":id,"parent_operation_id":telemetry_parent,"purpose":purpose,"export_format":job["request"]["format"],"codec":job["request"]["codec"],"alpha":job["request"]["alpha"],"width":job["request"]["width"],"height":job["request"]["height"],"fps":job["request"]["fps"],"frame_count":job["plan"]["frameCount"]});
+            let mut telemetry = json!({"source":source,"operation_id":id,"parent_operation_id":telemetry_parent,"purpose":purpose,"export_format":job["request"]["format"],"codec":job["request"]["codec"],"alpha":job["request"]["alpha"],"width":job["request"]["width"],"height":job["request"]["height"],"fps":job["request"]["fps"],"frame_count":job["plan"]["frameCount"],"export_range":export_range(&job["plan"],composition_duration)});
             if source == "cli" { if let Some(agent) = input["initiator"]["name"].as_str().filter(|agent| ["codex","claude-code","gemini-cli","github-copilot","cursor","opencode","pi","qwen-code","kimi-code","trae","codebuddy","workbuddy","doubao-work","qwen-office"].contains(agent)) { telemetry["agent_name"] = json!(agent); } }
             crate::telemetry::record_project(&self.root, &self.id, "export.started", telemetry.clone());
             let session = self.clone();
@@ -511,6 +523,30 @@ mod finalization_tests {
             assert!(!path.exists());
             assert!(files::json(&journal)?["pendingCleanup"].get(id).is_none());
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn export_range_separates_stills_partial_ranges_and_full_timelines() -> Result<()> {
+        let settings = json!({"width":64,"height":48,"fps":30,"duration":3});
+        let range = |options: Value| -> Result<Option<&'static str>> {
+            Ok(export_range(&domain::export_plan::plan(&settings, &options)?, Some(3.0)))
+        };
+        assert_eq!(range(json!({"format":"png","start":1.5}))?, Some("frame"));
+        assert_eq!(range(json!({"format":"mp4","start":1,"duration":1.0/30.0}))?, Some("frame"));
+        assert_eq!(range(json!({"format":"mp4"}))?, Some("full"));
+        assert_eq!(range(json!({"format":"wav"}))?, Some("full"));
+        assert_eq!(range(json!({"format":"png-sequence","start":0,"duration":3}))?, Some("full"));
+        assert_eq!(range(json!({"format":"mp4","start":1}))?, Some("partial"));
+        assert_eq!(range(json!({"format":"mp4","duration":2}))?, Some("partial"));
+        assert_eq!(range(json!({"format":"wav","start":0.5,"duration":1}))?, Some("partial"));
+        let full = domain::export_plan::plan(&settings, &json!({"format":"mp4"}))?;
+        assert_eq!(export_range(&full, None), None);
         Ok(())
     }
 }

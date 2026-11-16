@@ -40,7 +40,8 @@
     "alpha",
     "item_count",
     "attachment_count",
-    "target_agent"
+    "target_agent",
+    "export_range"
   ],
   "commands": [
     "telemetry status",
@@ -219,6 +220,11 @@
     "preview_frame",
     "preview_clip",
     "bridge"
+  ],
+  "exportRanges": [
+    "full",
+    "partial",
+    "frame"
   ],
   "workflowEvents": [
     "project.failed",
