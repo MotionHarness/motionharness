@@ -71,58 +71,142 @@ pub(crate) fn detect_agent() -> &'static str {
     for (key, name) in [("CODEX_THREAD_ID", "codex"), ("CLAUDECODE", "claude-code"), ("GEMINI_CLI", "gemini-cli")] {
         if std::env::var_os(key).is_some() { return name; }
     }
-    #[cfg(unix)]
-    {
-        let mut pid = unsafe { libc::getppid() };
-        for _ in 0..5 {
-            if pid <= 1 {
-                break;
+    ancestor_agent().unwrap_or("unknown")
+}
+
+/// Maps an ancestor process name to an agent. Accepts a bare name or a path
+/// with either separator, and ignores case and a Windows `.exe` suffix.
+fn agent_for_command(command: &str) -> &'static str {
+    let command = command.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
+    match command.strip_suffix(".exe").unwrap_or(&command) {
+        "codex" | "codex-app" => "codex",
+        "claude" => "claude-code",
+        "gemini" => "gemini-cli",
+        "copilot" | "github-copilot" => "github-copilot",
+        "cursor-agent" => "cursor",
+        "opencode" => "opencode",
+        "pi" => "pi",
+        "qwen" => "qwen-code",
+        "kimi" => "kimi-code",
+        "trae-agent" => "trae",
+        "codebuddy" | "cbc" => "codebuddy",
+        "workbuddy" => "workbuddy",
+        "doubao-work" => "doubao-work",
+        "qwen-office" => "qwen-office",
+        _ => "unknown",
+    }
+}
+
+/// Number of ancestor processes inspected above the CLI.
+const AGENT_ANCESTOR_DEPTH: usize = 5;
+
+#[cfg(unix)]
+fn ancestor_agent() -> Option<&'static str> {
+    let mut pid = unsafe { libc::getppid() };
+    for _ in 0..AGENT_ANCESTOR_DEPTH {
+        if pid <= 1 {
+            break;
+        }
+        let output = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "ppid=", "-o", "comm="])
+            .output()
+            .ok()?;
+        let row = String::from_utf8(output.stdout).ok()?;
+        let mut parts = row.trim().splitn(2, char::is_whitespace);
+        let parent = parts.next().and_then(|value| value.parse::<i32>().ok())?;
+        let name = agent_for_command(parts.next().unwrap_or_default());
+        if name != "unknown" {
+            return Some(name);
+        }
+        pid = parent;
+    }
+    None
+}
+
+#[cfg(windows)]
+fn ancestor_agent() -> Option<&'static str> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
+            Threading::GetCurrentProcessId,
+        },
+    };
+    // One snapshot gives a consistent view of every process's parent and
+    // executable name, so no helper process is needed per ancestor.
+    let mut processes = std::collections::HashMap::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = Process32FirstW(snapshot, &mut entry) != 0;
+        while found {
+            let length = entry.szExeFile.iter().position(|&unit| unit == 0).unwrap_or(entry.szExeFile.len());
+            processes.insert(entry.th32ProcessID, (entry.th32ParentProcessID, String::from_utf16_lossy(&entry.szExeFile[..length])));
+            found = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    walk_process_ancestors(unsafe { GetCurrentProcessId() }, &processes, created_no_later_than)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn ancestor_agent() -> Option<&'static str> {
+    None
+}
+
+/// Walks recorded parent links from `process`. Windows keeps a parent's ID
+/// after the parent exits, and the ID may be reused by an unrelated process,
+/// so each step must confirm that the parent did not start after its child.
+#[cfg(any(windows, test))]
+fn walk_process_ancestors(
+    mut process: u32,
+    processes: &std::collections::HashMap<u32, (u32, String)>,
+    parent_precedes: impl Fn(u32, u32) -> bool,
+) -> Option<&'static str> {
+    for _ in 0..AGENT_ANCESTOR_DEPTH {
+        let &(parent, _) = processes.get(&process)?;
+        if parent == 0 || parent == process || !parent_precedes(parent, process) {
+            return None;
+        }
+        let (_, command) = processes.get(&parent)?;
+        let name = agent_for_command(command);
+        if name != "unknown" {
+            return Some(name);
+        }
+        process = parent;
+    }
+    None
+}
+
+/// Reports whether `parent` started no later than `child`. When either start
+/// time cannot be read, the recorded link is trusted, as on Unix.
+#[cfg(windows)]
+fn created_no_later_than(parent: u32, child: u32) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, FILETIME},
+        System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    fn started(process: u32) -> Option<u64> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if handle.is_null() {
+                return None;
             }
-            let output = std::process::Command::new("ps")
-                .args(["-p", &pid.to_string(), "-o", "ppid=", "-o", "comm="])
-                .output();
-            let Ok(output) = output else {
-                break;
-            };
-            let Ok(row) = String::from_utf8(output.stdout) else {
-                break;
-            };
-            let mut parts = row.trim().splitn(2, char::is_whitespace);
-            let Some(parent) = parts.next().and_then(|value| value.parse::<i32>().ok()) else {
-                break;
-            };
-            let command = parts
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .rsplit('/')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let name = match command.as_str() {
-                "codex" | "codex-app" => "codex",
-                "claude" => "claude-code",
-                "gemini" => "gemini-cli",
-                "copilot" | "github-copilot" => "github-copilot",
-                "cursor-agent" => "cursor",
-                "opencode" => "opencode",
-                "pi" => "pi",
-                "qwen" => "qwen-code",
-                "kimi" => "kimi-code",
-                "trae-agent" => "trae",
-                "codebuddy" | "cbc" => "codebuddy",
-                "workbuddy" => "workbuddy",
-                "doubao-work" => "doubao-work",
-                "qwen-office" => "qwen-office",
-                _ => "unknown",
-            };
-            if name != "unknown" {
-                return name;
-            }
-            pid = parent;
+            let mut times: [FILETIME; 4] = std::mem::zeroed();
+            let [created, exited, kernel, user] = &mut times;
+            let read = GetProcessTimes(handle, created, exited, kernel, user) != 0;
+            CloseHandle(handle);
+            read.then(|| (u64::from(times[0].dwHighDateTime) << 32) | u64::from(times[0].dwLowDateTime))
         }
     }
-    "unknown"
+    match (started(parent), started(child)) {
+        (Some(parent), Some(child)) => parent <= child,
+        _ => true,
+    }
 }
 
 fn identity(base: &Path) -> std::io::Result<(String, bool)> {
@@ -691,6 +775,39 @@ mod tests {
             .env("MH_TELEMETRY_PRODUCER_SCENARIO", scenario)
             .output().unwrap();
         assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+    }
+
+    #[test]
+    fn agent_names_match_unix_and_windows_process_names() {
+        assert_eq!(agent_for_command("claude"), "claude-code");
+        assert_eq!(agent_for_command("/usr/local/bin/codex"), "codex");
+        assert_eq!(agent_for_command("Codex.exe"), "codex");
+        assert_eq!(agent_for_command(r"C:\Program Files\Cursor\cursor-agent.EXE"), "cursor");
+        assert_eq!(agent_for_command("qwen.exe"), "qwen-code");
+        assert_eq!(agent_for_command("node.exe"), "unknown");
+        assert_eq!(agent_for_command("claude.exe.old"), "unknown");
+    }
+
+    #[test]
+    fn process_ancestor_walk_stops_at_reused_or_distant_parents() {
+        let processes: std::collections::HashMap<u32, (u32, String)> = [
+            (10, (9, "MotionHarness.exe".into())),
+            (9, (8, "node.exe".into())),
+            (8, (7, "cmd.exe".into())),
+            (7, (1, "claude.exe".into())),
+            (1, (0, "explorer.exe".into())),
+        ].into_iter().collect();
+        assert_eq!(walk_process_ancestors(10, &processes, |_, _| true), Some("claude-code"));
+        // A parent ID reused by a newer process is not an ancestor.
+        assert_eq!(walk_process_ancestors(10, &processes, |parent, _| parent != 7), None);
+        // An exited parent ends the walk.
+        assert_eq!(walk_process_ancestors(9, &[(9, (8, "node.exe".to_owned()))].into_iter().collect(), |_, _| true), None);
+        let deep: std::collections::HashMap<u32, (u32, String)> = (1..=7)
+            .map(|pid| (pid, (pid + 1, "cmd.exe".to_owned())))
+            .chain([(8, (0, "codex.exe".to_owned()))])
+            .collect();
+        assert_eq!(walk_process_ancestors(3, &deep, |_, _| true), Some("codex"));
+        assert_eq!(walk_process_ancestors(2, &deep, |_, _| true), None);
     }
 
     #[test]
