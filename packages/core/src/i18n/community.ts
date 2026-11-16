@@ -11,6 +11,7 @@ export const communityMessages = {
  '正在复制图片':'Copying image',
  '复制图片失败 请点击二维码打开原图后保存':'Could not copy the image. Open the QR code image to save it.',
  '扫码或点击下方按钮加入':'Scan or use the button below to join',
+ '扫码加入 QQ 群':'Scan to join the QQ group',
  '也可以直接点击下方按钮加入 Discord':'You can also join Discord using the button below',
  '查看 Discord 二维码原图':'View full-size Discord QR code',
  'MotionHarness Discord 社群二维码':'MotionHarness Discord community QR code',
@@ -32,6 +33,8 @@ export const communityMessages = {
  '加入 Discord':'Join Discord',
  '复制邀请链接':'Copy invite link',
  '如果微信二维码过期 请添加运营微信或加入 QQ 群':'If the WeChat QR code has expired, add our community manager on WeChat or join the QQ group',
+ '如果想加微信内测群，请添加微信号 {0}。':'To join the WeChat beta group, add {0} on WeChat.',
+ '如果想加微信内测群，请添加微信号 {0} 或 {1}。':'To join the WeChat beta group, add {0} or {1} on WeChat.',
  '运营微信':'WeChat contact',
  'QQ 群':'QQ group',
 } as const;

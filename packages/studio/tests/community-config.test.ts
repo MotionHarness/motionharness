@@ -53,3 +53,10 @@ it('preserves optional Discord configuration and rejects unsafe invite links',()
  for(const inviteUrl of ['javascript:alert(1)','https://discord.gg.evil.test/example','http://discord.gg/example','https://example.com','https://discord.com/not-an-invite'])expect(validateCommunityConfig({...valid,discord:{...discord,inviteUrl}}).ok).toBe(false);
  expect(validateCommunityConfig({...valid,discord:{...discord,inviteUrl:'https://discord.com/invite/example'}}).ok).toBe(true);
 });
+it('validates a QQ-first layout and resolves the international Discord card',()=>{
+ const discord={inviteUrl:'https://discord.gg/example',qr:{imagePath:`images/${HASH_A}.png`,expiresAt:null}};
+ const layout={...valid,primaryGroup:'qq',wechat:{contactId:'PrimaryContact',alternateContactId:'SecondContact',qr:null}};
+ expect(validateCommunityConfig({...layout,international:{discord}})).toEqual({ok:true,config:{...layout,discord}});
+ for(const fields of [{primaryGroup:'unknown'},{international:{discord:null}},{international:{discord},discord},{wechat:{...layout.wechat,alternateContactId:' '}}])
+  expect(validateCommunityConfig({...layout,...fields}).ok).toBe(false);
+});

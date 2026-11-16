@@ -12,7 +12,8 @@ export interface CommunityQr{
 type WechatQr=CommunityQr&{kind?:'group'|'contact'};
 export interface CommunityConfig{
  schemaVersion:1;
- wechat:{contactId:string;qr:WechatQr|null};
+ primaryGroup?:'wechat'|'qq';
+ wechat:{contactId:string;alternateContactId?:string;qr:WechatQr|null};
  qq:{groupNumber:string;qr:CommunityQr|null};
  discord?:{inviteUrl:string;qr:CommunityQr|null};
 }
@@ -49,11 +50,16 @@ export function validateCommunityConfig(input:unknown):CommunityConfigValidation
  if(typeof input!=='object'||input===null||Array.isArray(input))return{ok:false,error:'config must be an object'};
  const root=input as Record<string,unknown>;
  if(root.schemaVersion!==1)return{ok:false,error:`unsupported schemaVersion: ${String(root.schemaVersion)}`};
+ const primaryGroup=root.primaryGroup;
+ if(primaryGroup!==undefined&&primaryGroup!=='wechat'&&primaryGroup!=='qq')return{ok:false,error:'primaryGroup must be wechat or qq'};
  const wechat=root.wechat,qq=root.qq;
  if(typeof wechat!=='object'||wechat===null||Array.isArray(wechat))return{ok:false,error:'wechat must be an object'};
  if(typeof qq!=='object'||qq===null||Array.isArray(qq))return{ok:false,error:'qq must be an object'};
  const contactId=(wechat as Record<string,unknown>).contactId;
  if(typeof contactId!=='string'||contactId.trim()==='')return{ok:false,error:'wechat.contactId must be a non-empty string'};
+ const alternateContactId=(wechat as Record<string,unknown>).alternateContactId;
+ if(alternateContactId!==undefined&&(typeof alternateContactId!=='string'||alternateContactId.trim()===''))
+  return{ok:false,error:'wechat.alternateContactId must be a non-empty string'};
  const groupNumber=(qq as Record<string,unknown>).groupNumber;
  if(typeof groupNumber!=='string'||!/^\d+$/.test(groupNumber))return{ok:false,error:'qq.groupNumber must be a non-empty digit string'};
  const wechatRaw=(wechat as Record<string,unknown>).qr;
@@ -64,16 +70,28 @@ export function validateCommunityConfig(input:unknown):CommunityConfigValidation
  const qqRaw=(qq as Record<string,unknown>).qr;
  const qqQr=qqRaw===null?null:validateQr(qqRaw,'qq.qr');
  if(qqQr!==null&&'error'in qqQr)return{ok:false,error:qqQr.error};
+ // Old clients select the QQ card only if the legacy top-level Discord field is absent.
+ const international=root.international;
+ if(international!==undefined&&(typeof international!=='object'||international===null||Array.isArray(international)))
+  return{ok:false,error:'international must be an object'};
+ const internationalDiscord=(international as Record<string,unknown>|undefined)?.discord;
+ if(root.discord!==undefined&&internationalDiscord!==undefined)
+  return{ok:false,error:'use only one of discord or international.discord'};
+ const discordInput=internationalDiscord??root.discord;
  let discord:CommunityConfig['discord'];
- if(root.discord!==undefined){
-  if(typeof root.discord!=='object'||root.discord===null||Array.isArray(root.discord))return{ok:false,error:'discord must be an object'};
-  const value=root.discord as Record<string,unknown>;
+ if(internationalDiscord!==undefined||root.discord!==undefined){
+  if(typeof discordInput!=='object'||discordInput===null||Array.isArray(discordInput))return{ok:false,error:'discord must be an object'};
+  const value=discordInput as Record<string,unknown>;
   if(!isDiscordInviteUrl(value.inviteUrl))return{ok:false,error:'discord.inviteUrl must be an HTTPS Discord invite'};
   const qr=value.qr===null?null:validateQr(value.qr,'discord.qr');
   if(qr!==null&&'error'in qr)return{ok:false,error:qr.error};
   discord={inviteUrl:value.inviteUrl,qr};
  }
- return{ok:true,config:{schemaVersion:1,wechat:{contactId,qr:wechatQr&&wechatKind?{...wechatQr,kind:wechatKind}:wechatQr},qq:{groupNumber,qr:qqQr},...(discord?{discord}:{})}};
+ return{ok:true,config:{
+  schemaVersion:1,...(primaryGroup?{primaryGroup}:{}),
+  wechat:{contactId,...(alternateContactId?{alternateContactId}:{}),qr:wechatQr&&wechatKind?{...wechatQr,kind:wechatKind}:wechatQr},
+  qq:{groupNumber,qr:qqQr},...(discord?{discord}:{}),
+ }};
 }
 /** Wall-clock expiry: `now >= expiresAt` means expired. `null` never expires. */
 export function isCommunityQrExpired(qr:CommunityQr,now:number):boolean{

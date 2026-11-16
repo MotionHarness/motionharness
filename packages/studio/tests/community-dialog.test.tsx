@@ -145,6 +145,29 @@ it('shows WeChat and Discord with a safe invite link and keeps QQ as a fallback'
  expect(writeText).toHaveBeenCalledWith('https://discord.gg/example');
 });
 
+it('displays the QQ ticket, keeps Discord and copies the current primary WeChat ID',async()=>{
+ const image=new Blob(['qq png'],{type:'image/png'});
+ const remote={...config(null,qr(HASH_B)),primaryGroup:'qq',wechat:{contactId:'PrimaryContact',alternateContactId:'SecondContact',qr:null},
+  international:{discord:{inviteUrl:'https://discord.gg/example',qr:qr(HASH_C)}}};
+ const fetcher=vi.fn(async(url:string)=>url.endsWith('config.json')?ok(remote):{ok:true,blob:async()=>image});
+ const writeText=vi.fn().mockResolvedValue(undefined);
+ const write=vi.fn().mockResolvedValue(undefined);
+ vi.stubGlobal('ClipboardItem',class {constructor(public data:Record<string,Promise<Blob>>) {}});
+ vi.stubGlobal('navigator',{clipboard:{write,writeText}});
+ vi.stubGlobal('fetch',fetcher);
+ open();
+ const qq=await screen.findByAltText('MotionHarness QQ 内测群二维码');
+ fireEvent.load(qq);
+ expect(screen.queryByRole('heading',{name:'微信内测群'})).toBeNull();
+ expect(screen.getByRole('heading',{name:'Discord 社群'})).toBeTruthy();
+ expect(screen.getByText('如果想加微信内测群，请添加微信号 PrimaryContact 或 SecondContact。')).toBeTruthy();
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制群聊二维码图片'})));
+ expect(await write.mock.calls[0][0][0].data['image/png']).toBe(image);
+ expect(fetcher.mock.calls.some(([url])=>url.endsWith(`/${HASH_B}.png`))).toBe(true);
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制运营微信'})));
+ expect(writeText).toHaveBeenCalledWith('PrimaryContact');
+});
+
 it('writes PNG bytes and only confirms the card after the clipboard write succeeds',async()=>{
  const image=new Blob(['png fixture'],{type:'image/png'});
  let resolveWrite!:()=>void;
