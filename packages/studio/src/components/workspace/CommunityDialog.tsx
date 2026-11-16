@@ -112,7 +112,9 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl()}:{ope
  {stale&&<p className="studio-community-qr-note" role="status">{text('未能获取最新入群信息，以下内容可能不是最新。')}</p>}
  {config===null?<Button asChild data-telemetry-id="community.support.open"><a data-telemetry-id="community.support.open" href="https://github.com/MotionHarness/motionharness/issues" target="_blank" rel="noopener noreferrer">{text('反馈问题')}</a></Button>:<><div className="studio-community-codes">
  <CommunityCard key={primary} kind={primary} platform={qqPrimary?'QQ':'WeChat'} title={text(qqPrimary?'QQ 内测群':wechatIsContact?'微信小助手':'微信内测群')} sequence={activity[primary]??0} actions={<>
-  <Button data-telemetry-id={qqPrimary?'community.qq.qr.copy':'community.wechat.qr.copy'} className="studio-community-primary" disabled={!primaryReady||copyingImage} onClick={()=>void copyPrimaryImage()}>{text(copyingImage?'正在复制图片':primaryIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>
+  {qqPrimary
+   ?<Button data-telemetry-id="community.qq.number.copy" className="studio-community-primary" onClick={()=>void copy(groupNumber,'qq')}>{text('复制群号')}</Button>
+   :<Button data-telemetry-id="community.wechat.qr.copy" className="studio-community-primary" disabled={!primaryReady||copyingImage} onClick={()=>void copyPrimaryImage()}>{text(copyingImage?'正在复制图片':primaryIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>}
   <Button data-telemetry-id="community.wechat.contact.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(contactId,primary,'运营微信已复制')}>{text('复制运营微信')}</Button>
  </>}><div className="studio-community-qr-frame">{group(primary)}</div>{(qqPrimary||primaryIsContact)&&primaryReady&&!primaryView?.qr.expiresAt
   ?<p className="studio-community-expiry">{text(qqPrimary?'扫码加入 QQ 群':'扫码添加小助手，获取入群邀请')}</p>

@@ -70,7 +70,7 @@ export function validateCommunityConfig(input:unknown):CommunityConfigValidation
  const qqRaw=(qq as Record<string,unknown>).qr;
  const qqQr=qqRaw===null?null:validateQr(qqRaw,'qq.qr');
  if(qqQr!==null&&'error'in qqQr)return{ok:false,error:qqQr.error};
- // Old clients select the QQ card only if the legacy top-level Discord field is absent.
+ // Also read configs saved during the QQ layout transition.
  const international=root.international;
  if(international!==undefined&&(typeof international!=='object'||international===null||Array.isArray(international)))
   return{ok:false,error:'international must be an object'};
