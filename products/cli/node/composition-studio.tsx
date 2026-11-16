@@ -7,7 +7,7 @@ import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, 
 import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
-import { ProjectHomeActions, isDemo, localHome } from './project-home-actions.js';
+import { ProjectHomeActions, hubEnabled, isDemo, localHome } from './project-home-actions.js';
 import type { StudioContext } from '@motionharness/studio';
 
 /** The local product owns page metadata, React mounting, paths, preferences and navigation. */
@@ -64,7 +64,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
   };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
-  const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial'), communityUrl=localHome('community');
+  const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial'), communityUrl=hubEnabled()?localHome('community'):undefined;
   const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
     const result=await project.request<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
     if(demo){

@@ -25,6 +25,17 @@ test('a no-auth binary rejects every account command without touching credential
     const result = await run(['auth', command]);
     assert.equal(result.code, 1); assert.match(result.stderr, /unrecognized subcommand 'auth'/);
   }
+  assert.doesNotMatch(help.stdout, /^\s+hub(?:\s|$)/m);
+  for (const command of ['submit', 'import', 'draft', 'status', 'list', 'retry', 'cancel']) {
+    const result = await run(['hub', command]);
+    assert.equal(result.code, 1); assert.match(result.stderr, /unrecognized subcommand 'hub'/);
+  }
+  for (const args of [[], ['--list'], ['--reference', 'pro']]) {
+    const guide = await run(['skill', ...args]);
+    assert.equal(guide.code, 0); assert.doesNotMatch(guide.stdout, /--reference hub/);
+  }
+  const hubGuide = await run(['skill', '--reference', 'hub']);
+  assert.equal(hubGuide.code, 1); assert.match(hubGuide.stderr, /not available in this build/);
   assert.deepEqual(await readdir(auth), ['existing.json']);
   assert.equal(await readFile(credential, 'utf8'), 'existing-credential-must-remain-untouched');
 });

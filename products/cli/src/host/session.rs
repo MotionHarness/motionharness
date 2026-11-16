@@ -898,6 +898,7 @@ impl Session {
                 if !preview {
                     if let Some(manager) = self.manager.upgrade() {
                         welcome = format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url());
+                        if cfg!(feature = "auth") { welcome.push_str("<meta name=\"mh-hub\" content=\"enabled\">"); }
                     }
                     if self.publication_preview.is_some() {
                         welcome.push_str("<meta name=\"mh-studio-publication-preview\" content=\"true\">");

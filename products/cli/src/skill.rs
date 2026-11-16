@@ -19,6 +19,7 @@ pub enum Reference {
     TimeRemapping,
     #[value(hide = true)]
     Conversion,
+    #[cfg_attr(not(feature = "auth"), value(hide = true))]
     Hub,
 }
 
@@ -98,6 +99,11 @@ fn section(content: &str, query: &str) -> Result<String> {
     Ok(content.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n") + "\n")
 }
 
+/// Builds without the account module cannot publish, so the guide omits the hub entry.
+fn without_hub(guide: &str) -> String {
+    guide.lines().filter(|line| !line.contains("--reference hub")).map(|line| format!("{line}\n")).collect()
+}
+
 pub fn text(value: &Value) -> Option<String> {
     if value.get("name")?.as_str()? != "mh-author" { return None; }
     let content = value.get("content")?.as_str()?;
@@ -121,7 +127,8 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
         Some(Reference::Pro) => "pro/guide.md".to_owned(),
         Some(Reference::Conversion) => "pro/conversion.md".to_owned(),
         // Publishing is the same for both project types.
-        Some(Reference::Hub) => "hub.md".to_owned(),
+        Some(Reference::Hub) if cfg!(feature = "auth") => "hub.md".to_owned(),
+        Some(Reference::Hub) => bail!("Template community publishing is not available in this build."),
         Some(reference) if pro => format!("pro/{}", reference.file()),
         Some(reference) if topics.contains(&reference) => format!("standard/{}.md", reference.name()),
         Some(Reference::Authoring) if !pro => "SKILL.md".to_owned(),
@@ -137,7 +144,8 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
     let mut content = if list {
         String::new()
     } else {
-        let guide = read_file(&root, &relative)?;
+        let mut guide = read_file(&root, &relative)?;
+        if !cfg!(feature = "auth") { guide = without_hub(&guide); }
         if pro && reference.is_none() {
             format!("{pro_notice}\n{}", section(&guide, "First handoff")?)
         } else {
@@ -157,10 +165,12 @@ pub fn read(project: &Path, reference: Option<Reference>, selected_section: Opti
             index.push(json!({"name":reference.name(),"file":file,"sections":sections}));
         }
         let hub = Reference::Hub;
-        let sections: Vec<_> = headings(&read_file(&root, hub.file())?).into_iter().map(|(_, _, title)| title).collect();
-        content.push_str(&format!("{} — {}\n  mh skill --reference {}\n", hub.name(), hub.file(), hub.name()));
-        for title in &sections { content.push_str(&format!("  mh skill --reference {} --section {:?}\n", hub.name(), title)); }
-        index.push(json!({"name":hub.name(),"file":hub.file(),"sections":sections}));
+        if cfg!(feature = "auth") {
+            let sections: Vec<_> = headings(&read_file(&root, hub.file())?).into_iter().map(|(_, _, title)| title).collect();
+            content.push_str(&format!("{} — {}\n  mh skill --reference {}\n", hub.name(), hub.file(), hub.name()));
+            for title in &sections { content.push_str(&format!("  mh skill --reference {} --section {:?}\n", hub.name(), title)); }
+            index.push(json!({"name":hub.name(),"file":hub.file(),"sections":sections}));
+        }
     } else if let Some(query) = selected_section {
         content = section(&content, query)?;
     }

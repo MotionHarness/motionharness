@@ -87,7 +87,8 @@ export async function buildArtifacts(tag, output) {
   output = temporary(output);
   await mkdir(dirname(output), { recursive: true }); await mkdir(output);
   const native = join(output, 'native');
-  await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), '--out', native], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
+  // The template community is not launched yet; public releases omit account and hub commands.
+  await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), '--no-auth', '--out', native], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
   // Always assemble the complete entry locally. Registry filtering belongs to
   // the final Linux job, after all platforms have finished their builds.
   const { packNpmRelease } = await import('./npm-pack.mjs');
@@ -207,7 +208,7 @@ export async function verifyArtifacts(directory, { tag, commit, platforms = plat
     assert.equal(report.tag, tag); assert.equal(report.version, version); assert.equal(report.commit, commit, 'Artifact commit differs');
     assert.equal(report.build.format, 'mh-cli-binary'); assert.equal(report.build.formatVersion, 1);
     assert.equal(report.build.candidate, false, 'Candidate artifacts cannot be published');
-    assert.equal(report.build.authEnabled, true, 'Release must include authentication');
+    assert.equal(report.build.authEnabled, false, 'Release must omit authentication until the template community launches');
     assert.equal(report.build.cliVersion, version);
     assert.equal(report.build.pnpm, '10.33.0'); assert.equal(report.build.nodeBundled, false);
     assert.deepEqual([report.build.platform.os, report.build.platform.cpu], platform.split('-'));

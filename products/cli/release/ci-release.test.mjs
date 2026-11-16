@@ -84,7 +84,7 @@ async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxA
       await file(output, filename + '.sha256', `${actual.sha256}  ${filename}\n`);
     }
     await json(root, `${platform}/release-artifact.json`, { format: 'mh-ci-release', tag, version, commit, platform, packages,
-      build: { format: 'mh-cli-binary', formatVersion: 1, candidate: false, authEnabled: true, cliVersion: version, platform: { os, cpu }, sha256: hash(binary), bytes: binary.length, pnpm: '10.33.0', nodeBundled: false } });
+      build: { format: 'mh-cli-binary', formatVersion: 1, candidate: false, authEnabled: false, cliVersion: version, platform: { os, cpu }, sha256: hash(binary), bytes: binary.length, pnpm: '10.33.0', nodeBundled: false } });
   }
   return verifyArtifacts(root, { tag, commit });
 }
@@ -179,6 +179,7 @@ test('actual tarballs, commit, platform, file inventory, checksums and exact ent
   const reportPath = join(root, 'darwin-arm64/release-artifact.json'), original = JSON.parse(await readFile(reportPath));
   const mutations = [
     value => { value.commit = 'b'.repeat(40); }, value => { value.version = '0.0.17'; },
+    value => { value.build.authEnabled = true; },
     value => { value.build.candidate = true; }, value => { value.build.platform.cpu = 'x64'; },
     value => { value.packages.pop(); }, value => { value.packages[0].files.push('dist/private.js'); },
     value => { value.packages[0].sha256 = '0'.repeat(64); }, value => { value.packages[0].integrity = 'sha512-invalid'; },

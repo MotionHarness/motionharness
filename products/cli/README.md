@@ -98,7 +98,7 @@ Studio 的“软件更新”入口位于工程下拉菜单右侧。有新版时�
 - 运行与发现：`daemon / capabilities / describe / skill / doctor / update`。
 - 可选桥接：`bridge davinci install / status / send / update / restore / uninstall`。
 - MotionHarness 账户（构建启用 `auth` 时）：`auth login / auth wait / auth status / auth logout`，独立于工程和 daemon。
-- 模板社区（构建启用 `auth` 时）：`hub submit / hub status / hub list / hub retry / hub cancel`。
+- 模板社区（仅启用 `auth` 的开发构建；正式发布包暂未开放）：`hub submit / hub status / hub list / hub retry / hub cancel`。
 
 每一层都支持 `--help` 和相关命令示例。`mh describe "param set" <instance> <parameter>` 返回请求契约；
 原有 API capability ID 仍可用于 describe。HTTP 路由和 batch operation type 不随 CLI 改名。
@@ -208,6 +208,8 @@ mh auth logout                   # 撤销当前凭据，取消尚未完成的授
 本地文件和参数错误沿用 CLI 通用 JSON 错误格式。
 
 ## 模板社区投稿
+
+模板社区尚未上线，正式发布包暂不包含 `mh auth`、`mh hub` 及 Studio 社区和投稿入口。以下命令用于启用 `auth` 的开发构建。
 
 `mh hub` 使用 `auth login` 保存的凭据，调用与官网投稿页相同的 `/v1/hub` 接口，不需要工程目录或 daemon。
 先用 `mh pack` 打包，再投稿：

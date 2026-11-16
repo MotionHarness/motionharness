@@ -115,7 +115,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   },[request,handoffId]);
   useEffect(() => {
     const controller=new AbortController();
-    const refresh=()=>{if(!document.hidden&&state?.hubEnabled!==false)void refreshAuth(controller.signal);};
+    const refresh=()=>{if(!document.hidden&&state?.hubEnabled===true)void refreshAuth(controller.signal);};
     refresh();
     window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
     const timer=window.setInterval(refresh,8000);
@@ -278,7 +278,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     catch(cause){setOpenError(errorText(cause));}
     finally{setOpening('');}
   };
-  const enabled=state?.hubEnabled!==false;
+  const enabled=state?.hubEnabled===true;
   const authUrl=webUrl(auth.verificationUriComplete??auth.verificationUri);
   const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites');
   const localQuery=routeQuery;
@@ -318,7 +318,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       {state && (tab==='home'||!enabled) && <section className="home-stack">
         <p className="home-kicker">MotionHarness Studio {state.version ? '· '+state.version : ''}</p>
         <h1>{copy('最近工程','Recent projects')}</h1>
-        <p>{copy('打开本机工程，或从社区模板开始。','Open a local project or start with a community template.')}</p>
+        <p>{enabled?copy('打开本机工程，或从社区模板开始。','Open a local project or start with a community template.'):copy('打开本机工程。','Open a local project.')}</p>
         <div className="home-actions">
           <Button data-telemetry-id="studio.home.new-project" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('create');}}><Plus/>{copy('新建工程','New project')}</Button>
           <Button data-telemetry-id="studio.home.open-project" variant="outline" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('open');}}><FolderOpen/>{copy('打开工程','Open project')}</Button>
