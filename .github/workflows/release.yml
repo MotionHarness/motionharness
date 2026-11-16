@@ -17,6 +17,8 @@ env:
   MH_API_BASE_URL: ${{ vars.MH_API_BASE_URL }}
   MH_TELEMETRY_ENDPOINT: ${{ vars.MH_TELEMETRY_ENDPOINT }}
   MH_COMMUNITY_CONFIG_URL: ${{ vars.MH_COMMUNITY_CONFIG_URL }}
+  # npm rejects --provenance from private repositories; publication reads this to decide.
+  MH_RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
 
 jobs:
   preflight:

@@ -312,6 +312,14 @@ async function waitForDownloads(items, { registryUrl, fetcher, availabilityTimeo
 
 export const publicationStages = ['all', 'prerequisites', 'entry'];
 
+// npm can attest provenance only for public source repositories; a private
+// repository still publishes through the trusted publisher without it.
+export function provenanceArgument(env = process.env) {
+  const visibility = env.MH_RELEASE_REPOSITORY_VISIBILITY;
+  assert(['public', 'private', 'internal'].includes(visibility), 'MH_RELEASE_REPOSITORY_VISIBILITY must name the source repository visibility');
+  return visibility === 'public' ? '--provenance' : '--provenance=false';
+}
+
 /**
  * Publish prerequisites in parallel and keep the CLI entry back until they can be installed.
  * `prerequisites` publishes one platform's non-entry packages as soon as that platform is built,
@@ -347,6 +355,7 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
     assert.equal(installed.name, 'npm'); assert.equal(installed.version, npmVersion, 'Publication requires the pinned npm OIDC CLI');
     await readFile(npmCli);
   }
+  const provenance = publishable.some(item => item.status === 'pending') ? provenanceArgument(env) : undefined;
   // Recheck every tarball before starting even the first irreversible publish.
   await Promise.all(plan.packages.map(async item => {
     const bytes = await readFile(item.path);
@@ -370,7 +379,7 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
     Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
     try {
       log(`[${item.name}] publishing`);
-      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', '--provenance', '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
+      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
       const outputText = redact(`${result.stdout}\n${result.stderr}`);
       await writeFile(join(dirname(cache), 'publish.log'), outputText);
       log(`[${item.name}] published\n${outputText}`);

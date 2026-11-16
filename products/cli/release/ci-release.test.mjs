@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { writeTar } from './tar.mjs';
-import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
+import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, provenanceArgument, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
 
 const version = '0.0.18', tag = `v${version}`, commit = 'a'.repeat(40), requestToken = 'mock-github-request-token';
 const entryName = '@motionharness/cli', prerequisiteNames = packageNames.filter(name => name !== entryName);
@@ -14,7 +14,7 @@ const sdkName = '@motionharness/sdk', intelName = '@motionharness/cli-darwin-x64
 const nativeNames = ['@motionharness/cli-darwin-arm64', intelName, '@motionharness/cli-win32-x64', '@motionharness/cli-linux-x64', '@motionharness/cli-linux-arm64'];
 const idToken = [JSON.stringify({ alg: 'RS256' }), JSON.stringify({ repository_visibility: 'private' }), 'mock-signature'].map(value => Buffer.from(value).toString('base64url')).join('.');
 const npmCli = process.env.MH_RELEASE_NPM_CLI;
-const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken });
+const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken, MH_RELEASE_REPOSITORY_VISIBILITY: 'public' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const file = async (root, path, contents) => { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), contents); };
 const json = (root, path, value) => file(root, path, JSON.stringify(value, null, 2));
@@ -245,6 +245,13 @@ test('a changed tarball or invalid plan prevents every publish process from star
   assert.equal(starts, 0);
 }));
 
+test('provenance follows the source repository visibility', () => {
+  assert.equal(provenanceArgument({ MH_RELEASE_REPOSITORY_VISIBILITY: 'public' }), '--provenance');
+  assert.equal(provenanceArgument({ MH_RELEASE_REPOSITORY_VISIBILITY: 'private' }), '--provenance=false');
+  assert.equal(provenanceArgument({ MH_RELEASE_REPOSITORY_VISIBILITY: 'internal' }), '--provenance=false');
+  assert.throws(() => provenanceArgument({}), /MH_RELEASE_REPOSITORY_VISIBILITY/);
+});
+
 test('missing OIDC blocks publication and long-lived credentials never reach a publish process', () => temporary(root => mockRegistry(async (state, registryUrl) => {
   const artifacts = await fixtures(root), plan = { ...artifacts, packages: artifacts.packages.map(item => ({ ...item, status: 'pending' })) };
   let starts = 0;
@@ -375,6 +382,7 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
   const workflow = parse(await readFile(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(workflow.on), ['push']); assert.deepEqual(Object.keys(workflow.on.push), ['tags']);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
+  assert.equal(workflow.env.MH_RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
   const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': '${{ needs.preflight.outputs.darwin-x64-runner }}', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
   const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };

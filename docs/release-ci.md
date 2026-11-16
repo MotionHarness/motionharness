@@ -62,7 +62,7 @@ Ubuntu Arm64 的 CI 为下载的 Chromium 精确路径加载 AppArmor 配置，�
 
 仅 Ubuntu 发布任务（五个平台发布任务与入口任务）具有 `id-token: write` 权限；执行依赖安装和编译的构建任务只有源码读取权限。该任务在 runner 中全局安装固定的 npm **11.21.0**，兼容 Node.js **22.15.0**，辅助脚本核对实际 npm 包的名称和版本。每个发布进程通过 GitHub OIDC 获取包专属短期凭证，各自使用独立缓存和日志；没有 `NPM_TOKEN` Secret。辅助脚本清理继承的长期 npm 凭证，并使用空的 npm 配置文件，日志对请求凭证、JWT 和 npm token 脱敏。
 
-发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 平台包与入口包在第一次打包时就带上仓库元数据；CI 直接复用已审计 tarball，不再为补元数据解压、重压整个原生包。发布使用 `--provenance` 附带来源证明，因此首次正式发布前须将源码仓库设为公开。
+发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 平台包与入口包在第一次打包时就带上仓库元数据；CI 直接复用已审计 tarball，不再为补元数据解压、重压整个原生包。源码仓库公开时，发布使用 `--provenance` 附带来源证明。npm 不为私有仓库生成来源证明，仓库私有时发布命令改用 `--provenance=false`，仍通过 Trusted Publisher 的 OIDC 短期凭证发布。工作流从 `github.event.repository.visibility` 读取可见性，并写入 `MH_RELEASE_REPOSITORY_VISIBILITY`。仓库公开后，下一次发布自动附带来源证明。
 
 发行构建从 GitHub 仓库 Variables 读取 `MH_API_BASE_URL`、`MH_TELEMETRY_ENDPOINT` 和 `MH_COMMUNITY_CONFIG_URL`。第三方构建不继承官方服务配置；未配置遥测地址时不上传统计，未配置社群地址时显示 GitHub 反馈入口。未配置账户服务地址时，用户可通过 `--server` 或运行时 `MH_API_BASE_URL` 指定。
 
