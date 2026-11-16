@@ -41,7 +41,8 @@
     "item_count",
     "attachment_count",
     "target_agent",
-    "export_range"
+    "export_range",
+    "export_kind"
   ],
   "commands": [
     "telemetry status",
@@ -217,10 +218,12 @@
   ],
   "purposes": [
     "delivery",
+    "check",
     "preview_frame",
     "preview_clip",
     "bridge"
   ],
+  "exportKinds": ["image", "video", "animation", "sequence", "audio"],
   "exportRanges": [
     "full",
     "partial",

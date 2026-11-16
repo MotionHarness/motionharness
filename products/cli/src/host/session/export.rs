@@ -65,6 +65,36 @@ fn export_range(plan: &Value, composition_duration: Option<f64>) -> Option<&'sta
     Some(if start <= tolerance && end >= total - tolerance { "full" } else { "partial" })
 }
 
+fn export_kind(format: &str, frame_count: Option<f64>) -> &'static str {
+    match format {
+        "wav" => "audio",
+        "png" => "image",
+        "mp4" | "mov" => "video",
+        "png-sequence" => "sequence",
+        _ if frame_count == Some(1.0) => "image",
+        _ => "animation",
+    }
+}
+
+fn export_purpose(input: &Value, source: &str, plan: &Value, total: Option<f64>) -> &'static str {
+    match input["preview"]["kind"].as_str() {
+        Some("frame") => return "preview_frame",
+        Some("clip") => return "preview_clip",
+        _ => {},
+    }
+    if input["owner"].as_str().is_some_and(|owner| owner.starts_with("bridge-davinci:")) {
+        return "bridge";
+    }
+    // Range and temporary destinations are heuristics, not proof of user intent.
+    let partial = plan["request"]["format"] != "png" && total.is_some_and(|total| {
+        let tolerance = 1e-6 * total.max(1.0);
+        let start = plan["request"]["start"].as_f64().unwrap_or(0.0);
+        let end = start + plan["request"]["duration"].as_f64().unwrap_or(total);
+        start > tolerance || end < total - tolerance
+    });
+    if (input["temporaryOutput"] == true && source == "cli") || partial { "check" } else { "delivery" }
+}
+
 impl Session {
     pub(super) async fn verify_export(&self, id: &str) -> Result<()> {
         let inputs = self.exports.lock().await.job(id)?.inputs.originals.clone();
@@ -187,8 +217,8 @@ impl Session {
             }
             self.exporting.store(true, Ordering::SeqCst);
             let id = job["id"].as_str().unwrap().to_owned();
-            let purpose = match input["preview"]["kind"].as_str() { Some("frame") => "preview_frame", Some("clip") => "preview_clip", _ if input["owner"].as_str().is_some_and(|owner| owner.starts_with("bridge-davinci:")) => "bridge", _ => "delivery" };
-            let mut telemetry = json!({"source":source,"operation_id":id,"parent_operation_id":telemetry_parent,"purpose":purpose,"export_format":job["request"]["format"],"codec":job["request"]["codec"],"alpha":job["request"]["alpha"],"width":job["request"]["width"],"height":job["request"]["height"],"fps":job["request"]["fps"],"frame_count":job["plan"]["frameCount"],"export_range":export_range(&job["plan"],composition_duration)});
+            let purpose = export_purpose(&input, source, &job["plan"], composition_duration);
+            let mut telemetry = json!({"source":source,"operation_id":id,"parent_operation_id":telemetry_parent,"purpose":purpose,"export_format":job["request"]["format"],"codec":job["request"]["codec"],"alpha":job["request"]["alpha"],"width":job["request"]["width"],"height":job["request"]["height"],"fps":job["request"]["fps"],"frame_count":job["plan"]["frameCount"],"export_range":export_range(&job["plan"],composition_duration),"export_kind":export_kind(job["request"]["format"].as_str().unwrap_or(""),job["plan"]["frameCount"].as_f64())});
             if source == "cli" { if let Some(agent) = input["initiator"]["name"].as_str().filter(|agent| ["codex","claude-code","gemini-cli","github-copilot","cursor","opencode","pi","qwen-code","kimi-code","trae","codebuddy","workbuddy","doubao-work","qwen-office"].contains(agent)) { telemetry["agent_name"] = json!(agent); } }
             crate::telemetry::record_project(&self.root, &self.id, "export.started", telemetry.clone());
             let session = self.clone();
@@ -530,6 +560,32 @@ mod finalization_tests {
 #[cfg(test)]
 mod range_tests {
     use super::*;
+
+    #[test]
+    fn classifies_media_and_check_heuristics_without_paths() -> Result<()> {
+        let settings = json!({"width":64,"height":48,"fps":30,"duration":3});
+        for (format, kind) in [("png", "image"), ("mp4", "video"), ("mov", "video"),
+            ("gif", "animation"), ("webp", "animation"), ("apng", "animation"),
+            ("png-sequence", "sequence"), ("wav", "audio")] {
+            let full = domain::export_plan::plan(&settings, &json!({"format":format}))?;
+            assert_eq!(export_kind(format, full["frameCount"].as_f64()), kind);
+            assert_eq!(export_purpose(&json!({}), "cli", &full, Some(3.0)), "delivery");
+            assert_eq!(export_purpose(&json!({"temporaryOutput":true}), "cli", &full, Some(3.0)), "check");
+            assert_eq!(export_purpose(&json!({"temporaryOutput":true}), "studio", &full, Some(3.0)), "delivery");
+            assert_eq!(export_purpose(&json!({"owner":"bridge-davinci:test","temporaryOutput":true}), "cli", &full, Some(3.0)), "bridge");
+            assert_eq!(export_purpose(&json!({"preview":{"kind":"frame"}}), "studio", &full, Some(3.0)), "preview_frame");
+            assert_eq!(export_purpose(&json!({"preview":{"kind":"clip"}}), "studio", &full, Some(3.0)), "preview_clip");
+        }
+        for options in [json!({"format":"mp4","duration":1.0/30.0}), json!({"format":"wav","start":1}), json!({"format":"mp4","duration":2})] {
+            let plan = domain::export_plan::plan(&settings, &options)?;
+            for source in ["cli", "studio"] {
+                assert_eq!(export_purpose(&json!({}), source, &plan, Some(3.0)), "check");
+            }
+        }
+        assert_eq!(export_kind("webp", Some(1.0)), "image");
+        assert_eq!(export_kind("mp4", Some(1.0)), "video");
+        Ok(())
+    }
 
     #[test]
     fn export_range_separates_stills_partial_ranges_and_full_timelines() -> Result<()> {

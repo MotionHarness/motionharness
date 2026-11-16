@@ -923,6 +923,9 @@ mod tests {
                 validate("export.completed", None, json!({"source":"cli","project_type":"pro","purpose":"delivery","export_format":format,"export_range":range}));
             }
         }
+        for kind in fixture["exportKinds"].as_array().unwrap() {
+            validate("export.completed", None, json!({"source":"cli","purpose":"check","export_kind":kind}));
+        }
         for name in fixture["workflowEvents"].as_array().unwrap() {
             validate(name.as_str().unwrap(), None, json!({"source":"system"}));
         }

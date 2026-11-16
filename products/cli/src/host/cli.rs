@@ -947,7 +947,8 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
     if owner.trim().is_empty() || owner.len() > 200 || owner.chars().any(char::is_control) { bail!("Render owner must be a nonempty task identifier of at most 200 bytes"); }
     let agent = crate::telemetry::detect_agent();
     let initiator = if agent == "unknown" { json!({"kind":"cli"}) } else { json!({"kind":"agent","name":agent}) };
-    let mut request = json!({"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options});
+    let temporary_output = destination.components().any(|part| part.as_os_str() == ".tmp");
+    let mut request = json!({"temporaryOutput":temporary_output,"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options});
     let session = session.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
