@@ -110,6 +110,10 @@ files and use the source, data and assets from when they start. `--file` times a
 seconds within the saved clip. Relative paths use the terminal's directory, even with
 `--project`. If delivery intent is unclear, ask once at handoff and reuse that choice.
 
+Windows PowerShell 5.1 and cmd can strip the quotes inside `--json`. In those shells,
+write the same object to a UTF-8 file and pass it with `--file`, for example
+`mh render .tmp/clip.mp4 --file .tmp/clip-options.json`.
+
 Previews take seconds; renders take up to a few minutes. Wait for each command to
 exit with the longest wait your tool allows; if it returns while the command is still
 running, wait again the same way instead of checking at short intervals. For example,

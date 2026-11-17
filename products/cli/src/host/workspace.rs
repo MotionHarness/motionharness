@@ -185,8 +185,13 @@ impl Snapshot {
         Ok(())
     }
 
+    /// vmg.json is the legacy name; a missing config is reported as mh.json.
+    fn config_bytes(&self) -> Result<&[u8]> {
+        self.file("mh.json").or_else(|_| self.file("vmg.json")).map_err(|_| anyhow::anyhow!("Missing project config mh.json"))
+    }
+
     pub fn config(&self) -> Result<Value> {
-        let config: Value = serde_json::from_slice(self.file("mh.json").or_else(|_| self.file("vmg.json"))?)?;
+        let config: Value = serde_json::from_slice(self.config_bytes()?)?;
         super::domain::project::validate(&config)?;
         Ok(config)
     }
@@ -224,7 +229,7 @@ pub fn lock_identity(bytes: &[u8]) -> Result<String> {
 pub fn needs_dependencies(snapshot: &Snapshot) -> Result<bool> {
     // Restoring an unverified package must not require runnable scene settings.
     // Still reject unknown project contracts before deciding whether to install.
-    let config: Value = serde_json::from_slice(snapshot.file("mh.json").or_else(|_| snapshot.file("vmg.json"))?)?;
+    let config: Value = serde_json::from_slice(snapshot.config_bytes()?)?;
     dependency_requirement(&config, snapshot.file("package.json").ok())
 }
 

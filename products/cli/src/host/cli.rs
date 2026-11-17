@@ -27,6 +27,7 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
         "daemon" => daemon::command(&args[1..])?,
         "open" => {
             let root = fs::canonicalize(argument(&args, 1)?)?;
+            require_project(&root, "Choose the directory that contains mh.json, or create a project with mh new <directory>.")?;
             let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true)
                 .map_err(|error| studio_open_error(error, &root))?;
             session["event"] = json!("project-opened");
@@ -217,6 +218,15 @@ fn studio_open_error(error: anyhow::Error, directory: &Path) -> anyhow::Error {
     }.into()
 }
 
+/// Sessions need a project directory. Check before starting a host browser or
+/// writing session state, so a wrong directory reports the actual cause.
+fn require_project(root: &Path, retry: &str) -> Result<()> {
+    // Saved recovery records can reopen a project whose current config is unreadable.
+    let markers = ["mh.json", "vmg.json", ".mh/recovery.json", ".mh/preview.json"];
+    if markers.iter().any(|name| root.join(name).is_file()) { return Ok(()); }
+    bail!("No MotionHarness project in {}: mh.json was not found. {retry}", root.display())
+}
+
 fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool) -> Result<Value> {
     let descriptor = daemon::ensure()?;
     // Send the caller's preference on every request: an existing daemon may
@@ -305,6 +315,10 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
             return output(&super::preview::video::run(&options, &root)?);
         }
     }
+    let polling = matches!(command, "render-status" | "render-cancel") || (command == "studio" && args.get(1).is_some_and(|arg|arg=="list"));
+    if !polling {
+        require_project(&root, "Run the command in the project directory, or add --project <directory>.")?;
+    }
     if command == "render" {
         // Reject unusable destinations before opening the workspace or rendering.
         // Final publication still refuses overwrites if the path changes later.
@@ -323,7 +337,6 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         fs::create_dir_all(destination.parent().context("Output directory required")?)
             .with_context(|| format!("Create output directory for {}", destination.display()))?;
     }
-    let polling = matches!(command, "render-status" | "render-cancel") || (command == "studio" && args.get(1).is_some_and(|arg|arg=="list"));
     let session = if polling {
         let root = fs::canonicalize(&root)?;
         let sessions = match daemon::discover()? { Some(descriptor) => daemon::request(&descriptor, "GET", "/daemon/sessions", None)?, None => json!({"sessions":[]}) };
@@ -1131,6 +1144,34 @@ mod render_interruption_tests {
         let mut signal = std::future::ready(Ok(libc::SIGINT));
         assert!(render_step(work, &mut signal).await?.is_none());
         assert!(!submitted.get(), "a queued signal must not submit start/save just to drain it");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod project_directory_tests {
+    use super::*;
+
+    #[test]
+    fn project_commands_name_the_directory_without_mh_json_before_opening_a_session() -> Result<()> {
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/project-directory-tests");
+        fs::create_dir_all(&temporary)?;
+        let temporary = fs::canonicalize(temporary)?;
+        let directory = tempfile::tempdir_in(&temporary)?;
+        let root = directory.path();
+        let error = project_command("render-plan", &[root.display().to_string()]).unwrap_err().to_string();
+        assert!(error.starts_with(&format!("No MotionHarness project in {}: mh.json was not found.", root.display())), "{error}");
+        assert!(error.contains("--project <directory>"), "{error}");
+        assert!(!root.join(".mh").exists(), "a rejected directory must not receive session state");
+        let output = root.join("out/clip.mov");
+        assert!(project_command("render", &[root.display().to_string(), output.display().to_string()]).is_err());
+        assert!(!root.join("out").exists(), "a rejected render must not create its output directory");
+        for marker in ["mh.json", "vmg.json", ".mh/recovery.json", ".mh/preview.json"] {
+            let project = tempfile::tempdir_in(&temporary)?;
+            fs::create_dir_all(project.path().join(".mh"))?;
+            fs::write(project.path().join(marker), b"{}")?;
+            require_project(project.path(), "")?;
+        }
         Ok(())
     }
 }

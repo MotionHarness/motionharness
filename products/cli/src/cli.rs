@@ -753,13 +753,13 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
                     Arg::new("json")
                         .long("json")
                         .value_name("JSON")
-                        .help("Inline JSON payload"),
+                        .help("Inline JSON payload. Windows PowerShell 5.1 and cmd can strip its double quotes; use --file there"),
                 )
                 .arg(
                     Arg::new("file")
                         .long("file")
                         .value_name("PATH")
-                        .help("Read JSON payload from a file"),
+                        .help("Read JSON payload from a UTF-8 file"),
                 )
                 .arg(
                     Arg::new("stdin")
@@ -944,26 +944,33 @@ fn grammar_for(standard: bool) -> Command {
 }
 
 fn payload(matches: &clap::ArgMatches) -> Result<Option<String>> {
-    let raw = if let Some(json) = matches.get_one::<String>("json") {
-        Some(json.clone())
+    let (text, source) = if let Some(json) = matches.get_one::<String>("json") {
+        (json.clone(), "--json".to_owned())
     } else if let Some(file) = matches.get_one::<String>("file") {
-        Some(
-            std::fs::read_to_string(file)
-                .with_context(|| format!("Cannot read JSON file {file}"))?,
-        )
+        let text = std::fs::read_to_string(file)
+            .with_context(|| format!("Cannot read JSON file {file}"))?;
+        (text, format!("--file {file}"))
     } else if matches.get_flag("stdin") {
         let mut text = String::new();
         std::io::stdin().read_to_string(&mut text)?;
-        Some(text)
+        (text, "--stdin".to_owned())
     } else {
-        None
+        return Ok(None);
     };
-    raw.map(|text| {
-        serde_json::from_str::<Value>(&text)
-            .context("Invalid JSON payload")
-            .and_then(|value| Ok(serde_json::to_string(&value)?))
-    })
-    .transpose()
+    parse_payload(&text, &source).map(Some)
+}
+
+/// Windows PowerShell 5.1 writes a UTF-8 byte order mark into files and
+/// native pipes; JSON parsers reject it, so the host removes it.
+fn parse_payload(text: &str, source: &str) -> Result<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value = serde_json::from_str::<Value>(text).map_err(|error| {
+        let hint = if source == "--json" {
+            " If the shell removed its quotes, as Windows PowerShell 5.1 and cmd can, write the object to a UTF-8 file and pass --file <options.json>."
+        } else { "" };
+        anyhow::anyhow!("Invalid JSON payload from {source}: {error}.{hint}")
+    })?;
+    Ok(serde_json::to_string(&value)?)
 }
 
 /// Join only known pure-group command paths for describe. Existing operation
@@ -1613,6 +1620,20 @@ mod tests {
         let help = grammar().try_get_matches_from(["mh", "render", "--help"]).unwrap_err().to_string();
         assert!(help.contains("Examples (output path is positional; options use --json):"));
         assert!(help.contains("mh render"));
+        assert!(help.contains("use --file there"));
+    }
+    #[test]
+    fn payloads_accept_a_byte_order_mark_and_explain_stripped_quotes() {
+        assert_eq!(parse_payload("\u{feff}{\"start\":1.5}\r\n", "--file options.json").unwrap(), r#"{"start":1.5}"#);
+        assert_eq!(parse_payload("\u{feff}{\"start\":1.5}", "--stdin").unwrap(), r#"{"start":1.5}"#);
+        // Windows PowerShell 5.1 passes '{"start":1.5}' to native commands as {start:1.5}.
+        let stripped = format!("{:#}", parse_payload("{start:1.5}", "--json").unwrap_err());
+        assert!(stripped.starts_with("Invalid JSON payload from --json: key must be a string"), "{stripped}");
+        assert!(stripped.contains("--file <options.json>"), "{stripped}");
+        let file = format!("{:#}", parse_payload("{", "--file options.json").unwrap_err());
+        assert!(file.starts_with("Invalid JSON payload from --file options.json:") && !file.contains("--file <"), "{file}");
+        // Hints must not be classified as conflicts, saves or unavailable tools.
+        assert_eq!(crate::telemetry::error_code(&parse_payload("{start:1}", "--json").unwrap_err()), "operation_error");
     }
     #[test]
     fn account_commands_follow_the_compiled_auth_feature() {
