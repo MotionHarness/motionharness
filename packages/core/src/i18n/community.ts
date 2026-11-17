@@ -32,7 +32,6 @@ export const communityMessages = {
  'Discord 社群':'Discord community',
  '加入 Discord':'Join Discord',
  '复制邀请链接':'Copy invite link',
- '如果微信二维码过期 请添加运营微信或加入 QQ 群':'If the WeChat QR code has expired, add our community manager on WeChat or join the QQ group',
  '如果想加微信内测群，请添加微信号 {0}。':'To join the WeChat beta group, add {0} on WeChat.',
  '如果想加微信内测群，请添加微信号 {0} 或 {1}。':'To join the WeChat beta group, add {0} or {1} on WeChat.',
  '运营微信':'WeChat contact',

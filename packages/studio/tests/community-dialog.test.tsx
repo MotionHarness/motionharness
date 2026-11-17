@@ -131,18 +131,22 @@ it("hides a code that expires while its config request is pending",async()=>{
  expect(screen.getByText(/微信群二维码已过期/)).toBeTruthy();
  expect(screen.queryByAltText("MotionHarness 微信内测群二维码")).toBe(null);
 });
-it('shows WeChat and Discord with a safe invite link and keeps QQ as a fallback',async()=>{
+it('shows three QR codes with no expiry label and offers the QQ number and Discord invite',async()=>{
  const remote={...config(qr(HASH_A),qr(HASH_B)),discord:{inviteUrl:'https://discord.gg/example',qr:qr(HASH_C)}};
  vi.stubGlobal('fetch',vi.fn(async()=>ok(remote)));
  const writeText=vi.fn().mockResolvedValue(undefined);vi.stubGlobal('navigator',{clipboard:{writeText}});
  open();
  const discord=await screen.findByAltText('MotionHarness Discord 社群二维码');
  expect(discord.getAttribute('src')).toContain(HASH_C);
- expect(screen.queryByAltText('MotionHarness QQ 内测群二维码')).toBeNull();
+ expect(screen.getByAltText('MotionHarness 微信内测群二维码').getAttribute('src')).toContain(HASH_A);
+ expect(screen.getByAltText('MotionHarness QQ 内测群二维码').getAttribute('src')).toContain(HASH_B);
+ expect(screen.queryByText(/有效期至|过期/)).toBeNull();
  expect(screen.getByText('555000111')).toBeTruthy();
  expect(screen.getByRole('link',{name:/加入 Discord/}).getAttribute('href')).toBe('https://discord.gg/example');
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制群号'})));
+ expect(writeText).toHaveBeenLastCalledWith('555000111');
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制邀请链接'})));
- expect(writeText).toHaveBeenCalledWith('https://discord.gg/example');
+ expect(writeText).toHaveBeenLastCalledWith('https://discord.gg/example');
 });
 
 it('replaces the WeChat ticket with QQ, keeps Discord and lets users copy the group number',async()=>{

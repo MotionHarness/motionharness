@@ -76,8 +76,7 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl()}:{ope
  const alternateContactId=config?.wechat.alternateContactId;
  const groupNumber=config?.qq.groupNumber??'';
  const wechatIsContact=config?.wechat.qr?.kind==='contact';
- const primary=config?.primaryGroup==='qq'?'qq':'wechat';
- const qqPrimary=primary==='qq';
+ const qqPrimary=config?.primaryGroup==='qq';
  const view=(kind:GroupKind):QrView=>{
   const qr=config?.[kind]?.qr;
   return qr?{url:communityImageUrl(serviceUrl,qr),qr}:null;
@@ -91,44 +90,47 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl()}:{ope
  };
  const expiry=(kind:GroupKind)=>{
   const current=view(kind);
-  if(!current?.qr.expiresAt)return <p className="studio-community-expiry"/>;
+  if(!current?.qr.expiresAt)return null;
   const expired=isCommunityQrExpired(current.qr,now);
   const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'}).format(new Date(current.qr.expiresAt));
   return <p className="studio-community-expiry">{expired?text('二维码已过期'):<time dateTime={current.qr.expiresAt}>{text('有效期至 {0}',[date])}</time>}</p>;
  };
- const primaryView=view(primary);
- const primaryReady=primaryView!==null&&!isCommunityQrExpired(primaryView.qr,now)&&imageState[primaryView.url]==='ready';
- const primaryIsContact=!qqPrimary&&wechatIsContact;
- const copyPrimaryImage=async()=>{
-  if(!primaryView||isCommunityQrExpired(primaryView.qr,Date.now())||copyingImage)return;
+ const wechatView=view('wechat');
+ const wechatReady=wechatView!==null&&!isCommunityQrExpired(wechatView.qr,now)&&imageState[wechatView.url]==='ready';
+ const qqView=view('qq');
+ const copyWechatImage=async()=>{
+  if(!wechatView||isCommunityQrExpired(wechatView.qr,Date.now())||copyingImage)return;
   const request=copyRequest.current;setCopyingImage(true);setStatus('正在复制二维码图片');
-  try{await copyCommunityQr(primaryView.url);if(request===copyRequest.current){setStatus(primaryIsContact?'二维码图片已复制':'群聊二维码图片已复制');confirm(primary);}}
+  try{await copyCommunityQr(wechatView.url);if(request===copyRequest.current){setStatus(wechatIsContact?'二维码图片已复制':'群聊二维码图片已复制');confirm('wechat');}}
   catch{if(request===copyRequest.current)setStatus('复制图片失败 请点击二维码打开原图后保存');}
   finally{if(request===copyRequest.current)setCopyingImage(false);}
  };
- const international=config?.discord;
+ const discord=config?.discord;
+ const showWechat=!qqPrimary||Boolean(config?.wechat.qr);
+ const showQq=qqPrimary||Boolean(config?.qq.qr)||!discord;
+ const wechatCard=showWechat&&<CommunityCard key="wechat" kind="wechat" platform="WeChat" title={text(wechatIsContact?'微信小助手':'微信内测群')} sequence={activity.wechat??0} actions={<>
+  <Button data-telemetry-id="community.wechat.qr.copy" className="studio-community-primary" disabled={!wechatReady||copyingImage} onClick={()=>void copyWechatImage()}>{text(copyingImage?'正在复制图片':wechatIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>
+  <Button data-telemetry-id="community.wechat.contact.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(contactId,'wechat','运营微信已复制')}>{text('复制运营微信')}</Button>
+ </>}><div className="studio-community-qr-frame">{group('wechat')}</div>{wechatReady&&!wechatView?.qr.expiresAt
+  ?<p className="studio-community-expiry">{text(wechatIsContact?'扫码添加小助手，获取入群邀请':'微信扫一扫加入群聊')}</p>
+  :expiry('wechat')}</CommunityCard>;
+ const qqCard=showQq&&<CommunityCard key="qq" kind="qq" platform="QQ" title={text('QQ 内测群')} sequence={activity.qq??0} actions={<>
+  <Button data-telemetry-id="community.qq.number.copy" className="studio-community-primary" disabled={copyingImage} onClick={()=>void copy(groupNumber,'qq')}>{text('复制群号')}</Button>
+  {!showWechat&&<Button data-telemetry-id="community.wechat.contact.copy" variant="outline" onClick={()=>void copy(contactId,'qq','运营微信已复制')}>{text('复制运营微信')}</Button>}
+ </>}><div className="studio-community-qr-frame">{group('qq')}</div>{qqView?.qr.expiresAt
+  ?expiry('qq')
+  :qqView&&imageState[qqView.url]==='ready'&&<p className="studio-community-expiry">{text('扫码加入 QQ 群')}</p>}</CommunityCard>;
  return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><DialogContent className="studio-community-dialog">
  <div className="studio-community-intro"><DialogTitle>{text('加入 MotionHarness 内测群')}</DialogTitle><DialogDescription>{text('交流使用问题、反馈 Bug，也欢迎分享你的作品和建议。')}</DialogDescription></div>
  {stale&&<p className="studio-community-qr-note" role="status">{text('未能获取最新入群信息，以下内容可能不是最新。')}</p>}
  {config===null?<Button asChild data-telemetry-id="community.support.open"><a data-telemetry-id="community.support.open" href="https://github.com/MotionHarness/motionharness/issues" target="_blank" rel="noopener noreferrer">{text('反馈问题')}</a></Button>:<><div className="studio-community-codes">
- <CommunityCard key={primary} kind={primary} platform={qqPrimary?'QQ':'WeChat'} title={text(qqPrimary?'QQ 内测群':wechatIsContact?'微信小助手':'微信内测群')} sequence={activity[primary]??0} actions={<>
-  {qqPrimary
-   ?<Button data-telemetry-id="community.qq.number.copy" className="studio-community-primary" onClick={()=>void copy(groupNumber,'qq')}>{text('复制群号')}</Button>
-   :<Button data-telemetry-id="community.wechat.qr.copy" className="studio-community-primary" disabled={!primaryReady||copyingImage} onClick={()=>void copyPrimaryImage()}>{text(copyingImage?'正在复制图片':primaryIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>}
-  <Button data-telemetry-id="community.wechat.contact.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(contactId,primary,'运营微信已复制')}>{text('复制运营微信')}</Button>
- </>}><div className="studio-community-qr-frame">{group(primary)}</div>{(qqPrimary||primaryIsContact)&&primaryReady&&!primaryView?.qr.expiresAt
-  ?<p className="studio-community-expiry">{text(qqPrimary?'扫码加入 QQ 群':'扫码添加小助手，获取入群邀请')}</p>
-  :expiry(primary)}</CommunityCard>
- {international?<CommunityCard kind="discord" platform="Discord" title={text('Discord 社群')} sequence={activity.discord??0} actions={<>
-  <Button asChild data-telemetry-id="community.discord.join"><a data-telemetry-id="community.discord.join" className="studio-community-join" href={international.inviteUrl} target="_blank" rel="noopener noreferrer" onClick={()=>confirm('discord')}>{text('加入 Discord')} <span aria-hidden="true">↗</span></a></Button>
-  <Button data-telemetry-id="community.discord.invite.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(international.inviteUrl,'discord','邀请链接已复制')}>{text('复制邀请链接')}</Button>
+ {qqPrimary?[qqCard,wechatCard]:[wechatCard,qqCard]}
+ {discord&&<CommunityCard kind="discord" platform="Discord" title={text('Discord 社群')} sequence={activity.discord??0} actions={<>
+  <Button asChild data-telemetry-id="community.discord.join"><a data-telemetry-id="community.discord.join" className="studio-community-join" href={discord.inviteUrl} target="_blank" rel="noopener noreferrer" onClick={()=>confirm('discord')}>{text('加入 Discord')} <span aria-hidden="true">↗</span></a></Button>
+  <Button data-telemetry-id="community.discord.invite.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(discord.inviteUrl,'discord','邀请链接已复制')}>{text('复制邀请链接')}</Button>
  </>}><div className="studio-community-qr-frame">{group('discord')}</div><p className="studio-community-expiry">{text('扫码或点击下方按钮加入')}</p></CommunityCard>
- :!qqPrimary&&<CommunityCard kind="qq" platform="QQ" title={text('QQ 内测群')} sequence={activity.qq??0} actions={<>
-  <Button data-telemetry-id="community.qq.number.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(groupNumber,'qq')}>{text('复制QQ群号')}</Button>
- </>}><div className="studio-community-qr-frame">{group('qq')}</div>{expiry('qq')}</CommunityCard>}
+ }
  </div>
- <div className="studio-community-fallback"><p>{qqPrimary
-  ?alternateContactId?text('如果想加微信内测群，请添加微信号 {0} 或 {1}。',[contactId,alternateContactId]):text('如果想加微信内测群，请添加微信号 {0}。',[contactId])
-  :text('如果微信二维码过期 请添加运营微信或加入 QQ 群')}</p><div><span>{text('运营微信')} <strong>{contactId}</strong></span><Button data-telemetry-id="components.workspace.community-dialog.button.001" variant="outline" size="sm" disabled={copyingImage} onClick={()=>void copy(contactId,primary,'运营微信已复制')}>{text('复制微信号')}</Button></div><div><span>{text('QQ 群')} <strong>{groupNumber}</strong></span><Button data-telemetry-id="components.workspace.community-dialog.button.002" variant="outline" size="sm" disabled={copyingImage} onClick={()=>void copy(groupNumber,'qq')}>{text('复制QQ群号')}</Button></div></div></>}
+ <div className="studio-community-fallback"><p>{alternateContactId?text('如果想加微信内测群，请添加微信号 {0} 或 {1}。',[contactId,alternateContactId]):text('如果想加微信内测群，请添加微信号 {0}。',[contactId])}</p><div><span>{text('运营微信')} <strong>{contactId}</strong></span><Button data-telemetry-id="components.workspace.community-dialog.button.001" variant="outline" size="sm" disabled={copyingImage} onClick={()=>void copy(contactId,showWechat?'wechat':'qq','运营微信已复制')}>{text('复制微信号')}</Button></div><div><span>{text('QQ 群')} <strong>{groupNumber}</strong></span><Button data-telemetry-id="components.workspace.community-dialog.button.002" variant="outline" size="sm" disabled={copyingImage} onClick={()=>void copy(groupNumber,'qq')}>{text('复制QQ群号')}</Button></div></div></>}
  <p className="studio-community-copy-status" role="status" aria-live="polite" aria-atomic="true">{text(status)}</p></DialogContent></Dialog>;
 }
