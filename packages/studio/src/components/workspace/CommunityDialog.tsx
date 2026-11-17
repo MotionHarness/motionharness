@@ -9,6 +9,7 @@ import type{CommunityConfig,CommunityQr}from'../../lib/community-config.js';
 import{communityConfigUrl,readCommunityCache,writeCommunityCache,fetchCommunityConfig}from'../../lib/community-remote.js';
 
 type GroupKind='wechat'|'qq'|'discord';
+type CopyableQr='wechat'|'qq';
 type QrView={url:string;qr:CommunityQr}|null;
 const TIMER_CAP=2**31-2;
 function QrBlock({kind,view,contact,isWechatContact,now,failed,loaded,onLoad,onError,text}:{kind:GroupKind;view:QrView;contact:string;isWechatContact:boolean;now:number;failed:boolean;loaded:boolean;onLoad():void;onError():void;text(source:string,values?:readonly (string|number)[]):string}){
@@ -31,11 +32,12 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl()}:{ope
  const [now,setNow]=useState(()=>Date.now());
  const [imageState,setImageState]=useState<Record<string,'ready'|'error'>>({});
  const [activity,setActivity]=useState<Record<string,number>>({});
- const [copyingImage,setCopyingImage]=useState(false);
+ const [copyingQr,setCopyingQr]=useState<CopyableQr|null>(null);
+ const copyingImage=copyingQr!==null;
  const copyRequest=useRef(0);
  const confirm=(kind:GroupKind)=>setActivity(previous=>({...previous,[kind]:(previous[kind]??0)+1}));
  const serviceUrl=configUrl;
- useEffect(()=>{setActivity({});setStatus('');setCopyingImage(false);copyRequest.current++;},[open]);
+ useEffect(()=>{setActivity({});setStatus('');setCopyingQr(null);copyRequest.current++;},[open]);
  useEffect(()=>{
   if(!open)return;
   setNow(Date.now());
@@ -95,31 +97,35 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl()}:{ope
   const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'}).format(new Date(current.qr.expiresAt));
   return <p className="studio-community-expiry">{expired?text('二维码已过期'):<time dateTime={current.qr.expiresAt}>{text('有效期至 {0}',[date])}</time>}</p>;
  };
+ const qrReady=(current:QrView)=>current!==null&&!isCommunityQrExpired(current.qr,now)&&imageState[current.url]==='ready';
  const wechatView=view('wechat');
- const wechatReady=wechatView!==null&&!isCommunityQrExpired(wechatView.qr,now)&&imageState[wechatView.url]==='ready';
+ const wechatReady=qrReady(wechatView);
  const qqView=view('qq');
- const copyWechatImage=async()=>{
-  if(!wechatView||isCommunityQrExpired(wechatView.qr,Date.now())||copyingImage)return;
-  const request=copyRequest.current;setCopyingImage(true);setStatus('正在复制二维码图片');
-  try{await copyCommunityQr(wechatView.url);if(request===copyRequest.current){setStatus(wechatIsContact?'二维码图片已复制':'群聊二维码图片已复制');confirm('wechat');}}
+ const qqReady=qrReady(qqView);
+ const copyQrImage=async(kind:CopyableQr)=>{
+  const current=view(kind);
+  if(!current||isCommunityQrExpired(current.qr,Date.now())||copyingImage)return;
+  const request=copyRequest.current;setCopyingQr(kind);setStatus('正在复制二维码图片');
+  try{await copyCommunityQr(current.url);if(request===copyRequest.current){setStatus(kind==='wechat'&&!wechatIsContact?'群聊二维码图片已复制':'二维码图片已复制');confirm(kind);}}
   catch{if(request===copyRequest.current)setStatus('复制图片失败 请点击二维码打开原图后保存');}
-  finally{if(request===copyRequest.current)setCopyingImage(false);}
+  finally{if(request===copyRequest.current)setCopyingQr(null);}
  };
  const discord=config?.discord;
  const showWechat=!qqPrimary||Boolean(config?.wechat.qr);
  const showQq=qqPrimary||Boolean(config?.qq.qr)||!discord;
  const wechatCard=showWechat&&<CommunityCard key="wechat" kind="wechat" platform="WeChat" title={text(wechatIsContact?'微信小助手':'微信内测群')} sequence={activity.wechat??0} actions={<>
-  <Button data-telemetry-id="community.wechat.qr.copy" className="studio-community-primary" disabled={!wechatReady||copyingImage} onClick={()=>void copyWechatImage()}>{text(copyingImage?'正在复制图片':wechatIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>
+  <Button data-telemetry-id="community.wechat.qr.copy" className="studio-community-primary" disabled={!wechatReady||copyingImage} onClick={()=>void copyQrImage('wechat')}>{text(copyingQr==='wechat'?'正在复制图片':wechatIsContact?'复制二维码图片':'复制群聊二维码图片')}</Button>
   <Button data-telemetry-id="community.wechat.contact.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(contactId,'wechat','运营微信已复制')}>{text('复制运营微信')}</Button>
  </>}><div className="studio-community-qr-frame">{group('wechat')}</div>{wechatReady&&!wechatView?.qr.expiresAt
   ?<p className="studio-community-expiry">{text(wechatIsContact?'扫码添加小助手，获取入群邀请':'微信扫一扫加入群聊')}</p>
   :expiry('wechat')}</CommunityCard>;
  const qqCard=showQq&&<CommunityCard key="qq" kind="qq" platform="QQ" title={text('QQ 内测群')} sequence={activity.qq??0} actions={<>
   <Button data-telemetry-id="community.qq.number.copy" className="studio-community-primary" disabled={copyingImage} onClick={()=>void copy(groupNumber,'qq')}>{text('复制群号')}</Button>
-  {!showWechat&&<Button data-telemetry-id="community.wechat.contact.copy" variant="outline" onClick={()=>void copy(contactId,'qq','运营微信已复制')}>{text('复制运营微信')}</Button>}
+  {qqView&&<Button data-telemetry-id="community.qq.qr.copy" variant="outline" disabled={!qqReady||copyingImage} onClick={()=>void copyQrImage('qq')}>{text(copyingQr==='qq'?'正在复制图片':'复制二维码图片')}</Button>}
+  {!showWechat&&<Button data-telemetry-id="community.wechat.contact.copy" variant="outline" disabled={copyingImage} onClick={()=>void copy(contactId,'qq','运营微信已复制')}>{text('复制运营微信')}</Button>}
  </>}><div className="studio-community-qr-frame">{group('qq')}</div>{qqView?.qr.expiresAt
   ?expiry('qq')
-  :qqView&&imageState[qqView.url]==='ready'&&<p className="studio-community-expiry">{text('扫码加入 QQ 群')}</p>}</CommunityCard>;
+  :qqReady&&<p className="studio-community-expiry">{text('扫码加入 QQ 群')}</p>}</CommunityCard>;
  return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><DialogContent className="studio-community-dialog">
  <div className="studio-community-intro"><DialogTitle>{text('加入 MotionHarness 内测群')}</DialogTitle><DialogDescription>{text('交流使用问题、反馈 Bug，也欢迎分享你的作品和建议。')}</DialogDescription></div>
  {stale&&<p className="studio-community-qr-note" role="status">{text('未能获取最新入群信息，以下内容可能不是最新。')}</p>}
