@@ -55,7 +55,10 @@ export async function buildStandardProject(options: {
   const audio = `[${tracks.map((track,index)=>`{...${JSON.stringify(track)},src:audio${index}}`).join(',')}]`;
   await build({
     root, base: './', logLevel: 'error', worker: { format: 'es', plugins:()=>[audioDependencies()] },
-    define: { __MH_PERF__: String(diagnostics) },
+    define: {
+      __MH_PERF__: String(diagnostics),
+      __MH_COMMUNITY_CONFIG_URL__: JSON.stringify(process.env.MH_COMMUNITY_CONFIG_URL ?? ''),
+    },
     plugins: [audioDependencies(),{
       name: 'mh-prebuilt-hosts', enforce: 'pre',
       resolveId(id) { return id.startsWith(prebuiltHostPrefix) ? { id: id.slice(prebuiltHostPrefix.length), external: true } : undefined; },
