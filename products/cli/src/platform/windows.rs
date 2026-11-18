@@ -128,6 +128,47 @@ fn user_sid() -> Result<Vec<u32>> {
     }
 }
 
+/// Signals that this process runs with a restricted token or in an
+/// AppContainer, as agent sandboxes on Windows do.
+pub fn token_confinement() -> Vec<&'static str> {
+    let mut signals = Vec::new();
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return signals;
+        }
+        let token = Handle(token);
+        if IsTokenRestricted(token.0) != 0 {
+            signals.push("restricted-token");
+        }
+        let mut app_container: u32 = 0;
+        let mut size = 0;
+        if GetTokenInformation(token.0, TokenIsAppContainer, (&mut app_container as *mut u32).cast(), 4, &mut size) != 0 && app_container != 0 {
+            signals.push("appcontainer");
+        }
+    }
+    signals
+}
+
+/// Whether the Job this process belongs to kills its members when it closes,
+/// and whether children may leave it. `None` outside a Job.
+pub fn job_limits() -> Option<(bool, bool)> {
+    use windows_sys::Win32::System::JobObjects::*;
+    unsafe {
+        let mut in_job = 0;
+        if IsProcessInJob(GetCurrentProcess(), std::ptr::null_mut(), &mut in_job) == 0 || in_job == 0 {
+            return None;
+        }
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        // A null Job handle queries the Job of the calling process.
+        if QueryInformationJobObject(std::ptr::null_mut(), JobObjectExtendedLimitInformation, (&mut limits as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32, std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let flags = limits.BasicLimitInformation.LimitFlags;
+        Some((flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0, flags & (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) != 0))
+    }
+}
+
 struct LocalMemory(*mut std::ffi::c_void);
 
 impl Drop for LocalMemory {

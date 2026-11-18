@@ -286,8 +286,6 @@ pub fn ensure() -> Result<Descriptor> {
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
-        #[cfg(windows)]
-        { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000 | 0x00000200); }
         #[cfg(unix)]
         unsafe {
             command.pre_exec(|| {
@@ -297,6 +295,23 @@ pub fn ensure() -> Result<Descriptor> {
                 Ok(())
             });
         }
+        #[cfg(windows)]
+        let mut child = {
+            use std::os::windows::process::CommandExt;
+            // Terminals and agent sandboxes (Codex) run commands in a Job that
+            // kills its members on close; leave it so the daemon outlives this
+            // command. A Job that forbids breakaway rejects the flag.
+            // https://learn.microsoft.com/windows/win32/procthread/process-creation-flags
+            command.creation_flags(0x01000000 | 0x08000000 | 0x00000200);
+            match command.spawn() {
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    command.creation_flags(0x08000000 | 0x00000200);
+                    command.spawn()
+                }
+                result => result,
+            }.context("Could not start Rust daemon")?
+        };
+        #[cfg(unix)]
         let mut child = command.spawn().context("Could not start Rust daemon")?;
         loop {
             if let Some(status) = child.try_wait()? {

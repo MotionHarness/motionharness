@@ -288,6 +288,9 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
             warnings.push(json!({"id":id,"message":format!("Using {} because {} is not writable here; state there is temporary", entry["path"].as_str().unwrap_or("?"), entry["fallbackFrom"].as_str().unwrap_or("the default directory"))}));
         }
     }
+    if sandbox.daemon_outlives_command == Some(false) {
+        blocked.push(("process.lifetime".into(), "The sandbox stops background processes when each command ends, so the MotionHarness daemon and an open Studio cannot keep running".into()));
+    }
     let network = &value["network"];
     if network["loopback"]["ok"] == false {
         let entry = ("network.loopback".to_owned(), format!("Listening on 127.0.0.1 failed: {}", error_text(&network["loopback"])));
@@ -338,9 +341,13 @@ fn capabilities(assessment: &Assessment, value: &Value) -> Value {
         "projects": capability(&base),
         "preview": capability(&preview),
         "export": export,
-        "studio": capability(&preview),
+        "studio": capability(&[&preview[..], &["process.lifetime"]].concat()),
         "online": {"status": online},
     })
+}
+
+fn blocked_features(assessment: &Assessment) -> &'static str {
+    if assessment.blocked.iter().all(|(id, _)| id == "process.lifetime") { "keeping Studio open" } else { "preview and export" }
 }
 
 /// One instruction for the agent that reads this report, with the causes and
@@ -363,7 +370,7 @@ fn next_step(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::De
                 if assessment.blocked.iter().any(|(id, _)| id.starts_with("network.")) { grants.push("loopback networking on 127.0.0.1".into()); }
                 fix.push_str(&format!(". Alternatively, ask the user to allow {} in the sandbox", grants.join(" and ")));
             }
-            json!(format!("MotionHarness is installed correctly, but this sandbox blocks preview and export: {}. Do not reinstall or change project files. {fix}. Then rerun the command and mh doctor.", causes(&assessment.blocked)))
+            json!(format!("MotionHarness is installed correctly, but this sandbox blocks {}: {}. Do not reinstall or change project files. {fix}. Then rerun the command and mh doctor.", blocked_features(assessment), causes(&assessment.blocked)))
         }
         _ => Value::Null,
     }
@@ -509,7 +516,7 @@ mod tests {
 
     #[test]
     fn sandbox_limits_are_reported_as_environment_blocks_with_harness_specific_actions() {
-        let codex = crate::sandbox::Detection { confined: Some(true), harness: Some("codex"), signals: vec![], network_disabled: Some(true) };
+        let codex = crate::sandbox::Detection { confined: Some(true), harness: Some("codex"), network_disabled: Some(true), ..Default::default() };
         let mut value = healthy();
         value["network"]["loopback"] = json!({"ok":false,"error":"Operation not permitted","denied":true});
         value["browser"]["launch"] = json!({"skipped":"network.loopback"});
@@ -539,6 +546,17 @@ mod tests {
         let (status, _, next) = judge(&value, &crate::sandbox::Detection::default());
         assert_eq!(status, "install-broken");
         assert!(next.as_str().unwrap().starts_with("MotionHarness is not fully installed here: Chrome could not open a page"));
+    }
+
+    #[test]
+    fn a_sandbox_that_ends_background_processes_blocks_only_studio() {
+        let bubblewrap = crate::sandbox::Detection { confined: Some(true), daemon_outlives_command: Some(false), ..Default::default() };
+        let (status, capabilities, next) = judge(&healthy(), &bubblewrap);
+        assert_eq!(status, "environment-blocked");
+        assert_eq!(capabilities["preview"]["status"], "ready");
+        assert_eq!(capabilities["studio"], json!({"status":"blocked","blockedBy":["process.lifetime"]}));
+        let next = next.as_str().unwrap();
+        assert!(next.contains("blocks keeping Studio open") && !next.contains("allow writes"), "{next}");
     }
 
     #[test]

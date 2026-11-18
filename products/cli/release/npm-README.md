@@ -101,9 +101,10 @@ These directories require current-user ownership and private ACLs, with no repar
 points. `MH_CACHE_DIR` can select an
 absolute private writable base; `mh doctor` reports the resource location.
 When an agent sandbox denies writes to the default cache or daemon directory and no
-override is set, MotionHarness uses a private `mh-<uid>` directory under the process
-temporary directory for that run and says so on stderr. Settings, credentials and
-telemetry choices never move.
+override is set, MotionHarness uses a private `mh-<uid>` directory (`%TEMP%\mh` on
+Windows) under the process temporary directory for that run and says so on stderr.
+Settings, credentials and telemetry choices never move. On Windows the daemon leaves the
+caller's Job when the Job allows it, so it survives the command that started it.
 
 `mh doctor` checks state directories, loopback networking, an actual Chrome page load,
 encoders and internet reachability. Its `status` is `ready` (exit 0), `install-broken`

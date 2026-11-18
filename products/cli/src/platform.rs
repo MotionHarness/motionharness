@@ -101,9 +101,14 @@ pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOn
     let path = default()?;
     let entry = match writable_private_directory(&path) {
         Ok(()) => StateDirectory { purpose, path, source: "default", fallback_from: None, fallback_reason: None },
-        #[cfg(unix)]
         Err(error) if crate::sandbox::denied(&error) => {
-            let fallback = std::env::temp_dir().join(format!("mh-{}", unsafe { libc::geteuid() })).join(purpose);
+            // Unix may share /tmp between users; Windows TEMP is per user, and
+            // Codex's Windows sandbox gives each sandbox its own writable TEMP.
+            #[cfg(unix)]
+            let owner = format!("mh-{}", unsafe { libc::geteuid() });
+            #[cfg(windows)]
+            let owner = "mh".to_owned();
+            let fallback = std::env::temp_dir().join(owner).join(purpose);
             writable_private_directory(&fallback)
                 .with_context(|| format!("{error:#}; the fallback {} is not writable either", fallback.display()))?;
             eprintln!("MotionHarness: {} is not writable here ({}); using {} for this process. {}.", path.display(), error.root_cause(), fallback.display(), crate::sandbox::DOCTOR_NEXT);
