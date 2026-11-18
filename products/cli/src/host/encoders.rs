@@ -29,7 +29,7 @@ async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationTok
     Ok(list)
 }
 
-mod mp4;
+pub(super) mod mp4;
 pub use mp4::{mp4_encoder, mp4_encoders, mp4_options, Mp4Encoder};
 
 // Probes normally finish in about 100 ms. The margin covers a busy host,

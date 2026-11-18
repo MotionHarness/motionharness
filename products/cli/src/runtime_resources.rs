@@ -108,10 +108,19 @@ fn configured_cache_base(override_path: Option<PathBuf>, home: Option<PathBuf>) 
 
 #[cfg(mh_embedded)]
 fn cache_base() -> Result<PathBuf> {
-    configured_cache_base(
-        std::env::var_os("MH_CACHE_DIR").map(PathBuf::from),
-        std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(PathBuf::from),
-    )
+    Ok(cache_directory()?.path)
+}
+
+/// The runtime cache is content-addressed and rebuilt from the executable, so a
+/// sandboxed process may use a temporary copy. Development builds have none.
+#[cfg(mh_embedded)]
+pub fn cache_directory() -> Result<crate::platform::StateDirectory> {
+    crate::platform::state_directory("cache", "MH_CACHE_DIR", || {
+        configured_cache_base(
+            None,
+            std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(PathBuf::from),
+        )
+    })
 }
 
 #[cfg(any(mh_embedded, test))]

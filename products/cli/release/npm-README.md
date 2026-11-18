@@ -100,6 +100,15 @@ and daemon state use separate `auth` and `daemon` directories under `%LOCALAPPDA
 These directories require current-user ownership and private ACLs, with no reparse
 points. `MH_CACHE_DIR` can select an
 absolute private writable base; `mh doctor` reports the resource location.
+When an agent sandbox denies writes to the default cache or daemon directory and no
+override is set, MotionHarness uses a private `mh-<uid>` directory under the process
+temporary directory for that run and says so on stderr. Settings, credentials and
+telemetry choices never move.
+
+`mh doctor` checks state directories, loopback networking, an actual Chrome page load,
+encoders and internet reachability. Its `status` is `ready` (exit 0), `install-broken`
+(exit 1) or `environment-blocked` (exit 3, usually an agent sandbox); `capabilities`
+names what each check blocks and `agentAction` gives the message and options for the user.
 The new Windows default leaves the old `%LOCALAPPDATA%\mh\cache` in place, so a
 cache created with the wrong owner by an earlier CLI does not block startup.
 A damaged cache is an error: stop processes using the affected hash, remove only

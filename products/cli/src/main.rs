@@ -10,6 +10,7 @@ mod bridge;
 mod host;
 mod platform;
 mod runtime_resources;
+mod sandbox;
 mod media_tools;
 mod skill;
 mod marker_context;
@@ -189,6 +190,10 @@ fn main() {
                 } else {
                     eprintln!("{}", serde_json::json!(failure));
                 }
+            } else if error.is::<host::doctor::Unready>() {
+                // The report on stdout already explains the result.
+            } else if sandbox::denied(&error) {
+                eprintln!("{}", serde_json::json!({"error": format!("{error:#}"), "errorCode": "permission_denied", "next": sandbox::DOCTOR_NEXT}));
             } else {
                 eprintln!("{}", serde_json::json!({"error": format!("{error:#}")}));
             }
@@ -197,6 +202,7 @@ fn main() {
             error
                 .downcast_ref::<host::updates::Interrupted>()
                 .map(|error| 128 + error.signal)
+                .or_else(|| error.downcast_ref::<host::doctor::Unready>().map(host::doctor::Unready::exit_code))
                 .unwrap_or(1),
         );
     }

@@ -131,6 +131,13 @@ If `open` reports `studio_browser_unavailable`, give the user the returned
 Studio URL. If local loopback access is denied and cannot be allowed from the
 current session, give them the returned `retry` command to run in their terminal.
 
+If a command reports `errorCode` `permission_denied`, a local network denial, or that
+Chrome or the H.264 encoder cannot run inside an agent sandbox, run `mh doctor`.
+Exit code 3 (`status` `environment-blocked`) means MotionHarness is installed but your
+sandbox blocks it: tell the user `agentAction.userMessage` in their language with the
+`agentAction.options`, and retry after they allow it. Exit code 1 (`install-broken`)
+lists what to install or fix in `agentAction.reasons`.
+
 Use `.tmp/` for previews, exports, logs and one-off scripts; it is excluded from
 Checkpoints and packages. Keep editable source, models, materials and reusable tools
 in ordinary project directories.

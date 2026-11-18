@@ -150,11 +150,245 @@ async fn browser(found: Result<super::browser::Discovered>, timeout: Duration) -
     }
 }
 
+/// Doctor printed its report; the exit code tells callers which kind of action applies.
+#[derive(Debug)]
+pub struct Unready { status: &'static str }
+impl Unready {
+    /// 3 means the environment (usually an agent sandbox) blocks a working installation.
+    pub fn exit_code(&self) -> i32 { if self.status == "environment-blocked" { 3 } else { 1 } }
+}
+impl std::fmt::Display for Unready {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(out, "MotionHarness is not ready: {}", self.status) }
+}
+impl std::error::Error for Unready {}
+
+fn failure(error: &anyhow::Error) -> Value {
+    json!({"ok":false,"error":format!("{error:#}"),"denied":crate::sandbox::denied(error)})
+}
+
+/// Rebuildable directories may already have moved to a private temporary
+/// fallback; user data directories are only probed, never created.
+fn state_report() -> Vec<Value> {
+    let mut report = Vec::new();
+    #[cfg(mh_embedded)]
+    let resolved = [("cache", crate::runtime_resources::cache_directory()), ("daemon", super::daemon::state_directory())];
+    #[cfg(not(mh_embedded))]
+    let resolved = [("daemon", super::daemon::state_directory())];
+    for (purpose, result) in resolved {
+        report.push(match result {
+            Ok(directory) => { let mut value = json!(directory); value["writable"] = json!(true); value }
+            Err(error) => { let mut value = failure(&error); value["purpose"] = json!(purpose); value["writable"] = json!(false); value }
+        });
+    }
+    let user = |variable: &str, purpose: &str, unix: &str| -> Result<std::path::PathBuf> {
+        match std::env::var_os(variable) { Some(path) => Ok(path.into()), None => crate::platform::user_directory(purpose, unix) }
+    };
+    let probed: [(&str, &str, Result<std::path::PathBuf>); 4] = [
+        ("settings", "saving telemetry choices, agent hooks and publication drafts", crate::platform::settings_directory()),
+        ("telemetry", "queuing usage events (they are skipped)", user("MH_TELEMETRY_DATA_DIR", "telemetry", ".mh/telemetry")),
+        ("auth", "mh auth login", user("MH_AUTH_DIR", "auth", ".mh/auth")),
+        ("deviceAssets", "the device asset library", user("MH_DEVICE_LIBRARY_PATH", "device-assets", ".mh/device-assets")),
+    ];
+    for (purpose, affects, path) in probed {
+        report.push(match path.and_then(|path| crate::platform::probe_writable(&path).map(|()| path.clone()).map_err(|error| error.context(path.display().to_string()))) {
+            Ok(path) => json!({"purpose":purpose,"path":path,"source":"user","writable":true}),
+            Err(error) => { let mut value = failure(&error); value["purpose"] = json!(purpose); value["writable"] = json!(false); value["affects"] = json!(affects); value }
+        });
+    }
+    report
+}
+
+fn loopback() -> Value {
+    let result = (|| -> std::io::Result<()> {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let _client = std::net::TcpStream::connect_timeout(&listener.local_addr()?, Duration::from_secs(2))?;
+        listener.accept()?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => json!({"ok":true}),
+        Err(error) => json!({"ok":false,"error":error.to_string(),"denied":crate::sandbox::denied_io(&error)}),
+    }
+}
+
+fn online(host: &'static str) -> Value {
+    use std::net::ToSocketAddrs;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let _ = sender.send((host, 443).to_socket_addrs().map(|mut addresses| addresses.next().is_some())); });
+    match receiver.recv_timeout(Duration::from_secs(3)) {
+        Ok(Ok(true)) => json!({"ok":true,"host":host}),
+        Ok(Ok(false)) => json!({"ok":false,"host":host,"error":"No address"}),
+        Ok(Err(error)) => json!({"ok":false,"host":host,"error":error.to_string()}),
+        Err(_) => json!({"ok":false,"host":host,"error":"DNS lookup timed out"}),
+    }
+}
+
+fn daemon() -> Value {
+    match super::daemon::discover() {
+        Ok(Some(descriptor)) => json!({"running":true,"pid":descriptor.pid,"version":descriptor.version,"url":descriptor.url}),
+        Ok(None) => json!({"running":false}),
+        Err(error) => { let mut value = failure(&error); value["running"] = Value::Null; value }
+    }
+}
+
+/// Finding an executable is not enough: sandboxes can abort Chrome at startup
+/// or crash its renderers. Load one page the way preview and export do.
+async fn browser_launch() -> Value {
+    let started = Instant::now();
+    let result = async {
+        let scratch = tempfile::Builder::new().prefix("mh-doctor-").tempdir()?;
+        let cancel = CancellationToken::new();
+        let chrome = super::browser::Chrome::launch(scratch.path(), &cancel).await.context("Chrome did not start")?;
+        let page = async {
+            let page = chrome.browser.new_page("about:blank").await.context("Chrome could not open a page")?;
+            let value: i64 = page.evaluate("6 * 7").await.context("Chrome could not run page script")?.into_value()?;
+            if value != 42 { bail!("Chrome returned an unexpected script result"); }
+            anyhow::Ok(())
+        }.await;
+        let _ = chrome.close().await;
+        page
+    };
+    match tokio::time::timeout(Duration::from_secs(30), result).await {
+        Ok(Ok(())) => json!({"ok":true,"milliseconds":started.elapsed().as_millis() as u64}),
+        Ok(Err(error)) => failure(&error),
+        Err(_) => json!({"ok":false,"error":"Chrome did not load a page within 30 seconds","denied":false}),
+    }
+}
+
+struct Assessment { install: Vec<(String, String)>, blocked: Vec<(String, String)>, warnings: Vec<Value> }
+
+fn error_text(value: &Value) -> String { value["error"].as_str().unwrap_or("failed").to_owned() }
+
+fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
+    let confined = sandbox.confined == Some(true);
+    let mut install = Vec::new();
+    let mut blocked = Vec::new();
+    let mut warnings = Vec::new();
+    let mut classify = |id: &str, check: &Value| {
+        let entry = (id.to_owned(), error_text(check));
+        if check["denied"] == true { blocked.push(entry) } else { install.push(entry) }
+    };
+    if value["resources"]["error"].is_string() { classify("resources", &value["resources"]); }
+    if value["error"].is_string() { classify("toolchain", value); }
+    if value["environment"]["node"].is_string() && value["installOk"] == false && value["project"]["error"].is_null() {
+        install.push(("node".into(), format!("Node {} is older than 22.15", value["environment"]["node"].as_str().unwrap_or("?"))));
+    }
+    if value["project"]["error"].is_string() { install.push(("project".into(), error_text(&value["project"]))); }
+    if value["browser"]["executable"].is_null() { install.push(("browser".into(), error_text(&value["browser"]))); }
+    for entry in value["state"].as_array().into_iter().flatten() {
+        let id = format!("state.{}", entry["purpose"].as_str().unwrap_or("?"));
+        if entry["writable"] == false {
+            if matches!(entry["purpose"].as_str(), Some("cache" | "daemon")) {
+                let entry_value = entry.clone();
+                if entry_value["denied"] == true { blocked.push((id, error_text(&entry_value))) } else { install.push((id, error_text(&entry_value))) }
+            } else {
+                warnings.push(json!({"id":id,"message":format!("The {} directory is not writable here, which affects {}: {}", entry["purpose"].as_str().unwrap_or("?"), entry["affects"].as_str().unwrap_or("this feature"), error_text(entry))}));
+            }
+        } else if entry["source"] == "fallback" {
+            warnings.push(json!({"id":id,"message":format!("Using {} because {} is not writable here; state there is temporary", entry["path"].as_str().unwrap_or("?"), entry["fallbackFrom"].as_str().unwrap_or("the default directory"))}));
+        }
+    }
+    let network = &value["network"];
+    if network["loopback"]["ok"] == false {
+        let entry = ("network.loopback".to_owned(), format!("Listening on 127.0.0.1 failed: {}", error_text(&network["loopback"])));
+        if network["loopback"]["denied"] == true || confined { blocked.push(entry) } else { install.push(entry) }
+    }
+    if network["daemon"]["denied"] == true && network["loopback"]["ok"] != false {
+        blocked.push(("network.daemon".into(), error_text(&network["daemon"])));
+    }
+    let launch = &value["browser"]["launch"];
+    if launch["ok"] == false {
+        // Inside a sandbox, Chrome's own sandbox and system services are the usual cause.
+        if confined || launch["denied"] == true {
+            blocked.push(("browser.launch".into(), format!("Chrome cannot run inside this sandbox, which blocks Chrome's own sandbox or the system services it needs ({})", error_text(launch))));
+        } else {
+            install.push(("browser.launch".into(), error_text(launch)));
+        }
+    }
+    if value["exportCapabilities"]["mp4"] == false {
+        let issue = value["exportCapabilities"]["mp4Issue"].as_str().unwrap_or("encoder check failed");
+        // Only encoders that FFmpeg lists but cannot open point at the sandbox;
+        // a missing FFmpeg is an installation matter and MP4 stays optional.
+        if issue.contains(super::encoders::mp4::SANDBOX_BLOCKED) {
+            blocked.push(("export.mp4".into(), format!("No working H.264 encoder {}", super::encoders::mp4::SANDBOX_BLOCKED)));
+        } else {
+            warnings.push(json!({"id":"export.mp4","message":format!("MP4 export is unavailable: {issue}")}));
+        }
+    }
+    if network["online"]["ok"] == false {
+        warnings.push(json!({"id":"network.online","message":format!("{} is unreachable ({}); mh auth, hub, update and dependency installs need internet access", network["online"]["host"].as_str().unwrap_or("?"), error_text(&network["online"]))}));
+    }
+    Assessment { install, blocked, warnings }
+}
+
+fn capabilities(assessment: &Assessment, value: &Value) -> Value {
+    let capability = |needs: &[&str]| {
+        let matches = |list: &[(String, String)]| list.iter().map(|(id, _)| id.clone()).filter(|id| needs.iter().any(|need| id == need || id.starts_with(&format!("{need}.")))).collect::<Vec<_>>();
+        let (install, blocked) = (matches(&assessment.install), matches(&assessment.blocked));
+        let status = if !install.is_empty() { "unavailable" } else if !blocked.is_empty() { "blocked" } else { "ready" };
+        let blocked_by = [install, blocked].concat();
+        json!({"status":status,"blockedBy":blocked_by})
+    };
+    let base = ["resources", "toolchain", "node", "project", "state.cache"];
+    let preview = [&base[..], &["state.daemon", "network.loopback", "network.daemon", "browser"]].concat();
+    let mut export = capability(&[&preview[..], &["export.mp4"]].concat());
+    export["formats"] = value["exportCapabilities"]["formats"].clone();
+    let online = if value["network"]["online"]["ok"] == true { "ready" } else { "blocked" };
+    json!({
+        "projects": capability(&base),
+        "preview": capability(&preview),
+        "export": export,
+        "studio": capability(&preview),
+        "online": {"status": online},
+    })
+}
+
+fn agent_action(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::Detection, value: &Value) -> Value {
+    let reasons = |list: &[(String, String)]| list.iter().map(|(id, message)| format!("{id}: {message}")).collect::<Vec<_>>();
+    match status {
+        "install-broken" => json!({
+            "kind":"fix-install",
+            "userMessage":format!("MotionHarness is not fully installed or configured on this computer: {}", reasons(&assessment.install).join("; ")),
+            "reasons":reasons(&assessment.install),
+        }),
+        "environment-blocked" => {
+            let paths = value["state"].as_array().into_iter().flatten()
+                .filter(|entry| entry["writable"] == false && entry["denied"] == true)
+                .filter_map(|entry| entry["path"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+            let only_files_and_loopback = assessment.blocked.iter().all(|(id, _)| id.starts_with("state.") || id.starts_with("network."));
+            let mut options = Vec::new();
+            if sandbox.harness == Some("codex") {
+                options.push(json!({"id":"codex-prefix-rule","description":"Let Codex run mh outside its sandbox without asking: add this line to ~/.codex/rules/default.rules","content":"prefix_rule(pattern=[\"mh\"], decision=\"allow\")"}));
+                options.push(json!({"id":"approve-escalation","description":"Or approve each mh command when Codex asks to run it outside the sandbox"}));
+            } else {
+                options.push(json!({"id":"run-outside-sandbox","description":"Approve running mh outside the agent's sandbox, or add mh to the commands the agent may run outside it"}));
+            }
+            if only_files_and_loopback {
+                options.push(json!({"id":"grant-access","description":"Or let the sandbox write these directories and use loopback networking (127.0.0.1)","paths":paths,"loopback":assessment.blocked.iter().any(|(id, _)| id.starts_with("network."))}));
+            }
+            json!({
+                "kind":"run-outside-sandbox",
+                "userMessage":format!("The agent's sandbox blocks what MotionHarness needs for preview and export: {}. MotionHarness itself is installed correctly. Allow mh to run outside the sandbox and retry.", reasons(&assessment.blocked).join("; ")),
+                "reasons":reasons(&assessment.blocked),
+                "options":options,
+            })
+        }
+        _ => Value::Null,
+    }
+}
+
 pub fn run(project: Option<&Path>) -> Result<()> {
-    let resources = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))?;
+    let sandbox = crate::sandbox::detect();
+    let state = state_report();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    let resources = match crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120)) {
+        Ok(resources) => resources,
+        Err(error) => {
+            return finish(json!({"ok":false,"resources":failure(&error),"buildValidated":false}), &runtime, sandbox, state);
+        }
+    };
     let result=runtime.block_on(async{
         let cancel=CancellationToken::new();
         let node=process::run("node",&["--version".into()],&resources.root,None,&cancel,Duration::from_secs(10)).await?;
@@ -177,14 +411,26 @@ pub fn run(project: Option<&Path>) -> Result<()> {
         }
         anyhow::Ok(result)
     });
-    let mut value = match result {
+    let value = match result {
         Ok(value) => value,
         Err(error) => {
-            json!({"ok":false,"resources":resources,"error":format!("{error:#}"),"buildValidated":false})
+            json!({"ok":false,"resources":resources,"error":format!("{error:#}"),"denied":crate::sandbox::denied(&error),"buildValidated":false})
         }
     };
+    finish(value, &runtime, sandbox, state)
+}
+
+fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::sandbox::Detection, state: Vec<Value>) -> Result<()> {
+    value["installOk"] = value["ok"].clone();
     value["browser"] = runtime.block_on(browser(super::browser::discover(), Duration::from_secs(5)));
-    if value["browser"]["executable"].is_null() { value["ok"] = json!(false); }
+    let loopback = loopback();
+    if !value["browser"]["executable"].is_null() {
+        // The DevTools connection itself needs loopback.
+        value["browser"]["launch"] = if loopback["ok"] == true { runtime.block_on(browser_launch()) } else { json!({"skipped":"network.loopback"}) };
+    }
+    value["network"] = json!({"loopback":loopback,"daemon":daemon(),"online":online("api.motionharness.top")});
+    value["sandbox"] = json!(sandbox);
+    value["state"] = json!(state);
     value["cli"] = json!({"version":env!("CARGO_PKG_VERSION"),"executable":std::env::current_exe()?});
     // Reuse the daemon's host fingerprint: a development host and a released
     // package can have the same version without containing the same runtime.
@@ -192,9 +438,17 @@ pub fn run(project: Option<&Path>) -> Result<()> {
         Ok(identity) => value["cli"]["hostIdentity"] = json!(identity),
         Err(error) => value["cli"]["identityError"] = json!(format!("{error:#}")),
     }
+    let assessment = assess(&value, &sandbox);
+    let status = if !assessment.install.is_empty() { "install-broken" } else if !assessment.blocked.is_empty() { "environment-blocked" } else { "ready" };
+    value["capabilities"] = capabilities(&assessment, &value);
+    value["agentAction"] = agent_action(status, &assessment, &sandbox, &value);
+    value["warnings"] = json!(assessment.warnings);
+    value["status"] = json!(status);
+    value["ok"] = json!(status == "ready");
+    if let Some(object) = value.as_object_mut() { object.remove("installOk"); }
     crate::cli::output(&value)?;
-    if value["ok"] != true {
-        bail!("Installed toolchain validation failed");
+    if status != "ready" {
+        return Err(Unready { status }.into());
     }
     Ok(())
 }
@@ -249,4 +503,59 @@ mod tests {
         assert!(report["executable"].is_null() && report["error"].as_str().unwrap().contains("MH_BROWSER_PATH"));
     }
 
+    fn healthy() -> Value {
+        json!({"installOk":true,"environment":{"node":"24.0.0"},"browser":{"executable":"/chrome","launch":{"ok":true}},
+            "exportCapabilities":{"mp4":true,"formats":["png","mp4"]},
+            "state":[{"purpose":"daemon","source":"default","writable":true}],
+            "network":{"loopback":{"ok":true},"daemon":{"running":false},"online":{"ok":true,"host":"api.motionharness.top"}}})
+    }
+    fn judge(value: &Value, sandbox: &crate::sandbox::Detection) -> (&'static str, Value, Value) {
+        let assessment = assess(value, sandbox);
+        let status = if !assessment.install.is_empty() { "install-broken" } else if !assessment.blocked.is_empty() { "environment-blocked" } else { "ready" };
+        (status, capabilities(&assessment, value), agent_action(status, &assessment, sandbox, value))
+    }
+
+    #[test]
+    fn sandbox_limits_are_reported_as_environment_blocks_with_harness_specific_actions() {
+        let codex = crate::sandbox::Detection { confined: Some(true), harness: Some("codex"), signals: vec![], network_disabled: Some(true) };
+        let mut value = healthy();
+        value["network"]["loopback"] = json!({"ok":false,"error":"Operation not permitted","denied":true});
+        value["browser"]["launch"] = json!({"skipped":"network.loopback"});
+        value["exportCapabilities"] = json!({"mp4":false,"mp4Issue":format!("FFmpeg has no working H.264 encoder {}", super::super::encoders::mp4::SANDBOX_BLOCKED)});
+        value["state"] = json!([{"purpose":"daemon","path":"/tmp/mh-1/daemon","source":"fallback","fallbackFrom":"/home/daemon","writable":true}]);
+        let (status, capabilities, action) = judge(&value, &codex);
+        assert_eq!(status, "environment-blocked");
+        assert_eq!(capabilities["projects"]["status"], "ready");
+        assert_eq!(capabilities["preview"], json!({"status":"blocked","blockedBy":["network.loopback"]}));
+        assert_eq!(capabilities["export"]["blockedBy"], json!(["network.loopback","export.mp4"]));
+        assert_eq!(action["kind"], "run-outside-sandbox");
+        assert!(action["options"][0]["content"].as_str().unwrap().contains("prefix_rule(pattern=[\"mh\"]"));
+        assert!(action["options"].as_array().unwrap().iter().all(|option| option["id"] != "grant-access"), "file grants cannot fix a blocked encoder");
+    }
+
+    #[test]
+    fn chrome_failures_inside_an_unknown_sandbox_offer_generic_escalation() {
+        let seatbelt = crate::sandbox::Detection { confined: Some(true), signals: vec!["seatbelt".into()], ..Default::default() };
+        let mut value = healthy();
+        value["browser"]["launch"] = json!({"ok":false,"error":"Chrome could not open a page: oneshot canceled","denied":false});
+        let (status, capabilities, action) = judge(&value, &seatbelt);
+        assert_eq!(status, "environment-blocked");
+        assert_eq!(capabilities["preview"]["blockedBy"], json!(["browser.launch"]));
+        assert_eq!(action["options"][0]["id"], "run-outside-sandbox");
+        // Outside a sandbox the same failure is a broken browser installation.
+        let (status, _, action) = judge(&value, &crate::sandbox::Detection::default());
+        assert_eq!((status, action["kind"].as_str()), ("install-broken", Some("fix-install")));
+    }
+
+    #[test]
+    fn missing_media_tools_and_unwritable_user_data_stay_warnings() {
+        let mut value = healthy();
+        value["exportCapabilities"] = json!({"mp4":false,"mp4Issue":"MP4 export requires FFmpeg with an H.264 encoder"});
+        value["state"].as_array_mut().unwrap().push(json!({"purpose":"auth","writable":false,"denied":true,"error":"denied","affects":"mh auth login"}));
+        value["network"]["online"] = json!({"ok":false,"host":"api.motionharness.top","error":"lookup failed"});
+        let assessment = assess(&value, &crate::sandbox::Detection::default());
+        assert!(assessment.install.is_empty() && assessment.blocked.is_empty());
+        let ids = assessment.warnings.iter().map(|warning| warning["id"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(ids, ["state.auth", "export.mp4", "network.online"]);
+    }
 }

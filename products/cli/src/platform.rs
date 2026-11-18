@@ -46,6 +46,75 @@ pub fn settings_directory() -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Where a disposable host directory was placed for this process.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateDirectory {
+    pub purpose: &'static str,
+    pub path: PathBuf,
+    /// "default", "environment" or "fallback".
+    pub source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_from: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+}
+
+fn writable_private_directory(path: &Path) -> Result<()> {
+    private_directory(path)?;
+    tempfile::Builder::new()
+        .prefix(".mh-write-check-")
+        .tempfile_in(path)
+        .with_context(|| format!("Cannot write in {}", path.display()))?;
+    Ok(())
+}
+
+/// Check whether `path` (or, before it exists, its nearest existing parent)
+/// accepts new files without creating the directory itself.
+pub fn probe_writable(path: &Path) -> Result<()> {
+    let existing = path.ancestors().find(|candidate| candidate.is_dir()).context("No existing parent directory")?;
+    tempfile::Builder::new()
+        .prefix(".mh-write-check-")
+        .tempfile_in(existing)
+        .with_context(|| format!("Cannot write in {}", existing.display()))?;
+    Ok(())
+}
+
+/// Resolve a directory whose contents the host can rebuild (runtime cache,
+/// daemon registration). An explicit environment path is authoritative. When an
+/// agent sandbox denies writes to the default location, use a private directory
+/// under the process temporary directory instead of failing every command.
+/// Settings, credentials and telemetry consent never fall back: a fresh copy
+/// would silently replace the user's choices.
+pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOnce() -> Result<PathBuf>) -> Result<StateDirectory> {
+    static RESOLVED: std::sync::Mutex<Vec<StateDirectory>> = std::sync::Mutex::new(Vec::new());
+    if let Some(path) = std::env::var_os(variable) {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() { bail!("{variable} must be absolute"); }
+        private_directory(&path).with_context(|| format!("Cannot prepare {variable}; choose an absolute writable private directory"))?;
+        return Ok(StateDirectory { purpose, path, source: "environment", fallback_from: None, fallback_reason: None });
+    }
+    let mut resolved = RESOLVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(found) = resolved.iter().find(|entry| entry.purpose == purpose) {
+        return Ok(found.clone());
+    }
+    let path = default()?;
+    let entry = match writable_private_directory(&path) {
+        Ok(()) => StateDirectory { purpose, path, source: "default", fallback_from: None, fallback_reason: None },
+        #[cfg(unix)]
+        Err(error) if crate::sandbox::denied(&error) => {
+            let fallback = std::env::temp_dir().join(format!("mh-{}", unsafe { libc::geteuid() })).join(purpose);
+            writable_private_directory(&fallback)
+                .with_context(|| format!("{error:#}; the fallback {} is not writable either", fallback.display()))?;
+            eprintln!("MotionHarness: {} is not writable here ({}); using {} for this process. {}.", path.display(), error.root_cause(), fallback.display(), crate::sandbox::DOCTOR_NEXT);
+            StateDirectory { purpose, path: fallback, source: "fallback", fallback_from: Some(path), fallback_reason: Some(format!("{error:#}")) }
+        }
+        Err(error) => return Err(error),
+    };
+    resolved.push(entry.clone());
+    Ok(entry)
+}
+
 pub fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -69,7 +138,8 @@ pub fn private_directory(path: &Path) -> Result<()> {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(path)?;
+            .create(path)
+            .with_context(|| format!("Cannot create private directory {}", path.display()))?;
         let stat = fs::symlink_metadata(path)?;
         if !stat.is_dir() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {
             bail!(
@@ -96,7 +166,8 @@ pub fn lock_file(path: &Path) -> Result<File> {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x00200000);
     }
-    validate_lock_file(path, options.open(path)?)
+    let file = options.open(path).with_context(|| format!("Cannot open lock file {}", path.display()))?;
+    validate_lock_file(path, file)
 }
 
 // Callers must have already validated the parent. A private file does not

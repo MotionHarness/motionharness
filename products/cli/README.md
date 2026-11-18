@@ -127,6 +127,13 @@ Windows 重试命令使用 PowerShell，只等待本次原生命令退出并保�
 `mh doctor --project <目录>` 单独列出工程实际解析的 SDK 版本、包路径和类型入口，
 与 CLI 自带的 host 工具链区分；它不升级依赖，版本差异本身不等于不兼容。
 
+`mh doctor` 还会实际检查状态目录写入、本机回环网络、Chrome 加载页面、编码器和外网可达性，
+并识别 agent 沙箱（Codex 环境变量、macOS Seatbelt、Linux seccomp/命名空间信号）。
+`status` 为 `ready`（退出码 0）、`install-broken`（1）或 `environment-blocked`（3）；
+`capabilities` 列出各项能力被哪些检查阻断，`agentAction` 给出可转告用户的说明和放行选项。
+沙箱拒绝写入默认的运行时缓存或 daemon 目录且未设置覆盖变量时，本次进程改用临时目录下私有的
+`mh-<uid>` 目录并在 stderr 说明；设置、凭据和遥测选择不会迁移。
+
 `mh skill --list` 列出技术指南及按主题读取的命令。`--reference` 使用规范名称，
 如 `pro`、`materials`、`audio`、`rendering`；旧名称和文件路径会报错并提示正确入口。
 以下 `authoring`、`editing`、`time-remapping` 和 SDK 符号示例适用于 Pro，请在 Pro 工程目录执行；

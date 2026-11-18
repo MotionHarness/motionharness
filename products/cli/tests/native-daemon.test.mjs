@@ -150,3 +150,42 @@ test('open returns a copyable command for the same project when loopback is deni
   });
   assert.equal((await f.run('daemon', 'status')).instanceId, daemon.instanceId);
 });
+
+test('doctor reports a sandbox that blocks loopback as an environment block with exit code 3', { skip: process.platform !== 'darwin', timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  let failure;
+  try { await f.restricted('doctor'); } catch (error) { failure = error; }
+  assert.ok(failure, 'doctor must not report ready when loopback is denied');
+  assert.equal(failure.code, 3, failure.stderr);
+  const report = JSON.parse(failure.stdout);
+  assert.equal(report.ok, false);
+  assert.equal(report.status, 'environment-blocked');
+  assert.ok(report.sandbox.signals.includes('seatbelt'));
+  assert.equal(report.network.loopback.denied, true);
+  assert.equal(report.capabilities.projects.status, 'ready');
+  assert.deepEqual(report.capabilities.preview.blockedBy, ['network.loopback']);
+  assert.equal(report.agentAction.kind, 'run-outside-sandbox');
+  assert.ok(report.agentAction.options.some(option => option.id === 'grant-access' && option.loopback === true));
+});
+
+test('an unwritable default daemon directory falls back to a private temporary directory', { skip: process.platform !== 'darwin', timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const home = join(f.root, 'home');
+  await mkdir(home, { recursive: true });
+  const env = { ...process.env, HOME: home, TMPDIR: f.root, MH_TELEMETRY_DATA_DIR: join(f.root, 'telemetry'), MH_TELEMETRY_ENDPOINT: '', MH_NO_UPDATE_NOTIFIER: '1' };
+  delete env.MH_DAEMON_DIR;
+  const profile = `(version 1)(allow default)(deny file-write* (subpath ${JSON.stringify(await realpath(home))}))`;
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, binary, 'daemon', 'status'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', bytes => stdout += bytes);
+    child.stderr.on('data', bytes => stderr += bytes);
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, stdout, stderr }));
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { running: false });
+  const fallback = join(f.root, `mh-${process.getuid()}`, 'daemon');
+  assert.ok(result.stderr.includes(`using ${fallback}`), result.stderr);
+  assert.match(result.stderr, /run `mh doctor`/i);
+});

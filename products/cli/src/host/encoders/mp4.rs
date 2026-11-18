@@ -4,6 +4,9 @@ use std::{ffi::OsString, path::Path, sync::OnceLock, time::{Duration, Instant}};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
+/// Shared with doctor, which reports this case as a sandbox limit.
+pub const SANDBOX_BLOCKED: &str = "inside this agent sandbox, which blocks the system video encoder";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mp4Encoder {
     pub name: String,
@@ -66,6 +69,9 @@ pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken
     // One working encoder is enough. A hardware encoder may hang on some
     // drivers, so only an empty result caused by a timeout stays unknown.
     if usable.is_empty() && timed_out { return Err(anyhow::Error::new(process::TimedOut).context(format!("FFmpeg did not finish checking its {label} encoders in time; the computer may be busy, try the export again"))); }
+    if usable.is_empty() && crate::sandbox::detect().confined == Some(true) {
+        anyhow::bail!("FFmpeg has no working {label} encoder {SANDBOX_BLOCKED}; run `mh doctor` to see what to ask the user");
+    }
     if usable.is_empty() { anyhow::bail!("FFmpeg has no working {label} encoder; check system media support, the installed MotionHarness build or MH_FFMPEG"); }
     *cache = Some((executable, Instant::now(), usable.clone()));
     Ok(usable)

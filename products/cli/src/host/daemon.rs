@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 pub const PROTOCOL: u32 = 1;
-const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1)";
+const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1); an agent sandbox or a local-network policy blocks loopback, run `mh doctor`";
 // The detached child reports a bind denial separately from its human-readable startup log.
 pub const LOCAL_NETWORK_DENIED_EXIT: i32 = 77;
 
@@ -120,15 +120,15 @@ pub struct Descriptor {
 }
 
 pub fn directory() -> Result<PathBuf> {
-    let path = match std::env::var_os("MH_DAEMON_DIR") {
-        Some(path) => PathBuf::from(path),
-        None => crate::platform::user_directory("daemon", "Library/Application Support/mh/daemon")?,
-    };
-    if !path.is_absolute() {
-        bail!("MH_DAEMON_DIR must be absolute");
-    }
-    files::private_directory(&path)?;
-    Ok(path)
+    Ok(state_directory()?.path)
+}
+
+/// Registration, port and project-entry records are rebuilt by a new daemon, so
+/// a sandboxed process may keep them in a temporary directory.
+pub fn state_directory() -> Result<crate::platform::StateDirectory> {
+    crate::platform::state_directory("daemon", "MH_DAEMON_DIR", || {
+        crate::platform::user_directory("daemon", "Library/Application Support/mh/daemon")
+    })
 }
 
 fn read_descriptor() -> Result<Option<Descriptor>> {
@@ -274,6 +274,13 @@ pub fn ensure() -> Result<Descriptor> {
         let log_offset = log.metadata()?.len();
         let mut command = Command::new(std::env::current_exe()?);
         command.env_remove("MH_WINDOWS_WRAPPER_PID");
+        // The child must register where this CLI looks, even if it would
+        // judge writability differently.
+        if state_directory()?.source == "fallback" { command.env("MH_DAEMON_DIR", &directory); }
+        #[cfg(mh_embedded)]
+        if let Ok(cache) = crate::runtime_resources::cache_directory() {
+            if cache.source == "fallback" { command.env("MH_CACHE_DIR", &cache.path); }
+        }
         command
             .arg("--internal-daemon")
             .stdin(Stdio::null())
