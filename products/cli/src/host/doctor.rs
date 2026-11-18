@@ -348,7 +348,7 @@ fn agent_action(status: &str, assessment: &Assessment, sandbox: &crate::sandbox:
     match status {
         "install-broken" => json!({
             "kind":"fix-install",
-            "userMessage":format!("MotionHarness is not fully installed or configured on this computer: {}", reasons(&assessment.install).join("; ")),
+            "next":"MotionHarness is not fully installed or configured here. Fix each item in reasons, or ask the user to when it needs their computer or consent (for example installing Chrome or Node), then run mh doctor again.",
             "reasons":reasons(&assessment.install),
         }),
         "environment-blocked" => {
@@ -358,17 +358,17 @@ fn agent_action(status: &str, assessment: &Assessment, sandbox: &crate::sandbox:
             let only_files_and_loopback = assessment.blocked.iter().all(|(id, _)| id.starts_with("state.") || id.starts_with("network."));
             let mut options = Vec::new();
             if sandbox.harness == Some("codex") {
-                options.push(json!({"id":"codex-prefix-rule","description":"Let Codex run mh outside its sandbox without asking: add this line to ~/.codex/rules/default.rules","content":"prefix_rule(pattern=[\"mh\"], decision=\"allow\")"}));
-                options.push(json!({"id":"approve-escalation","description":"Or approve each mh command when Codex asks to run it outside the sandbox"}));
+                options.push(json!({"id":"request-escalation","description":"Rerun the mh command with escalated sandbox permissions and a short justification; Codex asks the user to approve it"}));
+                options.push(json!({"id":"codex-prefix-rule","description":"To stop approving each mh command, the user can add this line to ~/.codex/rules/default.rules","content":"prefix_rule(pattern=[\"mh\"], decision=\"allow\")"}));
             } else {
-                options.push(json!({"id":"run-outside-sandbox","description":"Approve running mh outside the agent's sandbox, or add mh to the commands the agent may run outside it"}));
+                options.push(json!({"id":"run-outside-sandbox","description":"Rerun the mh command outside the sandbox through your tool's approval or escalation flow, or ask the user to let mh run outside it"}));
             }
             if only_files_and_loopback {
-                options.push(json!({"id":"grant-access","description":"Or let the sandbox write these directories and use loopback networking (127.0.0.1)","paths":paths,"loopback":assessment.blocked.iter().any(|(id, _)| id.starts_with("network."))}));
+                options.push(json!({"id":"grant-access","description":"Alternatively the user can let the sandbox write these directories and use loopback networking (127.0.0.1)","paths":paths,"loopback":assessment.blocked.iter().any(|(id, _)| id.starts_with("network."))}));
             }
             json!({
                 "kind":"run-outside-sandbox",
-                "userMessage":format!("The agent's sandbox blocks what MotionHarness needs for preview and export: {}. MotionHarness itself is installed correctly. Allow mh to run outside the sandbox and retry.", reasons(&assessment.blocked).join("; ")),
+                "next":"MotionHarness is installed correctly; your sandbox blocks what preview and export need (see reasons). Do not reinstall or change project files. Use an option below; when it needs the user, explain the block briefly in their language and ask for that permission. Then rerun the command and mh doctor.",
                 "reasons":reasons(&assessment.blocked),
                 "options":options,
             })
@@ -529,7 +529,9 @@ mod tests {
         assert_eq!(capabilities["preview"], json!({"status":"blocked","blockedBy":["network.loopback"]}));
         assert_eq!(capabilities["export"]["blockedBy"], json!(["network.loopback","export.mp4"]));
         assert_eq!(action["kind"], "run-outside-sandbox");
-        assert!(action["options"][0]["content"].as_str().unwrap().contains("prefix_rule(pattern=[\"mh\"]"));
+        assert!(action["next"].as_str().unwrap().contains("Do not reinstall"));
+        assert_eq!(action["options"][0]["id"], "request-escalation", "the agent can act before the user edits rules");
+        assert!(action["options"][1]["content"].as_str().unwrap().contains("prefix_rule(pattern=[\"mh\"]"));
         assert!(action["options"].as_array().unwrap().iter().all(|option| option["id"] != "grant-access"), "file grants cannot fix a blocked encoder");
     }
 

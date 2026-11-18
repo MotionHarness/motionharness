@@ -134,9 +134,8 @@ current session, give them the returned `retry` command to run in their terminal
 If a command reports `errorCode` `permission_denied`, a local network denial, or that
 Chrome or the H.264 encoder cannot run inside an agent sandbox, run `mh doctor`.
 Exit code 3 (`status` `environment-blocked`) means MotionHarness is installed but your
-sandbox blocks it: tell the user `agentAction.userMessage` in their language with the
-`agentAction.options`, and retry after they allow it. Exit code 1 (`install-broken`)
-lists what to install or fix in `agentAction.reasons`.
+sandbox blocks it; exit code 1 (`install-broken`) means something is missing. In both
+cases follow `agentAction.next` with its `reasons` and `options`.
 
 Use `.tmp/` for previews, exports, logs and one-off scripts; it is excluded from
 Checkpoints and packages. Keep editable source, models, materials and reusable tools
