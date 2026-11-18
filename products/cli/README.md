@@ -130,7 +130,7 @@ Windows 重试命令使用 PowerShell，只等待本次原生命令退出并保�
 `mh doctor` 还会实际检查状态目录写入、本机回环网络、Chrome 加载页面、编码器和外网可达性，
 并识别 agent 沙箱（Codex 环境变量、macOS Seatbelt、Linux seccomp/命名空间信号）。
 `status` 为 `ready`（退出码 0）、`install-broken`（1）或 `environment-blocked`（3）；
-`capabilities` 列出各项能力被哪些检查阻断，`agentAction.next` 告诉 agent 下一步怎么做，`options` 列出可用的放行方式。
+`capabilities` 列出各项能力被哪些检查阻断；未就绪时 `next` 用一句话告诉 agent 原因和下一步（含放行办法）。
 沙箱拒绝写入默认的运行时缓存或 daemon 目录且未设置覆盖变量时，本次进程改用临时目录下私有的
 `mh-<uid>` 目录并在 stderr 说明；设置、凭据和遥测选择不会迁移。
 

@@ -108,8 +108,8 @@ telemetry choices never move.
 `mh doctor` checks state directories, loopback networking, an actual Chrome page load,
 encoders and internet reachability. Its `status` is `ready` (exit 0), `install-broken`
 (exit 1) or `environment-blocked` (exit 3, usually an agent sandbox); `capabilities`
-names what each check blocks; `agentAction.next` tells an agent what to do next and
-`options` lists the ways to allow it.
+names what each check blocks; when not ready, `next` tells an agent in one sentence what
+is wrong and what to do, including how to allow it.
 The new Windows default leaves the old `%LOCALAPPDATA%\mh\cache` in place, so a
 cache created with the wrong owner by an earlier CLI does not block startup.
 A damaged cache is an error: stop processes using the affected hash, remove only

@@ -343,35 +343,27 @@ fn capabilities(assessment: &Assessment, value: &Value) -> Value {
     })
 }
 
-fn agent_action(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::Detection, value: &Value) -> Value {
-    let reasons = |list: &[(String, String)]| list.iter().map(|(id, message)| format!("{id}: {message}")).collect::<Vec<_>>();
+/// One instruction for the agent that reads this report, with the causes and
+/// the fix inline. Null when MotionHarness is ready.
+fn next_step(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::Detection, value: &Value) -> Value {
+    let causes = |list: &[(String, String)]| list.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("; ");
     match status {
-        "install-broken" => json!({
-            "kind":"fix-install",
-            "next":"MotionHarness is not fully installed or configured here. Fix each item in reasons, or ask the user to when it needs their computer or consent (for example installing Chrome or Node), then run mh doctor again.",
-            "reasons":reasons(&assessment.install),
-        }),
+        "install-broken" => json!(format!("MotionHarness is not fully installed here: {}. Fix these, or ask the user when it needs their computer or consent (such as installing Chrome or Node), then rerun mh doctor.", causes(&assessment.install))),
         "environment-blocked" => {
-            let paths = value["state"].as_array().into_iter().flatten()
-                .filter(|entry| entry["writable"] == false && entry["denied"] == true)
-                .filter_map(|entry| entry["path"].as_str().map(str::to_owned)).collect::<Vec<_>>();
-            let only_files_and_loopback = assessment.blocked.iter().all(|(id, _)| id.starts_with("state.") || id.starts_with("network."));
-            let mut options = Vec::new();
-            if sandbox.harness == Some("codex") {
-                options.push(json!({"id":"request-escalation","description":"Rerun the mh command with escalated sandbox permissions and a short justification; Codex asks the user to approve it"}));
-                options.push(json!({"id":"codex-prefix-rule","description":"To stop approving each mh command, the user can add this line to ~/.codex/rules/default.rules","content":"prefix_rule(pattern=[\"mh\"], decision=\"allow\")"}));
+            let mut fix = if sandbox.harness == Some("codex") {
+                "Rerun the mh command with escalated sandbox permissions and a one-line justification so Codex asks the user to approve; to stop approving each command, the user can add `prefix_rule(pattern=[\"mh\"], decision=\"allow\")` to ~/.codex/rules/default.rules".to_owned()
             } else {
-                options.push(json!({"id":"run-outside-sandbox","description":"Rerun the mh command outside the sandbox through your tool's approval or escalation flow, or ask the user to let mh run outside it"}));
+                "Rerun the mh command outside the sandbox through your tool's approval or escalation flow, or ask the user to let mh run outside it".to_owned()
+            };
+            if assessment.blocked.iter().all(|(id, _)| id.starts_with("state.") || id.starts_with("network.")) {
+                let paths = value["state"].as_array().into_iter().flatten()
+                    .filter(|entry| entry["writable"] == false && entry["denied"] == true)
+                    .filter_map(|entry| entry["path"].as_str()).collect::<Vec<_>>();
+                let mut grants = paths.iter().map(|path| format!("writes to {path}")).collect::<Vec<_>>();
+                if assessment.blocked.iter().any(|(id, _)| id.starts_with("network.")) { grants.push("loopback networking on 127.0.0.1".into()); }
+                fix.push_str(&format!(". Alternatively, ask the user to allow {} in the sandbox", grants.join(" and ")));
             }
-            if only_files_and_loopback {
-                options.push(json!({"id":"grant-access","description":"Alternatively the user can let the sandbox write these directories and use loopback networking (127.0.0.1)","paths":paths,"loopback":assessment.blocked.iter().any(|(id, _)| id.starts_with("network."))}));
-            }
-            json!({
-                "kind":"run-outside-sandbox",
-                "next":"MotionHarness is installed correctly; your sandbox blocks what preview and export need (see reasons). Do not reinstall or change project files. Use an option below; when it needs the user, explain the block briefly in their language and ask for that permission. Then rerun the command and mh doctor.",
-                "reasons":reasons(&assessment.blocked),
-                "options":options,
-            })
+            json!(format!("MotionHarness is installed correctly, but this sandbox blocks preview and export: {}. Do not reinstall or change project files. {fix}. Then rerun the command and mh doctor.", causes(&assessment.blocked)))
         }
         _ => Value::Null,
     }
@@ -441,7 +433,7 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
     let assessment = assess(&value, &sandbox);
     let status = if !assessment.install.is_empty() { "install-broken" } else if !assessment.blocked.is_empty() { "environment-blocked" } else { "ready" };
     value["capabilities"] = capabilities(&assessment, &value);
-    value["agentAction"] = agent_action(status, &assessment, &sandbox, &value);
+    value["next"] = next_step(status, &assessment, &sandbox, &value);
     value["warnings"] = json!(assessment.warnings);
     value["status"] = json!(status);
     value["ok"] = json!(status == "ready");
@@ -512,7 +504,7 @@ mod tests {
     fn judge(value: &Value, sandbox: &crate::sandbox::Detection) -> (&'static str, Value, Value) {
         let assessment = assess(value, sandbox);
         let status = if !assessment.install.is_empty() { "install-broken" } else if !assessment.blocked.is_empty() { "environment-blocked" } else { "ready" };
-        (status, capabilities(&assessment, value), agent_action(status, &assessment, sandbox, value))
+        (status, capabilities(&assessment, value), next_step(status, &assessment, sandbox, value))
     }
 
     #[test]
@@ -523,16 +515,15 @@ mod tests {
         value["browser"]["launch"] = json!({"skipped":"network.loopback"});
         value["exportCapabilities"] = json!({"mp4":false,"mp4Issue":format!("FFmpeg has no working H.264 encoder {}", super::super::encoders::mp4::SANDBOX_BLOCKED)});
         value["state"] = json!([{"purpose":"daemon","path":"/tmp/mh-1/daemon","source":"fallback","fallbackFrom":"/home/daemon","writable":true}]);
-        let (status, capabilities, action) = judge(&value, &codex);
+        let (status, capabilities, next) = judge(&value, &codex);
         assert_eq!(status, "environment-blocked");
         assert_eq!(capabilities["projects"]["status"], "ready");
         assert_eq!(capabilities["preview"], json!({"status":"blocked","blockedBy":["network.loopback"]}));
         assert_eq!(capabilities["export"]["blockedBy"], json!(["network.loopback","export.mp4"]));
-        assert_eq!(action["kind"], "run-outside-sandbox");
-        assert!(action["next"].as_str().unwrap().contains("Do not reinstall"));
-        assert_eq!(action["options"][0]["id"], "request-escalation", "the agent can act before the user edits rules");
-        assert!(action["options"][1]["content"].as_str().unwrap().contains("prefix_rule(pattern=[\"mh\"]"));
-        assert!(action["options"].as_array().unwrap().iter().all(|option| option["id"] != "grant-access"), "file grants cannot fix a blocked encoder");
+        let next = next.as_str().unwrap();
+        assert!(next.contains("Listening on 127.0.0.1 failed") && next.contains("Do not reinstall"), "{next}");
+        assert!(next.contains("escalated sandbox permissions") && next.contains("prefix_rule(pattern=[\"mh\"]"), "{next}");
+        assert!(!next.contains("allow writes"), "file grants cannot fix a blocked encoder: {next}");
     }
 
     #[test]
@@ -540,13 +531,14 @@ mod tests {
         let seatbelt = crate::sandbox::Detection { confined: Some(true), signals: vec!["seatbelt".into()], ..Default::default() };
         let mut value = healthy();
         value["browser"]["launch"] = json!({"ok":false,"error":"Chrome could not open a page: oneshot canceled","denied":false});
-        let (status, capabilities, action) = judge(&value, &seatbelt);
+        let (status, capabilities, next) = judge(&value, &seatbelt);
         assert_eq!(status, "environment-blocked");
         assert_eq!(capabilities["preview"]["blockedBy"], json!(["browser.launch"]));
-        assert_eq!(action["options"][0]["id"], "run-outside-sandbox");
+        assert!(next.as_str().unwrap().contains("your tool's approval or escalation flow"));
         // Outside a sandbox the same failure is a broken browser installation.
-        let (status, _, action) = judge(&value, &crate::sandbox::Detection::default());
-        assert_eq!((status, action["kind"].as_str()), ("install-broken", Some("fix-install")));
+        let (status, _, next) = judge(&value, &crate::sandbox::Detection::default());
+        assert_eq!(status, "install-broken");
+        assert!(next.as_str().unwrap().starts_with("MotionHarness is not fully installed here: Chrome could not open a page"));
     }
 
     #[test]

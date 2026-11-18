@@ -164,8 +164,8 @@ test('doctor reports a sandbox that blocks loopback as an environment block with
   assert.equal(report.network.loopback.denied, true);
   assert.equal(report.capabilities.projects.status, 'ready');
   assert.deepEqual(report.capabilities.preview.blockedBy, ['network.loopback']);
-  assert.equal(report.agentAction.kind, 'run-outside-sandbox');
-  assert.ok(report.agentAction.options.some(option => option.id === 'grant-access' && option.loopback === true));
+  assert.match(report.next, /Do not reinstall/);
+  assert.match(report.next, /loopback networking on 127\.0\.0\.1/);
 });
 
 test('an unwritable default daemon directory falls back to a private temporary directory', { skip: process.platform !== 'darwin', timeout: 30000 }, async t => {
