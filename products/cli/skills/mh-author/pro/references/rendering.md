@@ -187,6 +187,13 @@ MOV defaults to `codec: "prores-4444"` and `alpha: "straight"`.
 backdrop. Transparent PNG uses `alpha: "straight"`; MP4/H.264 rejects that
 option. Authored backgrounds remain part of the artwork in every format.
 
+For an overlay that FFmpeg or another tool composites later, prefer a `.zip`
+PNG sequence. ProRes encodes on the CPU except on macOS, and 4444 with alpha
+writes roughly 70 MB per second at 1080×1920 30 fps; use it only when an editor
+needs a MOV. To combine the animation with filmed footage, place the clip in
+the composition as SDK Video and export one MP4 instead of a transparent
+intermediate plus a separate compositing pass.
+
 The native encoder converts sRGB capture to Rec.709 and preserves straight
 alpha. The capture source is 8-bit RGBA; a ProRes container does not increase
 the precision of the authored image. Validate transparency, semitransparent

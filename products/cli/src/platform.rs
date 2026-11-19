@@ -132,6 +132,15 @@ pub fn is_link(metadata: &fs::Metadata) -> bool {
     }
 }
 
+/// Copying or moving a project as an administrator (for example to another
+/// drive) can leave `.mh` owned by the Administrators group.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn ownership_hint(path: &Path, account: &str) -> String {
+    let path = path.display().to_string();
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    format!("MotionHarness project state directory is owned by another user: {path}. If you copied or moved this project, make your account its owner, then retry: icacls \"{path}\" /setowner \"{account}\" /T")
+}
+
 pub fn private_directory(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
@@ -228,6 +237,31 @@ pub fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(windows)]
     let _ = path;
     Ok(())
+}
+
+/// Move `source` to the new path `target` without replacing an existing file.
+/// `Ok(false)` means no move is possible here (another volume, or a file system
+/// without links); the caller copies instead.
+pub fn move_new_file(source: &Path, target: &Path) -> Result<bool> {
+    #[cfg(windows)]
+    let moved = windows::move_new_file(source, target);
+    // Link, then unlink: a rename that never replaces (as tempfile's persist_noclobber).
+    #[cfg(unix)]
+    let moved = match std::fs::hard_link(source, target) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(source);
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(error),
+        Err(_) => Ok(false),
+    };
+    match moved {
+        Ok(moved) => Ok(moved),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            bail!("Output already exists: {}. Choose a new output path.", target.display())
+        }
+        Err(error) => Err(error).with_context(|| format!("Save output {}", target.display())),
+    }
 }
 
 pub fn persist_new_file(temporary: tempfile::NamedTempFile, target: &Path) -> Result<()> {
@@ -469,4 +503,34 @@ pub fn utc_timestamp() -> String {
         &date[5..7],
         &date[17..25]
     )
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+
+    #[test]
+    fn ownership_hint_names_the_directory_and_the_repair_command() {
+        let hint = ownership_hint(Path::new(r"\\?\D:\videos\night\.mh"), r"STAR\administrator");
+        assert!(hint.contains(r"owned by another user: D:\videos\night\.mh"), "{hint}");
+        assert!(hint.ends_with(r#"icacls "D:\videos\night\.mh" /setowner "STAR\administrator" /T"#), "{hint}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moving_an_artifact_never_replaces_and_reports_impossible_moves() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (source, target) = (root.path().join("artifact.mp4"), root.path().join("out.mp4"));
+        fs::write(&source, b"video")?;
+        assert!(move_new_file(&source, &target)?);
+        assert!(!source.exists());
+        assert_eq!(fs::read(&target)?, b"video");
+        fs::write(&source, b"second")?;
+        assert!(move_new_file(&source, &target).unwrap_err().to_string().contains("Output already exists"));
+        assert_eq!(fs::read(&target)?, b"video", "an existing output is never replaced");
+        assert!(source.exists());
+        // A missing source cannot be linked; the caller then copies and reports the real error.
+        assert!(!move_new_file(&root.path().join("missing.mp4"), &root.path().join("other.mp4"))?);
+        Ok(())
+    }
 }

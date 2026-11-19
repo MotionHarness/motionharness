@@ -11,8 +11,10 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-/// Upper bound on concurrent export capture workers (one window each).
+/// Upper bound on concurrent export capture workers (one browser each).
 pub const MAX_CAPTURE_CONCURRENCY: usize = 4;
+/// Encoder working folders inside `.mh/exports`; leftovers are removed on open.
+pub const ENCODE_PREFIX: &str = ".encode-";
 /// Frames in flight per worker. A queued next frame lets each worker start
 /// rendering while the coordinator still transfers/decodes its previous one.
 pub const CAPTURE_DEPTH_PER_WORKER: usize = 2;
@@ -38,6 +40,8 @@ pub fn receipt(job: &Value, output: &Path) -> Value {
         "start":job["request"]["start"],
         "duration":job["plan"]["encodedDuration"],
         "audio":job.get("audio").cloned().unwrap_or(json!("unknown"))});
+    // Rendering time, capture workers and encoder, so slow exports explain themselves.
+    if job["stats"].is_object() { receipt["stats"] = job["stats"].clone(); }
     if job["request"]["format"]=="wav" {
         receipt["sampleRate"]=json!(48000);receipt["channels"]=json!(2);receipt["bitDepth"]=json!(24);receipt["sampleCount"]=job["plan"]["sampleCount"].clone();
     } else {
@@ -266,16 +270,68 @@ mod capture_tests {
     fn saving_preserves_an_output_created_after_render_started() -> Result<()> {
         let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/export-output-tests");
         fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
-        let artifact = root.path().join("artifact.png");
-        fs::write(&artifact, b"new rendered artifact")?;
-        let output = root.path().join("output.png");
-        // Another writer can create the destination after the CLI's preflight.
-        fs::write(&output, b"other writer's output")?;
-        assert!(save_artifact(&artifact, "image/png", &output).unwrap_err().to_string().contains("Output already exists"));
-        assert_eq!(fs::read(&output)?, b"other writer's output");
-        assert_eq!(fs::read(&artifact)?, b"new rendered artifact");
-        assert_eq!(fs::read_dir(root.path())?.count(), 2, "failed saving leaves no temporary output");
+        for move_artifact in [false, true] {
+            let root = tempfile::tempdir_in(&temporary)?;
+            let artifact = root.path().join("artifact.png");
+            fs::write(&artifact, b"new rendered artifact")?;
+            let output = root.path().join("output.png");
+            // Another writer can create the destination after the CLI's preflight.
+            fs::write(&output, b"other writer's output")?;
+            assert!(save_artifact(&artifact, "image/png", &output, move_artifact).unwrap_err().to_string().contains("Output already exists"));
+            assert_eq!(fs::read(&output)?, b"other writer's output");
+            assert_eq!(fs::read(&artifact)?, b"new rendered artifact");
+            assert_eq!(fs::read_dir(root.path())?.count(), 2, "failed saving leaves no temporary output");
+        }
+        Ok(())
+    }
+
+    fn completed(exports: &mut Exports, kind: &str) -> Result<(String, PathBuf)> {
+        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":30,"duration":1}}}), &json!({"format":"mp4"}), &Value::Null, &json!({"kind":kind}), ExportInputs::default())?;
+        let id = state["id"].as_str().unwrap().to_owned();
+        exports.claim(&id, "native")?;
+        let (path, _) = exports.begin_upload(&id, "native")?;
+        fs::write(&path, b"rendered")?;
+        exports.end_upload(&id, Some(path.clone()))?;
+        exports.finish(&id, &json!({"status":"completed","cleaned":true}), Ok(()))?;
+        Ok((id, path))
+    }
+
+    #[test]
+    fn saved_artifacts_move_out_and_unreachable_ones_go_on_reopen() -> Result<()> {
+        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/export-retention-tests");
+        fs::create_dir_all(&temporary)?;
+        let root = tempfile::tempdir_in(&temporary)?;
+        let mut exports = Exports::open(root.path(), root.path())?;
+        let (studio, studio_artifact) = completed(&mut exports, "user")?;
+        let (cli, cli_artifact) = completed(&mut exports, "cli")?;
+        let (saved, saved_artifact) = completed(&mut exports, "agent")?;
+        // Studio may still deliver the export it accepted after other exports start.
+        assert!(studio_artifact.exists() && exports.artifact(&studio).is_ok());
+        assert!(cli_artifact.exists(), "an unsaved CLI render keeps its artifact for its caller");
+        let output = root.path().join("delivered.mp4");
+        save_artifact(&saved_artifact, "video/mp4", &output, true)?;
+        assert!(!saved_artifact.exists() && output.exists(), "saving moves the artifact");
+        exports.delivered(&saved, &output)?;
+        assert_eq!(exports.artifact(&saved)?.0, output, "the saved output still serves this job");
+        assert_eq!(exports.read(&saved)?["output"], json!(output));
+        let (current, current_artifact) = completed(&mut exports, "cli")?;
+        assert!(output.exists());
+        let exports_directory = root.path().join(".mh/exports");
+        let stray = exports_directory.join(format!("{}.mov", uuid::Uuid::new_v4()));
+        fs::write(&stray, b"orphan")?;
+        let report = exports_directory.join(format!("{cli}.performance.json"));
+        fs::write(&report, b"{}")?;
+        let encoder = exports_directory.join(format!("{ENCODE_PREFIX}interrupted"));
+        fs::create_dir_all(&encoder)?;
+        fs::write(encoder.join("encoded.mp4"), b"partial")?;
+        fs::write(exports_directory.join("notes.txt"), b"not ours")?;
+        drop(exports);
+        let reopened = Exports::open(root.path(), root.path())?;
+        assert!(!stray.exists() && !cli_artifact.exists() && !studio_artifact.exists() && !encoder.exists(),
+            "unreachable media and encoder folders are removed");
+        assert!(output.exists(), "a saved output is never part of the cleanup");
+        assert!(current_artifact.exists() && reopened.artifact(&current).is_ok(), "the journaled job keeps its artifact");
+        assert!(report.exists() && exports_directory.join("notes.txt").exists());
         Ok(())
     }
 
@@ -302,8 +358,10 @@ mod capture_tests {
             else {
                 let (source, mime, _) = restored.artifact(id)?;
                 assert_eq!(mime, "video/quicktime");
-                assert!(save_artifact(&source, mime, &root.path().join("wrong.mp4")).is_err());
-                save_artifact(&source, mime, &root.path().join("saved.mov"))?;
+                assert!(save_artifact(&source, mime, &root.path().join("wrong.mp4"), true).is_err());
+                assert!(source.exists(), "a rejected output keeps the artifact");
+                save_artifact(&source, mime, &root.path().join("saved.mov"), true)?;
+                assert_eq!(fs::read(root.path().join("saved.mov"))?, b"owned test artifact");
             }
         }
         Ok(())
@@ -468,7 +526,10 @@ impl Exports {
                 let artifact = if record["state"]["phase"] == "completed" {
                     let extension = artifact_extension(&record["state"]["request"])?;
                     let path = root.join(".mh/exports").join(format!("{id}.{extension}"));
+                    // A CLI render moves its artifact to the saved output.
+                    let output = record["state"]["output"].as_str().map(PathBuf::from);
                     path.is_file().then_some(path)
+                        .or_else(|| output.filter(|output| output.is_file()))
                 } else {
                     None
                 };
@@ -496,7 +557,39 @@ impl Exports {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
+        exports.remove_orphans();
         Ok(exports)
+    }
+    /// After a restart only the journaled job is reachable. Remove other export
+    /// media (and encoder folders of an interrupted export); performance
+    /// reports are small and stay readable by id.
+    fn remove_orphans(&self) {
+        let directory = self.root.join(".mh/exports");
+        let Ok(entries) = fs::read_dir(&directory) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with(ENCODE_PREFIX) {
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) { let _ = fs::remove_dir_all(entry.path()); }
+                continue;
+            }
+            let Some((stem, extension)) = name.split_once('.') else { continue };
+            let extension = extension.strip_suffix(".tmp").unwrap_or(extension);
+            if uuid::Uuid::parse_str(stem).is_err() || self.current.as_deref() == Some(stem)
+                || self.pending_cleanup.contains_key(stem)
+                || !ARTIFACTS.iter().any(|&(_, artifact, _)| artifact == extension) {
+                continue;
+            }
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    /// The CLI saved this job's artifact to `output`, which now holds it.
+    pub fn delivered(&mut self, id: &str, output: &Path) -> Result<()> {
+        let job = self.job_mut(id)?;
+        job.artifact = Some(output.to_owned());
+        job.state["output"] = json!(output);
+        if self.current.as_deref() == Some(id) { self.persist()?; }
+        Ok(())
     }
     fn persist(&self) -> Result<()> {
         if let Some(id) = &self.current {
@@ -867,6 +960,7 @@ impl Exports {
             match verification {
                 Ok(()) => {
                     job.state["phase"] = json!("completed");
+                    if result["stats"].is_object() { job.state["stats"] = result["stats"].clone(); }
                     // The encoder reports whether it actually included a track;
                     // configured audio alone does not prove that a track exists.
                     if matches!(result["audio"].as_str(), Some("included" | "none" | "silent" | "not-applicable")) {
@@ -968,7 +1062,10 @@ pub fn format_for_output(path:&Path)->Result<&'static str>{
     ARTIFACTS.iter().find(|&&(_,ext,_)|path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case(ext)))
         .map(|&(format,_,_)|format).context("Unsupported output extension; use .mp4, .mov, .gif, .webp, .apng, .png, .zip or .wav")
 }
-pub fn save_artifact(path: &Path, mime: &str, output: &Path) -> Result<Value> {
+/// Publish `path` at `output` without replacing an existing file. With
+/// `move_artifact` the cached artifact moves there (a rename on the same
+/// volume), so a multi-gigabyte export is neither copied nor kept twice.
+pub fn save_artifact(path: &Path, mime: &str, output: &Path, move_artifact: bool) -> Result<Value> {
     let extension=ARTIFACTS.iter().find(|&&(_,_,ty)|ty==mime).map(|&(_,ext,_)|ext).context("Unsupported artifact format")?;
     if !output.is_absolute()
         || output
@@ -979,10 +1076,16 @@ pub fn save_artifact(path: &Path, mime: &str, output: &Path) -> Result<Value> {
         bail!("Choose an absolute output path ending in .{extension}");
     }
     let parent = output.parent().context("Output directory required")?;
+    if move_artifact && crate::platform::move_new_file(path, output)? {
+        crate::platform::sync_directory(parent)?;
+        return Ok(json!({"output":output,"bytes":fs::metadata(output)?.len()}));
+    }
     let temporary = tempfile::NamedTempFile::new_in(parent)?;
     let bytes = fs::copy(path, temporary.path())?;
     temporary.as_file().sync_all()?;
     crate::platform::persist_new_file(temporary, output)?;
     crate::platform::sync_directory(parent)?;
+    // Another volume: the output is a complete copy, so drop the cached one.
+    if move_artifact { let _ = fs::remove_file(path); }
     Ok(json!({"output":output,"bytes":bytes}))
 }

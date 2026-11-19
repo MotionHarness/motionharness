@@ -277,7 +277,7 @@ mod tests {
         let bytes = serde_json::to_vec(&canonical(generated["definitions"].clone())).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),
-            "3c6cf8e8f815ede0bbcaaced6fb3f62985ba94831ed16fce367f7304255c2140"
+            "7b75f644040896427de3e0242e7dffa9debbc5f8ef46b555470f36921ddde37a"
         );
     }
 }

@@ -7,6 +7,7 @@ use chromiumoxide::cdp::browser_protocol::{
         SetDeviceMetricsOverrideParams,
         SetFocusEmulationEnabledParams,
     },
+    system_info::GetInfoParams,
 };
 use chromiumoxide::{Browser, Page};
 use futures::StreamExt;
@@ -135,19 +136,64 @@ fn chrome_temporary_directory(inherited: &Path) -> Option<&'static Path> {
         .then_some(Path::new("/tmp"))
 }
 
+/// Optional Chromium switches from `MH_BROWSER_ARGS`, separated by whitespace,
+/// for diagnosing a host (e.g. `--use-angle=d3d11`). Windows only accepts an
+/// executable in `MH_BROWSER_PATH`, so a wrapper script cannot add them there.
+fn extra_arguments() -> Result<Vec<String>> {
+    parse_extra_arguments(std::env::var_os("MH_BROWSER_ARGS"))
+}
+
+fn parse_extra_arguments(value: Option<std::ffi::OsString>) -> Result<Vec<String>> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let value = value.into_string().map_err(|_| anyhow::anyhow!("MH_BROWSER_ARGS must be valid Unicode"))?;
+    let arguments: Vec<String> = value.split_whitespace().map(str::to_owned).collect();
+    // The host owns the profile, the debugging endpoint and headless mode.
+    if let Some(argument) = arguments.iter().find(|argument| !argument.starts_with("--")
+        || ["--headless", "--remote-debugging", "--user-data-dir"].iter().any(|owned| argument.starts_with(owned))) {
+        bail!("MH_BROWSER_ARGS accepts Chromium switches other than --headless, --remote-debugging-* and --user-data-dir: {argument}");
+    }
+    Ok(arguments)
+}
+
+/// Chromium's own feature report (as on chrome://gpu), including GPU blocklist
+/// decisions. Values such as "enabled" or "disabled_software" describe this browser.
+pub async fn gpu_report(browser: &Browser, timeout: Duration) -> Result<Value> {
+    let info = tokio::time::timeout(timeout, browser.execute(GetInfoParams::default()))
+        .await.context("Browser GPU report timed out")??;
+    let gpu = &info.result.gpu;
+    let features = gpu.feature_status.clone().unwrap_or(Value::Null);
+    let device = gpu.devices.first().map(|device| [device.vendor_string.as_str(), device.device_string.as_str()]
+        .into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join(" ")).filter(|name| !name.is_empty());
+    Ok(serde_json::json!({
+        "compositing": features["gpu_compositing"], "rasterization": features["rasterization"],
+        "webgl": features["webgl"], "device": device,
+        "driver": gpu.devices.first().map(|device| device.driver_version.clone()).filter(|version| !version.is_empty()),
+    }))
+}
+
+/// Whether the report shows hardware compositing; `None` when Chromium omitted it.
+pub fn hardware_compositing(report: &Value) -> Option<bool> {
+    report["compositing"].as_str().map(|status| status.starts_with("enabled"))
+}
+
 impl Chrome {
     pub async fn launch(scratch: &Path, cancel: &CancellationToken) -> Result<Self> {
-        Self::launch_with_capture(scratch, cancel, false).await
+        Self::launch_with_capture(scratch, cancel, false, false).await
     }
 
-    pub async fn launch_export(scratch: &Path, cancel: &CancellationToken) -> Result<Self> {
-        Self::launch_with_capture(scratch, cancel, true).await
+    /// `unlimited_frames` removes Chromium's 60 Hz frame pacing. Each screenshot
+    /// otherwise waits about three frame intervals however simple the scene is.
+    /// Several windows of one uncapped browser can stop presenting frames, so
+    /// callers give each capture worker its own browser.
+    pub async fn launch_export(scratch: &Path, cancel: &CancellationToken, unlimited_frames: bool) -> Result<Self> {
+        Self::launch_with_capture(scratch, cancel, true, unlimited_frames).await
     }
 
-    async fn launch_with_capture(scratch: &Path, cancel: &CancellationToken, capture: bool) -> Result<Self> {
+    async fn launch_with_capture(scratch: &Path, cancel: &CancellationToken, capture: bool, unlimited_frames: bool) -> Result<Self> {
         if cancel.is_cancelled() {
             bail!("Browser launch cancelled");
         }
+        let extra = extra_arguments()?;
         let profile = tempfile::Builder::new()
             .prefix("chrome-")
             .tempdir_in(scratch)?;
@@ -193,7 +239,11 @@ impl Chrome {
                 "--run-all-compositor-stages-before-draw",
                 "--disable-checker-imaging",
             ]);
+            if unlimited_frames {
+                command.arg("--disable-frame-rate-limit");
+            }
         }
+        command.args(&extra);
         let mut process = OwnedProcess::spawn(command)?;
         let endpoint = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
@@ -349,6 +399,24 @@ mod capture_tests {
         assert!(diagnostics.check().unwrap_err().to_string().contains("incomplete frames"));
         assert!(diagnostics.check().is_err(), "A later frame must not erase the capture failure");
         Ok(())
+    }
+
+    #[test]
+    fn extra_browser_arguments_exclude_host_owned_switches() -> Result<()> {
+        assert!(parse_extra_arguments(None)?.is_empty());
+        assert_eq!(parse_extra_arguments(Some(" --use-angle=d3d11 \t--disable-gpu ".into()))?, ["--use-angle=d3d11", "--disable-gpu"]);
+        for owned in ["--headless=old", "--remote-debugging-port=9222", "--user-data-dir=/tmp/x", "about:blank"] {
+            assert!(parse_extra_arguments(Some(owned.into())).unwrap_err().to_string().contains("MH_BROWSER_ARGS"), "{owned}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hardware_compositing_reads_chromium_feature_status() {
+        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"enabled"})), Some(true));
+        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"enabled_on"})), Some(true));
+        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"disabled_software"})), Some(false));
+        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":null})), None);
     }
 
     #[test]

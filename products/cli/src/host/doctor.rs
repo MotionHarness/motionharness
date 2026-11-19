@@ -243,13 +243,17 @@ async fn browser_launch() -> Value {
             let page = chrome.browser.new_page("about:blank").await.context("Chrome could not open a page")?;
             let value: i64 = page.evaluate("6 * 7").await.context("Chrome could not run page script")?.into_value()?;
             if value != 42 { bail!("Chrome returned an unexpected script result"); }
-            anyhow::Ok(())
+            // Software compositing (e.g. a remote desktop without GPU access)
+            // still exports, but heavy effects and WebGL render slower.
+            let gpu = super::browser::gpu_report(&chrome.browser, Duration::from_secs(10)).await
+                .unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
+            anyhow::Ok(gpu)
         }.await;
         let _ = chrome.close().await;
         page
     };
     match tokio::time::timeout(Duration::from_secs(30), result).await {
-        Ok(Ok(())) => json!({"ok":true,"milliseconds":started.elapsed().as_millis() as u64}),
+        Ok(Ok(gpu)) => json!({"ok":true,"milliseconds":started.elapsed().as_millis() as u64,"gpu":gpu}),
         Ok(Err(error)) => failure(&error),
         Err(_) => json!({"ok":false,"error":"Chrome did not load a page within 30 seconds","denied":false}),
     }
@@ -307,6 +311,10 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
         } else {
             install.push(("browser.launch".into(), error_text(launch)));
         }
+    }
+    if super::browser::hardware_compositing(&launch["gpu"]) == Some(false) {
+        warnings.push(json!({"id":"browser.gpu","message":format!("Chrome composites without the GPU here ({}); rendering works, but blur, shadows, WebGL and large frames export slower. Remote desktops and virtual displays often cause this",
+            launch["gpu"]["compositing"].as_str().unwrap_or("software"))}));
     }
     if value["exportCapabilities"]["mp4"] == false {
         let issue = value["exportCapabilities"]["mp4Issue"].as_str().unwrap_or("encoder check failed");
@@ -557,6 +565,18 @@ mod tests {
         assert_eq!(capabilities["studio"], json!({"status":"blocked","blockedBy":["process.lifetime"]}));
         let next = next.as_str().unwrap();
         assert!(next.contains("blocks keeping Studio open") && !next.contains("allow writes"), "{next}");
+    }
+
+    #[test]
+    fn software_compositing_is_a_warning_and_leaves_the_host_ready() {
+        let mut value = healthy();
+        value["browser"]["launch"]["gpu"] = json!({"compositing":"disabled_software","rasterization":"disabled_software","webgl":"enabled_readback"});
+        let assessment = assess(&value, &Default::default());
+        assert!(assessment.warnings.iter().any(|warning| warning["id"] == "browser.gpu"
+            && warning["message"].as_str().unwrap().contains("disabled_software")));
+        assert_eq!(judge(&value, &Default::default()).0, "ready");
+        value["browser"]["launch"]["gpu"] = json!({"compositing":"enabled","rasterization":"enabled"});
+        assert!(assess(&value, &Default::default()).warnings.iter().all(|warning| warning["id"] != "browser.gpu"));
     }
 
     #[test]

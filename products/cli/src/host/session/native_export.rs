@@ -111,7 +111,11 @@ impl Session {
         let external=matches!(format, "mp4"|"mov"|"gif"|"webp");
         if format == "mp4" && (width % 2 != 0 || height % 2 != 0) { bail!("{} MP4 requires even width and height",if hevc {"H.265"} else {"H.264"}); }
         if subsampled && width%2 != 0 { bail!("ProRes 422 requires an even width"); }
-        let scratch = tempfile::Builder::new().prefix("encode-").tempdir_in(self.scratch.path())?;
+        // Encode beside the published artifact. A temp folder on another drive
+        // would turn publication into a copy of a possibly multi-gigabyte file.
+        let encode_parent = if snapshot["exportPreview"].is_object() { self.scratch.path().to_owned() } else { self.root.join(".mh/exports") };
+        fs::create_dir_all(&encode_parent)?;
+        let scratch = tempfile::Builder::new().prefix(super::super::exports::ENCODE_PREFIX).tempdir_in(&encode_parent)?;
         let output = scratch.path().join(format!("encoded.{format}"));
         let pcm = scratch.path().join("audio.f32le");
         let log = scratch.path().join("encoder.log");
@@ -125,7 +129,9 @@ impl Session {
             let encoder = match format {
                 "mp4" => { mp4_candidates = super::super::encoders::mp4_encoders(hevc,scratch.path(), &self.cancel).await?; mp4_candidates[0].name.clone() },
                 "mov" => {
-                    let (capability, inconclusive) = super::super::encoders::probe_capabilities(scratch.path()).await;
+                    // Only ProRes matters here; the full capability probe also
+                    // test-encodes H.264, H.265, GIF and WebP.
+                    let (capability, inconclusive) = super::super::encoders::probe_prores(scratch.path()).await;
                     let supported = if subsampled { capability["proRes422"] == true } else { capability["proRes"] == true };
                     if !supported && inconclusive { bail!("FFmpeg did not finish checking ProRes support in time; the computer may be busy, try the export again"); }
                     if !subsampled && capability["proRes"] != true { bail!("{}", capability["issue"]["message"].as_str().unwrap_or("ProRes encoder unavailable")); }
@@ -178,8 +184,10 @@ impl Session {
             }
             self.exports.lock().await.performance_stage(id, "audioMixMs", audio_started);
             let encoders = if format == "mp4" { mp4_candidates } else { vec![super::super::encoders::Mp4Encoder::new(&encoder, false)] };
+            let mut used_encoder = String::new();
             for (attempt, selected) in encoders.iter().enumerate() {
                 let encoder = &selected.name;
+                used_encoder = if external { encoder.clone() } else { format.to_owned() };
                 if format!="wav" { let _ = fs::remove_file(&output); }
                 let mut image_output=ImageOutput::new(&output,request,count)?;
                 if let Some(perf) = self.exports.lock().await.performance_mut(id) {
@@ -188,7 +196,11 @@ impl Session {
                 let mut input = if !external { None } else {
                     let initialized = Instant::now();
                     let mut command = super::super::process_guard::command(super::super::encoders::ffmpeg()?)?;
-                    command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-filter_threads", "1", "-threads", "1"]);
+                    // Single-threaded PNG decoding and color conversion limited
+                    // MP4 below the capture rate and ProRes far below it. Each
+                    // decoder thread keeps a frame in memory, so stay bounded.
+                    let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(2, 8).to_string();
+                    command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-filter_threads", &threads, "-threads", &threads]);
                     if sampling.samples > 1 {
                         // The accumulator already owns RGBA: stream it directly,
                         // avoiding a second PNG encode/decode between blur and codec.
@@ -359,8 +371,11 @@ impl Session {
                     self.exports.lock().await.performance_stage(id, "finalizeMs", finalizing);
                     Ok(())
                 }.await;
-                let retry = attempt + 1 < encoders.len()
-                    && encoded.as_ref().err().is_some_and(|error| error.downcast_ref::<EncoderFailure>().is_some());
+                let encoder_failed = encoded.as_ref().err().is_some_and(|error| error.downcast_ref::<EncoderFailure>().is_some());
+                // Probe results are reused until an encoder fails at run time,
+                // for example after a driver change; the next export re-checks.
+                if encoder_failed { super::super::encoders::forget_probes().await; }
+                let retry = attempt + 1 < encoders.len() && encoder_failed;
                 if retry {
                     // Dropping a CDP evaluate future does not cancel authored
                     // async drawing in that page. Let the bounded speculative
@@ -411,8 +426,8 @@ impl Session {
             self.exports.lock().await.end_upload(id, Some(path))?;
             promotion = None;
             self.exports.lock().await.performance_stage(id, "hostWriteMs", saving);
-            if format=="wav" {return Ok(json!({"status":"completed","cleaned":true,"audio":if has_audio {"included"}else{"silent"}}));}
-            Ok(json!({"status":"completed","cleaned":true,"sourcePrecision":"rgba8","color":if format == "mov" {"rec709"} else {"srgb"},"alpha":request["alpha"],"audio":if has_audio {"included"} else if format=="mp4"||format=="mov" {"none"} else {"not-applicable"}}))
+            if format=="wav" {return Ok(json!({"status":"completed","cleaned":true,"encoder":used_encoder,"audio":if has_audio {"included"}else{"silent"}}));}
+            Ok(json!({"status":"completed","cleaned":true,"encoder":used_encoder,"sourcePrecision":"rgba8","color":if format == "mov" {"rec709"} else {"srgb"},"alpha":request["alpha"],"audio":if has_audio {"included"} else if format=="mp4"||format=="mov" {"none"} else {"not-applicable"}}))
         };
         let monitor = async {
             loop {

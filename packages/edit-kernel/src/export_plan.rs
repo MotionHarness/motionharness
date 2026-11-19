@@ -37,6 +37,11 @@ pub fn plan(settings: &Value, options: &Value) -> Result<Value> {
     let codec = provided("codec").and_then(Value::as_str).unwrap_or(if format == "mov" { "prores-4444" } else { "h264" });
     let preserves_alpha = animated || format == "png" || format == "mov" && matches!(codec, "prores-4444" | "prores-4444-xq");
     let alpha = provided("alpha").and_then(Value::as_str).unwrap_or(if preserves_alpha && format != "png" { "straight" } else { "none" });
+    // Name the container or codec that the request actually needs.
+    if format == "mp4" && codec.starts_with("prores") { bail!("ProRes needs a .mov output; MP4 uses h264 or hevc"); }
+    if format == "mov" && matches!(codec, "h264" | "hevc") { bail!("{codec} needs an .mp4 output; MOV uses ProRes (prores-4444, prores-4444-xq, prores-422 or prores-422-hq)"); }
+    if alpha == "straight" && format == "mp4" { bail!("MP4 has no alpha channel; for transparency use a .zip PNG sequence, .webp, .apng or .mov with prores-4444"); }
+    if alpha == "straight" && format == "mov" && matches!(codec, "prores-422" | "prores-422-hq") { bail!("{codec} has no alpha channel; use prores-4444 or prores-4444-xq for transparency"); }
     if provided("codec").is_some_and(|v| !v.is_string()) || provided("alpha").is_some_and(|v| !v.is_string())
         || !["none", "straight"].contains(&alpha) || alpha == "straight" && !preserves_alpha
         || match format {
@@ -107,11 +112,20 @@ pub fn plan(settings: &Value, options: &Value) -> Result<Value> {
                 .clamp(2_400_000.0, 60_000_000.0),
         )
     };
-    let estimated = sample_count.map(|n| 44.0+n*6.0).or_else(|| bitrate.map(|bitrate| (bitrate * encoded / 8.0).ceil()));
+    // ProRes has no target bitrate; Apple's typical 1080p rates per pixel and
+    // frame, with headroom for 16-bit alpha (one real 4444 alpha export: 1.74x).
+    let prores = (format == "mov").then(|| {
+        let bits = match codec { "prores-422" => 2.4, "prores-422-hq" => 3.6, "prores-4444-xq" => 8.1, _ => 5.4 };
+        let alpha_factor = if alpha == "straight" { 1.75 } else { 1.0 };
+        number(width).and_then(|w| number(height).map(|h| (w * h * frames * bits * alpha_factor / 8.0).ceil()))
+    }).transpose()?;
+    let estimated = sample_count.map(|n| 44.0+n*6.0).or_else(|| bitrate.map(|bitrate| (bitrate * encoded / 8.0).ceil())).or(prores);
     if estimated.is_some_and(|size| !size.is_finite()) {
         bail!("Export estimate exceeds numerical range");
     }
-    let mut result = json!({"request":{"format":format,"width":width,"height":height,"fps":fps,"start":start,"duration":duration,"quality":quality},"frameCount":frames,"frameDuration":frame_duration,"encodedDuration":encoded,"lastSampleTime":start+(frames-1.0)*frame_duration,"targetBitrate":bitrate,"estimatedBytes":estimated,"estimateNote":"Target bitrate and approximate video payload only; actual encoded bytes may differ. Frame count rounds up to complete samples."});
+    let note = if prores.is_some() { "ProRes size from typical data rates; detailed content and transparency vary widely. Frame count rounds up to complete samples." }
+        else { "Target bitrate and approximate video payload only; actual encoded bytes may differ. Frame count rounds up to complete samples." };
+    let mut result = json!({"request":{"format":format,"width":width,"height":height,"fps":fps,"start":start,"duration":duration,"quality":quality},"frameCount":frames,"frameDuration":frame_duration,"encodedDuration":encoded,"lastSampleTime":start+(frames-1.0)*frame_duration,"targetBitrate":bitrate,"estimatedBytes":estimated,"estimateNote":note});
     if format == "mov" || provided("codec").is_some() { result["request"]["codec"] = json!(codec); }
     if let Some(n) = sample_count { result["sampleCount"] = json!(n); result["estimateNote"] = json!("48 kHz stereo 24-bit PCM: duration is rounded to an audio sample; size includes the WAV header."); result["lastSampleTime"] = json!(start + (n-1.0)/48000.0); }
     if animated || format == "mov" || provided("alpha").is_some() { result["request"]["alpha"] = json!(alpha); }
@@ -147,10 +161,24 @@ mod tests {
         assert_eq!(value["frameCount"], 30);
         assert_eq!(value["request"]["alpha"], "straight");
         assert!(value["targetBitrate"].is_null());
-        assert!(value["estimatedBytes"].is_null());
+        // 64x48 pixels x 30 frames x 8.1 bits x 1.75 for alpha / 8.
+        assert_eq!(value["estimatedBytes"], 163296);
+        let opaque = plan(&settings, &json!({"format":"mov","codec":"prores-422-hq","alpha":"none"})).unwrap();
+        assert_eq!(opaque["estimatedBytes"], (64.0_f64 * 48.0 * 90.0 * 3.6 / 8.0).ceil() as u64);
         for invalid in [json!({"format":"mp4","alpha":"straight"}),json!({"format":"mp4","codec":"prores-4444"}),json!({"format":"mov","codec":"h264"}),json!({"format":"mov","start":2,"duration":2})] {
             assert!(plan(&settings, &invalid).is_err());
         }
+    }
+
+    #[test]
+    fn container_mismatches_name_the_required_output() {
+        let settings = json!({"width":64,"height":48,"fps":30,"duration":3});
+        let message = |options: Value| plan(&settings, &options).unwrap_err().to_string();
+        assert!(message(json!({"format":"mp4","codec":"prores-4444","alpha":"straight"})).contains("ProRes needs a .mov output"));
+        assert!(message(json!({"format":"mov","codec":"hevc"})).contains("needs an .mp4 output"));
+        assert!(message(json!({"format":"mp4","alpha":"straight"})).contains("MP4 has no alpha channel"));
+        assert!(message(json!({"format":"mov","codec":"prores-422","alpha":"straight"})).contains("prores-422 has no alpha channel"));
+        assert_eq!(message(json!({"format":"mov","codec":"prores-9999"})), "Unsupported export codec or alpha combination");
     }
 
     #[test]

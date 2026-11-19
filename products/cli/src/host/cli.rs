@@ -944,6 +944,13 @@ async fn render_rpc(session: &Value, route: String, body: Option<Value>) -> Resu
     }).await?
 }
 
+/// One human-readable progress line for a terminal, e.g. `rendering 120/2263 (5%), 12 s`.
+fn progress_line(job: &Value, elapsed: Duration) -> Option<String> {
+    let (completed, total) = (job["progress"]["completed"].as_u64()?, job["progress"]["total"].as_u64()?);
+    let percent = if total == 0 { 0 } else { completed * 100 / total };
+    Some(format!("{} {completed}/{total} ({percent}%), {} s", job["phase"].as_str().unwrap_or("rendering"), elapsed.as_secs()))
+}
+
 fn render(session: &Value, args: &[String]) -> Result<()> {
     let destination = absolute(argument(args, 0)?)?;
     let mut options = args
@@ -961,7 +968,12 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
     let agent = crate::telemetry::detect_agent();
     let initiator = if agent == "unknown" { json!({"kind":"cli"}) } else { json!({"kind":"agent","name":agent}) };
     let temporary_output = destination.components().any(|part| part.as_os_str() == ".tmp");
-    let mut request = json!({"temporaryOutput":temporary_output,"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options});
+    let performance = args.iter().any(|value| value == "--performance");
+    let mut request = json!({"temporaryOutput":temporary_output,"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options,"recordPerformance":performance});
+    let reports = session["directory"].as_str().map(|directory| Path::new(directory).join(".mh/exports"));
+    // Programs read stderr as the one-line error JSON; only a terminal gets progress.
+    let progress = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let render_started = std::time::Instant::now();
     let session = session.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1002,7 +1014,12 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
         if interrupted {
             render_rpc(&session, format!("exports/{id}/cancel"), Some(json!({}))).await?;
         }
+        let mut reported = std::time::Instant::now();
         while job["locked"]==true{
+            if progress && reported.elapsed() >= Duration::from_secs(3) {
+                reported = std::time::Instant::now();
+                if let Some(line) = progress_line(&job, render_started.elapsed()) { eprintln!("{line}"); }
+            }
             tokio::select!{
                 signal=&mut termination=>{
                     signal?;
@@ -1040,7 +1057,11 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
             save.await?;
             bail!("Export interrupted after saving output to {}", destination.display());
         }
-        Ok(super::exports::receipt(&job, &destination))
+        let mut receipt = super::exports::receipt(&job, &destination);
+        if let Some(report) = reports.filter(|_| performance).map(|directory| directory.join(format!("{id}.performance.json"))) {
+            if report.is_file() { receipt["performance"] = json!(report); }
+        }
+        Ok(receipt)
     });
     // A cancelled preparation RPC cannot create an export. Do not wait for
     // its blocking HTTP worker before returning the interruption to the CLI.
@@ -1051,6 +1072,13 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod render_interruption_tests {
     use super::*;
+
+    #[test]
+    fn terminal_progress_reports_phase_counts_and_elapsed_seconds() {
+        let job = json!({"phase":"rendering","progress":{"completed":120,"total":2263}});
+        assert_eq!(progress_line(&job, Duration::from_secs(12)).as_deref(), Some("rendering 120/2263 (5%), 12 s"));
+        assert_eq!(progress_line(&json!({"phase":"preparing"}), Duration::ZERO), None);
+    }
 
     #[test]
     fn checkpoint_label_validation_matches_host_utf16_limit() -> Result<()> {

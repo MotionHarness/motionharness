@@ -67,12 +67,23 @@ MP4 保留 sRGB 明暗曲线，使用 BT.709 YUV 矩阵与视频范围，并同�
 [达芬奇组件说明](../../packages/bridge/davinci/README.md)。
 
 Linux 源码开发也可使用 Chromium。CLI 自动从 PATH 查找浏览器；macOS 同时支持标准 Applications
-安装位置。Chrome/Chromium 都找不到时再查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告找到的路径、来源和版本。设置 `MH_BROWSER_PATH` 可指定可执行文件或 PATH 中的命令名，显式设置无效时会直接报错。
+安装位置。Chrome/Chromium 都找不到时再查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告找到的路径、来源和版本，`browser.launch.gpu` 报告 Chrome 的 GPU 合成、光栅化和 WebGL 状态；软件合成时给出警告。设置 `MH_BROWSER_PATH` 可指定可执行文件或 PATH 中的命令名，显式设置无效时会直接报错。`MH_BROWSER_ARGS` 可为 MotionHarness 启动的浏览器追加以空格分隔的 Chromium 开关（用于诊断，例如 `--use-angle=d3d11`），不能包含 `--headless`、`--remote-debugging-*` 和 `--user-data-dir`。
 
-MP4 导出默认用 2 个并行渲染 worker（每个一个独立的无头浏览器窗口）。设置 `MH_EXPORT_WORKERS`（1–4）可调整；
+MP4、MOV、GIF、WebP、APNG 和 PNG 序列导出用多个并行截图 worker，每个 worker 是一个独立的无头浏览器进程；
+同一浏览器的多个窗口共用一个合成器，加窗口不再变快。
+Chrome 报告 GPU 合成时，导出浏览器取消 60 Hz 帧率限制（每张截图不再等待约三个帧间隔），默认用 2 个 worker：
+不限帧时每帧多绘制一次，第三个浏览器已开始争用 GPU。软件合成时保留限制（不限帧会反复重绘模糊、阴影等效果），
+默认 worker 数约为逻辑 CPU 数的四分之一（至少 2 个）。`MH_EXPORT_FRAME_RATE_LIMIT` 设为 `on` 始终保留、`off` 始终取消、`auto`（默认）按 GPU 状态选择；
+不限帧的导出截图超时后，同一 daemon 之后的导出保留限制。设置 `MH_EXPORT_WORKERS`（1–4）可指定 worker 数；
 实际数量还会受 CPU 核数、帧数和输出分辨率限制（所有 worker 合计不超过两帧 4K 的像素量）。PNG 导出始终用 1 个。
 导出浏览器为每个渲染进程保留最高 2 GiB 的图块预算（按需使用），等待完整合成并关闭延迟图像绘制。
 如果 Chromium 仍报告图块内存不足，任务会失败并清理结果，不会将缺块画面保存为成功的成片。
+
+导出在工程 `.mh/exports` 所在磁盘上编码，FFmpeg 解码和滤镜使用一半逻辑 CPU（2–8 个线程）。`mh render` 保存时把成品移到输出路径：
+同一磁盘为重命名，其他磁盘为复制后删除缓存；Windows 上移入的文件改为继承目标文件夹的权限。Studio 导出和尚未保存的命令行导出留在 `.mh/exports`，
+供本次会话下载；打开工程时只保留最近一次导出，其余导出文件和中断的编码目录被清理，性能报告保留。能估算体积的导出（MP4、ProRes MOV、WAV）开始前检查剩余空间。
+`mh render` 结果的 `stats` 报告耗时、每秒帧数、截图 worker 数和编码器；加 `--performance` 另存逐帧性能报告并在结果中给出路径。
+在终端中运行时，渲染进度写到 stderr。
 Windows 10/11 x64 支持原生运行，并查找 LOCALAPPDATA、Program Files 下的 Chrome/Chromium。发行目标还包括 macOS（Apple Silicon 和 Intel）和 Ubuntu 24.04（x64 / Arm64）。Linux 使用系统 FFmpeg／ffprobe（`sudo apt install ffmpeg`）；ProRes 需要 FFmpeg 7 或更新版。源码构建步骤见[仓库开发说明](../../README.md#linux-源码开发)。
 
 各发行平台统一使用 `npm install -g @motionharness/cli`，保留可选依赖。Intel Mac 使用 x64 版 Node.js。安装可使用 `--ignore-scripts`，不执行安装编译或运行时下载。macOS 和 Linux 入口通过 Node 22.15+ 的实验性 `process.execve()` 替换进程；缺少该 API 会提示升级。Windows 入口等待原生 `MotionHarness.exe`，透传输入输出及退出码。原生程序名为 `MotionHarness`／`MotionHarness.exe`，终端命令仍为 `mh`；改名前的版本可直接运行 `npm install -g @motionharness/cli@latest --include=optional` 更新。

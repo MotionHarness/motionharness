@@ -85,7 +85,9 @@ mh render .tmp/motion-v1.mp4 --json '{"start":2,"duration":1}' &&
 mh preview --file .tmp/motion-v1.mp4 --times '[0,0.5]' --contact-sheet
 ```
 
-A `.wav` output with the same range gives the mix; `mh preview --file <file>` reports
+Unless fine detail is under review, add half the project's `width` and `height` to
+that JSON; half-size checks render several times faster. Keep full-length renders
+for delivery. A `.wav` output with the same range gives the mix; `mh preview --file <file>` reports
 duration, format and audio levels without opening the project. Frames and levels do
 not prove motion or listening quality: review clips and audio with capable tools when
 available, otherwise report them as unverified. Fix observed defects and recheck what
@@ -145,7 +147,7 @@ Read a reference section only when the task needs it:
 - Images and custom fonts: `mh skill --reference materials --section "Images and fonts"`
 - Video timing/textures: `mh skill --reference materials --section "Video timing"`
 - Audio looping, offsets, pan or stream selection: `mh skill --reference audio`
-- Output formats, transparency, motion blur, playback diagnostics, cancelling a render: `mh skill --reference rendering --section Rendering`
+- Output formats, transparent overlays, combining with filmed footage, motion blur, slow renders, playback diagnostics, cancelling a render: `mh skill --reference rendering --section Rendering`
 - Requested Studio playback and diagnostics: `mh skill --reference rendering --section "Interactive playback"`
 - Saved versions and recovery: `mh skill --reference rendering --section Checkpoints`
 - `.vmg` archives: `mh skill --reference rendering --section "Project packages"`

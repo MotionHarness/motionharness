@@ -1,8 +1,17 @@
-use super::{encoder_listing, ffmpeg, process};
+use super::{encoder_listing, ffmpeg, probe_key, process, ProbeKey};
 use anyhow::Context;
-use std::{ffi::OsString, path::Path, sync::OnceLock, time::{Duration, Instant}};
+use std::{path::Path, time::Duration};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+
+type Cached = Mutex<Option<(ProbeKey, Vec<Mp4Encoder>)>>;
+static H264: Cached = Mutex::const_new(None);
+static HEVC: Cached = Mutex::const_new(None);
+
+pub(super) async fn forget() {
+    *H264.lock().await = None;
+    *HEVC.lock().await = None;
+}
 
 /// Shared with doctor, which reports this case as a sandbox limit.
 pub const SANDBOX_BLOCKED: &str = "inside this agent sandbox, which blocks the system video encoder";
@@ -38,13 +47,11 @@ fn candidates(hevc: bool, os: &str, listing: &str) -> Vec<Mp4Encoder> {
 /// Keep every successful candidate, so an actual-size/session failure can retry
 /// the same snapshot without assuming that libx264/libx265 were distributed.
 pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken) -> anyhow::Result<Vec<Mp4Encoder>> {
-    type Cached = Option<(OsString, Instant, Vec<Mp4Encoder>)>;
-    static H264: OnceLock<Mutex<Cached>> = OnceLock::new();
-    static HEVC: OnceLock<Mutex<Cached>> = OnceLock::new();
-    let mut cache = (if hevc { &HEVC } else { &H264 }).get_or_init(|| Mutex::new(None)).lock().await;
+    let mut cache = (if hevc { &HEVC } else { &H264 }).lock().await;
     let executable = ffmpeg()?;
-    if let Some((program, checked, encoders)) = cache.as_ref() {
-        if *program == executable && checked.elapsed() < Duration::from_secs(30) { return Ok(encoders.clone()); }
+    let key = probe_key(&executable);
+    if let Some((cached_key, encoders)) = cache.as_ref() {
+        if *cached_key == key { return Ok(encoders.clone()); }
     }
     let program = executable.to_str().context("Encoder path is not UTF-8")?;
     let label = if hevc { "H.265" } else { "H.264" };
@@ -73,7 +80,7 @@ pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken
         anyhow::bail!("FFmpeg has no working {label} encoder {SANDBOX_BLOCKED}; run `mh doctor` to see what to ask the user");
     }
     if usable.is_empty() { anyhow::bail!("FFmpeg has no working {label} encoder; check system media support, the installed MotionHarness build or MH_FFMPEG"); }
-    *cache = Some((executable, Instant::now(), usable.clone()));
+    *cache = Some((key, usable.clone()));
     Ok(usable)
 }
 

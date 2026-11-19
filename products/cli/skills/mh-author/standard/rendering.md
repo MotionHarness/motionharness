@@ -7,16 +7,28 @@ For video delivery,
 `mh render .tmp/output.mp4` exports the finished, checked version with project settings.
 Choose a new output path for a later revision; exports never overwrite existing files.
 For checks that need an encoded file, such as codec compatibility, export the
-smallest relevant range. To change the range or size:
+smallest relevant range. Unless fine detail is under review, also halve the
+project's width and height (keep its aspect ratio); a half-size check renders
+several times faster. To change the range or size:
 
 ```sh
 mh render .tmp/output.mp4 --json '{"start":0,"duration":2,"width":1280,"height":720}'
 ```
 
 `start` and `duration` are seconds. For transparency use PNG, a lossless animation or a supported ProRes 4444 profile; MP4 is opaque. `mh describe render` lists output options.
+For a transparent overlay that FFmpeg or another tool composites later, prefer a
+`.zip` PNG sequence. ProRes encodes on the CPU except on macOS, and 4444 with
+alpha writes roughly 70 MB per second at 1080×1920 30 fps; use it only when an
+editor needs a MOV. To combine the animation with filmed footage, such as a
+talking-head video, put the clip in the scene with `media.video()` and its sound
+in `mh.json` (`mh skill --reference materials --section "Video timing"`), then
+export one MP4: no transparent intermediate, matte or separate compositing pass.
 `mh render status` reports progress; `mh render cancel` cancels export.
 Render waits for completion and returns `saved: true` with the finished path;
-success needs no confirming status request.
+success needs no confirming status request. Its `stats` give the elapsed time,
+frames per second, capture workers and encoder. If a render is unexpectedly slow,
+rerun a short range with `--performance` for per-frame timings, and check
+`browser.launch.gpu` in `mh doctor`.
 Each export uses the source, data and assets from when it started. Editing and preview continue; later changes are excluded from that export. One export runs per project until renderer cleanup finishes. Studio shows its progress and initiator in the top bar; the detail panel can be dismissed.
 
 MP4 uses native FFmpeg H.264 or H.265 encoding; ProRes requires FFmpeg 7+. PNG, APNG, PNG sequences and WAV need no FFmpeg. Released CLI binaries include FFmpeg/ffprobe. Set `MH_FFMPEG` / `MH_FFPROBE` only to use compatible external tools; development hosts may use PATH.

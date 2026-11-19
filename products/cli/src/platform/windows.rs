@@ -392,7 +392,12 @@ fn protect_owned_directory(path: &Path) -> Result<()> {
         }
         let _descriptor = LocalMemory(descriptor);
         if owner.is_null() || EqualSid(owner, sid.as_ptr().cast_mut().cast()) == 0 {
-            bail!("MotionHarness project state directory is owned by another user");
+            let account = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+                (Ok(domain), Ok(user)) if !domain.is_empty() => format!("{domain}\\{user}"),
+                (_, Ok(user)) => user,
+                _ => "%USERNAME%".into(),
+            };
+            bail!("{}", super::ownership_hint(path, &account));
         }
         let security = PrivateSecurity::new()?;
         let mut dacl = std::ptr::null_mut();
@@ -536,6 +541,50 @@ pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
             file_path(target).as_ptr(),
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         ))?;
+    }
+    Ok(())
+}
+
+/// Same-volume move that never replaces `target`. A moved file keeps its
+/// security descriptor, here the private `.mh` one, so it then takes the
+/// destination folder's inherited permissions as a copy would; if that fails
+/// it moves back and the caller copies.
+pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
+    let (from, to) = (file_path(source), file_path(target));
+    unsafe {
+        if MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) == 0 {
+            let error = io::Error::last_os_error();
+            return match error.raw_os_error().map(|code| code as u32) {
+                Some(ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS) => Err(io::Error::new(io::ErrorKind::AlreadyExists, error)),
+                // ERROR_NOT_SAME_DEVICE and other refusals: copy instead.
+                _ => Ok(false),
+            };
+        }
+        if inherit_parent_permissions(&to).is_err() {
+            if MoveFileExW(to.as_ptr(), from.as_ptr(), MOVEFILE_WRITE_THROUGH) != 0 {
+                return Ok(false);
+            }
+            return Err(io::Error::other("The moved export could not take the output folder's permissions"));
+        }
+    }
+    Ok(true)
+}
+
+/// An empty, unprotected DACL leaves only the ACEs inherited from the parent.
+unsafe fn inherit_parent_permissions(path: &[u16]) -> io::Result<()> {
+    let mut acl: ACL = std::mem::zeroed();
+    checked(InitializeAcl(&mut acl, std::mem::size_of::<ACL>() as u32, ACL_REVISION))?;
+    let result = SetNamedSecurityInfoW(
+        path.as_ptr(),
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
+        std::ptr::null_mut(),
+        std::ptr::null_mut(),
+        &acl,
+        std::ptr::null(),
+    );
+    if result != ERROR_SUCCESS {
+        return Err(io::Error::from_raw_os_error(result as i32));
     }
     Ok(())
 }

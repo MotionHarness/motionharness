@@ -48,7 +48,7 @@ struct Spec {
 }
 fn is_flag(name: &str) -> bool {
     if matches!(name, "no-browser" | "first-install" | "new-attempt") { return true; }
-    matches!(name, "browser" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait")
+    matches!(name, "browser" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
 const SPECS: &[Spec] = &[
@@ -205,7 +205,7 @@ const SPECS: &[Spec] = &[
         path: "render",
         command: "render",
         prefix: "",
-        fields: &["output?", "@?", "--owner?"],
+        fields: &["output?", "@?", "--owner?", "--performance?"],
         about: "Export video, animated images, PNG frames or WAV in the background; wait until saved",
     },
     Spec {
@@ -799,7 +799,8 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
     }
     if spec.path == "render" {
         command = command.mut_arg("output", |arg| arg.help("Output .png, .mp4, .mov, .gif, .webp, .apng, .zip (PNG sequence) or .wav; relative to terminal working directory, even with --project; format follows the extension"))
-            .mut_arg("owner", |arg| arg.help("Client task identifier, persisted separately from export settings"));
+            .mut_arg("owner", |arg| arg.help("Client task identifier, persisted separately from export settings"))
+            .mut_arg("performance", |arg| arg.help("Also record per-frame and stage timings; the result names the saved report"));
     }
     if spec.path == "preview" {
         command = command.mut_arg("file", |arg| arg.help("Read an existing audio/video file without opening a project; frame times require video"))

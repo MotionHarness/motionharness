@@ -1,12 +1,7 @@
 //! Native codec discovery is independent of optional editor bridges.
 use super::process;
 use serde_json::{json, Value};
-use std::{
-    ffi::OsString,
-    path::Path,
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
+use std::{ffi::OsString, path::Path, time::Duration};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -14,18 +9,39 @@ pub fn ffmpeg() -> anyhow::Result<OsString> {
     crate::media_tools::executable("ffmpeg")
 }
 
+/// One FFmpeg build. Conclusive probe results stay valid until the executable
+/// changes or an encoder fails at run time (`forget_probes`); probing every
+/// export cost several FFmpeg launches, slow on Windows Media Foundation.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ProbeKey(OsString, Option<(u64, Option<std::time::SystemTime>)>);
+pub(super) fn probe_key(program: &OsString) -> ProbeKey {
+    let metadata = std::fs::metadata(program).ok();
+    ProbeKey(program.clone(), metadata.map(|metadata| (metadata.len(), metadata.modified().ok())))
+}
+
+static LISTING: Mutex<Option<(ProbeKey, std::sync::Arc<str>)>> = Mutex::const_new(None);
+static PRORES: Mutex<Option<(ProbeKey, Value)>> = Mutex::const_new(None);
+static CAPABILITIES: Mutex<Option<(ProbeKey, Value)>> = Mutex::const_new(None);
+
+/// Re-probe on the next request, e.g. after an encoder failed during an export.
+pub async fn forget_probes() {
+    *LISTING.lock().await = None;
+    *PRORES.lock().await = None;
+    *CAPABILITIES.lock().await = None;
+    mp4::forget().await;
+}
+
 // Both MP4 probes use the same FFmpeg installation. Share the listing (also
 // across concurrent requests); still test the actual hardware for each codec.
 async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationToken) -> anyhow::Result<std::sync::Arc<str>> {
-    type Listing = Option<(String, Instant, std::sync::Arc<str>)>;
-    static LISTING: OnceLock<Mutex<Listing>> = OnceLock::new();
-    let mut cached = LISTING.get_or_init(|| Mutex::new(None)).lock().await;
-    if let Some((key, checked, list)) = cached.as_ref() {
-        if key == program && checked.elapsed() < Duration::from_secs(30) { return Ok(list.clone()); }
+    let mut cached = LISTING.lock().await;
+    let key = probe_key(&program.into());
+    if let Some((cached_key, list)) = cached.as_ref() {
+        if *cached_key == key { return Ok(list.clone()); }
     }
     let bytes = process::run(program, &["-hide_banner".into(), "-encoders".into()], scratch, None, cancel, PROBE_TIMEOUT).await?;
     let list: std::sync::Arc<str> = String::from_utf8_lossy(&bytes).as_ref().into();
-    *cached = Some((program.to_owned(), Instant::now(), list.clone()));
+    *cached = Some((key, list.clone()));
     Ok(list)
 }
 
@@ -135,18 +151,77 @@ pub async fn capabilities(scratch: &Path) -> Value {
     probe_capabilities(scratch).await.0
 }
 
+fn encoder_unavailable(error: &anyhow::Error) -> Value {
+    json!({"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":format!("{error:#}")}})
+}
+
 /// The returned flag is true when a probe timed out. Such a result is not
 /// cached, and its missing formats are unknown rather than unsupported.
 pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
-    type Cached = Option<(OsString, Instant, Value)>;
-    static CACHE: OnceLock<Mutex<Cached>> = OnceLock::new();
-    let mut cache = CACHE.get_or_init(|| Mutex::new(None)).lock().await;
+    let mut cache = CAPABILITIES.lock().await;
     let executable = match ffmpeg() {
         Ok(program) => program,
-        Err(error) => return (json!({"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":format!("{error:#}")}}), false),
+        Err(error) => return (encoder_unavailable(&error), false),
     };
-    if let Some((program, checked, value)) = cache.as_ref() {
-        if *program == executable && checked.elapsed() < Duration::from_secs(30) {
+    let key = probe_key(&executable);
+    if let Some((cached_key, value)) = cache.as_ref() {
+        if *cached_key == key {
+            return (value.clone(), false);
+        }
+    }
+    let (mut value, mut inconclusive) = probe_prores(scratch).await;
+    let cancel = CancellationToken::new();
+    let (avc, hevc, gif, webp) = tokio::join!(
+        mp4_encoder(false, scratch, &cancel),
+        mp4_encoder(true, scratch, &cancel),
+        probe_animation("gif", scratch),
+        probe_animation("webp", scratch)
+    );
+    inconclusive |= [&avc, &hevc].iter().any(|result| result.as_ref().is_err_and(process::timed_out)) || gif.is_err() || webp.is_err();
+    let (gif, webp) = (gif.unwrap_or(false), webp.unwrap_or(false));
+    value["hevc"] = json!(hevc.is_ok());
+    let mut formats = vec!["png", "apng", "png-sequence", "wav"];
+    if gif {
+        formats.push("gif");
+    }
+    if webp {
+        formats.push("webp");
+    }
+    if avc.is_ok() || hevc.is_ok() {
+        formats.push("mp4");
+    }
+    if value["proRes"] == true || value["proRes422"] == true {
+        formats.push("mov");
+    }
+    if value["proRes422"] == true {
+        value["codecs"].as_array_mut().unwrap().extend([json!("prores-422"), json!("prores-422-hq")]);
+    }
+    value["formats"] = json!(formats);
+    match avc {
+        Ok(encoder) => {
+            value["mp4"] = json!(true);
+            value["mp4Encoder"] = json!(encoder);
+        }
+        Err(error) => {
+            value["mp4"] = json!(false);
+            value["mp4Issue"] = json!(format!("{error:#}"));
+        }
+    }
+    if !inconclusive { *cache = Some((key, value.clone())); }
+    (value, inconclusive)
+}
+
+/// ProRes support only: what a `.mov` export needs. `true` again means the
+/// probe timed out, and that result is not cached.
+pub async fn probe_prores(scratch: &Path) -> (Value, bool) {
+    let mut cache = PRORES.lock().await;
+    let executable = match ffmpeg() {
+        Ok(program) => program,
+        Err(error) => return (encoder_unavailable(&error), false),
+    };
+    let key = probe_key(&executable);
+    if let Some((cached_key, value)) = cache.as_ref() {
+        if *cached_key == key {
             return (value.clone(), false);
         }
     }
@@ -209,7 +284,7 @@ pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
         anyhow::Ok((name, alpha, supports_422))
     }
     .await;
-    let mut value = match probe {
+    let value = match probe {
         Ok((name, alpha, supports_422)) => {
             inconclusive |= supports_422.is_err();
             let supports_422 = supports_422.unwrap_or(false);
@@ -220,43 +295,6 @@ pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
             json!({"proRes":false,"motionBlur":true,"issue":{"code":"encoder-unavailable","message":"ProRes 需要 FFmpeg 7 或更新版；macOS 使用原生 VideoToolbox 编码器。检查 MotionHarness 安装或 MH_FFMPEG 覆盖配置后重启本机宿主。","diagnostic":format!("{error:#}")}})
         }
     };
-    let cancel = CancellationToken::new();
-    let (avc, hevc, gif, webp) = tokio::join!(
-        mp4_encoder(false, scratch, &cancel),
-        mp4_encoder(true, scratch, &cancel),
-        probe_animation("gif", scratch),
-        probe_animation("webp", scratch)
-    );
-    inconclusive |= [&avc, &hevc].iter().any(|result| result.as_ref().is_err_and(process::timed_out)) || gif.is_err() || webp.is_err();
-    let (gif, webp) = (gif.unwrap_or(false), webp.unwrap_or(false));
-    value["hevc"] = json!(hevc.is_ok());
-    let mut formats = vec!["png", "apng", "png-sequence", "wav"];
-    if gif {
-        formats.push("gif");
-    }
-    if webp {
-        formats.push("webp");
-    }
-    if avc.is_ok() || hevc.is_ok() {
-        formats.push("mp4");
-    }
-    if value["proRes"] == true || value["proRes422"] == true {
-        formats.push("mov");
-    }
-    if value["proRes422"] == true {
-        value["codecs"].as_array_mut().unwrap().extend([json!("prores-422"), json!("prores-422-hq")]);
-    }
-    value["formats"] = json!(formats);
-    match avc {
-        Ok(encoder) => {
-            value["mp4"] = json!(true);
-            value["mp4Encoder"] = json!(encoder);
-        }
-        Err(error) => {
-            value["mp4"] = json!(false);
-            value["mp4Issue"] = json!(format!("{error:#}"));
-        }
-    }
-    if !inconclusive { *cache = Some((executable, Instant::now(), value.clone())); }
+    if !inconclusive { *cache = Some((key, value.clone())); }
     (value, inconclusive)
 }
