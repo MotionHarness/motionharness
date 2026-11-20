@@ -78,6 +78,7 @@ export function WorkspaceShell({
   canvasNotice,
   stageInfo,
   stageControls,
+  stageNotice,
   stageBusy,
   agentInput,
   notes,
@@ -143,6 +144,8 @@ export function WorkspaceShell({
   stageInfo?: ReactNode;
   /** View controls under the picture's right edge. */
   stageControls?: ReactNode;
+  /** Feedback just above the view controls. */
+  stageNotice?: ReactNode;
   /** Something is being made for the stage (a first frame, a new build). */
   stageBusy?: boolean;
   /** The To Agent row, floating over the bottom of the picture. */
@@ -438,7 +441,10 @@ export function WorkspaceShell({
           {/* The view controls and the To Agent row float over the picture; the
               monitor runs to the board's edges so a zoomed picture is never cut short. */}
           <div className="studio-stage-float">
-            <StudioChrome className="studio-stage-hud" data-mh-ui-glass="default"><span className="studio-stage-info">{stageInfo}</span><span className="studio-stage-controls" ref={setControlsSlot}>{stageControls}</span></StudioChrome>
+            <div className="studio-stage-view">
+              {stageNotice}
+              <StudioChrome className="studio-stage-hud" data-mh-ui-glass="default"><span className="studio-stage-info">{stageInfo}</span><span className="studio-stage-controls" ref={setControlsSlot}>{stageControls}</span></StudioChrome>
+            </div>
             {agentInput&&<StudioChrome className="studio-agent-row">{agentInput}</StudioChrome>}
           </div>
         </section>

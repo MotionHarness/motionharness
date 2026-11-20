@@ -556,8 +556,9 @@ These browser preferences do not change project settings, keyframes, timeline
 stepping/snapping or exports. Resolution changes Canvas/GPU/texture drawing density
 while preserving logical dimensions and
 editing coordinates; DOM layout complexity is unchanged. The timeline's More button
-appears only when tools overflow. The passive slow-preview hint points to the monitor
-gear and retracts after recovery.
+appears only when tools overflow. The slow-preview hint appears above the monitor's
+zoom controls and retracts after recovery. Its close button dismisses it for the
+current playback.
 
 With frame-by-frame playback enabled, playback samples at the selected preview FPS and waits for complete
 receipts matching time, revision, build and generation. Mixed preview PCM is prepared

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent } from '@testing-library/react';
+import { act, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {t} from '@motionharness/core/i18n';
 import { mountStandardStudio } from '../src/standard/index.js';
@@ -42,9 +42,9 @@ const scale=()=>{
   return (parseFloat(b.style.left)-parseFloat(a.style.left))/(Number(b.dataset.tickTime)-Number(a.dataset.tickTime));
 };
 
-it('shows the playback hint inside the Standard monitor only while slow playback is running',async()=>{
+it('shows the hint above the Standard preview controls and dismisses it for the current playback',async()=>{
  await mount();
- const hint=()=>document.querySelector('.studio-monitor-status [role="note"]');
+ const hint=()=>document.querySelector<HTMLElement>('.studio-stage-view [role="note"]');
  act(()=>mocks.playback!.dispatch({type:'play'}));expect(hint()).toBeNull();
  act(()=>mocks.playback!.dispatch({type:'pause'}));
  mocks.previewPlayback.slow=true;mocks.previewPlayback.sequential=true;
@@ -54,6 +54,12 @@ it('shows the playback hint inside the Standard monitor only while slow playback
  mocks.previewPlayback.sequential=false;
  act(()=>mocks.playback!.dispatch({type:'play'}));
  expect(hint()?.textContent).toContain(t('预览卡顿 · 可在监视器右下角齿轮降低预览分辨率或帧率'));
+ fireEvent.click(within(hint()!).getByRole('button',{name:t('关闭预览性能提示')}));
+ expect(hint()).toBeNull();
+ expect(mocks.playback!.read().view.playing).toBe(true);
+ act(()=>mocks.playback!.dispatch({type:'pause'}));
+ act(()=>mocks.playback!.dispatch({type:'play'}));
+ expect(hint()).not.toBeNull();
 });
 
 it('retries a failed playback from the monitor instead of seeking and retaining the same failure',async()=>{

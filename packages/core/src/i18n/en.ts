@@ -1784,6 +1784,7 @@ export default {
   "勾选图层加入时间线，点击名称定位与调整": "Check a layer to add it to the timeline. Click its name to find and adjust it.",
   "为图层添加效果": "Add effects to layers",
   "预览性能提示": "Preview performance notice",
+  "关闭预览性能提示": "Dismiss preview performance notice",
   "逐帧慢放": "Frame-by-frame playback",
   "更多时间线工具": "More timeline tools",
   "预览设置": "Preview settings",

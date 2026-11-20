@@ -212,7 +212,20 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 }
 .studio-stage-float > * { pointer-events: auto; }
 .studio-stage-float > .studio-agent-row { grid-column: 2; grid-row: 1; position: relative; min-width: 0; }
-.studio-stage-float > .studio-stage-hud { grid-column: 3; grid-row: 1; justify-self: end; }
+.studio-stage-view { grid-column: 3; grid-row: 1; justify-self: end; position: relative; }
+.studio-stage-view > .studio-playback-notice {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 6px);
+  width: max(100%, 224px);
+  max-width: 100cqw;
+}
+.studio-stage-view .studio-playback-notice [data-slot="notice"] {
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: var(--studio-radius-float);
+  line-height: 1.45;
+}
 .studio-stage-hud {
   position: relative;
   display: flex;
@@ -419,7 +432,7 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 /* Too narrow for one row: the view controls ride above the To Agent row. */
 @container studio-workspace (max-width: 640px) {
   .studio-stage-float { grid-template-columns: minmax(0, 1fr); }
-  .studio-stage-float > .studio-stage-hud { grid-column: 1; grid-row: 1; }
+  .studio-stage-view { grid-column: 1; grid-row: 1; }
   .studio-stage-float > .studio-agent-row { grid-column: 1; grid-row: 2; }
   .studio-workspace-shell[data-mode="standard"] .studio-board-shell { --studio-monitor-bottom: 154px; }
 }

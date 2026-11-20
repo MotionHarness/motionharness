@@ -162,11 +162,11 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
-  function MonitorFeedback({view:{state,previewError,disconnected,recovery},status,presentedGeneration,performanceHint}:{
-    view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;performanceHint?:ReactNode;
+  function MonitorFeedback({view:{state,previewError,disconnected,recovery},status,presentedGeneration}:{
+    view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;
   }){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    return <MonitorStatus state={status} picture={state.document.settings} performanceHint={performanceHint} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
+    return <MonitorStatus state={status} picture={state.document.settings} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
       retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}: {view:StandardWorkspaceView}) {
@@ -275,10 +275,10 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
       canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}
-      canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration}
-        performanceHint={playing&&slow&&<PlaybackNotice sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}/>}
+      canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration}/>}
       notices={view.operationError?<WorkspaceErrorNotice message={view.operationError} onDismiss={()=>actions.fail(undefined)}/>:undefined}
       stageBusy={Boolean(state.preparing)}
+      stageNotice={playing&&<PlaybackNotice visible={slow&&monitor.phase==='normal'} sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
         <ViewportControls scale={view.zoom} hand={view.hand} onHand={actions.hand} onFit={actions.fit} onScale={actions.setZoom}
           settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}

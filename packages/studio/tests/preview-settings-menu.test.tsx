@@ -21,7 +21,7 @@ it('keeps quality and sequential playback together in the monitor settings, even
       <output>{JSON.stringify(settings)}</output></>;
   }
   render(<Controls />, { wrapper: StudioThemeProvider });
-  expect(within(screen.getByRole('note')).queryByRole('button')).toBeNull();
+  expect(within(screen.getByRole('note')).getByRole('button', { name: '关闭预览性能提示' })).toBeTruthy();
   expect(screen.getByRole('note').textContent).toContain('监视器右下角齿轮');
   fireEvent.click(screen.getByRole('button', { name: '收起监视器缩放控制' }));
   open();

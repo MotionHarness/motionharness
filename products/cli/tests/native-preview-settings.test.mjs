@@ -70,7 +70,13 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  await record();await play.click();
  await f.until(async()=>{const value=await playback();return value?.playing&&!value.starting&&value.time>.1;},'Sequential audio and picture advance');
  await notice.waitFor({state:'visible'});assert.match(await notice.textContent(),/逐帧慢放中 · 监视器右下角齿轮可调整/);
+ const [hintBox, hudBox] = await Promise.all([notice.boundingBox(), page.locator('.studio-stage-hud').boundingBox()]);
+ assert(hintBox && hudBox);
+ assert(hintBox.y + hintBox.height < hudBox.y, 'The hint sits above the preview zoom bar');
+ assert(Math.abs(hintBox.x - hudBox.x) < 1 && Math.abs(hintBox.width - hudBox.width) < 1, 'The hint matches the expanded bar width');
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-slow-playback-notice.png')});}
+ await notice.getByRole('button',{name:'关闭预览性能提示'}).click();
+ await notice.waitFor({state:'detached'});
  await canvas().evaluate(c=>{c.ownerDocument.defaultView.__testPreviewDelay=0;});
  if(type==='standard'){
   await f.until(async()=>{const value=await playback();return value&&!value.playing&&value.time===1.05;},'Sequential Standard releases the final audio interval and stops once');await ready();

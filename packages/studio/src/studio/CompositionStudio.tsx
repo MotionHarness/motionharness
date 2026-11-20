@@ -1864,8 +1864,8 @@ function StudioView({
       canvasToolbar={authorSurface("toolbar")}
       canvasOverlay={authorSurface("overlay")}
       canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined}
-        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}
-        performanceHint={playing&&slowPlayback&&<PlaybackNotice sequential={framePlayback} canMuteAudio={Boolean(audio)}/>}/>}
+        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}/>}
+      stageNotice={playing&&<PlaybackNotice visible={slowPlayback&&monitor.phase==='normal'} sequential={framePlayback} canMuteAudio={Boolean(audio)}/>}
 
       canvas={(size, mode) => (
         <fieldset
