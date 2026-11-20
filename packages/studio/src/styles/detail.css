@@ -86,7 +86,7 @@
 
 /* Material rendering is shared by @motionharness/ui. The monitor owns its proportions. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
- .studio-stage-hud{--mh-ui-rim-size-a:78% 120%;--mh-ui-rim-size-b:70% 108%}
+ :is(.studio-stage-hud,.studio-playback-notice){--mh-ui-rim-size-a:78% 120%;--mh-ui-rim-size-b:70% 108%}
 }
 
 /* Leave the daylight bevel clear so it picks up the picture beneath it. Only the

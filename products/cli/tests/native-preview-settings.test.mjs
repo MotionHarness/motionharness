@@ -36,6 +36,11 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:2,locale:'zh-CN'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  t.after(async()=>{try{if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await writeFile(join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-settings-state.json'),JSON.stringify(await page.evaluate(()=>({menu:document.querySelector('.studio-preview-settings')?.textContent,settings:localStorage.getItem('mh.studio.preview-settings'),sequential:localStorage.getItem('mh.studio.frame-playback'),preview:document.querySelector('main')?.dataset})),null,2));await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-settings-final.png'),timeout:5000});}}finally{await browser.close();}});
  await page.goto(opened.url);const ready=()=>page.waitForSelector('main[data-preview-current="true"]');await ready();
+ if(type==='pro'){
+  await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await page.locator('[data-telemetry-id="topbar.theme"]').click();
+  await page.locator('.studio-stage-hud[data-studio-theme="light"]').waitFor();
+ }
  const clientId=await page.locator('meta[name="mh-client"]').getAttribute('content');
  const playback=async()=>{const result=await(await fetch(api+'/studio/sessions')).json();return result.sessions.find(view=>view.clientId===clientId)?.state?.playback;};
  const canvas=()=>type==='standard'?page.frameLocator('iframe[data-mh-preview]').frameLocator('iframe').locator('canvas[data-probe-preview]'):page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] canvas[data-probe-preview]');
@@ -70,11 +75,20 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  await record();await play.click();
  await f.until(async()=>{const value=await playback();return value?.playing&&!value.starting&&value.time>.1;},'Sequential audio and picture advance');
  await notice.waitFor({state:'visible'});assert.match(await notice.textContent(),/逐帧慢放中 · 监视器右下角齿轮可调整/);
- const [hintBox, hudBox] = await Promise.all([notice.boundingBox(), page.locator('.studio-stage-hud').boundingBox()]);
+ const hud = page.locator('.studio-stage-hud');
+ const [hintBox, hudBox] = await Promise.all([notice.boundingBox(), hud.boundingBox()]);
  assert(hintBox && hudBox);
  assert(hintBox.y + hintBox.height < hudBox.y, 'The hint sits above the preview zoom bar');
  assert(Math.abs(hintBox.x - hudBox.x) < 1 && Math.abs(hintBox.width - hudBox.width) < 1, 'The hint matches the expanded bar width');
- if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-slow-playback-notice.png')});}
+ const rim = surface => surface.evaluate(element => {
+  const style = getComputedStyle(element, '::before');
+  return {animation:style.animationName, mask:style.maskImage, radius:style.borderRadius,
+   sizeA:style.getPropertyValue('--mh-ui-rim-size-a'), sizeB:style.getPropertyValue('--mh-ui-rim-size-b')};
+ });
+ const [hintRim, hudRim] = await Promise.all([rim(page.locator('.studio-playback-notice')), rim(hud)]);
+ assert.equal(hintRim.animation, 'mh-ui-rim-flow');
+ assert.deepEqual(hintRim, hudRim, 'The hint uses the same glass rim as the zoom bar');
+ if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-slow-playback-notice.png'),animations:'disabled'});}
  await notice.getByRole('button',{name:'关闭预览性能提示'}).click();
  await notice.waitFor({state:'detached'});
  await canvas().evaluate(c=>{c.ownerDocument.defaultView.__testPreviewDelay=0;});

@@ -219,12 +219,15 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   bottom: calc(100% + 6px);
   width: max(100%, 224px);
   max-width: 100cqw;
+  border-radius: var(--studio-radius-float);
 }
-.studio-stage-view .studio-playback-notice [data-slot="notice"] {
+.studio-stage-view .studio-playback-notice > [data-slot="notice"] {
   gap: 6px;
   padding: 7px 9px;
-  border-radius: var(--studio-radius-float);
+  border-color: transparent;
+  border-radius: inherit;
   line-height: 1.45;
+  text-shadow: none;
 }
 .studio-stage-hud {
   position: relative;
