@@ -278,7 +278,9 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration}/>}
       notices={view.operationError?<WorkspaceErrorNotice message={view.operationError} onDismiss={()=>actions.fail(undefined)}/>:undefined}
       stageBusy={Boolean(state.preparing)}
-      stageNotice={playing&&<PlaybackNotice visible={slow&&monitor.phase==='normal'} sequential={sequential} canMuteAudio={Boolean(playbackAudio)}/>}
+      stageNotice={<PlaybackNotice visible={playing&&slow&&monitor.phase==='normal'&&state.uiPreferences?.previewPerformanceNoticeDismissed!==true}
+        sequential={sequential} canMuteAudio={Boolean(playbackAudio)}
+        saveDismissal={()=>actions.preferences({previewPerformanceNoticeDismissed:true})} onSaveError={actions.fail}/>}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
         <ViewportControls scale={view.zoom} hand={view.hand} onHand={actions.hand} onFit={actions.fit} onScale={actions.setZoom}
           settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}

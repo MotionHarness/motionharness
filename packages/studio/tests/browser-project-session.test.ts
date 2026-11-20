@@ -173,6 +173,16 @@ it('rejects host features this environment does not provide', async () => {
   expect(current(session).document.revision).toBe(0);
 });
 
+it('keeps preview notice dismissal in the browser project preferences', async () => {
+  const session = await open(), other = await open();
+  await session.request('studio/preferences', { previewPerformanceNoticeDismissed: true });
+  await session.request('studio/preferences', { theme: 'light' });
+  expect((await session.refresh()).uiPreferences).toMatchObject({ theme: 'light', previewPerformanceNoticeDismissed: true });
+  expect((await other.refresh()).uiPreferences?.previewPerformanceNoticeDismissed).not.toBe(true);
+  expect(current(session).document).toEqual(template);
+  await expect(session.request('studio/preferences', { previewPerformanceNoticeDismissed: 'false' })).rejects.toThrow(/must be a boolean/);
+});
+
 it('applies control operations only within the declared bindings', async () => {
   const session = await open();
   const request = { instanceId: id, control: 'gap', time: 0, expectedBuildId: buildId };

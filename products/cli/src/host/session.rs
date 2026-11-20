@@ -302,18 +302,24 @@ pub struct Session {
 }
 fn studio_preferences(stored: &Value) -> Value {
     if stored["version"] != 1 {
-        return json!({"theme":"dark","markerDefaultOnResolve":"delete"});
+        return json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false});
     }
     json!({
         "theme":stored["theme"].as_str().filter(|value| matches!(*value,"dark" | "light")).unwrap_or("dark"),
         "markerDefaultOnResolve":stored["markerDefaultOnResolve"].as_str().filter(|value| matches!(*value,"keep" | "delete")).unwrap_or("delete"),
+        "previewPerformanceNoticeDismissed":stored["previewPerformanceNoticeDismissed"].as_bool().unwrap_or(false),
     })
 }
 fn read_studio_preferences(root: &Path) -> Value {
     studio_preferences(&files::json(&root.join(".mh/studio-preferences.json")).unwrap_or(Value::Null))
 }
+fn updates_project_preferences(input: &Value) -> bool {
+    ["theme", "markerDefaultOnResolve", "previewPerformanceNoticeDismissed"]
+        .into_iter()
+        .any(|key| input.get(key).is_some())
+}
 fn update_studio_preferences(current: &Value, input: &Value) -> Result<Value> {
-    if input.get("theme").is_none() && input.get("markerDefaultOnResolve").is_none() {
+    if !updates_project_preferences(input) {
         bail!("Specify a Studio preference to update");
     }
     let mut next = current.clone();
@@ -328,6 +334,10 @@ fn update_studio_preferences(current: &Value, input: &Value) -> Result<Value> {
             bail!("Marker default onResolve must be keep or delete");
         }
         next["markerDefaultOnResolve"] = policy.clone();
+    }
+    if let Some(dismissed) = input.get("previewPerformanceNoticeDismissed") {
+        let dismissed = dismissed.as_bool().context("Preview performance notice dismissal must be a boolean")?;
+        next["previewPerformanceNoticeDismissed"] = json!(dismissed);
     }
     Ok(next)
 }
@@ -1246,7 +1256,7 @@ impl Session {
             if path == "/api/studio/preferences" {
                 if let Some(value) = input.get("markerAgentDecides") {
                     let enabled = value.as_bool().context("Specify whether the Agent should decide marker retention")?;
-                    if input.get("theme").is_some() || input.get("markerDefaultOnResolve").is_some() {
+                    if updates_project_preferences(&input) {
                         bail!("Save the local marker policy separately from project preferences");
                     }
                     crate::marker_policy::set(enabled)?;
@@ -1522,14 +1532,14 @@ async fn serve_file(directory: &Path, path: &str) -> Result<Response> {
 mod resource_tests {
     use super::*;
     #[test]
-    fn legacy_studio_preferences_default_new_markers_to_auto_delete() {
+    fn legacy_studio_preferences_use_defaults_for_missing_fields() {
         assert_eq!(
             studio_preferences(&Value::Null),
-            json!({"theme":"dark","markerDefaultOnResolve":"delete"})
+            json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false})
         );
         assert_eq!(
             studio_preferences(&json!({"version":1,"theme":"dark"})),
-            json!({"theme":"dark","markerDefaultOnResolve":"delete"})
+            json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false})
         );
     }
     #[tokio::test]
@@ -1539,16 +1549,26 @@ mod resource_tests {
         let session = Arc::new(Session::new(
             root.clone(), root.clone(), "http://127.0.0.1:1", std::sync::Weak::new(),
         )?);
-        for input in [json!({"markerDefaultOnResolve":"keep"}), json!({"theme":"light"})] {
+        for input in [
+            json!({"markerDefaultOnResolve":"keep"}),
+            json!({"previewPerformanceNoticeDismissed":true}),
+            json!({"theme":"light"}),
+        ] {
             let request = Request::post("/api/studio/preferences").body(Body::from(input.to_string()))?;
             session.route("/api/studio/preferences", request).await?;
         }
-        let expected = json!({"theme":"light","markerDefaultOnResolve":"keep"});
+        let expected = json!({"theme":"light","markerDefaultOnResolve":"keep","previewPerformanceNoticeDismissed":true});
         assert_eq!(*session.preferences.read().await, expected);
         let saved = files::json(&root.join(".mh/studio-preferences.json"))?;
-        let invalid = Request::post("/api/studio/preferences").body(Body::from(json!({"markerDefaultOnResolve":"invalid"}).to_string()))?;
-        assert!(session.route("/api/studio/preferences", invalid).await.is_err());
-        assert_eq!(files::json(&root.join(".mh/studio-preferences.json"))?, saved);
+        for input in [
+            json!({"markerDefaultOnResolve":"invalid"}),
+            json!({"previewPerformanceNoticeDismissed":"false"}),
+            json!({"markerAgentDecides":true,"previewPerformanceNoticeDismissed":false}),
+        ] {
+            let invalid = Request::post("/api/studio/preferences").body(Body::from(input.to_string()))?;
+            assert!(session.route("/api/studio/preferences", invalid).await.is_err());
+            assert_eq!(files::json(&root.join(".mh/studio-preferences.json"))?, saved);
+        }
         drop(session);
         let reopened = Session::new(
             root.clone(), root, "http://127.0.0.1:1", std::sync::Weak::new(),

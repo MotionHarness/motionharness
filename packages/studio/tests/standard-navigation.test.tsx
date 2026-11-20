@@ -29,10 +29,20 @@ beforeEach(()=>{
 afterEach(()=>{act(()=>window.dispatchEvent(new Event('pagehide')));vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();mocks.workspace=undefined;mocks.playback=undefined;});
 async function mount(){
   const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:400,height:200,duration:10,fps:30} as const;
-  const state={projectType:'standard',schema:config,buildId:'b',generation:'1',styles:[],sourceCurrent:true,document:{version:2,projectType:'standard',revision:1,settings:config,audio:[]}};
-  vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:true,json:async()=>url.endsWith('agent-sync')?{enabled:false,agents:[]}:url.endsWith('exports/capabilities')?{proRes:false}:url.endsWith('studio/report')?{}:state})));
+  const state={projectType:'standard',schema:config,buildId:'b',generation:'1',styles:[],sourceCurrent:true,
+    uiPreferences:{theme:'dark',previewPerformanceNoticeDismissed:false},document:{version:2,projectType:'standard',revision:1,settings:config,audio:[]}};
+  const fetcher=vi.fn(async(url:string,options?:RequestInit)=>{
+    if(url.endsWith('studio/preferences')){
+      const {previewPerformanceNoticeDismissed}=JSON.parse(String(options?.body));
+      state.uiPreferences={...state.uiPreferences,previewPerformanceNoticeDismissed};
+      return {ok:true,json:async()=>state.uiPreferences};
+    }
+    return {ok:true,json:async()=>url.endsWith('agent-sync')?{enabled:false,agents:[]}:url.endsWith('exports/capabilities')?{proRes:false}:url.endsWith('studio/report')?{}:{...state}};
+  });
+  vi.stubGlobal('fetch',fetcher);
   await act(async()=>{await mountStandardStudio({config,buildId:'b'});await vi.advanceTimersByTimeAsync(0);});
   if(toggle().getAttribute('aria-expanded')==='false')fireEvent.click(toggle());
+  return fetcher;
 }
 const toggle=()=>document.querySelector('.studio-timeline-toggle')!;
 const clock=(time:number,playing:boolean)=>act(()=>mocks.workspace!.updatePlayback({time,playing,starting:false}));
@@ -42,8 +52,8 @@ const scale=()=>{
   return (parseFloat(b.style.left)-parseFloat(a.style.left))/(Number(b.dataset.tickTime)-Number(a.dataset.tickTime));
 };
 
-it('shows the hint above the Standard preview controls and dismisses it for the current playback',async()=>{
- await mount();
+it('shows the hint above the Standard preview controls and saves dismissal for the project',async()=>{
+ const fetcher=await mount();
  const hint=()=>document.querySelector<HTMLElement>('.studio-stage-view [role="note"]');
  act(()=>mocks.playback!.dispatch({type:'play'}));expect(hint()).toBeNull();
  act(()=>mocks.playback!.dispatch({type:'pause'}));
@@ -57,9 +67,13 @@ it('shows the hint above the Standard preview controls and dismisses it for the 
  fireEvent.click(within(hint()!).getByRole('button',{name:t('关闭预览性能提示')}));
  expect(hint()).toBeNull();
  expect(mocks.playback!.read().view.playing).toBe(true);
+ await act(async()=>{});
+ expect(fetcher).toHaveBeenCalledWith('/api/studio/preferences',expect.objectContaining({
+  body:expect.stringContaining('"previewPerformanceNoticeDismissed":true'),
+ }));
  act(()=>mocks.playback!.dispatch({type:'pause'}));
  act(()=>mocks.playback!.dispatch({type:'play'}));
- expect(hint()).not.toBeNull();
+ expect(hint()).toBeNull();
 });
 
 it('retries a failed playback from the monitor instead of seeking and retaining the same failure',async()=>{

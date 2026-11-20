@@ -1865,7 +1865,11 @@ function StudioView({
       canvasOverlay={authorSurface("overlay")}
       canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined}
         busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}/>}
-      stageNotice={playing&&<PlaybackNotice visible={slowPlayback&&monitor.phase==='normal'} sequential={framePlayback} canMuteAudio={Boolean(audio)}/>}
+      stageNotice={<PlaybackNotice visible={playing&&slowPlayback&&monitor.phase==='normal'&&projectSnapshot.state?.uiPreferences?.previewPerformanceNoticeDismissed!==true}
+        sequential={framePlayback} canMuteAudio={Boolean(audio)} saveDismissal={async()=>{
+          await request('studio/preferences',{previewPerformanceNoticeDismissed:true});
+          await project.refresh();
+        }} onSaveError={cause=>setError(cause instanceof Error?cause.message:String(cause))}/>}
 
       canvas={(size, mode) => (
         <fieldset

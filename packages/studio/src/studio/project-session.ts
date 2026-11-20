@@ -21,7 +21,13 @@ export interface ProjectState {
   proHandoff?:import('../components/workspace/ProWorkflow.js').ProHandoff;
   editHistory?: CompositionEditHistoryEntry[];
   undoHistory?: { undo: number; redo: number };
-  uiPreferences?: { theme: 'dark' | 'light'; /** Legacy host field; creation ignores it. */ markerDefaultOnResolve?: 'keep' | 'delete'; markerAgentDecides?: boolean };
+  uiPreferences?: {
+    theme: 'dark' | 'light';
+    /** Legacy host field; creation ignores it. */
+    markerDefaultOnResolve?: 'keep' | 'delete';
+    markerAgentDecides?: boolean;
+    previewPerformanceNoticeDismissed?: boolean;
+  };
   export?: StudioExport | null;
   history: { revision: number; cursor: string | null; entries: { id: string; label: string; created: string }[] };
   historyOperation?: { kind: string };

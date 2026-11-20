@@ -222,9 +222,14 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     }
     if (route === 'studio/preferences') {
       const next = { ...state.uiPreferences } as Input;
-      if (input.theme === undefined && input.markerDefaultOnResolve === undefined) throw new StudioRequestError('Specify a Studio preference to update', 409);
+      if (input.theme === undefined && input.markerDefaultOnResolve === undefined && input.previewPerformanceNoticeDismissed === undefined)
+        throw new StudioRequestError('Specify a Studio preference to update', 409);
       if (input.theme !== undefined) { if (input.theme !== 'dark' && input.theme !== 'light') throw new StudioRequestError('Theme must be dark or light', 409); next.theme = input.theme; }
       if (input.markerDefaultOnResolve !== undefined) { if (input.markerDefaultOnResolve !== 'keep' && input.markerDefaultOnResolve !== 'delete') throw new StudioRequestError('Marker default onResolve must be keep or delete', 409); next.markerDefaultOnResolve = input.markerDefaultOnResolve; }
+      if (input.previewPerformanceNoticeDismissed !== undefined) {
+        if (typeof input.previewPerformanceNoticeDismissed !== 'boolean') throw new StudioRequestError('Preview performance notice dismissal must be a boolean', 409);
+        next.previewPerformanceNoticeDismissed = input.previewPerformanceNoticeDismissed;
+      }
       state = { ...state, uiPreferences: next as ProjectState['uiPreferences'] };
       return structuredClone(next) as T;
     }

@@ -19,13 +19,19 @@ const pro=`import {Canvas,defineComponent,defineComposition} from '@motionharnes
  const Scene=defineComponent({id:'scene',parameters:{},component(){return <Canvas width={320} height={180} draw={({context,output,time,width,height})=>{const until=performance.now()+(globalThis.__testPreviewDelay||0);while(performance.now()<until){}output.dataset.probePreview='';output.dataset.time=String(time);context.fillStyle='#176280';context.fillRect(0,0,width,height);}}/>;}});
  export default defineComposition({id:'preview-settings',component:Scene,width:320,height:180,duration:1.05,fps:30});`;
 
+async function openStandard(f,name){
+ const directory=join(f.root,name);
+ await f.run('new',directory);await mkdir(join(directory,'assets'));
+ await writeFile(join(directory,'assets/tone.wav'),tone());
+ await writeFile(join(directory,'src/scene.js'),standard);
+ await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:1.05,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:1.05}]}));
+ return {directory,...await f.run('open',directory)};
+}
+
 for(const type of ['standard','pro'])test(`${type} shares preview quality and slow playback without changing authored inputs`,{timeout:180000},async t=>{
  const f=await nativeFixture(t,'preview-settings-'+type);let project,opened;
  if(type==='standard'){
-  project=join(f.root,'project');await f.run('new',project);await mkdir(join(project,'assets'));
-  await writeFile(join(project,'assets/tone.wav'),tone());await writeFile(join(project,'src/scene.js'),standard);
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:1.05,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:1.05}]}));
-  opened=await f.run('open',project);
+  opened=await openStandard(f,'project');project=opened.directory;
  }else{
   opened=await f.project('project',pro,{'tone.wav':tone()});project=opened.directory;
   const state=await f.run('inspect','--view','full','--project',project),asset=await f.run('asset','import',join(project,'tone.wav'),'--project',project);
@@ -119,5 +125,26 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  const image=join(f.root,'unchanged-output.png');await f.run('render',image,'--json',JSON.stringify({start:.25}),'--project',project);
  const png=await readFile(image);assert.equal(png.readUInt32BE(16),320);assert.equal(png.readUInt32BE(20),180);
  const after=await(await fetch(api+'/state')).json();assert.deepEqual(after.document,before.document);assert.equal(after.sourceHash,before.sourceHash);
- assert.equal(await readFile(join(project,'mh.json'),'utf8'),config);assert.equal(await readFile(entry,'utf8'),source);assert.deepEqual(errors,[]);
+ assert.equal(await readFile(join(project,'mh.json'),'utf8'),config);assert.equal(await readFile(entry,'utf8'),source);
+ assert.equal(after.uiPreferences.previewPerformanceNoticeDismissed,true);
+
+ await page.goto('about:blank');
+ await f.run('close',project);
+ const reopened=await f.run('open',project);
+ assert.notEqual(reopened.sessionId,opened.sessionId);
+ await page.goto(reopened.url);await ready();
+ await canvas().evaluate(c=>{c.ownerDocument.defaultView.__testPreviewDelay=400;});
+ await play.click();
+ await page.waitForFunction(()=>Number(document.querySelector('main').dataset.previewTime)>=.125);
+ assert.equal(await notice.count(),0,'The notice stays dismissed during slow playback after reopening');
+
+ if(type==='standard'){
+  const other=await openStandard(f,'other');
+  assert.equal(new URL(other.url).origin,new URL(reopened.url).origin);
+  await page.goto(other.url);await ready();
+  await canvas().evaluate(c=>{c.ownerDocument.defaultView.__testPreviewDelay=400;});
+  await play.click();
+  await notice.waitFor({state:'visible'});
+ }
+ assert.deepEqual(errors,[]);
 });
