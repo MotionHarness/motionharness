@@ -23,8 +23,8 @@ process.once('disconnect',finish);
 try{
   if(args[0]==='open'){
     await studioSettings(env.MH_SETTINGS_DIR);
-    const output=await run(args,true);
-    process.stdout.write(output);
+    const receipt=JSON.parse(await run([...args,'--local-only'],true));
+    console.log(JSON.stringify({...receipt,url:receipt.urls[0]}));
     const parent=process.ppid;
     const alive=setInterval(()=>{if(process.ppid!==parent)finish();},1000);
     await stopped;clearInterval(alive);

@@ -1,3 +1,4 @@
+import { randomUuid } from '../browser-crypto.js';
 import type {TimeMarker} from './markers.js';
 import type { KeyframeChannel } from './keyframe-selection.js';
 import type { AnimationLoop,CompositionSchema,EditableValue,InstanceReference,InstanceTiming,ParameterEasing,TransformValue } from "@motionharness/sdk";
@@ -55,7 +56,7 @@ export interface CompositionDocument {
 export function isComputedParameter(instance: CompositionInstance, schema: CompositionSchema, parameter: string): boolean {
   return Object.values(schema.components[instance.componentId].outputs ?? {}).some(output=>output.parameter===parameter) && !Object.hasOwn(instance.drivers ?? {},parameter);
 }
-export function createCompositionDocument(schema: CompositionSchema, allocateId: () => string = () => crypto.randomUUID(), rootProps: Record<string, unknown> = {}): CompositionDocument {
+export function createCompositionDocument(schema: CompositionSchema, allocateId: () => string = randomUuid, rootProps: Record<string, unknown> = {}): CompositionDocument {
   return kernelCall<CompositionDocument>({operation:'create',schema,initial:rootProps},allocateId);
 }
 export function validateCompositionDocument(document: CompositionDocument, schema: CompositionSchema): void {

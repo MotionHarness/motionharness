@@ -38,6 +38,10 @@ icu_locale_core = "2.3"
 icu_normalizer = "2.3"
 icu_properties = "2.3"
 axum = "0.8"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+if-addrs = "0.15"
+socket2 = "0.6"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 futures = "0.3"

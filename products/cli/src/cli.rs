@@ -48,7 +48,7 @@ struct Spec {
 }
 fn is_flag(name: &str) -> bool {
     if matches!(name, "no-browser" | "first-install" | "new-attempt") { return true; }
-    matches!(name, "browser" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
+    matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
 const SPECS: &[Spec] = &[
@@ -156,8 +156,8 @@ const SPECS: &[Spec] = &[
         path: "open",
         command: "open",
         prefix: "",
-        fields: &["directory?", "--browser?", "--capture-probe?"],
-        about: "Open/reuse a project; first preparation automatically opens Studio",
+        fields: &["directory?", "--browser?", "--local-only?", "--capture-probe?"],
+        about: "Open/reuse a project and return Studio URLs (network access enabled unless --local-only)",
     },
     Spec {
         path: "close",
@@ -790,6 +790,9 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
             }
             command = command.arg(argument);
         }
+    }
+    if spec.path == "open" {
+        command = command.mut_arg("local-only", |arg| arg.help("Restrict the entire running Studio service to loopback connections"));
     }
     if spec.path == "new" {
         command = command.mut_arg("directory", |arg| arg.help("New directory or an existing assets directory; never overwrites conflicting files"))

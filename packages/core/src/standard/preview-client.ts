@@ -13,11 +13,18 @@ export interface StandardPreviewCallbacks {
 export interface StandardPreviewOptions { doubleBuffered?: boolean; drawingPixelRatio?: number }
 export type StandardPreview = ReturnType<typeof openPreview>;
 
-/** The local project host's preview page (same machine, cross-site). */
-export function createStandardPreview(container: HTMLElement, base: string, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions = {}) {
+/** The project host's read-only preview page, on a separate origin. */
+export function createStandardPreview(container: HTMLElement, base: string, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions & { previewOrigin?: string } = {}) {
   const url = new URL(base, location.href);
-  if (url.hostname !== '127.0.0.1') throw new Error('Standard preview requires the local project host');
-  url.hostname = 'localhost';
+  if (options.previewOrigin) {
+    const preview = new URL(options.previewOrigin);
+    if (preview.protocol !== url.protocol || preview.hostname !== url.hostname || preview.port === url.port
+      || preview.username || preview.password || preview.pathname !== '/' || preview.search || preview.hash) throw new Error('Invalid Standard preview origin');
+    url.port = preview.port;
+  } else {
+    if (url.hostname !== '127.0.0.1') throw new Error('Standard preview requires a preview origin from the project host');
+    url.hostname = 'localhost';
+  }
   url.pathname = `${url.pathname}/preview/${encodeURIComponent(state.generation)}`;
   return openPreview(container, { url, sandboxed: false }, state, callbacks, options);
 }

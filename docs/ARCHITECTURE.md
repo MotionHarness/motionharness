@@ -4,7 +4,7 @@
 
 Standard Studio 的主监视器通过本地独立站点的预览宿主页加载场景，界面与预览使用 `MessageChannel` 交换目标时间和实际显示回执。预览端独自拥有串行、合并最新目标的帧调度，不对拖动预览另设帧率限制。请求版本阻止旧目标覆盖新的准确目标。宿主页内部沿用同源场景双缓冲；公共 `createStandardViewport`、作者接口和正式导出路径保持原有语义。
 
-Studio 仍由 `127.0.0.1` 提供；预览站点使用同一端口的 `localhost`，只允许读取会话的预览页面与构建资源，不开放 Studio 或 daemon 控制接口。该边界用于分离渲染工作，不能视为 GPU 资源的独占保证。编辑器时间读数代表请求时间，预览回执代表实际显示时间；界面上的画面标注以已显示帧为准。
+本机 Studio 和 CLI 管理接口使用 `127.0.0.1`；本机预览站点使用同一端口的 `localhost`。显式 `mh open` 可为整个 daemon 启用网络 Studio，网络预览使用同一个 IP 的独立端口；`mh open --local-only` 关闭这两个网络入口并保留回环连接。预览入口只读取会话的预览页面与构建资源，不开放 Studio 或 daemon 控制接口。不同源用于隔离预览与编辑，但网络预览的两个端口未必因此分属不同的浏览器进程，不能视为 GPU 资源的独占保证。编辑器时间读数代表请求时间，预览回执代表实际显示时间；界面上的画面标注以已显示帧为准。
 
 Chromium 合成器的图块预算受初始化时的屏幕信息影响，跨屏后是否重算取决于浏览器实现；仅对齐最终窗口尺寸和 DPR，不能保证资源环境相同。场景和控件共享合成器时，重场景的图块分配失败可能同时造成界面缺图。跨站预览用于分离这部分资源竞争，主界面与预览的预算、呈现和错误应分别检查，不能把重新加载后预算增加带来的改善算作隔离的效果。预算计算由浏览器负责，不转变成作者配置。相关机制见 Chromium 的 [图块预算计算](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/platform/widget/compositing/layer_tree_settings.cc) 与 [图块分配](https://chromium.googlesource.com/chromium/src/+/main/cc/tiles/tile_manager.cc)。
 

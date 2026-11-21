@@ -79,7 +79,8 @@ export async function mountStandardStudio(_options:{config:StandardConfig;buildI
     location.replace(stableEntry+'/?'+query+location.hash);return;
   }
   const project=createProjectSession({id:base,transport,content:{},initialState:state,clientId:client,pollInterval:400});
-  const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base}),clientId:client,
+  const previewOrigin=document.querySelector<HTMLMetaElement>('meta[name="mh-standard-preview-origin"]')?.content;
+  const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base,previewOrigin}),clientId:client,
     urls:{storageKey:base,asset:reference=>`${api}/assets/${reference.$asset}`,exportArtifact:id=>`${api}/exports/${id}/artifact`},
     product:publication?'publication-preview':'local'},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions});
   addEventListener('pageshow',event=>{if(event.persisted)location.reload();});

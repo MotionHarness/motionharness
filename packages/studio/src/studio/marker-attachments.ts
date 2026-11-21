@@ -1,3 +1,4 @@
+import { sha256Hex } from '@motionharness/core/browser-crypto';
 import type {MarkerAttachment,MarkerAnchor} from '@motionharness/sdk';
 import {identifyCompositionAsset} from '@motionharness/core/composition-assets';
 import {fileBase64} from '../components/assets/types.js';
@@ -76,7 +77,7 @@ export async function prepareMarkerAttachment(file:File):Promise<MarkerAttachmen
  const base64=await fileBase64(file),bytes=Uint8Array.from(atob(base64),value=>value.charCodeAt(0));
  let kind:MarkerAttachment['kind']='file',mime='application/octet-stream';
  try{({kind,mime}=identifyCompositionAsset(bytes));}catch{/* Unrecognized files need no decoding. */}
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value=>value.toString(16).padStart(2,'0')).join('');
+ const hash=await sha256Hex(bytes);
  const reference:MarkerAttachment={$asset:hash,kind,name:file.name||'attachment'};
  const draft:MarkerAttachmentDraft={reference,bytes:file.size,upload:{reference,base64}};
  if(kind!=='image')return draft;

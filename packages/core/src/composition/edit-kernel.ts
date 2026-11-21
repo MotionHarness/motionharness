@@ -1,3 +1,4 @@
+import { randomUuid } from '../browser-crypto.js';
 import { kernelBase64 } from '../generated/edit-kernel.js';
 import type { CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from './document.js';
@@ -11,7 +12,7 @@ interface Kernel {
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 let kernel: Kernel;
 let panicMessage: string | undefined;
-let allocateId = () => crypto.randomUUID() as string;
+let allocateId = randomUuid;
 function write(text: string): { pointer: number; length: number } {
   const bytes = encoder.encode(text), pointer = kernel.mh_alloc(bytes.length);
   new Uint8Array(kernel.memory.buffer, pointer, bytes.length).set(bytes);
@@ -23,7 +24,7 @@ function write(text: string): { pointer: number; length: number } {
 const bytes = Uint8Array.from(atob(kernelBase64), character => character.charCodeAt(0));
 const loaded = await WebAssembly.instantiate(bytes, { mh: {
   next_id(instance: number) {
-    const value = write(instance ? allocateId() : crypto.randomUUID());
+    const value = write(instance ? allocateId() : randomUuid());
     return (BigInt(value.length) << 32n) | BigInt(value.pointer);
   },
   clock_ms: () => Date.now(),

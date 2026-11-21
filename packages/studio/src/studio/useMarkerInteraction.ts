@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionMarkerData,ListedTimeMarker} from '@motionharness/core/composition-markers';
@@ -120,7 +121,7 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
   };
   const addMarker = async (location:MarkerLocation,anchor?:DOMRect) => {
     if (locked || addingMarkerRef.current) return;
-    const at = location.time??(!location.target||location.target.kind==='instance'?getTime():undefined), id = crypto.randomUUID();
+    const at = location.time??(!location.target||location.target.kind==='instance'?getTime():undefined), id = randomUuid();
     addingMarkerRef.current = true; setAddingMarker(true); pause();
     try {
       if(editorSave.current&&!await editorSave.current())return;

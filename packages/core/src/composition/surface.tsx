@@ -1,3 +1,4 @@
+import { randomUuid } from '../browser-crypto.js';
 import { beginMetric, endMetric, recordPreviewMetric } from "../performance.js";
 declare const __MH_PERF__: boolean;
 import { Component, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -142,7 +143,7 @@ function PreviewSurface({
     frame, content,
     plan: { width: logical?.width, height: logical?.height, pixelRatio },
     receipt: { buildId, generation, revision: frame.document.revision, time: frame.time, draft, requestId },
-    version: crypto.randomUUID(),
+    version: randomUuid(),
   }), [content, frame.time, frame.document.revision, requestId]);
   type Candidate = { request: typeof request; frame: Frame };
   type Buffers = { request: typeof request; visible: number | null; preparing: number | null; failure?: typeof request; slots: [Candidate | undefined, Candidate | undefined] };

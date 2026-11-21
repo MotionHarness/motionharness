@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import type { ProjectRecoveryState } from './project-recovery.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
@@ -1224,7 +1225,7 @@ function StudioView({
   const submitAgentNote=async({notes,attachments,start,duration=0,onResolve='delete'}:AgentNote)=>{
     if(editingLocked||!await saveMarkerDetails())throw new Error(text('当前不能编辑'));
     setPlaying(false);
-    const id=crypto.randomUUID(),at=start??agentDraft?.time??studioSession.read().playback.time;
+    const id=randomUuid(),at=start??agentDraft?.time??studioSession.read().playback.time;
     const point=markerAnchorFrom(agentDraft);
     markerNotes.submit({id,timeSpace:'project',start:at,...(duration>0?{end:at+duration}:{}),number:agentDraft?.number??nextMarkerNumber(),label:text('AI 标记'),notes,
       color:agentDraft?.color??creationColor,origin:'user',onResolve,...(point?{anchor:point}:{}),...(agentDraft?.target?{target:agentDraft.target}:{}),
@@ -2211,7 +2212,7 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
         await resources.prepare(compositionAssetReferences(state.document, state.schema, state.sourceAssets), state.schema.fonts);
         if (disposed) { await release(); return; }
         build.activate();
-        setLoaded({ project, state, runtime, key: crypto.randomUUID() });
+        setLoaded({ project, state, runtime, key: randomUuid() });
       } catch (cause) {
         await release();
         if (!disposed) setFailure(String(cause));

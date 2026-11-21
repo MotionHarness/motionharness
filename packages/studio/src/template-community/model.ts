@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import type {TemplateRenderContext} from '@motionharness/project-format';
 
 export type ProjectType = 'standard' | 'pro';
@@ -52,7 +53,7 @@ export class OperationKeys {
   private keys = new Map<string, string>();
   for(content: string): string {
     let key = this.keys.get(content);
-    if (!key) { key = crypto.randomUUID(); this.keys.set(content, key); }
+    if (!key) { key = randomUuid(); this.keys.set(content, key); }
     return key;
   }
 }

@@ -983,6 +983,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1165,10 +1175,13 @@ dependencies = [
  "fs2",
  "futures",
  "httpdate",
+ "hyper",
+ "hyper-util",
  "icu_collator",
  "icu_locale_core",
  "icu_normalizer",
  "icu_properties",
+ "if-addrs",
  "image",
  "junction",
  "libc",
@@ -1184,6 +1197,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "socket2",
  "tar",
  "tempfile",
  "tokio",

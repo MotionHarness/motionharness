@@ -35,16 +35,17 @@ export default defineComposition({id:'authored',component:Poster,width:200,heigh
   const sourcePath=join(project,'src/project.tsx');await writeFile(sourcePath,source);
   await writeFile(join(project,'mh.json'),JSON.stringify({version:2,entry:'src/project.tsx'}));
   await execute('pnpm',['install','--ignore-workspace','--ignore-scripts'],env,project);
-  const session=await run("open", project);
+  const session=await run("open", project, "--local-only");
+  const url=session.urls[0];
   const state=()=>run("inspect", "--view", "full", "--project", project);const id=(await state()).document.rootInstanceId;
   await run("component", "action", id, 'arrange', "--time", '.5', "--project", project);assert.equal((await state()).document.instances[id].values.lower,20);
   await run("component", "action", id, 'invalid', "--time", '.5', "--project", project);assert.equal((await state()).document.instances[id].values.lower,200);
   let before=await readFile(join(project,'document.json'),'utf8');
   const current=await state(), preconditions={expectedRevision:current.document.revision,expectedBuildId:current.buildId};
-  const failedBatch = await fetch(session.url+session.api+'/batch', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...preconditions,operations:[{type:'edit',instanceId:id,parameter:'lower',value:5},{type:'unknown'}]})});
+  const failedBatch = await fetch(url+session.api+'/batch', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...preconditions,operations:[{type:'edit',instanceId:id,parameter:'lower',value:5},{type:'unknown'}]})});
   assert.equal(failedBatch.status,409); assert.equal((await failedBatch.json()).operationIndex,2);
   assert.equal(await readFile(join(project,'document.json'),'utf8'),before);
-  const accepted=await fetch(session.url+session.api+'/edit', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...preconditions,instanceId:id,parameter:'lower',value:300})});
+  const accepted=await fetch(url+session.api+'/edit', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...preconditions,instanceId:id,parameter:'lower',value:300})});
   assert.equal(accepted.status,200);assert.equal((await state()).document.instances[id].values.lower,300);
   const control=join(root,'control.json');
   await writeFile(control,JSON.stringify({instanceId:id,control:'range',time:.5,operations:[{type:'edit',parameter:'lower',value:10}]}));
@@ -60,7 +61,7 @@ export default defineComposition({id:'authored',component:Poster,width:200,heigh
   const changing=run("keyframe", "bake", "--file", bake, "--project", project);changing.catch(()=>{});
   // Observe the already running host directly: spawning `mh inspect` may spend
   // the entire short sampling interval in CLI startup/preparation before return.
-  async function until(predicate){const deadline=Date.now()+30000;while(Date.now()<deadline){const response=await fetch(session.url+session.api+'/state');assert(response.ok);const value=await response.json();if(predicate(value))return value;await new Promise(resolve=>setTimeout(resolve,30));}throw new Error('Timed out waiting for native state');}
+  async function until(predicate){const deadline=Date.now()+30000;while(Date.now()<deadline){const response=await fetch(url+session.api+'/state');assert(response.ok);const value=await response.json();if(predicate(value))return value;await new Promise(resolve=>setTimeout(resolve,30));}throw new Error('Timed out waiting for native state');}
   await until(state=>Boolean(state.bakeOperation));await writeFile(sourcePath,source+'\n// changed during sampling\n');
   await assert.rejects(changing,/changed during baking/);assert.equal(await readFile(join(project,'document.json'),'utf8'),before);
   await until(state=>state.sourceCurrent&&state.buildId!==oldBuild);

@@ -93,7 +93,7 @@ try {
   const ready = JSON.parse(await run(executable, ["open", project]));
   const status = JSON.parse(await run(executable, ['daemon', 'status']));
   assert.equal(ready.pid, status.pid);
-  assert((await fetch(ready.url)).ok, 'session survives dev CLI exit');
+  assert((await fetch(ready.urls[0])).ok, 'session survives dev CLI exit');
   const repeated = JSON.parse(await run(executable, ["open", project]));
   assert.equal(repeated.sessionId, ready.sessionId);
   assert.equal(repeated.pid, ready.pid);
@@ -105,16 +105,16 @@ try {
   await run(executable, ["new", secondProject, "--no-install"]);
   const second = JSON.parse(await run(executable, ["open", secondProject]));
   assert.equal(second.pid, ready.pid);
-  assert.equal(new URL(second.url).origin, new URL(ready.url).origin);
+  assert.equal(new URL(second.urls[0]).origin, new URL(ready.urls[0]).origin);
   assert.notEqual(second.sessionId, ready.sessionId);
   await run(executable, ["close", ready.directory]);
   // The stable project entry can still serve the page for reopening it.
   assert.equal((await fetch(ready.sessionUrl)).status, 404);
-  assert((await fetch(second.url)).ok, 'closing one project preserves the other');
+  assert((await fetch(second.urls[0])).ok, 'closing one project preserves the other');
   const pids = [status.pid, ...await descendants(status.pid)];
   await run(executable, ['daemon', 'stop']);
   await until(() => pids.every(pid => { try { process.kill(pid, 0); return false; } catch (error) { if (error.code !== 'ESRCH') throw error; return true; } }), 'daemon descendants reaped', 10000);
-  await assert.rejects(fetch(second.url));
+  await assert.rejects(fetch(second.urls[0]));
   report.steps.push('npm dev exits, canonical sessions reuse one native daemon, no resident Node, independent session close and daemon cleanup');
   assert.deepEqual((await auditRelease(resources)).files, before.files);
   assert.equal(sha256(await readFile(binary)), manifest.binarySha256);

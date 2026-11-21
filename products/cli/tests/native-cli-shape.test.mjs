@@ -34,7 +34,7 @@ test('agent command grammar, automatic sessions, JSON transports and package rou
   assert.equal((await run(['status'])).running,false);
   assert.equal((await f.run('daemon','status')).running,false);
   const first=await run(['inspect','--view','full']); // No open prerequisite.
-  const opened=await run(['open']);assert.equal(opened.event,'project-opened');assert.match(opened.url,/^http:\/\/127\.0\.0\.1:/);
+  const opened=await run(['open','--local-only']);assert.equal(opened.event,'project-opened');assert.equal(opened.url,undefined);assert.equal(opened.urls.length,1);assert.match(opened.urls[0],/^http:\/\/127\.0\.0\.1:/);
   assert.equal((await run(['open'])).sessionId,opened.sessionId);
   assert.deepEqual((await run(['studio','sessions'])).sessions,[],'MH_NO_BROWSER suppresses automatic browser opening');
   const lifecycle=(await run(['status'])).lifecycle;assert.equal(lifecycle.idleTimeoutSeconds,1800);
@@ -104,5 +104,5 @@ test('open explains missing dependency inputs and succeeds after the suggested i
   await execute('pnpm',install.split(' ').slice(1),f.env,directory);
   const opened=JSON.parse(await command(['open'],f.env,directory));
   assert.equal(opened.event,'project-opened');
-  assert.match(opened.url,/^http:\/\/127\.0\.0\.1:/);
+  assert.match(opened.urls[0],/^http:\/\/127\.0\.0\.1:/);
 });

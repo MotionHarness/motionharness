@@ -28,7 +28,10 @@ impl Manager {
             return Ok(Json(json!({"ok":true})).into_response());
         }
         if request.method() == "POST" && path == "/open" {
-            return Ok(Json(self.open(&root).await?).into_response());
+            use super::super::daemon::network::StudioAddress;
+            let mut result = self.open(&root).await?;
+            StudioAddress::receipt(&mut result, &self.origin, StudioAddress::origin(&request, &self.origin));
+            return Ok(Json(result).into_response());
         }
         let session = self.sessions.lock().await.get(&root).cloned();
         if request.method() == "GET" && (path == "/" || path.is_empty()) {
@@ -41,7 +44,8 @@ impl Manager {
             let html = include_str!("../project-entry.html").replace("/* STUDIO_RECOVERY_STYLES */", concat!(
                 include_str!("../../../../../packages/studio/src/styles/tokens.css"), "\n",
                 include_str!("../../../../../packages/studio/src/styles/recovery.css"),
-            )).replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"));
+            )).replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"))
+                .replace("STUDIO_PAGE_ID", &uuid::Uuid::new_v4().to_string());
             return Ok(content("text/html", html.into_bytes()));
         }
         let path = if let Some(path) = path.strip_prefix("/session/") {

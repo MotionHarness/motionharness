@@ -7,7 +7,7 @@
 <script>
 (() => {
   const entry = location.pathname.replace(/\/$/, '');
-  const clientId = crypto.randomUUID();
+  const clientId = 'STUDIO_PAGE_ID';
   const page = released => fetch(entry + '/page', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({clientId,released}), keepalive:released, signal:AbortSignal.timeout(10000)}).catch(() => {});
   page(false);
   const heartbeat = setInterval(() => page(false), 30000);

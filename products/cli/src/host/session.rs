@@ -775,13 +775,19 @@ impl Session {
         }
     }
     async fn route_request(self: &Arc<Self>, path: &str, request: Request<Body>, observed: &telemetry::RequestTelemetry) -> Result<Response> {
+        use super::daemon::network::StudioAddress;
+        let local_origin = self.url.strip_suffix(&self.base).context("Invalid local project address")?;
+        let address = request.extensions().get::<StudioAddress>().cloned();
+        let origin = address.as_ref().map_or(local_origin, |address| address.origin.as_str());
         if path == "/api/studio/welcome/acknowledge" && request.method() == "POST" {
             if self.tutorial_directory.is_none() { bail!("Welcome completion belongs to the managed tutorial"); }
             to_bytes(request.into_body(),4096).await?;
             let manager = self.manager.upgrade().context("Daemon is stopping")?;
             // This route owns no task token or activity lease: close waits for
             // all other tutorial work before it can acknowledge completion.
-            return Ok(Json(manager.finish_tutorial(Some(&self.id)).await?).into_response());
+            let mut result = manager.finish_tutorial(Some(&self.id)).await?;
+            StudioAddress::receipt(&mut result, local_origin, origin);
+            return Ok(Json(result).into_response());
         }
         if self.cancel.is_cancelled() {
             bail!("Session is closing");
@@ -915,9 +921,12 @@ impl Session {
             if path == "/" || path.is_empty() || path == "/probe" && self.capture_probe.load(Ordering::SeqCst) {
                 let preview = path == "/probe" || url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key, value)| key == "telemetry" && value == "preview");
                 let mut welcome = String::new();
+                if let Some(address) = &address {
+                    welcome = format!("<meta name=\"mh-standard-preview-origin\" content=\"{}\">", address.preview_origin);
+                }
                 if !preview {
                     if let Some(manager) = self.manager.upgrade() {
-                        welcome = format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url());
+                        welcome.push_str(&format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url_at(origin)));
                         if cfg!(feature = "auth") { welcome.push_str("<meta name=\"mh-hub\" content=\"enabled\">"); }
                     }
                     if self.publication_preview.is_some() {
@@ -1109,12 +1118,13 @@ impl Session {
                 let root = self.root.clone();
                 let _guard = self.mutation.lock().await;
                 let result = tokio::task::spawn_blocking(move || crate::publish::create(&root)).await??;
-                return Ok(Json(json!({"homeUrl":format!("{}?tab=publish&draft={}",manager.home_url(),result["id"].as_str().unwrap())})).into_response());
+                return Ok(Json(json!({"homeUrl":format!("{}?tab=publish&draft={}",manager.home_url_at(origin),result["id"].as_str().unwrap())})).into_response());
             }
             if path == "/api/project/launch" {
                 let manager = self.manager.upgrade().context("Daemon is stopping")?;
-                let work = manager.launch(input);
-                return tokio::select! {result=work=>Ok(Json(result?).into_response()),_=self.cancel.cancelled()=>bail!("Session is closing")};
+                let mut result = tokio::select! { result=manager.launch(input)=>result?, _=self.cancel.cancelled()=>bail!("Session is closing") };
+                StudioAddress::receipt(&mut result, local_origin, origin);
+                return Ok(Json(result).into_response());
             }
             if path == "/api/project/pick-path" {
                 return Ok(Json(super::file_picker::pick(input, &self.cancel).await?).into_response());

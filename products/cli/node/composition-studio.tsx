@@ -130,7 +130,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
         <ProjectLaunchDialog projectType={launchProjectType} returnFocusTo={opener.current} key={action ?? 'closed'} mode={action === 'save-copy' ? null : action} close={() => setAction(null)}
           pickPath={(kind,english)=>project.request('project/pick-path',{kind,english})}
           launch={async change => { await studio.current?.prepareProjectAction(); return project.request('project/launch', change); }}
-          navigate={url => { const target = new URL(url); if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1') throw new Error('工程宿主地址无效'); window.location.assign(target.href); }} />
+          navigate={url => { const target = new URL(url, location.href); if (target.origin !== location.origin || target.username || target.password) throw new Error('工程宿主地址无效'); window.location.assign(target.href); }} />
       </StudioThemeProvider>
     </>;
   }

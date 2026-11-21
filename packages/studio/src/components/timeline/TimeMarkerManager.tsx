@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
 import {forwardRef,useEffect,useLayoutEffect,useImperativeHandle,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {createAudioSourceClock} from '@motionharness/core/composition-audio';
@@ -54,7 +55,7 @@ export const TimeMarkerManager=forwardRef<MarkerDetailsHandle,Props>(function Ti
  };
  const sounds=document&&schema?Object.entries(document.instances).filter(([,instance])=>schema.components[instance.componentId].audio):[];
  const add=async()=>{if(locked||busy)return;if(source==='project'&&onAddProjectMarker){await onAddProjectMarker(time);return;}if(details.current&&!await details.current.save(false))return;beginWork();setError('');try{
-  const id=crypto.randomUUID();let update:MarkerUpdate={id,timeSpace:'project',start:time,label:text('AI 标记'),color:creationColor,origin:'user',onResolve:'delete'};
+  const id=randomUuid();let update:MarkerUpdate={id,timeSpace:'project',start:time,label:text('AI 标记'),color:creationColor,origin:'user',onResolve:'delete'};
   if(source!=='project'){
    if(!document||!schema||!composition||!resources)throw new Error('Source-time markers require a Pro project');
    const clock=createAudioSourceClock(document,schema,source,composition),abort=new AbortController(),info=await preview(clock.reference.$asset,abort.signal);

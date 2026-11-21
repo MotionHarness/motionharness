@@ -30,7 +30,14 @@ export async function nativeFixture(t,name,options){
   }
   const dependencies=await nativeEnvironment(root,options);
   const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_DEVICE_LIBRARY_PATH:join(root,'device-assets'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
-  const run=async(...args)=>JSON.parse(await execute(binary,args,env));
+  const runCli=async(...args)=>JSON.parse(await execute(binary,args,env));
+  // Most tests exercise a local project session interchangeably with the
+  // browser's session APIs, not the public CLI open receipt.
+  const run=async(...args)=>{
+    if(args[0]!=='open')return runCli(...args);
+    const receipt=await runCli(...(args.includes('--local-only') ? args : [...args,'--local-only']));
+    return {...receipt,url:receipt.urls[0]};
+  };
   t.after(async()=>{try{
     await run('daemon','stop');
     if(env.MH_TELEMETRY_ENDPOINT) await execute(binary,['--internal-telemetry-upload'],env);
@@ -50,5 +57,5 @@ export async function nativeFixture(t,name,options){
     return {directory,...await run("open", directory)};
   }
   async function until(check,label,timeout=30000){const deadline=Date.now()+timeout;while(Date.now()<deadline){const result=await check();if(result)return result;await new Promise(resolve=>setTimeout(resolve,50));}throw new Error(`Timed out: ${label}`);}
-  return {root,env,run,project,until};
+  return {root,env,run,runCli,project,until};
 }

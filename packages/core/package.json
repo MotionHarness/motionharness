@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./browser-crypto": {
+      "types": "./dist/browser-crypto.d.ts",
+      "import": "./dist/browser-crypto.js"
+    },
     "./i18n": {
       "types": "./dist/i18n/index.d.ts",
       "import": "./dist/i18n/index.js"
@@ -165,6 +169,7 @@
   },
   "dependencies": {
     "@motionharness/sdk": "workspace:*",
+    "@noble/hashes": "2.0.1",
     "@soundtouchjs/core": "2.1.1",
     "mediabunny": "1.60.0",
     "@motionharness/project-format": "workspace:*"

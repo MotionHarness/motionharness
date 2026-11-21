@@ -1,3 +1,4 @@
+import { randomUuid } from './browser-crypto.js';
 import type {CompositionSchema, ParameterSchema} from '@motionharness/sdk';
 import {readTemplateRenderContext, runtimeRecord, type TemplateRenderContext} from '@motionharness/project-format';
 import {applyCompositionBatch, type CompositionOperation} from './composition/batch.js';
@@ -207,7 +208,7 @@ export function createTemplateExperience(options: {
     port?.postMessage(envelope({type: 'dispose'})); port?.close(); port = undefined;
     clearTimeout(frameTimer); clearTimeout(readyTimer); sent = undefined; desired = undefined;
     resizeObserver?.disconnect(); surface?.remove();
-    identity = {protocol: TEMPLATE_PREVIEW_PROTOCOL, session: crypto.randomUUID(), versionId: options.versionId, manifestSha256: options.manifestSha256, buildId: runtime.buildId};
+    identity = {protocol: TEMPLATE_PREVIEW_PROTOCOL, session: randomUuid(), versionId: options.versionId, manifestSha256: options.manifestSha256, buildId: runtime.buildId};
     iframe = window.document.createElement('iframe');
     iframe.title = runtime.projectType === 'pro' ? 'MotionHarness Pro template experience' : 'MotionHarness Standard template experience';
     iframe.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('allow', 'autoplay'); iframe.referrerPolicy = 'no-referrer';

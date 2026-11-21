@@ -38,7 +38,8 @@ test('projects share a native daemon and port; canonical aliases reuse session a
   }
   await assert.rejects(access(join(b,'node_modules/@motionharness/sdk')));
   let sessions;
-  try{sessions=await Promise.all([run("open", a),run("open", b),run("open", a)]);}
+  const open=async directory=>{const receipt=await run('open',directory,'--local-only');return {...receipt,url:receipt.urls[0]};};
+  try{sessions=await Promise.all([open(a),open(b),open(a)]);}
   catch(error){const log=await readFile(join(root,'daemon/daemon.log'),'utf8').catch(()=>'(no daemon log)');throw new Error(`${error.message}\n${log}`);}
   const [sa,sb,again]=sessions;
   await access(join(b,'node_modules/@motionharness/sdk'));
@@ -129,7 +130,7 @@ test('projects share a native daemon and port; canonical aliases reuse session a
   assert.equal((await fetch(sa.sessionUrl+'/')).status,404);
   const entry=await fetch(sa.url+'/');assert.equal(entry.status,200);assert.match(await entry.text(),/重新打开工程/);
   assert.equal((await fetch(sb.url+'/')).status,200);
-  const reopened=await run("open", a);assert.notEqual(reopened.sessionId,sa.sessionId);
+  const reopened=await open(a);assert.notEqual(reopened.sessionId,sa.sessionId);
   assert.equal(new URL(reopened.url).pathname.split('/').at(-1),new URL(sa.url).pathname.split('/').at(-1));
   assert.equal(new URL(reopened.url).pathname.split('/')[2],'native-a');
   assert.equal((await fetch(sa.url+sa.api+'/state')).status,410);

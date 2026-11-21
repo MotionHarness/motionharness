@@ -65,7 +65,10 @@ impl Home {
 
 impl Manager {
     pub fn home_url(&self) -> String {
-        format!("{}{}/", self.origin, self.home.mount())
+        self.home_url_at(&self.origin)
+    }
+    pub(in crate::host) fn home_url_at(&self, origin: &str) -> String {
+        format!("{origin}{}/", self.home.mount())
     }
 
     pub async fn open_home(
@@ -223,7 +226,9 @@ impl Manager {
         if self.home.token != token {
             return Ok(StatusCode::NOT_FOUND.into_response());
         }
+        use super::super::daemon::network::StudioAddress;
         self.home.touch();
+        let origin = StudioAddress::origin(&request, &self.origin).to_owned();
         let method = request.method().clone();
         if method == "GET" && route == "/" {
             let mount = self.home.mount();
@@ -302,7 +307,7 @@ impl Manager {
         } else {
             return Ok(StatusCode::METHOD_NOT_ALLOWED.into_response());
         };
-        let output = match action {
+        let mut output = match action {
             "state" => {
                 #[cfg(feature = "auth")]
                 let site = crate::hub::site()?.to_string();
@@ -312,7 +317,7 @@ impl Manager {
                 let api = crate::auth::configured_server(None).ok().map(|url|url.origin().ascii_serialization());
                 #[cfg(not(feature = "auth"))]
                 let api:Option<String> = None;
-                json!({"hubApiOrigin":api,"recent":self.entries.lock().await.recent(&self.origin),"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
+                json!({"hubApiOrigin":api,"recent":self.entries.lock().await.recent(&origin),"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
             }
             "page" => json!({"ok":true}),
             "recent/open" => {
@@ -381,6 +386,7 @@ impl Manager {
             }
             _ => bail!("Unknown Studio homepage action"),
         };
+        StudioAddress::receipt(&mut output, &self.origin, &origin);
         Ok(Json(output).into_response())
     }
 }

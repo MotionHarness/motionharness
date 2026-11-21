@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, BookOpen, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload, UserRound } from 'lucide-react';
@@ -51,7 +52,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const explicit=nowQuery().get('handoff');
     if(explicit&&uuid.test(explicit))return explicit;
     const fromTab=readStored(handoffStorage,'');
-    return uuid.test(fromTab) ? fromTab : crypto.randomUUID();
+    return uuid.test(fromTab) ? fromTab : randomUuid();
   });
   const [handoff,setHandoff] = useState(() => readStored<Handoff>(handoffKey(handoffId),emptyHandoff));
   const [handoffLoaded,setHandoffLoaded] = useState(false);

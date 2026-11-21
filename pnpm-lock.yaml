@@ -139,6 +139,9 @@ importers:
       '@motionharness/sdk':
         specifier: workspace:*
         version: link:../../products/sdk
+      '@noble/hashes':
+        specifier: 2.0.1
+        version: 2.0.1
       '@soundtouchjs/core':
         specifier: 2.1.1
         version: 2.1.1
@@ -680,6 +683,10 @@ packages:
     resolution: {integrity: sha512-wevrs3VuwOKMmXkEn01KIwapKAe5QoGazWyND1B9pYUz+GC+wxfVcyv9kUfrpXDfy/xPhM7pOePCHSC9aw0k5A==}
     peerDependencies:
       mediabunny: ^1.0.0
+
+  '@noble/hashes@2.0.1':
+    resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
+    engines: {node: '>= 20.19.0'}
 
   '@oxc-project/types@0.146.0':
     resolution: {integrity: sha512-XC0QsnnhVe7sLIWmYmdPw7x5P0h4W8vUU3Nv1ySgWXtvCz8NizoAEpGXA0sOYoJQV2Rl13LgURAHQ5cI5ILCSA==}
@@ -2785,6 +2792,8 @@ snapshots:
   '@mediabunny/aac-encoder@1.60.0(mediabunny@1.60.0)':
     dependencies:
       mediabunny: 1.60.0
+
+  '@noble/hashes@2.0.1': {}
 
   '@oxc-project/types@0.146.0': {}
 

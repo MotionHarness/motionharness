@@ -1,3 +1,4 @@
+import { randomUuid } from '../browser-crypto.js';
 import { beginMetric, endMetric, measureMetric } from '../performance.js';
 declare const __MH_PERF__: boolean;
 import { fullscreenVertex, bindShaderUniforms } from './glsl.js';
@@ -10,7 +11,7 @@ export interface GpuStats {deviceId:string;contextsCreated:number;contextLosses:
 /** One opaque device per Scene. All access is serialized; only final presentation
  * touches a visible canvas. Intermediate outputs remain framebuffer textures. */
 export function createSceneGpu(){
- const deviceId=crypto.randomUUID();let canvas=document.createElement('canvas');let gl:WebGL2RenderingContext|undefined,closed=false,queue=Promise.resolve();
+ const deviceId=randomUuid();let canvas=document.createElement('canvas');let gl:WebGL2RenderingContext|undefined,closed=false,queue=Promise.resolve();
  const stats={contextsCreated:0,contextLosses:0,recoveries:0,programsCompiled:0,targetsCreated:0,storageChanges:0,passes:0,uploads:0,directInputs:0,presentations:0};
  const targets=new Set<Target>(),pool:Target[]=[],outputs=new Map<HTMLCanvasElement,{target:Target;token?:object}>(),programs=new Map<string,WebGLProgram>();
  const active=()=>{if(closed)throw new Error('Scene GPU device is disposed');};

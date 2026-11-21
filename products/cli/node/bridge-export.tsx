@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Info, Send, RefreshCw, ChevronDown } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
@@ -383,7 +384,7 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
     if (submitting.current || busy || !status?.installed || !status.connected || !video || uncertain || (mode === 'update' && bindings.length > 1 && !binding)) return;
     const target = mode === 'new' ? undefined : binding, operation = target ? 'update' : 'send';
     submitting.current = true; setStarting(true); setCancelRequested(false); setConnectionError('');
-    idempotency.current ??= crypto.randomUUID();
+    idempotency.current ??= randomUuid();
     let submitted = false;
     try {
       await context.run(async options => {

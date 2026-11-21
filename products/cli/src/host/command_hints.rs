@@ -22,10 +22,11 @@ fn quote_powershell(value: &str) -> String {
     quoted
 }
 
-pub(super) fn studio_open_retry(directory: &Path) -> String {
+pub(super) fn studio_open_retry(directory: &Path, local_only: bool) -> String {
     let path = directory.to_string_lossy();
     let quoted = if cfg!(windows) { quote_powershell(&path) } else { quote_posix(&path) };
-    format!("mh open --browser {quoted}")
+    let flag = if local_only { " --local-only" } else { "" };
+    format!("mh open --browser{flag} {quoted}")
 }
 
 // Start-Process passes this command line directly to the native executable.

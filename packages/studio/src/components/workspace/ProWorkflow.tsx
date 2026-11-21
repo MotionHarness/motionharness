@@ -40,7 +40,7 @@ export function ProWorkflowProvider({disabled=false,projectType,projectDirectory
   if(projectType==='pro'&&projectDirectory===handoff.directory&&onReveal){onReveal(handoff);emitStudioTelemetry(document,'pro.result_opened',{item_count:handoff.instanceIds.length});setActive(false);setDismissed(true);return;}
   const result=await request<{url:string}>('project/launch',{operation:'open',directory:handoff.directory});
   const target=new URL(result.url,window.location.href);
-  if(target.protocol!=='http:'||target.hostname!=='127.0.0.1')throw new Error(zh?'工程宿主地址无效':'Invalid project host address');
+  if(target.origin!==window.location.origin||target.username||target.password)throw new Error(zh?'工程宿主地址无效':'Invalid project host address');
   target.hash=`mh-pro-result=${encodeURIComponent(JSON.stringify({time:handoff.time,instanceIds:handoff.instanceIds}))}`;
   emitStudioTelemetry(document,'pro.result_opened',{item_count:handoff.instanceIds.length});
   window.location.assign(target.href);

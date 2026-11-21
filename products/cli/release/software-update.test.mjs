@@ -67,6 +67,11 @@ if(args[0]==='--version')console.log('mh '+version);
 else if(args[0]==='--internal-bridge-compatibility')console.log(JSON.stringify({format:'mh-bridge-compatibility-v1',host:{cliVersion:version,protocol:1,componentPackage:'@motionharness/bridge-davinci'},component:{installed:process.env.MH_UPDATE_TEST_BRIDGE==='1',installationPending:false,available:version==='1.0.0'||process.env.MH_UPDATE_TEST_INCOMPATIBLE!=='1',manifestSha256:'same-component'}}));
 else if(args[0]==='--internal-software-update-guard'){console.log('ready');process.stdin.resume();process.stdin.on('end',()=>process.exit(0));}
 else if(args[0]==='--internal-software-update-health'){if(process.env.MH_UPDATE_TEST_HEALTH_FAIL==='1'&&version==='1.1.0')process.exitCode=1;else console.log(JSON.stringify({ok:true,version}));}
+else if(args[0]==='open'&&version!=='1.0.0'){
+  if(args[1]==='--help')console.log('Usage: mh open [directory] [--local-only]');
+  else if(args.includes('--local-only'))console.log(JSON.stringify({urls:[process.env.MH_UPDATE_TEST_REOPEN_URL],api:'/api'}));
+  else process.exit(2);
+}
 else if(args[0]==='open')console.log(JSON.stringify({url:process.env.MH_UPDATE_TEST_REOPEN_URL,api:'/api'}));
 else process.exitCode=1;
 `, { mode: 0o755 });

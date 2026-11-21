@@ -195,9 +195,14 @@ async function waitForExit(pid, signal) {
 async function reopen(packageJson, projects, signal) {
   const binary = await resolveBinary(packageJson);
   const targets = {};
+  if (!projects.length) return targets;
+  // A restored older executable may not know the flag. Neither the handoff
+  // nor rollback should opt a newer daemon into remote access implicitly.
+  const help = await run(binary, ['open', '--help'], { signal });
+  const network = help.includes('--local-only') ? ['--local-only'] : [];
   for (const project of projects) {
-    const output = JSON.parse(await run(binary, ['open', project.directory, '--output-format', 'json'], { signal }));
-    const url = output.url ?? output.session?.url;
+    const output = JSON.parse(await run(binary, ['open', project.directory, '--output-format', 'json', ...network], { signal }));
+    const url = output.urls?.[0] ?? output.url ?? output.session?.url;
     const target = new URL(url);
     if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port) throw new Error('The new host did not reopen the project');
     // Loading actual project state also verifies runtime extraction and builds.

@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {projectFailure,responseError,StudioRequestError,type ProjectFailure} from './transport.js';
 import type { ProjectSessionSnapshot } from './project-session.js';
 import {emitStudioTelemetry,telemetryId} from './ui-telemetry.js';
@@ -5,7 +6,7 @@ import {emitStudioTelemetry,telemetryId} from './ui-telemetry.js';
 /** Keep the project entry usable even while its directory is unavailable.
  * Losing a heartbeat cannot prove that a sleeping page has been closed. */
 export function retainProjectEntry(entry: string, options: { events: Window; fetch?: typeof fetch; available?(): void }) {
-  const clientId = crypto.randomUUID();
+  const clientId = randomUuid();
   let closed = false;
   const send = async (released: boolean) => {
     try {

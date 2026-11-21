@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {projectFailure,type ProjectFailure} from './transport.js';
 import {waitForFrameCommit,isFrameNavigation} from './frame-commit.js';
 import type { AssetReference, CompositionSchema } from '@motionharness/sdk';
@@ -201,14 +202,14 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
     },
     createClientId() {
       if (firstClient && options.clientId) { firstClient = false; return options.clientId; }
-      return crypto.randomUUID();
+      return randomUuid();
     },
     attachView(view) {
       if (closed) throw new Error('Project session is closed');
       if (views.has(view.clientId)) throw new Error('Studio view is already attached');
       let disposed = false, polling: Promise<void> | undefined, failures = 0, nextAttempt = 0;
       const controller = new AbortController(), completed = new Map<string, string | undefined>();
-      const attachmentId = crypto.randomUUID();
+      const attachmentId = randomUuid();
       const attachmentEpoch = (attachmentEpochs.get(view.clientId) ?? 0) + 1;
       attachmentEpochs.set(view.clientId, attachmentEpoch);
       const attachment = { clientId: view.clientId, attachmentId, attachmentEpoch };

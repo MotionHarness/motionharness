@@ -1,3 +1,4 @@
+import {randomUuid, sha256Hex} from '../browser-crypto.js';
 import {clearAudioProcessingCache} from './audio-stretch.js';
 import {decodeAudioOriginal} from './audio-media.js';
 import {createGifResource,type GifResource} from "./gif-resource.js";
@@ -24,7 +25,7 @@ export interface CompositionResources {
 }
 /** Each Scene owns its blob URLs, decoded images and font registrations. */
 export function createCompositionResources(resolve: (reference: AssetReference) => string): CompositionResources {
-  const scope = crypto.randomUUID().replaceAll("-", "");
+  const scope = randomUuid().replaceAll("-", "");
   const abort = new AbortController();
   const pending = new Map<string, Promise<void>>();
   const audio = new Map<string, Promise<AudioBuffer>>();
@@ -47,7 +48,7 @@ export function createCompositionResources(resolve: (reference: AssetReference) 
     const response = await fetch(resolve(reference), { signal: abort.signal });
     if (!response.ok) throw new Error(`Original unavailable: ${reference.name} (${response.status})`);
     const bytes = await response.arrayBuffer();
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(value => value.toString(16).padStart(2, "0")).join("");
+    const hash = await sha256Hex(new Uint8Array(bytes));
     if (hash !== reference.$asset) throw new Error(`Original content changed: ${reference.name}`);
     active();
     const identified = identifyCompositionAsset(new Uint8Array(bytes));

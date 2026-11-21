@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {editStandardMarkers,listStandardMarkerData} from '@motionharness/core/composition-markers';
@@ -100,7 +101,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const createNote=async({notes:comment,attachments,start,duration=0,onResolve='delete'}:AgentNote)=>{
   if(locked||!await marker.savePending())throw new Error(text('当前不能编辑'));
   actions.playback({type:'pause'});
-  const id=crypto.randomUUID(),at=start??pending?.time??getTime();
+  const id=randomUuid(),at=start??pending?.time??getTime();
   const point=markerAnchorFrom(pending);
   notes.submit({id,timeSpace:'project',start:at,...(duration>0?{end:at+duration}:{}),number:pending?.number??nextNumber(),label:text('AI 标记'),notes:comment,
    color:pending?.color??marker.creationColor,origin:'user',onResolve,...(point?{anchor:point}:{})},attachments);

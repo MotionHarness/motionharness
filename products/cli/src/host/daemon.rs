@@ -25,6 +25,8 @@ use std::os::unix::process::CommandExt;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
+pub(super) mod network;
+
 pub const PROTOCOL: u32 = 1;
 const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1); an agent sandbox or a local-network policy blocks loopback, run `mh doctor`";
 // The detached child reports a bind denial separately from its human-readable startup log.
@@ -347,45 +349,86 @@ struct Daemon {
     host_identity: Option<String>,
     shutdown: CancellationToken,
     sessions: Arc<super::session::Manager>,
+    network: tokio::sync::Mutex<Option<network::Server>>,
+}
+
+impl Daemon {
+    async fn set_network(self: &Arc<Self>, enabled: bool) -> Result<()> {
+        let mut network = self.network.lock().await;
+        if enabled {
+            if self.shutdown.is_cancelled() { bail!("Daemon is stopping"); }
+            if network.is_none() {
+                let router = Router::new().fallback(any(route)).with_state(self.clone());
+                *network = Some(network::Server::start(&directory()?, router, self.shutdown.child_token())?);
+            }
+        } else if let Some(server) = network.take() {
+            server.stop().await;
+        }
+        Ok(())
+    }
+
+    async fn open_receipt(&self, mut session: Value, enabled: bool) -> Result<Value> {
+        let object = session.as_object_mut().context("Invalid project session")?;
+        let local = object.remove("url").context("Studio URL unavailable")?;
+        let local = local.as_str().context("Invalid Studio URL")?;
+        let path = local.strip_prefix(&self.descriptor.url).context("Invalid local Studio URL")?;
+        let network = self.network.lock().await;
+        let mut urls = vec![local.to_owned()];
+        if let Some(network) = network.as_ref().filter(|_| enabled) {
+            match network.origins() {
+                Ok(origins) => urls.extend(origins.into_iter().map(|origin| format!("{origin}{path}"))),
+                Err(cause) => eprintln!("Could not enumerate MotionHarness network addresses: {cause:#}"),
+            }
+            object.insert("networkPreviewPort".into(), json!(network.preview_port()));
+        }
+        object.insert("urls".into(), json!(urls));
+        Ok(session)
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error":message}))).into_response()
 }
 
-async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Response {
-    // The cross-site preview gets only GET access to its scene page and build.
-    // Keep the existing Host/Origin rules for all Studio and daemon APIs.
-    let preview_origin = daemon.descriptor.url.replacen("http://127.0.0.1:", "http://localhost:", 1);
-    if request.headers().get(header::HOST).and_then(|value| value.to_str().ok())
-        == Some(preview_origin.trim_start_matches("http://")) {
-        if request.method() != axum::http::Method::GET || request.headers().get(header::ORIGIN)
-            .is_some_and(|value| value.to_str().ok() != Some(preview_origin.as_str())) {
-            return error(StatusCode::FORBIDDEN, "Preview origin required");
-        }
-        let Some((token, path)) = standard_preview_path(request.uri().path()) else {
-            return error(StatusCode::FORBIDDEN, "Read-only preview route required");
-        };
-        return match daemon.sessions.get_token(token).await {
-            Some(session) => match session.standard_preview_route(path).await {
-                Ok(response) => response,
-                Err(cause) => error(StatusCode::NOT_FOUND, &format!("{cause:#}")),
-            },
-            None => error(StatusCode::NOT_FOUND, "Unknown preview session"),
-        };
+fn has_host(request: &Request<Body>, origin: &str) -> bool {
+    request.headers().get(header::HOST).and_then(|value| value.to_str().ok()) == origin.strip_prefix("http://")
+}
+
+fn matches_origin(request: &Request<Body>, origin: &str) -> bool {
+    request.headers().get(header::ORIGIN).is_none_or(|value| value.to_str().ok() == Some(origin))
+}
+
+async fn route_preview(daemon: &Daemon, request: Request<Body>, preview_origin: &str, parent_origin: &str) -> Response {
+    if request.method() != axum::http::Method::GET || !matches_origin(&request, preview_origin) {
+        return error(StatusCode::FORBIDDEN, "Preview origin required");
     }
-    let authority = daemon.descriptor.url.trim_start_matches("http://");
-    if request
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        != Some(authority)
-        || request
-            .headers()
-            .get(header::ORIGIN)
-            .is_some_and(|value| value.to_str().ok() != Some(&daemon.descriptor.url))
-    {
-        return error(StatusCode::FORBIDDEN, "Local origin required");
+    let Some((token, path)) = standard_preview_path(request.uri().path()) else {
+        return error(StatusCode::FORBIDDEN, "Read-only preview route required");
+    };
+    match daemon.sessions.get_token(token).await {
+        Some(session) => match session.standard_preview_route(path, parent_origin).await {
+            Ok(response) => response,
+            Err(cause) => error(StatusCode::NOT_FOUND, &format!("{cause:#}")),
+        },
+        None => error(StatusCode::NOT_FOUND, "Unknown preview session"),
+    }
+}
+
+async fn route(State(daemon): State<Arc<Daemon>>, mut request: Request<Body>) -> Response {
+    if let Some(socket) = request.extensions().get::<network::Socket>() {
+        let origin = format!("http://{}", socket.address);
+        let other_origin = format!("http://{}", std::net::SocketAddr::new(socket.address.ip(), socket.other_port));
+        if !has_host(&request, &origin) { return error(StatusCode::FORBIDDEN, "Use the Studio IP address and port"); }
+        if socket.is_preview { return route_preview(&daemon, request, &origin, &other_origin).await; }
+        if !matches_origin(&request, &origin) { return error(StatusCode::FORBIDDEN, "Studio origin required"); }
+        request.extensions_mut().insert(network::StudioAddress { origin, preview_origin: other_origin });
+    } else {
+        let origin = &daemon.descriptor.url;
+        let preview_origin = origin.replacen("http://127.0.0.1:", "http://localhost:", 1);
+        if has_host(&request, &preview_origin) { return route_preview(&daemon, request, &preview_origin, origin).await; }
+        if !has_host(&request, origin) || !matches_origin(&request, origin) {
+            return error(StatusCode::FORBIDDEN, "Local origin required");
+        }
     }
     let path = request.uri().path().to_owned();
     if let Some(path) = path.strip_prefix("/projects/") {
@@ -419,6 +462,19 @@ async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Res
             Ok(response) => response,
             Err(cause) => (StatusCode::CONFLICT, Json(super::errors::response(&cause))).into_response(),
         };
+    }
+    if let Some(address) = request.extensions().get::<network::StudioAddress>() {
+        if request.method() == axum::http::Method::GET && path == "/" {
+            return axum::response::Redirect::temporary(&daemon.sessions.home_url_at(&address.origin)).into_response();
+        }
+        return error(StatusCode::FORBIDDEN, "Daemon management is local only");
+    }
+    error(StatusCode::NOT_FOUND, "Not found")
+}
+
+async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Response {
+    if !has_host(&request, &daemon.descriptor.url) || !matches_origin(&request, &daemon.descriptor.url) {
+        return error(StatusCode::FORBIDDEN, "Local origin required");
     }
     let authorized = request
         .headers()
@@ -495,9 +551,15 @@ async fn route(State(daemon): State<Arc<Daemon>>, request: Request<Body>) -> Res
                 let input: Value = serde_json::from_slice(&bytes)?;
                 if opening {
                     let directory = std::path::Path::new(input["directory"].as_str().context("Project directory required")?);
-                    if input["browser"] == true {
-                        daemon.sessions.open_browser(directory, input["captureProbe"] == true).await
-                    } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false).await }
+                    let network = input["network"].as_bool();
+                    if let Some(enabled) = network { daemon.set_network(enabled).await?; }
+                    let session = if input["browser"] == true {
+                        daemon.sessions.open_browser(directory, input["captureProbe"] == true).await?
+                    } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false).await? };
+                    match network {
+                        Some(enabled) => daemon.open_receipt(session, enabled).await,
+                        None => Ok(session),
+                    }
                 } else { daemon.sessions.close(input["sessionId"].as_str().context("Session ID required")?).await }
             }.await;
             match result {
@@ -570,8 +632,9 @@ pub async fn serve() -> Result<()> {
         descriptor: descriptor.clone(),
         shutdown: shutdown.clone(),
         sessions: sessions.clone(),
+        network: Default::default(),
     });
-    let router = Router::new().fallback(any(route)).with_state(daemon);
+    let router = Router::new().route("/daemon/{*route}", any(control_route)).fallback(any(route)).with_state(daemon.clone());
     files::atomic_json(&directory.join("daemon.json"), &descriptor)?;
     let _registration = Registration {
         path: directory.join("daemon.json"),
@@ -610,6 +673,7 @@ pub async fn serve() -> Result<()> {
     let server = std::future::IntoFuture::into_future(axum::serve(listener, router).with_graceful_shutdown(async move {
         tokio::select! { _ = shutdown.cancelled() => {}, _ = crate::platform::termination() => {} }
         shutdown.cancel();
+        let _ = daemon.set_network(false).await;
         sessions.shutdown().await;
         cleaned.cancel();
     }));

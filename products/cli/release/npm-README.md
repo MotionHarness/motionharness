@@ -62,7 +62,16 @@ The npm command verifies the platform package and its version. On macOS and Linu
 experimental `process.execve()` to replace Node with Rust; unavailable API support
 produces an upgrade prompt. On Windows it starts and waits for `MotionHarness.exe`, preserving
 arguments, stdin/stdout/stderr and exit status.
-`mh open [directory]` returns a Studio URL and exits. Project commands default to
+`mh open [directory]` returns `urls` (loopback first, then candidate network URLs) and exits.
+It enables network access for the entire Studio service, not just the named project.
+Use `mh open --local-only` to disable network access for all projects without restarting the daemon;
+a later plain `mh open` enables it again. Other commands do not enable it implicitly.
+Anyone who can reach the network port can use Studio; use it only on a trusted network.
+If a firewall is configured, Standard preview also needs the returned `networkPreviewPort`.
+The CLI's daemon management stays on loopback. Scripts that read `url` from `mh open` should switch to `urls[0]`.
+When upgrading from an older version that returns `url`, close the projects and run `mh update` from
+a terminal; that version's Studio update worker cannot reopen projects using the new receipt.
+Project commands default to
 the current working directory (`--project` selects another) and start sessions
 on demand. Normal opening/editing commands automatically open or reuse Studio
 once per session, initially paused, without waiting for its connection. `preview`,

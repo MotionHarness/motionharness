@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createStudioTelemetryController, isTelemetryPreview, type StudioTelemetryController, type TelemetryEpoch } from './telemetry-controller.js';
 
 const idPattern = /^[a-z0-9._-]{1,128}$/;
@@ -9,14 +10,7 @@ const modifierCode = /^(Control|Shift|Alt|Meta|OS)(Left|Right)$/;
 
 /** Telemetry must also work in ordinary HTTP embeds and never block product work. */
 export function telemetryId(): string | undefined {
-  try {
-    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-    return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
-  } catch { return undefined; }
+  try { return randomUuid(); } catch { return undefined; }
 }
 
 /** Local products install the collector; embedded scenes have no implicit collector. */

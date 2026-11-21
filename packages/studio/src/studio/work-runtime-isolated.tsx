@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { CompositionSchema } from '@motionharness/sdk';
 import { compositionInstanceOwners, type CompositionDocument } from '@motionharness/core/composition';
@@ -76,7 +77,7 @@ interface FrameOptions {
 /** Sandboxed, cross-origin iframe joined by a MessagePort after an identity handshake. */
 function openFrame(options: FrameOptions): FrameChannel {
   const view = options.owner.defaultView!;
-  const identity: WorkRuntimeIdentity = { protocol: WORK_RUNTIME_PROTOCOL, session: crypto.randomUUID(), ...options.identity };
+  const identity: WorkRuntimeIdentity = { protocol: WORK_RUNTIME_PROTOCOL, session: randomUuid(), ...options.identity };
   const iframe = options.owner.createElement('iframe');
   iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('allow', 'autoplay');
@@ -457,7 +458,7 @@ export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): 
       return readSamples(await workerChannel().call('bake', { document, request }), request.targets.length) as BakedSamples[];
     },
     createAudio(document, schema, _resources, audio = {}): CompositionAudio {
-      const audioId = crypto.randomUUID(), solo = audio.solo ? [...audio.solo] : undefined, sampleRate = 48000;
+      const audioId = randomUuid(), solo = audio.solo ? [...audio.solo] : undefined, sampleRate = 48000;
       const payload = { audioId, document, solo };
       return {
         sampleRate, numberOfChannels: 2, instanceIds: audioInstanceIds(document, schema),

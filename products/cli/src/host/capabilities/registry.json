@@ -9,8 +9,8 @@
     },
     {
       "id": "open",
-      "cli": "open [directory] [--browser]",
-      "description": "Start or reuse a session and return its Studio URL. Normal opening/editing commands automatically open or reuse Studio once per session, initially paused, without waiting for its connection. CLI preview, render and render plan stay in the background even on first preparation, preserving later normal one-time opening. Use mh open to present a new runnable project. Keep the user's Studio open after creation; edits and exports do not reopen a closed tab. With --browser, explicitly open or reuse Studio and wait for its connection; a single page returns browser.clientId and can be controlled immediately. If browser.status is multiple, use mh studio sessions to choose a clientId. Project operations also start sessions on demand."
+      "cli": "open [directory] [--browser] [--local-only]",
+      "description": "Start or reuse a session and return its Studio urls (loopback first, then detected network addresses). An explicit open controls Studio network access for the entire daemon: enabled by default, or loopback only with --local-only. Use the default only on a trusted network. Normal opening/editing commands automatically open or reuse Studio once per session, initially paused, without waiting for its connection. CLI preview, render and render plan stay in the background even on first preparation, preserving later normal one-time opening. Use mh open to present a new runnable project. Keep the user's Studio open after creation; edits and exports do not reopen a closed tab. With --browser, explicitly open or reuse Studio and wait for its connection; a single page returns browser.clientId and can be controlled immediately. If browser.status is multiple, use mh studio sessions to choose a clientId. Project operations also start sessions on demand."
     },
     {
       "id": "unpack",

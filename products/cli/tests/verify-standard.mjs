@@ -23,7 +23,7 @@ try{
   const session=await cli('open',project),api=session.sessionUrl+'/api';
   const request=async(route,input)=>{const response=await fetch(api+'/'+route,input===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});const value=await response.json();if(!response.ok)throw new Error(value.error);return value;};
   const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[],requests=[];page.on('request',request=>requests.push(request.url()));page.on('pageerror',error=>errors.push(String(error)));
-  await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+  await page.goto(session.urls[0]);await page.waitForSelector('main[data-preview-current="true"]');
   let state=await request('state');assert.equal(state.projectType,'standard');assert.equal(state.document.instances,undefined);assert.equal(state.schema.components,undefined);assert(!requests.some(url=>url.includes('/platform/')),'Standard must not load the Pro authoring platform');
   const seek=async time=>{await page.getByLabel('Time (seconds)',{exact:true}).fill(String(time));await page.getByLabel('Time (seconds)',{exact:true}).press('Enter');await page.waitForFunction(time=>document.querySelector('main')?.dataset.previewTime===String(time),time);return page.locator('[data-mh-viewport]').last().screenshot();};
   await seek(0);await seek(3.5);const a=await seek(1.25);await seek(.2);const b=await seek(1.25);assert.deepEqual(a,b,'Repeated seek must reproduce pixels');

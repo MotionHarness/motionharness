@@ -32,7 +32,7 @@ const run = async args => JSON.parse(await command(executable, args));
 async function launch(directory) {
   session = await run(["open", directory]);
   assert.equal(session.event, 'project-opened');
-  assert((await fetch(session.url)).ok);
+  assert((await fetch(session.urls[0])).ok);
 }
 async function stop() {
   if (!session) return;

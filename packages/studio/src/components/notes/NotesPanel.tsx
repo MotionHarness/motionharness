@@ -1,3 +1,4 @@
+import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {CompositionDocument} from '@motionharness/core/composition';
@@ -119,7 +120,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
   try{
    if(details.current&&!await details.current.save(false))return;
    setExpanded(undefined);setFilter('pending');setQuery('');
-   setDraft({id:crypto.randomUUID(),label:text('AI 标记'),timeSpace:'none',color:creationColor,origin:'user',onResolve:'delete',occurrences:[],stale:false});
+   setDraft({id:randomUuid(),label:text('AI 标记'),timeSpace:'none',color:creationColor,origin:'user',onResolve:'delete',occurrences:[],stale:false});
   }finally{adding.current=false;}
  };
  const batch=async(body:Record<string,unknown>)=>{
