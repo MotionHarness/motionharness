@@ -426,6 +426,49 @@ fn protect_owned_directory(path: &Path) -> Result<()> {
     }
 }
 
+/// Windows can use Builtin Administrators as the default owner for files made
+/// by an elevated process. This is still an error for ordinary private storage.
+#[derive(Debug)]
+struct AdministratorsOwner;
+
+impl std::fmt::Display for AdministratorsOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MotionHarness storage must be private and owned by this user (owner is Administrators)")
+    }
+}
+
+impl std::error::Error for AdministratorsOwner {}
+
+/// Pre-consent telemetry used the token's default owner for its directory and
+/// upload lock. Never replace them: doing so would fork the queue or its lock.
+/// Only the default telemetry store opts in, and only after strict validation
+/// identifies the owner as the *only* mismatch.
+pub(crate) fn migrate_legacy_telemetry_owner<T>(path: &Path, open: impl Fn() -> Result<T>) -> Result<T> {
+    match open() {
+        Err(error) if error.is::<AdministratorsOwner>() => (),
+        result => return result,
+    }
+    reject_reparse_ancestors(path)?;
+    let file = fs::OpenOptions::new()
+        .access_mode(READ_CONTROL | WRITE_OWNER | FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    // Re-check on the very handle we modify. Another process may already have
+    // migrated it. Do not change the DACL or take ownership of another user's file.
+    match validate_private_handle(&file) {
+        Err(error) if error.is::<AdministratorsOwner>() => unsafe {
+            let sid = user_sid()?;
+            let result = SetSecurityInfo(file.as_raw_handle(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                sid.as_ptr().cast_mut().cast(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null());
+            if result != ERROR_SUCCESS {
+                return Err(io::Error::from_raw_os_error(result as i32).into());
+            }
+        },
+        result => result?,
+    }
+    open()
+}
+
 pub fn validate_private_handle(file: &File) -> Result<()> {
     let metadata = file.metadata()?;
     if super::is_link(&metadata) {
@@ -457,10 +500,7 @@ pub fn validate_private_handle(file: &File) -> Result<()> {
             return Err(std::io::Error::from_raw_os_error(result as i32).into());
         }
         let outcome = (|| {
-            if owner.is_null()
-                || EqualSid(owner, sid.as_ptr().cast_mut().cast()) == 0
-                || dacl.is_null()
-            {
+            if owner.is_null() || dacl.is_null() {
                 bail!("MotionHarness storage must be private and owned by this user");
             }
             let mut system = [0u32; 17];
@@ -479,11 +519,21 @@ pub fn validate_private_handle(file: &File) -> Result<()> {
                 admins.as_mut_ptr().cast(),
                 &mut size,
             ))?;
+            let owned = EqualSid(owner, sid.as_ptr().cast_mut().cast()) != 0;
+            if !owned && EqualSid(owner, admins.as_mut_ptr().cast()) == 0 {
+                bail!("MotionHarness storage must be private and owned by this user");
+            }
+            // A group owner alone does not identify this user's legacy store.
+            // Require the user's own effective grant to change the owner, not
+            // just access obtained through an elevated Administrators token.
+            let mut user_can_set_owner = false;
+            let mut has_deny = false;
             for index in 0..(*dacl).AceCount as u32 {
                 let mut ace = std::ptr::null_mut();
                 checked(GetAce(dacl, index, &mut ace))?;
                 let header = &*(ace.cast::<ACE_HEADER>());
-                if header.AceType == 1 {
+                if header.AceType == 1 { // ACCESS_DENIED_ACE_TYPE
+                    has_deny = true;
                     continue;
                 }
                 if header.AceType != 0 {
@@ -491,12 +541,20 @@ pub fn validate_private_handle(file: &File) -> Result<()> {
                 }
                 let allowed = &*(ace.cast::<ACCESS_ALLOWED_ACE>());
                 let principal = std::ptr::addr_of!(allowed.SidStart).cast_mut().cast();
-                if EqualSid(principal, sid.as_ptr().cast_mut().cast()) == 0
-                    && EqualSid(principal, system.as_mut_ptr().cast()) == 0
+                if EqualSid(principal, sid.as_ptr().cast_mut().cast()) != 0 {
+                    user_can_set_owner |= u32::from(header.AceFlags) & INHERIT_ONLY_ACE == 0
+                        && allowed.Mask & (WRITE_OWNER | GENERIC_ALL) != 0;
+                } else if EqualSid(principal, system.as_mut_ptr().cast()) == 0
                     && EqualSid(principal, admins.as_mut_ptr().cast()) == 0
                 {
                     bail!("MotionHarness storage grants access to another principal; choose a private user directory");
                 }
+            }
+            if !owned {
+                if !user_can_set_owner || has_deny {
+                    bail!("MotionHarness storage must be private and owned by this user");
+                }
+                return Err(AdministratorsOwner.into());
             }
             Ok(())
         })();

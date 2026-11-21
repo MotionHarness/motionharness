@@ -82,21 +82,7 @@ pub(super) fn lock(base: &Path, name: &str, deadline: Instant) -> io::Result<Fil
 }
 
 fn acquire_lock(base: &Path, name: &str, deadline: Instant, shared: bool) -> io::Result<File> {
-    crate::platform::private_directory(base).map_err(io::Error::other)?;
-    let path = base.join(name);
-    // Earlier upload workers created this lock with the process umask.
-    #[cfg(unix)]
-    if name == "upload.lock" {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-        let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
-            .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } || metadata.nlink() != 1 {
-            return Err(io::Error::other("Invalid telemetry upload lock"));
-        }
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-    let file = crate::platform::lock_file_in_private_directory(&path).map_err(io::Error::other)?;
+    let file = open_policy_lock(base, name)?;
     loop {
         let attempt = if shared { FileExt::try_lock_shared(&file) } else { file.try_lock_exclusive() };
         match attempt {
@@ -110,6 +96,37 @@ fn acquire_lock(base: &Path, name: &str, deadline: Instant, shared: bool) -> io:
             Err(error) => return Err(error),
         }
     }
+}
+
+#[cfg(windows)]
+fn open_policy_lock(base: &Path, name: &str) -> io::Result<File> {
+    fn prepare<T>(path: &Path, migrate: bool, open: impl Fn() -> anyhow::Result<T>) -> io::Result<T> {
+        let result = if migrate { crate::platform::windows::migrate_legacy_telemetry_owner(path, open) } else { open() };
+        result.map_err(|error| io::Error::other(format!("Cannot access private telemetry storage at {}: {error:#}. Check its owner and permissions, then retry.", path.display())))
+    }
+    let legacy_default = std::env::var_os("MH_TELEMETRY_DATA_DIR").is_none()
+        && crate::platform::user_directory("telemetry", ".mh/telemetry").is_ok_and(|default| default == base);
+    prepare(base, legacy_default, || crate::platform::private_directory(base))?;
+    let path = base.join(name);
+    prepare(&path, legacy_default, || crate::platform::lock_file_in_private_directory(&path))
+}
+
+#[cfg(unix)]
+fn open_policy_lock(base: &Path, name: &str) -> io::Result<File> {
+    crate::platform::private_directory(base).map_err(io::Error::other)?;
+    let path = base.join(name);
+    // Earlier upload workers created this lock with the process umask.
+    if name == "upload.lock" {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } || metadata.nlink() != 1 {
+            return Err(io::Error::other("Invalid telemetry upload lock"));
+        }
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    crate::platform::lock_file_in_private_directory(&path).map_err(io::Error::other)
 }
 
 impl Locked {

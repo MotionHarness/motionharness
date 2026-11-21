@@ -135,6 +135,60 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Studio daemon did not stop' }
 }
 
+if ($elevated) {
+    $env:LOCALAPPDATA = Join-Path $Work 'TelemetryUpgradeLocalAppData'
+    $legacy = (New-Item -ItemType Directory -Path "$env:LOCALAPPDATA/mh/telemetry" -Force).FullName
+    $acl = Get-Acl $legacy
+    $sid = $identity.User.Value
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$sid)",
+        [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $legacy -AclObject $acl
+    $lock = Join-Path $legacy 'upload.lock'
+    [IO.File]::WriteAllText($lock, 'existing lock')
+    [IO.File]::WriteAllText("$legacy/installation-id", 'original-id')
+    [IO.File]::WriteAllText("$legacy/policy.json", '{"schemaVersion":1,"enabled":true,"epoch":"8","cliNoticeVersion":1,"studioNoticeVersion":1}')
+    New-Item -ItemType Directory "$legacy/outbox" | Out-Null
+    [IO.File]::WriteAllText("$legacy/outbox/queued.json", '{}')
+    foreach ($path in @($legacy, $lock)) {
+        & icacls.exe $path /setowner '*S-1-5-32-544' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot create group-owned telemetry fixture' }
+    }
+
+    $env:MH_TELEMETRY_DATA_DIR = $legacy
+    $ErrorActionPreference = 'Continue'
+    $rejected = & mh.cmd telemetry disable 2>&1
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Remove-Item Env:MH_TELEMETRY_DATA_DIR
+    if ($exit -eq 0 -or ($rejected -join "`n") -notmatch 'TelemetryUpgradeLocalAppData') {
+        throw 'Explicit telemetry directory must remain strict and report its path'
+    }
+    & icacls.exe $legacy /grant '*S-1-1-0:(R)' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot create shared ACL fixture' }
+    $before = (Get-Acl $legacy).Sddl
+    $ErrorActionPreference = 'Continue'
+    $rejected = & mh.cmd telemetry disable 2>&1
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($exit -eq 0 -or (Get-Acl $legacy).Sddl -ne $before -or !(Test-Path "$legacy/outbox/queued.json")) {
+        throw 'A group-owned but shared telemetry store must be rejected without modification'
+    }
+    & icacls.exe $legacy /remove:g '*S-1-1-0' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot restore private ACL fixture' }
+    & mh.cmd telemetry disable | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to disable telemetry after upgrade' }
+    $status = (& mh.cmd telemetry status | ConvertFrom-Json)
+    if ($LASTEXITCODE -ne 0 -or $status.enabled -ne $false -or $status.epoch -ne '9' -or $status.notice.state -ne 'presented') {
+        throw 'Upgrading did not preserve the existing policy and persist opt-out'
+    }
+    foreach ($path in @($legacy, $lock)) {
+        if ((Get-Acl $path).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid) { throw "Did not migrate owner of $path" }
+    }
+    if ([IO.File]::ReadAllText($lock) -ne 'existing lock' -or [IO.File]::ReadAllText("$legacy/installation-id") -ne 'original-id' -or
+        (Get-ChildItem "$legacy/outbox" -Force)) { throw 'Lost lock/identity or retained queued events after opt-out' }
+    Write-Host 'Migrated the legacy telemetry owner and disabled collection in place'
+}
+
 if ($elevated -and $defaultOwner -eq 'S-1-5-32-544') {
     $env:LOCALAPPDATA = Join-Path $Work 'UpgradeLocalAppData'
     $oldCache = (New-Item -ItemType Directory -Path "$env:LOCALAPPDATA/mh/cache" -Force).FullName
