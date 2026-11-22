@@ -53,6 +53,37 @@ const buttonAppearance = locator => locator.evaluate(node => {
   };
 });
 
+async function checkWhiteButtons(theme) {
+  const examples = page.getByRole('region', {name: '白底按钮'});
+  const favorite = examples.getByRole('button', {name: '收藏模板', exact: true});
+  const play = examples.getByRole('button', {name: '播放体验', exact: true});
+  const language = examples.getByRole('button', {name: /网站语言/});
+  const login = examples.getByRole('button', {name: '选择登录方式'});
+  const filters = examples.getByRole('group', {name: '模板类型'});
+
+  assert.equal((await buttonAppearance(favorite)).fill, 'rgb(247, 247, 243)');
+  assert.equal((await buttonAppearance(play)).fill, 'rgb(255, 255, 255)');
+  assert.equal((await buttonAppearance(language)).fill, 'rgba(255, 255, 255, 0.5)');
+  assert.equal((await buttonAppearance(login)).fill, 'rgb(255, 255, 255)');
+  assert.equal((await buttonAppearance(filters.getByRole('button', {name: '全部模板'}))).fill, 'rgb(250, 250, 247)');
+  await examples.screenshot({path: resolve(output, `ui-${theme}-white-buttons.png`)});
+
+  await favorite.click();
+  assert.equal(await examples.getByRole('button', {name: '取消收藏'}).getAttribute('aria-pressed'), 'true');
+  await play.click();
+  await examples.getByRole('button', {name: '暂停体验'}).waitFor();
+  await examples.getByRole('button', {name: '结束体验'}).click();
+  await play.waitFor();
+  const standard = filters.getByRole('button', {name: 'Standard'});
+  await standard.click();
+  assert.equal(await standard.getAttribute('aria-pressed'), 'true');
+  assert.equal((await buttonAppearance(standard)).fill, 'rgb(250, 250, 247)');
+  await language.press('ArrowDown');
+  assert.equal(await page.getByRole('menu').evaluate(node => getComputedStyle(node).colorScheme), 'light');
+  await page.getByRole('menuitemradio', {name: 'English'}).click();
+  await examples.getByRole('button', {name: /网站语言.*English/}).waitFor();
+}
+
 async function checkLibraryExamples(){
   const primaryStyles = {};
   await page.setViewportSize({width:990,height:960});
@@ -72,6 +103,7 @@ async function checkLibraryExamples(){
     assert.equal(filledStyle.ink,'rgb(255, 255, 255)');
     await filled.hover();
     assert.equal((await buttonAppearance(filled)).background,'linear-gradient(rgb(255, 133, 48), rgb(239, 105, 21))');
+    await checkWhiteButtons(theme);
     await page.getByRole('tab',{name:'编辑控件'}).click();
     const color=page.getByLabel('自定义色',{exact:true});
     const face=page.locator('[data-slot="color-picker"] > span');
@@ -110,6 +142,16 @@ async function checkLibraryExamples(){
   }
   const glowAnimation=()=>filled.evaluate(node=>getComputedStyle(node,'::after').animationName);
   assert.equal(await glowAnimation(),'mh-ui-solid-glow');
+  const brightestGlow = await filled.evaluate(node => {
+    const animation = node.getAnimations({subtree: true}).find(item => item.animationName === 'mh-ui-solid-glow');
+    animation.pause();
+    animation.currentTime = 1400;
+    const style = getComputedStyle(node, '::after');
+    return {opacity: style.opacity, shadow: style.boxShadow};
+  });
+  assert.equal(brightestGlow.opacity, '1');
+  assert.match(brightestGlow.shadow, /0px 0px 22px/);
+  assert.doesNotMatch(brightestGlow.shadow, /0px 0px 0px [1-9]/, 'the brightest frame has no hard outline');
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await glowAnimation(),'none');
   await page.emulateMedia({reducedMotion:null});
@@ -122,7 +164,18 @@ async function checkLibraryExamples(){
     const monitor=await box(narrow.locator('.style-monitor')),hud=await box(narrow.locator('.studio-stage-hud'));
     assert(hud.x>=monitor.x && hud.x+hud.width<=monitor.x+monitor.width,`preview controls fit the sample at ${width}px`);
   }
-  report.checks.push('Studio primary and filled website actions render in both themes, the palette keeps its gradient, and current Studio controls are interactive');
+  await page.getByRole('tab',{name:'交互状态'}).click();
+  const whiteButtons = page.getByRole('region', {name: '白底按钮'});
+  const section = await box(whiteButtons);
+  for (const button of await whiteButtons.getByRole('button').all()) {
+    const bounds = await box(button);
+    assert(bounds.x >= section.x && bounds.x + bounds.width <= section.x + section.width, 'white buttons fit at 320px');
+  }
+  const narrowFilters = whiteButtons.getByRole('group', {name: '模板类型'}).getByRole('button');
+  const filterTop = (await box(narrowFilters.first())).y;
+  for (const filter of await narrowFilters.all()) close((await box(filter)).y, filterTop, 'filters stay on one line at 320px');
+  await whiteButtons.screenshot({path: resolve(output, 'ui-narrow-white-buttons.png')});
+  report.checks.push('website accent has a soft glow, daylight controls work in both gallery themes and narrow layouts, and current Studio controls are interactive');
   return primaryStyles;
 }
 
@@ -394,10 +447,13 @@ try {
     for(const control of [compact.getByRole('button',{name:'紧凑图标按钮',exact:true}),compact.getByRole('button',{name:'紧凑锁头',exact:true}),compact.getByRole('button',{name:'紧凑监听开关',exact:true})])close((await box(control)).width,28,`${theme}: compact icon buttons share their native width`);
     assert.equal(await monitorFrame.evaluate(node=>getComputedStyle(node).borderRadius),await sizedGroup.evaluate(node=>getComputedStyle(node).borderRadius));
     const expectedPrimary = theme === 'dark' ? '#ff6a1a' : '#e8621d';
+    assert.equal(await page.locator('.style-library').getAttribute('data-mh-ui-theme'), theme);
     for (const surface of await page.locator('[data-mh-ui]').all()) {
       assert.equal(await surface.getAttribute('data-mh-ui-skin'), null);
-      assert.equal(await surface.evaluate(element => getComputedStyle(element).colorScheme), theme, `${theme}: surfaces and portals own their color scheme`);
-      assert.equal(await surface.evaluate(element => getComputedStyle(element).getPropertyValue('--mh-ui-primary').trim()), expectedPrimary);
+      const surfaceTheme = await surface.getAttribute('data-mh-ui-theme');
+      assert(['dark', 'light'].includes(surfaceTheme), 'each standalone surface declares its theme');
+      assert.equal(await surface.evaluate(element => getComputedStyle(element).colorScheme), surfaceTheme, 'surfaces and portals own their color scheme');
+      assert.equal(await surface.evaluate(element => getComputedStyle(element).getPropertyValue('--mh-ui-primary').trim()), surfaceTheme === 'dark' ? '#ff6a1a' : '#e8621d');
     }
     for (const name of ['分段操作', '单个按钮', '带滑块的组合', '背景组合']) {
       const group = await box(page.getByRole('group', { name, exact: true }));
@@ -467,7 +523,7 @@ try {
   await page.keyboard.press('Escape');
   await reducedDialog.waitFor({ state: 'hidden' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  report.checks.push('standalone controls and body-level portals use the current skin in both themes without Studio; overlay motion, focus restoration and reduced motion');
+  report.checks.push('standalone controls and body-level portals own their palette and support overlay motion, focus restoration and reduced motion');
   report.checks.push('standalone UI groups preserve button dimensions; Fader owns endpoint clearance, vertical layout, backplate and readout in both themes');
   await page.goto(url+'/ui');
   for(const theme of ['dark','light']){

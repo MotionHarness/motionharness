@@ -27,6 +27,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@motionharness/ui/popov
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motionharness/ui/tooltip";
 import "@motionharness/ui/styles.css";
 import {Materials} from './materials';
+import {WhiteButtons} from './white-buttons';
 import './foundation.css';
 
 const requestedTab=new URLSearchParams(window.location.search).get('tab');
@@ -58,6 +59,7 @@ function App() {
               <div className="style-library-buttons" role="group" aria-label="按钮状态">
                 <Button>导出</Button><Button variant="solid"><Users size={15}/>加入内测群</Button><Button variant="outline">设置</Button><Button variant="ghost">取消</Button><Button variant="destructive">删除</Button><Button disabled>不可用</Button>
               </div>
+              <WhiteButtons/>
               <div data-testid="compact-instruments" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
                 <Button variant="outline" size="icon-sm" aria-label="紧凑图标按钮">＋</Button>
                 <ButtonGroup size="sm" aria-label="紧凑音频控制"><Button variant="outline" size="icon-sm" aria-label="紧凑锁头">◇</Button><Button variant="outline" size="sm">音频控制</Button></ButtonGroup>

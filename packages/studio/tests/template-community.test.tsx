@@ -71,7 +71,7 @@ it('links fixed versions by their number and still recognizes an older version I
 
 it('builds the Agent handoff and detail links from the version number', async () => {
   const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
-  const writeText = vi.fn(async () => {});
+  const writeText = vi.fn<Clipboard['writeText']>(async () => {});
   Object.assign(navigator, {clipboard: {writeText}});
   render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={null}/>

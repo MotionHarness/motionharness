@@ -42,6 +42,13 @@ Studio and the standalone UI examples. `variant="solid"` supplies the filled
 orange action used by the website's community entry. Use `variant="outline"`
 for a neutral action, `ghost` for a quiet action, and `destructive` for deletion.
 
+The gallery's “白底按钮” section in “交互状态” shows the daylight treatments in use.
+Template Community examples use its own stylesheet for neutral actions, icon
+controls, and the selected state of a filter. Website navigation triggers and
+login cards use the shared `data-mh-ui-button="navigation"` and
+`data-mh-ui-button="card"` treatments on native buttons or links. Hosts
+provide their spacing, border width, and native semantics.
+
 ## Glass and drawing details
 
 `GlassSurface` and `GlassToolbar` from `@motionharness/ui/glass` share Studio's

@@ -114,12 +114,27 @@
 }
 [data-slot="button"][data-variant="solid"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *))::after{
  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
- box-shadow:0 0 0 1px #ffa264,0 8px 26px -6px #ff6a1aee,0 0 22px #ff6a1a66;
+ box-shadow:0 8px 26px -6px #ff6a1aee,0 0 22px #ff6a1a66;
  animation:mh-ui-solid-glow 2.8s ease-in-out infinite;will-change:opacity
 }
 @keyframes mh-ui-solid-glow{0%,100%{opacity:0}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){
  [data-slot="button"][data-variant="solid"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *))::after{animation:none}
+}
+
+/* Daylight surfaces for native navigation triggers and card actions. */
+[data-mh-ui-button="navigation"]:not(:where([data-mh-scene],[data-mh-scene] *)) {
+ background:#ffffff80;color:#555a61;border-color:#1414191f;box-shadow:none
+}
+[data-mh-ui-button="navigation"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *)):hover {
+ background:#fff;color:#24262a;border-color:#14141933
+}
+[data-mh-ui-button="card"]:not(:where([data-mh-scene],[data-mh-scene] *)) {
+ background:#fff;border-color:#14141920;box-shadow:0 1px 2px #1414190a;
+ transition:border-color .2s,transform .2s,box-shadow .2s
+}
+[data-mh-ui-button="card"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *)):hover {
+ border-color:var(--orange,#ed5a1a);transform:translateY(-1px);box-shadow:0 10px 18px -12px #ed5a1a66
 }
 
 /* Overlays unfold from their trigger; dialogs use the opener measured by DialogContent. */
