@@ -13,6 +13,7 @@ const errors: Record<string, CommunityMessage> = {
   source_mismatch: '源码摘要与此版本不一致，请刷新页面。',
   login_required: '登录已过期，请刷新页面后重新登录。',
   auth_not_configured: '登录服务暂未开放，请稍后再试。',
+  public_name_required: '请在账户页设置公开作者名，然后继续投稿。',
   external_source_links_disabled: '目前不允许投稿外部来源链接。已保留草稿，可以移除链接后重试。',
   invalid_external_source_url: '请输入不含登录凭据的公开 HTTPS 链接，或留空。',
   favorites_limit: '收藏已满。请移除一个模板后再试。',

@@ -2,8 +2,10 @@ import {readTemplateRuntime} from '@motionharness/project-format';
 import {fixedTemplateUrl, HubError, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
+export type HubAccount = {userId: string; externalSourceLinksAllowed: boolean; publicName?: string | null};
+
 export type StudioCommunityClient = CommunityClient & {
-  me(options: RequestOptions): Promise<{userId: string; externalSourceLinksAllowed: boolean}>;
+  me(options: RequestOptions): Promise<HubAccount>;
   submissions(options: RequestOptions): Promise<{templateId: string; title: string; versionNumber: number}[]>;
 };
 
@@ -90,6 +92,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       const historical = await get('hub/template-version', {templateId,versionId}, signal), selected = version(historical);
       if (selected.id !== versionId || selected.templateId !== templateId) return invalid();
       return {...latest, ...details(historical), latestVersionId:latest.versionId,
+        author:historical.authorName == null ? '' : text(historical.authorName,200),
         versionId, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
         coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl)};
     },
@@ -114,7 +117,8 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     },
     async me({signal}) {
       const row = await get('hub/me', {}, signal, true);
-      return {userId:id(row.userId), externalSourceLinksAllowed:row.externalSourceLinksAllowed == null ? false : bool(row.externalSourceLinksAllowed)};
+      return {userId:id(row.userId), externalSourceLinksAllowed:row.externalSourceLinksAllowed == null ? false : bool(row.externalSourceLinksAllowed),
+        publicName:row.publicName == null ? row.publicName as null | undefined : text(row.publicName,80)};
     },
     async favorites({signal}) {
       const row = await get('hub/favorites', {}, signal, true);

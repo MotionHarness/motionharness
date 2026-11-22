@@ -75,7 +75,8 @@ function Detail({client, template, account, renderExtra, refresh}: {client: Comm
         <dl className="hub-facts"><div><dt>{t('固定版本')}</dt><dd><code>{template.versionId}</code></dd></div>
           {runtime && <><div><dt>{t('画面尺寸')}</dt><dd>{runtime.context.settings.width} × {runtime.context.settings.height}</dd></div>
             <div><dt>{t('时长与帧率')}</dt><dd>{t('{0} 秒 · {1} fps', [runtime.context.settings.duration, runtime.context.settings.fps])}</dd></div></>}
-          <div><dt>{t('许可')}</dt><dd>{template.license}</dd></div><div><dt>{t('署名')}</dt><dd>{template.attribution || template.author}</dd></div>
+          <div><dt>{t('许可')}</dt><dd>{template.license}</dd></div>
+          {template.attribution && <div><dt>{t(template.author ? '素材署名' : '署名')}</dt><dd>{template.attribution}</dd></div>}
           {template.externalSourceUrl && <div><dt>{t('外部来源链接')}</dt><dd><a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></dd></div>}
         </dl>
         {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id, template.latestVersionId))}>{t('查看最新版本')}</a></p>}

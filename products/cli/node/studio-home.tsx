@@ -78,7 +78,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [accountError,setAccountError] = useState('');
   const [accountAction,setAccountAction] = useState(false);
   const authRequest = useRef(0), changingAccount = useRef(false);
-  const [externalLinksAllowed,setExternalLinksAllowed] = useState(false);
+  const [hubAccount,setHubAccount] = useState<(Awaited<ReturnType<typeof client.me>> & {generation:number})>();
+  const scopedHubAccount = hubAccount?.generation === scope.generation ? hubAccount : undefined;
 
   const publishAuth = useCallback((next:Auth) => {
     if (next.status==='signed_in' && !next.user?.id) throw new Error('The CLI authorization response did not include an account.');
@@ -123,11 +124,20 @@ export function StudioHome({request}: {request:HomeRequest}) {
     return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
   },[refreshAuth,state?.hubEnabled]);
   useEffect(() => {
-    const controller=new AbortController();
-    setExternalLinksAllowed(false);
-    if(scope.accountId)void client.me({signal:controller.signal})
-      .then(value=>{if(!controller.signal.aborted&&scopeNow().generation===scope.generation&&value.userId===scope.accountId)setExternalLinksAllowed(value.externalSourceLinksAllowed===true);}).catch(()=>{});
-    return()=>controller.abort();
+    if (!scope.accountId) return;
+    let controller: AbortController | undefined;
+    const refresh = () => {
+      controller?.abort();
+      const {signal} = controller = new AbortController();
+      void client.me({signal}).then(value => {
+        if (!signal.aborted && scopeNow().generation === scope.generation && value.userId === scope.accountId) {
+          setHubAccount({...value, generation:scope.generation});
+        }
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {controller?.abort(); window.removeEventListener('focus', refresh);};
   },[client,scope.accountId,scope.generation,scopeNow,accountOpen]);
   useEffect(() => {
     if(auth.status!=='authorization_pending')return;
@@ -351,7 +361,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           : <CatalogPage client={client}/>}
         </div></div>
       </CommunityProvider>}
-      {state&&enabled&&tab==='publish'&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale}><Publishing request={request} client={client} copy={copy} draftId={draftId} openDraft={id=>switchTab('publish',id)} scope={scope} scopeNow={scopeNow} externalLinksAllowed={externalLinksAllowed} requireAccount={accountClick}/></CommunityProvider>}
+      {state&&enabled&&tab==='publish'&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale}><Publishing request={request} client={client} copy={copy} draftId={draftId} openDraft={id=>switchTab('publish',id)} scope={scope} scopeNow={scopeNow} externalLinksAllowed={scopedHubAccount?.externalSourceLinksAllowed ?? false} publicName={scopedHubAccount?.publicName} requireAccount={accountClick}/></CommunityProvider>}
     </main>
     <Dialog open={accountOpen} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
       <DialogContent className="home-account">

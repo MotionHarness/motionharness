@@ -9,7 +9,7 @@ export type Metadata = SubmissionMetadata & {templateId?:string|null};
 type Media = {path:string;name?:string;bytes:number;originalBytes:number;kind:string;optimizable:boolean;modified?:boolean;issue?:string;recommendedMaxEdge?:number;dimensions?:{width:number;height:number}};
 type Preferences = {resize:Record<string,boolean>;replacements:Record<string,string>;useOldSource:boolean};
 type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; error?:string};
-type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
+type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;authorName?:string|null;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
 export type Draft = {
   id:string;revision:number;source:string;sourceChanged:boolean;directory:string;metadata:Metadata;
   inspection?:{packageBytes:number;originalPackageBytes?:number;limitBytes:number;limitConfirmed?:boolean;items:Media[]};
@@ -26,11 +26,11 @@ function bytes(value:number) {
   return value < 1024 ? value+' B' : value < 2**20 ? (value/1024).toFixed(1)+' KiB' : (value/2**20).toFixed(2)+' MiB';
 }
 
-export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, externalLinksAllowed, requireAccount}: {
+export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, externalLinksAllowed, publicName, requireAccount}: {
   draftId:string;openDraft(id:string):void;request:HomeRequest;client:StudioCommunityClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
-  externalLinksAllowed:boolean;requireAccount():void;
+  externalLinksAllowed:boolean;publicName?:string|null;requireAccount():void;
 }) {
-  const {t,locale} = useCommunity();
+  const {t,locale,siteOrigin} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
   const [drafts,setDrafts] = useState<Draft[]>();
   const [source,setSource] = useState('');
@@ -301,7 +301,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <section className="home-panel home-stack">
       <h2>{copy('投稿资料','Submission details')}</h2>
       <form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
-        <SubmissionFields value={metadata} onChange={edit} disabled={locked} externalSourceLinksAllowed={externalLinksAllowed}/>
+        <SubmissionFields value={metadata} onChange={edit} disabled={locked} authorName={submission ? submission.authorName ?? undefined : publicName} externalSourceLinksAllowed={externalLinksAllowed}/>
         {!submission && <>
           <SubmissionTarget target={target} options={availableTemplates?.items??[]} disabled={locked}
             unconfirmed={unconfirmedTarget} onChange={value=>edit('templateId',value)}/>
@@ -318,6 +318,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <section className="home-panel home-stack">
       <h2>{copy('上传与审核','Upload and review')}</h2>
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
+      {!submission && publicName === null && <p><a className="hub-text-link" href={new URL('/account/',siteOrigin).href} target="_blank" rel="noreferrer">{copy('设置公开作者名','Set your public author name')}</a> {copy('保存后返回 Studio 继续投稿。','Save your name and return to Studio to continue.')}</p>}
       {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
         <p role="status"><SubmissionStatus state={submission.state}/>{submission.job?.phase && ` · ${submission.job.phase}`}</p>
@@ -333,7 +334,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         },true)}>{copy('用原工程准备新版本','Prepare a new version from the original')}</Button>}
         <div className="home-actions"><Button data-telemetry-id="studio.home.publish.refresh-status" variant="outline" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在读取审核状态…','Checking review status…'),'status')}><RefreshCw/>{copy('刷新状态','Refresh status')}</Button>
           {(submission.state==='uploading'||submission.job?.retryable) && <Button data-telemetry-id="studio.home.publish.retry-submission" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在重试同一投稿…','Retrying the same submission…'),'retry')}>{copy('重试投稿','Retry submission')}</Button>}</div>
-      </> : <Button data-telemetry-id="studio.home.publish.submit" disabled={Boolean(pending||running||unresolvedSource)||modified||!frozen||!required||!scope.accountId||blockedByOwner||blockedTarget} onClick={()=>status(copy('正在上传经验证的投稿包…','Uploading the validated package…'),'submit')}>{draft.submissionAttempt?.state==='pending'?copy('恢复同一投稿','Resume the same submission'):copy('上传并提交人工审核','Upload and submit for manual review')}</Button>}
+      </> : <Button data-telemetry-id="studio.home.publish.submit" disabled={Boolean(pending||running||unresolvedSource)||modified||!frozen||!required||!scope.accountId||blockedByOwner||blockedTarget||(publicName===null&&draft.submissionAttempt?.state!=='pending')} onClick={()=>status(copy('正在上传经验证的投稿包…','Uploading the validated package…'),'submit')}>{draft.submissionAttempt?.state==='pending'?copy('恢复同一投稿','Resume the same submission'):copy('上传并提交人工审核','Upload and submit for manual review')}</Button>}
     </section>
   </section>;
 }
