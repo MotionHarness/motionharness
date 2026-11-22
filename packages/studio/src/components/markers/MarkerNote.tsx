@@ -18,6 +18,7 @@ export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivE
  const element=useRef<HTMLDivElement>(null),ghost=useRef<HTMLSpanElement>(null),leaving=useRef(false),closing=useRef<Animation|null>(null);
  const reduced=Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
  const morph=Boolean(source)&&!reduced;
+ const toolbar=source?.plate?.closest('.studio-timeline-panel')?.querySelector(':scope > .studio-transport');
  const arrange=()=>{
   const note=element.current,point=note?.parentElement;if(!note||!point||point.closest('[hidden]'))return;
   const area=point.closest<HTMLElement>('[data-marker-note-area]'),bounds=area?.getBoundingClientRect();
@@ -26,10 +27,12 @@ export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivE
   const at=point.getBoundingClientRect(),x=(at.left-(bounds?.left??0))/sx,y=(at.top-(bounds?.top??0))/sy;
   const obstacle=area?.closest('[data-studio-shell]')?.querySelector('[data-marker-note-obstacle]')?.getBoundingClientRect();
   const top=Math.max(16,obstacle?(obstacle.bottom-(bounds?.top??0))/sy+12:16);
+  const edge=toolbar?.getBoundingClientRect();
+  const alignBottom=edge?.height?(edge.bottom-(bounds?.top??0))/sy:undefined;
   note.style.width=`${Math.min(520,Math.max(1,areaWidth-32))}px`;
   const width=note.offsetWidth,height=note.offsetHeight;
   const centre=source?(source.from.left+source.from.right)/2:undefined;
-  const layout=markerNoteLayout({x,y,width,height,areaWidth,areaHeight,top,...(centre===undefined?{}:{centre:(centre-(bounds?.left??0))/sx})});
+  const layout=markerNoteLayout({x,y,width,height,areaWidth,areaHeight,top,alignBottom,...(centre===undefined?{}:{centre:(centre-(bounds?.left??0))/sx})});
   note.toggleAttribute('data-below',layout.below);note.toggleAttribute('data-tip-hidden',layout.tipHidden);
   note.style.setProperty('--shift',`${layout.shift}px`);note.style.setProperty('--leader',`${layout.leader}px`);
  };
@@ -37,10 +40,10 @@ export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivE
  useLayoutEffect(()=>{
   const note=element.current;if(!note)return;
   const observer=new ResizeObserver(arrange),area=note.closest('[data-marker-note-area]');
-  observer.observe(note);if(area)observer.observe(area);
-  const obstacle=area?.closest('[data-studio-shell]')?.querySelector('[data-marker-note-obstacle]');if(obstacle)observer.observe(obstacle);
+  const obstacle=area?.closest('[data-studio-shell]')?.querySelector('[data-marker-note-obstacle]');
+  for(const target of [note,area,obstacle,toolbar,toolbar?.parentElement])if(target)observer.observe(target);
   window.addEventListener('resize',arrange);return()=>{observer.disconnect();window.removeEventListener('resize',arrange);};
- },[source]);
+ },[source,toolbar]);
  const placeGhost=(box:MarkerGlassBox)=>{
   const note=element.current,plate=ghost.current;if(!note||!plate)return;
   const to=note.getBoundingClientRect();

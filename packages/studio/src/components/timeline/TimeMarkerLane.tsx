@@ -39,6 +39,8 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  const {text}=useStudioI18n();
  const services=useAiMarkers();
  const ranges=useMarkerRangePreview(),lane=useRef<HTMLDivElement>(null);
+ const markerButton=(id:string,at:number)=>Array.from(lane.current?.querySelectorAll<HTMLButtonElement>('[data-time-marker-id]')??[])
+  .find(element=>element.dataset.timeMarkerId===id&&Number(element.dataset.markerOccurrence)===at);
  useLayoutEffect(()=>{if(resolveOverlaps&&visible&&lane.current)return ranges?.register(lane.current,view);},[ranges?.register,resolveOverlaps,visible,view.width,view.scroll,view.pixelsPerSecond]);
  const splitting=useProWorkflow()?.active;
  const marqueePreview=useTimelineSelectionPreview(),selected=marqueePreview?.markers??savedSelection;
@@ -61,7 +63,7 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
    if(candidate.start!==candidate.end||services?.pendingSaves?.has(candidate.marker.id))continue;const next=Math.abs(candidate.start*view.pixelsPerSecond-view.scroll-pixel);
    if(next<=7&&next<distance){chosen={marker:candidate.marker,at:representativeTime(candidate),hit:candidate};distance=next;}
   }
-  const element=Array.from(lane.querySelectorAll<HTMLButtonElement>('[data-time-marker-id]')).find(element=>element.dataset.timeMarkerId===chosen.marker.id&&Number(element.dataset.markerOccurrence)===chosen.at)??event.currentTarget;
+  const element=markerButton(chosen.marker.id,chosen.at)??event.currentTarget;
   return {...chosen,element,active:selected.some(ref=>ref.id===chosen.marker.id&&(ref.occurrenceTime===undefined||containsProjectTime(chosen.hit,ref.occurrenceTime)))};
  };
  const chooseOverlap=(event:MouseEvent<HTMLButtonElement>)=>{
@@ -146,7 +148,9 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  </div>{overlap&&<PointerMenu point={overlap} close={()=>setOverlap(undefined)}>
  <DropdownMenuLabel>{text(splitting?'选择拆分内容':'选择 AI 标记')}</DropdownMenuLabel>
  {overlap.items.map(hit=><DropdownMenuItem key={`${hit.marker.id}:${hit.index}`} data-telemetry-id="markers.overlap.choose" onSelect={()=>{
-   select(hit.marker.id,representativeTime(hit),false);open(hit.marker.id,overlap.anchor,'pin');setOverlap(undefined);
+   const at=representativeTime(hit);
+   const anchor=markerButton(hit.marker.id,at)?.getBoundingClientRect();
+   select(hit.marker.id,at,false);open(hit.marker.id,anchor??overlap.anchor,'pin');setOverlap(undefined);
  }}><MarkerToken number={hit.marker.number} color={markerColor(hit.marker)} agent={hit.marker.origin==='agent'} done={Boolean(hit.marker.completion)}/><span>{hit.marker.label||text('未命名 AI 标记')} · {Number(hit.start.toFixed(4))}s{hit.marker.targetInfo?.name?` · ${hit.marker.targetInfo.name}`:''}</span></DropdownMenuItem>)}
  </PointerMenu>}{menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>
  <DropdownMenuLabel>{text(splitting?'拆分选择':'AI 标记')}</DropdownMenuLabel>{menu&&fps&&<TimelineMenuTime time={menu.start} end={menu.end} fps={fps}/>}

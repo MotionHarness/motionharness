@@ -52,10 +52,9 @@
  .studio-mark{--round:6px;position:absolute;left:0;bottom:0;pointer-events:none;interpolate-size:allow-keywords}
  .studio-mark-body{--lit:var(--mark);--lit-ring:1.5px;position:absolute;left:0;bottom:var(--tip-h);display:flex;align-items:flex-start;overflow:hidden;pointer-events:auto;
   color:var(--studio-highlight);background:var(--studio-glass-dense);border-radius:var(--round);
-  box-shadow:0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4));
   width:var(--cell-w);height:var(--cell-h);transition:width .2s var(--studio-ease),height .2s var(--studio-ease),box-shadow var(--studio-base) var(--studio-ease)}
  /* an Agent's mark: a broken edge */
- .studio-mark[data-agent] .studio-mark-body{box-shadow:0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4));outline:2px dashed var(--lit-edge);outline-offset:-2px}
+ .studio-mark[data-agent] .studio-mark-body{outline:2px dashed var(--lit-edge);outline-offset:-2px}
  .studio-mark[data-agent] .studio-mark-body::before{display:none}
  .studio-mark-body>b{position:relative;flex:none;display:grid;place-items:center;width:var(--cell-w);height:var(--cell-h);color:color-mix(in oklab,var(--mark) var(--studio-marker-tint),var(--studio-marker-ink));font:650 var(--num-size)/1 var(--studio-mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
  .studio-mark-note{flex:none;opacity:0;text-align:left;transition:opacity .16s ease}
@@ -63,7 +62,8 @@
  .studio-mark-tip{position:absolute;bottom:0;left:calc(var(--cell-w) / 2 - var(--tip-w) / 2);width:var(--tip-w);height:calc(var(--tip-h) + 1px)}
  .studio-mark-tip::before,.studio-mark-tip::after{content:"";position:absolute;left:50%}
  .studio-mark-tip::before{top:0;bottom:calc(var(--dot) / 2);width:1px;margin-left:-.5px;background:var(--studio-thread)}
- .studio-mark-tip::after{bottom:calc(var(--dot) / -2);width:var(--dot);height:var(--dot);margin-left:calc(var(--dot) / -2);border-radius:50%;background:var(--mark);box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
+ .studio-mark-tip::after{bottom:calc(var(--dot) / -2);width:var(--dot);height:var(--dot);margin-left:calc(var(--dot) / -2);border-radius:50%;background:var(--mark)}
+ .studio-mark[data-size="canvas"] .studio-mark-tip::after{box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
  .studio-mark-check{position:absolute;right:1px;bottom:1px;width:9px;height:9px;border-radius:50%;background:var(--studio-ok);color:light-dark(white,#0b1a12)}
  .studio-mark-check path{stroke-width:1.6!important}
  .studio-mark[data-size="canvas"]{--cell-w:24px;--cell-h:22px;--strip:0px;--tip-w:10px;--tip-h:9px;--dot:5px;--num-size:11px}
@@ -72,6 +72,7 @@
     note a click opens does. Near an edge of the picture it slides inward (the room to
     each edge comes from the marker), but never so far that it leaves its leader. */
  .studio-mark[data-size="canvas"] .studio-mark-body{left:calc(var(--cell-w) / 2);text-shadow:var(--studio-glass-text-shadow);
+  --marker-plate-shadow:0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4));box-shadow:var(--marker-plate-shadow);
   --slide:max(calc(50% - var(--room-l,9999px)),min(0px,calc(var(--room-r,9999px) - 50%)));
   transform:translateX(calc(-50% + clamp(calc(12px - 50%),var(--slide),calc(50% - 12px))));
   transition:width .22s var(--studio-ease),height .22s var(--studio-ease),transform .22s var(--studio-ease),box-shadow var(--studio-base) var(--studio-ease)}
@@ -102,7 +103,7 @@
  .studio-canvas-marker{position:absolute;width:24px;height:29px;transform:translate(-12px,-29px);padding:0;border:0;background:none;color:inherit;cursor:pointer;pointer-events:auto;outline:none;touch-action:none}
  .studio-canvas-marker:is(:hover,:focus-visible){z-index:3}
  /* The orange selection glow sits outside the marker’s own colour. */
- .studio-canvas-marker:is([aria-pressed="true"],[data-pending]) .studio-mark-body{box-shadow:0 0 16px rgba(255,106,26,.3),0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4))}
+ .studio-canvas-marker:is([aria-pressed="true"],[data-pending]) .studio-mark-body{box-shadow:0 0 16px rgba(255,106,26,.3),var(--marker-plate-shadow)}
  .studio-canvas-marker:focus-visible .studio-mark-body{box-shadow:inset 0 0 0 1.5px var(--studio-focus),0 0 0 3px rgba(255,138,61,.2)}
  .studio-canvas-marker[data-done]:not([aria-pressed="true"]) .studio-mark{opacity:.85}
  .studio-canvas-marker[data-dragging]{cursor:grabbing}
@@ -153,9 +154,8 @@
  .studio-time-marker>.studio-mark{transition:transform 180ms cubic-bezier(.22,.7,.3,1)}
  .studio-time-marker[data-interval]>.studio-mark{left:-9px}
  .studio-time-marker[aria-pressed="true"]{z-index:3;cursor:grab}
- .studio-time-marker[aria-pressed="true"] .studio-mark-body{box-shadow:0 0 10px rgba(255,106,26,.4)}
- /* the note being written glows in its own type colour, as it does in To Agent */
- .studio-time-marker-draft .studio-mark-body{box-shadow:0 0 10px color-mix(in oklab,var(--mark) 45%,transparent)}
+ .studio-time-marker[aria-pressed="true"] .studio-mark-body{box-shadow:inset 0 0 0 1px var(--studio-orange)}
+ .studio-time-marker-draft .studio-mark-body{box-shadow:inset 0 0 0 1px var(--mark)}
  .studio-time-marker:focus-visible .studio-mark-body{box-shadow:inset 0 0 0 1.2px var(--studio-focus)}
  .studio-time-marker:not([data-dragging]):active>.studio-mark{transform:translateY(.7px) scale(.94)}
  .studio-time-marker:focus{outline:none;box-shadow:none}

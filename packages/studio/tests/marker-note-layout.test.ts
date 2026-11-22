@@ -24,3 +24,9 @@ it('keeps a hovered plate centre when there is room and clamps it at a narrow ed
  const edge=markerNoteLayout({...point,x:8,areaWidth:390,width:358,centre:8});
  expect(8+edge.shift-358/2).toBe(16);
 });
+
+it('aligns the timeline note with the toolbar and keeps its leader on the marker',()=>{
+ const point={x:400,y:520,width:520,height:100,areaWidth:1000,areaHeight:600,alignBottom:488};
+ expect(markerNoteLayout(point)).toEqual({below:false,shift:0,leader:32,tipHidden:false});
+ expect(markerNoteLayout({...point,height:180}).leader).toBe(32);
+});
