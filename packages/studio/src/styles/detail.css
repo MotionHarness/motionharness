@@ -72,18 +72,6 @@
  .studio-poster-line[data-line="level"]{top:52%;background:rgb(var(--studio-neutral) / .12)}
 }
 
-@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
- /* export: the one action of the page, lit like a chosen thing rather than a filled slab —
-    an orange hairline, a faint orange ground, square corners, a little light on hover */
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]{border:1px solid rgba(255,106,26,.62);border-radius:var(--studio-radius-control);background:rgba(255,106,26,.1);color:var(--studio-orange-label);
-  text-shadow:none;box-shadow:var(--studio-action-glow);transition:background-color var(--studio-fast),box-shadow var(--studio-base),color var(--studio-fast)}
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]>svg{color:var(--studio-accent-text)}
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]:hover:not(:disabled){background:rgba(255,106,26,.18);color:var(--studio-highlight);box-shadow:var(--studio-action-hover-glow)}
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]:active:not(:disabled){background:rgba(255,106,26,.24)}
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]:disabled{border-color:var(--studio-line-2);background:transparent;color:var(--studio-faint);box-shadow:none}
- .studio-top-actions>[data-slot="button"][data-variant="default"][data-slot]:disabled>svg{color:inherit}
-}
-
 /* Material rendering is shared by @motionharness/ui. The monitor owns its proportions. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  :is(.studio-stage-hud,.studio-playback-notice){--mh-ui-rim-size-a:78% 120%;--mh-ui-rim-size-b:70% 108%}

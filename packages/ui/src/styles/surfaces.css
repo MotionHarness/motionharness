@@ -1,5 +1,11 @@
 /* Current UI surfaces: graphite or daylight planes, hairlines, orange emphasis.
    Shared by standalone controls, Studio, the website and their portals. */
+[data-mh-ui-panel]:not(:where([data-mh-scene],[data-mh-scene] *)){
+ position:relative;min-width:0;
+ background:light-dark(#fffffff2,var(--mh-ui-panel,#1d1e21));
+ border:1px solid light-dark(#14141917,var(--mh-ui-border,#ffffff1a));border-radius:10px;
+ box-shadow:0 1px 0 light-dark(#fff,transparent) inset,0 2px 4px light-dark(#1414190a,#0002),0 40px 70px -46px light-dark(#14141959,#000a);
+}
 @scope ([data-mh-ui]) to ([data-mh-scene]) {
  :scope{font-family:var(--mh-ui-sans);-webkit-font-smoothing:antialiased}
  svg.lucide{stroke-width:1.6}
@@ -9,17 +15,19 @@
  :is([data-slot="button"],[data-mh-button])[data-size]{border-radius:var(--mh-ui-control-radius)}
  :is([data-slot="button"],[data-mh-button]):where(:not([data-variant="ghost"]):not([data-variant="link"])){border:var(--mh-ui-control-border-width) solid var(--mh-ui-border);background:var(--mh-ui-field);box-shadow:none;color:var(--mh-ui-foreground)}
  :is([data-slot="button"],[data-mh-button]):where(:not([data-variant="ghost"]):not([data-variant="link"])):hover:not(:disabled){border-color:var(--mh-ui-line-strong);background:rgb(var(--mh-ui-neutral) / .075)}
- /* the primary action is lit: a quiet glow at rest that brightens under the pointer */
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]{border-color:transparent;background:linear-gradient(#ff7a2e,var(--mh-ui-primary));color:var(--mh-ui-primary-foreground);font-weight:600;box-shadow:0 0 0 1px rgba(255,138,61,.9),0 6px 18px -8px rgba(255,106,26,.8),inset 0 1px 0 rgba(255,255,255,.2)}
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]:hover:not(:disabled){border-color:transparent;background:linear-gradient(#ff8a3d,#ff7426);box-shadow:0 0 0 1px #ffa264,0 8px 26px -6px #ff6a1a,inset 0 1px 0 rgba(255,255,255,.25)}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]{border-color:rgb(255 106 26 / .62);background:rgb(255 106 26 / .1);color:light-dark(#923807,#ffb187);font-weight:600;box-shadow:var(--mh-ui-primary-shadow)}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]>svg{color:light-dark(#a33f08,var(--mh-ui-primary))}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]:hover:not(:disabled){border-color:rgb(255 106 26 / .62);background:rgb(255 106 26 / .18);color:var(--mh-ui-highlight);box-shadow:var(--mh-ui-primary-hover-shadow)}
  :is([data-slot="button"],[data-mh-button])[data-variant="destructive"]{border-color:rgba(255,98,82,.35);background:rgba(255,98,82,.1);color:light-dark(var(--mh-ui-danger),#ff8a7c)}
  :is([data-slot="button"],[data-mh-button])[data-variant="destructive"]:hover:not(:disabled){border-color:rgba(255,98,82,.55);background:rgba(255,98,82,.16)}
  :is([data-slot="button"],[data-mh-button])[data-variant="ghost"]{border:var(--mh-ui-control-border-width) solid transparent;background:transparent;color:var(--mh-ui-muted)}
  :is([data-slot="button"],[data-mh-button])[data-variant="ghost"]:hover:not(:disabled){background:var(--mh-ui-hover);color:var(--mh-ui-foreground)}
  :is([data-slot="button"],[data-mh-button])[data-variant="link"]{color:var(--mh-ui-focus)}
  :is([data-slot="button"],[data-mh-button]):active:not(:disabled){transform:none;box-shadow:none;background:rgb(var(--mh-ui-neutral) / .1)}
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]:active:not(:disabled){background:#ef5f12;box-shadow:0 0 0 1px #ff8a3d,0 0 18px rgba(255,106,26,.55),inset 0 1px 2px rgba(0,0,0,.25)}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]:active:not(:disabled){background:rgb(255 106 26 / .24);box-shadow:var(--mh-ui-primary-hover-shadow)}
  :is([data-slot="button"],[data-mh-button]):disabled{opacity:.38}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]:disabled{border-color:var(--mh-ui-border);background:transparent;color:var(--mh-ui-muted);box-shadow:none}
+ :is([data-slot="button"],[data-mh-button])[data-variant="default"]:disabled>svg{color:inherit}
  :is([data-slot="button"],[data-mh-button]):focus-visible{outline:1.5px solid var(--mh-ui-focus);outline-offset:2px}
  :is([data-slot="button"],[data-mh-button])[data-size="xs"],:is([data-slot="button"],[data-mh-button])[data-size="icon-xs"]{height:var(--mh-ui-control-height-xs);border-radius:var(--mh-ui-radius-control-xs);font-size:11px}
  :is([data-slot="button"],[data-mh-button])[data-size="sm"],:is([data-slot="button"],[data-mh-button])[data-size="icon-sm"]{height:var(--mh-ui-control-height-sm)}
@@ -38,7 +46,6 @@
  [data-slot="button-group"][data-variant="joined"]{background:transparent;box-shadow:none}
  [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]{box-shadow:none}
  [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]:active:not(:disabled){background:rgb(var(--mh-ui-neutral) / .1);box-shadow:none}
- [data-slot="button-group"][data-tone="action"]>[data-slot="button"]:active:not(:disabled){background:#ef5f12;box-shadow:none}
 
  /* fields */
  [data-slot="input"],[data-slot="textarea"],[data-slot="select-trigger"]{border:1px solid var(--mh-ui-border);border-radius:6px;background:var(--mh-ui-field);box-shadow:none;color:var(--mh-ui-foreground);font-size:12px;transition:border-color .14s,background-color .14s,box-shadow .2s}
@@ -110,19 +117,5 @@
  @media (prefers-reduced-motion:reduce){
   :is([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="popover-content"],[data-slot="select-content"],[data-slot="dialog-content"])[data-state]{animation-duration:1ms}
   :is([data-slot="button"],[data-mh-button],[data-slot="input"],[data-slot="textarea"],[data-slot="select-trigger"]){transition:none}
- }
-}
-
-/* The light primary key is printed orange with a darker edge, without the
-   illuminated bevel or halo used on graphite. Keep the keyboard focus outline. */
-@scope ([data-mh-ui][data-mh-ui-theme="light"]) to ([data-mh-scene]) {
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]{
-  background:var(--mh-ui-primary);border-color:color-mix(in srgb,var(--mh-ui-primary) 72%,var(--mh-ui-foreground));box-shadow:none;
- }
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]:hover:not(:disabled){
-  background:color-mix(in srgb,var(--mh-ui-primary) 88%,white);border-color:var(--mh-ui-focus);box-shadow:none;
- }
- :is([data-slot="button"],[data-mh-button])[data-variant="default"]:active:not(:disabled){
-  background:var(--mh-ui-primary);border-color:var(--mh-ui-focus);box-shadow:none;
  }
 }

@@ -8,6 +8,7 @@
  --mh-ui-title:#f2f2f0;--mh-ui-shadow:0 22px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08);
  --mh-ui-line:rgba(255,255,255,.075);--mh-ui-line-strong:rgba(255,255,255,.16);--mh-ui-faint:#5f6065;
  --mh-ui-field:rgba(255,255,255,.045);--mh-ui-ok:#4fd18b;--mh-ui-warn:#f2b84b;
+ --mh-ui-primary-shadow:0 0 12px rgb(255 106 26 / .14);--mh-ui-primary-hover-shadow:0 0 18px rgb(255 106 26 / .26);
 }
 [data-mh-ui-theme] {
  --mh-ui-sans:"PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI","Microsoft YaHei",sans-serif;
@@ -26,13 +27,14 @@
  --mh-ui-shadow:0 12px 32px #24282e26;--mh-ui-field:#f4f4f3;
  --mh-ui-line:rgb(var(--mh-ui-neutral) / .13);--mh-ui-line-strong:rgb(var(--mh-ui-neutral) / .3);
  --mh-ui-ok:#247044;--mh-ui-warn:#855800;
+ --mh-ui-primary-shadow:none;--mh-ui-primary-hover-shadow:none;
 }
 [data-mh-ui-theme="dark"] {
  --mh-ui-control-top:rgba(255,255,255,.035);--mh-ui-control-bottom:rgba(255,255,255,.035);--mh-ui-control-edge:rgba(255,255,255,.1);
  --mh-ui-control-hover-top:rgba(255,255,255,.07);--mh-ui-control-hover-bottom:rgba(255,255,255,.07);--mh-ui-control-hover-edge:rgba(255,255,255,.18);
  --mh-ui-control-highlight:transparent;--mh-ui-control-shadow:transparent;
  --mh-ui-action-top:#ff6a1a;--mh-ui-action-bottom:#ff6a1a;--mh-ui-action-edge:#ff6a1a;
- --mh-ui-action-highlight:transparent;--mh-ui-action-shadow:rgba(255,106,26,.22);
+ --mh-ui-action-highlight:transparent;
  --mh-ui-recess:rgba(255,255,255,.04);--mh-ui-recess-shadow:transparent;--mh-ui-recess-edge:rgba(255,255,255,.08);
  --mh-ui-knob-top:#e9ebef;--mh-ui-knob-bottom:#e9ebef;--mh-ui-knob-edge:rgba(0,0,0,.45);
  --mh-ui-segment:rgba(255,255,255,.1);--mh-ui-segment-text:#fff;
@@ -42,7 +44,7 @@
  --mh-ui-control-hover-top:var(--mh-ui-hover);--mh-ui-control-hover-bottom:var(--mh-ui-hover);--mh-ui-control-hover-edge:var(--mh-ui-line-strong);
  --mh-ui-control-highlight:transparent;--mh-ui-control-shadow:transparent;
  --mh-ui-action-top:var(--mh-ui-primary);--mh-ui-action-bottom:var(--mh-ui-primary);--mh-ui-action-edge:var(--mh-ui-primary);
- --mh-ui-action-highlight:transparent;--mh-ui-action-shadow:#c64b1129;
+ --mh-ui-action-highlight:transparent;
  --mh-ui-recess:var(--mh-ui-field);--mh-ui-recess-edge:var(--mh-ui-border);--mh-ui-recess-shadow:transparent;
  --mh-ui-knob-top:#fff;--mh-ui-knob-bottom:#fff;--mh-ui-knob-edge:var(--mh-ui-line-strong);
  --mh-ui-segment:#dfe1e3;--mh-ui-segment-text:var(--mh-ui-foreground);

@@ -74,8 +74,8 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-save-indicator small { font-size: 11px; color: var(--studio-warn); }
 .studio-top-actions { --studio-action-group-gap: 8px; display: flex; align-items: center; gap: 2px; min-width: 0; }
 /* One family of keys: the same height, the same control corner, the same hairline; only export is lit. */
-.studio-top-actions > [data-slot="button"] { height: 30px; border: 1px solid var(--studio-line-2); border-radius: var(--studio-radius-control); }
-.studio-top-actions > [data-slot="button"]:not([data-variant="default"]) { width: 30px; padding: 0; background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
+.studio-top-actions > [data-slot="button"] { height: 30px; border-radius: var(--studio-radius-control); }
+.studio-top-actions > [data-slot="button"]:not([data-variant="default"]) { width: 30px; padding: 0; border: 1px solid var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
 .studio-top-actions > [data-slot="button"]:not([data-variant="default"]):hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
 .studio-top-actions > [data-slot="button"]:not([data-variant="default"]):disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
 .studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: auto; height: 30px; margin-right: var(--studio-action-group-gap); padding: 0 10px; gap: 6px; font-size: 12px; }
@@ -221,6 +221,8 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   max-width: 100cqw;
   border-radius: var(--studio-radius-float);
 }
+/* An actionable error takes priority over the preview performance hint. */
+.studio-board-shell:has(.studio-monitor-notices [role="alert"]) .studio-stage-view > .studio-playback-notice { display: none; }
 .studio-stage-view .studio-playback-notice > [data-slot="notice"] {
   gap: 6px;
   padding: 7px 9px;

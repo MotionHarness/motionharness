@@ -5,6 +5,7 @@ import {Annotation,ConnectorLine,CornerFrame} from '@motionharness/ui/decoration
 import {Button} from '@motionharness/ui/button';
 import {Fader} from '@motionharness/ui/fader';
 import {Input} from '@motionharness/ui/input';
+import {Panel} from '@motionharness/ui/panel';
 import {RangeInput} from '@motionharness/ui/slider';
 import {Separator} from '@motionharness/ui/separator';
 import './materials.css';
@@ -55,5 +56,6 @@ export function Materials(){
    <section><header><Annotation>01 / CORNERS</Annotation><h3>角标与选择状态</h3></header><div className="material-corner-samples"><CornerFrame><span>默认</span></CornerFrame><CornerFrame asChild active><button type="button" aria-pressed="true">选中 · 可聚焦</button></CornerFrame></div><p>悬停或聚焦时角标点亮，选中状态使用橙色。</p></section>
    <section><header><Annotation>02 / CONNECTION</Annotation><h3>细线与流动光点</h3></header><div className="material-line-sample"><ConnectorLine key={replay} viewBox="0 0 400 66" preserveAspectRatio="none" d="M16 14C150 14 230 52 384 52" gradientTransform="matrix(368 38 -38 368 16 14)"/><span>画面标记</span><span>时间线</span></div><p>线条先描出路径，随后由一束暖光沿线流动。</p></section>
   </div>
+  <Panel asChild><section className="material-content-panel"><h3>内容面板</h3><p>用于账户资料、投稿表单和模板体验。</p></section></Panel>
  </div>;
 }

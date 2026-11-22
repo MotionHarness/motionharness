@@ -5,7 +5,9 @@ import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {Dial} from '../src/components/dial.js';
 import {Meter} from '../src/components/meter.js';
 import {Notice} from '../src/components/notice.js';
+import {Panel} from '../src/components/panel.js';
 import {PanelSection} from '../src/components/panel-section.js';
+import {ColorPicker} from '../src/components/swatch.js';
 
 afterEach(cleanup);
 it('adjusts a standalone dial and commits once, with Escape restoring the host value',()=>{
@@ -36,4 +38,23 @@ it('keeps controlled panel state when the host declines a toggle',()=>{
 it('exposes error details and an explicitly labeled dismiss action without a Studio provider',()=>{
  const dismiss=vi.fn();render(<Notice tone="error" title="保存失败" dismissLabel="关闭提示" onDismiss={dismiss}><p>重试后继续编辑</p></Notice>);
  expect(screen.getByRole('alert').textContent).toContain('保存失败');fireEvent.click(screen.getByRole('button',{name:'关闭提示'}));expect(dismiss).toHaveBeenCalledOnce();
+});
+
+it('applies a content panel to the existing semantic element',()=>{
+ render(<Panel asChild><section aria-label="资料">昵称</section></Panel>);
+ const panel=screen.getByRole('region',{name:'资料'});
+ expect(panel.tagName).toBe('SECTION');
+ expect(panel.hasAttribute('data-mh-ui-panel')).toBe(true);
+});
+
+it('keeps the palette picker backed by a labeled native color input',()=>{
+ const change=vi.fn();
+ const {rerender}=render(<ColorPicker aria-label="自定义色" defaultValue="#ed6415" selected onChange={event=>change(event.target.value)}/>);
+ const input=screen.getByLabelText('自定义色');
+ expect(input.getAttribute('type')).toBe('color');
+ expect(input.closest('[data-slot="color-picker"]')?.hasAttribute('data-selected')).toBe(true);
+ fireEvent.change(input,{target:{value:'#3377ff'}});
+ expect(change).toHaveBeenCalledWith('#3377ff');
+ rerender(<ColorPicker aria-label="自定义色" defaultValue="#ed6415" disabled/>);
+ expect((input as HTMLInputElement).disabled).toBe(true);
 });

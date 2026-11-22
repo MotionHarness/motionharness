@@ -1,0 +1,8 @@
+.style-library { min-height: 100vh; padding: clamp(12px, 3vw, 32px); background: var(--mh-ui-background); }
+.style-library-examples { container: style-library / inline-size; display: grid; gap: 18px; min-width: 0; padding: clamp(12px, 2.5vw, 24px); border: 1px solid var(--mh-ui-border); border-radius: 8px; background: var(--mh-ui-panel); }
+.style-library-tabs { flex-wrap: wrap; }
+.style-library-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.style-library-frame { display: block; width: 100%; height: 424px; border: 0; margin-top: 18px; color-scheme: inherit; }
+@container style-library (max-width: 560px) {
+  .style-library-frame { height: 560px; }
+}

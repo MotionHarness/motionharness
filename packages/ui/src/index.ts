@@ -19,6 +19,7 @@ export * from "./components/textarea.js";
 export * from "./components/tooltip.js";
 export * from "./components/dial.js";
 export * from "./components/field.js";
+export * from "./components/panel.js";
 export * from "./components/panel-section.js";
 export * from "./components/notice.js";
 export * from "./components/meter.js";

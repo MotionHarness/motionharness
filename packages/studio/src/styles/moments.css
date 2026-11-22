@@ -15,6 +15,9 @@
  /* The background covers the whole monitor; only its artwork follows the picture's insets. */
  .studio-preview-loading{position:absolute;inset:0;z-index:44;pointer-events:none;background:var(--studio-bg)}
  .studio-preview-loading-art{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px)}
+}
+
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  .studio-topbar-export{appearance:none;border:0;background:transparent;color:var(--studio-orange-label);cursor:pointer;display:grid;gap:2px;margin-right:var(--studio-action-group-gap);padding:4px 10px;min-width:0;max-width:min(320px,30cqw);text-align:left;font:500 11px/1.35 var(--studio-sans)}
  .studio-topbar-export>span,.studio-topbar-export>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .studio-topbar-export>small{font-size:10px;color:var(--studio-ink-2)}

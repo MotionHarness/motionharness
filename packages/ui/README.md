@@ -30,6 +30,17 @@ and reduced-motion behavior.
 
 Studio-specific editors, panels, and workspace chrome remain in @motionharness/studio.
 
+## Content panels and primary actions
+
+`Panel` from `@motionharness/ui/panel` is the shared surface for account details,
+forms and template experiences. It supplies a fine border, neutral background,
+10 px corners and theme-aware shadows. Use `asChild` with the existing section,
+article or form. The page supplies padding and layout.
+
+`Button` uses the same orange outline and tinted fill for a primary action in
+Studio and the standalone UI examples. Use `variant="outline"` for a neutral
+action, `ghost` for a quiet action, and `destructive` for deletion.
+
 ## Glass and drawing details
 
 `GlassSurface` and `GlassToolbar` from `@motionharness/ui/glass` share Studio's
@@ -67,8 +78,10 @@ and connector motion follow `prefers-reduced-motion`.
 
 The standalone fixture opens on “材质与线条”: a movable picture behind real glass
 controls, a note, selected corners and a connection to the timeline. The other
-tabs retain the input, state and editor-control examples. The fixture imports only
-the UI package for these materials; it does not load Studio CSS.
+tabs retain the input, state and editor-control examples. The materials examples
+use the standalone UI package. The “Studio 实例” tab renders Studio's export
+status, marker settings and preview performance notice with their production
+components and stylesheet.
 
 ## Composite controls
 
@@ -149,10 +162,14 @@ disabled state. Shared UI CSS must still stop at `data-mh-scene`.
 ## Editor controls and responsive forms
 
 The library also exports `Dial`, `Meter`, `FieldGroup`/`Field`, `PanelSection`,
-`Notice`, `Help`, `ColorSwatch`/`ColorInput`/`Thumbnail`, and `ActionBar` from
-matching subpaths (`swatch` holds the three color/media presentation controls).
-`ButtonGroup` supports `variant="segmented"` and `tone="action"` as well.
+`Notice`, `Help` and `ActionBar` from matching subpaths.
+`ButtonGroup` supports `variant="segmented"` for selectable actions.
 `Badge` supports `size="sm"` for compact status and `tone="accent"` for emphasis.
+
+Use `ColorSwatch` for a preset, `ColorPicker` for the multicolor custom slot in
+a palette, and `ColorInput` for a field showing its current color. All three
+are exported from `@motionharness/ui/swatch` with `Thumbnail`. Both the picker
+and input use the browser's native color control.
 
 `FieldGroup` establishes a CSS container. Responsive fields switch between
 stacked and inline layouts using that container's width, independently of the

@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(process.argv[2] ?? resolve(root, '.tmp/studio-controls'));
 await mkdir(output, { recursive: true });
 await build({
-  entryPoints: { controls: resolve(root, 'packages/studio/fixtures/controls.tsx'), ui: resolve(root, 'packages/ui/fixtures/foundation.tsx'), notices: resolve(root, 'packages/studio/fixtures/notices.tsx'), 'ui-notices': resolve(root, 'packages/ui/fixtures/notices.tsx'), glass: resolve(root, 'packages/studio/fixtures/glass.tsx') },
+  entryPoints: { controls: resolve(root, 'packages/studio/fixtures/controls.tsx'), ui: resolve(root, 'packages/ui/fixtures/foundation.tsx'), notices: resolve(root, 'packages/studio/fixtures/notices.tsx'), 'ui-notices': resolve(root, 'packages/ui/fixtures/notices.tsx'), glass: resolve(root, 'packages/studio/fixtures/glass.tsx'), 'style-library': resolve(root, 'packages/studio/fixtures/style-library.tsx') },
   outdir: output, bundle: true, format: 'esm', jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"', __MH_PERF__: 'false' },
 });
@@ -23,16 +23,18 @@ const noticeHtml = (await readFile(resolve(root, 'packages/studio/fixtures/notic
   .replace('</head>', '<link rel="stylesheet" href="/notices.css"></head>').replace('src="./notices.tsx"', 'src="/notices.js"');
 const uiNoticeHtml = (await readFile(resolve(root, 'packages/ui/fixtures/notices.html'), 'utf8'))
   .replace('</head>', '<link rel="stylesheet" href="/ui-notices.css"></head>').replace('src="./notices.tsx"', 'src="/ui-notices.js"');
+const studioStylesHtml = (await readFile(resolve(root, 'packages/studio/fixtures/style-library.html'), 'utf8'))
+  .replace('</head>', '<link rel="stylesheet" href="/style-library.css"></head>').replace('src="./style-library.tsx"', 'src="/style-library.js"');
 const glassHtml='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/glass.css"><style>body{margin:0}</style></head><body><div id="root"></div><script type="module" src="/glass.js"></script></body></html>';
 const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
-    if (['/controls.js', '/controls.css', '/ui.js', '/ui.css', '/notices.js', '/notices.css', '/ui-notices.js', '/ui-notices.css', '/glass.js', '/glass.css'].includes(pathname)) {
+    if (['/controls.js', '/controls.css', '/ui.js', '/ui.css', '/notices.js', '/notices.css', '/ui-notices.js', '/ui-notices.css', '/glass.js', '/glass.css', '/style-library.js', '/style-library.css'].includes(pathname)) {
       response.setHeader('Content-Type', pathname.endsWith('.css') ? 'text/css' : 'text/javascript');
       response.end(await readFile(resolve(output, pathname.slice(1))));
     } else {
       response.setHeader('Content-Type', 'text/html');
-      response.end(({ '/ui': uiHtml, '/notices': noticeHtml, '/ui-notices': uiNoticeHtml, '/glass': glassHtml })[pathname] ?? studioHtml);
+      response.end(({ '/ui': uiHtml, '/notices': noticeHtml, '/ui-notices': uiNoticeHtml, '/glass': glassHtml, '/packages/studio/fixtures/style-library.html': studioStylesHtml })[pathname] ?? studioHtml);
     }
   } catch (error) { response.writeHead(500); response.end(String(error)); }
 });
@@ -43,6 +45,73 @@ let browser, page;
 const box = async locator => { const value = await locator.boundingBox(); assert(value, 'Expected a visible control'); return value; };
 const settle = locator => locator.evaluate(async element => { await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))); });
 const close = (actual, expected, label) => assert(Math.abs(actual - expected) < .1, `${label}: ${actual} versus ${expected}`);
+const buttonAppearance = locator => locator.evaluate(node => {
+  const style = getComputedStyle(node);
+  return {
+    background: style.backgroundImage, fill: style.backgroundColor, edge: style.borderTopColor,
+    radius: style.borderRadius, height: style.height, ink: style.color, shadow: style.boxShadow,
+  };
+});
+
+async function checkLibraryExamples(){
+  const primaryStyles = {};
+  await page.setViewportSize({width:990,height:960});
+  await page.goto(url+'/ui?tab=states');
+  const primary=page.getByRole('group',{name:'按钮状态'}).getByRole('button',{name:'导出',exact:true});
+  for (const theme of ['dark','light']){
+    await settle(primary);
+    const actionStyle=await buttonAppearance(primary);
+    primaryStyles[theme]=actionStyle;
+    assert.equal(actionStyle.background,'none');
+    assert.equal(actionStyle.fill,'rgba(255, 106, 26, 0.1)');
+    await page.getByRole('tab',{name:'编辑控件'}).click();
+    const color=page.getByLabel('自定义色',{exact:true});
+    const face=page.locator('[data-slot="color-picker"] > span');
+    const rainbow=await face.evaluate(node=>getComputedStyle(node).backgroundImage);
+    assert.match(rainbow,/linear-gradient.*255, 60, 56.*22, 156, 255.*255, 69, 181/);
+    await color.fill('#3377ff');
+    assert.equal(await color.inputValue(),'#3377ff');
+    assert.equal(await page.locator('[data-slot="color-picker"]').getAttribute('data-selected'),'true');
+    assert.equal(await face.evaluate(node=>getComputedStyle(node).backgroundImage),rainbow);
+    assert.equal(await page.getByText('依然保留',{exact:true}).count(),0);
+    assert.equal(await page.getByText('自动解决',{exact:true}).count(),0);
+    const diagnostic=page.getByRole('alert');
+    await page.getByRole('button',{name:'收起诊断'}).click();
+    await diagnostic.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:/展开诊断/}).click();
+    await diagnostic.waitFor();
+    await page.getByRole('tab',{name:'Studio 实例'}).click();
+    const examples=page.frameLocator('iframe[title="Studio 界面实例"]');
+    await examples.locator(`.style-examples[data-studio-theme="${theme}"]`).waitFor();
+    assert.deepEqual(await buttonAppearance(examples.getByRole('button',{name:'导出',exact:true})),actionStyle);
+    assert.equal(await examples.getByRole('progressbar').getAttribute('aria-valuenow'),'48');
+    assert.equal(await examples.getByRole('checkbox',{name:'保留'}).getAttribute('aria-checked'),'true');
+    await examples.getByRole('checkbox',{name:'保留'}).click();
+    assert.equal(await examples.getByRole('checkbox',{name:'保留'}).getAttribute('aria-checked'),'false');
+    await examples.getByRole('button',{name:'关闭预览性能提示'}).click();
+    await examples.getByRole('note',{name:'预览性能提示'}).waitFor({state:'hidden'});
+    await examples.getByRole('button',{name:'重置提示'}).click();
+    await examples.getByRole('note',{name:'预览性能提示'}).waitFor();
+    await page.screenshot({path:resolve(output,`ui-${theme}-studio-examples.png`),fullPage:true});
+    await examples.getByRole('button',{name:'预览设置'}).click();
+    const settings=examples.getByRole('menu',{name:'预览设置'});
+    await settings.getByRole('menuitemcheckbox',{name:'逐帧慢放'}).click();
+    await examples.getByRole('note',{name:'预览性能提示'}).getByText(/预览卡顿/).waitFor();
+    await page.getByRole('tab',{name:'交互状态'}).click();
+    if(theme==='dark')await page.getByRole('button',{name:'切换到亮色'}).click();
+  }
+  await page.getByRole('tab',{name:'Studio 实例'}).click();
+  const narrow=page.frameLocator('iframe[title="Studio 界面实例"]');
+  await narrow.getByRole('heading',{name:'预览性能提示'}).waitFor();
+  for(const width of [640,628,390,320]){
+    await page.setViewportSize({width,height:1000});
+    assert(await narrow.locator('html').evaluate(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1),`Studio examples fit the gallery at ${width}px`);
+    const monitor=await box(narrow.locator('.style-monitor')),hud=await box(narrow.locator('.studio-stage-hud'));
+    assert(hud.x>=monitor.x && hud.x+hud.width<=monitor.x+monitor.width,`preview controls fit the sample at ${width}px`);
+  }
+  report.checks.push('primary actions match Studio in both themes, the palette keeps its gradient, and current export, marker and preview controls are interactive');
+  return primaryStyles;
+}
 
 async function checkZoom(group, label) {
   const thumb = group.getByRole('slider', { name: '时间线缩放', exact: true });
@@ -84,10 +153,11 @@ async function checkZoom(group, label) {
 
 async function checkNotices(path, source) {
   await page.goto(url + path);
+  const count = source === 'studio' ? 3 : 4;
   for (const theme of ['light', 'dark']) for (const size of ['wide', 'narrow']) {
     const fixture = page.getByTestId(`${theme}-${size}-notices`), frame = fixture.getByTestId('notice-frame');
     const viewport = frame.locator('[data-slot="notice-viewport"]'), cards = viewport.locator('[data-slot="notice"]');
-    await cards.last().waitFor(); assert.equal(await cards.count(), 4);
+    await cards.last().waitFor(); assert.equal(await cards.count(), count);
     const scene = await fixture.getByTestId('notice-scene').elementHandle();
     assert.equal(await scene.evaluate(element => element.querySelectorAll('[data-slot="notice"]').length), 0);
     const start = await box(viewport), bounds = await box(frame);
@@ -105,9 +175,11 @@ async function checkNotices(path, source) {
     await error.locator('pre').hover(); await page.mouse.wheel(0, 140); await page.waitForTimeout(80);
     assert.equal(await frame.getAttribute('data-scale'), scale, 'diagnostic scrolling must not zoom or pan the scene');
     if (source === 'studio') {
-      const noticeBounds = await box(viewport), controls = await box(frame.locator('.studio-view-controls'));
+      const noticeBounds = await box(viewport), controls = await box(frame.locator('.studio-stage-hud'));
+      const performance = frame.locator('.studio-stage-view > .studio-playback-notice');
+      assert.equal(await performance.isVisible(), false, 'performance hints yield to actionable errors');
       report.geometry.push({ label: `${theme} ${size} notice layout`, notices: noticeBounds, controls, frame: bounds });
-      assert(noticeBounds.y + noticeBounds.height <= controls.y, 'scrolling notices must leave monitor controls available');
+      assert(noticeBounds.y + noticeBounds.height <= controls.y + 1, 'scrolling notices must leave monitor controls available');
       await frame.getByRole('button', { name: '适合画布', exact: true }).click({ timeout: 5000 });
     }
     await error.locator('summary').click();
@@ -122,12 +194,18 @@ async function checkNotices(path, source) {
     assert.notEqual(afterTheme.background, cardStyle.background);
     assert.equal(await frame.getAttribute('data-mounts'), '1'); assert.equal(await frame.getAttribute('data-interactions'), '0');
     assert(await scene.evaluate(element => element.isConnected), 'theme and notice changes retain the scene');
-    await fixture.getByRole('button', { name: '关闭编辑提示', exact: true }).click(); assert.equal(await cards.count(), 3);
+    await fixture.getByRole('button', { name: '关闭编辑提示', exact: true }).click(); assert.equal(await cards.count(), count - 1);
+    if (source === 'studio') {
+      await error.getByRole('button', { name: '关闭', exact: true }).click();
+      const performance = await box(frame.locator('.studio-stage-view > .studio-playback-notice'));
+      const controls = await box(frame.locator('.studio-stage-hud'));
+      close(controls.y - performance.y - performance.height, 6, 'performance notice returns above the monitor controls');
+    }
     report.checks.push(`${source} ${theme} ${size}: themed unscaled stack, diagnostics/retry/copy/dismiss, scene identity and gesture isolation`);
   }
 }
 
-async function checkGlassOwnership() {
+async function checkGlassOwnership(primaryStyles) {
   const filter = locator => locator.evaluate(node => getComputedStyle(node).backdropFilter);
   const audit = async label => {
     const failures = await page.evaluate(() => {
@@ -149,6 +227,9 @@ async function checkGlassOwnership() {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(url + '/glass?mode=' + mode);
     if (theme === 'light') await page.getByRole('button', { name: '切换验收主题' }).click();
+    const exportButton = page.locator('.studio-top-actions').getByRole('button', { name: '导出', exact: true });
+    await settle(exportButton);
+    assert.deepEqual(await buttonAppearance(exportButton), primaryStyles[theme], label + ': the Studio export action uses the library button');
     const dock = page.locator('.studio-right-dock');
     if (!(await dock.isVisible())) await page.locator('[data-telemetry-id="dock.handle"]').click();
     const scene = await page.getByTestId('authored-glass').elementHandle();
@@ -420,10 +501,11 @@ try {
   const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
   assert(widths.scroll<=widths.client+1,'material gallery fits a narrow viewport');
   await page.screenshot({path:resolve(output,'ui-narrow-materials.png'),fullPage:true});
+  const primaryStyles = await checkLibraryExamples();
   await page.setViewportSize({width:1500,height:1000});
   await checkNotices('/ui-notices', 'ui');
   await checkNotices('/notices', 'studio');
-  await checkGlassOwnership();
+  await checkGlassOwnership(primaryStyles);
   assert.deepEqual(report.errors, []);
   report.status = 'passed';
 } catch (error) {

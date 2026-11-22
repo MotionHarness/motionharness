@@ -31,6 +31,7 @@
     "./tooltip": {"types": "./dist/components/tooltip.d.ts", "import": "./dist/components/tooltip.js"},
     "./dial": {"types": "./dist/components/dial.d.ts", "import": "./dist/components/dial.js"},
     "./field": {"types": "./dist/components/field.d.ts", "import": "./dist/components/field.js"},
+    "./panel": {"types": "./dist/components/panel.d.ts", "import": "./dist/components/panel.js"},
     "./panel-section": {"types": "./dist/components/panel-section.d.ts", "import": "./dist/components/panel-section.js"},
     "./notice": {"types": "./dist/components/notice.d.ts", "import": "./dist/components/notice.js"},
     "./meter": {"types": "./dist/components/meter.d.ts", "import": "./dist/components/meter.js"},

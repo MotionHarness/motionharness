@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {TemplateExperience, TemplatePreviewState} from '@motionharness/core/template-preview';
+import {Panel} from '@motionharness/ui/panel';
 import {Pause, Play, RefreshCw, Square} from 'lucide-react';
 import {useCommunity} from './context.js';
 import {useResource} from './hooks.js';
@@ -85,9 +86,9 @@ function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop
 export function Experience<Preview extends RuntimePreview>({coverUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
   const {t} = useCommunity();
   const [active, setActive] = useState(false);
-  return <section className="hub-experience panel" aria-label={t('模板在线体验')}>
+  return <Panel asChild><section className="hub-experience" aria-label={t('模板在线体验')}>
     {active ? <ActiveExperience load={load} onRuntime={onRuntime} stop={() => setActive(false)}/>
       : <div className="hub-experience-cover">{coverUrl && <img src={coverUrl} alt={title} referrerPolicy="no-referrer"/>}
         <button data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t(login ? '登录后体验' : '开始体验')}</button></div>}
-  </section>;
+  </section></Panel>;
 }

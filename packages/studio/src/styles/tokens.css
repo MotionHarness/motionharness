@@ -69,8 +69,8 @@
   --studio-glass-edge:var(--mh-ui-glass-edge);
   --studio-thread:var(--mh-ui-thread);
   --studio-marker-confirm-light: drop-shadow(0 0 9px rgb(255 106 26 / .9));
-  --studio-action-glow: 0 0 12px rgba(255,106,26,.14);
-  --studio-action-hover-glow: 0 0 18px rgba(255,106,26,.26);
+  --studio-action-glow: var(--mh-ui-primary-shadow);
+  --studio-action-hover-glow: var(--mh-ui-primary-hover-shadow);
   --studio-glass-sheen:var(--mh-ui-glass-sheen);
   --studio-glass-lift:var(--mh-ui-glass-lift);
 }
@@ -79,7 +79,6 @@
   --studio-action-bottom: var(--mh-ui-action-bottom);
   --studio-action-edge: var(--mh-ui-action-edge);
   --studio-action-highlight: var(--mh-ui-action-highlight);
-  --studio-action-shadow: var(--mh-ui-action-shadow);
   --studio-action-top: var(--mh-ui-action-top);
   --studio-background: var(--studio-bg);
   --studio-border: var(--studio-line-2);
@@ -196,8 +195,6 @@
   --studio-glass-dense:var(--mh-ui-glass-dense);
   --studio-glass-caption:var(--mh-ui-glass-caption);
   --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
-  --studio-action-glow: none;
-  --studio-action-hover-glow: none;
   --studio-marker-edge-ink: #101923;
   --studio-glass-edge:var(--mh-ui-glass-edge);
   --studio-thread:var(--mh-ui-thread);
