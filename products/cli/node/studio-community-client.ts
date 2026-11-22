@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, matchesVersion, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type HubAccount = {userId: string; externalSourceLinksAllowed: boolean; publicName?: string | null};
@@ -86,14 +86,14 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     async template({templateId, versionId, signal}) {
       const row = await get('hub/template', {templateId}, signal), latest = card(row);
       if (latest.id !== templateId) return invalid();
-      if (!versionId || versionId === latest.versionId) {
+      if (!versionId || matchesVersion(versionId, latest)) {
         return {...latest, ...details(record(row.version)), latestVersionId:latest.versionId};
       }
       const historical = await get('hub/template-version', {templateId,versionId}, signal), selected = version(historical);
-      if (selected.id !== versionId || selected.templateId !== templateId) return invalid();
+      if (!matchesVersion(versionId, {versionId:selected.id, versionNumber:selected.versionNumber}) || selected.templateId !== templateId) return invalid();
       return {...latest, ...details(historical), latestVersionId:latest.versionId,
         author:historical.authorName == null ? '' : text(historical.authorName,200),
-        versionId, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
+        versionId:selected.id, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
         coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl)};
     },
     async experienceRuntime({templateId, versionId, sourceSha256, manifestSha256, signal}): Promise<RuntimePreview> {

@@ -16,7 +16,7 @@ export type DetailAccount = {userId?: string; identityKey?: string | number} | n
 
 function Detail({client, template, account, renderPrimary, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderPrimary?: DetailExtension; renderExtra?: DetailExtension; refresh: () => void}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal, readRequirements, saveRequirements} = useCommunity();
-  const fixedUrl = fixedTemplateUrl(template.id, template.versionId, siteOrigin);
+  const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
   const [request, setRequest] = useState(() => readRequirements ? readRequirements(fixedUrl) ?? '' : readTemplateRequest(fixedUrl));
   const [copied, setCopied] = useState<'agent' | 'share' | 'command' | null>(null);
   const [clipboardFallback, setClipboardFallback] = useState<string | null>(null);
@@ -37,7 +37,7 @@ function Detail({client, template, account, renderPrimary, renderExtra, refresh}
   const requireLogin = account === null ? requestLogin ?? (() => setLogin(true)) : undefined;
   if (login && account === null && renderLogin) {
     return <><button data-telemetry-id="studio.community.detail.back-from-login" className="hub-text-link hub-back" onClick={() => setLogin(false)}><ArrowLeft size={14}/>{t('返回模板详情')}</button>
-      {renderLogin(templateLink(template.id, template.versionId))}</>;
+      {renderLogin(templateLink(template.id, template.versionNumber))}</>;
   }
   async function download() {
     if (!account) return;
@@ -79,7 +79,7 @@ function Detail({client, template, account, renderPrimary, renderExtra, refresh}
           {template.attribution && <div><dt>{t(template.author ? '素材署名' : '署名')}</dt><dd>{template.attribution}</dd></div>}
           {template.externalSourceUrl && <div><dt>{t('外部来源链接')}</dt><dd><a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></dd></div>}
         </dl>
-        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id, template.latestVersionId))}>{t('查看最新版本')}</a></p>}
+        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
         {renderPrimary?.(template, refresh)}
         <label className="hub-template-request">{t('你想怎么改？')}<textarea data-telemetry-id="studio.community.detail.requirements" maxLength={4000} value={request} rows={3} onChange={event => {
           const value = event.target.value;

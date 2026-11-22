@@ -24,7 +24,7 @@ export function FavoritesPage({client, userId}: {client: CommunityClient; userId
     {resource.kind === 'ready' && <>
       {!resource.value.items.length && !resource.value.unavailableTemplateIds.length && <Empty title={t('还没有收藏模板')}><CatalogLink/></Empty>}
       <div className="hub-grid">{resource.value.items.map(template => <article key={template.id}>
-        <a className="hub-template-card" href={href(templateLink(template.id, template.versionId))}>
+        <a className="hub-template-card" href={href(templateLink(template.id, template.versionNumber))}>
           <div className="hub-cover"><img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/></div>
           <div className="hub-card-title"><h2>{template.title}</h2><TypeBadge type={template.projectType}/></div>
         </a>

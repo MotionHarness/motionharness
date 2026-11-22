@@ -58,3 +58,26 @@ it('places host primary actions before the requirements and host extras after th
   expect(primary.compareDocumentPosition(requirements) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(requirements.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+it('links fixed versions by their number and still recognizes an older version ID', async () => {
+  const {matchesVersion, templateLink, fixedTemplateUrl} = await import('../src/template-community/index.js');
+  expect(templateLink('qXD96Wq4', 3)).toBe('/templates/t/qXD96Wq4/?version=3');
+  expect(templateLink('qXD96Wq4')).toBe('/templates/t/qXD96Wq4/');
+  expect(fixedTemplateUrl('qXD96Wq4', 1, 'https://motionharness.top')).toBe('https://motionharness.top/templates/t/qXD96Wq4/?version=1');
+  const version = {versionId: 'R9ipT3mn', versionNumber: 2};
+  expect(['2', 'R9ipT3mn'].map(value => matchesVersion(value, version))).toEqual([true, true]);
+  expect(['1', '02', 'other'].map(value => matchesVersion(value, version))).toEqual([false, false, false]);
+});
+
+it('builds the Agent handoff and detail links from the version number', async () => {
+  const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
+  const writeText = vi.fn(async () => {});
+  Object.assign(navigator, {clipboard: {writeText}});
+  render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={null}/>
+  </CommunityProvider>);
+  fireEvent.click(await screen.findByRole('button', {name: '复制给 Agent'}));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+  expect(writeText.mock.lastCall?.[0]).toContain('https://motionharness.com/templates/t/sample/?version=2');
+  expect(writeText.mock.lastCall?.[0]).not.toContain('sample-v2');
+});

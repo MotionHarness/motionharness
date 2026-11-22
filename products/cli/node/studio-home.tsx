@@ -8,7 +8,7 @@ import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityProvider, DetailPage, FavoritesPage, Loading, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityProvider, DetailPage, FavoritesPage, Loading, matchesVersion, parseTemplateDetail, templateLink, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
@@ -62,7 +62,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [launch,setLaunch] = useState<'create'|'open'|'import'|null>(null);
   const [openError,setOpenError] = useState('');
   const [opening,setOpening] = useState('');
-  const [latestVersions,setLatestVersions] = useState<Record<string,string>>({});
+  const [latestVersions,setLatestVersions] = useState<Record<string,{versionId:string;versionNumber:number}>>({});
   const [auth,setAuth] = useState<Auth>(signedOut);
   const [authLoaded,setAuthLoaded] = useState(false);
   const [templateImport,setTemplateImport] = useState<LocalTemplateIntent>();
@@ -174,7 +174,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     // The project list is local. A late or failed update check never blocks it.
     void Promise.allSettled(ids.map(templateId=>client.template({templateId,signal:controller.signal})))
       .then(results=>{if(!controller.signal.aborted)setLatestVersions(Object.fromEntries(results.flatMap((result,index)=>
-        result.status==='fulfilled'&&result.value.id===ids[index] ? [[ids[index],result.value.latestVersionId??result.value.versionId]] : [])));});
+        result.status==='fulfilled'&&result.value.id===ids[index] ? [[ids[index],{versionId:result.value.versionId,versionNumber:result.value.versionNumber}]] : [])));});
     return()=>controller.abort();
   },[client,state,tab]);
 
@@ -343,8 +343,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
           return <li key={project.directory}>
           <span><strong>{project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory}</strong><small>{project.directory}</small></span>
           <div className="home-actions">
-            {pinned&&latest&&latest!==pinned.versionId&&<Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" onClick={()=>{
-              location.assign(communityHref('/templates/t/'+encodeURIComponent(pinned.templateId)+'/?version='+encodeURIComponent(latest)));
+            {pinned&&latest&&!matchesVersion(String(pinned.versionId),latest)&&<Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" onClick={()=>{
+              location.assign(communityHref(templateLink(pinned.templateId,latest.versionNumber)));
             }}>{copy('有新版模板','New template version')}</Button>}
             <Button data-telemetry-id="studio.home.open-recent" variant="outline" disabled={Boolean(opening)} onClick={()=>void openRecent(project.directory)}>{opening===project.directory ? copy('正在打开…','Opening…') : copy('打开','Open')}</Button>
           </div>
