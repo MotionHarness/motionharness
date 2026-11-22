@@ -43,3 +43,18 @@ it('retains the requirements for a fixed template and ignores a VMG grant from a
   expect(screen.queryByText('重新打开下载')).toBeNull();
   expect((screen.getByRole('textbox', {name: '你想怎么改？'}) as HTMLTextAreaElement).value).toBe('改成蓝色');
 });
+
+it('places host primary actions before the requirements and host extras after the built-in actions', async () => {
+  const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
+  render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={null}
+      renderPrimary={template => <a href={`/edit/${template.id}`}>primary action</a>}
+      renderExtra={() => <button>extra action</button>}/>
+  </CommunityProvider>);
+  const primary = await screen.findByRole('link', {name: 'primary action'});
+  const requirements = screen.getByRole('textbox', {name: '你想怎么改？'});
+  const extra = screen.getByRole('button', {name: 'extra action'});
+  expect(primary.getAttribute('href')).toBe('/edit/sample');
+  expect(primary.compareDocumentPosition(requirements) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(requirements.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

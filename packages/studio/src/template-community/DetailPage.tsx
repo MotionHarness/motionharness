@@ -14,7 +14,7 @@ type DetailExtension = (template: TemplateDetail, refresh: () => void) => ReactN
 /** undefined while the session loads; null when signed out. */
 export type DetailAccount = {userId?: string; identityKey?: string | number} | null | undefined;
 
-function Detail({client, template, account, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderExtra?: DetailExtension; refresh: () => void}) {
+function Detail({client, template, account, renderPrimary, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderPrimary?: DetailExtension; renderExtra?: DetailExtension; refresh: () => void}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal, readRequirements, saveRequirements} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionId, siteOrigin);
   const [request, setRequest] = useState(() => readRequirements ? readRequirements(fixedUrl) ?? '' : readTemplateRequest(fixedUrl));
@@ -80,6 +80,7 @@ function Detail({client, template, account, renderExtra, refresh}: {client: Comm
           {template.externalSourceUrl && <div><dt>{t('外部来源链接')}</dt><dd><a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></dd></div>}
         </dl>
         {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id, template.latestVersionId))}>{t('查看最新版本')}</a></p>}
+        {renderPrimary?.(template, refresh)}
         <label className="hub-template-request">{t('你想怎么改？')}<textarea data-telemetry-id="studio.community.detail.requirements" maxLength={4000} value={request} rows={3} onChange={event => {
           const value = event.target.value;
           setRequest(value);
@@ -110,9 +111,10 @@ function Detail({client, template, account, renderExtra, refresh}: {client: Comm
     </div></>;
 }
 
-export function DetailPage({client, templateId, versionId, account, renderExtra}: {client: CommunityClient; templateId: string; versionId?: string; account: DetailAccount; renderExtra?: DetailExtension}) {
+/** `renderPrimary` places host actions first in the action column; `renderExtra` appends them after the built-in actions. */
+export function DetailPage({client, templateId, versionId, account, renderPrimary, renderExtra}: {client: CommunityClient; templateId: string; versionId?: string; account: DetailAccount; renderPrimary?: DetailExtension; renderExtra?: DetailExtension}) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
   if (resource.kind === 'loading') return <Loading/>;
   if (resource.kind === 'error') return <ErrorNotice error={resource.error} retry={reload}/>;
-  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderExtra={renderExtra} refresh={reload}/>;
+  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderPrimary={renderPrimary} renderExtra={renderExtra} refresh={reload}/>;
 }
