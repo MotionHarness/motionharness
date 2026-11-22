@@ -57,13 +57,21 @@ async function checkLibraryExamples(){
   const primaryStyles = {};
   await page.setViewportSize({width:990,height:960});
   await page.goto(url+'/ui?tab=states');
-  const primary=page.getByRole('group',{name:'按钮状态'}).getByRole('button',{name:'导出',exact:true});
+  const buttons=page.getByRole('group',{name:'按钮状态'});
+  const primary=buttons.getByRole('button',{name:'导出',exact:true});
+  const filled=buttons.getByRole('button',{name:'加入内测群',exact:true});
   for (const theme of ['dark','light']){
+    await page.mouse.move(0,0);
     await settle(primary);
     const actionStyle=await buttonAppearance(primary);
     primaryStyles[theme]=actionStyle;
     assert.equal(actionStyle.background,'none');
     assert.equal(actionStyle.fill,'rgba(255, 106, 26, 0.1)');
+    const filledStyle=await buttonAppearance(filled);
+    assert.equal(filledStyle.background,'linear-gradient(rgb(244, 119, 32), rgb(232, 96, 15))');
+    assert.equal(filledStyle.ink,'rgb(255, 255, 255)');
+    await filled.hover();
+    assert.equal((await buttonAppearance(filled)).background,'linear-gradient(rgb(255, 133, 48), rgb(239, 105, 21))');
     await page.getByRole('tab',{name:'编辑控件'}).click();
     const color=page.getByLabel('自定义色',{exact:true});
     const face=page.locator('[data-slot="color-picker"] > span');
@@ -100,6 +108,11 @@ async function checkLibraryExamples(){
     await page.getByRole('tab',{name:'交互状态'}).click();
     if(theme==='dark')await page.getByRole('button',{name:'切换到亮色'}).click();
   }
+  const glowAnimation=()=>filled.evaluate(node=>getComputedStyle(node,'::after').animationName);
+  assert.equal(await glowAnimation(),'mh-ui-solid-glow');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await glowAnimation(),'none');
+  await page.emulateMedia({reducedMotion:null});
   await page.getByRole('tab',{name:'Studio 实例'}).click();
   const narrow=page.frameLocator('iframe[title="Studio 界面实例"]');
   await narrow.getByRole('heading',{name:'预览性能提示'}).waitFor();
@@ -109,7 +122,7 @@ async function checkLibraryExamples(){
     const monitor=await box(narrow.locator('.style-monitor')),hud=await box(narrow.locator('.studio-stage-hud'));
     assert(hud.x>=monitor.x && hud.x+hud.width<=monitor.x+monitor.width,`preview controls fit the sample at ${width}px`);
   }
-  report.checks.push('primary actions match Studio in both themes, the palette keeps its gradient, and current export, marker and preview controls are interactive');
+  report.checks.push('Studio primary and filled website actions render in both themes, the palette keeps its gradient, and current Studio controls are interactive');
   return primaryStyles;
 }
 

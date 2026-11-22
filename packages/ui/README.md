@@ -38,8 +38,9 @@ forms and template experiences. It supplies a fine border, neutral background,
 article or form. The page supplies padding and layout.
 
 `Button` uses the same orange outline and tinted fill for a primary action in
-Studio and the standalone UI examples. Use `variant="outline"` for a neutral
-action, `ghost` for a quiet action, and `destructive` for deletion.
+Studio and the standalone UI examples. `variant="solid"` supplies the filled
+orange action used by the website's community entry. Use `variant="outline"`
+for a neutral action, `ghost` for a quiet action, and `destructive` for deletion.
 
 ## Glass and drawing details
 

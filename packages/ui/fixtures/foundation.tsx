@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Users } from "lucide-react";
 import { UiProvider, UiSurface, type UiTheme } from "@motionharness/ui/provider";
 import { Button } from "@motionharness/ui/button";
 import { ButtonGroup } from "@motionharness/ui/button-group";
@@ -55,7 +56,7 @@ function App() {
             <TabsContent value="inputs"><div style={{ display: "grid", gap: 14, paddingTop: 18 }}><Input aria-label="标题" defaultValue="让想法动起来"/><Textarea aria-label="说明" defaultValue="在任意 React 模块使用 MotionHarness UI"/><Select value={selected} onValueChange={setSelected}><SelectTrigger aria-label="入场方向"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="left">从左</SelectItem><SelectItem value="right">从右</SelectItem></SelectContent></Select><Slider aria-label="强度" value={amount} onValueChange={setAmount} min={0} max={100}/><label><Checkbox defaultChecked/> 显示标题</label><label><Switch checked={loop} onCheckedChange={setLoop}/> 循环</label></div></TabsContent>
             <TabsContent value="states"><div style={{ display: "grid", gap: 18, paddingTop: 18 }}>
               <div className="style-library-buttons" role="group" aria-label="按钮状态">
-                <Button>导出</Button><Button variant="outline">设置</Button><Button variant="ghost">取消</Button><Button variant="destructive">删除</Button><Button disabled>不可用</Button>
+                <Button>导出</Button><Button variant="solid"><Users size={15}/>加入内测群</Button><Button variant="outline">设置</Button><Button variant="ghost">取消</Button><Button variant="destructive">删除</Button><Button disabled>不可用</Button>
               </div>
               <div data-testid="compact-instruments" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
                 <Button variant="outline" size="icon-sm" aria-label="紧凑图标按钮">＋</Button>

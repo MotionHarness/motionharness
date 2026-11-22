@@ -14,7 +14,7 @@
  :is([data-slot="button"],[data-mh-button]){height:var(--mh-ui-control-height);gap:var(--mh-ui-control-gap);border-radius:var(--mh-ui-control-radius);font-size:12px;font-weight:500;letter-spacing:.01em;text-shadow:none;transition:background-color .14s var(--mh-ui-ease),color .14s,border-color .14s,box-shadow .2s var(--mh-ui-ease)}
  :is([data-slot="button"],[data-mh-button])[data-size]{border-radius:var(--mh-ui-control-radius)}
  :is([data-slot="button"],[data-mh-button]):where(:not([data-variant="ghost"]):not([data-variant="link"])){border:var(--mh-ui-control-border-width) solid var(--mh-ui-border);background:var(--mh-ui-field);box-shadow:none;color:var(--mh-ui-foreground)}
- :is([data-slot="button"],[data-mh-button]):where(:not([data-variant="ghost"]):not([data-variant="link"])):hover:not(:disabled){border-color:var(--mh-ui-line-strong);background:rgb(var(--mh-ui-neutral) / .075)}
+ :is([data-slot="button"],[data-mh-button]):where(:not([data-variant="ghost"]):not([data-variant="link"])):hover:not(:disabled,[data-variant="solid"]){border-color:var(--mh-ui-line-strong);background:rgb(var(--mh-ui-neutral) / .075)}
  :is([data-slot="button"],[data-mh-button])[data-variant="default"]{border-color:rgb(255 106 26 / .62);background:rgb(255 106 26 / .1);color:light-dark(#923807,#ffb187);font-weight:600;box-shadow:var(--mh-ui-primary-shadow)}
  :is([data-slot="button"],[data-mh-button])[data-variant="default"]>svg{color:light-dark(#a33f08,var(--mh-ui-primary))}
  :is([data-slot="button"],[data-mh-button])[data-variant="default"]:hover:not(:disabled){border-color:rgb(255 106 26 / .62);background:rgb(255 106 26 / .18);color:var(--mh-ui-highlight);box-shadow:var(--mh-ui-primary-hover-shadow)}
@@ -23,7 +23,7 @@
  :is([data-slot="button"],[data-mh-button])[data-variant="ghost"]{border:var(--mh-ui-control-border-width) solid transparent;background:transparent;color:var(--mh-ui-muted)}
  :is([data-slot="button"],[data-mh-button])[data-variant="ghost"]:hover:not(:disabled){background:var(--mh-ui-hover);color:var(--mh-ui-foreground)}
  :is([data-slot="button"],[data-mh-button])[data-variant="link"]{color:var(--mh-ui-focus)}
- :is([data-slot="button"],[data-mh-button]):active:not(:disabled){transform:none;box-shadow:none;background:rgb(var(--mh-ui-neutral) / .1)}
+ :is([data-slot="button"],[data-mh-button]):active:not(:disabled,[data-variant="solid"]){transform:none;box-shadow:none;background:rgb(var(--mh-ui-neutral) / .1)}
  :is([data-slot="button"],[data-mh-button])[data-variant="default"]:active:not(:disabled){background:rgb(255 106 26 / .24);box-shadow:var(--mh-ui-primary-hover-shadow)}
  :is([data-slot="button"],[data-mh-button]):disabled{opacity:.38}
  :is([data-slot="button"],[data-mh-button])[data-variant="default"]:disabled{border-color:var(--mh-ui-border);background:transparent;color:var(--mh-ui-muted);box-shadow:none}
@@ -102,6 +102,24 @@
  [data-slot="fader-readout"]{font-family:var(--mh-ui-mono)}
  [data-slot="panel-section"]{border-color:var(--mh-ui-line);background:transparent}
  [data-slot="panel-heading"]{background:transparent;box-shadow:none}
+}
+
+/* The filled accent is available to standalone navigation and promotional actions. */
+[data-slot="button"][data-variant="solid"]:not(:where([data-mh-scene],[data-mh-scene] *)){
+ position:relative;border-color:transparent;border-radius:6px;background:linear-gradient(#f47720,#e8600f);color:#fff;
+ box-shadow:0 0 0 1px #ff8a3d,0 6px 18px -8px #ff6a1a99;font-weight:500
+}
+[data-slot="button"][data-variant="solid"]:not(:where([data-mh-scene],[data-mh-scene] *)):is(:hover,:active):not(:disabled){
+ background:linear-gradient(#ff8530,#ef6915)
+}
+[data-slot="button"][data-variant="solid"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *))::after{
+ content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+ box-shadow:0 0 0 1px #ffa264,0 8px 26px -6px #ff6a1aee,0 0 22px #ff6a1a66;
+ animation:mh-ui-solid-glow 2.8s ease-in-out infinite;will-change:opacity
+}
+@keyframes mh-ui-solid-glow{0%,100%{opacity:0}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+ [data-slot="button"][data-variant="solid"]:not(:disabled,:where([data-mh-scene],[data-mh-scene] *))::after{animation:none}
 }
 
 /* Overlays unfold from their trigger; dialogs use the opener measured by DialogContent. */
