@@ -30,7 +30,7 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
     return route.fulfill({json:{items:[{...template,version:{id,templateId,title,version,state,projectType}}],nextCursor:null}});
    }
    case 'hub/template': return route.fulfill({json:template});
-   case 'hub/template-version': assert.equal(body.versionId,version.id);return route.fulfill({json:{...version,coverUrl:template.coverUrl}});
+   case 'hub/template-version': assert.equal(body.versionId,String(version.version));return route.fulfill({json:{...version,coverUrl:template.coverUrl}});
    case 'account/status':return route.fulfill({json:auth});
    case 'account/login':auth={status:'authorization_pending',interval:1,verificationUri:'https://motionharness.top/',userCode:'CODE'};
     return route.fulfill({json:auth});
@@ -41,7 +41,7 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
    case 'hub/favorite':assert.equal(body.credentialId,'credential-a');return route.fulfill({json:{saved:body.saved}});
    case 'hub/download':downloads++;assert.equal(body.credentialId,'credential-a');grantStarted();await holdOld;return route.fulfill({json:{url:new URL('unexpected-download',home.url).href}});
    case 'project/pick-path':assert.equal(body.kind,'destination');return route.fulfill({json:{path:'/independent/new-project'}});
-   case 'hub/import':imports++;assert.match(body.link,new RegExp('version='+version.id));assert.equal(body.credentialId,'credential-b');
+   case 'hub/import':imports++;assert.match(body.link,new RegExp('\\?version='+version.version+'$'));assert.equal(body.credentialId,'credential-b');
     assert.equal(body.directory,'/independent/new-project');
     return route.fulfill({json:{directory:body.directory,openError:'Simulated Studio launch failure'}});
    default:return route.continue();
@@ -52,11 +52,11 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.getByRole('heading',{name:'Newest snow'}).waitFor();
  await page.goBack();
  await page.getByRole('link',{name:/Newest snow/}).waitFor();
- await page.goto(home.url+'?tab=community&template='+templateId+'&version='+version.id+'&lang=en');
+ await page.goto(home.url+'?tab=community&template='+templateId+'&version='+version.version+'&lang=en');
  await page.getByRole('heading',{name:version.title}).waitFor();
  await page.getByRole('textbox',{name:'What would you like to change?'}).fill('Make the snow quieter.');
  await page.getByRole('button',{name:'Copy for Agent',exact:true}).click();
- assert.match(await page.evaluate(()=>window.copied),new RegExp('https://motionharness\\.top/templates/t/'+template.id+'/?\\?version='+version.id));
+ assert.match(await page.evaluate(()=>window.copied),new RegExp('https://motionharness\\.top/templates/t/'+template.id+'/?\\?version='+version.version+'\\b'));
  assert.match(await page.evaluate(()=>window.copied),/mh hub import/);
  assert.match(await page.evaluate(()=>window.copied),/Make the snow quieter/);
  assert.equal(imports+downloads,0);

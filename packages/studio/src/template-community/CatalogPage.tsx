@@ -27,7 +27,7 @@ export function CatalogPage({client}: {client: CommunityClient}) {
     {resource.kind === 'error' && <ErrorNotice error={resource.error} retry={reload}/>}
     {resource.kind === 'ready' && <>
       {resource.value.items.length === 0 ? <Empty title={t(query.q || query.projectType ? '没有找到符合条件的模板' : '还没有公开模板')}><p>{t('试试其他关键词，或投稿你的第一个作品。')}</p></Empty>
-        : <div className="hub-grid">{resource.value.items.map(template => <a className="hub-template-card" key={template.versionId} href={href(templateLink(template.id, template.versionId))}>
+        : <div className="hub-grid">{resource.value.items.map(template => <a className="hub-template-card" key={template.versionId} href={href(templateLink(template.id, template.versionNumber))}>
           <div className="hub-cover"><img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/></div>
           <div className="hub-card-title"><h2>{template.title}</h2><TypeBadge type={template.projectType}/></div>{template.author && <p className="hub-card-author">{template.author}</p>}
         </a>)}</div>}

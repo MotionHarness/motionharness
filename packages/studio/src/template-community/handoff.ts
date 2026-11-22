@@ -1,8 +1,8 @@
 import type {CommunityTranslation} from './context.js';
 import {templateLink} from './routes.js';
 
-export function fixedTemplateUrl(templateId: string, versionId: string, siteOrigin = location.origin): string {
-  return new URL(templateLink(templateId, versionId), siteOrigin).href;
+export function fixedTemplateUrl(templateId: string, version: number | string, siteOrigin = location.origin): string {
+  return new URL(templateLink(templateId, version), siteOrigin).href;
 }
 
 export function openTemplateInStudioCommand(url: string, requirements: string, powershell: boolean): string {

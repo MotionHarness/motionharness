@@ -4,6 +4,12 @@ export function parseTemplateDetail(url: URL): {templateId: string; versionId?: 
   return {templateId, versionId: url.searchParams.get('version') || undefined};
 }
 
-export function templateLink(templateId: string, versionId?: string): string {
-  return `/templates/t/${encodeURIComponent(templateId)}/${versionId ? `?version=${encodeURIComponent(versionId)}` : ''}`;
+/** `version` is the version number within the template; links never carry version IDs. */
+export function templateLink(templateId: string, version?: number | string): string {
+  return `/templates/t/${encodeURIComponent(templateId)}/${version ? `?version=${encodeURIComponent(String(version))}` : ''}`;
+}
+
+/** A `?version=` value names a version by its number; an ID is still accepted for older links. */
+export function matchesVersion(requested: string, version: {versionId: string; versionNumber: number}): boolean {
+  return requested === version.versionId || requested === String(version.versionNumber);
 }
