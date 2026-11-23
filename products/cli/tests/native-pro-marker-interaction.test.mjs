@@ -65,6 +65,11 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  await control(page,'markers.point').click();await point(.04,.05);
  const draft=page.locator('[data-pending] .studio-point-note');await draft.waitFor();
  const ordinaryInput=draft.getByRole('textbox',{name:'AI 标记评论'});
+ await draft.getByText('范围',{exact:true}).click();
+ assert(await draft.isVisible(),'clicking the range label keeps the empty draft open');
+ assert.equal(await draft.getByRole('checkbox',{name:'范围'}).getAttribute('aria-checked'),'true');
+ await draft.locator('.studio-point-note-body').click({position:{x:7,y:7}});
+ assert(await draft.isVisible(),'clicking the note padding keeps the empty draft open');
  await ordinaryInput.fill('Ordinary note at the edge');
  await page.setViewportSize({width:390,height:800});
  await f.until(async()=>{const box=await draft.boundingBox();return box&&box.x>=15&&box.x+box.width<=375;},'ordinary draft also follows the narrow bounds');
@@ -73,6 +78,7 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  await draft.locator('[data-telemetry-id="markers.compose.save"]').click();await draft.waitFor({state:'detached'});
  await page.setViewportSize({width:1280,height:800});
  const ordinary=await f.until(async()=>Object.values((await state()).document.timeMarkers??{}).find(marker=>marker.notes==='Ordinary note at the edge'),'ordinary note saved');
+ assert(ordinary.end>ordinary.start,'the range chosen before typing is saved with the note');
  await page.locator(`.studio-canvas-marker[data-time-marker-id="${ordinary.id}"] .studio-mark-body`).click();
  const quick=control(page,'markers.quick-edit');await quick.locator('.studio-point-note').waitFor();assert.equal(await quick.getByRole('textbox',{name:'AI 标记评论'}).inputValue(),'Ordinary note at the edge');
  await quick.locator('[data-telemetry-id="markers.compose.delete"]').click();await quick.waitFor({state:'detached'});

@@ -266,7 +266,8 @@ export function PointNote({locked,pending,onCancelPending,submit,access,types,on
  // the note stands in the point's own (zero-sized) box
  useLayoutEffect(()=>{point.current=element.current?.element?.parentElement??null;},[]);
  useTimelineLink(!locked,point,draftMark,{glass:body,delay:.45});
- return <MarkerNote ref={element} color={pending.color} close={onCancelPending} onBlur={leaveEmpty(composer,pending,onCancelPending)}>
+ // Keep focus inside the draft when clicking a label or blank space in the note.
+ return <MarkerNote ref={element} color={pending.color} close={onCancelPending} tabIndex={-1} onBlur={leaveEmpty(composer,pending,onCancelPending)}>
   <PointNoteBody composer={composer} number={pending.number} color={pending.color} types={types} onTypeChange={onTypeChange} locked={locked} onCancel={onCancelPending} access={access} bodyRef={body}/>
  </MarkerNote>;
 }
