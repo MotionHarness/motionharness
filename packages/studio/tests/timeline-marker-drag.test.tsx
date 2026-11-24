@@ -10,6 +10,66 @@ import {createStudioSession} from '../src/studio/session.js';
 import {createPlaybackController} from '../src/studio/playback.js';
 
 afterEach(() => {cleanup(); vi.useRealTimers(); vi.unstubAllGlobals();});
+
+it.each(['point','selection','range end'] as const)('follows a parked %s drag through a zoomed timeline and saves at the scrolled position',async kind=>{
+ const frames=new Map<number,FrameRequestCallback>();let frame=0;
+ vi.useFakeTimers();
+ vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
+ vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>{frames.set(++frame,callback);return frame;});
+ vi.stubGlobal('cancelAnimationFrame',(id:number)=>frames.delete(id));
+ const schema=discoverComposition(defineComposition({id:'marker-edge',width:100,height:100,fps:30,duration:10,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
+ const selection=kind==='selection',start=selection?2.75:.75,end=kind==='point'?undefined:start+.65;
+ let saved=editCompositionMarkers(createCompositionDocument(schema),schema,{operation:'upsert',expectedRevision:0,markers:[
+  {id:'drag',start,end,label:'Dragged'},{id:'other',start:2.4,label:'Other'},
+ ]});
+ const session=createStudioSession(saved,schema,'build',createPlaybackController({duration:10}));
+ session.dispatch({type:'timeline',operation:{type:'resize',width:200}});
+ session.dispatch({type:'timeline',operation:{type:'zoom',pixelsPerSecond:100,anchorPixel:0}});
+ if(selection){
+  session.dispatch({type:'timeline',operation:{type:'scroll',delta:200}});
+  session.dispatch({type:'select',markers:[{id:'drag',occurrenceTime:start},{id:'other',occurrenceTime:2.4}]});
+ }
+ const command=vi.fn(async(body:Record<string,unknown>)=>{
+  saved=editCompositionMarkers(saved,schema,body as Parameters<typeof editCompositionMarkers>[2]);
+  session.sync(saved,schema,'build');
+  return {document:saved};
+ });
+ function Harness(){
+  const {selection,timeline}=useSyncExternalStore(session.subscribe,session.read,session.read);
+  const markers=useTimeMarkers({document:saved,schema,session,selected:selection.markers,locked:false,label:'Note',pause:()=>{},seek:()=>{},error:()=>{},command});
+  return markers.renderProjectMarkers?.(timeline);
+ }
+ const ui=render(<Harness/>),lane=ui.container.querySelector('[data-time-markers]')!;
+ lane.getBoundingClientRect=()=>({left:50,width:300} as DOMRect);
+ const clientX=(pixel:number)=>50+pixel*1.5;
+ const resize=kind==='range end',anchor=resize?end!:start;
+ const originalScroll=session.read().timeline.scroll;
+ const point=kind==='point',targetPixel=selection?5:point?204:195;
+ const control=lane.querySelector(resize?'[data-time-marker-resize-id="drag"]':'[data-time-marker-id="drag"]')!;
+ fireEvent.pointerDown(control,{button:0,clientX:clientX(anchor*100-originalScroll-(point?4:0))});
+ act(()=>vi.advanceTimersByTime(200));
+ fireEvent.pointerMove(window,{clientX:clientX(targetPixel)});
+ for(const time of [16,32,48]){
+  act(()=>{const pending=[...frames.values()];frames.clear();pending.forEach(callback=>callback(time));});
+  expect(lane.querySelector('[data-time-marker-id="drag"]')).not.toBeNull();
+ }
+ const scrolled=session.read().timeline.scroll;
+ expect(selection?originalScroll-scrolled:scrolled-originalScroll).toBeGreaterThan(10);
+ expect(command).not.toHaveBeenCalled();
+ fireEvent.pointerUp(window,{clientX:clientX(targetPixel)});
+ await act(async()=>{});
+ expect(frames.size).toBe(0);
+ expect(command).toHaveBeenCalledOnce();
+ const position=(scrolled+Math.min(200,targetPixel))/100;
+ expect(resize?saved.timeMarkers!.drag.end:saved.timeMarkers!.drag.start).toBeCloseTo(position,10);
+ if(selection){
+  expect(saved.timeMarkers!.drag.end! - saved.timeMarkers!.drag.start!).toBeCloseTo(.65,10);
+  expect(saved.timeMarkers!.other.start).toBeCloseTo(2.4+(position-start),10);
+ }
+ if(resize)expect(saved.timeMarkers!.drag.start).toBe(start);
+ ui.unmount();session.dispose();
+});
+
 it('moves a range from the left and resizes it immediately from the right, keeping the start selected',async()=>{
  vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
  const schema=discoverComposition(defineComposition({id:'range-drag',width:100,height:100,fps:30,duration:8,component:defineComponent({id:'root',parameters:{},component:()=>null})}));

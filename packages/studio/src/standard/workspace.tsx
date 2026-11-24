@@ -312,7 +312,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   }
   function Timeline({view,dialogs,audio,editor}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>;audio:StandardTimelineAudio;editor:StandardAudioEditor}){
     return <TimelineView source={timelineSource} centerPlayheadOnShow followPlayback rememberPosition>{timelineView=><SceneTimeline audioLayout={audioLayout} editor={editor} audio={audio} state={view.state} view={timelineView} locked={view.locked} operation={timelineOperation} seek={time=>actions.playback({type:'seek',time})}
-      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
+      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} timeline={timelineSource} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
   }
   function CompactTimeline({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
     const clock=useSyncExternalStore(subscribeClock,readClock,readClock);

@@ -10,6 +10,7 @@ import {timelineClientToPixel,timelinePixelDeltaToSeconds,timelinePixelToTime,ti
 import {useTimelinePointerDrag} from '../studio/timeline-drag.js';
 import {timelineAxis,TimelineGrid,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
 import {useTimelineNavigation} from '../studio/useTimelineNavigation.js';
+import type {TimelineViewSource} from '../studio/TimelineView.js';
 import {useTimelineGestures} from '../studio/useTimelineGestures.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
@@ -142,10 +143,10 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   </div>;
 }
 
-export function SceneMarkerLane({draft,state,view,locked,drag,command,seek}:{draft?:{time:number;number:number;color:string};state:StandardState;view:TimelineGeometry;locked:boolean;drag:MarkerDragHandlers;command(body:Record<string,unknown>):Promise<unknown>;seek(time:number):void}):ReactNode {
+export function SceneMarkerLane({draft,state,view,timeline,locked,drag,command,seek}:{draft?:{time:number;number:number;color:string};state:StandardState;view:TimelineGeometry;timeline?:Pick<TimelineViewSource,'read'|'dispatch'>;locked:boolean;drag:MarkerDragHandlers;command(body:Record<string,unknown>):Promise<unknown>;seek(time:number):void}):ReactNode {
   const service=useAiMarkers();
   if(!service)return null;
-  return <TimeMarkerLane visible={service.showTimeline} draft={draft} markers={service.markers} selected={service.selected} view={view} drag={drag} command={command} resolveOverlaps
+  return <TimeMarkerLane visible={service.showTimeline} draft={draft} markers={service.markers} selected={service.selected} view={view} timeline={timeline} drag={drag} command={command} resolveOverlaps
     locked={locked} revision={state.document.revision} contextKey={`${state.buildId}:${state.generation}`} types={state.document.markerTypes??{}} fps={state.document.settings.fps}
     select={(id,time,toggle)=>service.select(id,time,toggle)} open={service.open} leave={service.leave}
     seek={seek} />;

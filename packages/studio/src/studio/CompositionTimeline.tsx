@@ -74,6 +74,7 @@ export interface TimelineGraphModel {
   snapTargets(keys: readonly KeyframeReference[]): number[];
 }
 const emptySelection:readonly string[]=[];
+const markerControls='[data-time-marker-id],[data-time-marker-resize-id],[data-marker-range-draft],[data-marker-layer-badge]';
 export function CompositionTimeline({
   document, previewDocument, previewMove,
   schema,
@@ -552,7 +553,7 @@ export function CompositionTimeline({
       {...marquee.handlers}
       data-keyframe-interaction="" data-marquee-active={Boolean(marquee.preview)||undefined}
       onPointerDownCapture={event=>{
-        markerClick.current=false;flushPan();virtualRows.pointerStart(event.target);if(!aiMarkers?.active){marquee.handlers.onPointerDownCapture(event);return;}if(locked||event.button!==0||(event.target as Element).closest('[data-time-marker-id],[data-marker-layer-badge]'))return;
+        markerClick.current=false;flushPan();virtualRows.pointerStart(event.target);if(!aiMarkers?.active){marquee.handlers.onPointerDownCapture(event);return;}if(locked||event.button!==0||(event.target as Element).closest(markerControls))return;
         const element=event.target as Element,rect=ruler.current?.getBoundingClientRect();if(!rect||!element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]'))return;
         const id=element.closest<HTMLElement>('[data-timeline-instance]')?.dataset.timelineInstance;
         const pixel=timelineClientToPixel({width:ruler.current!.clientWidth||current.width},event.clientX,rect);
@@ -563,7 +564,7 @@ export function CompositionTimeline({
         const target=id?(speed||track?.channel==='time-remap'?{kind:'timing',instanceId:id,channel:'time-remap'} as const:track?.parameter?{kind:'parameter',instanceId:id,parameter:track.parameter,...(track.effectId?{effectId:track.effectId,name:track.name}:{})} as const:{kind:'instance',instanceId:id} as const):undefined;
         markerClick.current=true;event.preventDefault();event.stopPropagation();void aiMarkers.add({time:at,target},new DOMRect(event.clientX,event.clientY,1,1));
       }}
-      onClickCapture={event=>{const element=event.target as Element;if((aiMarkers?.active||markerClick.current)&&event.currentTarget.contains(element)&&element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]')&&!element.closest('[data-time-marker-id],[data-marker-layer-badge]')){markerClick.current=false;event.preventDefault();event.stopPropagation();}else marquee.handlers.onClickCapture(event);}}
+      onClickCapture={event=>{const element=event.target as Element;if((aiMarkers?.active||markerClick.current)&&event.currentTarget.contains(element)&&element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]')&&!element.closest(markerControls)){markerClick.current=false;event.preventDefault();event.stopPropagation();}else marquee.handlers.onClickCapture(event);}}
       onPointerUpCapture={event=>{virtualRows.pointerEnd();marquee.handlers.onPointerUpCapture(event);}}
       onPointerCancelCapture={()=>{virtualRows.pointerEnd();marquee.cancel();}}
       onKeyDownCapture={flushPan}

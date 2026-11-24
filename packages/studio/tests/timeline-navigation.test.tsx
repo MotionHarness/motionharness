@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { applyTimelineOperation, createTimelineState, type TimelineOperation, type TimelineState } from '../src/studio/timeline.js';
-import { timelineEdgeScrollDelta, useTimelineNavigation } from '../src/studio/useTimelineNavigation.js';
+import { timelineEdgeScrollDelta } from '../src/studio/useTimelineEdgeScroll.js';
+import { useTimelineNavigation } from '../src/studio/useTimelineNavigation.js';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
