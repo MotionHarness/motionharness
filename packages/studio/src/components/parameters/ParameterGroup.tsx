@@ -1,4 +1,6 @@
 import {FieldGroup} from '@motionharness/ui/field';
+import {CornerFrame} from '@motionharness/ui/decoration';
+import {PanelSection} from '@motionharness/ui/panel-section';
 import { TransformFields } from "./TransformFields.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { Children, isValidElement, createContext, useState, type ReactNode } from "react";
@@ -59,21 +61,19 @@ export function ParameterGroup({
   };
   return (
     <ParameterGroupContext.Provider value={{ resetToken, pending, scaleLinked }}>
-      <FieldGroup asChild><fieldset
+      <FieldGroup asChild variant="inset"><fieldset
         className="studio-parameter-group"
         data-instance-id={instanceId}
         disabled={disabled || pending}
       >
         <legend><small>{kindLabel}</small><b>{label}</b></legend>
         {error && <p className="studio-field-error" role="alert">{tr(error)}</p>}
-        <details
+        <CornerFrame asChild tone="neutral" surface><PanelSection
           className="studio-parameter-section"
+          title={tr(sectionLabel)}
           open={open}
-          onToggle={(event) => setOpen(event.currentTarget.open)}
-        >
-          <summary>
-          <span>{tr(sectionLabel)}</span>
-            <Button data-telemetry-id="components.parameters.parameter-group.button.001"
+          onOpenChange={setOpen}
+          actions={<Button data-telemetry-id="components.parameters.parameter-group.button.001"
               variant="ghost"
               size="icon-xs"
               aria-label={tr("重置{0}可编辑参数",[label])}
@@ -87,20 +87,16 @@ export function ParameterGroup({
               }}
             >
               <RotateCcw size={13} />
-            </Button>
-            <span aria-hidden="true">{open ? "−" : "＋"}</span>
-          </summary>
-          <div>
+            </Button>}>
             {content}
             {/* Extension components may render null; show this only when no controls render. */}
             <p className="studio-parameter-empty">{tr(sectionLabel === "内容与外观" ? "暂无可调整的内容与外观参数。" : "暂无可调整的参数。")}</p>
-          </div>
-        </details>
+        </PanelSection></CornerFrame>
         {supplementaryControls}
-        {geometry.length>0&&<details className="studio-parameter-section" open={geometryOpen} onToggle={event=>setGeometryOpen(event.currentTarget.open)}>
-          <summary><span>{tr("位置与变换")}</span>{onResetParameters&&<Button data-telemetry-id="components.parameters.parameter-group.button.002" variant="ghost" size="icon-xs" aria-label={tr("重置位置与变换")} disabled={disabled||pending} onPointerDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();void reset(geometry.flatMap(child=>isValidElement<{parameterName?:string}>(child)&&child.props.parameterName?[child.props.parameterName]:[]));}}><RotateCcw size={13}/></Button>}<span aria-hidden="true">{geometryOpen?"−":"＋"}</span></summary>
-          <div><TransformFields anchorPresets={transformControls} scaleLinked={scaleLinked} onScaleLinkChange={setScaleLinked}>{geometry}</TransformFields></div>
-        </details>}
+        {geometry.length>0&&<CornerFrame asChild tone="neutral" surface><PanelSection className="studio-parameter-section" title={tr("位置与变换")} open={geometryOpen} onOpenChange={setGeometryOpen}
+          actions={onResetParameters&&<Button data-telemetry-id="components.parameters.parameter-group.button.002" variant="ghost" size="icon-xs" aria-label={tr("重置位置与变换")} disabled={disabled||pending} onPointerDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();void reset(geometry.flatMap(child=>isValidElement<{parameterName?:string}>(child)&&child.props.parameterName?[child.props.parameterName]:[]));}}><RotateCcw size={13}/></Button>}>
+          <TransformFields anchorPresets={transformControls} scaleLinked={scaleLinked} onScaleLinkChange={setScaleLinked}>{geometry}</TransformFields>
+        </PanelSection></CornerFrame>}
         {timeControls}
       </fieldset></FieldGroup>
     </ParameterGroupContext.Provider>

@@ -3,6 +3,7 @@ import type { NativeExportFormat } from '@motionharness/sdk/host/render';
 import { isExportFormat } from './export-formats.js';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Dialog, DialogContent } from '@motionharness/ui/dialog';
+import { CornerFrame } from '@motionharness/ui/decoration';
 import { Button } from '@motionharness/ui/button';
 import { ExportSettingsDialog, type ExportSettingsDraft } from '../components/history/ExportSettingsDialog.js';
 import { ExportDialog, type StudioExport } from './ExportDialog.js';
@@ -125,7 +126,7 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
   };
   const configure=()=>{if(!task?.locked)setReceipt(undefined);setView('settings');};
   return <Dialog open={open} onOpenChange={next=>{if(next)setOpen(true);else close();}}>
-    <DialogContent ref={dialog} className="studio-export-dialog" data-complete={showingResult&&task?.phase==='completed'&&task.saved||undefined} aria-label={text('导出')} showCloseButton={!closeLocked}
+    <CornerFrame asChild tone="neutral" surface><DialogContent ref={dialog} className="studio-export-dialog" data-complete={showingResult&&task?.phase==='completed'&&task.saved||undefined} aria-label={text('导出')} showCloseButton={!closeLocked}
       onKeyDownCapture={event=>{
         if(event.key!=='Escape'||event.nativeEvent.isComposing||closeLocked||(event.target as Element).closest('[role="dialog"]')!==dialog.current||dialog.current?.querySelector('.studio-export-jog[data-dragging], [data-export-time-editing]'))return;
         event.preventDefault();event.stopPropagation();close();
@@ -151,6 +152,6 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
           setView('result');setBusy(false);
         }}/>
         :<ExportDialog task={task} cancel={cancel} artifactUrl={artifactUrl} downloadName={isExportFormat(task?.request?.format)?exportFileName(fileName,task.request.format):undefined} delivery={delivery} saveFile={canChoose&&artifactUrl?saveCopy:undefined} onBusyChange={setBusy} onClose={close} onConfigure={configure}/>}
-    </DialogContent>
+    </DialogContent></CornerFrame>
   </Dialog>;
 }

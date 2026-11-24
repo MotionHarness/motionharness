@@ -21,7 +21,7 @@
  .studio-canvas-gate>i{border-color:rgb(var(--studio-neutral) / .55)}
 
  /* corner brackets: one recipe, drawn as four short strokes */
- :is(.studio-note,.studio-history-timeline>li,.studio-audio-clip-frame,.studio-time-range-visible,.studio-layer-row,.studio-timeline-track-heading)::after{
+ :is(.studio-history-timeline>li,.studio-layer-row,.studio-timeline-track-heading)::after{
   --c:var(--studio-bracket);--s:var(--studio-bracket-size);
   content:"";position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity var(--studio-base) var(--studio-ease);
   background:
@@ -29,14 +29,10 @@
    linear-gradient(var(--c),var(--c)) 100% 100%/var(--s) 1px no-repeat,linear-gradient(var(--c),var(--c)) 100% 100%/1px var(--s) no-repeat;
  }
  .studio-timeline-track-heading{position:relative}
- :is(.studio-note,.studio-history-timeline>li,.studio-layer-row):hover::after,.studio-timeline-row:not([data-property-row]):hover>.studio-timeline-track-heading::after,.studio-audio-clip:hover>.studio-audio-clip-frame::after,.studio-time-range:hover>.studio-time-range-visible::after{opacity:.5}
+ :is(.studio-history-timeline>li,.studio-layer-row):hover::after,.studio-timeline-row:not([data-property-row]):hover>.studio-timeline-track-heading::after{opacity:.5}
  /* lit: the site's hot frame — orange corners on the chosen thing */
- :is(.studio-note:is([data-selected],[data-expanded]),.studio-history-timeline>li:is([aria-current="step"],[data-current]),.studio-layer-row[data-selected])::after,.studio-timeline-row[data-selected]>.studio-timeline-track-heading::after,
- .studio-audio-clip:is([data-selected],:focus-within)>.studio-audio-clip-frame::after,.studio-time-range[data-selected]>.studio-time-range-visible::after{--c:var(--studio-orange);opacity:1}
- /* Audio corner brackets follow the real endpoints, including during focus. */
- .studio-audio-clip>.studio-audio-clip-frame::after{background-size:var(--audio-start-bracket-size,var(--s)) 1px,1px var(--audio-start-bracket-size,var(--s)),var(--audio-end-bracket-size,var(--s)) 1px,1px var(--audio-end-bracket-size,var(--s))}
- .studio-audio-clip[data-clipped-start]>.studio-audio-clip-frame::after{--audio-start-bracket-size:0px}
- .studio-audio-clip[data-clipped-end]>.studio-audio-clip-frame::after{--audio-end-bracket-size:0px}
+ :is(.studio-history-timeline>li:is([aria-current="step"],[data-current]),.studio-layer-row[data-selected])::after,
+ .studio-timeline-row[data-selected]>.studio-timeline-track-heading::after{--c:var(--studio-orange);opacity:1}
  .studio-note:is([data-selected],[data-expanded]) .studio-note-where{color:var(--studio-orange-label)}
 
  /* annotations read like the site's layer labels: the name, then its value */
@@ -46,7 +42,7 @@
  .studio-standard-clip-face>.studio-clip-annot{color:var(--studio-accent-text)}
 
  /* playback: the playhead burns a little brighter while time is running */
- .studio-timeline-panel:has(.studio-transport-play[data-playing]) :is(.studio-standard-playhead,.studio-playhead-line,.studio-playhead-cap){box-shadow:0 0 14px rgba(255,106,26,.95),0 0 3px #ff6a1a}
+ .studio-timeline-panel:has(.studio-transport-play[data-playing]) [data-slot="timeline-playhead"]{--mh-ui-playhead-shadow:0 0 14px rgba(255,106,26,.95),0 0 3px #ff6a1a}
 
 }
 

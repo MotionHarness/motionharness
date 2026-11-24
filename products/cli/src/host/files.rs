@@ -16,7 +16,7 @@ pub fn hash(bytes: &[u8]) -> String {
 
 /// ctime detects same-size writes whose mtime was restored; replacing an
 /// object changes its inode. Only unchanged, already verified bytes are reused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContentStamp {
     device: u64,
     inode: u64,

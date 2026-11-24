@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,selectExportFormat} from './native-harness.mjs';
 
 for(const diagnostic of [false,true])test(`Standard diagnostics collect complete frames with MH_PERF=${diagnostic?'1':'0'}`,{timeout:90000},async t=>{
  const f=await nativeFixture(t,`standard-performance-${diagnostic}`);f.env.MH_PERF=diagnostic?'1':'0';
@@ -15,6 +15,7 @@ for(const diagnostic of [false,true])test(`Standard diagnostics collect complete
  const page=await browser.newPage({locale:'zh-CN'});await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(opened.url);await page.waitForSelector('main[data-preview-current="true"]');
  assert.equal(await page.locator('[data-telemetry-id="performance.open"]').count(),0);
  await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+ await page.locator('[data-project-menu-group="help"]').press('ArrowRight');
  const toggle=page.locator('[data-telemetry-id="topbar.performance"]');assert.equal(await toggle.getAttribute('aria-checked'),'false');
  assert(['⌘⌥⇧P','Ctrl+Alt+Shift+P'].includes(await toggle.locator('[data-slot="dropdown-menu-shortcut"]').textContent()));
  await toggle.click();
@@ -36,7 +37,7 @@ for(const diagnostic of [false,true])test(`Standard diagnostics collect complete
  await page.getByRole('switch',{name:'记录导出性能',exact:true}).click();
  await page.getByRole('button',{name:'打开导出',exact:true}).click();
  let captured;page.on('request',request=>{if(request.url().endsWith('/exports/start'))captured=request.postDataJSON();});
- await page.locator('[data-telemetry-id="export.format.png"]').click();
+ await selectExportFormat(page,'png');
  await page.getByLabel('画面时间（秒）',{exact:true}).fill('0.5');
  await page.getByRole('button',{name:'开始导出',exact:true}).click();
  await page.getByRole('link',{name:'下载导出文件',exact:true}).waitFor();

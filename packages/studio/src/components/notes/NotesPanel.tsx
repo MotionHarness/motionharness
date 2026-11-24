@@ -1,9 +1,11 @@
+import {MarkerNoteCard} from '@motionharness/ui/marker';
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionSchema} from '@motionharness/sdk';
 import {Button} from '@motionharness/ui/button';
+import {FieldGroup} from '@motionharness/ui/field';
 import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
 import {Tooltip,TooltipContent,TooltipProvider,TooltipTrigger} from '@motionharness/ui/tooltip';
 import {Settings2,Trash2,X,Paperclip,ArrowDownWideNarrow,Plus} from 'lucide-react';
@@ -158,34 +160,34 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
   </div>}
   {error&&<p role="alert" className="studio-field-error studio-notes-error">{text(error)}</p>}
   <div className="studio-notes-list" ref={list}>
-   {draft&&<article className="studio-note" data-note-draft="" data-expanded="">
+   {draft&&<MarkerNoteCard active className="studio-note" data-note-draft="" data-expanded="">
     <div className="studio-note-draft-heading">{text('添加标记')}<small>{text('无定位')}</small></div>
-    <div className="studio-note-editor"><MarkerDetails ref={details} key={draft.id} marker={draft} types={types} revision={revision} locked={locked}
-     newNote focusNotes assetUrl={access?.assetUrl} preview={access?.preview} select={()=>{}} close={()=>setDraft(undefined)} command={command}/></div>
-   </article>}
+    <FieldGroup className="studio-note-editor" variant="inset"><MarkerDetails ref={details} key={draft.id} marker={draft} types={types} revision={revision} locked={locked}
+     newNote focusNotes assetUrl={access?.assetUrl} preview={access?.preview} select={()=>{}} close={()=>setDraft(undefined)} command={command}/></FieldGroup>
+   </MarkerNoteCard>}
    {unsaved.map(({marker,save})=>{
-    return <article key={marker.id} className="studio-note studio-note-unsaved" data-pending-note-id={marker.id}>
+    return <MarkerNoteCard key={marker.id} className="studio-note studio-note-unsaved" data-pending-note-id={marker.id}>
      <small>#{markerNumberLabel(marker.number)} · {noteWhere(marker,text)} · {text(save.phase==='error'?'保存失败':'正在保存…')}</small>
      <p>{marker.notes||marker.label}</p>
      {save.phase==='error'&&<Button type="button" size="sm" variant="outline" data-telemetry-id="markers.notes.retry" disabled={locked} title={save.error&&text(save.error)} onClick={save.retry}>{text('重试保存')}</Button>}
-    </article>;
+    </MarkerNoteCard>;
    })}
    {shown.map(marker=>{
     const active=selectedIds.includes(marker.id),isOpen=!draft&&expanded===marker.id,agent=marker.origin==='agent',done=Boolean(marker.completion);
     const state=done?text('Agent 已修改'):agent?text('Agent 创建'):text('待处理');
-    return <article key={marker.id} className="studio-note" data-note-id={marker.id} data-selected={active||undefined} data-expanded={isOpen||undefined} data-done={done||undefined} data-agent={agent||undefined}>
+    return <MarkerNoteCard key={marker.id} active={active||isOpen} className="studio-note" data-note-id={marker.id} data-selected={active||undefined} data-expanded={isOpen||undefined} data-done={done||undefined} data-agent={agent||undefined}>
      <button type="button" className="studio-note-head" data-telemetry-id="markers.manager.edit" aria-expanded={isOpen} aria-label={text('编辑 AI 标记：{0}',[marker.notes||marker.label||text('未命名 AI 标记')])}
       onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
       <MarkerCard size="lane" number={marker.number} color={markerColor(marker)} agent={agent} done={done}/>
       <span className="studio-note-where">{noteWhere(marker,text)}</span>
       <span className="studio-note-state" data-tone={done?'done':agent?'agent':undefined}>{state}</span>
      </button>
-     {isOpen?<div className="studio-note-editor">
+     {isOpen?<FieldGroup className="studio-note-editor" variant="inset">
       <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked}
        creation={creation?.marker.id===marker.id?creation:undefined} candidateTarget={editorTarget?.candidateTarget} focusNotes={editorTarget?.focusNotes}
        document={document} schema={schema} assetUrl={access?.assetUrl} preview={access?.preview} captureFrame={access?.captureFrame} selectedMarkerIds={selectedIds}
        select={at=>select(marker.id,at)} close={()=>setExpanded(undefined)} command={command}/>
-     </div>:<button type="button" data-telemetry-id="notes.card.body" className="studio-note-body" tabIndex={-1} aria-hidden="true" onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
+     </FieldGroup>:<button type="button" data-telemetry-id="notes.card.body" className="studio-note-body" tabIndex={-1} aria-hidden="true" onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
       <p>{marker.notes||<span className="studio-note-empty">{text('没有备注')}</span>}</p>
       <span className="studio-note-meta">
        <MarkerAgentComment marker={marker}/>
@@ -193,7 +195,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
        {!agent&&marker.onResolve!=='delete'&&<span className="studio-note-keep">{text('依然保留')}</span>}
       </span>
      </button>}
-    </article>;
+    </MarkerNoteCard>;
    })}
    {!draft&&!shown.length&&!unsaved.length&&<div className="studio-notes-empty">
     {markers.length?<p>{text('没有符合条件的 AI 标记')}</p>:<EmptyPoster en="NOTES · 00" zh="修改单 · 00" title={text('还没有修改要求')} hideSun>

@@ -9,6 +9,7 @@ import {nativeFixture} from './native-harness.mjs';
 
 async function exportFromPage(page, destination, requests) {
   await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await page.locator('[data-project-menu-group="project"]').press('ArrowRight');
   const download = page.waitForEvent('download', {timeout:15000});
   await page.locator('[data-telemetry-id="project.export-editable"]').click();
   let result;

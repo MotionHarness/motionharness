@@ -4,7 +4,7 @@ body { margin: 0; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.style-examples > section { min-width: 0; padding: 14px; }
+.style-examples > section { min-width: 0; padding: 14px; border: 1px solid var(--mh-ui-line); border-radius: 8px; background: var(--mh-ui-panel); }
 .style-examples h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .style-examples .style-export { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .style-examples .style-export .studio-topbar-export { min-width: 0; margin: 0; padding-inline: 0; }

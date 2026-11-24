@@ -1,4 +1,4 @@
-import {exportFormats,formatAvailable,alphaImages,is422,outputLabel} from '../../studio/export-formats.js';
+import {exportFormats,formatAvailable,alphaImages,is422,isExportFormat,outputLabel} from '../../studio/export-formats.js';
 import type {RenderedExportPreview} from '../../studio/export-task.js';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import type { ExportFileDestination } from "../../studio/export-file.js";
@@ -11,7 +11,7 @@ import { useExportPreviewPlayback } from '../../studio/useExportPreviewPlayback.
 import { exportDurationFromInputs, exportSampleTime, readExportRange, type ExportRange } from '../../studio/export-range.js';
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, FolderOpen, Film, Image, Music, Info, ArrowUpRight, X } from 'lucide-react';
+import { FolderOpen, Info, ArrowUpRight, X } from 'lucide-react';
 import { DialogTitle,DialogDescription } from "@motionharness/ui/dialog";
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
@@ -28,6 +28,11 @@ const motionBlurPresets=[
  {id:'off',label:'关',samples:0},
  {id:'standard',label:'标准',samples:standardBlurSamples},
  {id:'high',label:'高质量',samples:highBlurSamples},
+] as const;
+const outputQualities=[
+ {id:'balanced',label:'标准'},
+ {id:'high',label:'高质量'},
+ {id:'master',label:'极高质量'},
 ] as const;
 export function ExportSettingsDialog({format:initialFormat,settings,time,preview,renderPreview,close,plan,start,chooseDestination,onBusyChange,draft,capabilities,actions,locked=false}:{capabilities?:StudioExportCapabilities;actions?:StudioExportActions;locked?:boolean;preview?:ExportPreviewSource;renderPreview?:RenderExportPreview;draft?:{current:ExportSettingsDraft|undefined};onBusyChange?(busy:boolean):void;format:ExportOptions['format'];settings:{width:number;height:number;fps:number;duration:number};time:number;close():void;plan(options:ExportOptions):Promise<ExportPlan>;start(options:ExportOptions,output?:ExportFileDestination):Promise<void>;chooseDestination?(format:ExportOptions['format']):Promise<ExportFileDestination|null>}){
  const {text}=useStudioI18n();
@@ -174,6 +179,10 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
   finally{previewController.current=undefined;setPreviewRunning(false);setPreviewCancelling(false);}
  });
  const destination=chooseLocation?output?.name??text('请选择保存位置'):text('用浏览器下载');
+ const previewStatus=previewRunning
+  ? previewCancelling?'正在取消并清理':'正在生成导出效果…'
+  : visiblePreview?'已显示导出效果；修改设置后请重新生成。'
+   : format!=='wav'&&motionBlur&&capabilities?.motionBlur?'实时预览不包含导出运动模糊，点击生成以检查效果。':'';
  const estimatedSize=result?.estimatedBytes==null?null:result.estimatedBytes<1024*1024?`${Math.max(.1,result.estimatedBytes/1024).toFixed(1)} KB`:`${(result.estimatedBytes/1024/1024).toFixed(1)} MiB`;
  const problem=error||planError;
  const needsAttention=Boolean(problem||timeError);
@@ -196,9 +205,9 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
       {visiblePreview&&<Button type="button" variant="ghost" data-telemetry-id="export.preview.live" disabled={controlsBusy} onClick={()=>setRendered(undefined)}>{text('返回实时预览')}</Button>}
       {previewRunning&&<Button type="button" variant="outline" data-telemetry-id="export.preview.cancel" disabled={previewCancelling} onClick={()=>{setPreviewCancelling(true);previewController.current?.abort();}}>{text(previewCancelling?'正在取消…':'取消预览')}</Button>}
      </div>
-     <small role="status">{text(previewRunning?previewCancelling?'正在取消并清理':'正在生成导出效果…':visiblePreview?'已显示导出效果；修改设置后请重新生成。':format==='wav'?'试听选区内的最终混音。':'实时预览不包含导出运动模糊，点击生成以检查效果。')}{format!=='wav'&&previewRunning&&previewJob?.progress?` ${previewJob.progress.completed}/${previewJob.progress.total}`:''}</small>
-     {format==='mov'&&<small>{text('单帧预览保留透明；片段预览为不透明 MP4。')}</small>}
-     {format==='gif'&&<small>{text('当前帧以 PNG 预览；查看 GIF 调色和透明效果，请预览片段。')}</small>}
+      <small role="status" className={previewStatus?undefined:'sr-only'}>{previewStatus&&text(previewStatus)}{format!=='wav'&&previewRunning&&previewJob?.progress?` ${previewJob.progress.completed}/${previewJob.progress.total}`:''}</small>
+      {visiblePreview&&format==='mov'&&<small>{text('单帧预览保留透明；片段预览为不透明 MP4。')}</small>}
+      {visiblePreview&&format==='gif'&&<small>{text('当前帧以 PNG 预览；查看 GIF 调色和透明效果，请预览片段。')}</small>}
     </div>}
     <div className="studio-export-deck-controls">
      <ExportRangeTimeline duration={settings.duration} fps={fps} time={previewTime} range={format!=='png'?range:undefined} disabled={controlsBusy} seek={seek} trim={trim} begin={playback.pause}
@@ -220,81 +229,93 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
    </section>
    <div className="studio-export-options">
     <form id={formId} className="studio-export-settings" onSubmit={event=>{event.preventDefault();if(!controlsBusy)void run();}}>
-     <section className="studio-export-section" role="group" aria-label={text('保存位置')}>
-      <h3><span aria-hidden="true">01</span>{text('保存位置')}</h3>
-      <div className="studio-export-location">
-       {chooseDestination&&<div className="studio-export-save-method" role="group" aria-label={text('保存方式')}>
-        <Button data-telemetry-id="export.destination.file" type="button" variant="outline" aria-pressed={chooseLocation} disabled={controlsBusy} onClick={()=>{setDownload(false);setPickerIssue(null);}}>{text('保存到指定位置')}</Button>
-        <Button data-telemetry-id="export.destination.download" type="button" variant="outline" aria-pressed={!chooseLocation} disabled={controlsBusy} onClick={()=>{setDownload(true);setPickerIssue(null);}}>{text('用浏览器下载')}</Button>
+      <section className="studio-export-section studio-export-fields" aria-label={text('导出设置')}>
+       <label><span>{text('输出格式')}</span>
+        <Select value={format} disabled={controlsBusy} onValueChange={value=>{if(isExportFormat(value))changeFormat(value);}}>
+         <SelectTrigger data-telemetry-id="export.format" aria-label={text('输出格式')}><SelectValue/></SelectTrigger>
+         <SelectContent position="popper" align="start">
+          {(Object.keys(exportFormats) as ExportOptions['format'][]).filter(value=>formatAvailable(value,capabilities)).map(value=>{
+           const spec=exportFormats[value];
+           return <SelectItem key={value} value={value} data-telemetry-id={`export.format.${value}`}>{text(spec.label)} · {text(spec.detail)}</SelectItem>;
+          })}
+         </SelectContent>
+        </Select>
+       </label>
+       {chooseDestination&&<label><span>{text('保存方式')}</span>
+        <Select value={chooseLocation?'file':'download'} disabled={controlsBusy} onValueChange={value=>{setDownload(value==='download');setPickerIssue(null);}}>
+         <SelectTrigger data-telemetry-id="export.destination.method" aria-label={text('保存方式')}><SelectValue/></SelectTrigger>
+         <SelectContent position="popper" align="start">
+          <SelectItem value="file" data-telemetry-id="export.destination.file">{text('保存到指定位置')}</SelectItem>
+          <SelectItem value="download" data-telemetry-id="export.destination.download">{text('用浏览器下载')}</SelectItem>
+         </SelectContent>
+        </Select>
+       </label>}
+       {chooseLocation&&<div className="studio-export-file">
+        {output&&<b title={output.name}>{output.name}</b>}
+        <Button data-telemetry-id="components.history.export-settings-dialog.destination" type="button" variant="outline" disabled={controlsBusy} onClick={()=>void choose()}><FolderOpen size={15} aria-hidden="true"/>{text(choosing?'等待选择…':output?'更改位置':'选择保存位置')}</Button>
        </div>}
-       {chooseLocation?<div className="studio-export-file">
-        <FolderOpen size={17} aria-hidden="true"/>
-        <div><b title={output?.name}>{output?.name??text('请选择保存位置')}</b><small>{text(output?'导出完成后写入所选文件，请保持页面打开。':'选择文件夹和文件名，导出完成后自动保存。')}</small></div>
-        <Button data-telemetry-id="components.history.export-settings-dialog.destination" type="button" variant="outline" disabled={controlsBusy} onClick={()=>void choose()}>{text(choosing?'等待选择…':output?'更改位置':'选择保存位置')}</Button>
-       </div>:<div className="studio-export-file"><Download size={17} aria-hidden="true"/><div><b>{text('渲染完成后下载')}</b><small>{text('渲染完成后，点击「下载导出文件」。')}</small></div></div>}
+       {chooseLocation&&output&&<small className="studio-export-format-note">{text('导出完成后写入所选文件，请保持页面打开。')}</small>}
        {chooseLocation&&pickerIssue!==null&&<p className="studio-export-save-message" role={pickerIssue?'alert':'status'}>
         {text(output?'未能更改保存位置。':'未选定保存位置，导出尚未开始。')}{' '}{text('可以重新选择，或用浏览器下载。')}{pickerIssue&&` ${text(pickerIssue)}`}
        </p>}
-      </div>
      </section>
-     <section className="studio-export-section" role="group" aria-label={text(format==='wav'?'音频规格':'画面规格')}>
-      <h3><span aria-hidden="true">02</span>{text(format==='wav'?'音频规格':'画面规格')}</h3>
-      <div className="studio-export-format" role="group" aria-label={text('输出格式')}>
-       {(Object.keys(exportFormats) as ExportOptions['format'][]).filter(f=>formatAvailable(f,capabilities)).map(f=>{
-        const spec=exportFormats[f];const Icon=f==='wav'?Music:f==='mov'||f==='mp4'?Film:Image;
-        return <Button key={f} type="button" variant="outline" data-telemetry-id={'export.format.'+f} aria-label={text(spec.title)} aria-pressed={format===f} disabled={controlsBusy} onClick={()=>changeFormat(f)}><Icon size={14}/><b>{text(spec.label)}</b><small>{text(spec.detail)}</small></Button>;
-       })}
-      </div>
-      {format==='wav'?<p className="studio-export-source-size">{text('选区混音 · 48 kHz · 24 位立体声 PCM')}</p>:<>
-      <div className="studio-export-fields studio-export-picture-fields">
+      {format==='wav'?<p className="studio-export-section studio-export-format-note">{text('选区混音 · 48 kHz · 24 位立体声 PCM')}</p>:
+       <section className="studio-export-section studio-export-fields" aria-label={text('画面规格')}>
        <label><span>{text('导出分辨率')}</span>
         <Select value={customSize?'custom':`${values.width}x${values.height}`} disabled={controlsBusy} onValueChange={value=>{if(!value)return;if(value==='custom'){setCustomSize(true);return;}setCustomSize(false);const [width,height]=value.split('x');setValues({...values,width,height});}}>
-         <SelectTrigger data-telemetry-id="components.history.export-settings-dialog.selecttrigger.002" aria-label={text('导出分辨率')}><SelectValue/></SelectTrigger>
-         <SelectContent>{sizes.map(value=><SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.003" key={value} value={value}>{value.replace('x',' × ')}</SelectItem>)}<SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.004" value="custom">{text('自定义')}</SelectItem></SelectContent>
+          <SelectTrigger data-telemetry-id="components.history.export-settings-dialog.selecttrigger.002" aria-label={text('导出分辨率')} title={text('工程原始：{0} × {1}',[settings.width,settings.height])}><SelectValue/></SelectTrigger>
+          <SelectContent position="popper" align="start">{sizes.map(value=><SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.003" key={value} value={value}>{value.replace('x',' × ')}</SelectItem>)}<SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.004" value="custom">{text('自定义')}</SelectItem></SelectContent>
         </Select>
        </label>
        <label><span>{text('帧率')}</span>{customFps?<Input data-telemetry-id="export.fps" type="number" step="any" aria-label={text('输出 FPS')} value={values.fps} disabled={controlsBusy} onChange={event=>setValues({...values,fps:event.target.value})}/>:<Select value={values.fps} disabled={controlsBusy} onValueChange={value=>{if(value==='custom')setCustomFps(true);else if(value)setValues({...values,fps:value});}}>
         <SelectTrigger data-telemetry-id="components.history.export-settings-dialog.selecttrigger.001" aria-label={text('输出 FPS')}><SelectValue/></SelectTrigger>
         <SelectContent>{[...new Set([...(format==='gif'?[10,15,20,25,50]:[24,30,60]),settings.fps,...(Number(values.fps)>0?[Number(values.fps)]:[])])].map(value=><SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.001" key={value} value={String(value)}>{value}</SelectItem>)}<SelectItem data-telemetry-id="components.history.export-settings-dialog.selectitem.002" value="custom">{text('自定义')}</SelectItem></SelectContent>
        </Select>}</label>
-      </div>
-      <small className="studio-export-source-size">{text('工程原始：{0} × {1}',[settings.width,settings.height])}</small>
-      {customSize&&<div className="studio-export-fields">{(['width','height'] as const).map(name=><label key={name}><span>{text(name==='width'?'宽度':'高度')}</span><Input data-telemetry-id={`export.${name}`} type="number" aria-label={text(name==='width'?'宽度':'高度')} value={values[name]} disabled={controlsBusy} onChange={event=>setValues({...values,[name]:event.target.value})}/></label>)}</div>}
-      </>}
-      {format==='mp4'&&capabilities?.hevc&&<div className="studio-export-fields"><label><span>{text('视频编码')}</span><Select value={videoCodec} disabled={controlsBusy} onValueChange={v=>{if(v==='h264'||v==='hevc')setMp4Codec(v);}}><SelectTrigger data-telemetry-id="export.mp4.codec" aria-label={text('视频编码')}><SelectValue/></SelectTrigger><SelectContent>{capabilities.mp4!==false&&<SelectItem data-telemetry-id="export.mp4.h264" value="h264">H.264</SelectItem>}<SelectItem data-telemetry-id="export.mp4.hevc" value="hevc">H.265 / HEVC</SelectItem></SelectContent></Select></label></div>}
-      {format==='mov'&&<div className="studio-export-fields studio-export-prores-fields">
+       {customSize&&(['width','height'] as const).map(name=><label key={name}><span>{text(name==='width'?'宽度':'高度')}</span><Input data-telemetry-id={`export.${name}`} type="number" aria-label={text(name==='width'?'宽度':'高度')} value={values[name]} disabled={controlsBusy} onChange={event=>setValues({...values,[name]:event.target.value})}/></label>)}
+       {format==='mp4'&&capabilities?.hevc&&<label><span>{text('视频编码')}</span><Select value={videoCodec} disabled={controlsBusy} onValueChange={v=>{if(v==='h264'||v==='hevc')setMp4Codec(v);}}><SelectTrigger data-telemetry-id="export.mp4.codec" aria-label={text('视频编码')}><SelectValue/></SelectTrigger><SelectContent>{capabilities.mp4!==false&&<SelectItem data-telemetry-id="export.mp4.h264" value="h264">H.264</SelectItem>}<SelectItem data-telemetry-id="export.mp4.hevc" value="hevc">H.265 / HEVC</SelectItem></SelectContent></Select></label>}
+       {format==='mov'&&
        <label><span>{text('ProRes 编码')}</span><Select value={movCodec} disabled={controlsBusy} onValueChange={value=>{setCodec(value as NonNullable<ExportOptions['codec']>);setResult(undefined);}}><SelectTrigger data-telemetry-id="export.prores.codec" aria-label={text('ProRes 编码')}><SelectValue/></SelectTrigger><SelectContent>{capabilities?.proRes422&&<><SelectItem data-telemetry-id="export.prores.422" value="prores-422">ProRes 422</SelectItem><SelectItem data-telemetry-id="export.prores.422-hq" value="prores-422-hq">ProRes 422 HQ</SelectItem></>}{capabilities?.proRes&&<><SelectItem data-telemetry-id="export.prores.4444" value="prores-4444">ProRes 4444</SelectItem><SelectItem data-telemetry-id="export.prores.4444-xq" value="prores-4444-xq">ProRes 4444 XQ</SelectItem></>}</SelectContent></Select></label>
-      </div>}
-      {(format==='mov'||alphaImages.includes(format))&&<div className="studio-export-fields">
+       }
+       {(format==='mov'||alphaImages.includes(format))&&
        <label><span>{text('背景')}</span><Select value={format==='mov'&&is422(movCodec)?'none':alpha} disabled={controlsBusy||format==='mov'&&is422(movCodec)} onValueChange={value=>{if(value==='none'||value==='straight'){setAlpha(value);setResult(undefined);}}}><SelectTrigger data-telemetry-id="export.alpha" aria-label={text('视频背景')}><SelectValue/></SelectTrigger><SelectContent><SelectItem data-telemetry-id="export.alpha.straight" value="straight">{text('保留透明')}</SelectItem><SelectItem data-telemetry-id="export.alpha.none" value="none">{text('不透明')}</SelectItem></SelectContent></Select></label>
-      </div>}
-      {format==='mp4'&&<div className="studio-export-quality"><span>{text('输出质量')}</span><div role="group" aria-label={text('导出质量')}>
-       {(['balanced','high','master'] as const).map(value=><Button key={value} type="button" variant="outline" data-telemetry-id={`export.quality.${value}`} aria-pressed={quality===value} disabled={controlsBusy} onClick={()=>{if(quality===value)return;setQuality(value);setResult(undefined);}}>{text(value==='balanced'?'标准':value==='high'?'高质量':'极高质量')}</Button>)}
-      </div></div>}
-      {format==='gif'&&<small className="studio-export-source-size">{text('循环动图，无声音；GIF 仅保留全透明或不透明像素。')}</small>}
-      {format==='webp'&&<small className="studio-export-source-size">{text('无损循环动图，可保留半透明，无声音。')}</small>}
-      {format==='apng'&&<small className="studio-export-source-size">{text('无损循环 PNG 动画，无声音。')}</small>}
-      {format==='png-sequence'&&<small className="studio-export-source-size">{text('按顺序编号的 PNG 和帧率说明将保存为 ZIP。')}</small>}
-      {format!=='wav'&&capabilities?.motionBlur&&<div className="studio-export-motion-blur">
-       <div className="studio-export-quality studio-export-blur-quality">
-        <span>{text('运动模糊')} <InfoHelp label={text('运动模糊说明')} description={text('开启后，每帧会渲染多次，导出会明显变慢。高质量的拖影更平滑，耗时也更长。')}/></span>
-        <div role="group" aria-label={text('运动模糊')}>
-         {motionBlurPresets.map(({id,label,samples})=><Button key={id} type="button" variant="outline" data-telemetry-id={`export.blur.mode.${id}`} aria-pressed={blurPreset===id} disabled={controlsBusy} onClick={()=>{
-          if(blurPreset!==id)setMotionBlur(samples?{shutterAngle:motionBlur?.shutterAngle??180,samples}:undefined);
-         }}>{text(label)}</Button>)}
-        </div>
+       }
+       {format==='mp4'&&<label><span>{text('输出质量')}</span>
+        <Select value={quality} disabled={controlsBusy} onValueChange={value=>{
+         const choice=outputQualities.find(option=>option.id===value);
+         if(choice){setQuality(choice.id);setResult(undefined);}
+        }}>
+         <SelectTrigger data-telemetry-id="export.quality" aria-label={text('导出质量')}><SelectValue/></SelectTrigger>
+         <SelectContent>{outputQualities.map(({id,label})=><SelectItem key={id} value={id} data-telemetry-id={`export.quality.${id}`}>{text(label)}</SelectItem>)}</SelectContent>
+        </Select>
+       </label>}
+       {capabilities?.motionBlur&&<>
+        <div className="studio-export-blur-field">
+         <div className="studio-export-blur-label">{text('运动模糊')} <InfoHelp label={text('运动模糊说明')} description={[
+          text('开启后，每帧会渲染多次，导出会明显变慢。高质量的拖影更平滑，耗时也更长。'),
+          text('作品已包含运动拖影时请关闭此项，避免重复模糊。普通景深或阴影模糊不受影响。'),
+         ]}/></div>
+         <Select value={blurPreset} disabled={controlsBusy} onValueChange={value=>{
+          const preset=motionBlurPresets.find(option=>option.id===value);
+          if(preset)setMotionBlur(preset.samples?{shutterAngle:motionBlur?.shutterAngle??180,samples:preset.samples}:undefined);
+         }}>
+          <SelectTrigger data-telemetry-id="export.blur.mode" aria-label={text('运动模糊')}><SelectValue/></SelectTrigger>
+          <SelectContent>{motionBlurPresets.map(({id,label})=><SelectItem key={id} value={id} data-telemetry-id={`export.blur.mode.${id}`}>{text(label)}</SelectItem>)}</SelectContent>
+         </Select>
        </div>
        {motionBlur&&<>
         <label><span>{text('快门角度')}</span><Select value={String(motionBlur.shutterAngle)} disabled={controlsBusy} onValueChange={value=>setMotionBlur({...motionBlur,shutterAngle:Number(value)})}><SelectTrigger data-telemetry-id="export.blur.shutter" aria-label={text('快门角度')}><SelectValue/></SelectTrigger><SelectContent>{[90,180,270,360].map(angle=><SelectItem key={angle} data-telemetry-id={`export.blur.shutter.${angle}`} value={String(angle)}>{angle}°</SelectItem>)}</SelectContent></Select></label>
-        {blurPreset==='high'&&<details>
+         {blurPreset==='high'&&<details className="studio-export-blur-details">
          <summary>{text('采样质量')}</summary>
          <label><span>{text('每帧采样次数')}</span><Select value={String(motionBlur.samples)} disabled={controlsBusy} onValueChange={value=>setMotionBlur({...motionBlur,samples:Number(value)})}><SelectTrigger data-telemetry-id="export.blur.samples" aria-label={text('每帧采样次数')}><SelectValue/></SelectTrigger><SelectContent>{[highBlurSamples,16,32].map(samples=><SelectItem key={samples} data-telemetry-id={`export.blur.samples.${samples}`} value={String(samples)}>{text('{0} 次',[samples])}</SelectItem>)}</SelectContent></Select></label>
          <small>{text('采样越多，运动拖影越平滑，导出也越慢。')}</small>
         </details>}
        </>}
-       <small>{text('作品已包含运动拖影时请关闭此项，避免重复模糊。普通景深或阴影模糊不受影响。')}</small>
-      </div>}
-     </section>
+       </>}
+       {format==='gif'&&<small className="studio-export-format-note">{text('循环动图，无声音；GIF 仅保留全透明或不透明像素。')}</small>}
+       {format==='webp'&&<small className="studio-export-format-note">{text('无损循环动图，可保留半透明，无声音。')}</small>}
+       {format==='apng'&&<small className="studio-export-format-note">{text('无损循环 PNG 动画，无声音。')}</small>}
+       {format==='png-sequence'&&<small className="studio-export-format-note">{text('按顺序编号的 PNG 和帧率说明将保存为 ZIP。')}</small>}
+      </section>}
      <p className="studio-export-notice"><Info size={13} aria-hidden="true"/>{text('导出期间暂停编辑和预览，完成或取消后恢复。')}</p>
      {problem&&<p role="alert" className="studio-field-error">{text(problem)}</p>}
     </form>

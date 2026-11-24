@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react';
+import {TimelineRange} from '@motionharness/ui/timeline';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { CompositionSchema, InstanceTiming } from '@motionharness/sdk';
 import { changeCompositionTimeRange, type CompositionDocument, type InstanceTimeRange } from '@motionharness/core/composition';
 import { timelineClientToPixel, timelinePixelDeltaToSeconds, timelineTimeToPixel, type TimelineState } from '../../studio/timeline.js';
@@ -134,12 +135,10 @@ export function TimelineRangeBar({id, label, range, group, depth, selected, disa
   const visibleEnd = Math.max(visibleStart,Math.min(right,timelineTimeToPixel(view,range.visibleEnd)));
   const clipped = range.visibleStart > range.start || range.visibleEnd < range.end;
   const detail = `${label} · ${range.start.toFixed(2)}–${range.end.toFixed(2)} s${clipped ? ' · '+text('超出组或工程时间范围的部分已淡化，关键帧仍保留') : ''}`;
-  return <div className="studio-time-range" data-group={group||undefined} data-selected={selected||undefined} data-locked={disabled||undefined} data-dragging={dragging||undefined} title={detail}
-    style={{left,width,"--range-depth-weight":`${Math.min(90,depth*28)}%`} as CSSProperties}>
-    <span className="studio-time-range-fill studio-clip-surface"/>
-    <span className="studio-time-range-visible studio-clip-surface" style={{left:visibleStart-left,width:visibleEnd-visibleStart}}/>
-    <button data-telemetry-id="components.timeline.timeline-ranges.button.001" className="studio-time-range-move" aria-label={text(disabled?'选择图层：{0}':'整体移动{0}',[label])} aria-pressed={selected} disabled={selectionDisabled} {...handlers(id,'move',range)}/>
-    {start >= 0 && <button data-telemetry-id="components.timeline.timeline-ranges.button.002" className="studio-time-range-edge" data-edge="start" aria-label={text('调整{0}开始时间',[label])} disabled={disabled} {...handlers(id,'start',range)}/>}
-    {end <= view.width && <button data-telemetry-id="components.timeline.timeline-ranges.button.003" className="studio-time-range-edge" data-edge="end" aria-label={text('调整{0}结束时间',[label])} disabled={disabled} {...handlers(id,'end',range)}/>}
-  </div>;
+  return <TimelineRange className="studio-time-range" data-group={group||undefined} data-selected={selected||undefined}
+    data-locked={disabled||undefined} data-dragging={dragging||undefined} title={detail}
+    position={{left,width}} visible={{left:visibleStart-left,width:visibleEnd-visibleStart}} depth={depth}
+    move={{'data-telemetry-id':'components.timeline.timeline-ranges.button.001','aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[label]),'aria-pressed':selected,disabled:selectionDisabled,...handlers(id,'move',range)}}
+    start={start>=0?{'data-telemetry-id':'components.timeline.timeline-ranges.button.002','aria-label':text('调整{0}开始时间',[label]),disabled,...handlers(id,'start',range)}:undefined}
+    end={end<=view.width?{'data-telemetry-id':'components.timeline.timeline-ranges.button.003','aria-label':text('调整{0}结束时间',[label]),disabled,...handlers(id,'end',range)}:undefined}/>;
 }

@@ -10,7 +10,7 @@ import {Meter} from '@motionharness/ui/meter';
 import {DiagnosticNotice,Notice} from '@motionharness/ui/notice';
 import {PanelSection} from '@motionharness/ui/panel-section';
 import {FieldGroup,Field,FieldHeader,FieldLabel,FieldControl,FieldDescription} from '@motionharness/ui/field';
-import {ColorSwatch,ColorPicker,Thumbnail} from '@motionharness/ui/swatch';
+import {Thumbnail} from '@motionharness/ui/swatch';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import { Badge } from "@motionharness/ui/badge";
 import { Input } from "@motionharness/ui/input";
@@ -26,13 +26,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from "@motionharness/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motionharness/ui/tooltip";
 import "@motionharness/ui/styles.css";
-import {Materials} from './materials';
+import {StudioChrome,StudioThemeProvider} from '../../studio/src/lib/theme';
+import {MarkerColorPalette} from '../../studio/src/components/timeline/MarkerColorPalette';
+import {ButtonExamples} from './button-examples';
 import {WhiteButtons} from './white-buttons';
+import {Materials} from './materials';
+import {TimelineExample} from './timeline-example';
 import './foundation.css';
 
 const requestedTab=new URLSearchParams(window.location.search).get('tab');
-const initialTab=requestedTab&&['materials','inputs','states','editors','studio'].includes(requestedTab)?requestedTab:'materials';
-const markerColors=[{label:'橙色',value:'#ed6415'},{label:'蓝色',value:'#169cff'},{label:'绿色',value:'#35cf4a'}];
+const initialTab=requestedTab&&['materials','inputs','states','editors','timeline','studio'].includes(requestedTab)?requestedTab:'materials';
 
 function App() {
   const [theme, setTheme] = useState<UiTheme>("dark");
@@ -42,7 +45,7 @@ function App() {
   const [loop, setLoop] = useState(false);
   const [point, setPoint] = useState(false);
   const [nativeAmount, setNativeAmount] = useState(40);
-  const [angle,setAngle]=useState(45),[panelWidth,setPanelWidth]=useState(320),[draft,setDraft]=useState('保留这段草稿'),[color,setColor]=useState('#ed6415');
+  const [angle,setAngle]=useState(45),[panelWidth,setPanelWidth]=useState(320),[draft,setDraft]=useState('保留这段草稿'),[color,setColor]=useState('#ff8a00');
   return <UiProvider theme={theme} labels={{ close: "关闭" }}>
     <UiSurface className="style-library">
       <main style={{ maxWidth: 960, margin: "auto", display: "grid", gap: 24 }}>
@@ -52,13 +55,19 @@ function App() {
           <Button style={{ marginLeft: "auto" }} variant="outline" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>切换到{theme === "dark" ? "亮色" : "暗色"}</Button>
         </header>
         <section className="style-library-examples">
-          <Tabs defaultValue={initialTab}><TabsList className="style-library-tabs"><TabsTrigger value="materials">材质与线条</TabsTrigger><TabsTrigger value="inputs">基础输入</TabsTrigger><TabsTrigger value="states">交互状态</TabsTrigger><TabsTrigger value="editors">编辑控件</TabsTrigger><TabsTrigger value="studio">Studio 实例</TabsTrigger></TabsList>
-            <TabsContent value="materials"><Materials/></TabsContent>
-            <TabsContent value="inputs"><div style={{ display: "grid", gap: 14, paddingTop: 18 }}><Input aria-label="标题" defaultValue="让想法动起来"/><Textarea aria-label="说明" defaultValue="在任意 React 模块使用 MotionHarness UI"/><Select value={selected} onValueChange={setSelected}><SelectTrigger aria-label="入场方向"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="left">从左</SelectItem><SelectItem value="right">从右</SelectItem></SelectContent></Select><Slider aria-label="强度" value={amount} onValueChange={setAmount} min={0} max={100}/><label><Checkbox defaultChecked/> 显示标题</label><label><Switch checked={loop} onCheckedChange={setLoop}/> 循环</label></div></TabsContent>
+          <Tabs defaultValue={initialTab}><TabsList className="style-library-tabs"><TabsTrigger value="materials">材质与线条</TabsTrigger><TabsTrigger value="inputs">基础输入</TabsTrigger><TabsTrigger value="states">交互状态</TabsTrigger><TabsTrigger value="editors">编辑控件</TabsTrigger><TabsTrigger value="timeline">时间线与音频</TabsTrigger><TabsTrigger value="studio">Studio 实例</TabsTrigger></TabsList>
+            <TabsContent value="materials"><StudioThemeProvider theme={theme} persist={false}><Materials/></StudioThemeProvider></TabsContent>
+            <TabsContent value="inputs"><div style={{ display: "grid", gap: 14, paddingTop: 18 }}>
+              <Input aria-label="标题" defaultValue="让想法动起来"/>
+              <Textarea aria-label="说明" defaultValue="在任意 React 模块使用 MotionHarness UI"/>
+              <Select value={selected} onValueChange={setSelected}><SelectTrigger aria-label="入场方向"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="left">从左</SelectItem><SelectItem value="right">从右</SelectItem></SelectContent></Select>
+              <Slider aria-label="强度" value={amount} onValueChange={setAmount} min={0} max={100}/>
+              <label><Checkbox defaultChecked/> 显示标题</label>
+              <label className="style-library-toggle"><Switch checked={loop} onCheckedChange={setLoop}/>循环</label>
+              <label className="style-library-toggle"><Switch size="sm"/>紧凑开关</label>
+            </div></TabsContent>
             <TabsContent value="states"><div style={{ display: "grid", gap: 18, paddingTop: 18 }}>
-              <div className="style-library-buttons" role="group" aria-label="按钮状态">
-                <Button>导出</Button><Button variant="solid"><Users size={15}/>加入内测群</Button><Button variant="outline">设置</Button><Button variant="ghost">取消</Button><Button variant="destructive">删除</Button><Button disabled>不可用</Button>
-              </div>
+              <ButtonExamples/>
               <WhiteButtons/>
               <div data-testid="compact-instruments" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
                 <Button variant="outline" size="icon-sm" aria-label="紧凑图标按钮">＋</Button>
@@ -88,13 +97,15 @@ function App() {
               <DiagnosticNotice title="预览失败" advice="重新连接预览后继续编辑。" diagnostic="Frame preparation failed: WebGL2 is unavailable"
                 labels={{details:'诊断详情',copy:'复制诊断',copied:'已复制',copyFailed:'请手动复制诊断。'}}
                 collapseLabels={{collapse:'收起诊断',expand:'展开诊断'}}/>
-              <div className="style-library-buttons" role="group" aria-label="标记颜色">
-                {markerColors.map(({label,value})=><ColorSwatch key={value} color={value} selected={color===value} aria-label={label} onClick={()=>setColor(value)}/>)}
-                <ColorPicker aria-label="自定义色" title="自定义色" selected={!markerColors.some(item=>item.value===color)} value={color} onChange={event=>setColor(event.target.value)}/>
+              <div className="style-library-buttons">
+                <StudioThemeProvider theme={theme} persist={false}><StudioChrome className="style-library-marker-color">
+                  <MarkerColorPalette color={color} onChange={setColor}/>
+                </StudioChrome></StudioThemeProvider>
                 <Thumbnail style={{width:56,height:36}}>Aa</Thumbnail>
               </div>
               <ActionBar><Button variant="outline">取消</Button><Button>保存</Button></ActionBar>
             </div></TabsContent>
+            <TabsContent value="timeline"><TimelineExample/></TabsContent>
             <TabsContent value="studio"><iframe className="style-library-frame" title="Studio 界面实例" src={`/packages/studio/fixtures/style-library.html?theme=${theme}`}/></TabsContent>
           </Tabs>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

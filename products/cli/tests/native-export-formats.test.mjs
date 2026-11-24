@@ -9,7 +9,7 @@ import {PNG} from 'pngjs';
 import {unzipSync} from 'fflate';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,execute} from './native-harness.mjs';
+import {nativeFixture,execute,selectExportFormat} from './native-harness.mjs';
 
 async function standard(f,name,audio=false) {
  const dir=join(f.root,name);await f.run('new',dir);
@@ -170,19 +170,21 @@ for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label
  try {
   await page.goto(p.url);const action=id=>page.locator('[data-telemetry-id="'+id+'"]');await action('toolbar.export').first().click();await f.until(async()=>await action('studio.export-panel.result').getAttribute('aria-pressed')==='true','initial saved export is presented');
   await action('studio.export-panel.settings').click();
+  await action('export.format').click();
   await action('export.format.png-sequence').waitFor();
   // Compare the picker to the response the Studio received, without starting another probe.
   const caps=await f.until(()=>capabilities,'Studio received native export capabilities',90_000).catch(async error=>{throw Error([error.message,mode,await page.locator('[role=alert]').allTextContents(),errors,JSON.stringify({failures,slow,network})].join(' | '));});
   for(const fmt of ['mp4','mov','gif','webp','apng','png-sequence','wav','png'])await action('export.format.'+fmt).waitFor({state:caps.formats.includes(fmt)?'visible':'hidden'});
-  if(caps.proRes422){await action('export.format.mov').click();await action('export.prores.codec').click();await action('export.prores.422-hq').click();
+  await page.keyboard.press('Escape');
+  if(caps.proRes422){await selectExportFormat(page,'mov');await action('export.prores.codec').click();await action('export.prores.422-hq').click();
    assert(await action('export.alpha').isDisabled(),'422 must not offer alpha');}
-  if(caps.hevc){await action('export.format.mp4').click();await action('export.mp4.codec').click();await action('export.mp4.hevc').click();assert.match(await action('export.mp4.codec').innerText(),/H.265/);}
-  await action('export.format.png-sequence').click();const imageStarted=Date.now();await action('export.preview.clip').click();
+  if(caps.hevc){await selectExportFormat(page,'mp4');await action('export.mp4.codec').click();await action('export.mp4.hevc').click();assert.match(await action('export.mp4.codec').innerText(),/H.265/);}
+  await selectExportFormat(page,'png-sequence');const imageStarted=Date.now();await action('export.preview.clip').click();
   const image=page.locator('.studio-export-rendered-preview img');await image.waitFor({timeout:60000}).catch(async e=>{const task=await(await fetch(p.url+p.api+'/state')).json();throw Error([e.message,await page.locator('[role=alert]').allTextContents(),await page.locator('.studio-export-effect-preview').innerText(),mode,task.export?.phase,task.export?.error,errors,JSON.stringify({failures,slow,network})].join(' | '));});
   t.diagnostic(`${label} animation preview: ${Date.now()-imageStarted} ms`);
   const imageResult=await image.evaluate(async el=>{await el.decode();const b=await(await fetch(el.src)).blob();const data=new Uint8Array(await b.arrayBuffer());return {type:b.type,animated:new TextDecoder('latin1').decode(data).includes('acTL'),width:el.naturalWidth};});
   assert.equal(imageResult.type,'image/apng');assert.equal(imageResult.animated,true);assert.equal(imageResult.width,96);
-  await action('export.format.wav').click();assert.equal(await page.getByRole('group',{name:'运动模糊',exact:true}).count(),0);assert.equal(await action('export.preview.frame').count(),0);
+  await selectExportFormat(page,'wav');assert.equal(await page.getByRole('combobox',{name:'运动模糊',exact:true}).count(),0);assert.equal(await action('export.preview.frame').count(),0);
   const audioStarted=Date.now();await action('export.preview.clip').click();const audio=page.locator('.studio-export-rendered-preview audio');await audio.waitFor({timeout:60000}).catch(async error=>{throw Error([error.message,await page.locator('[role=alert]').allTextContents(),await page.locator('.studio-export-effect-preview').innerText(),mode,errors,JSON.stringify({failures,slow,network})].join(' | '));});
   t.diagnostic(`${label} audio preview: ${Date.now()-audioStarted} ms`);
   const meta=await audio.evaluate(async el=>{const blob=await(await fetch(el.src)).blob();const v=new DataView(await blob.arrayBuffer());return [blob.type,v.getUint32(24,true),v.getUint16(34,true)];});

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionha
 import { useStudioI18n } from '../lib/i18n.js';
 import { StudioChrome } from '../lib/theme.js';
 import { isTelemetryPreview, type StudioTelemetryController } from './telemetry-controller.js';
+import { useProjectMenuItem } from '../components/workspace/project-menu.js';
 
 const disclosure = 'MotionHarness 默认开启使用统计与诊断，以稳定的随机安装 ID 关联固定的点击操作标识、编辑区域外的非文本按键代码、环境版本、性能和错误分类。不采集作品内容、文件路径或输入的文本内容。';
 const scope = '此设置由本机 CLI、Standard 和 Pro Studio 共用。关闭会停止采集和发送，并清除未发送事件，保留安装 ID。';
@@ -18,7 +19,7 @@ function subscribeOverlay(listener: () => void) {
   return () => observer.disconnect();
 }
 
-/** Mounted only by local products in the existing hostActions slot. */
+/** Telemetry controls and the usage notice are available only in the local product. */
 export function TelemetryControls({ controller }: { controller: StudioTelemetryController }) {
   return isTelemetryPreview() ? null : <LocalTelemetryControls controller={controller}/>;
 }
@@ -27,6 +28,11 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
   const { text } = useStudioI18n();
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const show = (button: HTMLButtonElement | null) => { opener.current = button; setOpen(true); };
+  const inMenu = useProjectMenuItem('topbar.telemetry', state.kind === 'disposed' ? undefined : {
+    label: text('使用统计与诊断'), icon: Activity, dialog: true, select: show,
+  });
   const overlayOpen = useSyncExternalStore(subscribeOverlay, overlayIsOpen, () => true);
   const [notice, setNotice] = useState<number | null>(null), [noticeError, setNoticeError] = useState(false);
   const seen = useRef<number | null>(null), presented = useRef<number | null>(null);
@@ -63,10 +69,11 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
     catch { setNoticeError(true); }
   };
   return <>
-    <Button data-telemetry-id="topbar.telemetry" variant="ghost" size="sm" title={text('使用统计与诊断')} aria-label={text('使用统计与诊断')} onClick={() => setOpen(true)}>
+    {!inMenu && <Button data-telemetry-id="topbar.telemetry" variant="ghost" size="sm" onClick={event => show(event.currentTarget)}>
       <Activity size={15} aria-hidden="true"/><span>{text('使用统计与诊断')}</span>
-    </Button>
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent data-telemetry-region="telemetry" showCloseButton={false}>
+    </Button>}
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent data-telemetry-region="telemetry" showCloseButton={false}
+      onCloseAutoFocus={event => { if (opener.current) { event.preventDefault(); opener.current.focus(); } }}>
       <DialogTitle>{text('使用统计与诊断')}</DialogTitle>
       <DialogDescription>{text(disclosure)}</DialogDescription>
       <p>{text(scope)}</p>

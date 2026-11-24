@@ -53,6 +53,7 @@ function useUiContext(): UiContextValue {
 
 export function useUiPortalContainer() { return useUiContext().portalContainer; }
 export function useUiLabels() { return useUiContext().labels; }
+export function useUiTheme() { return useContext(UiContext)?.theme ?? "dark"; }
 
 /** Applies the shared visual skin only to this subtree. */
 export function UiSurface({ children, ...props }: HTMLAttributes<HTMLDivElement>) {

@@ -89,10 +89,9 @@
  .studio-standard-clip-face>.studio-clip-annot{flex:none;padding:3px 0 0 2px;font:500 9px/12px var(--studio-mono);letter-spacing:.18em;overflow:visible;text-shadow:var(--studio-glass-text-shadow)}
  .studio-standard-clip-face>.studio-clip-annot:lang(zh-CN){font:400 10px/12px var(--studio-sans);letter-spacing:.2em}
  .studio-standard-clip-face>.studio-clip-annot+span{padding-left:8px}
- .studio-standard-clip:has(>.studio-audio-clip-move:disabled){opacity:.55;cursor:default}
- .studio-standard-clip[data-locked]>.studio-audio-clip-move{cursor:pointer}
+ .studio-standard-clip:has(>[data-slot="audio-clip-move"]:disabled){opacity:.55;cursor:default}
+ .studio-standard-clip[data-locked]>[data-slot="audio-clip-move"]{cursor:pointer}
  /* Match the ruler cap: left is the 1px stem edge in both elements. */
- .studio-standard-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--studio-orange);box-shadow:0 0 8px rgba(255,106,26,.8);pointer-events:none;z-index:7}
  .studio-standard-timeline .studio-timeline-scrollbar{flex:none;margin-left:0;height:10px;min-height:10px}
  /* No sound: one silent lane across the piece, a flat line where a waveform would swing,
     named like a lane, with a quiet word on how sound is added. */
@@ -181,41 +180,8 @@
 /* Both project types use one axis and one audio display. Project-specific time
    mapping stays in their adapters; visual preferences never edit the document. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- .studio-time-ruler{position:relative;height:32px;overflow:hidden;touch-action:none;cursor:ew-resize;outline:none;background:var(--studio-bg)}
- .studio-time-ruler::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:var(--studio-line);pointer-events:none}
- .studio-time-ruler[aria-disabled="true"]{cursor:default}
- .studio-time-ruler>span{position:absolute;bottom:0;height:32px;padding:1px 0 0 5px;border-left:1px solid var(--studio-line-2);white-space:nowrap;pointer-events:none;font:500 10px/12px var(--studio-mono);letter-spacing:.04em;color:var(--studio-faint)}
- .studio-time-ruler>span[data-end]{transform:translateX(-100%);padding:1px 5px 0 0;border-left:0;border-right:1px solid var(--studio-line-2)}
- .studio-time-subticks,.studio-time-grid{position:absolute;left:0;right:0;pointer-events:none;background-image:linear-gradient(90deg,rgb(var(--studio-neutral) / .035) 1px,transparent 1px)}
- .studio-time-subticks{bottom:0;height:5px;background-image:linear-gradient(90deg,rgb(var(--studio-neutral) / .14) 1px,transparent 1px)}
- .studio-time-grid{top:0;bottom:0}
- .studio-timeline-lane,.studio-standard-clips{background-color:var(--studio-bg)}
  .studio-audio-amplitude-option{margin-left:auto;display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;font:10px/1.4 var(--studio-sans);color:var(--studio-ink-2)}
  .studio-audio-amplitude-option>input{width:12px;height:12px;margin:0;accent-color:var(--studio-orange);cursor:pointer}
  .studio-pro-audio-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- /* A single box and frame for both audio presentations. All children fill the
-    shared clip height; borders never change its content or waveform geometry. */
- .studio-audio-clip{position:absolute;min-width:0;border:0;padding:0;border-radius:4px;touch-action:none;z-index:1}
- /* Side borders and rounded corners mark the real audio endpoints. */
- .studio-audio-clip[data-clipped-start]{border-top-left-radius:0;border-bottom-left-radius:0}
- .studio-audio-clip[data-clipped-end]{border-top-right-radius:0;border-bottom-right-radius:0}
- .studio-audio-clip-frame{position:absolute;inset:0;box-sizing:border-box;border:1px solid var(--studio-line);border-radius:inherit;background:rgb(var(--studio-neutral) / .025);pointer-events:none}
- .studio-audio-clip[data-clipped-start]>.studio-audio-clip-frame{border-left-width:0}
- .studio-audio-clip[data-clipped-end]>.studio-audio-clip-frame{border-right-width:0}
- .studio-audio-clip:hover>.studio-audio-clip-frame{border-color:var(--studio-range-hover)}
- .studio-audio-clip[data-selected]>.studio-audio-clip-frame{border-color:var(--studio-range-edge);background:color-mix(in srgb,var(--studio-range-prominent) 18%,var(--studio-bg))}
- .studio-audio-clip[data-dragging]>.studio-audio-clip-frame{border-color:var(--studio-range-selection)}
- .studio-audio-clip:focus-within>.studio-audio-clip-frame{border-color:var(--studio-range-selection)}
- .studio-audio-clip-content{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
- .studio-audio-clip>.studio-audio-clip-move,.studio-audio-clip>.studio-audio-clip-edge{position:absolute;top:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;outline:none;transform:none}
- .studio-audio-clip-move{left:0;right:0;cursor:grab;z-index:1}
- .studio-audio-clip-move:active{cursor:grabbing}
- .studio-audio-clip-edge{width:12px;cursor:ew-resize;z-index:3}
- .studio-audio-clip-edge[data-edge="start"]{left:-4px}
- .studio-audio-clip-edge[data-edge="end"]{right:-4px}
- .studio-audio-clip-edge::after{content:"";position:absolute;left:5px;top:50%;width:2px;height:12px;transform:translateY(-50%);border-radius:1px;background:var(--studio-adjust-grip);opacity:0;transition:opacity var(--studio-fast),background-color var(--studio-fast);pointer-events:none}
- .studio-audio-clip:is(:hover,[data-selected],:focus-within)>.studio-audio-clip-edge:not(:disabled)::after{opacity:1}
- .studio-audio-clip-edge:is(:hover,:active,:focus-visible)::after{background:var(--studio-ink)}
- .studio-audio-clip button:disabled{cursor:default}
- @media(prefers-reduced-motion:reduce){.studio-audio-clip-edge::after{transition:none}}
+
 }

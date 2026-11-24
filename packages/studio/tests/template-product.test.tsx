@@ -75,7 +75,12 @@ it('the template product hides files, export, Checkpoints, assets, the Agent, th
   expect(has(root, 'toolbar.undo') && has(root, 'toolbar.redo')).toBe(true);
 
   await user.click(within(bar).getByRole('button', { name: '工程菜单' }));
-  for (const name of ['新建 Standard 工程', '新建 Pro 工程', '打开工程', '导入工程文件', '导出工程']) expect(screen.queryByRole('menuitem', { name })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: '加入内测群' })).toBeNull();
+  for (const name of ['新建工程','打开工程文件夹…','导入 .vmg…','打开与导入的区别']) expect(screen.queryByRole('menuitem', { name })).toBeNull();
+  screen.getByRole('menuitem', { name: '当前工程' }).focus();
+  await user.keyboard('{ArrowRight}');
+  expect(screen.queryByRole('menuitem', { name: '导出工程（.vmg）' })).toBeNull();
+  await user.keyboard('{ArrowLeft}');
   expect(screen.queryByRole('menuitem', { name: /标记自动同步/ })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: '版本与历史' }));
   // Edit history stays; Checkpoints and project files do not.

@@ -151,11 +151,15 @@ impl Hub {
     }
 }
 
+fn valid_public_id(value: &str) -> bool {
+    const ALPHABET: &[u8] = b"23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+    value.len() == 8
+        && value.bytes().all(|c| ALPHABET.contains(&c))
+        && value.bytes().any(|c| c.is_ascii_alphabetic())
+}
+
 pub(crate) fn submission_path(id: &str) -> Result<String> {
-    ensure!(
-        !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
-        "Invalid submission ID"
-    );
+    ensure!(valid_public_id(id), "Invalid submission ID: use the short ID returned by MotionHarness");
     Ok(format!("submissions/{id}"))
 }
 
@@ -302,6 +306,11 @@ fn text(matches: &ArgMatches, name: &str) -> String {
         .unwrap_or_default()
 }
 
+pub(crate) fn submission_license(value: Option<&str>) -> &str {
+    let license = value.unwrap_or_default().trim();
+    if license.is_empty() { "MIT" } else { license }
+}
+
 fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     let path = Path::new(matches.get_one::<String>("input").unwrap());
     let (bytes, sha256) = source(path)?;
@@ -309,15 +318,11 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         "templateId": matches.get_one::<String>("template"),
         "title": text(matches, "title"),
         "description": text(matches, "description"),
-        "license": text(matches, "license"),
+        "license": submission_license(matches.get_one::<String>("license").map(String::as_str)),
         "attribution": text(matches, "attribution"),
         "sourceBytes": bytes,
         "sourceSha256": sha256,
     });
-    let mut request = request;
-    if let Some(value) = matches.get_one::<String>("external-source-url").map(|value|value.trim()).filter(|value|!value.is_empty()) {
-        request["externalSourceUrl"] = json!(value);
-    }
     let owner = hub.owner(None,None)?;
     let key = request_key(hub, &owner, &request, matches.get_flag("new-attempt"))?;
     let accepted = submit_package(hub, path, &request, &key)?;
@@ -399,8 +404,9 @@ pub(crate) fn site() -> Result<Url> {
 }
 
 pub(crate) fn template_path(template: &str, version: Option<&str>) -> Result<String> {
-    let id = |value: &str| !value.is_empty() && value.len() <= 64 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    ensure!(id(template) && version.is_none_or(id), "Invalid template or version ID");
+    let selector = |value: &str| valid_public_id(value)
+        || !value.is_empty() && value.len() <= 9 && !value.starts_with('0') && value.bytes().all(|b| b.is_ascii_digit());
+    ensure!(valid_public_id(template) && version.is_none_or(selector), "Use a short template ID and a version number or short version ID");
     Ok(match version {
         Some(version) => format!("templates/{template}/versions/{version}"),
         None => format!("templates/{template}"),
@@ -456,16 +462,46 @@ pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<
     Ok(receipt)
 }
 
+fn review_read_ids(account: &str, server: &str, mark: Option<&str>) -> Result<Vec<String>> {
+    let root = crate::platform::settings_directory()?.join("studio-review-receipts");
+    crate::host::files::private_directory(&root)?;
+    let key = crate::host::files::hash(&serde_json::to_vec(&[server, account])?);
+    let path = root.join(format!("{key}.json"));
+    let lock = crate::platform::lock_file_in_private_directory(&root.join(format!("{key}.lock")))?;
+    fs2::FileExt::lock_exclusive(&lock)?;
+    let mut ids: Vec<String> = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let stale = ids.iter().any(|id| !valid_public_id(id));
+    ids.retain(|id| valid_public_id(id));
+    if let Some(id) = mark {
+        ensure!(valid_public_id(id), "Invalid review ID: use the short submission ID");
+        ids.retain(|value| value != id);
+        ids.push(id.to_owned());
+        if ids.len() > 512 {
+            ids.drain(..ids.len() - 512);
+        }
+    }
+    if stale || mark.is_some() {
+        crate::host::files::atomic_json(&path, &serde_json::to_value(&ids)?)?;
+    }
+    Ok(ids)
+}
+
 pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result<Value> {
     if let Some(action) = action.strip_prefix("account/") { return crate::auth::studio_account(action); }
     let server = crate::auth::configured_server(None)?;
     let authenticated = !matches!(action, "hub/catalog" | "hub/template" | "hub/template-version");
     let hub = Hub::connect(server, authenticated)?;
-    if authenticated {
+    let account = if authenticated {
         let credential=input["credentialId"].as_str().context("Refresh your MotionHarness authorization before continuing")?;
         let account=input["accountId"].as_str().context("Sign in to MotionHarness first")?;
-        hub.owner(Some(account),Some(credential))?;
-    }
+        Some(hub.owner(Some(account),Some(credential))?)
+    } else {
+        None
+    };
     let string = |key: &str| input[key].as_str().with_context(|| format!("Missing {key}"));
     let result = match action {
         "hub/catalog" => {
@@ -478,7 +514,21 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
         "hub/template" => hub.get(&template_path(string("templateId")?,None)?)?,
         "hub/template-version" => hub.get(&template_path(string("templateId")?,Some(string("versionId")?))?)?,
         "hub/me" => hub.get("me")?,
-        "hub/submissions" => hub.get("submissions")?,
+        "hub/submissions" => {
+            let mut result = hub.get("submissions")?;
+            if input["includeReviewReceipts"] == "true" {
+                let account = account.as_deref().context("Sign in to MotionHarness first")?;
+                let server = hub.server_origin();
+                result["readReviewIds"] = json!(review_read_ids(account, &server, None)?);
+                result["localDrafts"] = json!(crate::publish::submitted_drafts(account, &server)?);
+            }
+            result
+        }
+        "hub/review-read" => {
+            let account = account.as_deref().context("Sign in to MotionHarness first")?;
+            let ids = review_read_ids(account, &hub.server_origin(), Some(string("id")?))?;
+            json!({"readReviewIds":ids})
+        }
         "hub/favorites" => hub.get("favorites")?,
         "hub/favorite" => hub.call("POST", &format!("{}/favorite", template_path(string("templateId")?, None)?), Some(&json!({"saved":input["saved"].as_bool().context("Missing saved state")?})), None)?,
         "hub/download" => grant(&hub, string("link")?)?,
@@ -548,10 +598,20 @@ mod tests {
     }
     #[test]
     fn submission_ids_cannot_escape_the_route() {
-        assert!(submission_path("6f1c2a4e-0d7b-4c11-9a9e-1b2c3d4e5f60").is_ok());
-        for id in ["", "../reviews", "a/b", "a?b", "a%2fb"] {
+        assert!(submission_path("R9ipT3mn").is_ok());
+        for id in ["", "../reviews", "a/b", "a?b", "a%2fb", "6f1c2a4e-0d7b-4c11-9a9e-1b2c3d4e5f60", "12345678", "abcd0efg"] {
             assert!(submission_path(id).is_err(), "{id}");
         }
+    }
+    #[test]
+    fn template_routes_accept_short_ids_and_version_numbers() {
+        for version in [None, Some("2"), Some("R9ipT3mn")] {
+            assert!(template_path("qXD96Wq4", version).is_ok());
+        }
+        let old = "6f1c2a4e-0d7b-4c11-9a9e-1b2c3d4e5f60";
+        assert!(template_path(old, None).is_err());
+        assert!(template_path("qXD96Wq4", Some(old)).is_err());
+        assert!(template_path("qXD96Wq4", Some("0")).is_err());
     }
     #[test]
     fn only_vmg_files_are_submitted() {

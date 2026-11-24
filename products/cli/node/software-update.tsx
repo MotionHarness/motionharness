@@ -5,6 +5,7 @@ import { Button } from '@motionharness/ui/button';
 import {Checkbox} from '@motionharness/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import type { StudioRequest } from '@motionharness/studio';
+import { useProjectMenuItem } from '@motionharness/studio/local';
 
 export interface SoftwareUpdateStatus {
   phase: 'idle' | 'checking' | 'preparing' | 'ready' | 'saving' | 'restarting' | 'error';
@@ -27,8 +28,7 @@ export function updateHandoffUrl(value: string, clientId: string): string {
   return url.href;
 }
 
-/** This control belongs to the installed local product, beside the project
- * dropdown. All network and filesystem work stays in the native host. */
+/** The local product keeps update polling active while the project menu is closed. */
 export function SoftwareUpdateButton({ request, currentVersion, clientId, navigate = url => location.assign(url) }: {
   request: StudioRequest; currentVersion: string; clientId: string; navigate?(url: string): void;
 }) {
@@ -37,6 +37,7 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const [open, setOpen] = useState(false), [status, setStatus] = useState<SoftwareUpdateStatus>();
   const [pending, setPending] = useState(false), [error, setError] = useState<string>();
   const navigating = useRef(false), mounted = useRef(true), started = useRef(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const callbacks = useRef({ navigate }); callbacks.current = { navigate };
   const accept = (next: SoftwareUpdateStatus) => {
     if (!mounted.current) return;
@@ -81,14 +82,19 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const available = status?.updateAvailable === true;
   const busy = pending || started.current || preparing || checking || status?.phase === 'saving' || status?.phase === 'restarting';
   const label = available ? text('发现新版本') : preparing || checking ? text('检查更新中…') : text('软件更新');
+  const show = (button: HTMLButtonElement | null) => { opener.current = button; setOpen(true); };
+  const inMenu = useProjectMenuItem('topbar.software-update', {
+    label, icon: preparing || checking ? Loader2 : ArrowUpCircle, dialog: true, select: show,
+  });
   const failure = error || status?.error || (!busy && ['error', 'postponed'].includes(status?.lastResult?.phase ?? '') ? status?.lastResult?.message : undefined);
   return <>
-    <Button data-telemetry-id="topbar.software-update" className="studio-software-update-trigger" data-update-available={available || undefined}
-      variant={available ? 'default' : 'ghost'} size="sm" title={label} aria-label={label} onClick={() => setOpen(true)}>
+    {(!inMenu || available) && <Button data-telemetry-id="topbar.software-update" className="studio-software-update-trigger" data-update-available={available || undefined}
+      variant={available ? 'default' : 'ghost'} size="sm" aria-label={label} title={label} onClick={event => show(event.currentTarget)}>
       {preparing || checking ? <Loader2 size={15} className="studio-update-spinner" aria-hidden="true"/> : <ArrowUpCircle size={15} aria-hidden="true"/>}
-      <span>{label}</span>{available && <i className="studio-update-dot" aria-hidden="true"/>}
-    </Button>
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-software-update-dialog">
+      <span>{label}</span>
+    </Button>}
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-software-update-dialog"
+      onCloseAutoFocus={event => { if (opener.current) { event.preventDefault(); opener.current.focus(); } }}>
       <DialogTitle>{text('软件更新')}</DialogTitle>
       <DialogDescription>{text('更新 MotionHarness 与 Studio，保留工程锁定的 SDK 版本。')}</DialogDescription>
       <div className="studio-software-update-version"><b>MotionHarness {status?.currentVersion ?? currentVersion}</b>

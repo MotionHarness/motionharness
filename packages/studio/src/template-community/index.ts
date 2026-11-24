@@ -5,6 +5,7 @@ export * from './hooks.js';
 export * from './handoff.js';
 export * from './shared.js';
 export * from './CatalogPage.js';
+export * from './CommunityNavigation.js';
 export * from './DetailPage.js';
 export * from './FavoritesPage.js';
 export * from './Experience.js';

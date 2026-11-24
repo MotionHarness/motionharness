@@ -21,6 +21,8 @@ function mount(request:StudioRequest){
  const menu=ui.getByRole('button',{name:'Project menu'});
  const open=async()=>{
   await user.click(menu);
+  ui.getByRole('menuitem',{name:'Studio settings'}).focus();
+  await user.keyboard('{ArrowRight}');
   await user.click(ui.getByRole('menuitem',{name:/^(Automatic marker sync|Reconnect marker sync)…$/}));
   return within(await ui.findByRole('dialog',{name}));
  };

@@ -1,3 +1,9 @@
+import {useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {autoUpdate, computePosition, flip, shift, size} from '@floating-ui/dom';
+import {ChevronDown, ShieldAlert} from 'lucide-react';
+import {Input} from '@motionharness/ui/input';
+import {PanelSection} from '@motionharness/ui/panel-section';
+import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {type SubmissionState} from './model.js';
 import {stateMessages} from './shared.js';
@@ -7,47 +13,136 @@ export type SubmissionMetadata = {
   description: string;
   license: string;
   attribution: string;
-  externalSourceUrl?: string | null;
 };
 export type SubmissionField = keyof SubmissionMetadata;
+export const DEFAULT_SUBMISSION_LICENSE = 'MIT';
 
 export function normalizeSubmissionMetadata(value: SubmissionMetadata) {
   return {
     title: value.title.trim(), description: value.description.trim(),
-    license: value.license.trim(), attribution: value.attribution.trim(),
-    externalSourceUrl: value.externalSourceUrl?.trim() || null,
+    license: value.license?.trim() || DEFAULT_SUBMISSION_LICENSE, attribution: value.attribution.trim(),
   };
 }
 
 /** Report whether the user can continue; service validation remains authoritative. */
 export function submissionMetadataReady(value: SubmissionMetadata): boolean {
-  const {title, description, license, attribution, externalSourceUrl} = normalizeSubmissionMetadata(value);
+  const {title, description, license, attribution} = normalizeSubmissionMetadata(value);
   return !!title && title.length <= 160 && !/[\u0000-\u001f\u007f-\u009f]/.test(title)
-    && !!license && license.length <= 100 && description.length <= 4000 && attribution.length <= 1000
-    && (!externalSourceUrl || externalSourceUrl.length <= 2048);
+    && license.length <= 100 && description.length <= 4000 && attribution.length <= 1000;
 }
 
-export function SubmissionFields({value, onChange, disabled, externalSourceLinksAllowed, authorName}: {
+export function SubmissionPreparation({actions}: {actions?: (prompt: string) => ReactNode} = {}) {
+  const {t} = useCommunity();
+  const heading = useId();
+  const content = useId();
+  const promptHeading = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const promptLabel = t('Agent 整理提示词（提示词仅供预览，请点击开始整理按钮）');
+  const prompt = [
+    t('请在 MotionHarness 指定的工程中整理，改动会直接保存在该工程。'),
+    t('检查代码、配置、示例数据、文件名、素材画面和元数据。移除个人信息、私密素材、本机路径、私有链接、密钥和访问令牌。必须保留的字段用虚构示例替换，汇报时请省略原始敏感值。'),
+    t('整理模板代码，合并重复的逻辑和重复计算，优先复用已有函数。只做局部整理，保留现有工程结构、接口、参数和播放效果。若需要大范围重构，把建议留给我决定。'),
+    t('整理素材引用，确认没有被引用后再移除多余文件。优先无损压缩。会改变素材尺寸、画质或声音的调整，请说明影响并等我确认。'),
+    t('核对画面、声音和素材引用，说明需要我复核的地方，然后完成这条 AI 标记。'),
+  ].join('\n\n');
+
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    const panel = preview.current;
+    if (!expanded || !anchor || !panel) return;
+    let active = true;
+    panel.style.visibility = 'hidden';
+    panel.style.removeProperty('--hub-prompt-available-height');
+    const stop = autoUpdate(anchor, panel, () => {
+      panel.style.width = `${anchor.getBoundingClientRect().width}px`;
+      const boundary = {padding: 12};
+      void computePosition(anchor, panel, {
+        strategy: 'fixed',
+        placement: 'top-start',
+        middleware: [
+          flip(boundary),
+          shift(boundary),
+          size({...boundary, apply({availableHeight}) {
+            if (active) panel.style.setProperty('--hub-prompt-available-height', `${Math.max(0, availableHeight)}px`);
+          }}),
+        ],
+      }).then(({x, y}) => {
+        if (active) Object.assign(panel.style, {left: `${x}px`, top: `${y}px`, visibility: ''});
+      });
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [expanded]);
+
+  return <section className="hub-submission-preparation" aria-labelledby={heading}>
+    <header className="hub-preparation-header">
+      <h2 id={heading}>{t('投稿前整理')}</h2>
+      <p className="hub-muted">{t('整理会直接修改当前工程。')}</p>
+    </header>
+    <p className="hub-preparation-warning"><ShieldAlert size={17} aria-hidden="true"/>
+      <span>{t('模板投稿后，其他用户可自由下载完整工程，所以我们建议您进行以下的模板整理流程，使用Agent移除模板内可能存在的个人信息、密钥和私密素材，并整理模板相关代码，提高模板运行效率')}</span>
+    </p>
+    <div className="hub-prompt-preview"
+      onPointerEnter={event => { if (event.pointerType === 'mouse') setExpanded(true); }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') setExpanded(false); }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false); }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && expanded) {
+          event.preventDefault();
+          trigger.current?.focus();
+          setExpanded(false);
+        }
+      }}
+      onCopy={event => event.preventDefault()}
+      onContextMenu={event => event.preventDefault()}>
+      <button data-telemetry-id="studio.community.submission.preview-preparation" ref={trigger} className="hub-prompt-trigger" type="button" aria-expanded={expanded} aria-controls={content}
+        aria-label={t('预览 Agent 整理提示词')} onFocus={() => setExpanded(true)} onClick={() => setExpanded(true)}>
+        <span className="hub-prompt-label">{promptLabel}<ChevronDown size={14} aria-hidden="true"/></span>
+        <span className="hub-prompt-excerpt" aria-hidden="true">{prompt}</span>
+      </button>
+      <div ref={preview} id={content} className="hub-prompt-content" role="region" aria-labelledby={promptHeading}
+        tabIndex={expanded ? 0 : -1} hidden={!expanded}>
+        <div className="hub-prompt-label" id={promptHeading}>{promptLabel}</div>
+        <div className="hub-prompt-body">{prompt}</div>
+      </div>
+    </div>
+    {actions?.(prompt)}
+  </section>;
+}
+
+export function SubmissionFields({value, onChange, disabled, authorName}: {
   value: SubmissionMetadata;
   onChange: (field: SubmissionField, value: string) => void;
   disabled?: boolean;
-  externalSourceLinksAllowed: boolean;
   authorName?: string | null;
 }) {
   const {t} = useCommunity();
+  const licenseHint = useId(), rightsHint = useId();
+  const license = value.license?.trim();
   return <>
-    <label>{t('模板标题')}<input data-telemetry-id="studio.community.submission.title" value={value.title} maxLength={160} required disabled={disabled} onChange={event => onChange('title', event.target.value)}/></label>
-    <label>{t('模板描述')}<textarea data-telemetry-id="studio.community.submission.description" value={value.description} maxLength={4000} rows={5} disabled={disabled} onChange={event => onChange('description', event.target.value)}/></label>
+    <label>{t('模板标题')}<Input data-telemetry-id="studio.community.submission.title" value={value.title} maxLength={160} required disabled={disabled} onChange={event => onChange('title', event.target.value)}/></label>
+    <label>{t('模板描述')}<Textarea data-telemetry-id="studio.community.submission.description" value={value.description} maxLength={4000} rows={4} disabled={disabled} onChange={event => onChange('description', event.target.value)}/></label>
     {authorName && <p className="hub-author">{t('作者署名')} <strong>{authorName}</strong></p>}
-    <div className="hub-form-columns">
-      <label>{t('许可')}<input data-telemetry-id="studio.community.submission.license" value={value.license} maxLength={100} required disabled={disabled} placeholder={t('例如：CC BY 4.0')} onChange={event => onChange('license', event.target.value)}/></label>
-      <label>{t(authorName === undefined ? '署名' : '素材署名（选填）')}<input data-telemetry-id="studio.community.submission.attribution" value={value.attribution} maxLength={1000} disabled={disabled} placeholder={t(authorName === undefined ? '作者及素材来源' : '素材权利人或来源')} onChange={event => onChange('attribution', event.target.value)}/></label>
+    <div className="hub-license">
+      <PanelSection defaultOpen={false} title={<span className="hub-license-summary">
+        <span>{t('许可')}</span><small>{license || t('默认 MIT')}</small>
+      </span>}>
+        <div className="hub-license">
+          <label>{t('许可')}<Input data-telemetry-id="studio.community.submission.license" value={value.license ?? ''} maxLength={100} disabled={disabled}
+            placeholder={DEFAULT_SUBMISSION_LICENSE} aria-describedby={licenseHint+' '+rightsHint} onChange={event => onChange('license', event.target.value)}/></label>
+          <small id={licenseHint} className="hub-submission-note">{t('留空时默认使用')} {DEFAULT_SUBMISSION_LICENSE}</small>
+        </div>
+      </PanelSection>
+      {(!license || license.toUpperCase() === DEFAULT_SUBMISSION_LICENSE) && <small className="hub-submission-note">
+        {t('MIT 允许使用、修改、分发及商用。分发时须保留原版权与许可声明。')}{' '}
+        <a href="https://opensource.org/license/mit" target="_blank" rel="noopener noreferrer">{t('MIT 全文')}</a>
+      </small>}
+      <small id={rightsHint} className="hub-submission-note">{t('请确认你有权按所选许可发布模板及其所含素材。如因授权问题引发争议，由投稿者负责。')}</small>
     </div>
-    {(externalSourceLinksAllowed || value.externalSourceUrl) && <label>{t('外部来源链接（选填）')}<input
-      data-telemetry-id="studio.community.submission.external-source" type="url" value={value.externalSourceUrl ?? ''} maxLength={2048}
-      disabled={disabled || !externalSourceLinksAllowed} placeholder="https://github.com/…" onChange={event => onChange('externalSourceUrl', event.target.value)}/></label>}
-    {!externalSourceLinksAllowed && value.externalSourceUrl && <div><button className="hub-button" type="button" data-telemetry-id="studio.community.submission.clear-external-source"
-      disabled={disabled} onClick={() => onChange('externalSourceUrl', '')}>{t('清除此草稿的外链')}</button></div>}
   </>;
 }
 
@@ -68,7 +163,7 @@ export function SubmissionTarget({target, options, onChange, disabled, unconfirm
   unconfirmed?: boolean;
 }) {
   const {t} = useCommunity();
-  return <label>{t('投稿方式')}<select data-telemetry-id="studio.community.submission.target" value={target} disabled={disabled} onChange={event => onChange(event.target.value)}>
+  return <label>{t('投稿方式')}<select data-slot="native-select" data-telemetry-id="studio.community.submission.target" value={target} disabled={disabled} onChange={event => onChange(event.target.value)}>
     <option value="">{t('创建新模板')}</option>
     {target && (unconfirmed || !options.some(item => item.templateId === target)) && <option value={target} disabled>{t('草稿所选模板（尚未确认）')}</option>}
     {options.filter(item => !unconfirmed || item.templateId !== target).map(item => <option key={item.templateId} value={item.templateId}>{t('新版本')} · {item.title}</option>)}

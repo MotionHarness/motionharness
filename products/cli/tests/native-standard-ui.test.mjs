@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, selectExportFormat } from './native-harness.mjs';
 
 test('Standard keeps new panels and state through delayed replies, and export can continue in the background', { timeout: 120000 }, async t => {
   const fixture = await nativeFixture(t, 'standard-ui');
@@ -62,7 +62,7 @@ test('Standard keeps new panels and state through delayed replies, and export ca
   await page.locator('[data-telemetry-id="dock.handle"]').waitFor();
   await page.getByRole('button', { name: '导出视频', exact: true }).click();
   await page.locator('.studio-export-preview-viewport[aria-busy="false"]').waitFor();
-  assert.equal(await page.locator('[data-telemetry-id="export.format.mp4"]').getAttribute('aria-pressed'),'true');
+  assert.match(await page.getByRole('combobox',{name:'输出格式',exact:true}).innerText(),/^MP4/);
   await page.getByRole('button', { name: '开始导出', exact: true }).click();
   const modal = page.locator('.studio-export-dialog');
   await page.getByRole('button',{name:'取消导出',exact:true}).waitFor();
@@ -75,10 +75,10 @@ test('Standard keeps new panels and state through delayed replies, and export ca
   assert.equal(await page.locator('.studio-standard-ruler').getAttribute('aria-disabled'),'false');
   await page.getByRole('button', { name: '导出视频', exact: true }).click();
   await page.locator('[data-telemetry-id="studio.export-panel.settings"]').click();
-  await page.locator('[data-telemetry-id="export.format.mov"]').click();
+  await selectExportFormat(page,'mov');
   assert.match(await page.getByRole('combobox',{name:'视频背景',exact:true}).innerText(),/保留透明/);
   await page.getByRole('combobox',{name:'视频背景',exact:true}).click();await page.getByRole('option',{name:'不透明',exact:true}).click();
-  await page.locator('[data-telemetry-id="export.format.png"]').click();
+  await selectExportFormat(page,'png');
   await page.getByRole('button', { name: '开始导出', exact: true }).click();
   await page.getByRole('link', { name: '下载导出文件', exact: true }).waitFor();
   const artifact=await page.getByRole('link',{name:'下载导出文件',exact:true}).getAttribute('href');assert.equal((await fetch(new URL(artifact,session.url))).status,200);

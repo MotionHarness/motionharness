@@ -8,6 +8,7 @@ import { StudioThemeProvider } from '../src/lib/theme.js';
 import { StudioI18nProvider } from '../src/lib/i18n.js';
 import { PerformancePanel } from '../src/components/performance/PerformancePanel.js';
 import { AgentHookProvider } from '../src/components/workspace/AgentHookManager.js';
+import { StudioAccountSlot } from '../src/components/workspace/account-slot.js';
 beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it.each([
@@ -25,7 +26,12 @@ it.each([
  const view=render(wrap(true));
  expect(screen.queryByRole('button',{name})).toBeNull();
  const menu=()=>screen.getByRole('button',{name:locale==='en'?'Project menu':'工程菜单'});
- await user.click(menu());
+ const help=async()=>{
+  await user.click(menu());
+  screen.getByRole('menuitem',{name:locale==='en'?'Help':'帮助'}).focus();
+  await user.keyboard('{ArrowRight}');
+ };
+ await help();
  let item=screen.getByRole('menuitemcheckbox',{name});
  expect(item.getAttribute('aria-checked')).toBe('false');
  expect(item.querySelector(':scope > svg.lucide-activity')).not.toBeNull();
@@ -34,7 +40,7 @@ it.each([
  const trigger=screen.getByRole('button',{name}),hook=document.querySelector('[data-telemetry-id="topbar.agent-hooks"]');
  expect(trigger.nextElementSibling).toBe(hook);
  trigger.focus();await user.tab();expect(document.activeElement).toBe(hook);
- await user.click(menu());
+ await help();
  item=screen.getByRole('menuitemcheckbox',{name});expect(item.getAttribute('aria-checked')).toBe('true');
  const key={code:'KeyP',key:'P',ctrlKey:true,altKey:true,shiftKey:true};
  fireEvent.keyDown(item,key);
@@ -57,18 +63,32 @@ it('keeps handlers fresh when chrome is reused and refreshes status',()=>{
  expect(within(type).getByRole('button',{name:'PRO'}).getAttribute('aria-pressed')).toBe('true');
  expect(within(type).getByRole('button',{name:'标准'}).getAttribute('aria-pressed')).toBe('false');
 });
-it('keeps undo, redo, export and the community in the bar; language and theme live in the mark menu',async()=>{
- const user=userEvent.setup(),undo=vi.fn(),locale=vi.fn();
+it('groups the account and community actions beside beta signup, with theme and language in the menu',async()=>{
+ const user=userEvent.setup(),undo=vi.fn(),locale=vi.fn(),openCommunity=vi.fn(),openAccount=vi.fn();
  const actions=<><Button onClick={undo}>撤销</Button><Button disabled>重做</Button><Button>导出</Button></>;
- render(<StudioI18nProvider locale="zh-CN" onLocaleChange={locale}><StudioThemeProvider><WorkspaceTopbar title="Demo" saveStatus="Saved" actions={actions} onDock={vi.fn()} onToggleDock={vi.fn()}/></StudioThemeProvider></StudioI18nProvider>);
+ render(<StudioI18nProvider locale="zh-CN" onLocaleChange={locale}><StudioThemeProvider><WorkspaceTopbar title="Demo" saveStatus="Saved" actions={actions} hostActions={<StudioAccountSlot><Button onClick={openAccount}>账号</Button></StudioAccountSlot>} onDock={vi.fn()} onToggleDock={vi.fn()} onTemplateCommunity={openCommunity}/></StudioThemeProvider></StudioI18nProvider>);
  const bar=screen.getByRole('banner');
- for(const name of ['撤销','重做','导出','展开侧栏','加入内测群'])expect(within(bar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['撤销','重做','导出','展开侧栏','加入内测群','模板社区','账号'])expect(within(bar).getByRole('button',{name})).toBeTruthy();
+ const group=within(bar).getByRole('group',{name:'模板社区与账号'});
+ const [account,templates]=within(group).getAllByRole('button');
+ expect(account.textContent).toBe('账号');
+ expect(templates.getAttribute('aria-label')).toBe('模板社区');
+ expect(group.previousElementSibling).toBe(within(bar).getByRole('button',{name:'加入内测群'}));
+ await user.click(account);expect(openAccount).toHaveBeenCalledOnce();expect(openCommunity).not.toHaveBeenCalled();
+ await user.click(templates);expect(openCommunity).toHaveBeenCalledOnce();
  expect(within(bar).queryByRole('combobox',{name:'界面语言'})).toBeNull();
  expect(within(bar).queryByRole('button',{name:'切换界面主题'})).toBeNull();
  expect(within(bar).queryByRole('button',{name:'更多操作'})).toBeNull();
  await user.click(within(bar).getByRole('button',{name:'撤销'}));expect(undo).toHaveBeenCalledOnce();
  await user.click(within(bar).getByRole('button',{name:'工程菜单'}));
  expect(screen.queryByRole('menuitem',{name:'加入内测群'})).toBeNull();
+ expect(screen.queryByRole('menuitem',{name:'模板社区'})).toBeNull();
+ expect(screen.queryByRole('menuitem',{name:'键盘快捷键'})).toBeNull();
+ screen.getByRole('menuitem',{name:'Studio 设置'}).focus();
+ await user.keyboard('{ArrowRight}');
+ expect(await screen.findByRole('menuitem',{name:'键盘快捷键'})).toBeTruthy();
+ await user.keyboard('{Escape}{Escape}');
+ await user.click(within(bar).getByRole('button',{name:'工程菜单'}));
  await user.click(screen.getByRole('menuitem',{name:'切换亮色'}));
  expect(bar.getAttribute('data-studio-theme')).toBe('light');
  await user.click(within(bar).getByRole('button',{name:'工程菜单'}));
@@ -115,12 +135,21 @@ it('passes the selected type only for creation and preserves open and import arg
  const view=render(<WorkspaceTopbar {...props} onLaunchProject={initial}/>,{wrapper:StudioThemeProvider});
  view.rerender(<WorkspaceTopbar {...props} onLaunchProject={launch}/>);
  const opener=screen.getByRole('button',{name:'工程菜单'});
- for(const label of ['新建 Standard 工程','新建 Pro 工程','打开工程','导入工程文件']){
+ await user.click(opener);
+ await user.click(screen.getByRole('menuitem',{name:'打开与导入的区别'}));
+ expect((await screen.findByRole('tooltip')).textContent).toBe('打开会继续编辑原工程文件夹，导入会将 .vmg 解包成一份新工程。');
+ expect(launch).not.toHaveBeenCalled();
+ await user.click(screen.getByRole('menuitem',{name:'打开工程文件夹…'}));
+ for(const label of ['Standard 工程','Pro 工程']){
   await user.click(opener);
+  screen.getByRole('menuitem',{name:'新建工程'}).focus();
+  await user.keyboard('{ArrowRight}');
   await user.click(screen.getByRole('menuitem',{name:label}));
  }
+ await user.click(opener);
+ await user.click(screen.getByRole('menuitem',{name:'导入 .vmg…'}));
  expect(initial).not.toHaveBeenCalled();
  expect(launch.mock.calls).toEqual([
-  ['create',opener,'standard'],['create',opener,'pro'],['open',opener],['import',opener],
+  ['open',opener],['create',opener,'standard'],['create',opener,'pro'],['import',opener],
  ]);
 });

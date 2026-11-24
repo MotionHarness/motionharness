@@ -103,7 +103,8 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
    const menu=page.locator('.studio-brand-menu-content'),trigger=page.locator('[data-telemetry-id="topbar.project-menu"]');
    await menu.waitFor({state:'detached'});await trigger.click();
    await f.until(async()=>await trigger.getAttribute('aria-expanded')==='true','project menu is open');
-   const item=menu.locator('[data-telemetry-id="project.export-editable"]');await item.waitFor({state:'visible'});
+   await page.locator('[data-project-menu-group="project"]').press('ArrowRight');
+   const item=page.locator('[data-telemetry-id="project.export-editable"]');await item.waitFor({state:'visible'});
    assert.equal(await menu.getAttribute('data-state'),'open');
    assert.equal(await item.getAttribute('role'),'menuitem');assert.equal(await item.getAttribute('data-disabled'),null);
    assert.notEqual(await item.getAttribute('aria-disabled'),'true');

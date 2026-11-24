@@ -6,11 +6,14 @@ pub(super) struct Home {
     token: String,
     page_seen: std::sync::Mutex<Option<Instant>>,
     assets: OnceCell<tempfile::TempDir>,
+    pub(super) recent_preview_capture: Mutex<()>,
     pub(super) tutorial: Mutex<Option<Arc<Session>>>,
     #[cfg(feature = "auth")]
     pub(super) verifications: Mutex<HashMap<String, Arc<Session>>>,
     #[cfg(feature = "auth")]
-    pub(super) publish_tasks: Mutex<HashMap<String, CancellationToken>>,
+    pub(super) publication_capture: Mutex<()>,
+    #[cfg(feature = "auth")]
+    pub(super) publication_setup: Mutex<()>,
 }
 impl Home {
     pub(super) fn new() -> Self {
@@ -22,11 +25,14 @@ impl Home {
             ),
             page_seen: std::sync::Mutex::new(None),
             assets: OnceCell::new(),
+            recent_preview_capture: Mutex::new(()),
             tutorial: Mutex::new(None),
             #[cfg(feature = "auth")]
             verifications: Mutex::new(HashMap::new()),
             #[cfg(feature = "auth")]
-            publish_tasks: Mutex::new(HashMap::new()),
+            publication_capture: Mutex::new(()),
+            #[cfg(feature = "auth")]
+            publication_setup: Mutex::new(()),
         }
     }
     pub(super) fn load_token(&mut self, directory: &Path) -> Result<()> {
@@ -229,6 +235,9 @@ impl Manager {
         use super::super::daemon::network::StudioAddress;
         self.home.touch();
         let origin = StudioAddress::origin(&request, &self.origin).to_owned();
+        #[cfg(feature = "auth")]
+        let preview_origin = request.extensions().get::<StudioAddress>().map(|address| address.preview_origin.clone())
+            .unwrap_or_else(|| self.origin.replacen("http://127.0.0.1:", "http://localhost:", 1));
         let method = request.method().clone();
         if method == "GET" && route == "/" {
             let mount = self.home.mount();
@@ -275,6 +284,12 @@ impl Manager {
             if let Some(id) = route.strip_prefix("/publish/image/") {
                 let path = crate::publish::image(id)?;
                 return Ok(content("image/png", tokio::fs::read(path).await?));
+            }
+            if let Some(id) = route.strip_prefix("/publish/cover/") {
+                let path = crate::publish::saved_frame(id)?;
+                let mut response = content("image/png", tokio::fs::read(path).await?);
+                response.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse()?);
+                return Ok(response);
             }
         }
         let action = route
@@ -376,13 +391,20 @@ impl Manager {
             action if action.starts_with("publish/") => {
                 if matches!(
                     action,
-                    "publish/submit" | "publish/status" | "publish/retry"
+                    "publish/submit" | "publish/status" | "publish/retry" | "publish/next-version"
                 ) && (input["accountId"].as_str().is_none()
                     || input["credentialId"].as_str().is_none())
                 {
                     bail!("Refresh your MotionHarness authorization before continuing");
                 }
-                self.publish_route(action, input).await?
+                let mut receipt = self.publish_route(action, input).await?;
+                if let Some(path) = receipt.as_object_mut().and_then(|value| value.remove("previewPath")) {
+                    receipt["previewUrl"] = json!(format!("{preview_origin}{}", domain::string(&path)?));
+                }
+                if let (Some(id), Some(digest)) = (receipt["id"].as_str(), receipt["cover"]["sha256"].as_str()) {
+                    receipt["coverUrl"] = json!(format!("{}publish/cover/{id}?v={digest}", self.home_url_at(&origin)));
+                }
+                receipt
             }
             _ => bail!("Unknown Studio homepage action"),
         };

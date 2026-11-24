@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TelemetryControls } from '../src/studio/TelemetryControls.js';
 import { createStudioTelemetryController, type StudioTelemetryController } from '../src/studio/telemetry-controller.js';
@@ -28,10 +29,19 @@ async function mount(options: { locale?: 'zh-CN' | 'en'; mode?: 'standard' | 'pr
   return { controller, ui };
 }
 
-it.each(['standard', 'pro'] as const)('mounts the shared control in the %s hostActions slot and persists the switch', async mode => {
+async function openTelemetry(locale: 'zh-CN' | 'en' = 'zh-CN') {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: locale === 'en' ? 'Project menu' : '工程菜单' }));
+  screen.getByRole('menuitem', { name: locale === 'en' ? 'Studio settings' : 'Studio 设置' }).focus();
+  await user.keyboard('{ArrowRight}');
+  await user.click(screen.getByRole('menuitem', { name: locale === 'en' ? 'Usage statistics and diagnostics' : '使用统计与诊断' }));
+  await screen.findByRole('dialog');
+}
+
+it.each(['standard', 'pro'] as const)('opens the shared control from the %s project menu and persists the switch', async mode => {
   const host = telemetryHost(); await mount({ mode });
-  expect(document.querySelector('.studio-topbar')?.contains(control('topbar.telemetry'))).toBe(true);
-  fireEvent.click(control('topbar.telemetry')); const toggle = screen.getByRole('switch', { name: '发送使用统计与诊断' });
+  expect(screen.queryByRole('button', { name: '使用统计与诊断' })).toBeNull();
+  await openTelemetry(); const toggle = screen.getByRole('switch', { name: '发送使用统计与诊断' });
   expect(toggle.getAttribute('aria-checked')).toBe('true'); fireEvent.click(toggle);
   await waitFor(() => expect(screen.getByText('使用统计已关闭')).toBeTruthy());
   expect(host.policy.enabled).toBe(false); expect(host.events).toHaveLength(0);
@@ -40,7 +50,7 @@ it.each(['standard', 'pro'] as const)('mounts the shared control in the %s hostA
 
 it('does not claim a failed disable succeeded and offers a retry', async () => {
   const host = telemetryHost(), write = deferred<Response>(); host.write = () => write.promise; await mount();
-  fireEvent.click(control('topbar.telemetry')); fireEvent.click(control('telemetry.enabled'));
+  await openTelemetry(); fireEvent.click(control('telemetry.enabled'));
   expect(screen.getByText('正在关闭使用统计并清除未发送事件…')).toBeTruthy(); expect(screen.queryByText('使用统计已关闭')).toBeNull();
   await act(async () => { write.resolve(json({}, 500)); });
   expect(screen.getByText('使用统计状态不可用，请重试。')).toBeTruthy(); expect(screen.queryByRole('switch')).toBeNull();
@@ -74,7 +84,7 @@ it('lets the first Studio notice disable collection with its fixed action ID', a
 it('retains the pending notice without consuming it in an unconfigured build, then shows it when configured', async () => {
   const host = telemetryHost({ ...enabledPolicy(), configured: false, notice: { state: 'pending', version: 1 } }); const { controller } = await mount();
   expect(screen.queryByRole('region', { name: '使用统计与诊断' })).toBeNull(); expect(host.notices).toHaveLength(0);
-  fireEvent.click(control('topbar.telemetry'));
+  await openTelemetry();
   expect(screen.getByText('使用统计偏好已开启；此安装未配置接收地址，不采集或发送。')).toBeTruthy();
   fireEvent.click(control('telemetry.dismiss')); host.policy = { ...host.policy, configured: true };
   await act(async () => { await controller.refresh(); });
@@ -82,7 +92,7 @@ it('retains the pending notice without consuming it in an unconfigured build, th
 });
 
 it('localizes the disclosure and settings without exposing implementation details', async () => {
-  telemetryHost(); await mount({ locale: 'en' }); fireEvent.click(control('topbar.telemetry'));
+  telemetryHost(); await mount({ locale: 'en' }); await openTelemetry('en');
   const dialog = within(screen.getByRole('dialog', { name: 'Usage statistics and diagnostics' }));
   expect(dialog.getByText(/stable random installation ID/)).toBeTruthy();
   expect(dialog.getByText(/non-text key codes outside editors/)).toBeTruthy();

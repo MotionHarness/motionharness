@@ -12,6 +12,7 @@ mod lifecycle;
 mod memory;
 mod marker_attachments;
 mod preview;
+mod recent_preview;
 mod preparation;
 mod projects;
 mod pro_handoff;
@@ -154,6 +155,8 @@ impl Manager {
         if session.cancel.is_cancelled() {
             bail!("Session is closing");
         }
+        #[cfg(feature = "auth")]
+        let auto_browser = auto_browser && !crate::publish::is_working_copy(&session.root);
         let mut descriptor = session.descriptor();
         // One attempt per running project, after successful preparation. A
         // closed user tab must not be reopened by later edits or exports.
@@ -247,7 +250,8 @@ pub struct Session {
     maintenance: AtomicBool,
     tutorial_directory: Option<tempfile::TempDir>,
     ephemeral: AtomicBool,
-    publication_preview: Option<Arc<tempfile::TempDir>>,
+    #[cfg(feature = "auth")]
+    publication_preview: Option<Arc<crate::publish::Verification>>,
     recovery: Recovery,
     pub id: String,
     activity: lifecycle::Activity,
@@ -376,6 +380,7 @@ impl Session {
             maintenance: AtomicBool::new(false),
             tutorial_directory: None,
             ephemeral: AtomicBool::new(false),
+            #[cfg(feature = "auth")]
             publication_preview: None,
             recovery,
             id,
@@ -729,6 +734,24 @@ impl Session {
         body.push_str("</body></html>");
         Ok(body)
     }
+
+    async fn original_asset(&self, hash: &str) -> Result<Response> {
+        let (bytes, mime) = self.assets.lock().await.read_hash(hash)?;
+        let mut response = content(mime, bytes);
+        response.headers_mut().insert("x-content-type-options", "nosniff".parse()?);
+        response.headers_mut().insert("content-security-policy", "sandbox".parse()?);
+        if mime == "application/octet-stream" {
+            response.headers_mut().insert(header::CONTENT_DISPOSITION, "attachment".parse()?);
+        }
+        Ok(response)
+    }
+
+    fn is_publication_preview(&self) -> bool {
+        #[cfg(feature = "auth")]
+        return self.publication_preview.is_some();
+        #[cfg(not(feature = "auth"))]
+        return false;
+    }
     pub async fn route(self: &Arc<Self>, path: &str, request: Request<Body>) -> Result<Response> {
         if matches!(path, "/api/telemetry" | "/api/telemetry/settings" | "/api/telemetry/notice") {
             return self.telemetry_route(path, request).await;
@@ -795,7 +818,7 @@ impl Session {
         if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/project/pick-path" | "/api/studio/publish/create") {
             bail!("Practice actions stay in the tutorial");
         }
-        if self.publication_preview.is_some() && request.method() == "POST" &&
+        if self.is_publication_preview() && request.method() == "POST" &&
             !matches!(path, "/api/studio/attach" | "/api/studio/report" | "/api/clients/retain" | "/api/clients/release" |
                 "/api/preview/prepare" | "/api/preview/ack" | "/api/studio/preferences") {
             bail!("This is a read-only publication preview");
@@ -929,7 +952,7 @@ impl Session {
                         welcome.push_str(&format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url_at(origin)));
                         if cfg!(feature = "auth") { welcome.push_str("<meta name=\"mh-hub\" content=\"enabled\">"); }
                     }
-                    if self.publication_preview.is_some() {
+                    if self.is_publication_preview() {
                         welcome.push_str("<meta name=\"mh-studio-publication-preview\" content=\"true\">");
                     }
                     if self.tutorial_directory.is_some() {
@@ -1081,14 +1104,7 @@ impl Session {
                 .into_response());
             }
             if let Some(hash) = path.strip_prefix("/api/assets/") {
-                let (bytes, mime) = self.assets.lock().await.read_hash(hash)?;
-                let mut response = content(mime, bytes);
-                response.headers_mut().insert("x-content-type-options", "nosniff".parse()?);
-                response.headers_mut().insert("content-security-policy", "sandbox".parse()?);
-                if mime == "application/octet-stream" {
-                    response.headers_mut().insert(header::CONTENT_DISPOSITION, "attachment".parse()?);
-                }
-                return Ok(response);
+                return self.original_asset(hash).await;
             }
         }
         if method == "POST" {
@@ -1117,7 +1133,7 @@ impl Session {
                 let manager = self.manager.upgrade().context("Daemon is stopping")?;
                 let root = self.root.clone();
                 let _guard = self.mutation.lock().await;
-                let result = tokio::task::spawn_blocking(move || crate::publish::create(&root)).await??;
+                let result = tokio::task::spawn_blocking(move || crate::publish::create(&root, true)).await??;
                 return Ok(Json(json!({"homeUrl":format!("{}?tab=publish&draft={}",manager.home_url_at(origin),result["id"].as_str().unwrap())})).into_response());
             }
             if path == "/api/project/launch" {
@@ -1448,11 +1464,26 @@ impl Session {
                         }
                     );
                 }
+                #[cfg(feature = "auth")]
+                let report_preparation = {
+                    let completes = (operation == "markers" && input["operation"] == "complete")
+                        || (operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && item["operation"] == "complete")));
+                    let previous_markers = completes.then(|| active.state["document"]["timeMarkers"].clone());
+                    async move {
+                        if let Some(markers) = previous_markers {
+                            let work = self.root.clone();
+                            tokio::task::spawn_blocking(move || crate::publish::record_preparation_completion(&work, &markers)).await??;
+                        }
+                        Ok::<_, anyhow::Error>(())
+                    }
+                };
                 if next["revision"] == active.state["document"]["revision"] {
                     return Ok(Json(self.state().await?).into_response());
                 }
                 if domain::standard::is_standard(&next) && next["audio"] != active.state["document"]["audio"] {
                     self.commit_standard_audio_edit(&active, next, history).await?;
+                    #[cfg(feature = "auth")]
+                    report_preparation.await?;
                     self.record_committed_edit(operation, &input, &active.state["document"], &active.state["document"], observed, false);
                     return Ok(Json(self.state().await?).into_response());
                 }
@@ -1479,6 +1510,8 @@ impl Session {
                 active.document_hash = hash;
                 *self.undo.lock().await = history;
                 *self.active.write().await = Some(active);
+                #[cfg(feature = "auth")]
+                report_preparation.await?;
                 if operation == "bake" {
                     *self.bake_operation.lock().unwrap() = None;
                 }

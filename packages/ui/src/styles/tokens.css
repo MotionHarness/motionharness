@@ -16,6 +16,16 @@
  --mh-ui-ease:cubic-bezier(.2,.8,.2,1);
  --mh-ui-neutral:255 255 255;
  --mh-ui-highlight:#fff;
+ --mh-ui-button-secondary-fill-dark:#f2f2ef;--mh-ui-button-secondary-ink-dark:#0b0b0c;
+ --mh-ui-button-secondary-fill-light:#17171b;--mh-ui-button-secondary-ink-light:#fff;
+}
+:where([data-mh-ui-theme],[data-slot="button"][data-variant="solid"]) {
+ --mh-ui-button-primary-fill:linear-gradient(#f47720,#e8600f);
+ --mh-ui-button-primary-hover-fill:linear-gradient(#ff8530,#ef6915);
+ --mh-ui-button-primary-pressed-fill:#d95813;
+ --mh-ui-button-primary-edge:#ff8a3d;
+ --mh-ui-button-primary-ink:#fff;
+ --mh-ui-button-primary-shadow:0 6px 18px -8px #ff6a1a99;
 }
 [data-mh-ui-theme="light"] {
  color-scheme:light;

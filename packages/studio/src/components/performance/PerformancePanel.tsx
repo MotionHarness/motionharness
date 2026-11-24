@@ -11,6 +11,7 @@ import { MetricCard, PerformanceEmpty } from './PerformanceUI.js';
 import { ExportPerformancePanel, type ExportPerformanceService, type ExportReportPair } from './ExportPerformancePanel.js';
 import { DropdownMenuCheckboxItem, DropdownMenuShortcut } from '@motionharness/ui/dropdown-menu';
 import { PerformanceMenuSlot } from '../workspace/performance-menu.js';
+import { CornerFrame } from '@motionharness/ui/decoration';
 
 type Context = { buildId: string; revision: number; width: number; height: number; fps: number; duration: number; instances?: number; projectType?:'standard'|'pro' };
 const stageLabels: Record<string, [string,string]> = {
@@ -136,7 +137,7 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
   if (!developerEnabled) return null;
   return <>
     {!setControls&&trigger}
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-performance-dialog">
+    <Dialog open={open} onOpenChange={setOpen}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-performance-dialog">
       <header className="studio-perf-header"><div className="studio-perf-heading"><Activity size={21}/><div><DialogTitle>{t('性能诊断','Performance diagnostics')}</DialogTitle><DialogDescription>{t('记录真实运行数据，定位预览与导出的耗时。','Measure real workloads and locate preview and export bottlenecks.')}</DialogDescription></div></div><span className="studio-perf-badge">{t('开发者模式','DEVELOPER')}</span></header>
       <Tabs defaultValue="preview" className="studio-perf-tabs">
       <div className="studio-perf-tabbar"><TabsList><TabsTrigger value="preview"><Monitor size={14}/>{t('预览性能','Preview performance')}</TabsTrigger>{exportService&&<TabsTrigger value="export" disabled={running}><Film size={14}/>{t('导出性能','Export performance')}</TabsTrigger>}</TabsList><span className="studio-perf-context">{context.width} × {context.height} · {context.fps} FPS · {context.projectType==='standard'?t('Standard 场景','Standard scene'):<>{context.instances??0} {t('实例','instances')}</>}</span></div>
@@ -158,6 +159,6 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
       </TabsContent>
       {exportService&&<TabsContent value="export" className="studio-perf-body"><ExportPerformancePanel reports={exportReports} setReports={setExportReports} service={{...exportService,openExport:exportService.openExport?()=>{setOpen(false);exportService.openExport?.();}:undefined}}/></TabsContent>}
       </Tabs>
-    </DialogContent></Dialog>
+    </DialogContent></CornerFrame></Dialog>
   </>;
 }

@@ -1,3 +1,4 @@
+import {MarkerNoteNumber,MarkerNoteSurface} from '@motionharness/ui/marker';
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode,type Ref} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {CornerDownLeft,Trash2} from 'lucide-react';
@@ -7,7 +8,6 @@ import {useMarkerAttachments} from '../../studio/useMarkerAttachments.js';
 import {MarkerAttachmentFeedback} from '../markers/MarkerAttachmentFeedback.js';
 import {MarkerAttachmentPicker,MarkerAttachmentStrip,type MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
 import {MarkerCard} from '../markers/MarkerCard.js';
-import {markerNumberLabel} from '../markers/MarkerToken.js';
 import {MarkerTypePicker} from '../markers/MarkerTypePicker.js';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
 import {MarkerOption} from '../markers/MarkerOption.js';
@@ -105,7 +105,7 @@ function NoteActions({composer,locked,onDelete,deleteLabel='删除 AI 标记',pr
   <MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>
   <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(deleteLabel)} title={text(deleteLabel)}
    disabled={locked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>
-  <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(pro?'确定拆分选择':'保存为 AI 标记')} title={text(pro?'确定（回车）':'保存为 AI 标记（回车）')}
+  <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(pro?'确定拆分选择':'保存为 AI 标记')} title={text(pro?'确定（回车）':'保存为 AI 标记（回车）')}
    disabled={locked||busy||preparing||attachmentState.hasFailed||!editing&&empty} onClick={()=>void send()}><CornerDownLeft/></Button>
  </>;
 }
@@ -141,11 +141,11 @@ export function PointNoteBody({composer,number,color,types,onTypeChange,locked,o
  composer:Composer;number?:number;color:string;locked:boolean;onCancel():void;onDelete?():void|Promise<void>;access?:MarkerAttachmentAccess;bodyRef?:Ref<HTMLDivElement>;children?:ReactNode;timed?:boolean;deleteLabel?:string;policyLocked?:boolean;pro?:boolean;header?:ReactNode;options?:ReactNode;deleteDisabled?:boolean;
 }){
  const {attachments,setAttachments,drafts,busy}=composer;
- return <><div ref={bodyRef} className="studio-point-note-body" data-mh-ui-glass="dense"
+ return <><MarkerNoteSurface ref={bodyRef} className="studio-point-note-body"
   onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
   onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();void composer.add(Array.from(event.dataTransfer.files));}}>
   {children}
-  <b className="studio-point-note-number">{markerNumberLabel(number)}</b>
+  <MarkerNoteNumber className="studio-point-note-number" number={number}/>
   <div className="studio-agent-field">
    {header}
    {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
@@ -158,7 +158,7 @@ export function PointNoteBody({composer,number,color,types,onTypeChange,locked,o
    <span className="studio-note-tools"><NoteActions composer={composer} locked={locked} pro={pro} deleteDisabled={deleteDisabled} deleteLabel={deleteLabel} onDelete={onDelete??(()=>{onCancel();composer.discard();})}/></span>
   </div>
   {!pro&&<NoteRange composer={composer} locked={locked}/>}
- </div><NoteStatus composer={composer} locked={locked}/></>;
+ </MarkerNoteSurface><NoteStatus composer={composer} locked={locked}/></>;
 }
 /** The type of the note being written: named types, and a switch that also becomes the type of the next note. */
 type TypeProps={types?:Record<string,string>;onTypeChange?(color:string):void};

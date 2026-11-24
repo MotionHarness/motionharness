@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFile,writeFile,access,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
-import {nativeFixture,execute} from './native-harness.mjs';
+import {nativeFixture,execute,selectExportFormat} from './native-harness.mjs';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 
@@ -113,22 +113,26 @@ for(const type of ['standard','pro'])test(`${type}: Studio effect previews remai
   await page.screenshot({path:join(process.env.MH_EXPORT_ACCEPTANCE_DIR,`${type}-narrow.png`),animations:'disabled'});
  }
  await page.setViewportSize({width:1440,height:1000});
- const blurModes=page.getByRole('group',{name:'运动模糊',exact:true});
+ const blurModes=page.getByRole('combobox',{name:'运动模糊',exact:true});
+ const chooseBlur=async name=>{
+  await blurModes.click();
+  await page.getByRole('option',{name,exact:true}).click();
+ };
  const help=page.getByRole('button',{name:'运动模糊说明',exact:true});
  await help.scrollIntoViewIfNeeded();
  await help.focus();
  await page.locator('[data-slot="tooltip-content"]').filter({hasText:'导出会明显变慢'}).waitFor();
  if(process.env.MH_EXPORT_ACCEPTANCE_DIR)await page.screenshot({path:join(process.env.MH_EXPORT_ACCEPTANCE_DIR,`${type}-blur-help.png`),animations:'disabled'});
- await blurModes.getByRole('button',{name:'标准',exact:true}).click();
- await page.getByRole('button',{name:'导出单帧 PNG',exact:true}).click();
+ await chooseBlur('标准');
+ await selectExportFormat(page,'png');
  await page.getByLabel('画面时间（秒）',{exact:true}).fill('.25');await page.getByLabel('画面时间（秒）',{exact:true}).press('Tab');
  await page.getByRole('button',{name:'预览当前帧效果',exact:true}).click();
  await page.getByAltText('导出效果',{exact:true}).waitFor({timeout:45000});
  assert.equal(await page.getByRole('button',{name:'开始导出',exact:true}).isEnabled(),true);
  assert.equal(await page.getByRole('link',{name:'下载导出文件',exact:true}).count(),0,'Preview must not open the result/delivery screen');
  if(process.env.MH_EXPORT_ACCEPTANCE_DIR){await mkdir(process.env.MH_EXPORT_ACCEPTANCE_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_EXPORT_ACCEPTANCE_DIR,`${type}-blur-settings.png`)});}
- await blurModes.getByRole('button',{name:'高质量',exact:true}).click();assert.equal(await page.getByAltText('导出效果',{exact:true}).count(),0);
- await page.getByRole('button',{name:'导出 MP4',exact:true}).click();
+ await chooseBlur('高质量');assert.equal(await page.getByAltText('导出效果',{exact:true}).count(),0);
+ await selectExportFormat(page,'mp4');
  await page.getByLabel('导出起点（秒）',{exact:true}).fill('.2');await page.getByLabel('导出起点（秒）',{exact:true}).press('Tab');
  await page.getByLabel('导出终点（秒）',{exact:true}).fill('.4');await page.getByLabel('导出终点（秒）',{exact:true}).press('Tab');
  await page.getByRole('button',{name:'预览 1 秒片段',exact:true}).click();

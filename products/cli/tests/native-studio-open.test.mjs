@@ -19,6 +19,61 @@ async function recordBrowserLaunches(f, exitCode = 0) {
   };
 }
 
+test('starting publication preparation keeps the original project in its existing Studio session', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+  const f = await nativeFixture(t, 'publishing-project-open');
+  const launches = await recordBrowserLaunches(f);
+  f.env.MH_SETTINGS_DIR = join(f.root, 'settings');
+  const source = join(f.root, 'source');
+  await f.run('new', source);
+  const original = await f.run('open', source);
+  delete f.env.MH_NO_BROWSER;
+  const home = await f.run('studio', 'home', '--no-browser');
+  const openedDraft = await fetch(original.sessionUrl+'/api/studio/publish/create', {
+    method:'POST', headers:{'content-type':'application/json'}, body:'{}',
+  });
+  const publication = await openedDraft.json();
+  assert.equal(openedDraft.ok, true, JSON.stringify(publication));
+  const draftId = new URL(publication.homeUrl).searchParams.get('draft');
+  const draft = await f.run('hub', 'draft', 'get', '--json', JSON.stringify({id:draftId}));
+  assert.equal(draft.directory, source);
+  const response = await fetch(new URL('api/publish/start-preparation', home.url), {
+    method:'POST', headers:{'content-type':'application/json'},
+    body:JSON.stringify({id:draft.id, revision:draft.revision, label:'Prepare template', prompt:'Review this project.'}),
+  });
+  const preparation = await response.json();
+  assert.equal(response.ok, true, JSON.stringify(preparation));
+  assert.deepEqual(await launches(), []);
+
+  const browser = await chromium.launch({executablePath:findBrowserExecutable(), headless:true});
+  t.after(() => browser.close());
+  const explicit = f.run('open', source, '--browser');
+  explicit.catch(() => {});
+  await f.until(async () => (await launches()).length === 1, 'explicitly open the original project');
+  const page = await browser.newPage();
+  await page.goto((await launches())[0]);
+  const session = await explicit;
+  assert.equal(session.browser.status, 'opened');
+  assert.equal(session.directory, source);
+  assert.equal(session.sessionId, original.sessionId);
+  const markers = await f.run('marker', 'list', '--project', source);
+  assert.equal(markers.markers[0].id, preparation.preparationStatus.markerId);
+  assert.equal((await launches()).length, 1);
+
+  const originalUrl = page.url();
+  await page.goto(publication.homeUrl);
+  await page.getByRole('button', {name:/^Back to project$|^回到工程$/}).click();
+  await page.waitForURL(originalUrl);
+  assert.equal(browser.contexts()[0].pages().length, 1);
+  assert.equal((await launches()).length, 1);
+
+  await page.goBack();
+  await page.getByRole('button', {name:/^Back to publishing workspace$|^回到工作台$/}).click();
+  await page.getByRole('heading', {name:/^Publishing workspace$|^投稿工作台$/}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('draft'), false);
+  const savedDraft = await f.run('hub', 'draft', 'get', '--json', JSON.stringify({id:draftId}));
+  assert.equal(savedDraft.preparationStatus.markerId, preparation.preparationStatus.markerId);
+});
+
 for (const kind of ['standard', 'pro']) test(`${kind} background preparation stays headless and normal opening preserves the user page`, {timeout:150000, skip:process.platform === 'win32'}, async t => {
   const f = await nativeFixture(t, `auto-open-${kind}`);
   const launches = await recordBrowserLaunches(f);

@@ -2,7 +2,6 @@ import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Download} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
-import {Panel} from '@motionharness/ui/panel';
 import {StudioChrome,StudioThemeProvider} from '../src/lib/theme.js';
 import {PreviewSettingsMenu} from '../src/components/canvas/PreviewSettingsMenu.js';
 import {ViewportControls} from '../src/components/canvas/ViewportControls.js';
@@ -20,7 +19,7 @@ function StudioExamples(){
  const [rendering,setRendering]=useState(true);
  const [notice,setNotice]=useState(0);
  const [kept,setKept]=useState(true);
- const [color,setColor]=useState('#ed6415');
+ const [color,setColor]=useState('#ff8a00');
  const [scale,setScale]=useState(1);
  const [hand,setHand]=useState(false);
  const [settings,setSettings]=useState(defaultPreviewSettings);
@@ -30,21 +29,21 @@ function StudioExamples(){
   cancelRequested:false,rendered:!rendering,saved:!rendering,progress:{completed:48,total:100},
  };
  return <StudioChrome className="style-examples">
-  <Panel asChild><section>
+  <section>
    <h2>后台导出</h2>
    <div className="studio-top-actions style-export">
     <ExportStatus task={task} open={()=>setRendering(value=>!value)}/>
     <Button onClick={()=>setRendering(true)}><Download size={14}/>导出</Button>
    </div>
-  </section></Panel>
-  <Panel asChild><section>
+  </section>
+  <section>
    <h2>标记设置</h2>
    <div className="style-marker">
     <MarkerColorPalette color={color} onChange={setColor}/>
     <MarkerKeepSwitch checked={kept} onChange={setKept}/>
    </div>
-  </section></Panel>
-  <Panel asChild><section className="style-preview">
+  </section>
+  <section className="style-preview">
    <div className="style-preview-heading"><h2>预览性能提示</h2><Button variant="outline" size="sm" onClick={()=>setNotice(value=>value+1)}>重置提示</Button></div>
    <div className="style-monitor" data-studio-shell="">
     <div className="studio-stage-view">
@@ -58,7 +57,7 @@ function StudioExamples(){
      </StudioChrome>
     </div>
    </div>
-  </section></Panel>
+  </section>
  </StudioChrome>;
 }
 

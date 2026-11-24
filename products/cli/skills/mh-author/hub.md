@@ -22,7 +22,7 @@ the download and VMG, then opens the new project. If it returns `openError`, use
 
 Ask the user once, together:
 - Title (required, up to 160 characters) and an optional description (up to 4000).
-- License (required). The user chooses it; never pick one for them.
+- License. Tell the user that a blank license uses MIT, and save any terms they choose.
 - Attribution for third-party fonts, images, music or models, if any (up to 1000).
 - Agreement that, after approval, anyone can play the template and download the
   complete editable `.vmg`.
@@ -31,30 +31,36 @@ The server installs dependencies only from the public npm registry and receives
 nothing outside the archive. Keep local `file:` dependencies inside the project,
 then pack it as described in `mh skill --reference rendering --section "Project packages"`.
 
-## Prepare and submit an independent copy
+## Prepare the original project and submit a verified package
 
-Studio and the CLI use the same drafts. Check `mh hub draft --help`. Each write
-requires the current `id` and `revision` from the last reply.
+Studio and the CLI use the same drafts. Check `mh hub draft --help`. To edit a
+draft, use the current `id` and `revision` from the last reply.
+
+Preparation edits the selected project in place. Review the code, sample data,
+configuration, media, and metadata for personal information, credentials, and
+private material. Consolidate duplicate logic and calculations through local
+edits. Preserve project structure, playback, and asset references, prefer
+lossless compression, and confirm changes that affect visuals or sound with
+the author.
 
 ```sh
-mh hub draft create --json '{"source":"/absolute/project-or-input.vmg"}'
+mh hub draft create --json '{"source":"/absolute/project-directory"}'
 mh hub draft get --json '{"id":"<draft-id>"}'
-mh hub draft process --json '{"id":"<draft-id>","revision":1,"items":[{"path":"photo.png","action":"optimize"}]}'
+mh hub draft inspect --json '{"id":"<draft-id>"}'
 ```
 
-Creation checks the actual VMG size and strips the author's practice/review
-markers from the publishing copy. Optional processing can optimize or restore
-individual items or replace media with a same-format file. Images keep their
-size unless you pass an explicit `maxEdge` in the item. Use `get` to read the
-durable task's state after closing Studio or starting another CLI process, and
-`cancel` with its `taskId` to stop processing. If the report lists opaque source
-references, fix the reference in the draft directory and run `inspect` again.
-The original project stays intact.
+Creation links a draft to the project directory. For a `.vmg` that needs
+editing, import it into Studio first. Use `get` to resume the draft and
+`inspect` to check the size of its VMG. Studio creates the preparation marker
+in the project when the user starts preparation. Report progress on that
+marker and complete it by ID and request version in the same project. The
+publication package omits local marker data.
 
-Use `metadata` to save title, description, license, attribution and optional
-`externalSourceUrl`. Set `templateId` to update an existing template you own.
+Use `metadata` to save title, description, license, and attribution.
+Set `templateId` to update an existing template you own.
 Then `preview` reopens the exact packaged draft, `freeze` locks that verified
-revision for upload, and `submit` starts the review request. Run `status` to
+package for upload, and `submit` starts the review request. These operations
+reuse the package while the project contents match. Run `status` to
 refresh the same draft, or rerun `submit` with its unchanged revision if an
 upload or response was interrupted. A rejected field can be edited and submitted
 again; a request with an uncertain receipt must be resumed before changing it.
@@ -68,8 +74,7 @@ For an already verified VMG:
 mh hub submit .tmp/project.vmg --title "…" --license "…"
 ```
 
-Optional metadata flags include `--description`, `--attribution` and
-`--external-source-url` if your account has permission. Add
+Optional metadata flags include `--description` and `--attribution`. Add
 `--template <templateId>` to update an existing template. Rerunning the same
 package and metadata recovers the same request after a lost response.
 Use `--new-attempt` only when you intentionally want a separate submission,

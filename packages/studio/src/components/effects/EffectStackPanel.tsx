@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, GripVertical, RotateCcw, Trash2 } from "lucide-react";
 import { EFFECT_DEFINITIONS, effectParameter, type EffectTrack, type EffectInstance, type EffectType, type EffectValue } from "@motionharness/sdk/effects";
 import { Button } from "@motionharness/ui/button";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import { EffectCatalog, effectNames } from "./EffectCatalog.js";
 import { ParameterField } from "../parameters/ParameterField.js";
 import type { AssetReference } from "@motionharness/sdk";
@@ -47,7 +48,7 @@ export function EffectStackPanel({label,stack,evaluated,contextKey,locked,edit,p
     <div className="studio-effect-stack">
       {stack.map((effect,index)=>{
         const current=evaluated.find(item=>item.id===effect.id)??effect;
-        return <details key={effect.id} open className="studio-effect-card" data-testid={`effect-card-${effect.id}`}
+        return <CornerFrame key={effect.id} asChild tone="neutral" surface><details open className="studio-effect-card" data-testid={`effect-card-${effect.id}`}
           data-drop-target={dropTarget===effect.id||undefined}
           data-effect-order-id={effect.id}>
           <summary>{text(effectNames[effect.type])}</summary>
@@ -91,7 +92,7 @@ export function EffectStackPanel({label,stack,evaluated,contextKey,locked,edit,p
               resetDescription={text((effect.tracks as Record<string,EffectTrack>|undefined)?.[name]?"在当前时间写入内置默认值，保留其他关键帧":"设为此效果类型的内置默认值")}
               onKeyframe={["number","color","boolean","select"].includes(definition.kind)?()=>apply({operation:"keyframe-set",effectId:effect.id,name}):undefined}/>
           })}
-        </details>;
+        </details></CornerFrame>;
       })}
     </div>
   </section>;

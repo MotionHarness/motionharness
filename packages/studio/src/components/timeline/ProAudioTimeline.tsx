@@ -1,3 +1,4 @@
+import {TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useContext,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import {compositionInstanceNames,compositionInstanceOwners,type CompositionDocument,type InstanceTimeRange} from '@motionharness/core/composition';
@@ -18,7 +19,7 @@ import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,pac
 
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 
-function AudioPlayhead(){const left=useContext(PlayheadPosition);return <i className="studio-playhead-line" style={{left}}/>;}
+function AudioPlayhead(){const left=useContext(PlayheadPosition);return <TimelinePlayhead className="studio-playhead-line" x={left}/>;}
 export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
@@ -103,14 +104,14 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
     {!closed&&<div className="studio-pro-audio-lanes" style={{height:laneCount*audioRowHeight}}>
      {visible.filter(lane=>lane<Math.max(1,group.lanes)).map(lane=><div key={lane} className="studio-timeline-row studio-pro-audio-row" data-audio-lane={lane} style={{position:'absolute',top:lane*audioRowHeight,left:0,right:0,height:audioRowHeight}}>
       <div className="studio-timeline-heading"><small>{lane===0?text('声音片段'):''}</small></div>
-      <div className="studio-timeline-lane">
+      <TimelineTrack className="studio-timeline-lane">
        <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
        {group.clips.filter(clip=>clip.lane===lane&&clip.end*geometry.pixelsPerSecond>geometry.scroll&&clip.start*geometry.pixelsPerSecond<geometry.scroll+geometry.width).map(clip=>{
         const range=ranges.get(clip.id);if(!range)return null;const mute=audioMuteState(document,schema,clip.id,time),chosen=selected.includes(clip.id),disabled=locked||pending||!range.editable;
         const occurrence={...range,intervals:undefined,start:clip.start,end:clip.end,visibleStart:clip.start,visibleEnd:clip.end};
         return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence}>
          <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-pro-audio-clip-content"
-          move={{className:'studio-time-range-move','aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[clip.label]),'aria-pressed':chosen,disabled:locked||pending,...handlers(clip.id,'move',occurrence)}}
+          move={{'aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[clip.label]),'aria-pressed':chosen,disabled:locked||pending,...handlers(clip.id,'move',occurrence)}}
           start={{'aria-label':text('调整{0}开始时间',[clip.label]),disabled,...handlers(clip.id,'start',occurrence)}}
           end={{'aria-label':text('调整{0}结束时间',[clip.label]),disabled,...handlers(clip.id,'end',occurrence)}}>
           <div className="studio-pro-audio-wave" style={{width:geometry.width}}>{renderAudio?.(clip.id,geometry)}</div>
@@ -124,7 +125,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
         </div>;
        })}
        <AudioPlayhead/>
-      </div>
+      </TimelineTrack>
      </div>)}
      {visible.includes(group.lanes)&&unavailable.length>0&&<div className="studio-pro-audio-unavailable" style={{top:group.lanes*audioRowHeight}}>
       {unavailable.map(id=><button data-telemetry-id="timeline.audio.unavailable-details" key={id} type="button" title={text('查看声音属性和关键帧')} onClick={()=>{select?.(id);setDetails(id);}}>{names.get(id)??id}<small>{text(group.loading?'读取播放范围…':'当前没有可播放范围，或素材信息暂不可用')}</small></button>)}

@@ -77,28 +77,60 @@ controls again. These UI rules still stop at `data-mh-scene`.
 spacing and compact slider presentation without introducing another keyboard model.
 
 `Annotation`, `CornerFrame` and `ConnectorLine` are exported from
-`@motionharness/ui/decoration`. `CornerFrame active` marks a selection; hover and
-keyboard focus also light its corners. It can wrap an existing button with
-`asChild`. `ConnectorLine` accepts an ordinary SVG `d`, `viewBox` and optional
+`@motionharness/ui/decoration`. Both tones of `CornerFrame` place marks at the
+upper-left and lower-right.
+
+- Use `tone="neutral"` on an outer panel with a thin square border. The gray
+  marks use 1px strokes with 12px arms, adapt to the theme and stay the same
+  color on hover and focus. Set `--mh-ui-frame-radius: 0px` within the panel to
+  match the geometry of its fields and collapsible sections.
+- Use the default accent tone for a selection or an emphasized entry. For an
+  entry such as Account, compose `CornerFrame asChild active` with a ghost
+  button. The shared skin supplies a square, subtly filled surface and two
+  orange marks. In the dark theme the surface is graphite. With `active`
+  omitted, hover and keyboard focus light the marks.
+
+```tsx
+<CornerFrame asChild active>
+  <Button variant="ghost" onClick={openAccount}>Account</Button>
+</CornerFrame>
+```
+
+`asChild` keeps the host element's semantics and layout. `ConnectorLine` accepts
+an ordinary SVG `d`, `viewBox` and optional
 `gradientTransform`; the host owns coordinate calculation. Its path draws in,
 then a warm highlight follows it. `pulse={false}` keeps a plain line. Glass rim
 and connector motion follow `prefers-reduced-motion`.
 
-The standalone fixture opens on “材质与线条”: a movable picture behind real glass
-controls, a note, selected corners and a connection to the timeline. The other
-tabs retain the input, state and editor-control examples. The materials examples
-use the standalone UI package. The “Studio 实例” tab renders Studio's export
-status, marker settings and preview performance notice with their production
-components and stylesheet.
+The gallery opens on “材质与线条” with Studio’s canvas and timeline marker cards,
+the To Agent row and an orange corner action. Studio's own `NotesPanel` shows
+neutral gray corners alongside the selected card's orange corners and left
+selection rail. The gallery keeps the gray corners visible for comparison.
+The neutral submission panel uses the template community's own fields.
+“Studio 实例” shows the monitor notice, export status and marker settings with
+Studio's stylesheet.
 
 ## Composite controls
+
+`LanguageMenu` from `@motionharness/ui/language-menu` is the navigation language
+control shared by the website and Studio. It pairs a compact trigger with a
+same-width radio menu, marks the current language and takes both colors from
+`UiProvider`. Pass the translated `label`, current `value` and `onValueChange`.
+Locale persistence stays with the host.
 
 `ButtonGroup` from `@motionharness/ui/button-group` owns joined edges, dividers,
 corner radii and press/focus feedback without increasing button dimensions. It accepts buttons and other controls as
 direct children. Use `variant="separated"` for spaced actions and
 `orientation="vertical"` for a stacked presentation. A group retains each
 child's native tab order; it does not turn actions into tabs or a radio group.
-Use outline buttons for neutral actions and `aria-pressed` for toggle state.
+The primary button uses the website's orange palette. Standalone secondary
+actions that need stronger emphasis use a light fill on graphite and a dark fill
+on daylight. Opt into that fill with `variant="secondary"`. Use
+`variant="outline"` for neutral outlined actions and editor tools, including
+buttons with text and toggles with `aria-pressed`.
+`variant="solid"` adds a soft glow for the promotional action within the same
+size scale. “交互状态” shows the primary button at rest, on hover and while
+pressed, alongside the selected outline and the theme-aware secondary action.
 Hosts own placement and available width; avoid overriding child borders or shadows.
 The enclosure preserves native button dimensions, and a grouped `Fader` stretches
 to those buttons' height instead of introducing its own toolbar height.
@@ -108,7 +140,9 @@ buttons and `size="icon-sm"` on icon buttons. They share a 28 px height, a 28 px
 icon-button width, 6 px corners and a 1 px border. Text buttons and compound
 instruments keep the width their contents need. The default, `xs` and `lg` sizes
 use 30, 24 and 36 px respectively; an unsized group retains its children's sizes.
-These dimensions live in the UI tokens, rather than host-specific CSS.
+The UI tokens define these dimensions across all button variants. Use the same
+`size` for adjacent primary and secondary actions. Button edges fit inside
+the control box.
 
 `ControlFrame` from `@motionharness/ui/control-frame` gives an editable readout,
 meter or other compound instrument the same enclosure and `size` values. It
@@ -158,9 +192,9 @@ portaled content. Studio's `fixtures/controls.tsx` exercises these components
 with the full Studio stylesheet and responsive toolbar.
 
 After building UI and Studio, run `node scripts/verify-studio-controls.mjs` for
-browser checks of button dimensions, endpoint clearance, grip acquisition,
-backplates and readouts in both themes and narrow menus. The same check runs in
-`pnpm check --browser` and `pnpm check --capture`.
+browser checks of button dimensions, both switch sizes and positions, fader
+clearance, grip acquisition, backplates, readouts and narrow menus in both
+themes. The same check runs in `pnpm check --browser` and `pnpm check --capture`.
 
 After building UI and Studio, run `pnpm exec vite --host 127.0.0.1` from the
 workspace root and open `/packages/ui/fixtures/` or `/packages/studio/fixtures/controls.html`.
@@ -186,6 +220,10 @@ window width. `FieldHeader`, `FieldLabel`, `FieldActions`, `FieldControl`,
 Use `htmlFor` and control `id` for native label association; hosts retain value,
 validation and submission ownership. Compact/comfortable density controls
 spacing and input height within the same visual system.
+
+Use `FieldGroup variant="inset"` for a form inside a panel, as in the
+Studio marker sidebar. Text controls have a quiet recessed surface and an
+accent edge on focus. For a native select, use `data-slot="native-select"`.
 
 `PanelSection` keeps its contents mounted while collapsed. `Notice` accepts an
 explicit tone, title, optional dismiss callback and localized dismiss label.

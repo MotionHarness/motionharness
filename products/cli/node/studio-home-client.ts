@@ -1,14 +1,24 @@
+import type { ProjectType } from '@motionharness/studio/template-community';
+
 export type Copy = (zh: string, en: string) => string;
 
 export type Account = {accountId: string; name?: string; externalSourceLinksAllowed?: boolean};
-export type Auth = {status: 'signed_out' | 'signed_in' | 'authorization_pending'; user?: {id:string; displayName?:string}; verificationUri?:string; verificationUriComplete?:string; userCode?:string; expiresAt?:number; interval?:number; browserOpened?:boolean; authorizationEpoch?:string|number; credential?:{id?:string}};
+export type Auth = {status: 'signed_out' | 'signed_in' | 'authorization_pending'; user?: {id:string; displayName?:string|null; username?:string|null; avatarUrl?:string|null}; verificationUri?:string; verificationUriComplete?:string; userCode?:string; expiresAt?:number; interval?:number; browserOpened?:boolean; authorizationEpoch?:string|number; credential?:{id?:string}};
 export type AccountScope = {accountId?: string; credentialId?:string; generation: number};
+export function updateAccountScope(scope: AccountScope, previous: Auth | undefined, next: Auth | undefined): AccountScope {
+  const accountId = next?.status === 'signed_in' ? next.user?.id : undefined;
+  const credentialId = accountId ? next?.credential?.id : undefined;
+  const sameAuthorization = (previous?.authorizationEpoch ?? scope.credentialId) === (next?.authorizationEpoch ?? credentialId);
+  if (scope.accountId === accountId && scope.credentialId === credentialId && sameAuthorization) return scope;
+  return {accountId, credentialId, generation: scope.generation + 1};
+}
+
 export type Handoff = {templateId: string; versionId: string; requirements: string; directory: string};
 export const emptyHandoff: Handoff = {templateId:'',versionId:'',requirements:'',directory:''};
 
 export type HomeState = {
   tutorialPending: boolean; hubUrl: string; hubApiOrigin?:string|null; version: string; hubEnabled?:boolean; handoff?:Handoff;
-  recent: {directory: string; url: string; title?: string; template?:{templateId:string;versionId:string;link:string}}[];
+  recent: {directory: string; url: string; title?: string; projectType?: ProjectType | null; previewUrl?: string; template?:{templateId:string;versionId:string;link:string}}[];
 };
 export type HomeRequest = <T>(action: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 

@@ -111,6 +111,7 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
  const exportEditable=async()=>{
   await page.locator('[data-slot="dropdown-menu-content"]').waitFor({state:'detached'});
   await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await page.locator('[data-project-menu-group="project"]').press('ArrowRight');
   await page.locator('[data-telemetry-id="project.export-editable"]').click();
  };
  const retry=page.locator(`[data-pending-note-id="${attempts[0].id}"] [data-telemetry-id="markers.notes.retry"]`);

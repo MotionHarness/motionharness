@@ -43,12 +43,11 @@
 .studio-brand > .studio-brand-menu:is([data-slot],[data-mh-button]) > svg.studio-brand-symbol { width: 44px; height: 27px; flex: none; }
 .studio-brand-chevron { width: 12px !important; height: 12px !important; transition: transform var(--studio-base) var(--studio-ease); }
 .studio-brand-menu[data-state="open"] .studio-brand-chevron { transform: rotate(180deg); }
-.studio-brand > .studio-software-update-trigger { flex: none; gap: 6px; height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 13px; }
-.studio-brand > .studio-software-update-trigger[data-update-available] { border-color: transparent; background: rgba(242,184,75,.16); color: light-dark(var(--studio-warn), #ffd58a); }
-.studio-brand > .studio-software-update-trigger[data-update-available]:hover { background: rgba(242,184,75,.24); color: light-dark(var(--studio-warn), #ffe2ad); }
-.studio-update-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-@container studio-workspace (max-width: 760px) { .studio-brand > .studio-software-update-trigger { width: 26px; padding: 0; } .studio-software-update-trigger > span { display: none; } }
-
+.studio-brand > .studio-software-update-trigger { flex: none; gap: 6px; height: 28px; padding: 0 9px; font-size: 11.5px; }
+@container studio-workspace (max-width: 760px) {
+  .studio-brand > .studio-software-update-trigger { width: 28px; padding: 0; }
+  .studio-brand > .studio-software-update-trigger > span { display: none; }
+}
 .studio-project-identity { min-width: 0; display: flex; align-items: center; gap: 10px; }
 .studio-project-title {
   min-width: 0;
@@ -72,23 +71,20 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-save-indicator { min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; font: 12px/1 var(--studio-sans); color: var(--studio-dim); }
 .studio-save-indicator > span, .studio-save-indicator > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .studio-save-indicator small { font-size: 11px; color: var(--studio-warn); }
-.studio-top-actions { --studio-action-group-gap: 8px; display: flex; align-items: center; gap: 2px; min-width: 0; }
-/* One family of keys: the same height, the same control corner, the same hairline; only export is lit. */
-.studio-top-actions > [data-slot="button"] { height: 30px; border-radius: var(--studio-radius-control); }
-.studio-top-actions > [data-slot="button"]:not([data-variant="default"]) { width: 30px; padding: 0; border: 1px solid var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
-.studio-top-actions > [data-slot="button"]:not([data-variant="default"]):hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
-.studio-top-actions > [data-slot="button"]:not([data-variant="default"]):disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
-.studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: auto; height: 30px; margin-right: var(--studio-action-group-gap); padding: 0 10px; gap: 6px; font-size: 12px; }
-/* undo and redo: two keys of their own, a clear gap between them */
-.studio-top-actions > [data-telemetry-id="toolbar.redo"] { margin-left: 4px; }
-.studio-top-actions > [data-slot="button"][data-variant="default"] { margin-left: 8px; padding: 0 14px; gap: 6px; font-size: 12.5px; }
+.studio-top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* Standalone actions use the shared skin. Keep icon shortcuts quiet. */
+.studio-top-actions > [data-slot="button"] { height: var(--mh-ui-control-height); }
+.studio-top-actions > [data-slot="button"]:not([data-variant="default"]) { width: var(--mh-ui-control-height); padding: 0; }
+.studio-top-actions > [data-slot="button"][data-variant="ghost"] { border-color: var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
+.studio-top-actions > [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
+.studio-top-actions > [data-slot="button"][data-variant="ghost"]:disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
+.studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; }
+.studio-top-actions > [data-slot="button"][data-variant="default"] { padding: 0 14px; gap: 6px; font-size: 12.5px; }
 .studio-top-actions .studio-action-label { display: none; }
 .studio-top-actions > [data-slot="button"][data-variant="default"] .studio-action-label { display: inline; }
-.studio-top-actions > .studio-topbar-control { margin-left: 4px; }
 @container studio-workspace (max-width: 760px) {
   .studio-topbar { gap: 8px; }
-  .studio-top-actions { --studio-action-group-gap: 6px; }
-  .studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: 30px; padding: 0; }
+  .studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: var(--mh-ui-control-height); padding: 0; }
   .studio-performance-label { display: none; }
   .studio-save-indicator > span:first-child:not([data-source-refresh]) .studio-save-label { display: none; }
   .studio-mode-switch > [data-telemetry-id="mode.standard"] { display: none; }
@@ -131,17 +127,8 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   bottom: 10px;
   width: 330px;
   max-width: calc(100cqw - 78px);
-  padding: 14px;
-  overflow: auto;
-  border: 1px solid var(--studio-line-2);
-  border-radius: 12px;
-  background: var(--studio-glass-dense);
-  box-shadow: var(--studio-shadow);
 }
-@container studio-workspace (min-width: 900px) { .studio-tool-panel[data-tool="assets"] { width: 420px; bottom: auto; max-height: calc(100% - 20px); padding: 16px; } }
-.studio-tool-panel-close { position: absolute; right: 10px; top: 10px; z-index: 1; }
-.studio-tool-panel[data-tool="effects"] { padding: 18px 14px; }
-.studio-tool-panel[data-tool="effects"] .studio-effect-header { padding-right: 28px; }
+.studio-tool-panel[data-mh-ui-backdrop] { background: color-mix(in srgb, var(--mh-ui-panel) 92%, transparent); }
 
 /* ---------- stage ---------- */
 .studio-board-shell {
@@ -210,6 +197,8 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   /* the open To Agent bar fits itself to what this row leaves it */
   container: studio-float / inline-size;
 }
+/* Keep the stage controls above the inspector glass and under an open Pro tool panel. */
+.studio-workspace-grid:has(> .studio-toolrail > .studio-tool-panel) .studio-stage-float { z-index: 24; }
 .studio-stage-float > * { pointer-events: auto; }
 .studio-stage-float > .studio-agent-row { grid-column: 2; grid-row: 1; position: relative; min-width: 0; }
 .studio-stage-view { grid-column: 3; grid-row: 1; justify-self: end; position: relative; }
@@ -221,9 +210,9 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   max-width: 100cqw;
   border-radius: var(--studio-radius-float);
 }
-/* An actionable error takes priority over the preview performance hint. */
 .studio-board-shell:has(.studio-monitor-notices [role="alert"]) .studio-stage-view > .studio-playback-notice { display: none; }
 .studio-stage-view .studio-playback-notice > [data-slot="notice"] {
+  align-items: center;
   gap: 6px;
   padding: 7px 9px;
   border-color: transparent;
@@ -231,6 +220,7 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
   line-height: 1.45;
   text-shadow: none;
 }
+.studio-stage-view .studio-playback-notice [data-slot="notice-icon"] { margin-block-start: 0; }
 .studio-stage-hud {
   position: relative;
   display: flex;
@@ -372,8 +362,9 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail > .studio-toolrail-delete { grid-row: 4; }
 .studio-workspace-shell[data-rail-expanded="true"] .studio-tool-panel {
   position: relative; grid-column: 2; grid-row: 1/-1; inset: auto; width: auto; height: 100%; min-height: 0; max-height: none; margin: 0;
-  border: 0; border-left: 1px solid var(--studio-line); border-radius: 0; background: var(--studio-plane); box-shadow: none;
+  border: 0; border-left: 1px solid var(--mh-ui-line);
 }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-tool-panel::after { display: none; }
 
 /* ---------- Standard ---------- */
 .studio-workspace-shell[data-mode="standard"] .studio-toolrail,

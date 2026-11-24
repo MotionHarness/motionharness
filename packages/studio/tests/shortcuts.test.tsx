@@ -29,7 +29,9 @@ it('saves a new playback key from the project menu, keeps typing local, and rest
  }
  const open=async()=>{
   await user.click(screen.getByRole('button',{name:'Project menu'}));
-  await user.click(screen.getByRole('menuitem',{name:'Keyboard shortcuts'}));
+  screen.getByRole('menuitem',{name:'Studio settings'}).focus();
+  await user.keyboard('{ArrowRight}');
+  await user.click(await screen.findByRole('menuitem',{name:'Keyboard shortcuts'}));
   return within(await screen.findByRole('dialog',{name:'Keyboard shortcuts'}));
  };
  const edit='Edit shortcut: Play / pause';

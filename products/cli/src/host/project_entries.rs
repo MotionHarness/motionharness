@@ -55,8 +55,10 @@ impl ProjectEntries {
         projects.into_iter().take(30).map(|(token,directory)| {
             let title = files::json(&directory.join("document.json")).ok().and_then(|v| v["title"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            let project_type = super::capabilities::project_type(directory).ok();
             let template = files::json(&directory.join(".mh/template-origin.json")).unwrap_or_default();
-            serde_json::json!({"title":title,"directory":directory,"url":format!("{origin}{}",entry_path(directory,token,Some(&title))),
+            let entry = entry_path(directory, token, Some(&title));
+            serde_json::json!({"title":title,"directory":directory,"url":format!("{origin}{entry}"),"projectType":project_type,"previewUrl":format!("{entry}/thumbnail"),
                 "template":if template.is_object(){serde_json::json!({"templateId":template["templateId"],"versionId":template["versionId"],"link":template["link"]})}else{serde_json::Value::Null}})
         }).collect()
     }

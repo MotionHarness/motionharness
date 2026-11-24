@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {TemplateExperience, TemplatePreviewState} from '@motionharness/core/template-preview';
-import {Panel} from '@motionharness/ui/panel';
 import {Pause, Play, RefreshCw, Square} from 'lucide-react';
+import {Button} from '@motionharness/ui/button';
+import {RangeInput} from '@motionharness/ui/slider';
 import {useCommunity} from './context.js';
 import {useResource} from './hooks.js';
 import type {RuntimePreview} from './model.js';
@@ -57,19 +58,19 @@ function Player({preview, refresh, stop}: {preview: RuntimePreview; refresh: () 
     </div>
     {mountError && <ErrorNotice error={mountError} retry={refresh}/>}
     {state.error && <div className="hub-error" role="alert"><p>{t('体验未能完成加载，请重试。')}</p><details><summary>{t('诊断信息')}</summary><p>{state.error}</p></details>
-      <button data-telemetry-id="studio.community.experience.retry-playback" className="hub-button" onClick={refresh}><RefreshCw size={14}/>{t('重试体验')}</button></div>}
+      <Button variant="outline" data-telemetry-id="studio.community.experience.retry-playback" className="hub-button" onClick={refresh}><RefreshCw size={14}/>{t('重试体验')}</Button></div>}
     {state.message && <p className="hub-preview-status" role="status">{state.message}</p>}
     <div className="hub-playbar">
-      <button data-telemetry-id="studio.community.experience.toggle-playback" className="hub-play" aria-label={t(state.playing ? '暂停体验' : '播放体验')} disabled={!controller || !!state.error || !!mountError} onClick={() => state.playing ? controller?.pause() : controller?.play()}>
+      <Button variant="outline" size="icon" data-telemetry-id="studio.community.experience.toggle-playback" aria-label={t(state.playing ? '暂停体验' : '播放体验')} disabled={!controller || !!state.error || !!mountError} onClick={() => state.playing ? controller?.pause() : controller?.play()}>
         {state.playing ? <Pause size={17}/> : <Play size={17}/>}
-      </button>
-      <input data-telemetry-id="studio.community.experience.seek" type="range" min={0} max={duration} step={1 / preview.context.settings.fps} value={state.time} aria-label={t('体验时间')} aria-valuetext={`${formatTime(state.time)} / ${formatTime(duration)}`}
+      </Button>
+      <RangeInput data-telemetry-id="studio.community.experience.seek" min={0} max={duration} step={1 / preview.context.settings.fps} value={state.time} aria-label={t('体验时间')} aria-valuetext={`${formatTime(state.time)} / ${formatTime(duration)}`}
         disabled={!controller || !!state.error || !!mountError} onChange={event => controller?.seek(Number(event.target.value))}/>
       <output>{formatTime(state.time)} <span>/ {formatTime(duration)}</span></output>
-      <button data-telemetry-id="studio.community.experience.stop-playback" className="hub-stop" onClick={stop} aria-label={t('结束体验')} title={t('结束体验')}><Square size={12}/></button>
+      <Button variant="outline" size="icon" data-telemetry-id="studio.community.experience.stop-playback" onClick={stop} aria-label={t('结束体验')} title={t('结束体验')}><Square size={12}/></Button>
     </div>
     <p className="hub-experience-note">{t('在此播放、暂停或定位。想修改这个模板，可以复制给 Agent。')}</p>
-    {locale !== experienceLocale && <div className="hub-experience-note"><p>{t('重新开始体验可更新播放控件的语言。')}</p><button data-telemetry-id="studio.community.experience.reload-language" className="hub-button" onClick={refresh}>{t('按新语言重新体验')}</button></div>}
+    {locale !== experienceLocale && <div className="hub-experience-note"><p>{t('重新开始体验可更新播放控件的语言。')}</p><Button variant="outline" data-telemetry-id="studio.community.experience.reload-language" className="hub-button" onClick={refresh}>{t('按新语言重新体验')}</Button></div>}
   </>;
 }
 
@@ -86,9 +87,9 @@ function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop
 export function Experience<Preview extends RuntimePreview>({coverUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
   const {t} = useCommunity();
   const [active, setActive] = useState(false);
-  return <Panel asChild><section className="hub-experience" aria-label={t('模板在线体验')}>
+  return <section className="hub-experience" aria-label={t('模板在线体验')}>
     {active ? <ActiveExperience load={load} onRuntime={onRuntime} stop={() => setActive(false)}/>
       : <div className="hub-experience-cover">{coverUrl && <img src={coverUrl} alt={title} referrerPolicy="no-referrer"/>}
-        <button data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t(login ? '登录后体验' : '开始体验')}</button></div>}
-  </section></Panel>;
+        <Button variant="framed" size="lg" data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t(login ? '登录后体验' : '开始体验')}</Button></div>}
+  </section>;
 }

@@ -18,6 +18,7 @@
     "./checkbox": {"types": "./dist/components/checkbox.d.ts", "import": "./dist/components/checkbox.js"},
     "./dialog": {"types": "./dist/components/dialog.d.ts", "import": "./dist/components/dialog.js"},
     "./dropdown-menu": {"types": "./dist/components/dropdown-menu.d.ts", "import": "./dist/components/dropdown-menu.js"},
+    "./language-menu": {"types": "./dist/components/language-menu.d.ts", "import": "./dist/components/language-menu.js"},
     "./input": {"types": "./dist/components/input.d.ts", "import": "./dist/components/input.js"},
     "./label": {"types": "./dist/components/label.d.ts", "import": "./dist/components/label.js"},
     "./popover": {"types": "./dist/components/popover.d.ts", "import": "./dist/components/popover.js"},
@@ -40,6 +41,10 @@
     "./help": {"types": "./dist/components/help.d.ts", "import": "./dist/components/help.js"},
     "./glass": {"types": "./dist/components/glass.d.ts", "import": "./dist/components/glass.js"},
     "./decoration": {"types": "./dist/components/decoration.d.ts", "import": "./dist/components/decoration.js"},
+    "./marker": {"types": "./dist/components/marker.d.ts", "import": "./dist/components/marker.js"},
+    "./timeline": {"types": "./dist/components/timeline.d.ts", "import": "./dist/components/timeline.js"},
+    "./audio-clip": {"types": "./dist/components/audio-clip.d.ts", "import": "./dist/components/audio-clip.js"},
+    "./waveform": {"types": "./dist/components/waveform.d.ts", "import": "./dist/components/waveform.js"},
     "./styles.css": "./dist/styles.css"
   },
   "files": ["dist", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "SHADCN_PROVENANCE.md", "shadcn-registry-sources.json"],

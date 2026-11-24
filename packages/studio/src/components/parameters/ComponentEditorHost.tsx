@@ -12,6 +12,8 @@ import type { CompositionDocument } from "@motionharness/core/composition";
 import { resolveControlProTarget } from "@motionharness/core/composition-editor";
 import type { WorkRuntime } from "../../studio/work-runtime.js";
 import { Button } from "@motionharness/ui/button";
+import { CornerFrame } from "@motionharness/ui/decoration";
+import { FieldGroup } from "@motionharness/ui/field";
 class ControlBoundary extends Component<{children:ReactNode;revision:number},{error:string;revision:number}> {
   state={error:"",revision:this.props.revision};
   // Retry failures on a new revision without remounting every healthy field.
@@ -132,9 +134,12 @@ const ControlContents=memo(function ControlContents({runtime,schema,document,ins
  const actions=placement==="inspector"?Object.entries(definition.actions??{}):[];
  const version={instanceId,time,expectedRevision:document.revision,expectedBuildId:buildId};
  if(!controls.length&&!actions.length)return null;
- return <section ref={controlRoot} className="studio-component-editor" data-mh-ui-backdrop={placement==='toolbar'||placement==='overlay'?'':undefined} data-slot="field-group" data-placement={placement} aria-label={text("组件自定义编辑")}>
+ const floating=placement==='toolbar'||placement==='overlay';
+ return <FieldGroup asChild variant={floating?undefined:'inset'}><section ref={controlRoot} className="studio-component-editor" data-mh-ui-backdrop={floating?'':undefined} data-placement={placement} aria-label={text("组件自定义编辑")}>
   {actions.length>0&&<div className="studio-component-actions">{actions.map(([name,action])=><Button data-telemetry-id="components.parameters.component-editor-host.button.001" key={name} variant="outline" size="sm" title={action.description} disabled={locked||pending} onClick={()=>void run("component/action",{...version,action:name}).catch(()=>{})}>{action.label}</Button>)}</div>}
-  {controls.map(([name,metadata])=><section key={`${buildId}:${instanceId}:${name}`} className="studio-custom-control" aria-label={text(metadata.label)}>
+  {controls.map(([name,metadata])=>{
+   const key=`${buildId}:${instanceId}:${name}`;
+   const control=<section key={key} className="studio-custom-control" aria-label={text(metadata.label)}>
     {placement === "standard" ? <header className="studio-standard-heading">{localizeMessage(metadata.label, 'en') !== localizeMessage(metadata.label, 'zh-CN') && <small lang={locale === 'en' ? 'zh-CN' : 'en'}>{localizeMessage(metadata.label, locale === 'en' ? 'zh-CN' : 'en')}</small>}<strong>{text(metadata.label)}</strong></header> : <strong>{text(metadata.label)}</strong>}{metadata.description&&<p className="studio-field-description">{text(metadata.description)}</p>}
     <fieldset disabled={locked||pending} aria-busy={pending}>
       <ControlBoundary revision={document.revision}><BoundControl create={()=>runtime.renderControl(schema,document,{...version,control:name},{
@@ -157,8 +162,10 @@ const ControlContents=memo(function ControlContents({runtime,schema,document,ins
         invoke:async(request)=>run("component/action",{...request}),
       })}/></ControlBoundary>
     </fieldset>
-  </section>)}
+   </section>;
+   return floating?control:<CornerFrame key={key} asChild tone="neutral" surface>{control}</CornerFrame>;
+  })}
   {pending&&<p role="status">{text("正在应用组件修改…")}</p>}{error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
- </section>;
+ </section></FieldGroup>;
 
 });

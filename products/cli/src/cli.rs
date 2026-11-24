@@ -106,25 +106,19 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"auth logout", command:"auth", prefix:"logout", fields:&["--server?"], about:"Revoke this CLI credential and cancel pending authorization" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license", "--description?", "--attribution?", "--template?", "--external-source-url?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a packed .vmg to the template community; the server builds it and a reviewer approves it. Requires mh auth login" },
+    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license?", "--description?", "--attribution?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a packed .vmg for human review. The default license is MIT. Requires mh auth login" },
     #[cfg(feature = "auth")]
     Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub draft create", command:"publish", prefix:"create", fields:&["@"], about:"Create a resumable draft from a project directory or VMG" },
+    Spec { path:"hub draft create", command:"publish", prefix:"create", fields:&["@"], about:"Create a resumable draft linked to an editable project directory" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft list", command:"publish", prefix:"list", fields:&["@?"], about:"List local resumable publication drafts" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub draft get", command:"publish", prefix:"get", fields:&["@"], about:"Read a publication draft and task state" },
+    Spec { path:"hub draft get", command:"publish", prefix:"get", fields:&["@"], about:"Read the current state of a publication draft" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub draft inspect", command:"publish", prefix:"inspect", fields:&["@"], about:"Check actual package size and media references" },
+    Spec { path:"hub draft inspect", command:"publish", prefix:"inspect", fields:&["@"], about:"Check the actual size of the publication package" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, template ID or external link" },
-    #[cfg(feature = "auth")]
-    Spec { path:"hub draft process", command:"publish", prefix:"process", fields:&["@"], about:"Optimize or replace selected media in the publication copy" },
-    #[cfg(feature = "auth")]
-    Spec { path:"hub draft restore", command:"publish", prefix:"restore", fields:&["@"], about:"Restore an item from the original publication snapshot" },
-    #[cfg(feature = "auth")]
-    Spec { path:"hub draft regenerate", command:"publish", prefix:"regenerate", fields:&["@"], about:"Regenerate the copy from the original project" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft preview", command:"publish", prefix:"preview", fields:&["@"], about:"Reopen the exact package and verify rendered frames" },
     #[cfg(feature = "auth")]
@@ -135,8 +129,6 @@ const SPECS: &[Spec] = &[
     Spec { path:"hub draft status", command:"publish", prefix:"status", fields:&["@"], about:"Refresh the server build and review status" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft retry", command:"publish", prefix:"retry", fields:&["@"], about:"Retry a failed build for the same submitted package" },
-    #[cfg(feature = "auth")]
-    Spec { path:"hub draft cancel", command:"publish", prefix:"cancel", fields:&["@"], about:"Cancel an in-progress media preparation task" },
     #[cfg(feature = "auth")]
     Spec { path:"hub status", command:"hub", prefix:"status", fields:&["submission", "--server?"], about:"Show one submission's state, build phase and failure diagnostics" },
     #[cfg(feature = "auth")]

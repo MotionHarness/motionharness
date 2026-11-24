@@ -15,7 +15,7 @@ it('clips audio to the viewport with its contents and exposes only actual trim e
  expect(clip.style.left).toBe('0px');expect(clip.style.width).toBe('200px');expect(clip.style.height).toBe('40px');
  expect(clip.hasAttribute('data-clipped-start')).toBe(true);expect(clip.hasAttribute('data-clipped-end')).toBe(true);
  expect(ui.queryByRole('button',{name:'Trim start'})).toBeNull();expect(ui.queryByRole('button',{name:'Trim end'})).toBeNull();
- expect(clip.querySelector('.studio-audio-clip-content canvas')).toBeTruthy();
+ expect(clip.querySelector('[data-slot="audio-clip-content"] canvas')).toBeTruthy();
  ui.rerender(<AudioClip {...props} startTime={1.2} endTime={2.5}><canvas/></AudioClip>);
  expect(clip.hasAttribute('data-clipped-start')).toBe(false);expect(clip.hasAttribute('data-clipped-end')).toBe(false);
  expect(ui.getByRole('button',{name:'Trim start'})).toBeTruthy();expect(ui.getByRole('button',{name:'Trim end'})).toBeTruthy();

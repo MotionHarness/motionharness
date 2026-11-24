@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { createServer as createViteServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -41,7 +42,7 @@ const server = createServer(async (request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}`;
 const report = { status: 'running', checks: [], geometry: [], errors: [] };
-let browser, page;
+let browser, page, gallery, galleryUrl;
 const box = async locator => { const value = await locator.boundingBox(); assert(value, 'Expected a visible control'); return value; };
 const settle = locator => locator.evaluate(async element => { await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))); });
 const close = (actual, expected, label) => assert(Math.abs(actual - expected) < .1, `${label}: ${actual} versus ${expected}`);
@@ -61,11 +62,11 @@ async function checkWhiteButtons(theme) {
   const login = examples.getByRole('button', {name: '选择登录方式'});
   const filters = examples.getByRole('group', {name: '模板类型'});
 
-  assert.equal((await buttonAppearance(favorite)).fill, 'rgb(247, 247, 243)');
-  assert.equal((await buttonAppearance(play)).fill, 'rgb(255, 255, 255)');
+  assert.equal((await buttonAppearance(favorite)).fill, 'rgb(244, 244, 243)');
+  assert.equal((await buttonAppearance(play)).fill, 'color(srgb 1 1 1 / 0.75)');
   assert.equal((await buttonAppearance(language)).fill, 'rgba(255, 255, 255, 0.5)');
-  assert.equal((await buttonAppearance(login)).fill, 'rgb(255, 255, 255)');
-  assert.equal((await buttonAppearance(filters.getByRole('button', {name: '全部模板'}))).fill, 'rgb(250, 250, 247)');
+  assert.equal((await buttonAppearance(login)).fill, 'rgb(244, 244, 243)');
+  assert.equal((await buttonAppearance(filters.getByRole('button', {name: '全部模板'}))).fill, 'rgba(30, 34, 40, 0.1)');
   await examples.screenshot({path: resolve(output, `ui-${theme}-white-buttons.png`)});
 
   await favorite.click();
@@ -77,7 +78,9 @@ async function checkWhiteButtons(theme) {
   const standard = filters.getByRole('button', {name: 'Standard'});
   await standard.click();
   assert.equal(await standard.getAttribute('aria-pressed'), 'true');
-  assert.equal((await buttonAppearance(standard)).fill, 'rgb(250, 250, 247)');
+  await page.mouse.move(0,0);
+  await settle(standard);
+  assert.equal((await buttonAppearance(standard)).fill, 'rgba(30, 34, 40, 0.1)');
   await language.press('ArrowDown');
   assert.equal(await page.getByRole('menu').evaluate(node => getComputedStyle(node).colorScheme), 'light');
   await page.getByRole('menuitemradio', {name: 'English'}).click();
@@ -87,8 +90,8 @@ async function checkWhiteButtons(theme) {
 async function checkLibraryExamples(){
   const primaryStyles = {};
   await page.setViewportSize({width:990,height:960});
-  await page.goto(url+'/ui?tab=states');
-  const buttons=page.getByRole('group',{name:'按钮状态'});
+  await page.goto(galleryUrl+'?tab=states');
+  const buttons=page.getByRole('group',{name:'常用按钮'});
   const primary=buttons.getByRole('button',{name:'导出',exact:true});
   const filled=buttons.getByRole('button',{name:'加入内测群',exact:true});
   for (const theme of ['dark','light']){
@@ -96,8 +99,8 @@ async function checkLibraryExamples(){
     await settle(primary);
     const actionStyle=await buttonAppearance(primary);
     primaryStyles[theme]=actionStyle;
-    assert.equal(actionStyle.background,'none');
-    assert.equal(actionStyle.fill,'rgba(255, 106, 26, 0.1)');
+    assert.equal(actionStyle.background,'linear-gradient(rgb(244, 119, 32), rgb(232, 96, 15))');
+    assert.equal(actionStyle.ink,'rgb(255, 255, 255)');
     const filledStyle=await buttonAppearance(filled);
     assert.equal(filledStyle.background,'linear-gradient(rgb(244, 119, 32), rgb(232, 96, 15))');
     assert.equal(filledStyle.ink,'rgb(255, 255, 255)');
@@ -105,7 +108,7 @@ async function checkLibraryExamples(){
     assert.equal((await buttonAppearance(filled)).background,'linear-gradient(rgb(255, 133, 48), rgb(239, 105, 21))');
     await checkWhiteButtons(theme);
     await page.getByRole('tab',{name:'编辑控件'}).click();
-    const color=page.getByLabel('自定义色',{exact:true});
+    const color=page.getByLabel('自定义 AI 标记颜色',{exact:true});
     const face=page.locator('[data-slot="color-picker"] > span');
     const rainbow=await face.evaluate(node=>getComputedStyle(node).backgroundImage);
     assert.match(rainbow,/linear-gradient.*255, 60, 56.*22, 156, 255.*255, 69, 181/);
@@ -150,7 +153,7 @@ async function checkLibraryExamples(){
     return {opacity: style.opacity, shadow: style.boxShadow};
   });
   assert.equal(brightestGlow.opacity, '1');
-  assert.match(brightestGlow.shadow, /0px 0px 22px/);
+  assert.match(brightestGlow.shadow, /0px 3px 12px -6px/);
   assert.doesNotMatch(brightestGlow.shadow, /0px 0px 0px [1-9]/, 'the brightest frame has no hard outline');
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await glowAnimation(),'none');
@@ -177,6 +180,30 @@ async function checkLibraryExamples(){
   await whiteButtons.screenshot({path: resolve(output, 'ui-narrow-white-buttons.png')});
   report.checks.push('website accent has a soft glow, daylight controls work in both gallery themes and narrow layouts, and current Studio controls are interactive');
   return primaryStyles;
+}
+
+async function checkSwitch(control, label, width, height) {
+  const checkThumb = async checked => {
+    assert.equal(await control.getAttribute('aria-checked'), String(checked), label);
+    await settle(control);
+    const geometry = await control.evaluate(element => {
+      const track = element.getBoundingClientRect();
+      const thumb = element.querySelector('[data-slot="switch-thumb"]').getBoundingClientRect();
+      return {width: track.width, height: track.height, thumbWidth: thumb.width, thumbHeight: thumb.height,
+        left: thumb.left - track.left, right: track.right - thumb.right, top: thumb.top - track.top, bottom: track.bottom - thumb.bottom};
+    });
+    close(geometry.width, width, `${label}: track width`);
+    close(geometry.height, height, `${label}: track height`);
+    close(geometry.thumbWidth, geometry.thumbHeight, `${label}: round thumb`);
+    close(geometry.top, 2, `${label}: top inset`);
+    close(geometry.bottom, 2, `${label}: bottom inset`);
+    close(checked ? geometry.right : geometry.left, 2, `${label}: ${checked ? 'end' : 'start'} inset`);
+  };
+  await checkThumb(false);
+  await control.click();
+  await checkThumb(true);
+  await control.press('Space');
+  await checkThumb(false);
 }
 
 async function checkZoom(group, label) {
@@ -266,6 +293,15 @@ async function checkNotices(path, source) {
       const performance = await box(frame.locator('.studio-stage-view > .studio-playback-notice'));
       const controls = await box(frame.locator('.studio-stage-hud'));
       close(controls.y - performance.y - performance.height, 6, 'performance notice returns above the monitor controls');
+      const notice = frame.getByRole('note', {name: '预览性能提示'});
+      const centers = await notice.evaluate(element => {
+        const center = node => {
+          const rect = node.getBoundingClientRect();
+          return rect.top + rect.height / 2;
+        };
+        return [center(element), ...['notice-icon','notice-content','notice-dismiss'].map(slot => center(element.querySelector(`[data-slot="${slot}"]`)))];
+      });
+      for (const y of centers.slice(1)) assert(Math.abs(y - centers[0]) <= 1, 'performance icons, text and close control align vertically');
     }
     report.checks.push(`${source} ${theme} ${size}: themed unscaled stack, diagnostics/retry/copy/dismiss, scene identity and gesture isolation`);
   }
@@ -364,6 +400,15 @@ async function checkGlassOwnership(primaryStyles) {
 }
 
 try {
+  // The gallery loads Studio's real NotesPanel. Serve its ES modules the same
+  // way as the local preview so the edit kernel's async imports can initialize.
+  gallery = await createViteServer({
+    root, configFile: false, appType: 'mpa', logLevel: 'error',
+    cacheDir: resolve(output, 'vite-cache'), define: { __MH_PERF__: 'false' },
+    server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
+  });
+  await gallery.listen();
+  galleryUrl = `http://127.0.0.1:${gallery.httpServer.address().port}/packages/ui/fixtures/`;
   browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
   page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
   page.setDefaultTimeout(15000);
@@ -435,13 +480,22 @@ try {
     report.checks.push(`${theme}: actual narrow transport retains usable zoom spacing`);
   }
 
-  await page.goto(url + '/ui');
+  await page.goto(galleryUrl);
   // A light surface must override a dark host, including its body-level portals.
   await page.evaluate(() => { document.documentElement.style.colorScheme = 'dark'; });
   await page.getByRole('tab', { name: '交互状态' }).click();
   for (const theme of ['dark', 'light']) {
     const standalone = await box(page.getByRole('button', { name: '打开菜单', exact: true }));
     close(standalone.height, 30, `${theme}: standalone controls use the current dimensions without a skin opt-in`);
+    const buttonSamples = page.getByRole('region', {name: '按钮状态'});
+    for (const action of await buttonSamples.getByRole('group', {name: '常用按钮'}).getByRole('button').all()) {
+      close((await box(action)).height, 30, `${theme}: promotional and standard buttons share the default height`);
+    }
+    const secondary = buttonSamples.getByRole('button', {name: '保存投稿资料'});
+    await secondary.evaluate(node => getComputedStyle(node).backgroundColor);
+    await settle(secondary);
+    assert.equal(await secondary.evaluate(node => getComputedStyle(node).backgroundColor),
+      theme === 'dark' ? 'rgb(242, 242, 239)' : 'rgb(23, 23, 27)', `${theme}: secondary fill follows the theme`);
     const compact=page.getByTestId('compact-instruments'),monitorFrame=compact.getByRole('group',{name:'紧凑监听栏',exact:true}),sizedGroup=compact.getByRole('group',{name:'紧凑音频控制',exact:true});
     for(const control of [monitorFrame,sizedGroup,...await compact.getByRole('button').all()])close((await box(control)).height,28,`${theme}: compact controls share their native height`);
     for(const control of [compact.getByRole('button',{name:'紧凑图标按钮',exact:true}),compact.getByRole('button',{name:'紧凑锁头',exact:true}),compact.getByRole('button',{name:'紧凑监听开关',exact:true})])close((await box(control)).width,28,`${theme}: compact icon buttons share their native width`);
@@ -507,6 +561,10 @@ try {
     assert.equal(menuStyle.animation, 'mh-ui-overlay-unfold');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: '基础输入', exact: true }).click();
+    await checkSwitch(page.getByRole('switch', {name: '循环', exact: true}), `${theme}: default switch`, 32, 18.4);
+    await checkSwitch(page.getByRole('switch', {name: '紧凑开关', exact: true}), `${theme}: compact switch`, 24, 14);
+    report.checks.push(`${theme}: default and compact switch thumbs have equal insets in each state`);
     await page.getByRole('tab', { name: '编辑控件', exact: true }).click();
     const dialFace = page.locator('[data-slot="dial-face"]');
     assert.equal(await dialFace.evaluate(element => getComputedStyle(element).backgroundImage), 'none', `${theme}: dials use the current neutral surface`);
@@ -523,9 +581,9 @@ try {
   await page.keyboard.press('Escape');
   await reducedDialog.waitFor({ state: 'hidden' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  report.checks.push('standalone controls and body-level portals own their palette and support overlay motion, focus restoration and reduced motion');
+  report.checks.push('standalone controls and body-level portals use the current skin in both themes; overlay motion, focus restoration and reduced motion');
   report.checks.push('standalone UI groups preserve button dimensions; Fader owns endpoint clearance, vertical layout, backplate and readout in both themes');
-  await page.goto(url+'/ui');
+  await page.goto(galleryUrl);
   for(const theme of ['dark','light']){
     const toolbar=page.getByRole('group',{name:'毛玻璃预览工具栏'});
     const material=await toolbar.evaluate(element=>({blur:getComputedStyle(element).backdropFilter,rim:getComputedStyle(element,'::before').backgroundImage,animation:getComputedStyle(element,'::before').animationName}));
@@ -536,13 +594,39 @@ try {
     assert.equal(await toolbar.locator('[data-slot="fader-readout"]').textContent(),'250%');
     await toolbar.getByRole('button',{name:'适合示例画面'}).click();
     assert.equal(await toolbar.locator('[data-slot="fader-readout"]').textContent(),'100%');
-    await page.getByRole('button',{name:'切换示例标记'}).click();assert.equal(await page.locator('.material-stage [data-slot="connector-line"]').count(),0);
-    await page.getByRole('button',{name:'切换示例标记'}).click();assert.equal(await page.locator('.material-stage [data-slot="connector-line"]').count(),1);
+    const marker = page.getByRole('button', {name: '画布标记 1', exact: true});
+    const guide = page.locator('.material-stage > .material-stage-ui > [data-slot="connector-line"]');
+    await marker.click();await guide.waitFor({state: 'detached'});
+    await page.getByRole('button', {name: '时间线标记 1', exact: true}).click();await guide.waitFor();
+    const notes = page.getByRole('region', {name: 'AI 标记面板'});
+    const [firstCard, secondCard] = await notes.locator('.studio-note').all();
+    const cardState = card => card.evaluate(element => {
+      const corners = getComputedStyle(element, '::after'), rail = getComputedStyle(element, '::before');
+      return {selected: element.hasAttribute('data-selected'), color: corners.backgroundImage, opacity: corners.opacity,
+        rail: {opacity: rail.opacity, color: rail.backgroundColor, left: rail.left, width: rail.width}};
+    });
+    await firstCard.locator('.studio-note-head').click();
+    await settle(firstCard); await settle(secondCard);
+    const [selectedCard, ordinaryCard] = await Promise.all([cardState(firstCard), cardState(secondCard)]);
+    const orange = theme === 'dark' ? 'rgb(255, 106, 26)' : 'rgb(223, 89, 22)';
+    const neutral = theme === 'dark' ? 'rgba(255, 255, 255, 0.75)' : 'rgba(30, 34, 40, 0.75)';
+    assert.equal(selectedCard.selected, true);
+    assert.equal(selectedCard.opacity, '1');
+    assert(selectedCard.color.includes(orange));
+    assert.deepEqual(selectedCard.rail, {opacity: '1', color: orange, left: '0px', width: '2px'});
+    assert.equal(ordinaryCard.selected, false);
+    assert.equal(ordinaryCard.opacity, '0.5');
+    assert(ordinaryCard.color.includes(neutral));
+    assert.equal(ordinaryCard.rail.opacity, '0');
+    await secondCard.locator('.studio-note-head').click();
+    await secondCard.locator('.studio-note-editor').waitFor();
+    assert.equal(await secondCard.getAttribute('data-selected'), 'true');
     await page.getByRole('slider',{name:'玻璃示例背景位置'}).press('End');
     await page.getByRole('button',{name:'重播光线'}).click();
+    assert.equal(await toolbar.count(), 1, 'replaying the rim replaces the toolbar');
     await page.locator('.material-gallery').evaluate(async element=>{await Promise.all(element.getAnimations({subtree:true}).filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})));});
     await page.screenshot({path:resolve(output,`ui-${theme}-materials.png`),fullPage:true});
-    report.checks.push(`${theme}: standalone glass blur/rim, native zoom, selected corners, connectors and movable background`);
+    report.checks.push(`${theme}: standalone glass blur/rim, native zoom, AI marker card corners and selection rail, connectors and movable background`);
     if(theme==='dark')await page.getByRole('button',{name:'切换到亮色'}).click();
   }
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -559,13 +643,22 @@ try {
     const field=page.getByRole('textbox',{name:'写给 Agent 的修改要求'});
     if(theme==='dark')await field.fill('玻璃在主题切换时保留输入');
     assert.equal(await field.inputValue(),'玻璃在主题切换时保留输入');
+    const projectMenu=page.getByRole('button',{name:'工程菜单',exact:true});
+    await projectMenu.click();
+    await page.getByRole('menuitem',{name:'Studio 设置',exact:true}).click();
+    await page.getByRole('menuitem',{name:'键盘快捷键',exact:true}).click();
+    const shortcuts=page.getByRole('dialog',{name:'键盘快捷键',exact:true});
+    await shortcuts.waitFor();
+    await page.keyboard.press('Escape');
+    await shortcuts.waitFor({state:'hidden'});
+    assert.equal(await projectMenu.evaluate(node=>node===document.activeElement),true);
     await page.screenshot({path:resolve(output,`studio-${theme}-glass.png`),fullPage:true});
     report.checks.push(`${theme}: actual WorkspaceShell HUD, To Agent glass and timeline thread share UI materials and retain the draft`);
     if(theme==='dark')await page.getByRole('button',{name:'切换验收主题'}).click();
   }
   await page.setViewportSize({width:640,height:1000});
   await page.screenshot({path:resolve(output,'studio-narrow-glass.png'),fullPage:true});
-  await page.goto(url+'/ui');
+  await page.goto(galleryUrl);
   await page.setViewportSize({width:390,height:1100});
   const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
   assert(widths.scroll<=widths.client+1,'material gallery fits a narrow viewport');
@@ -583,6 +676,8 @@ try {
   throw error;
 } finally {
   await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
-  await browser?.close(); await new Promise(resolve => server.close(resolve));
+  await browser?.close();
+  await gallery?.close();
+  await new Promise(resolve => server.close(resolve));
   console.log(JSON.stringify(report, null, 2));
 }

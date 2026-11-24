@@ -1,11 +1,16 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, matchesVersion, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplateId, matchesVersion, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
-export type HubAccount = {userId: string; externalSourceLinksAllowed: boolean; publicName?: string | null};
+export type ReviewReceipt = {
+  id: string; templateId: string; title: string; state: 'published' | 'rejected';
+  reason: string; isPublic: boolean; draftId?: string; read: boolean;
+};
 
 export type StudioCommunityClient = CommunityClient & {
-  me(options: RequestOptions): Promise<HubAccount>;
+  publicAuthorName(options: RequestOptions): Promise<string | null | undefined>;
+  reviewReceipts(options: RequestOptions): Promise<ReviewReceipt[]>;
+  markReviewRead(id: string): Promise<void>;
   submissions(options: RequestOptions): Promise<{templateId: string; title: string; versionNumber: number}[]>;
 };
 
@@ -19,6 +24,10 @@ function text(value: unknown, limit = 10_000): string {
 function id(value: unknown): string {
   const result = text(value, 128);
   return /^[A-Za-z0-9_-]+$/.test(result) ? result : invalid();
+}
+function publicId(value: unknown): string {
+  const result = text(value, 8);
+  return isTemplateId(result) ? result : invalid();
 }
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : invalid();
@@ -51,7 +60,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
   function version(value: unknown) {
     const row = record(value), projectType = row.projectType;
     if (row.state !== 'published' || (projectType !== 'standard' && projectType !== 'pro')) return invalid();
-    return {id:id(row.id), templateId:id(row.templateId), versionNumber:count(row.version), title:text(row.title,200),
+    return {id:publicId(row.id), templateId:publicId(row.templateId), versionNumber:count(row.version), title:text(row.title,200),
       projectType:projectType as ProjectType};
   }
   function details(row: Record<string, unknown>) {
@@ -60,7 +69,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       sourceSha256:digest(row.sourceSha256), runtimeManifestSha256:digest(row.manifestSha256)};
   }
   function card(row: Record<string, unknown>): TemplateCard {
-    const selected = version(row.version), templateId = id(row.id), versionId = id(row.currentVersionId);
+    const selected = version(row.version), templateId = publicId(row.id), versionId = publicId(row.currentVersionId);
     if (templateId !== selected.templateId || versionId !== selected.id) return invalid();
     return {id:templateId, versionId, versionNumber:selected.versionNumber, title:selected.title,
       author:row.authorName == null ? '' : text(row.authorName,200), projectType:selected.projectType, coverUrl:url(row.coverUrl)};
@@ -115,23 +124,43 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       if (digest(row.sourceSha256) !== sourceSha256) throw new HubError('source_mismatch');
       return {url:url(row.url)};
     },
-    async me({signal}) {
+    async publicAuthorName({signal}) {
       const row = await get('hub/me', {}, signal, true);
-      return {userId:id(row.userId), externalSourceLinksAllowed:row.externalSourceLinksAllowed == null ? false : bool(row.externalSourceLinksAllowed),
-        publicName:row.publicName == null ? row.publicName as null | undefined : text(row.publicName,80)};
+      if (id(row.userId) !== scopeNow().accountId) return invalid();
+      return row.publicName == null ? row.publicName : text(row.publicName,80);
     },
     async favorites({signal}) {
       const row = await get('hub/favorites', {}, signal, true);
-      return {userId:id(row.userId), items:list(row.items,value=>card(record(value))), unavailableTemplateIds:list(row.unavailableTemplateIds,id)};
+      return {userId:id(row.userId), items:list(row.items,value=>card(record(value))), unavailableTemplateIds:list(row.unavailableTemplateIds,publicId)};
     },
     async favorite(templateId, saved, {signal}) {
       return bool((await get('hub/favorite', {templateId,saved}, signal, true)).saved);
+    },
+    async reviewReceipts({signal}) {
+      const row = await get('hub/submissions', {includeReviewReceipts: true}, signal, true);
+      const read = new Set(list(row.readReviewIds ?? [], publicId));
+      const draftIds = row.localDrafts == null ? {} : record(row.localDrafts);
+      return list(row.items, record).flatMap((entry): ReviewReceipt[] => {
+        const state = entry.state;
+        if (state !== 'published' && state !== 'rejected') return [];
+        const submission = publicId(entry.id);
+        return [{
+          id: submission, templateId: publicId(entry.templateId), title: text(entry.title, 200), state,
+          reason: entry.reviewReason == null ? '' : text(entry.reviewReason, 4000),
+          isPublic: state === 'published' && entry.currentVersionId != null,
+          draftId: draftIds[submission] == null ? undefined : id(draftIds[submission]),
+          read: read.has(submission),
+        }];
+      });
+    },
+    async markReviewRead(submission) {
+      await get('hub/review-read', {id: submission}, undefined, true);
     },
     async submissions({signal}) {
       const row = await get('hub/submissions', {}, signal, true);
       return list(row.items, value => {
         const entry = record(value);
-        return {templateId:id(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version)};
+        return {templateId:publicId(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version)};
       });
     },
   };

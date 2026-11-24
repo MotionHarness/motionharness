@@ -1,3 +1,4 @@
+import {MarkerNoteLeader} from '@motionharness/ui/marker';
 import {forwardRef,useImperativeHandle,useLayoutEffect,useRef,type CSSProperties,type HTMLAttributes,type ReactNode} from 'react';
 import {expandMarkerGlass,markerGlassClip,OPEN_MARKER_GLASS,type MarkerGlassBox} from './marker-glass-motion.js';
 import {markerNoteLayout} from './marker-note-layout.js';
@@ -72,11 +73,11 @@ export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivE
  };
  useImperativeHandle(ref,()=>({element:element.current,get finishing(){return leaving.current;},finish}));
  useLayoutEffect(()=>()=>{if(closing.current){closing.current.onfinish=null;closing.current.cancel();}},[]);
- return <div data-telemetry-id="markers.note" {...props} ref={element} className={`studio-point-note ${className}`} data-studio-canvas-overlay="" data-morph={morph||undefined} style={{'--mark':color,...style} as CSSProperties}
+ return <div data-telemetry-id="markers.note" {...props} ref={element} className={`studio-point-note ${className}`} data-mh-ui-marker-note="" data-studio-canvas-overlay="" data-morph={morph||undefined} style={{'--mark':color,...style} as CSSProperties}
   onPointerDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onContextMenu={event=>event.stopPropagation()}
   onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){event.preventDefault();event.stopPropagation();finish();}}}>
   {children}
   {morph&&card&&<span ref={ghost} className="studio-quick-ghost" data-expanded={source?.expanded||undefined} aria-hidden="true">{card}</span>}
-  <i className="studio-point-note-tip" aria-hidden="true"/>
+  <MarkerNoteLeader className="studio-point-note-tip"/>
  </div>;
 });

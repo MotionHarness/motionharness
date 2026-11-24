@@ -1,6 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useState,type ReactNode,type RefObject} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@motionharness/ui/dialog';
+import {CornerFrame} from '@motionharness/ui/decoration';
 import {Check,Copy,RefreshCw,ListRestart} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import type {StudioRequest} from '../../studio/transport.js';
@@ -34,7 +35,7 @@ function AgentHookManager({open,close,controller,opener,fallback,projectDirector
   try{await navigator.clipboard.writeText(`mh hook install --agent ${agent}`);setCopied(agent);setCopyError(false);}
   catch{setCopyError(true);}
  };
- return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><DialogContent className="studio-agent-hook-dialog" closeLabel={text('关闭')} returnFocusTo={opener} onCloseAutoFocus={event=>{
+ return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-agent-hook-dialog" closeLabel={text('关闭')} returnFocusTo={opener} onCloseAutoFocus={event=>{
   if(!opener?.isConnected&&fallback?.isConnected){event.preventDefault();fallback.focus({preventScroll:true});}
  }}>
   <div className="studio-agent-hook-heading"><ListRestart size={20} aria-hidden="true"/><DialogTitle>{text('标记自动同步')}</DialogTitle></div>
@@ -81,7 +82,7 @@ function AgentHookManager({open,close,controller,opener,fallback,projectDirector
    <p>{text('多个 Agent 会收到同一批标记，请避免同时修改同一工程。')}</p>
    <p>{text('暂停只影响后续同步，当前任务和手动读取不受影响。')}</p>
   </div>
- </DialogContent></Dialog>;
+ </DialogContent></CornerFrame></Dialog>;
 }
 
 export function AgentHookStatus({menuButton}:{menuButton:RefObject<HTMLButtonElement|null>}){

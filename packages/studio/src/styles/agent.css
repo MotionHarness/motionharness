@@ -119,15 +119,10 @@
  .studio-point-note-body>.studio-note-range{grid-column:2;grid-row:3}
  .studio-agent-input>.studio-note-range{grid-column:1/-1;grid-row:3}
  @container studio-workspace (max-width:440px){.studio-note-range label>span{display:none}}
- .studio-agent-send[data-slot="button"]{box-sizing:border-box;height:30px;min-height:30px;border-radius:var(--studio-radius-control)}
+ .studio-agent-send[data-slot="button"]{align-self:center;width:30px;height:30px}
  .studio-agent-input [data-telemetry-id="markers.attachment.add"],.studio-agent-input .studio-marker-attach{align-self:center}
- .studio-agent-send[data-slot="button"]{align-self:center;width:30px;color:var(--studio-dim)}
  .studio-agent-delete[data-slot="button"]{align-self:center;width:24px;height:30px;padding:0;border-radius:6px;color:var(--studio-dim)}
  .studio-agent-delete[data-slot="button"]:hover:not(:disabled){color:var(--studio-error-text);background:rgba(255,98,82,.1)}
- /* a note ready to go lights the send key, as the export key is lit: an orange hairline and a faint orange ground */
- .studio-agent-send[data-slot="button"]:not(:disabled){border:1px solid rgba(255,106,26,.62);background:rgba(255,106,26,.1);color:var(--studio-orange-hot);box-shadow:var(--studio-action-glow)}
- .studio-agent-send[data-slot="button"]:not(:disabled):hover{background:rgba(255,106,26,.2);color:var(--studio-highlight);box-shadow:var(--studio-action-hover-glow)}
- .studio-agent-send[data-slot="button"]:not(:disabled):active{background:rgba(255,106,26,.26)}
  .studio-agent-input>.studio-agent-status{grid-row:auto}
  .studio-agent-status{position:absolute;left:12px;bottom:calc(100% + 6px);margin:0;padding:5px 9px;border-radius:7px;background:var(--studio-glass-dense);box-shadow:0 0 0 1px var(--studio-line-2);font-size:11.5px;color:var(--studio-ink-2)}
  .studio-agent-status[role="alert"]{color:var(--studio-error-text)}
@@ -159,13 +154,11 @@
  @keyframes studio-corners-close{60%{transform:scale(.55);border-radius:6px;background-color:rgba(20,21,24,.86)}to{transform:scale(.7);border-radius:6px;background-color:rgba(20,21,24,.86);opacity:0}}
  .studio-point-note{--leader:12px;position:absolute;left:0;bottom:var(--leader);width:520px;max-width:min(calc(100cqw - 32px),calc(100vw - 32px));transform:translateX(calc(-50% + var(--shift,0px)));pointer-events:auto}
  .studio-point-note[data-below]{bottom:auto;top:var(--leader)}
- .studio-point-note[data-tip-hidden]>.studio-point-note-tip{display:none}
  /* the note is To Agent's own glass with the same lit rim; as it appears the light runs
     round the rim and comes to rest at its two corners. No coloured outline while written in. */
- .studio-point-note-body{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:8px;min-height:46px;padding:10px;overflow:hidden;
-  transition:box-shadow var(--studio-slow) var(--studio-ease);
+ .studio-point-note-body{
   --rise:calc(var(--leader) + 50%);animation:studio-note-rise .38s var(--studio-ease) .12s backwards}
- :is(.studio-agent-pair,.studio-point-note-body){text-shadow:var(--studio-glass-text-shadow)}
+ .studio-agent-pair{text-shadow:var(--studio-glass-text-shadow)}
  .studio-point-note-body::before{animation:mh-ui-rim-flow 1.1s cubic-bezier(.45,.05,.2,1) .26s backwards}
  .studio-point-note-body:focus-within{--mh-ui-rim:rgba(255,255,255,.09);--mh-ui-rim-a:rgba(255,255,255,.52);--mh-ui-rim-b:rgba(255,255,255,.24)}
  .studio-point-note[data-below] .studio-point-note-body{--rise:calc(-1 * (var(--leader) + 50%))}
@@ -175,16 +168,7 @@
  .studio-note-tools{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
  .studio-point-note-controls>.studio-note-options{margin-left:auto}
  .studio-point-note-body>.studio-point-note-number{grid-column:1;grid-row:1/3;align-self:start;margin-top:1px}
- /* its number is the mark itself, the same rounded glass plate with its type light on two corners */
- .studio-point-note-number{--lit:var(--mark);--lit-ring:1px;position:relative;align-self:center;display:grid;place-items:center;min-width:24px;height:22px;padding:0 4px;border-radius:6px;background:rgb(var(--studio-neutral) / .06);color:color-mix(in oklab,var(--mark) var(--studio-marker-tint),var(--studio-marker-ink));font:650 11px/1 var(--studio-mono)}
  .studio-point-note .studio-agent-text{font-size:13.5px}
- /* the leader and its anchor dot, on the picked place */
- .studio-point-note-tip{position:absolute;left:calc(50% - var(--shift,0px));top:100%;width:0;height:var(--leader)}
- .studio-point-note-tip::before{content:"";position:absolute;left:-.5px;top:0;bottom:2.5px;width:1px;background:var(--studio-thread)}
- .studio-point-note-tip::after{content:"";position:absolute;left:-2.5px;bottom:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 0 8px color-mix(in oklab,var(--mark) 70%,transparent)}
- .studio-point-note[data-below] .studio-point-note-tip{top:auto;bottom:100%}
- .studio-point-note[data-below] .studio-point-note-tip::before{top:2.5px;bottom:0}
- .studio-point-note[data-below] .studio-point-note-tip::after{bottom:auto;top:-2.5px}
  .studio-point-note .studio-agent-status{left:0;bottom:calc(100% + 8px)}
  .studio-point-note[data-below] .studio-agent-status{bottom:auto;top:calc(100% + 8px)}
  /* ...which grows and rises off the point, widening into the note; the leader is drawn last */

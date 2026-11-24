@@ -231,12 +231,12 @@ mh auth logout                   # 撤销当前凭据，取消尚未完成的授
 
 模板社区尚未上线，正式发布包暂不包含 `mh auth`、`mh hub` 及 Studio 社区和投稿入口。以下命令用于启用 `auth` 的开发构建。
 
-`mh hub` 使用 `auth login` 保存的凭据，调用与官网投稿页相同的 `/v1/hub` 接口，不需要工程目录或 daemon。
+`mh hub` 使用 `auth login` 保存的设备凭据，可以直接提交已有的 VMG。未指定许可时使用 MIT。
 先用 `mh pack` 打包，再投稿：
 
 ```sh
 mh pack demo.vmg
-mh hub submit demo.vmg --title "标题" --license "CC BY 4.0" [--description ...] [--attribution ...]
+mh hub submit demo.vmg --title "标题" [--license MIT] [--description ...] [--attribution ...]
 mh hub status <submissionId>      # 状态、构建阶段；失败时附带诊断
 mh hub list                       # 我的投稿
 mh hub retry <submissionId>       # 临时故障后用同一份冻结输入重试

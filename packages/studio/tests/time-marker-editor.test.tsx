@@ -149,7 +149,7 @@ it('requires a hold before dragging and suppresses the click after committing a 
  const select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const ui=render(<TimeMarkerLane markers={listCompositionMarkers(fixture(),schema)} selected={[{id:'cut',occurrenceTime:1},{id:'cut2',occurrenceTime:2}]} view={{width:300,scroll:0,pixelsPerSecond:100}} select={select} open={open} drag={drag}/>);
  const flag=ui.getByRole('button',{name:'标题 · 1 s'});fireEvent.pointerDown(flag,{button:0,pointerId:1,clientX:100});fireEvent.pointerMove(flag,{pointerId:1,clientX:120});expect(drag.begin).not.toHaveBeenCalled();
- vi.advanceTimersByTime(200);fireEvent.pointerMove(flag,{pointerId:1,clientX:130});expect(drag.begin).toHaveBeenCalledWith('cut',1,false,'move');expect(drag.move).toHaveBeenCalledWith(.3);
+ vi.advanceTimersByTime(200);fireEvent.pointerMove(flag,{pointerId:1,clientX:130});expect(drag.begin).toHaveBeenCalledWith('cut',1,false,'move');expect(drag.move).toHaveBeenCalledWith(expect.closeTo(.3,10));
  fireEvent.pointerUp(flag,{pointerId:1,clientX:130});fireEvent.click(flag);expect(drag.finish).toHaveBeenCalledTimes(1);expect(select).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();
 });
 it('maps dense marker selection and dragging through a scaled timeline',()=>{
@@ -162,7 +162,7 @@ it('maps dense marker selection and dragging through a scaled timeline',()=>{
  fireEvent.click(second,{clientX:70});expect(select).toHaveBeenCalledWith('cut',1,false);
  fireEvent.pointerDown(first,{button:0,pointerId:1,clientX:70});vi.advanceTimersByTime(200);
  fireEvent.pointerMove(first,{pointerId:1,clientX:85});
- expect(drag.begin).toHaveBeenCalledWith('cut',1,false,'move');expect(drag.move).toHaveBeenCalledWith(.3);
+ expect(drag.begin).toHaveBeenCalledWith('cut',1,false,'move');expect(drag.move).toHaveBeenCalledWith(expect.closeTo(.3,10));
  fireEvent.pointerUp(first,{pointerId:1,clientX:85});expect(drag.finish).toHaveBeenCalledTimes(1);
 });
 it('keeps dragging through the stable lane when flags change their sorted positions',()=>{
@@ -174,7 +174,7 @@ it('keeps dragging through the stable lane when flags change their sorted positi
  fireEvent.pointerDown(flag,{button:0,pointerId:1,clientX:100});expect(originCapture).toHaveBeenCalledWith(1);expect(capture).not.toHaveBeenCalled();vi.advanceTimersByTime(200);fireEvent.pointerMove(flag,{pointerId:1,clientX:120});expect(capture).toHaveBeenCalledWith(1);
  const moved=original.map(marker=>marker.id==='cut'?{...marker,occurrences:[{start:2.8,end:2.8}]}:marker);
  ui.rerender(<TimeMarkerLane {...props} markers={moved}/>);expect(ui.getByRole('button',{name:'标题 · 2.8 s'}).parentElement).toBe(lane);
- fireEvent.pointerMove(lane,{pointerId:1,clientX:140});fireEvent.pointerUp(lane,{pointerId:1,clientX:140});expect(drag.move).toHaveBeenLastCalledWith(.4);expect(drag.finish).toHaveBeenCalledTimes(1);expect(drag.cancel).not.toHaveBeenCalled();
+ fireEvent.pointerMove(lane,{pointerId:1,clientX:140});fireEvent.pointerUp(lane,{pointerId:1,clientX:140});expect(drag.move).toHaveBeenLastCalledWith(expect.closeTo(.4,10));expect(drag.finish).toHaveBeenCalledTimes(1);expect(drag.cancel).not.toHaveBeenCalled();
 });
 it('routes overlapping point hit boxes to the marker center nearest the pointer',()=>{
  const select=vi.fn(),open=vi.fn(),markers=listCompositionMarkers(fixture(),schema);markers[1].occurrences=[{start:1.05,end:1.05}];
@@ -228,5 +228,5 @@ it('allows holding a multiselect modifier while beginning a group drag',()=>{
  const drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const ui=render(<TimeMarkerLane markers={listCompositionMarkers(fixture(),schema)} selected={[{id:'cut',occurrenceTime:1},{id:'cut2',occurrenceTime:2}]} view={{width:300,scroll:0,pixelsPerSecond:100}} select={vi.fn()} open={vi.fn()} drag={drag}/>);
  const flag=ui.getByRole('button',{name:'标题 · 1 s'});fireEvent.pointerDown(flag,{button:0,pointerId:1,clientX:100,shiftKey:true});vi.advanceTimersByTime(220);fireEvent.pointerMove(flag,{pointerId:1,clientX:130,shiftKey:true});fireEvent.pointerUp(flag,{pointerId:1});
- expect(drag.begin).toHaveBeenCalledWith('cut',1,true,'move');expect(drag.move).toHaveBeenCalledWith(.3);expect(drag.finish).toHaveBeenCalledTimes(1);
+ expect(drag.begin).toHaveBeenCalledWith('cut',1,true,'move');expect(drag.move).toHaveBeenCalledWith(expect.closeTo(.3,10));expect(drag.finish).toHaveBeenCalledTimes(1);
 });

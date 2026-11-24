@@ -23,6 +23,7 @@ import { WorkspaceToolrail } from "./WorkspaceToolrail.js";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@motionharness/ui/dialog";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import { useStudioScope, inStudioScope } from "../../studio/scope.js";
 import { PanelDivider } from "./PanelDivider.js";
 import { PreviewFullscreen, StageControlsSlot, readMonitorInsets } from "./stage-slot.js";
@@ -527,11 +528,11 @@ export function WorkspaceShell({
         </StudioChrome>
       </div>
       {standard && <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
-        <DialogContent className="studio-project-info-dialog">
+        <CornerFrame asChild tone="neutral" surface><DialogContent className="studio-project-info-dialog">
           <DialogTitle>{text("工程信息")}</DialogTitle>
           <DialogDescription>{text("Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。")}</DialogDescription>
           {settings}
-        </DialogContent>
+        </DialogContent></CornerFrame>
       </Dialog>}
       {overlays}
       {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}

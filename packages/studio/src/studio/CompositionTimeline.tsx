@@ -1,3 +1,4 @@
+import {TimelinePlayhead,TimelineRuler} from '@motionharness/ui/timeline';
 import {ProAudioTimeline} from '../components/timeline/ProAudioTimeline.js';
 import type {AuthorComputed} from './work-runtime.js';
 import {timelineAxis,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
@@ -74,6 +75,7 @@ export interface TimelineGraphModel {
   snapTargets(keys: readonly KeyframeReference[]): number[];
 }
 const emptySelection:readonly string[]=[];
+const markerControls='[data-time-marker-id],[data-time-marker-resize-id],[data-marker-range-draft],[data-marker-layer-badge]';
 export function CompositionTimeline({
   document, previewDocument, previewMove,
   schema,
@@ -552,7 +554,7 @@ export function CompositionTimeline({
       {...marquee.handlers}
       data-keyframe-interaction="" data-marquee-active={Boolean(marquee.preview)||undefined}
       onPointerDownCapture={event=>{
-        markerClick.current=false;flushPan();virtualRows.pointerStart(event.target);if(!aiMarkers?.active){marquee.handlers.onPointerDownCapture(event);return;}if(locked||event.button!==0||(event.target as Element).closest('[data-time-marker-id],[data-marker-layer-badge]'))return;
+        markerClick.current=false;flushPan();virtualRows.pointerStart(event.target);if(!aiMarkers?.active){marquee.handlers.onPointerDownCapture(event);return;}if(locked||event.button!==0||(event.target as Element).closest(markerControls))return;
         const element=event.target as Element,rect=ruler.current?.getBoundingClientRect();if(!rect||!element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]'))return;
         const id=element.closest<HTMLElement>('[data-timeline-instance]')?.dataset.timelineInstance;
         const pixel=timelineClientToPixel({width:ruler.current!.clientWidth||current.width},event.clientX,rect);
@@ -563,7 +565,7 @@ export function CompositionTimeline({
         const target=id?(speed||track?.channel==='time-remap'?{kind:'timing',instanceId:id,channel:'time-remap'} as const:track?.parameter?{kind:'parameter',instanceId:id,parameter:track.parameter,...(track.effectId?{effectId:track.effectId,name:track.name}:{})} as const:{kind:'instance',instanceId:id} as const):undefined;
         markerClick.current=true;event.preventDefault();event.stopPropagation();void aiMarkers.add({time:at,target},new DOMRect(event.clientX,event.clientY,1,1));
       }}
-      onClickCapture={event=>{const element=event.target as Element;if((aiMarkers?.active||markerClick.current)&&event.currentTarget.contains(element)&&element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]')&&!element.closest('[data-time-marker-id],[data-marker-layer-badge]')){markerClick.current=false;event.preventDefault();event.stopPropagation();}else marquee.handlers.onClickCapture(event);}}
+      onClickCapture={event=>{const element=event.target as Element;if((aiMarkers?.active||markerClick.current)&&event.currentTarget.contains(element)&&element.closest('.studio-timeline-lane,.studio-retime-controls,[data-timeline-position]')&&!element.closest(markerControls)){markerClick.current=false;event.preventDefault();event.stopPropagation();}else marquee.handlers.onClickCapture(event);}}
       onPointerUpCapture={event=>{virtualRows.pointerEnd();marquee.handlers.onPointerUpCapture(event);}}
       onPointerCancelCapture={()=>{virtualRows.pointerEnd();marquee.cancel();}}
       onKeyDownCapture={flushPan}
@@ -607,7 +609,7 @@ export function CompositionTimeline({
           <PanelDivider axis="x" direction={1} value={headingWidth} min={180} max={Math.max(180,width+headingWidth-240)} resetValue={260} onReset={()=>setHeadingWidth(260)} onChange={setHeadingWidth} label={text("调整图层关键帧详情宽度")}/>
         </div>
         <div className="studio-timeline-ruler-wrap">
-        <div
+        <TimelineRuler
           ref={labelsOnly?undefined:ruler}
           className="studio-timeline-ruler studio-time-ruler"
           data-timeline-position=""
@@ -624,12 +626,8 @@ export function CompositionTimeline({
           {...navigation.scrubHandlers}
         >
           <TimelineRulerTicks {...axis} scroll={current.scroll} duration={current.duration}/>
-          <i
-            className="studio-playhead-cap"
-            data-timeline-playhead=""
-            style={{ left: timelineTimeToPixel(current, time) }}
-          />
-        </div>
+          <TimelinePlayhead variant="cap" data-timeline-playhead="" x={timelineTimeToPixel(current,time)}/>
+        </TimelineRuler>
         {!labelsOnly&&renderMarkers?.(geometry,visibleMarkerInstances)}
         </div>
       </div>

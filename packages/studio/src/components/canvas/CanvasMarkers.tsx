@@ -76,7 +76,7 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
    const agent=marker.origin==='agent';
    const save=services.pendingSaves?.get(marker.id);
    return <Fragment key={marker.id}><MarkerRegion anchor={anchor} viewport={viewport} color={markerColor(marker)} id={marker.id} style={{'--region-opacity':motion.opacity} as CSSProperties}/>
-   <button type="button" className="studio-canvas-marker" data-time-marker-id={marker.id} data-telemetry-id="markers.canvas.open" data-agent-created={agent||undefined} data-done={marker.completion?'':undefined} data-dragging={draft?.some(update=>update.id===marker.id)||undefined} aria-pressed={selected} aria-label={text('编辑 AI 标记：{0}',[marker.notes||marker.label])}
+   <button type="button" data-marker-anchor="canvas" className="studio-canvas-marker" data-time-marker-id={marker.id} data-telemetry-id="markers.canvas.open" data-agent-created={agent||undefined} data-done={marker.completion?'':undefined} data-dragging={draft?.some(update=>update.id===marker.id)||undefined} aria-pressed={selected} aria-label={text('编辑 AI 标记：{0}',[marker.notes||marker.label])}
     data-marker-motion={motion.phase==='still'?undefined:motion.phase} data-temporal-preview={!motion.interactive||undefined} aria-hidden={!motion.interactive||undefined} tabIndex={motion.interactive?0:-1}
     aria-busy={save?.phase==='saving'||undefined} title={save?(save.phase==='error'?`${text('保存失败，点击重试')} · ${save.error}`:text('正在保存…')):undefined}
     style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}
@@ -99,7 +99,7 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
   {leaving.map(({marker,motion,expires,pause})=>{
    const point=projectToViewport(viewport,{x:marker.anchor!.x+(marker.anchor!.width??0)/2,y:marker.anchor!.y});
    return <Fragment key={`${marker.id}:${expires}`}>{marker.anchor!.width!==undefined&&<MarkerRegion leaving anchor={marker.anchor!} viewport={viewport} color={markerColor(marker)} id={`${marker.id}-leaving`} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
-   <div className={`studio-canvas-marker ${pause?'studio-marker-withdraw':'studio-marker-leaving'}`} data-marker-motion="exit" data-leaving-marker-id={marker.id} aria-hidden="true" style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}>
+   <div data-marker-anchor="canvas" className={`studio-canvas-marker ${pause?'studio-marker-withdraw':'studio-marker-leaving'}`} data-marker-motion="exit" data-leaving-marker-id={marker.id} aria-hidden="true" style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}>
     <MarkerCard number={marker.number} color={markerColor(marker)} agent={marker.origin==='agent'} done={Boolean(marker.completion)}/>
    </div></Fragment>;
   })}

@@ -1,0 +1,39 @@
+/* Shared corner marks also load in the native Studio recovery page. */
+[data-mh-ui]{
+ --mh-ui-corner-stroke:linear-gradient(var(--mh-ui-primary),var(--mh-ui-primary));
+ --mh-ui-corner-images:var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke);
+ --mh-ui-corner-positions:0 0,0 0,100% 100%,100% 100%;
+}
+@scope ([data-mh-ui]) to ([data-mh-scene]){
+ /* SDK control groups are native details elements, including in earlier projects. */
+ :where(:scope[data-mh-ui-corners]:not([data-slot="dialog-content"]),[data-mh-ui-corners]:not([data-slot="dialog-content"]),[data-mh-control-group]){position:relative}
+ :scope[data-mh-ui-corners="neutral"],[data-mh-ui-corners="neutral"]{border-radius:0}
+ :where(:scope[data-mh-ui-corners],[data-mh-ui-corners],[data-mh-control-group])::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+  --mh-ui-corner-ink:rgb(var(--mh-ui-neutral) / .55);--mh-ui-corner-size:6px;
+  --mh-ui-corner-quiet-stroke:linear-gradient(var(--mh-ui-corner-ink),var(--mh-ui-corner-ink));
+  background-image:var(--mh-ui-corner-quiet-stroke),var(--mh-ui-corner-quiet-stroke),var(--mh-ui-corner-quiet-stroke),var(--mh-ui-corner-quiet-stroke);
+  background-repeat:no-repeat;
+  background-position:var(--mh-ui-corner-positions);
+  background-size:var(--mh-ui-corner-size) 1px,1px var(--mh-ui-corner-size),var(--mh-ui-corner-size) 1px,1px var(--mh-ui-corner-size);
+  opacity:.45;transition:opacity .2s var(--mh-ui-ease)}
+ :where(:scope[data-mh-ui-corners],[data-mh-ui-corners]):not([data-mh-ui-corners="neutral"]):is(:hover,:focus-within,[data-active])::after{background-image:var(--mh-ui-corner-images);opacity:1}
+ :where(:scope[data-mh-ui-corners="neutral"],[data-mh-ui-corners="neutral"],[data-mh-control-group])::after{
+  --mh-ui-corner-size:12px;
+  --mh-ui-corner-mask:linear-gradient(#000,#000);
+  inset:-1px;
+  border:1px solid light-dark(#14141973,#ffffff59);
+  background:none;
+  mask-image:var(--mh-ui-corner-mask),var(--mh-ui-corner-mask);
+  mask-position:top left,bottom right;
+  mask-size:var(--mh-ui-corner-size) var(--mh-ui-corner-size);
+  mask-repeat:no-repeat;
+  opacity:1;
+ }
+
+ :scope[data-mh-ui-corner-surface],[data-mh-ui-corner-surface],[data-mh-control-group]{
+  --mh-ui-frame-radius:0px;
+  border:1px solid var(--mh-ui-line);border-radius:0;
+  background:var(--mh-ui-panel);color:var(--mh-ui-foreground);box-shadow:none;
+ }
+ :where(:scope[data-mh-ui-corner-surface],[data-mh-ui-corner-surface],[data-mh-control-group])::after{inset:0;--mh-ui-corner-size:12px}
+}

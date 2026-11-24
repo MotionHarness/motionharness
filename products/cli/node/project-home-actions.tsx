@@ -1,8 +1,9 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { ClipboardCopy, House, Upload } from 'lucide-react';
-import { Button } from '@motionharness/ui/button';
+import { ClipboardCopy, History } from 'lucide-react';
 import { getLocale, subscribeLocale } from '@motionharness/core/i18n';
-import type { createStudioTransport } from '@motionharness/studio';
+import type { StudioRequest } from '@motionharness/studio';
+import { useProjectMenuItem } from '@motionharness/studio/local';
+import { StudioHubAccount } from './studio-hub-account.js';
 
 export function localHome(page?:'community'|'publish'|'tutorial') {
   const value=document.querySelector<HTMLMetaElement>('meta[name="mh-studio-home"]')?.content;
@@ -15,8 +16,28 @@ export function localHome(page?:'community'|'publish'|'tutorial') {
 }
 export function hubEnabled() {return document.querySelector<HTMLMetaElement>('meta[name="mh-hub"]')?.content==='enabled';}
 export function isDemo() {return Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));}
-export function ProjectHomeActions({request,prepare,preparePublish,navigate}:{
-  request:ReturnType<typeof createStudioTransport>['request'];prepare():Promise<void>;preparePublish():Promise<void>;navigate(url:string):void;
+export function createProjectPublisher(request: StudioRequest, navigate: (url: string) => void) {
+  const home = localHome();
+  if (!home || !hubEnabled() || isDemo()) return undefined;
+  let pending = false;
+  return async (prepare: () => Promise<void>) => {
+    if (pending) return;
+    pending = true;
+    try {
+      await prepare();
+      const { homeUrl } = await request<{ homeUrl: string }>('studio/publish/create', {});
+      const url = new URL(homeUrl, location.href);
+      if (url.origin !== location.origin || url.username || url.password || url.pathname !== new URL(home).pathname)
+        throw new Error(getLocale() === 'en' ? 'Invalid publishing workspace address.' : '投稿工作台地址无效。');
+      navigate(url.href);
+    } finally {
+      pending = false;
+    }
+  };
+}
+
+export function ProjectHomeActions({prepare,navigate}:{
+  prepare():Promise<void>;navigate(url:string):void;
 }) {
   const en=useSyncExternalStore(subscribeLocale,getLocale,getLocale)==='en';
   const home=localHome();
@@ -37,20 +58,19 @@ export function ProjectHomeActions({request,prepare,preparePublish,navigate}:{
     try{await work();}catch(error){setMessage(error instanceof Error?error.message:String(error));}
     finally{pending.current=false;setBusy(false);}
   };
-  if(!home||isDemo())return null;
-  const go = (url:string) => run(async()=>{await prepare();navigate(url);});
-  return <>
-    <Button data-telemetry-id="project.studio-home" variant="ghost" size="sm" disabled={busy} onClick={()=>void go(home)}><House size={15}/>{en?'Studio home':'Studio 首页'}</Button>
-    {hubEnabled()&&<Button data-telemetry-id="project.publish-template" variant="ghost" size="sm" disabled={busy} onClick={()=>void run(async()=>{
-      await preparePublish();
-      const {homeUrl}=await request<{homeUrl:string}>('studio/publish/create',{});
-      const url=new URL(homeUrl,location.href);
-      if(url.origin!==location.origin||url.pathname!==new URL(home).pathname)throw new Error(en?'Invalid publishing workspace address.':'投稿工作台地址无效。');
-      navigate(url.href);
-    })}><Upload size={15}/>{en?'Publish template…':'投稿模板…'}</Button>}
-    {created&&<Button data-telemetry-id="project.copy-template-agent-instructions" variant="outline" size="sm" disabled={busy} onClick={()=>void run(async()=>{
+  const available=Boolean(home)&&!isDemo();
+  useProjectMenuItem('project.studio-home',available&&home?{
+    label:en?'Recent projects':'最近工程',icon:History,section:'navigation',disabled:busy,
+    select:()=>void run(async()=>{await prepare();navigate(home);}),
+  }:undefined);
+  useProjectMenuItem('project.copy-template-agent-instructions',available&&created?{
+    label:en?'Copy for Agent':'复制给 Agent',icon:ClipboardCopy,section:'project',disabled:busy,
+    select:()=>void run(async()=>{
       await navigator.clipboard.writeText(created);setMessage(en?'Copied the new project path and Agent instructions.':'已复制新工程路径和 Agent 指令。');
-    })}><ClipboardCopy size={15}/>{en?'Copy for Agent':'复制给 Agent'}</Button>}
-    {message&&<span className="studio-product-notice" role="status">{message}</span>}
+    }),
+  }:undefined);
+  return <>
+    {available && home && hubEnabled() && <StudioHubAccount home={home}/>}
+    {message && <span className="studio-product-notice" role="status">{message}</span>}
   </>;
 }

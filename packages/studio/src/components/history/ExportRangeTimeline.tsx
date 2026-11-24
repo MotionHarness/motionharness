@@ -6,10 +6,10 @@ import { exportTime, type ExportRange } from '../../studio/export-range.js';
 type Target = 'preview' | 'start' | 'end';
 
 /** Range endpoints and the independent preview cursor share project-time coordinates. */
-export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, rangeLabel, disabled, seek, trim, begin }: {
+export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, rangeLabel, previewLabel, disabled, seek, trim, begin }: {
   duration: number; fps: number; time: number; range?: ExportRange; rangeInputs?: ReactNode; disabled: boolean;
-  seek(time: number): void; trim(range: ExportRange, edge: 'start' | 'end'): void;
-  rangeLabel?: string; begin?(): void;
+  seek(time: number): void; trim?(range: ExportRange, edge: 'start' | 'end'): void;
+  rangeLabel?: string; previewLabel?: string; begin?(): void;
 }) {
   const { text } = useStudioI18n();
   const track = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, r
     const next = target === 'start'
       ? { start: exportTime(Math.max(0, Math.min(initial.end - gap, value))), end: initial.end }
       : { start: initial.start, end: exportTime(Math.min(duration, Math.max(initial.start + gap, value))) };
-    trim(next, target);
+    trim?.(next, target);
   };
   const pointerTime = (event: PointerEvent<HTMLElement>) => {
     const bounds = track.current?.getBoundingClientRect();
@@ -87,7 +87,7 @@ export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, r
     {(range || rangeInputs) && <div className="studio-export-range-readout"><span>{rangeLabel??text('导出范围')}</span>{rangeInputs ?? (range && <b>{readout(range.start)} – {readout(range.end)}<small>s</small></b>)}</div>}
     <div ref={track} className="studio-export-range-track">
       <div className="studio-export-scrubber" role="slider" tabIndex={disabled ? -1 : 0}
-        data-telemetry-id="export.timeline.preview" aria-label={text('导出预览位置')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={time} aria-valuetext={seconds(time)} aria-disabled={disabled}
+        data-telemetry-id="export.timeline.preview" aria-label={previewLabel ?? text('导出预览位置')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={time} aria-valuetext={seconds(time)} aria-disabled={disabled}
         onPointerDown={event => pointerDown(event, 'preview')} onKeyDown={event => keyDown(event, 'preview')} {...handlers}>
         <div className="studio-export-range-rail" aria-hidden="true">
           {range && <span className="studio-export-range-selection" style={{ left: percent(range.start), width: percent(range.end - range.start) }} />}

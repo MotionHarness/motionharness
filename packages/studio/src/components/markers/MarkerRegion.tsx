@@ -1,3 +1,4 @@
+import {MarkerRegion as SharedMarkerRegion} from '@motionharness/ui/marker';
 import type {MarkerAnchor} from '@motionharness/sdk';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import type {ViewportState} from '../../studio/viewport.js';
@@ -15,5 +16,6 @@ export function MarkerRegion(props:RegionProps){
  },[visible]);
  const value=visible?props:last.current;if(!value?.anchor||value.anchor.width===undefined)return null;
  const {anchor,viewport,color,id,style,leaving}=value;
- return <div className={`studio-marker-region${leaving||!visible?' studio-marker-region-leaving':''}`} data-marker-region={id??'draft'} aria-hidden="true" style={{left:viewport.x+anchor.x*viewport.scale,top:viewport.y+anchor.y*viewport.scale,width:anchor.width*viewport.scale,height:anchor.height*viewport.scale,color:markerTone(color),...style}}/>;
+ const fading=leaving||!visible;
+ return <SharedMarkerRegion className={`studio-marker-region${fading?' studio-marker-region-leaving':''}`} leaving={fading} data-marker-region={id??'draft'} style={{left:viewport.x+anchor.x*viewport.scale,top:viewport.y+anchor.y*viewport.scale,width:anchor.width*viewport.scale,height:anchor.height*viewport.scale,color:markerTone(color),...style}}/>;
 }

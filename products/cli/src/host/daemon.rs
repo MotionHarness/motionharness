@@ -576,7 +576,7 @@ fn standard_preview_path(path: &str) -> Option<(&str, &str)> {
     let (token, rest) = path.split_once('/')?;
     if token.is_empty() { return None; }
     let route = &path[token.len()..];
-    (rest.starts_with("preview/") || rest.starts_with("build/")).then_some((token, route))
+    (rest.starts_with("preview/") || rest.starts_with("build/") || rest.starts_with("platform/")).then_some((token, route))
 }
 
 struct Registration {

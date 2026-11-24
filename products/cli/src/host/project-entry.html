@@ -3,7 +3,13 @@
 <style>
 /* STUDIO_RECOVERY_STYLES */
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;padding:20px;display:grid;place-items:center;background:var(--studio-void)}
-</style></head><body data-studio-chrome data-studio-theme="STUDIO_THEME"><main class="studio-reconnect-card" aria-live="polite"><div class="studio-reconnect-brand">MotionHarness</div><h1 id="title">正在打开工程…</h1><p id="description">工程准备完成后，将自动回到编辑页面。</p><button class="studio-reconnect-button" id="reopen" disabled>正在打开工程…</button><details id="details" hidden><summary id="summary">错误详情</summary><pre id="error"></pre></details></main>
+</style></head><body data-studio-chrome data-studio-theme="STUDIO_THEME" data-mh-ui data-mh-ui-theme="STUDIO_THEME">
+<main class="studio-reconnect-card" data-mh-ui-corners="accent" data-mh-ui-corner-surface data-active aria-live="polite">
+  <header><div class="studio-reconnect-brand">MotionHarness</div><h1 id="title">正在打开工程…</h1></header>
+  <p id="description">工程准备完成后，将自动回到编辑页面。</p>
+  <button class="studio-reconnect-button" id="reopen" type="button" data-slot="button" data-variant="default" data-size="default" disabled>正在打开工程…</button>
+  <details id="details" hidden><summary id="summary">错误详情</summary><pre id="error"></pre></details>
+</main>
 <script>
 (() => {
   const entry = location.pathname.replace(/\/$/, '');

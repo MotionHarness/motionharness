@@ -64,7 +64,7 @@
  .studio-pro-note-heading{display:flex;align-items:center;gap:8px;margin-bottom:6px}
  .studio-pro-note-heading strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400}
  .studio-pro-note-heading [data-slot="button"]{padding:0 4px;height:22px;flex:none;font:11px var(--studio-mono);color:var(--studio-glass-caption)}
- .studio-pro-editor [data-slot="button"][data-variant="ghost"]:not(.studio-agent-send){border:1px solid var(--studio-line-2)}
+ .studio-pro-editor [data-slot="button"][data-variant="ghost"]{border:1px solid var(--studio-line-2)}
  .studio-pro-editor .studio-pro-options{width:100%;margin:0 0 4px}
  .studio-pro-options{margin:0 0 4px;padding:0;border:0;min-width:0}
  .studio-pro-options legend{font-size:12px;margin-bottom:8px}

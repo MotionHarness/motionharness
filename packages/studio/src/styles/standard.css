@@ -1,28 +1,18 @@
 /* Original Standard presentation. Author-declared parameter controls require Pro data. */
 @scope ([data-studio-chrome]){
- .studio-component-editor[data-placement="standard"]{gap:0}
- .studio-component-editor[data-placement="standard"]>.studio-custom-control{padding:0;border:0;background:none;box-shadow:none}
- .studio-standard-heading{position:relative;display:grid;justify-items:start;gap:5px;padding:12.96px 0;margin-bottom:10.8px}
- .studio-standard-heading::after{content:"";position:absolute;left:0;bottom:-1px;width:45.36px;height:1px;background:var(--studio-primary)}
- .studio-standard-heading>strong{font:600 16.848px/1.4 Inter,ui-sans-serif,system-ui,sans-serif;color:var(--studio-title)}
- .studio-standard-heading>small{font:400 9.072px "Courier New",monospace;letter-spacing:.16em;color:var(--studio-primary)}
+ .studio-standard-heading{display:grid;gap:5px;margin-block-end:8px}
+ .studio-standard-heading>strong{font:600 15px/1.4 var(--mh-ui-sans);color:var(--mh-ui-title)}
+ .studio-standard-heading>small{font:500 10px var(--mh-ui-mono);letter-spacing:.1em;color:var(--mh-ui-muted)}
  .studio-standard-heading>small[lang="en"]{text-transform:uppercase}
  .studio-standard-heading>small[lang="zh-CN"]{font-family:"Songti SC","STSong","SimSun","Noto Serif CJK SC","Source Han Serif SC",serif}
  [data-mh-control-panel]{display:grid;gap:12px;min-width:0}
- :is(.studio-standard-section,[data-mh-control-group]){margin:0;border:1px solid var(--studio-border);border-radius:var(--mh-ui-control-radius);overflow:hidden;box-shadow:inset 0 1px var(--studio-control-highlight)}
- :is(.studio-standard-section,[data-mh-control-group])>summary{min-height:42px;font-size:13px;padding:0 14px}
- :is(.studio-standard-section,[data-mh-control-group])>div{display:grid;gap:16px;padding:16px 14px}
- :is(.studio-standard-section,[data-mh-control-group]) .studio-parameter-field{margin:0;padding:0;min-width:0}
- [data-mh-control-group]{background:var(--studio-panel)}
- [data-mh-control-group]>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;font-weight:600;color:var(--studio-title)}
- [data-mh-control-group]>summary::-webkit-details-marker{display:none}
- [data-mh-control-group]>summary>[data-mh-control-toggle]{order:1;display:inline-flex;align-items:center;justify-content:center;flex:none;font:18px/1 system-ui;color:var(--studio-foreground)}
- [data-mh-control-group]>summary>span:first-child{margin-right:auto}
- [data-mh-control-group]>summary>[data-mh-pro-link]{order:2;flex:none;width:auto;min-width:0;max-width:140px;margin:0;min-height:32px;padding:3px 7px;border:1px solid var(--studio-border);border-radius:5px;background:var(--studio-panel);color:var(--studio-title);font:11px/1.4 system-ui;cursor:pointer}
- .studio-parameter-field:focus,[data-pro-parameter]:focus,.studio-parameter-group:focus{outline:2px solid var(--studio-focus);outline-offset:3px;border-radius:5px}
- [data-mh-control-group]>summary:focus-visible{outline:2px solid var(--studio-focus);outline-offset:-3px}
+ [data-mh-control-group]>div{display:grid;gap:12px;padding:12px}
+ [data-mh-control-group] .studio-parameter-field{margin:0;padding:0;min-width:0}
+ [data-mh-control-group]>summary>[data-mh-control-toggle]{order:2;display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;background:none;box-shadow:none;color:var(--mh-ui-muted);font-size:14px}
+ [data-mh-control-group]>summary>[data-mh-pro-link]{order:1;flex:none;max-width:140px;margin:0;min-height:var(--mh-ui-control-height-sm);padding:3px 7px;border:1px solid var(--mh-ui-line);background:var(--mh-ui-field);color:var(--mh-ui-title);font:11px/1.4 var(--mh-ui-sans);cursor:pointer}
+ .studio-parameter-field:focus,[data-pro-parameter]:focus,.studio-parameter-group:focus{outline:2px solid var(--mh-ui-focus);outline-offset:3px}
+ [data-mh-control-group]>summary:focus-visible{outline:2px solid var(--mh-ui-focus);outline-offset:-2px}
  [data-mh-control-description]{margin:0;color:var(--studio-muted);font-size:12px;line-height:1.6}
- [data-mh-control-group] [data-mh-control-group]{box-shadow:none}
  .studio-standard-item{display:grid;gap:12px;min-width:0}
  .studio-standard-item+.studio-standard-item{border-top:1px solid var(--studio-border);padding-top:16px}
  .studio-standard-item>h3{margin:0;font-size:11px;font-weight:500;color:var(--studio-muted)}

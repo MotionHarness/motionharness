@@ -54,7 +54,6 @@
   --studio-radius-float: 12px;
   --studio-radius-control: 6px;
   --studio-radius-tag: 4px;
-  --studio-radius-mark: 0;
   /* One frosted glass for everything that floats over the monitor: the 修改单 dock,
      To Agent, the view controls, notes opened on the picture and the marks on it.
      Light falls from the top left: the glass carries a faint glow in that corner and a
@@ -69,8 +68,6 @@
   --studio-glass-edge:var(--mh-ui-glass-edge);
   --studio-thread:var(--mh-ui-thread);
   --studio-marker-confirm-light: drop-shadow(0 0 9px rgb(255 106 26 / .9));
-  --studio-action-glow: var(--mh-ui-primary-shadow);
-  --studio-action-hover-glow: var(--mh-ui-primary-hover-shadow);
   --studio-glass-sheen:var(--mh-ui-glass-sheen);
   --studio-glass-lift:var(--mh-ui-glass-lift);
 }

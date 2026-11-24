@@ -24,8 +24,14 @@ export function ProjectNamePanel({title,locked,rename,compact=false,status}:{tit
       </div>
     </form>{error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
   </>;
-  if(compact)return <div className="studio-project-identity">
-    <header><div><div className="studio-project-identity-caption"><small>{text("当前工程")}</small>{status}</div><strong>{title}</strong></div>{!editing&&<Button data-telemetry-id="components.history.project-name-panel.button.003" variant="outline" size="sm" disabled={locked} onClick={()=>setEditing(true)}>{text("重命名")}</Button>}</header>
+  if(compact)return <div className="studio-project-file-identity">
+    <header>
+      <div className="studio-project-file-name">
+        <div className="studio-project-file-caption"><span>{text("当前工程")}</span>{status}</div>
+        <strong title={title}>{title}</strong>
+      </div>
+      {!editing&&<Button data-telemetry-id="components.history.project-name-panel.button.003" variant="outline" size="sm" disabled={locked} onClick={()=>setEditing(true)}>{text("重命名")}</Button>}
+    </header>
     {editing&&form}
   </div>;
   return <InspectorSection className="studio-project-settings" title={text("工程名称")}>{form}</InspectorSection>;

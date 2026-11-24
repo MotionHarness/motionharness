@@ -107,6 +107,13 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
       assert.equal(response.status, 200, await response.clone().text());
     }
     const [page, , standardPage] = pages;
+    const updateEntry = async target => {
+      await target.getByRole('button', { name: '工程菜单' }).click();
+      await target.locator('[data-project-menu-group="settings"]').press('ArrowRight');
+      const item = target.locator('[role="menuitem"][data-telemetry-id="topbar.software-update"]');
+      await item.waitFor();
+      return item;
+    };
     // A tab may be suspended after saving while another tab blocks updating.
     // Returning later must release its transition lock without a page reload.
     const frozenClient = await liveClient(page, a);
@@ -128,10 +135,10 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
       return sessions.some(view => view.clientId === frozenClient && view.state.locked === false);
     }, 'suspended Studio resumes after an aborted update');
     await cdp.detach();
-    await page.locator('[data-telemetry-id="topbar.software-update"]').click();
+    await (await updateEntry(page)).click();
     await page.getByRole('button', { name: '检查更新', exact: true }).click();
     await page.getByText('更新已准备好。安装后将重新打开当前工程。').waitFor({ timeout: 60000 });
-    assert(await standardPage.locator('[data-telemetry-id="topbar.software-update"]').isVisible(), 'Standard has the same update entry');
+    await (await updateEntry(standardPage)).press('Escape');
     // Use the real Studio transport: it adds origin metadata to preferences.
     const autoCheck = page.getByRole('checkbox', { name: '自动检查更新', exact: true });
     const autoDownload = page.getByRole('checkbox', { name: '后台下载更新', exact: true });
@@ -153,18 +160,20 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     await page.screenshot({ path: join(report, 'update-dialog.png') });
     await page.getByRole('button', { name: '稍后', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    const placement = await page.locator('[data-telemetry-id="topbar.software-update"]').evaluate(button => {
-      const menu = document.querySelector('[data-telemetry-id="topbar.project-menu"]');
-      const a = button.getBoundingClientRect(), b = menu.getBoundingClientRect();
-      return { adjacent: button.previousElementSibling === menu, outsideDropdown: !button.closest('[role="menu"]'), x: a.x, menuRight: b.right, available: button.dataset.updateAvailable };
-    });
-    assert(placement.adjacent && placement.outsideDropdown && placement.x >= placement.menuRight);
-    assert.equal(placement.available, 'true');
-    await page.screenshot({ path: join(report, 'update-next-to-menu.png') });
+    const shortcut = page.getByRole('button', { name: '发现新版本', exact: true });
+    await shortcut.waitFor();
     await page.locator('.studio-topbar').screenshot({ path: join(report, 'update-header.png') });
+    const entry = await updateEntry(page);
+    assert.equal((await entry.textContent()).trim(), '发现新版本');
+    assert(await page.locator('button[data-telemetry-id="topbar.software-update"]').isVisible());
+    await page.screenshot({ path: join(report, 'update-in-menu.png') });
+    await entry.press('Escape');
+    await entry.waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 390, height: 844 });
-    assert(await page.locator('[data-telemetry-id="topbar.software-update"]').isVisible());
+    await shortcut.waitFor();
+    const compactEntry = await updateEntry(page);
     await page.screenshot({ path: join(report, 'update-compact.png') });
+    await compactEntry.press('Escape');
     await page.setViewportSize({ width: 1440, height: 960 });
     const beforeFrame = join(report, 'before-update.png');
     await f.run('preview', '--time', '1.25', '--output', beforeFrame, '--project', a.directory);
@@ -192,7 +201,7 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
       return sessions.length >= 2 && sessions.every(view => !view.state.locked && view.state.documentRevision === before.document.revision);
     }, 'saved Studio reports');
     const openUpdate = async target => {
-      if (!await target.getByRole('dialog', { name: '软件更新', exact: true }).isVisible()) await target.locator('[data-telemetry-id="topbar.software-update"]').click();
+      if (!await target.getByRole('dialog', { name: '软件更新', exact: true }).isVisible()) await (await updateEntry(target)).click();
       return target.getByRole('button', { name: '更新并重新打开', exact: true });
     };
     const dismissUpdate = async target => {

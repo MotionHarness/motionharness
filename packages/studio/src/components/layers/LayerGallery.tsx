@@ -1,6 +1,7 @@
 import { Fragment, useId, type MouseEvent, type ReactNode } from "react";
 import { Copy, Trash2, ArrowUp, ArrowDown, Layers, MoreHorizontal, ChevronRight, Pencil } from "lucide-react";
 import { Button } from "@motionharness/ui/button";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import { Checkbox } from "@motionharness/ui/checkbox";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@motionharness/ui/dropdown-menu";
 import { useStudioI18n } from "../../lib/i18n.js";
@@ -44,14 +45,14 @@ export function LayerGallery({ tree, model, collapsed, onToggleGroup, included, 
       <DropdownMenuItem data-telemetry-id="layers.gallery.remove" variant="destructive" disabled={locked || node.id===cameraId} onSelect={() => void operate(node, pendingInstances?.has(node.id)?'cancel-delete':"remove")}><Trash2/>{text(pendingInstances?.has(node.id)?'取消删除{0}':"删除{0}", [node.label])}</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
-  const card = (node: InstanceNode) => <PendingDeletionHint key={node.id} pending={Boolean(pendingInstances?.has(node.id))}><li className="studio-layer-card" data-pending-deletion={pendingInstances?.has(node.id)||undefined} data-selected={selected.includes(node.id) || undefined}>
+  const card = (node: InstanceNode) => <PendingDeletionHint key={node.id} pending={Boolean(pendingInstances?.has(node.id))}><CornerFrame asChild tone="neutral" surface><li className="studio-layer-card" data-pending-deletion={pendingInstances?.has(node.id)||undefined} data-selected={selected.includes(node.id) || undefined}>
     <div className="studio-layer-card-tools">{timelineCheckbox(node)}{actions(node)}</div>
     <Button data-telemetry-id="layers.gallery.select" className="studio-layer-card-select" variant="ghost" aria-label={node.label}
       aria-pressed={selected.includes(node.id)} title={node.label} onClick={event => selectNode(node.id, event)} onDoubleClick={() => rename(node)}>
       {thumbnail?.(node.id) ?? <span className="studio-layer-thumbnail" aria-hidden="true"><Layers/></span>}
       <span className="studio-layer-label">{node.label}</span>
     </Button>
-  </li></PendingDeletionHint>;
+  </li></CornerFrame></PendingDeletionHint>;
   function children(node: InstanceNode): ReactNode[] {
     const content: ReactNode[] = [], run: InstanceNode[] = [];
     const flush = () => { if (run.length) { content.push(<ul key={run[0].id} className="studio-layer-gallery">{run.map(card)}</ul>); run.length = 0; } };

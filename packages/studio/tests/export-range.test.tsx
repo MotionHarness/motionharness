@@ -71,11 +71,20 @@ it('retains incomplete drafts and the last valid selection across remount, then 
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));expect(screen.getByRole('alert')).toBeTruthy();expect(start).not.toHaveBeenCalled();
  edit('导出起点（秒）','2');expect(value('导出起点')).toBe(2);expect(value('导出终点')).toBe(6);
 });
-it('retains the independent cursor on remount and links PNG time in both directions',()=>{
+it('retains the independent cursor on remount and links PNG time in both directions',async()=>{
  const draft:{current:ExportSettingsDraft|undefined}={current:undefined};const ui=mount({draft});
  edit('导出起点（秒）','2');edit('导出终点（秒）','5');fireEvent.keyDown(slider('导出预览位置'),{key:'Home'});ui.unmount();mount({draft});
  expect(value('导出预览位置')).toBe(0);expect(value('导出起点')).toBe(2);expect(value('导出终点')).toBe(5);
- fireEvent.click(screen.getByRole('button',{name:'导出单帧 PNG'}));expect(screen.queryByRole('slider',{name:'导出起点'})).toBeNull();
+ const scrollIntoView=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollIntoView');
+ Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
+ try{
+  fireEvent.keyDown(screen.getByRole('combobox',{name:'输出格式'}),{key:'ArrowDown'});
+  fireEvent.keyDown(await screen.findByRole('option',{name:'PNG · 单帧'}),{key:'Enter'});
+ }finally{
+  if(scrollIntoView)Object.defineProperty(HTMLElement.prototype,'scrollIntoView',scrollIntoView);
+  else Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
+ }
+ expect(screen.queryByRole('slider',{name:'导出起点'})).toBeNull();
  fireEvent.keyDown(slider('导出预览位置'),{key:'End'});expect(field('画面时间（秒）').value).toBe('10');
  edit('画面时间（秒）','6.75');expect(value('导出预览位置')).toBe(6.75);
 });

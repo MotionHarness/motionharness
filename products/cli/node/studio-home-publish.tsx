@@ -1,66 +1,69 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, ClipboardCopy, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
+import { ActionBar } from '@motionharness/ui/action-bar';
 import { Button } from '@motionharness/ui/button';
-import { SubmissionFields, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
+import { CornerFrame } from '@motionharness/ui/decoration';
+import { FieldGroup } from '@motionharness/ui/field';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
+import { MarkerCard } from '@motionharness/studio/local';
+import { CoreCreatorApplicationLink, SubmissionFields, SubmissionPreparation, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import type {StudioCommunityClient} from './studio-community-client.js';
 import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
+import { PublicationPreview } from './studio-home-publication-preview.js';
 
 export type Metadata = SubmissionMetadata & {templateId?:string|null};
-type Media = {path:string;name?:string;bytes:number;originalBytes:number;kind:string;optimizable:boolean;modified?:boolean;issue?:string;recommendedMaxEdge?:number;dimensions?:{width:number;height:number}};
-type Preferences = {resize:Record<string,boolean>;replacements:Record<string,string>;useOldSource:boolean};
 type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; error?:string};
-type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;authorName?:string|null;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
+type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;license?:string;authorName?:string|null;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
+type Preparation = {
+  state:'idle'|'creating'|'waiting'|'working'|'ready'|'changed'|'removed'|'interrupted'|'unavailable';
+  markerId?:string; requestVersion?:number; summary?:string; guided?:boolean; manual?:boolean;
+};
 export type Draft = {
-  id:string;revision:number;source:string;sourceChanged:boolean;directory:string;metadata:Metadata;
-  inspection?:{packageBytes:number;originalPackageBytes?:number;limitBytes:number;limitConfirmed?:boolean;items:Media[]};
-  verification?:{revision:number;packageBytes:number;sha256:string;previewedAt?:number};studioUrl?:string;evidenceUrl?:string;
-  frozen?:{revision:number;packageBytes:number;sha256:string};
-  submission?:Submission;accountId?:string;submissionOwner?:string;submissionAttempt?:{state:string;owner?:string};
-  task?:{id:string;status:'running'|'completed'|'cancelled'|'failed'|'interrupted';error?:string;beforePackageBytes?:number;afterPackageBytes?:number;results?:{resultPath:string;dimensions?:{width:number;height:number}}[]};
-  preferences?:Partial<Preferences>;
-  removedAuthorMarkers?:number;
-
+  id:string;revision:number;source:string;directory:string;metadata:Metadata;
+  preparationStatus?:Preparation;
+  inspection?:{key?:string;packageBytes:number;limitBytes:number;limitConfirmed?:boolean};
+  verification?:{key?:string;revision:number;packageBytes:number;sha256:string;previewedAt?:number};
+  cover?:{key?:string;time:number;sha256:string};coverUrl?:string;
+  frozen?:{key?:string;revision:number;packageBytes:number;sha256:string};
+  submission?:Submission;accountId?:string;submissionOwner?:string;submissionAttempt?:{state:string;owner?:string;license?:string|null};
 };
 const draftMetadata = (id:string) => 'mh-studio-publish-metadata:'+id;
 function bytes(value:number) {
   return value < 1024 ? value+' B' : value < 2**20 ? (value/1024).toFixed(1)+' KiB' : (value/2**20).toFixed(2)+' MiB';
 }
 
-export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, externalLinksAllowed, publicName, requireAccount}: {
+export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, requireAccount}: {
   draftId:string;openDraft(id:string):void;request:HomeRequest;client:StudioCommunityClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
-  externalLinksAllowed:boolean;publicName?:string|null;requireAccount():void;
+  requireAccount():void;
 }) {
   const {t,locale,siteOrigin} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
   const [drafts,setDrafts] = useState<Draft[]>();
   const [source,setSource] = useState('');
   const [metadata,setMetadata] = useState<Metadata>();
-  const [sourceDecision,setSourceDecision] = useState('');
   const [pending,setPending] = useState('');
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [retry,setRetry] = useState(0);
   const [retryTemplates,setRetryTemplates] = useState(0);
   const [templateChoices,setTemplateChoices] = useState<TemplateChoices>();
-  const [replacements,setReplacements] = useState<Record<string,string>>({});
-  const [previewOpened,setPreviewOpened] = useState<number>();
-  const [resize,setResize] = useState<Record<string,boolean>>({});
-  const [previewUrl,setPreviewUrl] = useState('');
+  const [author,setAuthor] = useState<{generation:number; name?:string|null}>();
+  const publicName = author?.generation === scope.generation ? author.name : undefined;
+  const [handoffCopied,setHandoffCopied] = useState(false);
   const active = useRef(true), busy = useRef(false), currentId = useRef(draftId);
-  const preferencesWrite=useRef<Promise<unknown>>(Promise.resolve());
   currentId.current = draftId;
   useEffect(() => {active.current = true;return () => {active.current = false;};},[]);
   useEffect(() => {
     const controller = new AbortController();
-    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setSourceDecision(readStored('mh-studio-source-decision:'+draftId,''));setError('');setNotice('');setReplacements({});setResize({});setPreviewOpened(undefined);setPreviewUrl('');
+    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setNotice('');setHandoffCopied(false);
     if (draftId) {
       void request<Draft>('publish/get',{id:draftId},controller.signal).then(item => {
         if (!controller.signal.aborted) {
           setDraft(item);
-          setResize(item.preferences?.resize??{});setReplacements(item.preferences?.replacements??{});
-          if(item.preferences?.useOldSource)setSourceDecision(item.id);
           const local=readStored<{revision:number;metadata:Metadata}|null>(draftMetadata(item.id),null);
-          setMetadata(local?.revision===item.revision ? local.metadata : item.metadata);
+          const saved = local?.revision===item.revision ? local.metadata : item.metadata;
+          const {title, description, license, attribution, templateId} = saved;
+          setMetadata({title,description,license,attribution,templateId});
         }
       },cause => {if (!controller.signal.aborted) setError(errorText(cause));});
     } else {
@@ -70,6 +73,32 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     }
     return () => controller.abort();
   },[draftId,request,retry]);
+  const phase = draft?.preparationStatus?.state;
+  const markerId = draft?.preparationStatus?.markerId;
+  useEffect(() => {
+    if (!draftId || (phase !== 'waiting' && phase !== 'working' && phase !== 'interrupted')) return;
+    const controller = new AbortController();
+    let checking = false;
+    const refresh = async () => {
+      if (checking || document.hidden || busy.current) return;
+      checking = true;
+      try {
+        const preparationStatus = await request<Preparation>('publish/preparation-status',{id:draftId},controller.signal);
+        if (!controller.signal.aborted && !busy.current) {
+          setDraft(current => current?.id===draftId && current.preparationStatus?.markerId===markerId
+            ? {...current,preparationStatus} : current);
+          if (preparationStatus.state === 'ready') window.scrollTo(0,0);
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(errorText(cause));
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void refresh(),1250);
+    window.addEventListener('focus',refresh);
+    return () => {controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[draftId,markerId,phase,request]);
   useEffect(() => {
     if (!draftId || !scope.accountId || !scope.credentialId) return;
     const controller = new AbortController();
@@ -82,35 +111,47 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     }).catch(cause => {if(current())setTemplateChoices({generation,error:t(hubErrorMessage(cause))});});
     return () => controller.abort();
   },[draftId,client,retryTemplates,scope.accountId,scope.credentialId,scope.generation,scopeNow,t]);
-  const updateDraft = (item:Draft, expectedTask?:string) => setDraft(previous => {
-    if (!previous||previous.id!==item.id)return expectedTask?previous:item;
-    if (previous.revision>item.revision ||
-        expectedTask&&(previous.task?.id!==expectedTask||previous.task.status!=='running')) return previous;
-    return item;
-  });
   useEffect(() => {
-    if(draft?.task?.status!=='running')return;
-    const controller=new AbortController();
-    const timer=window.setInterval(()=>{
-      void request<Draft>('publish/get',{id:draft.id},controller.signal).then(item=>{
-        if(!controller.signal.aborted)updateDraft(item,draft.task?.id);
-      },cause=>{if(!controller.signal.aborted)setError(errorText(cause));});
-    },1250);
-    return()=>{controller.abort();window.clearInterval(timer);};
-  },[draft?.id,draft?.task?.id,draft?.task?.status,request]);
+    if (!draftId || !scope.accountId || !scope.credentialId) return;
+    let controller: AbortController | undefined;
+    const refresh = () => {
+      controller?.abort();
+      const current = controller = new AbortController();
+      void client.publicAuthorName({signal:current.signal}).then(name => {
+        if (!current.signal.aborted && scopeNow().generation === scope.generation) setAuthor({generation:scope.generation,name});
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener('focus',refresh);
+    return () => {
+      controller?.abort();
+      window.removeEventListener('focus',refresh);
+    };
+  },[draftId,client,scope.accountId,scope.credentialId,scope.generation,scopeNow]);
+  const updateDraft = (item:Draft) => setDraft(previous =>
+    previous?.id===item.id && previous.revision>item.revision ? previous : item);
   useEffect(() => {
-    if (!draft?.submission || !['processing','uploading'].includes(draft.submission.state) || !scope.accountId ||
+    if (!draft?.submission || !['processing','uploading','pending_review'].includes(draft.submission.state) || !scope.accountId ||
         draft.submissionAttempt?.owner&&draft.submissionAttempt.owner!==scope.accountId) return;
     const controller=new AbortController();
     let checking=false;
-    const timer=window.setInterval(()=>{
+    const refresh=()=>{
       if(busy.current||checking||document.hidden)return;
       checking=true;
       void request<Draft>('publish/status',{id:draft.id,revision:draft.revision,accountId:scope.accountId,credentialId:scope.credentialId},controller.signal)
-        .then(item=>{if(!controller.signal.aborted&&scopeNow().generation===scope.generation)updateDraft(item);})
+        .then(item=>{if(!controller.signal.aborted&&!busy.current&&scopeNow().generation===scope.generation)updateDraft(item);})
         .catch(()=>{/* Keep the visible state and allow explicit refresh. */}).finally(()=>{checking=false;});
-    },5000);
-    return()=>{controller.abort();window.clearInterval(timer);};
+    };
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    refresh();
+    const timer=window.setInterval(refresh,draft.submission.state==='pending_review'?15000:5000);
+    return()=>{
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
   },[draft?.id,draft?.revision,draft?.submission?.state,draft?.submissionAttempt?.owner,request,scope.accountId,scope.credentialId,scope.generation,scopeNow,t]);
 
   const run = async (label:string, handler:(valid:()=>boolean,current:AccountScope)=>Promise<void>, accountSensitive=false) => {
@@ -121,21 +162,23 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     try {await handler(valid,captured);} catch (cause) {if (valid()) setError(errorText(cause));}
     finally {busy.current = false;if(active.current)setPending('');}
   };
-  const create = (value:string) => run(copy('正在准备发布副本…','Preparing a publishing copy…'),async valid => {
-    const result = await request<Draft>('publish/create',{source:value});
+  const create = () => run(copy('正在创建投稿草稿…','Creating a submission draft…'),async valid => {
+    const result = await request<Draft>('publish/create',{source,guided:true});
     if (valid()) openDraft(result.id);
   });
-  const chooseLocalPath = (kind:'directory'|'vmg'|'file', select:(path:string)=>void) =>
+  const chooseProject = () =>
     run(copy('请在系统窗口中完成选择…','Complete your selection in the system dialog…'),async valid => {
-      const {path} = await request<{path:string|null}>('project/pick-path',{kind,english:locale==='en'});
-      if (path && valid()) select(path);
+      const {path} = await request<{path:string|null}>('project/pick-path',{kind:'directory',english:locale==='en'});
+      if (path && valid()) setSource(path);
     });
   const status = (label:string, operation:'status'|'retry'|'submit') => {
     if (!scope.accountId) {requireAccount();return;}
     if (!draft) return;
     void run(label,async(valid,current) => {
-            try {
-        const result = await request<Draft>('publish/'+operation,{id:draft.id,revision:draft.revision,accountId:current.accountId,credentialId:current.credentialId});
+      try {
+        const result = await request<Draft>('publish/'+operation,{
+          id:draft.id,revision:draft.revision,accountId:current.accountId,credentialId:current.credentialId,
+        });
         if (valid()) updateDraft(result);
       } catch(cause) {
         // A dropped reply may follow a committed submission. Reconcile local durable state.
@@ -147,29 +190,19 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       }
     },true);
   };
-  const changePreferences = (patch:Partial<Preferences>) => {
-    if(!draft)return;
-    const preferences={resize,replacements,useOldSource:sourceDecision===draft.id,...patch};
-    if(patch.resize)setResize(patch.resize);
-    if(patch.replacements)setReplacements(patch.replacements);
-    if(patch.useOldSource!==undefined){
-      setSourceDecision(patch.useOldSource?draft.id:'');
-      writeStored('mh-studio-source-decision:'+draft.id,patch.useOldSource?draft.id:'');
-    }
-    preferencesWrite.current=preferencesWrite.current.catch(()=>{}).then(()=>request('publish/preferences',{id:draft.id,revision:draft.revision,preferences})).catch(cause=>{
-      if(active.current&&currentId.current===draft.id)setError(errorText(cause));
-    });
-  };
   const edit = (key:keyof Metadata, value:string) => {
     if (!metadata||!draft) return;
-    const change = {...metadata,[key]:(key==='templateId'||key==='externalSourceUrl') ? value.trim()||null : value};
+    const change = {...metadata,[key]:key==='templateId' ? value.trim()||null : value};
     setMetadata(change);writeStored(draftMetadata(draft.id),{revision:draft.revision,metadata:change});
   };
-  const changeDraft = (action:string, body:Record<string,unknown>={}, label=copy('正在处理副本…','Working on the publishing copy…')) => {
+  const changeDraft = (action:'abandon-preparation'|'preparation-ready'|'start-preparation', label:string, details:Record<string,unknown>={}) => {
     if (!draft) return;
     void run(label,async valid => {
-      const item = await request<Draft>('publish/'+action,{id:draft.id,revision:draft.revision,...body});
-      if (valid()) updateDraft(item);
+      const item = await request<Draft>('publish/'+action,{id:draft.id,revision:draft.revision,...details});
+      if (valid()) {
+        updateDraft(item);
+        if (action==='abandon-preparation' && item.preparationStatus?.state==='idle') window.scrollTo(0,0);
+      }
     });
   };
   const saveMetadata = () => {
@@ -179,129 +212,165 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       if (valid()) {updateDraft(item);setMetadata(item.metadata);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:item.metadata});setNotice(copy('投稿资料已保存。','Submission details saved.'));}
     });
   };
+  const modified = Boolean(draft && metadata && (
+    draft.metadata.title !== metadata.title || draft.metadata.description !== metadata.description ||
+    draft.metadata.license !== metadata.license || draft.metadata.attribution !== metadata.attribution ||
+    (draft.metadata.templateId ?? null) !== (metadata.templateId ?? null)
+  ));
   useEffect(()=>{
-    if(!draft||!metadata||busy.current||pending||draft.task?.status==='running'||draft.submission||
-       JSON.stringify(metadata)===JSON.stringify(draft.metadata)||Boolean(error))return;
+    if(!draft||!modified||busy.current||pending||error||draft.submission||
+       (draft.preparationStatus && draft.preparationStatus.state !== 'ready'))return;
     const timer=window.setTimeout(saveMetadata,1100);
     return()=>window.clearTimeout(timer);
-  },[metadata,draft,pending,error]);
-  if (!draftId) return <section className="home-stack">
-    <h1>{copy('投稿工作台','Publishing workspace')}</h1>
-    <p>{copy('从已有工程或 .vmg 制作独立的发布副本。处理素材不会改变原件。也可以从 Studio 打开的工程进入投稿。','Create a separate publishing copy from a project or .vmg. Media processing leaves the original intact. You can also start from the project open in Studio.')}</p>
-    <form className="home-panel home-stack" onSubmit={event => {event.preventDefault();if(source)void create(source);}}>
-      <div className="home-actions">
-        <Button data-telemetry-id="studio.home.publish.choose-folder" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseLocalPath('directory',setSource)}>{copy('选择工程文件夹…','Choose project folder…')}</Button>
-        <Button data-telemetry-id="studio.home.publish.choose-vmg" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseLocalPath('vmg',setSource)}>{copy('选择 .vmg 文件…','Choose .vmg file…')}</Button>
-      </div>
-      {source && <p className="home-path">{source}</p>}
-      <Button data-telemetry-id="studio.home.publish.create-copy" type="submit" disabled={Boolean(pending)||!source}>{copy('建立发布副本并检查','Create and inspect publishing copy')}</Button>
-    </form>
-    {pending && <p role="status">{pending}</p>}
-    {error && <p role="alert">{error} {!drafts&&<Button data-telemetry-id="studio.home.publish.retry-list" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button>}</p>}
+  },[metadata,draft,modified,pending,error]);
+  if (!draftId) return <section className="home-stack publish-index">
+    <header className="home-heading"><h1>{copy('投稿工作台','Publishing workspace')}</h1></header>
+    <div className="publish-index-grid">
+    <CornerFrame asChild tone="neutral" surface><form className="home-panel home-stack publish-source" onSubmit={event => {event.preventDefault();if(source)void create();}}>
+      <h2>{copy('选择投稿工程','Select a project to submit')}</h2>
+      <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要发布的本地工程文件夹。','Choose the local project folder to publish.')}</p>
+      {pending && <p role="status">{pending}</p>}
+      {error && <p role="alert">{error} {!drafts&&<Button data-telemetry-id="studio.home.publish.retry-list" type="button" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button>}</p>}
+      <ActionBar>
+        <Button data-telemetry-id="studio.home.publish.choose-folder" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseProject()}><FolderOpen size={16}/>{copy('选择工程文件夹…','Choose project folder…')}</Button>
+        <Button data-telemetry-id="studio.home.publish.create-draft" type="submit" disabled={Boolean(pending)||!source}>{copy('准备投稿','Prepare submission')}</Button>
+      </ActionBar>
+    </form></CornerFrame>
+    <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack">
     <h2>{copy('继续投稿','Resume a draft')}</h2>
     {drafts?.length === 0 && <p>{copy('没有发布草稿。','There are no publishing drafts yet.')}</p>}
     <ul className="home-list">{drafts?.map(item => <li key={item.id}>
-      <span><b>{item.metadata.title || copy('未命名草稿','Untitled draft')}</b><small>{item.source}</small></span>
+      <div className="home-project-identity"><span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span><span><b>{item.metadata.title || copy('未命名草稿','Untitled draft')}</b><small title={item.source}>{item.source}</small></span></div>
       <Button data-telemetry-id="studio.home.publish.resume-draft" variant="outline" onClick={() => openDraft(item.id)}>{copy('继续','Resume')}</Button>
     </li>)}</ul>
+    </section></CornerFrame>
+    </div>
   </section>;
-  if (!draft || !metadata) return <section><Button data-telemetry-id="studio.home.publish.back" variant="ghost" onClick={() => openDraft('')}><ArrowLeft/>{copy('返回草稿','Back to drafts')}</Button>
+  const workbenchButton = <Button data-telemetry-id="studio.home.publish.back" variant="ghost" size="sm" onClick={() => openDraft('')}>
+    <LayoutGrid size={15}/>{copy('回到工作台','Back to publishing workspace')}
+  </Button>;
+  if (!draft || !metadata) return <section className="home-stack">{workbenchButton}
     {error ? <p role="alert">{error} <Button data-telemetry-id="studio.home.publish.retry-draft" onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p> : <p role="status">{copy('正在读取草稿…','Loading draft…')}</p>}</section>;
 
   const candidate = draft.inspection, submission = draft.submission;
   const overLimit = candidate?.limitConfirmed===true && candidate.packageBytes>candidate.limitBytes;
-  const issueCount = candidate?.items.filter(item => item.issue).length ?? 0;
-  const optimized = candidate?.items.filter(item => item.optimizable&&!item.issue) ?? [];
-  const optimize = (item:Media) => ({path:item.path,action:'optimize',...(item.recommendedMaxEdge&&resize[item.path]?{maxEdge:item.recommendedMaxEdge}:{})});
   const verification = draft.verification?.revision===draft.revision ? draft.verification : undefined;
-  const savedPreview = verification && (previewUrl || (draft.studioUrl ? localUrl(draft.studioUrl).href : undefined));
-  const evidence = verification&&draft.evidenceUrl ? localUrl(draft.evidenceUrl).href : undefined;
   const frozen = draft.frozen?.revision===draft.revision ? draft.frozen : undefined;
-  const running = draft.task?.status==='running';
   const owner = draft.accountId??draft.submissionOwner??draft.submissionAttempt?.owner;
   const blockedByOwner = Boolean(owner&&owner!==scope.accountId);
-  const modified = JSON.stringify(metadata)!==JSON.stringify(draft.metadata);
-  const unresolvedSource = !submission && draft.submissionAttempt?.state!=='pending' && draft.sourceChanged && sourceDecision!==draft.id;
-  const locked = Boolean(pending || submission || unresolvedSource || running || draft.submissionAttempt?.state==='pending');
+  const preparation = draft.preparationStatus;
+  const missingProject = preparation?.state==='unavailable';
+  const resuming = draft.submissionAttempt?.state==='pending';
+  const locked = Boolean(pending || submission || missingProject || resuming);
+  const returnToProject = () => run(copy('正在打开工程…','Opening project…'),async valid => {
+    const {studioUrl} = await request<{studioUrl?:string}>('project/launch',{operation:'open',directory:draft.directory});
+    if (valid()) {
+      if (!studioUrl) throw new Error(copy('无法打开这份草稿的工程。','Could not open the project for this draft.'));
+      location.assign(localUrl(studioUrl));
+    }
+  });
+  const preparing = Boolean(preparation && preparation.state!=='ready' && !submission && draft.submissionAttempt?.state!=='pending');
+  const waiting = preparation?.state==='waiting'||preparation?.state==='working';
+  const legacyDraft = draft.directory!==draft.source;
+  const handoff = waiting ? copy(
+    `请用 MotionHarness 读取工程 ${draft.directory} 中的「投稿前整理」AI 标记（ID ${preparation?.markerId}）。先在标记上报告「开始整理」，按说明在该工程中处理，完成时用读到的请求版本提交标记回执。`,
+    `Use MotionHarness to read preparation marker ${preparation?.markerId} in the project at ${draft.directory}. Report that you started on the marker, follow its instructions in that project, then complete the marker using the request version you read.`,
+  ) : '';
   const required = submissionMetadataReady(metadata);
   const target = metadata.templateId ?? '';
   const availableTemplates = templateChoices?.generation === scope.generation ? templateChoices : undefined;
   const selectedTemplate = availableTemplates?.items?.find(item=>item.templateId===target);
   const unconfirmedTarget = Boolean(target && !selectedTemplate);
-  const blockedTarget = unconfirmedTarget && draft.submissionAttempt?.state!=='pending';
+  const blockedTarget = unconfirmedTarget && !resuming;
+  const submittedLicense = submission?.license ?? (resuming ? draft.submissionAttempt?.license : undefined);
 
-  return <section className="home-stack">
-    <Button data-telemetry-id="studio.home.publish.back" variant="ghost" className="home-align-start" onClick={() => openDraft('')}><ArrowLeft/>{copy('返回草稿','Back to drafts')}</Button>
-    <header><p className="home-kicker">{copy('发布副本','Publishing copy')} · {draft.revision}</p><h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1><p className="home-path">{draft.directory}</p></header>
+  return <section className={preparing ? "home-stack publish-workspace publish-workspace--preparing" : "home-stack publish-workspace"}>
+    <header className="publish-heading">
+      <div className="home-actions">
+        <Button data-telemetry-id="studio.home.publish.back-to-project" variant="ghost" size="sm" disabled={Boolean(pending)||missingProject} onClick={returnToProject}>
+          <ArrowLeft size={15}/>{copy('回到工程','Back to project')}
+        </Button>
+        {workbenchButton}
+      </div>
+      <div className="home-heading"><h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1></div>
+    </header>
     {pending && <p className="home-band" role="status">{pending}</p>}{notice && <p role="status">{notice}</p>}
     {error && <p className="home-band home-error" role="alert">{error}</p>}
-    {draft.removedAuthorMarkers ? <p className="home-band">{copy('发布副本已移除原工程的作者标记。','Author annotations were removed from the publishing copy.')} ({draft.removedAuthorMarkers})</p> : null}
-    {running&&<div className="home-band home-actions"><p role="status">{copy('正在后台处理素材。你可以关闭此页，稍后继续。','Media preparation is running in the background. You can close this page and return later.')}</p><Button data-telemetry-id="studio.home.publish.cancel-processing" variant="outline" onClick={()=>changeDraft('cancel',{taskId:draft.task?.id})}>{copy('取消处理','Cancel processing')}</Button></div>}
-    {draft.task && !running && ['failed','interrupted','cancelled'].includes(draft.task.status)&&<p role={draft.task.error?'alert':'status'}>{draft.task.error??(draft.task.status==='cancelled'?copy('已取消处理；副本没有被改写。','Processing cancelled; the copy was left unchanged.'):copy('处理未完成，可以重新开始。','Processing did not complete. You can start again.'))}</p>}
-    {unresolvedSource && <div className="home-band home-stack"><p>{copy('原工程自创建副本以来已有变化。重新生成会建立另一个草稿，也可以明确继续使用此副本。','The original changed after this copy was created. Make a fresh copy or explicitly keep this one.')}</p>
-      <div className="home-actions"><Button data-telemetry-id="studio.home.publish.regenerate" disabled={Boolean(pending)} onClick={() => {setPreviewOpened(undefined);setSourceDecision('');writeStored('mh-studio-source-decision:'+draft.id,'');changeDraft('regenerate');}}>{copy('从原工程重新生成','Create a fresh copy')}</Button><Button data-telemetry-id="studio.home.publish.keep-copy" variant="outline" onClick={() => changePreferences({useOldSource:true})}>{copy('继续使用此副本','Keep this copy')}</Button></div></div>}
-    <section className="home-panel home-stack">
-      <h2>{copy('检查与整理素材','Inspect and prepare media')}</h2>
-      <p>{copy('配额内可以保留原始画质。素材操作只影响发布副本，可以逐项恢复。','Keep original quality if the package fits. Media changes affect only this copy and can be undone per file.')}</p>
-      <div className="home-actions">
-        <Button data-telemetry-id="studio.home.publish.inspect" variant="outline" disabled={locked} onClick={() => changeDraft('inspect')}>{candidate ? copy('重新检查','Check again') : copy('检查体积与素材','Inspect size and media')}</Button>
-        <Button data-telemetry-id="studio.home.publish.optimize-recommended" variant="outline" disabled={locked||!optimized.length} onClick={() => changeDraft('process',{items:optimized.map(optimize)},copy('正在精简素材…','Optimizing media…'))}>{copy('按推荐方案精简','Apply recommended optimizations')}</Button>
-      </div>
-      {candidate && <>
-        <p>{candidate.originalPackageBytes != null && <>{bytes(candidate.originalPackageBytes)} → </>}<b>{bytes(candidate.packageBytes)}</b> · {candidate.limitConfirmed ? copy('服务端上传上限','Server upload limit') : copy('离线参考上限；实际以上传时为准','Offline estimate; the server checks the limit on upload')}: {bytes(candidate.limitBytes)}{overLimit && <> · {copy('超出上传配额','Over the upload limit')}</>}</p>
-        {draft.task?.status==='completed'&&draft.task.beforePackageBytes!=null&&draft.task.afterPackageBytes!=null&&<p role="status">{copy('本次处理后的投稿包','Package after this operation')}: {bytes(draft.task.beforePackageBytes)} → {bytes(draft.task.afterPackageBytes)}</p>}
-        <ul className="home-list home-media">{candidate.items.map(item => {const dimensions=item.dimensions??draft.task?.results?.find(result=>result.resultPath===item.path)?.dimensions;return <li key={item.path}>
-          <div><strong>{item.name??item.path}</strong><small>{item.kind} · {bytes(item.originalBytes)} → {bytes(item.bytes)}{dimensions && ' · '+dimensions.width+' × '+dimensions.height}</small>{item.issue && <p role="status">{item.issue}</p>}</div>
-          <div className="home-stack">
-            {item.recommendedMaxEdge && item.optimizable && <label className="home-checkbox"><input data-telemetry-id="studio.home.publish.resize-image" type="checkbox" disabled={locked} checked={Boolean(resize[item.path])} onChange={event=>changePreferences({resize:{...resize,[item.path]:event.target.checked}})}/>
-                {copy('最长边上限','Longest edge limit')} {item.recommendedMaxEdge} px {copy('（超过才缩小）','(resize only if larger)')}</label>}
-            <div className="home-actions">
-              <Button data-telemetry-id="studio.home.publish.optimize-item" size="sm" variant="outline" disabled={locked||!item.optimizable||Boolean(item.issue)} onClick={() => changeDraft('process',{items:[optimize(item)]})}>{copy('精简','Optimize')}</Button>
-              <Button data-telemetry-id="studio.home.publish.restore-item" size="sm" variant="outline" disabled={locked||!item.modified} onClick={() => changeDraft('restore',{path:item.path})}>{copy('恢复原件','Restore original')}</Button>
-            </div>
-            <form className="home-actions" onSubmit={event => {event.preventDefault();if(replacements[item.path])changeDraft('process',{items:[{path:item.path,action:'replace',source:replacements[item.path]}]});}}>
-              <Button data-telemetry-id="studio.home.publish.choose-replacement" type="button" variant="outline" size="sm" disabled={locked} aria-label={copy('选择替换文件：','Choose replacement file for ')+(item.name??item.path)} onClick={()=>void chooseLocalPath('file',path=>changePreferences({replacements:{...replacements,[item.path]:path}}))}>{copy('选择替换文件…','Choose replacement file…')}</Button>
-              {replacements[item.path] && <small className="home-path">{replacements[item.path]}</small>}
-              <Button data-telemetry-id="studio.home.publish.replace-item" size="sm" variant="outline" type="submit" disabled={locked||!replacements[item.path]}>{copy('替换','Replace')}</Button>
-            </form>
+    {legacyDraft && <p className="home-band">{copy('这份旧草稿使用此前保存的整理版本。','This older draft uses its saved project.')}</p>}
+    {missingProject && <div className="home-band home-actions" role="alert">
+      <p>{copy('找不到这份草稿的工程。恢复工程目录后可以继续。','The draft project is unavailable. Restore its directory to continue.')}</p>
+      <Button data-telemetry-id="studio.home.publish.retry-project" variant="outline" onClick={() => setRetry(value=>value+1)}>{copy('重试','Retry')}</Button>
+    </div>}
+    {preparing ? <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-preparation-page">
+      <SubmissionPreparation actions={prompt => <>
+        {waiting ? <div className="home-stack publish-marker-handoff" aria-live="polite">
+          <div className="studio-note-head publish-marker-status">
+            <MarkerCard size="lane" color="#ff6a1a" label="AI"/>
+            <strong>{preparation?.state==='working' ? copy('整理中','Preparing') : copy('等待 Agent 开始','Waiting for the agent')}</strong>
           </div>
-        </li>;})}</ul>
-        {issueCount>0 && <div className="home-band"><p>{copy('有些引用需要人工确认。可把问题交给 Agent，在副本中修正后重新检查。','Some references need review. Give these issues to an Agent and check the copy again after fixing them.')}</p>
-          <Button data-telemetry-id="studio.home.publish.copy-reference-issues" variant="outline" onClick={() => void run(copy('正在复制…','Copying…'),async valid => {
-            await navigator.clipboard.writeText(copy('请仅修正此 MotionHarness 发布副本中的素材引用，不要改原工程：','Fix media references only in this MotionHarness publishing copy. Leave the original alone:')+'\n'+draft.directory+'\n\n'+candidate.items.filter(item=>item.issue).map(item=>item.path+': '+item.issue).join('\n'));
-            if(valid())setNotice(copy('已复制副本路径和问题。','Copied the publishing copy path and issues.'));
-          })}><ClipboardCopy/>{copy('复制问题给 Agent','Copy issues for Agent')}</Button></div>}
-      </>}
-    </section>
-    <section className="home-panel home-stack">
-      <h2>{copy('预览与验证','Preview and validate')}</h2>
-      <p>{copy('在预览中检查画面和声音，再锁定要上传的版本。修改副本后需要再次验证。','Inspect the picture and audio in Studio, then lock the version for upload. Validate again after editing the copy.')}</p>
-      <div className="home-actions">
-        <Button data-telemetry-id="studio.home.publish.preview" variant="outline" disabled={locked||!candidate} onClick={() => {
-          // Open before the async request so browser popup policy does not block the preview.
-          const windowRef=window.open('about:blank','_blank');
-          if(windowRef)windowRef.opener=null;
-          void run(copy('正在重开预览…','Reopening preview…'),async valid => {
-            try {
-              const result=await request<Draft & {studioUrl:string}>('publish/preview',{id:draft.id,revision:draft.revision});
-              if(!valid()){windowRef?.close();return;}
-              const url=localUrl(result.studioUrl);
-              if(windowRef)windowRef.location.replace(url);
-              setPreviewUrl(url.href);updateDraft(result);setPreviewOpened(result.revision);
-            } catch(cause) {windowRef?.close();throw cause;}
-          });
-        }}>{copy('打开副本预览','Open publishing copy preview')}<ArrowUpRight size={14}/></Button>
-        <Button data-telemetry-id="studio.home.publish.freeze" disabled={locked||!candidate||(!verification&&previewOpened!==draft.revision)||modified||!required||blockedTarget} onClick={() => changeDraft('freeze',{useOldSource:sourceDecision===draft.id},copy('正在验证并锁定投稿包…','Validating and locking the upload package…'))}>{copy('确认预览并锁定投稿包','Confirm preview and lock upload package')}</Button>
+          {preparation?.summary && <p>{preparation.summary}</p>}
+          <label>{copy('发给 Agent 的读取指令','Instructions to send to the agent')}
+            <textarea data-telemetry-id="studio.home.publish.preparation-instructions" rows={4} readOnly value={handoff} onFocus={event => event.currentTarget.select()}/>
+          </label>
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.publish.copy-instructions" disabled={locked} variant="outline" onClick={() => {
+              setHandoffCopied(false);
+              void navigator.clipboard?.writeText(handoff).then(() => setHandoffCopied(true)).catch(() => {});
+            }}><CopyIcon size={15}/>{copy('复制读取指令','Copy reading instructions')}</Button>
+            <Button data-telemetry-id="studio.home.publish.abandon-preparation" disabled={locked} variant="outline"
+              title={copy('已写入工程的改动会保留','Edits already saved to the project are kept')}
+              onClick={() => {
+                setHandoffCopied(false);
+                changeDraft('abandon-preparation',copy('正在放弃整理…','Abandoning preparation…'),{
+                  markerId:preparation?.markerId,
+                  requestVersion:preparation?.requestVersion,
+                });
+              }}>{copy('放弃整理','Abandon preparation')}</Button>
+            {handoffCopied && <span role="status">{copy('已复制读取指令。','Reading instructions copied.')}</span>}
+          </div>
+        </div> : <>
+          {preparation?.state==='changed' && <p role="status">{copy('工程有新改动，请重新确认整理结果。','The project changed. Confirm its preparation again.')}</p>}
+          {(preparation?.state==='removed'||preparation?.state==='interrupted') && <p role="status">{copy('整理标记需要重新确认。','The preparation marker needs confirmation.')}</p>}
+          <div className="home-actions">
+            <TooltipProvider delayDuration={200}><Tooltip>
+              <TooltipTrigger asChild>
+                <Button data-telemetry-id="studio.home.publish.start-preparation" disabled={locked} onClick={() => {
+                  setHandoffCopied(false);
+                  changeDraft('start-preparation',copy('正在创建整理标记…','Creating the preparation marker…'),{prompt,label:copy('投稿前整理','Prepare your template')});
+                }}><Play size={15}/>{copy('开始整理','Start preparation')}</Button>
+              </TooltipTrigger>
+              <TooltipContent className="publish-preparation-tooltip" side="top" align="start" sideOffset={8} collisionPadding={12} showArrow={false}>
+                <ul>
+                  <li className="publish-preparation-benefit"><strong>{copy('收益','Benefit')}</strong> {legacyDraft
+                    ? copy('合并重复逻辑、减少重复计算，优化留在当前工程。','Consolidates duplicate logic and calculations in this project.')
+                    : copy('合并重复逻辑、减少重复计算，优化留在原工程。','Consolidates duplicate logic and calculations in the original project.')}</li>
+                  <li className="publish-preparation-risk"><strong>{copy('影响','Impact')}</strong> {copy('改动会直接写入工程，含个人信息的素材可能被移除。','Changes apply directly to the project, and assets containing personal information may be removed.')}</li>
+                </ul>
+              </TooltipContent>
+            </Tooltip></TooltipProvider>
+            <Button data-telemetry-id="studio.home.publish.confirm-preparation" disabled={locked} variant="secondary" onClick={() => changeDraft('preparation-ready',copy('正在确认整理结果…','Confirming preparation…'))}>{copy('我已整理，继续','Prepared, continue')}</Button>
+          </div>
+        </>}
+      </>}/>
+    </section></CornerFrame> : <>
+    {preparation?.guided && !submission && draft.submissionAttempt?.state!=='pending' && <CornerFrame asChild tone="neutral" surface>
+      <p className="home-band publish-prepared" role="status">{copy('整理完成。请预览并核对投稿资料。','Preparation complete. Preview and review the submission details.')}</p>
+    </CornerFrame>}
+    <div className="publish-grid"><div className="publish-edit">
+    {candidate && <CornerFrame className="home-panel home-stack" tone="neutral" surface>
+      <div className="publish-quota" data-over-limit={overLimit||undefined}>
+        <div><p>{copy('投稿包体积','Package size')}</p><strong>{bytes(candidate.packageBytes)}</strong></div>
+        {candidate.limitBytes>0&&<meter aria-label={copy('投稿包体积占上传上限的比例','Package size as a share of the upload limit')}
+          min={0} max={candidate.limitBytes} value={Math.min(candidate.packageBytes,candidate.limitBytes)}/>}
+        <p>{candidate.limitConfirmed ? copy('服务端上传上限','Server upload limit') : copy('离线上限估算，上传时确认','Estimated limit offline, confirmed on upload')} {bytes(candidate.limitBytes)}
+          {overLimit && <> · {copy('超出上传配额','Over the upload limit')}</>}
+        </p>
       </div>
-      {savedPreview&&<a href={savedPreview} target="_blank" rel="noopener noreferrer">{copy('返回 Studio 播放预览','Return to Studio playback preview')} <ArrowUpRight size={14}/></a>}
-      {evidence&&<a href={evidence} target="_blank" rel="noopener noreferrer">{copy('查看验证画面','View validation frames')} <ArrowUpRight size={14}/></a>}
-      {verification && !frozen && <p role="status">{copy('当前副本已通过验证，可以锁定投稿包。','This copy was validated and can be locked for upload.')} {bytes(verification.packageBytes)}</p>}
-      {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {bytes(frozen.packageBytes)}</p>}
-    </section>
-    <section className="home-panel home-stack">
+    </CornerFrame>}
+    <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-details">
       <h2>{copy('投稿资料','Submission details')}</h2>
-      <form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
-        <SubmissionFields value={metadata} onChange={edit} disabled={locked} authorName={submission ? submission.authorName ?? undefined : publicName} externalSourceLinksAllowed={externalLinksAllowed}/>
+      <FieldGroup asChild variant="inset"><form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
+        <SubmissionFields value={{...metadata, license: submittedLicense ?? metadata.license}} onChange={edit} disabled={locked} authorName={submission ? submission.authorName : publicName}/>
         {!submission && <>
           <SubmissionTarget target={target} options={availableTemplates?.items??[]} disabled={locked}
             unconfirmed={unconfirmedTarget} onChange={value=>edit('templateId',value)}/>
@@ -311,14 +380,22 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
             data-telemetry-id="studio.home.publish.retry-template-targets" onClick={()=>setRetryTemplates(value=>value+1)}>{copy('重试读取我的模板','Retry loading your templates')}</Button></p>}
           {unconfirmedTarget&&availableTemplates?.items&&<p role="status">{copy('当前账号无法更新草稿所选模板。请切回原账号，或另选投稿目标。','This account can’t update the draft’s selected template. Switch to the original account or choose another target.')}</p>}
         </>}
-        <p>{copy('更新现有模板会建立一个新的审核版本；其他用户已经创建的工程不会变化。','Updating a template creates another version for review. Projects already created by other users stay unchanged.')}</p>
-        <Button data-telemetry-id="studio.home.publish.save-metadata" type="submit" variant="outline" disabled={locked||!modified}>{copy('保存投稿资料','Save submission details')}</Button>
-      </form>
-    </section>
-    <section className="home-panel home-stack">
-      <h2>{copy('上传与审核','Upload and review')}</h2>
+        {target&&<p>{copy('更新模板会提交新版本审核。','Updating a template submits a new version for review.')}</p>}
+        <ActionBar className="publish-details-actions">
+          <Button data-telemetry-id="studio.home.publish.save-metadata" type="submit" variant="secondary" disabled={locked||!modified}><Save size={15} aria-hidden="true"/>{copy('保存投稿资料','Save submission details')}</Button>
+        </ActionBar>
+      </form></FieldGroup>
+    </section></CornerFrame>
+    </div><CornerFrame asChild tone="neutral" surface><aside className="home-panel home-stack publish-rail">
+      <h2>{submission || resuming ? copy('投稿状态','Submission status') : copy('发布预览','Publishing preview')}</h2>
+      <PublicationPreview key={draft.id} draft={draft}
+        allowed={!submission && !resuming} disabled={locked}
+        freezeAllowed={Boolean(verification && !modified && required && !blockedTarget && !overLimit)}
+        update={updateDraft} copy={copy} locale={locale} request={request} run={run}/>
+    <section className="home-stack publish-review">
+      {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {bytes(frozen.packageBytes)}</p>}
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
-      {!submission && publicName === null && <p><a className="hub-text-link" href={new URL('/account/',siteOrigin).href} target="_blank" rel="noreferrer">{copy('设置公开作者名','Set your public author name')}</a> {copy('保存后返回 Studio 继续投稿。','Save your name and return to Studio to continue.')}</p>}
+      {!submission && publicName === null && <p><a className="hub-text-link" href={new URL('/account/',siteOrigin).href} target="_blank" rel="noreferrer">{copy('设置公开作者名','Set your public author name')}</a></p>}
       {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
         <p role="status"><SubmissionStatus state={submission.state}/>{submission.job?.phase && ` · ${submission.job.phase}`}</p>
@@ -326,15 +403,19 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
         {!!submission.diagnostics?.length&&<details><summary>{copy('构建诊断','Build diagnostics')}</summary><ul>{submission.diagnostics.map((item,index)=><li key={index}>{item.phase} · {item.code}{item.message?' · '+item.message:''}</li>)}</ul></details>}
         {submission.version&&<p>{copy('模板版本','Template version')} V{submission.version}</p>}
-        {submission.state==='published'&&<Button data-telemetry-id="studio.home.publish.prepare-next-version" variant="outline" disabled={Boolean(pending)||blockedByOwner||!scope.accountId} onClick={()=>void run(copy('正在建立新版本草稿…','Creating the next version draft…'),async(valid)=>{
-          const next=await request<Draft>('publish/create',{source:draft.source});
-          if(!valid())return;
-          await request<Draft>('publish/metadata',{id:next.id,revision:next.revision,metadata:{...metadata,templateId:submission.templateId}});
-          if(valid())openDraft(next.id);
-        },true)}>{copy('用原工程准备新版本','Prepare a new version from the original')}</Button>}
+        {(submission.state==='published'||submission.state==='rejected')&&<Button data-telemetry-id="studio.home.publish.prepare-next-version" variant="outline"
+          disabled={Boolean(pending)||blockedByOwner||!scope.accountId||!scope.credentialId}
+          onClick={()=>void run(copy('正在建立新版本草稿…','Creating the next version draft…'),async(valid,current)=>{
+            const next=await request<Draft>('publish/next-version',{
+              id:draft.id,revision:draft.revision,accountId:current.accountId,credentialId:current.credentialId,
+            });
+            if(valid())openDraft(next.id);
+          },true)}>{copy('准备新版本','Prepare a new version')}</Button>}
         <div className="home-actions"><Button data-telemetry-id="studio.home.publish.refresh-status" variant="outline" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在读取审核状态…','Checking review status…'),'status')}><RefreshCw/>{copy('刷新状态','Refresh status')}</Button>
           {(submission.state==='uploading'||submission.job?.retryable) && <Button data-telemetry-id="studio.home.publish.retry-submission" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在重试同一投稿…','Retrying the same submission…'),'retry')}>{copy('重试投稿','Retry submission')}</Button>}</div>
-      </> : <Button data-telemetry-id="studio.home.publish.submit" disabled={Boolean(pending||running||unresolvedSource)||modified||!frozen||!required||!scope.accountId||blockedByOwner||blockedTarget||(publicName===null&&draft.submissionAttempt?.state!=='pending')} onClick={()=>status(copy('正在上传经验证的投稿包…','Uploading the validated package…'),'submit')}>{draft.submissionAttempt?.state==='pending'?copy('恢复同一投稿','Resume the same submission'):copy('上传并提交人工审核','Upload and submit for manual review')}</Button>}
+        {['processing','pending_review','published','rejected'].includes(submission.state) && <div className="home-actions"><CoreCreatorApplicationLink/></div>}
+      </> : <Button data-telemetry-id="studio.home.publish.submit" disabled={Boolean(pending)||!scope.accountId||blockedByOwner||(!resuming&&(modified||!frozen||!required||blockedTarget||publicName===null))} onClick={()=>status(copy('正在上传经验证的投稿包…','Uploading the validated package…'),'submit')}>{resuming?copy('恢复同一投稿','Resume the same submission'):copy('上传并提交人工审核','Upload and submit for manual review')}</Button>}
     </section>
+    </aside></CornerFrame></div></>}
   </section>;
 }

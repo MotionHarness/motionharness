@@ -247,6 +247,7 @@ it('opens project settings from the project menu and routes project PRO links to
  const view=render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Clip controls</p>}/></StudioThemeProvider>);
  expect(view.container.querySelector('[data-telemetry-id="standard.global-settings"]')).toBeNull();
  fireEvent.keyDown(screen.getByRole('button',{name:'工程菜单'}),{key:'Enter'});
+ fireEvent.keyDown(screen.getByRole('menuitem',{name:'当前工程'}),{key:'ArrowRight'});
  fireEvent.click(screen.getByRole('menuitem',{name:'工程设置'}));expect(screen.getByText('Project settings')).toBeTruthy();expect(screen.getByRole('main').dataset.mode).toBe('pro');
  fireEvent.click(screen.getByRole('button',{name:'属性 PROP'}));view.rerender(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Clip controls</p>} proNavigation={{panel:'global',request:1}}/></StudioThemeProvider>);
  expect(screen.getByText('Project settings')).toBeTruthy();expect(screen.queryByText('Live parameters')).toBeNull();

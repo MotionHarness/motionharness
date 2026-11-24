@@ -34,15 +34,31 @@ impl Manager {
             return Ok(Json(result).into_response());
         }
         let session = self.sessions.lock().await.get(&root).cloned();
+        if request.method() == "GET" && path == "/thumbnail" {
+            return Ok(match self.recent_preview(token, session.as_ref()).await {
+                Some(bytes) => content("image/png", bytes),
+                None => StatusCode::NOT_FOUND.into_response(),
+            });
+        }
         if request.method() == "GET" && (path == "/" || path.is_empty()) {
             let force_recovery = url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key,value)|key == "recover" && value == "1");
             if let Some(session) = session.filter(|session| !force_recovery && session.ready.borrow().as_ref().is_some_and(|result| result.is_ok()) && !session.cancel.is_cancelled()) {
+                let manager = self.clone();
+                let id = token.to_owned();
+                let preview_session = session.clone();
+                self.operations.spawn(async move {
+                    let _ = manager.recent_preview(&id, Some(&preview_session)).await;
+                });
                 return session.route("/", request).await;
             }
             // Recovery must render even when the project and its Studio bundle cannot build.
             let prefs = read_studio_preferences(&root);
             let html = include_str!("../project-entry.html").replace("/* STUDIO_RECOVERY_STYLES */", concat!(
                 include_str!("../../../../../packages/studio/src/styles/tokens.css"), "\n",
+                include_str!("../../../../../packages/ui/src/styles/tokens.css"), "\n",
+                include_str!("../../../../../packages/ui/src/styles/controls.css"), "\n",
+                include_str!("../../../../../packages/ui/src/styles/surfaces.css"), "\n",
+                include_str!("../../../../../packages/ui/src/styles/corners.css"), "\n",
                 include_str!("../../../../../packages/studio/src/styles/recovery.css"),
             )).replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"))
                 .replace("STUDIO_PAGE_ID", &uuid::Uuid::new_v4().to_string());

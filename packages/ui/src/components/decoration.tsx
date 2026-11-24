@@ -5,9 +5,9 @@ export function Annotation(props:ComponentProps<'span'>){
  return <span {...props} data-slot="annotation"/>;
 }
 
-export function CornerFrame({asChild=false,active=false,...props}:ComponentProps<'div'>&{asChild?:boolean;active?:boolean}){
+export function CornerFrame({asChild=false,active=false,tone='accent',surface=false,...props}:ComponentProps<'div'>&{asChild?:boolean;active?:boolean;tone?:'accent'|'neutral';surface?:boolean}){
  const Frame=asChild?Slot.Root:'div';
- return <Frame {...(!asChild?{'data-slot':'corner-frame'}:{})} {...props} data-mh-ui-corners="" data-active={active||undefined}/>;
+ return <Frame {...(!asChild?{'data-slot':'corner-frame'}:{})} {...props} data-mh-ui-corners={tone} data-mh-ui-corner-surface={surface?'':undefined} data-active={active||undefined}/>;
 }
 
 /** The host supplies an ordinary SVG path and, optionally, its gradient transform. */

@@ -16,6 +16,8 @@ import { ReadonlyNotice } from "../parameters/ReadonlyNotice.js";
 import { TextEditor } from "../parameters/TextEditor.js";
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
+import { FieldGroup } from "@motionharness/ui/field";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import {
   Select,
   SelectTrigger,
@@ -211,7 +213,7 @@ export function AssetCenter({
     }
   };
   return (
-    <section
+    <FieldGroup asChild variant="inset"><section
       className="studio-asset-center"
       aria-label={tr("素材中心")}
       data-dragging={dragging || undefined}
@@ -231,11 +233,7 @@ export function AssetCenter({
         void importFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      <header>
-        <h2>{tr("素材中心")}</h2>
-        <p>{tr("导入、查找和管理工程素材")}</p>
-      </header>
-      <Button data-telemetry-id="components.assets.asset-center.button.001"
+      <CornerFrame asChild tone="neutral"><Button data-telemetry-id="components.assets.asset-center.button.001"
         className="studio-asset-import"
         variant="outline"
         disabled={locked || busy}
@@ -245,7 +243,7 @@ export function AssetCenter({
         <span>
           {tr("导入素材")}<small>{tr("图片、SVG、视频、声音或字体")}</small>
         </span>
-      </Button>
+      </Button></CornerFrame>
       <input data-telemetry-id="components.assets.asset-center.input.001"
         ref={input}
         type="file"
@@ -429,7 +427,7 @@ export function AssetCenter({
                         <LocateFixed />
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="studio-asset-usage">
+                    <CornerFrame asChild tone="neutral" surface><PopoverContent className="studio-asset-usage">
                       <strong>{tr("使用位置")}</strong>
                       {item.references.map((usage, index) => (
                         <div key={index}>
@@ -463,7 +461,7 @@ export function AssetCenter({
                           prompt={`更新“${item.label}”的源码素材引用。`}
                         />
                       )}
-                    </PopoverContent>
+                    </PopoverContent></CornerFrame>
                   </Popover>
                   <Button data-telemetry-id="components.assets.asset-center.button.012"
                     variant="ghost"
@@ -512,6 +510,6 @@ export function AssetCenter({
       {!loading && !items.length && (
         <p className="studio-asset-empty">{tr("没有匹配的素材")}</p>
       )}
-    </section>
+    </section></FieldGroup>
   );
 }

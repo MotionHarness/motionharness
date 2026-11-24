@@ -93,7 +93,7 @@ impl Session {
             && !self.cancel.is_cancelled()
             && self.chrome.lock().await.as_ref().is_some_and(|chrome| !chrome.connected())
     }
-    async fn claim_close(&self, idle: Option<Duration>) -> Result<()> {
+    pub(super) async fn claim_close(&self, idle: Option<Duration>) -> Result<()> {
         // Lock ordering matches mutations: mutation -> export/Studio. Acquiring
         // the activity claim last prevents new requests crossing the decision.
         let _mutation = self

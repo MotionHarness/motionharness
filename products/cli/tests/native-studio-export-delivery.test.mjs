@@ -87,7 +87,9 @@ for (const mode of ['Standard', 'Pro']) test(`${mode} Studio downloads after pic
     assert.equal(starts, 0);
     assert.equal(await current(), null);
 
-    await button('用浏览器下载').click();
+    const saveMethod = panel.getByRole('combobox', { name: '保存方式', exact: true });
+    await saveMethod.click();
+    await page.getByRole('option', { name: '用浏览器下载', exact: true }).click();
     await start.click();
     const link = panel.getByRole('link', { name: '下载导出文件', exact: true });
     await link.waitFor({ timeout: 60000 });
@@ -103,7 +105,8 @@ for (const mode of ['Standard', 'Pro']) test(`${mode} Studio downloads after pic
     assert.deepEqual(bytes, await artifact(first.id));
 
     await button('导出设置').click();
-    await button('保存到指定位置').click();
+    await saveMethod.click();
+    await page.getByRole('option', { name: '保存到指定位置', exact: true }).click();
     await page.evaluate(blockReads => Object.assign(window.__mhDeliveryProbe, { denyPicker: false, failAfterStart: true, blockReads }), mode === 'Standard');
     await choose.click();
     await button('更改位置').waitFor();

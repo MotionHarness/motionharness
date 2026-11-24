@@ -1,3 +1,4 @@
+import {TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
 import { Plus } from 'lucide-react';
 import { createContext, memo, useContext, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { Button } from '@motionharness/ui/button';
@@ -50,9 +51,9 @@ interface Props {
   timeShift?: number;
 }
 export const PlayheadPosition = createContext(0);
-function TimelinePlayhead() {
+function RowPlayhead() {
   const left = useContext(PlayheadPosition);
-  return <i className="studio-playhead-line" style={{ left }} />;
+  return <TimelinePlayhead className="studio-playhead-line" x={left}/>;
 }
 
 interface RowsProps extends Pick<Props, 'ports' | 'geometry' | 'grid' | 'selectedKeys' | 'ghost' | 'labelsOnly' | 'curveCheckbox' | 'curveLegend' | 'locked'> {
@@ -169,14 +170,14 @@ export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,m
         </button>}
         {!property&&row.audio&&<span className="studio-timeline-audio-controls"><Button data-telemetry-id="timeline.audio.mute" size="icon-sm" variant="ghost" aria-label={text('作品静音：{0}',[label])} aria-pressed={row.muted||pendingDeletion} disabled={locked||row.muteReadOnly||pendingDeletion} onClick={()=>ports.current.toggleMuted?.(instanceId)}>M</Button><Button data-telemetry-id="timeline.audio.solo" size="icon-sm" variant="ghost" aria-label={text('临时独奏：{0}',[label])} aria-pressed={solo} disabled={locked} onClick={()=>ports.current.toggleSolo?.(instanceId)}>S</Button></span>}
       </div>
-      <div
+      <TimelineTrack
         className="studio-timeline-lane"
         data-instance={instanceId}
         data-testid={property ? `timeline-property-${row.id}` : `timeline-${instanceId}`}
         onPointerDown={event => ports.current.laneStart(event, instanceId)}
       >
         <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
-        <TimelinePlayhead />
+        <RowPlayhead />
         {!labelsOnly&&waveform}
         {!labelsOnly&&markers}
         {!labelsOnly && !property && range && <TimelineRangeBar id={instanceId} label={label} range={range} group={row.group && !root} depth={row.depth} selected={selected} disabled={locked || rangeDisabled || !range.editable} selectionDisabled={locked || rangeSelectionDisabled} dragging={rangeDragging} view={geometry} handlers={rangeHandlers} />}
@@ -220,7 +221,7 @@ export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,m
             ><i />{marker.members.length > 1 && <b>{marker.members.length}</b>}</button>
           );
         })}
-      </div>
+      </TimelineTrack>
       {retime&&<div className="studio-timeline-retime">{retime}</div>}
     </div></PendingDeletionHint>
   );

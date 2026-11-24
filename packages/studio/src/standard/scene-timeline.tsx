@@ -1,3 +1,4 @@
+import {TimelinePlayhead,TimelineRuler,TimelineTrack} from '@motionharness/ui/timeline';
 import {TimelineScrollbar} from '../studio/TimelineScrollbar.js';
 import {audioLaneHeight as SOUND_LANE,audioClipInset} from '../studio/audio-timeline-layout.js';
 import {AudioClip} from '../components/timeline/AudioClip.js';
@@ -10,6 +11,7 @@ import {timelineClientToPixel,timelinePixelDeltaToSeconds,timelinePixelToTime,ti
 import {useTimelinePointerDrag} from '../studio/timeline-drag.js';
 import {timelineAxis,TimelineGrid,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
 import {useTimelineNavigation} from '../studio/useTimelineNavigation.js';
+import type {TimelineViewSource} from '../studio/TimelineView.js';
 import {useTimelineGestures} from '../studio/useTimelineGestures.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
@@ -108,15 +110,15 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
       onContextMenu={event=>{if(locked||!services)return;event.preventDefault();const bounds=surface.current!.getBoundingClientRect();const index=(event.target as Element).closest<HTMLElement>('[data-audio-clip]')?.dataset.audioClip;if(index!==undefined)editor.select(Number(index));setMenu({x:event.clientX,y:event.clientY,index:index===undefined?undefined:Number(index),time:timelinePixelToTime(view,timelineClientToPixel(view,event.clientX,bounds))});}}
       >
       <div className="studio-standard-ruler-wrap">
-        <div className="studio-standard-ruler studio-time-ruler" ref={ruler} role="slider" tabIndex={locked?-1:0} data-timeline-position="" data-telemetry-id="timeline.standard.ruler"
+        <TimelineRuler className="studio-standard-ruler studio-time-ruler" ref={ruler} role="slider" tabIndex={locked?-1:0} data-timeline-position="" data-telemetry-id="timeline.standard.ruler"
           aria-label={text('播放位置')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={time} aria-valuetext={text('{0} 秒',[time.toFixed(2)])} aria-disabled={locked}
           {...navigation.scrubHandlers} onKeyDown={navigation.keyNavigation}>
           <TimelineRulerTicks {...axis} scroll={view.scroll} duration={duration}/>
-          <i className="studio-playhead-cap" data-timeline-playhead="" aria-hidden="true" style={{left:playheadX}}/>
-        </div>
+          <TimelinePlayhead variant="cap" data-timeline-playhead="" x={playheadX}/>
+        </TimelineRuler>
         {markers}
       </div>
-      <div className="studio-standard-clips" data-empty={layout.clips.length?undefined:''} data-audio-lanes={layout.lanes} style={{height:Math.max(1,layout.lanes,draft?frozen.current?.lanes??0:0)*SOUND_LANE}} {...navigation.scrubHandlers}>
+      <TimelineTrack className="studio-standard-clips" data-empty={layout.clips.length?undefined:''} data-audio-lanes={layout.lanes} style={{height:Math.max(1,layout.lanes,draft?frozen.current?.lanes??0:0)*SOUND_LANE}} {...navigation.scrubHandlers}>
         <TimelineGrid spacing={axis.spacing} scroll={view.scroll}/>
         {visible.map(clip=>{const track={...audio.tracks[clip.index],...declaredAudio[clip.index],...(draft?.index===clip.index?draft.patch:{})},disabled=editor.disabled(clip.index)||Boolean(editor.pendingDeletion(clip.index)),playback=standardAudioRange(track,audio.durations.get(clip.index)!,Infinity);
           return <AudioClip className="studio-standard-clip" key={clip.index} view={view} startTime={playback.start} endTime={playback.end} data-audio-clip={clip.index} data-lane={clip.lane} data-selected={selected===clip.index||undefined} data-locked={editor.audioLocked||undefined} data-pending-deletion={Boolean(editor.pendingDeletion(clip.index))||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-standard-clip-face"
@@ -134,18 +136,18 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
         {!state.document.audio.length&&<div className="studio-standard-silence" style={{left:timelineTimeToPixel(view,0),width:duration*view.pixelsPerSecond}}>
           <span className="studio-standard-silence-label"><Annot className="studio-clip-annot" en="A —" zh="声 —"/><b>{text('无音轨')}</b>{features.agent&&<small>{text('需要配乐或音效时，让 Agent 在作品里加入音频')}</small>}</span>
         </div>}
-      </div>
-      <div className="studio-standard-playhead" aria-hidden="true" style={{left:playheadX}}/>
+      </TimelineTrack>
+      <TimelinePlayhead className="studio-standard-playhead" variant="overlay" x={playheadX}/>
     </div>
     <TimelineScrollbar width={view.width} contentWidth={duration*view.pixelsPerSecond} scroll={view.scroll} locked={locked} onScrollOffset={offset=>operation({type:'scroll',delta:offset-view.scroll})}/>
     {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{features.agent&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services?.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
   </div>;
 }
 
-export function SceneMarkerLane({draft,state,view,locked,drag,command,seek}:{draft?:{time:number;number:number;color:string};state:StandardState;view:TimelineGeometry;locked:boolean;drag:MarkerDragHandlers;command(body:Record<string,unknown>):Promise<unknown>;seek(time:number):void}):ReactNode {
+export function SceneMarkerLane({draft,state,view,timeline,locked,drag,command,seek}:{draft?:{time:number;number:number;color:string};state:StandardState;view:TimelineGeometry;timeline?:Pick<TimelineViewSource,'read'|'dispatch'>;locked:boolean;drag:MarkerDragHandlers;command(body:Record<string,unknown>):Promise<unknown>;seek(time:number):void}):ReactNode {
   const service=useAiMarkers();
   if(!service)return null;
-  return <TimeMarkerLane visible={service.showTimeline} draft={draft} markers={service.markers} selected={service.selected} view={view} drag={drag} command={command} resolveOverlaps
+  return <TimeMarkerLane visible={service.showTimeline} draft={draft} markers={service.markers} selected={service.selected} view={view} timeline={timeline} drag={drag} command={command} resolveOverlaps
     locked={locked} revision={state.document.revision} contextKey={`${state.buildId}:${state.generation}`} types={state.document.markerTypes??{}} fps={state.document.settings.fps}
     select={(id,time,toggle)=>service.select(id,time,toggle)} open={service.open} leave={service.leave}
     seek={seek} />;

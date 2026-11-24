@@ -47,14 +47,14 @@ const studioSymbolDrawing=strokeNames.reduce((source,name,index)=>{
 export function StudioLogo({dark=false,drawing=false,...props}:SVGProps<SVGSVGElement>&{dark?:boolean;drawing?:boolean}) {
  return <BrandArtwork viewBox="0 0 292 180" {...props} artwork={drawing?studioSymbolDrawing:dark?studioSymbolOnDark:studioSymbolArtwork}/>;
 }
-export function StudioWordmarkDrawing(props:SVGProps<SVGSVGElement>) {
+export function StudioWordmark({drawing=false,...props}:SVGProps<SVGSVGElement>&{drawing?:boolean}) {
  const id='mh-lettering-'+useId().replaceAll(':','');
  return <svg {...props} viewBox="0 0 334 148" aria-hidden="true" focusable="false">
   <defs>{studioWordmarkGlyphs.map((glyph,i)=><g key={i}>
-   <mask id={id+'-draw-'+i} maskUnits="userSpaceOnUse" x="-30" y="-30" width={glyph.letter==='M'?1340:1100} height={glyph.letter==='i'?1380:1300}>
+   {drawing&&<mask id={id+'-draw-'+i} maskUnits="userSpaceOnUse" x="-30" y="-30" width={glyph.letter==='M'?1340:1100} height={glyph.letter==='i'?1380:1300}>
     <path data-brand-pen={i} d={glyph.growth} pathLength="1" fill="none" stroke="white" strokeWidth={glyph.strokeWidth}
      strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 1" strokeDashoffset="1" opacity="0"/>
-   </mask>
+   </mask>}
    {glyph.fade&&<>
     <linearGradient id={id+'-fade-'+i} gradientUnits="userSpaceOnUse" x1="0" y1={glyph.fade.y} x2="0" y2="0">
      <stop stopColor="white"/><stop offset="1" stopColor="black"/>
@@ -67,11 +67,14 @@ export function StudioWordmarkDrawing(props:SVGProps<SVGSVGElement>) {
   </g>)}</defs>
   {studioWordmarkGlyphs.map((glyph,i)=><g key={i} transform={`translate(${glyph.x} ${glyph.baseline}) scale(${glyph.scale} ${-glyph.scale})`}>
    <g mask={glyph.fade?`url(#${id}-terminal-${i})`:undefined}>
-    <path d={glyph.outline} fill="currentColor" fillRule="evenodd" mask={`url(#${id}-draw-${i})`}/>
+    <path d={glyph.outline} fill="currentColor" fillRule="evenodd" mask={drawing?`url(#${id}-draw-${i})`:undefined}/>
    </g>
   </g>)}
-  <g data-brand-chinese="" fill="currentColor" opacity="0">{studioWordmarkChinese.map(glyph=><path key={glyph.letter} d={glyph.outline}/>)}</g>
+  <g data-brand-chinese="" fill="currentColor" opacity={drawing?0:undefined}>{studioWordmarkChinese.map(glyph=><path key={glyph.letter} d={glyph.outline}/>)}</g>
  </svg>;
+}
+export function StudioWordmarkDrawing(props:SVGProps<SVGSVGElement>) {
+ return <StudioWordmark {...props} drawing/>;
 }
 /** The theme-appropriate symbol; `data-writing` draws its three strokes and sets the dot once. */
 export function StudioMark({writing=false,...props}:SVGProps<SVGSVGElement>&{writing?:boolean}) {

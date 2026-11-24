@@ -6,6 +6,8 @@ import {Thumbnail} from '@motionharness/ui/swatch';
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@motionharness/ui/popover";
+import { CornerFrame } from "@motionharness/ui/decoration";
+import { FieldGroup } from "@motionharness/ui/field";
 import { AssetThumbnail } from "./AssetThumbnail.js";
 import { LocalFontPicker } from "./LocalFontPicker.js";
 import type { AssetCatalogItem, AssetInfo } from "./types.js";
@@ -63,7 +65,7 @@ export function AssetPicker({ value, accept = value?.kind ?? 'font', optional = 
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><Button data-telemetry-id="components.assets.asset-picker.button.001" variant="outline" size="sm" disabled={disabled || busy}
         aria-label={tr("选择{0}素材",[label])} className="studio-asset-picker-current" title={value?.name}>{value?.name??tr('系统默认字体')}</Button></PopoverTrigger>
-      <PopoverContent className="studio-asset-picker-popover" align="end">
+      <CornerFrame asChild tone="neutral" surface><FieldGroup asChild variant="inset"><PopoverContent className="studio-asset-picker-popover" align="end">
         <Input data-telemetry-id="assets.picker.search" aria-label={tr("搜索可选素材")} placeholder={tr("搜索名称或标签")} value={search} onChange={event => setSearch(event.target.value)} />
         <div className="studio-asset-picker-list" aria-label={tr("{0}可选素材",[label])}>
           {optional&&<Button data-telemetry-id="assets.picker.clear" variant="ghost" disabled={disabled||busy} aria-pressed={value===null} onClick={()=>void run(()=>onChoose(null))}>{tr('系统默认字体')}</Button>}
@@ -73,7 +75,7 @@ export function AssetPicker({ value, accept = value?.kind ?? 'font', optional = 
               <AssetThumbnail item={item} load={preview} locked={disabled} /><span>{item.label}</span>
             </Button>) : <p>{tr("没有匹配的素材，可导入本机文件。")}</p>}
         </div>
-      </PopoverContent>
+      </PopoverContent></FieldGroup></CornerFrame>
     </Popover>
     <Button data-telemetry-id="components.assets.asset-picker.button.003" className="studio-asset-picker-replace" variant="outline" size="sm" disabled={disabled || busy} aria-label={tr("导入并替换{0}",[label])}
       onClick={() => { replacement.current = onReplace; input.current?.click(); }}><Upload size={14} />{tr(busy ? "处理中…" : "替换")}</Button>

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { StudioChrome } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import { useStudioFeatures } from "../../studio/studio-product.js";
 const tools = [
   ["select", "选择", Crosshair],
@@ -81,13 +82,13 @@ export function WorkspaceToolrail({
       </div>
       {projectType === "pro" && <Button data-telemetry-id="toolrail.delete" className="studio-toolrail-delete" variant="outline" disabled={locked||!onDeleteSelection} aria-label={text("删除选中内容")} onClick={onDeleteSelection}><X/><span>{text("删除")}</span></Button>}
       {((activeTool !== "select" && Boolean(panels[activeTool])) || expanded) && (
-        <aside
+        <CornerFrame asChild tone="neutral" surface><aside
           className="studio-tool-panel"
           data-mh-ui-backdrop={expanded?undefined:''}
           data-tool={activeTool}
           aria-label={text(tools.find((item) => item[0] === activeTool)?.[1] ?? "")}
         >
-          <header className="studio-tool-panel-header"><span><b>{text(({assets:"素材中心",components:"添加组件",layers:"图层",effects:"效果库",agent:"Agent"} as Record<string,string>)[activeTool]??(projectType === "standard" ? "选择" : "图层"))}</b>{activeTool==="components"&&<small>{text("选择一项，添加到画布")}</small>}</span><Button data-telemetry-id="toolrail.close"
+          <header className="studio-tool-panel-header"><span><b>{text(({assets:"素材中心",components:"添加组件",layers:"图层",effects:"效果库",agent:"Agent"} as Record<string,string>)[activeTool]??(projectType === "standard" ? "选择" : "图层"))}</b>{activeTool==="components"&&<small>{text("选择一项，添加到画布")}</small>}{activeTool==="assets"&&<small>{text("导入、查找和管理工程素材")}</small>}</span><Button data-telemetry-id="toolrail.close"
             variant="ghost"
             size="icon"
             className="studio-tool-panel-close"
@@ -100,7 +101,7 @@ export function WorkspaceToolrail({
             <X size={16}/>
           </Button></header>
           <div className="studio-tool-panel-body">{panels[activeTool] ?? (projectType === "pro" ? panels.layers : undefined) ?? <p>{text("选择画面中的元素")}</p>}</div>
-        </aside>
+        </aside></CornerFrame>
       )}
     </StudioChrome>
   );

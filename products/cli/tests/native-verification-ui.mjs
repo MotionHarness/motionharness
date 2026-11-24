@@ -2,6 +2,7 @@
 // Completed export dialogs retain focus until explicitly dismissed by the user.
 export async function selectGlobal(page, view = page) {
   await view.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await view.locator('[data-project-menu-group="project"]').press('ArrowRight');
   await page.locator('[data-telemetry-id="project.settings"]').click();
 }
 

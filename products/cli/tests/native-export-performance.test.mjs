@@ -60,6 +60,7 @@ test('normal hosts hide diagnostics until the shortcut and record only explicitl
  assert.equal(await page.getByRole('checkbox',{name:/记录性能/}).count(),0);
  await page.keyboard.press('Escape');
  await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+ await page.locator('[data-project-menu-group="help"]').press('ArrowRight');
  const toggle=page.locator('[data-telemetry-id="topbar.performance"]');assert.equal(await toggle.getAttribute('aria-checked'),'false');
  assert(['⌘⌥⇧P','Ctrl+Alt+Shift+P'].includes(await toggle.locator('[data-slot="dropdown-menu-shortcut"]').textContent()));
  await toggle.click();

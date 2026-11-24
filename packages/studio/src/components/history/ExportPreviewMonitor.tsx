@@ -2,16 +2,15 @@ import type {RenderedExportPreview} from '../../studio/export-task.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize2, Minimize2, Pause, Play } from 'lucide-react';
-import {Annot} from '../common/Annot.js';
 import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import { ExportCompositionPreview, type ExportPreviewSource } from '../../studio/ExportCompositionPreview.js';
 import { useStudioI18n } from '../../lib/i18n.js';
 
-export function ExportPreviewMonitor({ input, rendered, time, width, height, disabled, playable, playing, toggle, pause, ready, error }: {
+export function ExportPreviewMonitor({ input, rendered, time, width, height, disabled, playable, playing, playLabel, toggle, pause, ready, error }: {
   input?: ExportPreviewSource; time: number; width: number; height: number; disabled: boolean;
   rendered?:{url:string;format:RenderedExportPreview['format']};
-  playable: boolean; playing: boolean; toggle(): void; pause(): void; ready(time: number): void; error?: string;
+  playable: boolean; playing: boolean; playLabel?: string; toggle(): void; pause(): void; ready(time: number): void; error?: string;
 }) {
   const { text } = useStudioI18n();
   const [expanded, setExpanded] = useState(false);
@@ -44,13 +43,14 @@ export function ExportPreviewMonitor({ input, rendered, time, width, height, dis
     window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize);
   }, []);
   const resize = (next: boolean) => { pause(); setExpanded(next); };
+  const playbackLabel = playing ? text('暂停预览') : playLabel ?? text('播放选区');
   const playButton = playable && !rendered ? <Button type="button" variant="ghost" data-telemetry-id="export.preview.play" disabled={disabled || !input} onClick={toggle}
-    aria-label={text(playing ? '暂停预览' : '播放选区')} title={text(playing ? '暂停预览' : '播放选区')}>
-    {playing ? <Pause size={12}/> : <Play size={12}/>}<span>{text(playing ? '暂停' : '播放选区')}</span>
+    aria-label={playbackLabel} title={playbackLabel}>
+    {playing ? <Pause size={12}/> : <Play size={12}/>}<span>{playing ? text('暂停') : playbackLabel}</span>
   </Button> : null;
   return <>
     <div className="studio-export-deck-monitor">
-      <div className="studio-export-monitor-heading"><b>{text(rendered?'导出效果':'预览')}</b><Annot en={rendered?'RENDER':'PREVIEW'} zh={rendered?'导出':'预览'}/></div>
+      <div className="studio-export-monitor-heading"><b>{text(rendered?'导出效果':'预览')}</b></div>
       <div className="studio-export-screen-bezel"><div ref={normalSlot}/></div>
       <div className="studio-export-monitor-foot studio-export-preview-tools">
         {playButton}<small>{rendered?.format==='wav'?'48 kHz · PCM':<>{width} × {height}</>}</small>

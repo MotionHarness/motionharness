@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act,cleanup,fireEvent,render,screen,waitFor,within } from "@testing-library/react";
+import { act,cleanup,fireEvent,render,screen,waitFor } from "@testing-library/react";
 import { beforeEach,afterEach,expect,it,vi } from "vitest";
 import { ExportSettingsDialog,type ExportOptions } from "../src/components/history/ExportSettingsDialog.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
@@ -9,28 +9,46 @@ import { useLocalExportCapabilities } from '../src/studio/useLocalExportCapabili
 import type { StudioRequest } from '../src/studio/transport.js';
 import { Dialog, DialogContent } from '@motionharness/ui/dialog';
 function SettingsWrapper({children}:{children:ReactNode}){return <StudioThemeProvider><Dialog open><DialogContent>{children}</DialogContent></Dialog></StudioThemeProvider>;}
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+const originalScrollIntoView=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollIntoView');
+beforeEach(()=>{
+ vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});
+ Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
+});
+afterEach(()=>{
+ cleanup();vi.unstubAllGlobals();
+ if(originalScrollIntoView)Object.defineProperty(HTMLElement.prototype,'scrollIntoView',originalScrollIntoView);
+ else Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
+});
 const input=(label:string)=>screen.getByLabelText(label) as HTMLInputElement;
 function edit(label:string,value:string){const field=input(label);fireEvent.focus(field);fireEvent.change(field,{target:{value}});fireEvent.blur(field);}
 const settings={width:1280,height:720,fps:30,duration:6.4};
 const plan=async(request:ExportOptions)=>({request,frameCount:Math.ceil(request.duration*request.fps-1e-8),encodedDuration:Math.ceil(request.duration*request.fps-1e-8)/request.fps,targetBitrate:2400000,estimatedBytes:12000});
 function mount(props:Partial<Parameters<typeof ExportSettingsDialog>[0]>={}){return render(<ExportSettingsDialog format="mp4" settings={settings} time={0} plan={plan} start={async()=>{}} close={()=>{}} {...props}/>,{wrapper:SettingsWrapper});}
-const blurMode=(name:'关'|'标准'|'高质量')=>within(screen.getByRole('group',{name:'运动模糊'})).getByRole('button',{name});
+const select=(name:string)=>screen.getByRole('combobox',{name});
+const openSelect=(name:string)=>fireEvent.keyDown(select(name),{key:'ArrowDown'});
+const option=(name:string)=>screen.findByRole('option',{name});
+async function choose(name:string,value:string){
+ openSelect(name);
+ fireEvent.keyDown(await option(value),{key:'Enter'});
+}
+const chooseFormat=(name:string)=>choose('输出格式',name);
+const chooseBlur=(name:'关'|'标准'|'高质量')=>choose('运动模糊',name);
 it('shows native image and audio formats while optional encoders are being discovered',async()=>{
  let complete!:(value:unknown)=>void;
  const request:StudioRequest=<T,>()=>new Promise<T>(resolve=>{complete=value=>resolve(value as T);});
  const start=vi.fn(async()=>{});
  function LocalSettings(){return <ExportSettingsDialog format="mp4" settings={settings} time={0} plan={plan} start={start} close={()=>{}} capabilities={useLocalExportCapabilities(request)}/>;}
  render(<LocalSettings/>,{wrapper:SettingsWrapper});
- expect(screen.getByRole('button',{name:'导出 PNG 序列'})).toBeTruthy();
- expect(screen.queryByRole('button',{name:'导出 GIF 动图'})).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'导出 WAV 混音'}));
+ openSelect('输出格式');
+ expect(await option('PNG 序列 · ZIP')).toBeTruthy();
+ expect(screen.queryByRole('option',{name:'GIF · 动图'})).toBeNull();
+ fireEvent.keyDown(await option('WAV · 混音'),{key:'Enter'});
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'wav'}),undefined));
  await act(async()=>complete({formats:['png','apng','png-sequence','wav','gif'],motionBlur:true}));
- expect(screen.getByRole('button',{name:'导出 GIF 动图'})).toBeTruthy();
- expect(screen.queryByRole('button',{name:'导出 MP4'})).toBeNull();
+ openSelect('输出格式');
+ expect(await option('GIF · 动图')).toBeTruthy();
+ expect(screen.queryByRole('option',{name:'MP4 · 视频'})).toBeNull();
 });
 it('submits the export form of the correct Studio when two dialogs are mounted',async()=>{
  const first=vi.fn(async()=>{}),second=vi.fn(async()=>{});
@@ -41,22 +59,22 @@ it('submits the export form of the correct Studio when two dialogs are mounted',
  await waitFor(()=>expect(second).toHaveBeenCalledOnce());expect(first).not.toHaveBeenCalled();
 });
 it('does not offer native motion blur when the host has no capability',()=>{
- mount();expect(screen.queryByRole('group',{name:'运动模糊'})).toBeNull();
+ mount();expect(screen.queryByRole('combobox',{name:'运动模糊'})).toBeNull();
 });
 it('defaults motion blur off, sends the selected preset, and restores it from the dialog draft',async()=>{
  const draft:{current:import('../src/components/history/ExportSettingsDialog.js').ExportSettingsDraft|undefined}={current:undefined};
  const start=vi.fn(async(_options:ExportOptions)=>{});const first=mount({draft,start,capabilities:{motionBlur:true}});
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledOnce());expect(start.mock.calls[0]?.[0]).not.toHaveProperty('motionBlur');
- fireEvent.click(blurMode('标准'));
+ await chooseBlur('标准');
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:4}}),undefined));
- fireEvent.click(blurMode('高质量'));
+ await chooseBlur('高质量');
  first.unmount();mount({draft,start,capabilities:{motionBlur:true}});
- expect(blurMode('高质量').getAttribute('aria-pressed')).toBe('true');
+ expect(select('运动模糊').textContent).toBe('高质量');
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:8}}),undefined));
- fireEvent.click(blurMode('关'));
+ await chooseBlur('关');
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledTimes(4));expect(start.mock.calls[3]?.[0]).not.toHaveProperty('motionBlur');
 });
@@ -66,11 +84,11 @@ it('renders an explicit effect preview without file delivery, invalidates change
  let signal:AbortSignal|undefined;
  const renderPreview=vi.fn(async(_request:ExportOptions,_selection:unknown,abort:AbortSignal)=>{signal=abort;return {blob:new Blob(['png']),format:'png' as const};});
  const view=mount({start,chooseDestination:choose,renderPreview,capabilities:{motionBlur:true}});
- fireEvent.click(blurMode('标准'));
+ await chooseBlur('标准');
  fireEvent.click(screen.getByRole('button',{name:'预览当前帧效果'}));
  await screen.findByAltText('导出效果');expect(start).not.toHaveBeenCalled();expect(choose).not.toHaveBeenCalled();
  expect(renderPreview).toHaveBeenCalledWith(expect.objectContaining({motionBlur:{shutterAngle:180,samples:4}}),{kind:'frame',time:0},expect.any(AbortSignal),expect.any(Function));
- fireEvent.click(blurMode('高质量'));expect(screen.queryByAltText('导出效果')).toBeNull();
+ await chooseBlur('高质量');expect(screen.queryByAltText('导出效果')).toBeNull();
  renderPreview.mockImplementation(async(_request,_selection,abort)=>{signal=abort;await new Promise<void>((_resolve,reject)=>abort.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));return {blob:new Blob(),format:'png'};});
  fireEvent.click(screen.getByRole('button',{name:'预览当前帧效果'}));await screen.findByRole('button',{name:'取消预览'});
  fireEvent.click(screen.getByRole('button',{name:'取消预览'}));await waitFor(()=>expect(signal?.aborted).toBe(true));
@@ -102,12 +120,12 @@ it('retains the last valid range while typing and rejects invalid drafts before 
 it('keeps PNG sampling independent and restores the previous MP4 selection on format switches',async()=>{
  const start=vi.fn(async()=>{});mount({start});
  edit('导出起点（秒）','1');edit('导出终点（秒）','3');
- fireEvent.click(screen.getByRole('button',{name:'导出单帧 PNG'}));
+ await chooseFormat('PNG · 单帧');
  edit('画面时间（秒）','6.4');
  expect(screen.queryByRole('button',{name:'播放选区'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'png',start:6.4,duration:1/30}),undefined));
- fireEvent.click(screen.getByRole('button',{name:'导出 MP4'}));
+ await chooseFormat('MP4 · 视频');
  expect(input('导出起点（秒）').value).toBe('1');expect(input('导出终点（秒）').value).toBe('3');
 });
 it('summarizes host-normalized output, small file size and destination before submitting that request',async()=>{
@@ -129,10 +147,9 @@ it('preserves the dialog and host validation error without starting a task',asyn
 it('changes output quality without resetting the range or submitting, and passes the selected destination',async()=>{
  const start=vi.fn(async()=>{}),check=vi.fn(plan),output={name:'film.mp4',write:vi.fn(async()=>{})};mount({start,plan:check,chooseDestination:async()=>output});
  edit('导出起点（秒）','1');edit('导出终点（秒）','3');
- fireEvent.click(within(screen.getByRole('group',{name:'输出格式'})).getByRole('button',{name:'导出 MP4'}));
- fireEvent.click(within(screen.getByRole('group',{name:'导出质量'})).getByRole('button',{name:'极高质量'}));
+ await choose('导出质量','极高质量');
  await waitFor(()=>expect(check).toHaveBeenLastCalledWith(expect.objectContaining({quality:'master',start:1,duration:2})));
- fireEvent.click(within(screen.getByRole('group',{name:'导出质量'})).getByRole('button',{name:'极高质量'}));
+ await choose('导出质量','极高质量');
  expect(screen.getByRole('status',{name:'导出配置摘要'}).textContent).toContain('成片时长：2 秒');
  fireEvent.click(screen.getByRole('button',{name:'选择保存位置'}));await screen.findByText('film.mp4',{selector:'b'});
  expect(start).not.toHaveBeenCalled();expect(output.write).not.toHaveBeenCalled();
@@ -142,17 +159,18 @@ it('changes output quality without resetting the range or submitting, and passes
 
 it('offers ProRes only when the host declares it, preserving the video range and a MOV destination',async()=>{
  const start=vi.fn(async()=>{}),choose=vi.fn(async()=>({name:'overlay.mov',write:async()=>{}}));
- const absent=mount();expect(screen.queryByRole('button',{name:'导出 ProRes'})).toBeNull();absent.unmount();
+ const absent=mount();openSelect('输出格式');await option('MP4 · 视频');
+ expect(screen.queryByRole('option',{name:'ProRes · MOV'})).toBeNull();absent.unmount();
  mount({capabilities:{proRes:true},start,chooseDestination:choose});
  edit('导出起点（秒）','1.2');edit('导出终点（秒）','4.4');
- fireEvent.click(screen.getByRole('button',{name:'导出 ProRes'}));
+ await chooseFormat('ProRes · MOV');
  expect(input('导出起点（秒）').value).toBe('1.2');expect(input('导出终点（秒）').value).toBe('4.4');
  expect(screen.getByLabelText('视频背景').textContent).toContain('保留透明');
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'mov',codec:'prores-4444',alpha:'straight',start:1.2,duration:3.2}),expect.objectContaining({name:'overlay.mov'})));
  expect(choose).toHaveBeenCalledWith('mov');
- fireEvent.click(screen.getByRole('button',{name:'导出单帧 PNG'}));edit('画面时间（秒）','5');
- fireEvent.click(screen.getByRole('button',{name:'导出 ProRes'}));
+ await chooseFormat('PNG · 单帧');edit('画面时间（秒）','5');
+ await chooseFormat('ProRes · MOV');
  expect(input('导出起点（秒）').value).toBe('1.2');expect(input('导出终点（秒）').value).toBe('4.4');
 });
 
@@ -198,17 +216,19 @@ it.each(['completed','failed','cancelled'] as const)('observes an existing task 
 });
 it('keeps image, audio and video output settings separate when switching formats',async()=>{
  const start=vi.fn(async(_options:ExportOptions)=>{});mount({start,capabilities:{formats:['mp4','png','gif','apng','wav','png-sequence'],motionBlur:true,hevc:true}});
- expect(screen.queryByRole('button',{name:'导出动态 WebP'})).toBeNull();
- fireEvent.click(blurMode('标准'));
- fireEvent.click(screen.getByRole('button',{name:'导出 GIF 动图'}));
+ await chooseBlur('标准');
+ openSelect('输出格式');
+ const gif=await option('GIF · 动图');
+ expect(screen.queryByRole('option',{name:'WebP · 动图'})).toBeNull();
+ fireEvent.keyDown(gif,{key:'Enter'});
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'gif',fps:20,alpha:'straight'}),undefined));
- fireEvent.click(screen.getByRole('button',{name:'导出 WAV 混音'}));
- expect(screen.queryByRole('group',{name:'运动模糊'})).toBeNull();expect(screen.queryByRole('combobox',{name:'导出分辨率'})).toBeNull();
+ await chooseFormat('WAV · 混音');
+ expect(screen.queryByRole('combobox',{name:'运动模糊'})).toBeNull();expect(screen.queryByRole('combobox',{name:'导出分辨率'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start.mock.calls.at(-1)?.[0].format).toBe('wav'));
  expect(start.mock.calls.at(-1)?.[0]).not.toHaveProperty('motionBlur');
- fireEvent.click(screen.getByRole('button',{name:'导出 PNG 序列'}));
- expect(blurMode('标准').getAttribute('aria-pressed')).toBe('true');
- fireEvent.click(screen.getByRole('button',{name:'导出 MP4'}));expect(screen.getByRole('combobox',{name:'视频编码'})).toBeTruthy();
+ await chooseFormat('PNG 序列 · ZIP');
+ expect(select('运动模糊').textContent).toBe('标准');
+ await chooseFormat('MP4 · 视频');expect(select('视频编码')).toBeTruthy();
 });

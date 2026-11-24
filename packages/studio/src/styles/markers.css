@@ -7,114 +7,10 @@
  .studio-marker-option[data-disabled]{cursor:default}
  .studio-marker-option[data-disabled]>span{opacity:.5}
  .studio-marker-option-help{max-width:232px;font-size:11px;line-height:1.6;text-wrap:pretty}
- .studio-marker-token{
-  display:inline-flex;align-items:center;gap:7px;height:22px;max-width:100%;padding:0 9px 0 3px;flex:none;
-  border-radius:5px;background:var(--studio-glass-dense);
-  box-shadow:inset 0 0 0 1px rgb(var(--studio-neutral) / .13),0 6px 18px rgba(0,0,0,.32);color:var(--studio-ink);white-space:nowrap;
-  transition:box-shadow var(--studio-base) var(--studio-ease),transform var(--studio-base) var(--studio-ease),opacity var(--studio-base);
- }
- .studio-marker-token[data-bare]{height:auto;padding:0;gap:0;border-radius:3px;background:none;box-shadow:none}
- .studio-marker-chip{
-  position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;height:16px;padding:0 5px;border-radius:var(--studio-radius-tag);
-  /* a glass tag with the type's light on two corners and the type colour in the number: the hue identifies, the area stays quiet */
-  --lit:var(--tone);--lit-ring:.75px;background:rgb(var(--studio-neutral) / .06);
-  color:color-mix(in oklab,var(--tone) var(--studio-marker-tint),var(--studio-marker-ink));font:600 10.5px/1 var(--studio-mono);letter-spacing:.02em;font-variant-numeric:tabular-nums;
-  transition:box-shadow var(--studio-base) var(--studio-ease);
- }
- /* Colour shifts from one lit corner to the other. The mask alone controls the
-    fade, so the whole edge participates even when a label expands on hover. */
- :is(.studio-marker-chip,.studio-mark-body,.studio-point-note-number){
-  --lit-edge:color-mix(in oklab,var(--lit) 74%,var(--studio-marker-edge-ink));
- }
- :is(.studio-marker-chip,.studio-mark-body,.studio-point-note-number)::before{content:"";position:absolute;inset:0;padding:var(--lit-ring,1px);border-radius:inherit;pointer-events:none;
-  background:linear-gradient(to bottom right,var(--lit-edge),var(--lit) 30%,color-mix(in srgb,var(--lit) 84%,transparent));
-  mask:linear-gradient(to top right,
-   rgb(0 0 0 / .02) 9%,rgb(0 0 0 / .12) 18%,rgb(0 0 0 / .5) 30%,rgb(0 0 0 / .88) 41%,black 50%,
-   rgb(0 0 0 / .88) 59%,rgb(0 0 0 / .5) 70%,rgb(0 0 0 / .12) 82%,rgb(0 0 0 / .02) 91%) subtract,
-   linear-gradient(#000 0 0) content-box}
- .studio-marker-token-number{font:inherit}
- .studio-marker-token-ai{display:inline-grid;place-items:center;height:10px;padding:0 2px;border-radius:2px;box-shadow:inset 0 0 0 1px currentColor;font:700 7.5px/1 var(--studio-mono);letter-spacing:.04em;font-style:normal;opacity:.8}
- .studio-marker-token-check{width:10px;height:10px;flex:none}
- .studio-marker-token-check path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
- .studio-mark[data-save-state="saving"]{opacity:.65}
- .studio-mark-save{position:absolute;right:2px;top:calc(50% - 4px);width:7px;height:7px;border:1px solid currentColor;border-radius:50%;font:700 7px/7px sans-serif;text-align:center;font-style:normal;z-index:2}
- .studio-mark[data-save-state="saving"] .studio-mark-save{border-right-color:transparent;animation:studio-mark-saving .8s linear infinite}
- .studio-mark[data-save-state="error"] .studio-mark-save{color:var(--studio-danger,#ed7770)}
- @keyframes studio-mark-saving{to{transform:rotate(360deg)}}
- /* chosen, or being written: the orange ring */
- .studio-marker-token:not([data-bare]):is([data-state="selected"],[data-state="writing"]){box-shadow:inset 0 0 0 1px rgba(255,138,61,.95),0 0 0 3px rgba(255,106,26,.16),0 0 20px rgba(255,106,26,.32)}
- .studio-marker-token[data-bare]:is([data-state="selected"],[data-state="writing"])>.studio-marker-chip{box-shadow:0 0 0 1.5px var(--studio-bg),0 0 0 3px var(--studio-orange),0 0 12px rgba(255,106,26,.55)}
-
- /* The mark: a small plate of the Studio's one glass, rounded, with the type colour on
-    two corners as light and in its number, held on a hairline leader over an anchor dot
-    that sits exactly on the place or moment. Hovering opens the plate itself to show
-    the note; on the picture it opens to both sides of the leader. */
- .studio-mark{--round:6px;position:absolute;left:0;bottom:0;pointer-events:none;interpolate-size:allow-keywords}
- .studio-mark-body{--lit:var(--mark);--lit-ring:1.5px;position:absolute;left:0;bottom:var(--tip-h);display:flex;align-items:flex-start;overflow:hidden;pointer-events:auto;
-  color:var(--studio-highlight);background:var(--studio-glass-dense);border-radius:var(--round);
-  width:var(--cell-w);height:var(--cell-h);transition:width .2s var(--studio-ease),height .2s var(--studio-ease),box-shadow var(--studio-base) var(--studio-ease)}
- /* an Agent's mark: a broken edge */
- .studio-mark[data-agent] .studio-mark-body{outline:2px dashed var(--lit-edge);outline-offset:-2px}
- .studio-mark[data-agent] .studio-mark-body::before{display:none}
- .studio-mark-body>b{position:relative;flex:none;display:grid;place-items:center;width:var(--cell-w);height:var(--cell-h);color:color-mix(in oklab,var(--mark) var(--studio-marker-tint),var(--studio-marker-ink));font:650 var(--num-size)/1 var(--studio-mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
- .studio-mark-note{flex:none;opacity:0;text-align:left;transition:opacity .16s ease}
- /* the leader: a hairline down from the plate to an anchor dot in the type colour */
- .studio-mark-tip{position:absolute;bottom:0;left:calc(var(--cell-w) / 2 - var(--tip-w) / 2);width:var(--tip-w);height:calc(var(--tip-h) + 1px)}
- .studio-mark-tip::before,.studio-mark-tip::after{content:"";position:absolute;left:50%}
- .studio-mark-tip::before{top:0;bottom:calc(var(--dot) / 2);width:1px;margin-left:-.5px;background:var(--studio-thread)}
- .studio-mark-tip::after{bottom:calc(var(--dot) / -2);width:var(--dot);height:var(--dot);margin-left:calc(var(--dot) / -2);border-radius:50%;background:var(--mark)}
- .studio-mark[data-size="canvas"] .studio-mark-tip::after{box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
- .studio-mark-check{position:absolute;right:1px;bottom:1px;width:9px;height:9px;border-radius:50%;background:var(--studio-ok);color:light-dark(white,#0b1a12)}
- .studio-mark-check path{stroke-width:1.6!important}
- .studio-mark[data-size="canvas"]{--cell-w:24px;--cell-h:22px;--strip:0px;--tip-w:10px;--tip-h:9px;--dot:5px;--num-size:11px}
- .studio-mark[data-size="canvas"][data-wide]{--cell-w:96px;--cell-h:32px;--tip-h:12px;--round:8px}
- /* On the picture the plate is centred on its leader and opens to both sides, as the
-    note a click opens does. Near an edge of the picture it slides inward (the room to
-    each edge comes from the marker), but never so far that it leaves its leader. */
- .studio-mark[data-size="canvas"] .studio-mark-body{left:calc(var(--cell-w) / 2);text-shadow:var(--studio-glass-text-shadow);
-  --marker-plate-shadow:0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4));box-shadow:var(--marker-plate-shadow);
-  --slide:max(calc(50% - var(--room-l,9999px)),min(0px,calc(var(--room-r,9999px) - 50%)));
-  transform:translateX(calc(-50% + clamp(calc(12px - 50%),var(--slide),calc(50% - 12px))));
-  transition:width .22s var(--studio-ease),height .22s var(--studio-ease),transform .22s var(--studio-ease),box-shadow var(--studio-base) var(--studio-ease)}
- .studio-mark[data-size="canvas"] .studio-mark-note{width:max-content;max-width:188px;padding:7px 10px 8px 2px;font:500 12px/17px var(--studio-sans);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
- .studio-mark[data-size="lane"]{--cell-w:18px;--cell-h:13px;--strip:0px;--tip-w:6px;--tip-h:4px;--dot:3px;--round:4px;--num-size:8.5px}
- .studio-mark[data-save-state] .studio-mark-body{width:calc(var(--cell-w) + 9px)}
- .studio-mark[data-save-state] .studio-mark-body>b{box-sizing:border-box;width:calc(var(--cell-w) + 9px);padding-right:9px}
- .studio-mark[data-size="lane"] .studio-mark-body{--lit-ring:1px}
- .studio-mark[data-size="lane"] .studio-mark-note{max-width:240px;padding:0 7px 0 1px;line-height:13px;padding-top:var(--strip);font:500 9.5px/11px var(--studio-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .studio-mark[data-size="lane"] .studio-mark-check{display:none}
- .studio-mark[data-size="lane"][data-done] .studio-mark-body>b{opacity:.55}
- /* open on hover: the glass grows to fit the note */
- :is(.studio-canvas-marker,.studio-time-marker):is(:hover,:focus-visible)>.studio-mark:has(.studio-mark-note) .studio-mark-body{width:auto;height:auto;min-height:var(--cell-h)}
- :is(.studio-canvas-marker,.studio-time-marker):is(:hover,:focus-visible)>.studio-mark .studio-mark-note{opacity:1;transition-delay:.06s}
- .studio-time-marker:is(:hover,:focus-visible){z-index:6}
- .studio-time-marker:is(:hover,:focus-visible)>.studio-mark .studio-mark-body{height:var(--cell-h)}
- /* Wider labels use the same card and opening snapshot as ordinary marks. */
- .studio-mark[data-size="canvas"][data-wide] .studio-mark-body{width:var(--marker-plate-width,224px);max-width:min(calc(100cqw - 32px),calc(100vw - 32px))}
- .studio-canvas-marker>.studio-mark[data-size="canvas"][data-wide] .studio-mark-body{transition-property:width,height,box-shadow}
- .studio-mark[data-size="canvas"][data-wide] .studio-mark-body>b{width:72px}
- .studio-mark[data-size="canvas"][data-wide] .studio-mark-note{flex:1;min-width:0;width:auto;max-width:none;display:block;padding:7px 10px 7px 2px;opacity:1;white-space:nowrap;text-overflow:ellipsis}
- :is(.studio-canvas-marker:is(:hover,:focus-visible),.studio-quick-ghost[data-expanded])>.studio-mark[data-size="canvas"][data-wide] .studio-mark-body{width:var(--marker-plate-width,320px)}
- :is(.studio-canvas-marker:is(:hover,:focus-visible),.studio-quick-ghost[data-expanded])>.studio-mark[data-size="canvas"][data-wide] .studio-mark-note{display:-webkit-box;-webkit-line-clamp:4;white-space:normal}
- @media(prefers-reduced-motion:reduce){.studio-mark-body,.studio-mark-note{transition:none!important}}
-
+ .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-body{width:var(--marker-plate-width,320px)}
+ .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-note{display:-webkit-box;-webkit-line-clamp:4;white-space:normal}
  /* picture markers: the card's tip is the anchor */
  .studio-canvas-markers{position:absolute;inset:0;z-index:10;pointer-events:none;transition:opacity var(--studio-base)}
- .studio-canvas-marker{position:absolute;width:24px;height:29px;transform:translate(-12px,-29px);padding:0;border:0;background:none;color:inherit;cursor:pointer;pointer-events:auto;outline:none;touch-action:none}
- .studio-canvas-marker:is(:hover,:focus-visible){z-index:3}
- /* The orange selection glow sits outside the marker’s own colour. */
- .studio-canvas-marker:is([aria-pressed="true"],[data-pending]) .studio-mark-body{box-shadow:0 0 16px rgba(255,106,26,.3),var(--marker-plate-shadow)}
- .studio-canvas-marker:focus-visible .studio-mark-body{box-shadow:inset 0 0 0 1.5px var(--studio-focus),0 0 0 3px rgba(255,138,61,.2)}
- .studio-canvas-marker[data-done]:not([aria-pressed="true"]) .studio-mark{opacity:.85}
- .studio-canvas-marker[data-dragging]{cursor:grabbing}
- .studio-marker-region{position:absolute;box-sizing:border-box;border-radius:9px;pointer-events:none;opacity:var(--region-opacity,1);animation:studio-region-enter 120ms ease-out backwards}
- .studio-marker-region::before,.studio-marker-region::after{content:"";position:absolute;box-sizing:border-box;border-radius:inherit;pointer-events:none}
- .studio-marker-region::before{inset:0;border:3px solid color-mix(in srgb,currentColor 80%,transparent);
-  box-shadow:0 0 2px color-mix(in srgb,currentColor 85%,transparent),0 0 8px 2px color-mix(in srgb,currentColor 32%,transparent),inset 0 0 4px color-mix(in srgb,currentColor 40%,transparent)}
- .studio-marker-region::after{inset:.875px;border:1.25px solid rgb(var(--studio-neutral) / .78);border-radius:8.125px}
- .studio-marker-region-leaving{animation:studio-region-withdraw 120ms ease-out both}
- @keyframes studio-region-enter{from{opacity:0}to{opacity:var(--region-opacity,1)}}
- @keyframes studio-region-withdraw{from{opacity:var(--region-opacity,1)}to{opacity:0}}
  .studio-canvas-marker[data-temporal-preview],.studio-canvas-marker[data-temporal-preview] *{pointer-events:none!important}
  .studio-canvas-marker[data-marker-motion] .studio-mark-body{scale:var(--marker-glass,1);translate:0 var(--marker-rise,0px);rotate:var(--marker-tilt,0deg);opacity:var(--marker-opacity,1);transform-origin:50% 100%}
  .studio-canvas-marker[data-marker-motion] .studio-mark-tip::before{scale:1 var(--marker-stem,1);opacity:var(--marker-opacity,1);transform-origin:50% 100%}
@@ -131,7 +27,7 @@
  .studio-marker-leaving .studio-mark{animation:studio-marker-close 600ms ease-out both;transform-origin:50% 100%}
  @keyframes studio-marker-leave{0%,25%{opacity:.8}100%{opacity:0}}
  @keyframes studio-marker-close{0%{transform:scale(1.1)}35%{transform:scale(1)}100%{transform:scale(.65)}}
- @media(prefers-reduced-motion:reduce){.studio-marker-leaving,.studio-marker-region-leaving{display:none}.studio-marker-region{animation:none}.studio-mark-body{transition:none!important}}
+ @media(prefers-reduced-motion:reduce){.studio-marker-leaving{display:none}}
 
  /* the picture's gate: four corner marks just outside the frame, read by small annotations */
  .studio-canvas-gate{position:absolute;pointer-events:none;z-index:1}
@@ -150,26 +46,7 @@
 
  /* timeline markers: the same card, small; ranges are a frosted band */
  .studio-time-marker-lane{position:absolute;inset:0;bottom:auto;height:19px;z-index:4;pointer-events:none;overflow:hidden}
- .studio-time-marker{position:absolute;z-index:2;top:0;height:19px;min-width:18px;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer;pointer-events:auto;touch-action:none}
- .studio-time-marker>.studio-mark{transition:transform 180ms cubic-bezier(.22,.7,.3,1)}
- .studio-time-marker[data-interval]>.studio-mark{left:-9px}
- .studio-time-marker[aria-pressed="true"]{z-index:3;cursor:grab}
- .studio-time-marker[aria-pressed="true"] .studio-mark-body{box-shadow:inset 0 0 0 1px var(--studio-orange)}
  .studio-time-marker-draft .studio-mark-body{box-shadow:inset 0 0 0 1px var(--mark)}
- .studio-time-marker:focus-visible .studio-mark-body{box-shadow:inset 0 0 0 1.2px var(--studio-focus)}
- .studio-time-marker:not([data-dragging]):active>.studio-mark{transform:translateY(.7px) scale(.94)}
- .studio-time-marker:focus{outline:none;box-shadow:none}
- .studio-time-marker[data-dragging]{cursor:grabbing}
- .studio-marker-range{position:absolute;left:0;right:0;top:2px;height:11px;border-radius:2px;pointer-events:none;
-  background:color-mix(in srgb,currentColor 14%,rgb(var(--studio-neutral) / .04));box-shadow:inset 0 2px currentColor,inset 0 0 0 1px rgb(var(--studio-neutral) / .1)}
- .studio-marker-range-end{position:absolute;right:0;top:2px;width:1.5px;height:13px;background:currentColor;pointer-events:none}
- .studio-marker-resize-handle{position:absolute;top:0;z-index:7;width:12px;height:20px;padding:0;border:0;border-radius:3px;background:transparent;cursor:ew-resize;pointer-events:auto;touch-action:none}
- .studio-marker-resize-handle:hover:not(:disabled),.studio-marker-resize-handle:focus-visible{background:color-mix(in srgb,currentColor 20%,transparent);outline:1px solid currentColor;outline-offset:-1px}
- .studio-marker-resize-handle:disabled{cursor:default;pointer-events:none}
- .studio-time-marker[data-agent-created] .studio-marker-range{top:7px;height:6px}
- .studio-time-marker[aria-pressed="true"] .studio-marker-range{box-shadow:inset 0 2px var(--studio-orange),inset 0 0 0 1px rgba(255,106,26,.5)}
- .studio-time-marker[data-interval]{overflow:visible;min-width:0}
- .studio-time-marker[data-interval]:not([aria-pressed="true"]){z-index:1}
  .studio-time-marker-draft{pointer-events:none;z-index:4}
  .studio-time-marker-draft>.studio-mark{animation:studio-draft-in .32s var(--studio-spring) both}
  @keyframes studio-draft-in{from{opacity:0;transform:translateY(-5px) scale(.8)}}

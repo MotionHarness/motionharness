@@ -14,6 +14,7 @@ import {monitorState,type MonitorState} from '../studio/monitor-state.js';
 import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {Button} from '@motionharness/ui/button';
+import {CornerFrame} from '@motionharness/ui/decoration';
 import {getLocale,initializeBrowserI18n,setLocale,subscribeLocale,t} from '@motionharness/core/i18n';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
@@ -21,6 +22,8 @@ import {StudioThemeProvider,StudioChrome} from '../lib/theme.js';
 import {StudioScopeProvider} from '../studio/scope.js';
 import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
 import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
+import {ProjectNamePanel} from '../components/history/ProjectNamePanel.js';
+import {ProjectSavePanel} from '../components/history/ProjectSavePanel.js';
 import {ProjectLaunchDialog,type ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
 import {TimelineTransport} from '../components/timeline/TimelineTransport.js';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
@@ -92,6 +95,7 @@ interface Actions {
   managedTutorial?:boolean;
   onStartQuickStart?():void;
   onTemplateCommunity?():void;
+  publishProject?():Promise<void>;
   track?(work:Promise<void>):Promise<void>;
   flushWrites():Promise<void>;
   command(path:string,body:Record<string,unknown>):Promise<StandardState>;
@@ -236,13 +240,27 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       <dt>{text('场景入口')}</dt><dd>{state.schema.entry}</dd>
       <dt>{text('声音轨道')}</dt><dd>{state.document.audio.length}</dd>
     </dl></>;
-    const history=<ProjectHistoryPanel edits={state.editHistory??[]} entries={state.history?.entries??[]} cursor={state.history?.cursor??null}
-      locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
-      create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>;
     const complete=!state.documentConflict&&!['saving','error','conflict'].includes(view.save.phase);
     const savePhase=state.documentConflict?'conflict':view.save.phase;
     const saveLabel=text(savePhase==='saving'?'正在保存':savePhase==='conflict'?'保存冲突':savePhase==='error'?'保存失败':'已保存');
     const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
+    const canExportProject=features.projectFiles&&!actions.managedTutorial;
+    const saveProject=()=>saveProjectFile({name:state.document.title??'project',prepare:async()=>{
+      await dialogs.prepareArchive();
+      if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');
+      await audioLayout.flush();
+      if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');
+    },download:actions.downloadProject});
+    const history=<div className="studio-project-history-page">
+      {canExportProject&&<CornerFrame asChild tone="neutral" surface><section className="studio-project-file-card" aria-label={text('当前工程')}>
+        <ProjectNamePanel compact title={state.document.title??'MotionHarness'} locked={locked} rename={actions.rename}
+          status={<span className="studio-project-save-status" role="status" data-save-phase={savePhase}><i aria-hidden="true"/>{saveLabel}</span>}/>
+        <ProjectSavePanel locked={locked} save={saveProject} publish={actions.publishProject}/>
+      </section></CornerFrame>}
+      <ProjectHistoryPanel edits={state.editHistory??[]} entries={state.history?.entries??[]} cursor={state.history?.cursor??null}
+        locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
+        create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>
+    </div>;
     const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
     const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
     return <ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
@@ -254,7 +272,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       hostActions={<>{actions.telemetry&&<TelemetryControls controller={actions.telemetry}/>}{actions.hostActions}</>}
       acknowledgeWelcome={actions.acknowledgeWelcome} managedTutorial={actions.managedTutorial} onStartQuickStart={actions.onStartQuickStart} onTemplateCommunity={actions.onTemplateCommunity}
       quickStartReady={monitor.phase==='normal'}
-      locked={locked} projectBusy={locked} onExportProject={!actions.features.projectFiles||actions.managedTutorial?undefined:()=>invoke(async()=>{await saveProjectFile({name:state.document.title??'project',prepare:async()=>{await dialogs.prepareArchive();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');await audioLayout.flush();if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');},download:actions.downloadProject});})}
+      locked={locked} projectBusy={locked} onExportProject={canExportProject?()=>invoke(async()=>{await saveProject();}):undefined}
       onLaunchProject={actions.features.projectFiles&&!actions.managedTutorial?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
       onReopenProject={actions.features.projectFiles&&!actions.managedTutorial?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={title=>actions.rename(title)}
       saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={savePhase} tone={tone}/>}
@@ -312,7 +330,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   }
   function Timeline({view,dialogs,audio,editor}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>;audio:StandardTimelineAudio;editor:StandardAudioEditor}){
     return <TimelineView source={timelineSource} centerPlayheadOnShow followPlayback rememberPosition>{timelineView=><SceneTimeline audioLayout={audioLayout} editor={editor} audio={audio} state={view.state} view={timelineView} locked={view.locked} operation={timelineOperation} seek={time=>actions.playback({type:'seek',time})}
-      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
+      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} timeline={timelineSource} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
   }
   function CompactTimeline({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
     const clock=useSyncExternalStore(subscribeClock,readClock,readClock);

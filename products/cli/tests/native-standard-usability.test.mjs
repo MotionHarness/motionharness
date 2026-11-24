@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,selectExportFormat} from './native-harness.mjs';
 
 async function assertOpeningReflection(note) {
   assert(await note.evaluate(node=>{
@@ -126,12 +126,12 @@ test('Standard supports normal keyboard editing and retains marker focus and com
   state=await request('state');await request('markers',{operation:'upsert',expectedRevision:state.document.revision,markers:[{id:'future',timeSpace:'project',start:99,label:'Future scene'}]});
   await page.getByRole('button',{name:'编辑 AI 标记：Future scene',exact:true}).waitFor();assert.equal(await page.locator('[data-time-marker-id="future"]').count(),0);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.getByRole('button',{name:'导出视频',exact:true}).click();await page.locator('[data-telemetry-id="export.format.png"]').click();
+  await page.getByRole('button',{name:'导出视频',exact:true}).click();await selectExportFormat(page,'png');
   assert.equal(await page.getByLabel('画面时间（秒）',{exact:true}).inputValue(),'1.25');assert.equal(await page.getByLabel('导出终点（秒）',{exact:true}).count(),0);
   await page.getByRole('button',{name:'开始导出',exact:true}).click();await page.keyboard.press('m');
   await page.getByRole('link',{name:'下载导出文件',exact:true}).waitFor();assert.equal(await comment.count(),0);
   assert.equal(await page.locator('[data-telemetry-id="markers.point"]').getAttribute('aria-pressed'),'false','M does nothing while an export holds the editor');
   state=await request('state');assert.equal(state.export.request.start,1.25);assert.equal(state.export.request.format,'png');
-  await page.locator('[data-telemetry-id="studio.export-panel.settings"]').click();await page.locator('[data-telemetry-id="export.format.mp4"]').click();
+  await page.locator('[data-telemetry-id="studio.export-panel.settings"]').click();await selectExportFormat(page,'mp4');
   await page.getByLabel('导出起点（秒）',{exact:true}).fill('1.5');await page.getByLabel('导出起点（秒）',{exact:true}).press('Tab');assert(await page.getByText('选区时长：2.5 秒',{exact:true}).isVisible());
 });

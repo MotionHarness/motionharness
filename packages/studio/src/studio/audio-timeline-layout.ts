@@ -1,6 +1,6 @@
+import {audioClipHeight} from '@motionharness/ui/audio-clip';
 /** Shared display geometry. The two project types retain their own time rules. */
 export const audioLaneHeight=46;
-export const audioClipHeight=40;
 /** Both views centre clips in a full content row; separators occupy extra space. */
 export const audioClipInset=(audioLaneHeight-audioClipHeight)/2;
 export const audioRowHeight=audioLaneHeight+1;

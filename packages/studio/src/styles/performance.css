@@ -1,6 +1,6 @@
 /* Diagnostic chrome uses the same palette, controls and spacing in both tabs. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- [data-slot="dialog-content"].studio-performance-dialog{width:960px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 48px);padding:0;gap:0;overflow:hidden;background:var(--studio-panel);border:1px solid var(--studio-border);border-radius:var(--studio-radius-float);display:flex;flex-direction:column}
+ [data-slot="dialog-content"].studio-performance-dialog{width:960px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 48px);padding:0;gap:0;overflow:hidden;display:flex;flex-direction:column}
  .studio-performance-dialog>[data-slot="dialog-close"]{top:22px;right:20px}
  .studio-perf-header{padding:22px 24px 18px;border-bottom:1px solid var(--studio-border);display:flex;justify-content:space-between;gap:20px;background:var(--studio-raised)}
  .studio-perf-heading{display:flex;gap:12px;align-items:flex-start}

@@ -7,6 +7,7 @@ import type {CompositionDocument} from "@motionharness/core/composition";
 import {instanceTree,type InstanceNode} from "../../studio/instance-tree.js";
 import {useStudioI18n} from "../../lib/i18n.js";
 import {Input} from "@motionharness/ui/input";
+import {CornerFrame} from "@motionharness/ui/decoration";
 import {Button} from "@motionharness/ui/button";
 import {ReadonlyNotice} from "../parameters/ReadonlyNotice.js";
 import {Component,Type} from "lucide-react";
@@ -32,10 +33,10 @@ export function ComponentCatalog({document,schema,locked,create,createText,readA
  return <section className="studio-component-catalog" aria-label={text("组件")}>
 
   <Input data-telemetry-id="components.search" type="search" aria-label={text("搜索可添加组件")} placeholder={text("搜索组件或所在位置")} value={query} onChange={event=>setQuery(event.target.value)}/>
-  {createText&&schema.components['mh.text']&&`${text('文本')} text`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&<Button data-telemetry-id="components.text.add" className="studio-component-card" variant="outline" disabled={locked||pending} onClick={()=>{
+  {createText&&schema.components['mh.text']&&`${text('文本')} text`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&<CornerFrame asChild tone="neutral" surface><Button data-telemetry-id="components.text.add" className="studio-component-card" variant="outline" disabled={locked||pending} onClick={()=>{
     if(gate.current)return;gate.current=true;setPending(true);setError('');
     void createText().catch(cause=>setError(cause instanceof Error?cause.message:String(cause))).finally(()=>{gate.current=false;setPending(false);});
-  }}><span className="studio-creation-symbol"><Type size={22}/></span><span className="studio-creation-copy"><b>{text('添加文本')}</b><small>{text('在画布上添加文字')}</small></span></Button>}
+  }}><span className="studio-creation-symbol"><Type size={22}/></span><span className="studio-creation-copy"><b>{text('添加文本')}</b><small>{text('在画布上添加文字')}</small></span></Button></CornerFrame>}
   {!destinations.length?(createText&&schema.components["mh.text"]?null:<ReadonlyNotice reason="此工程尚未开放可添加的组件列表。" prompt="为作品开放可添加的组件列表。"/>):!filtered.length?<p>{text("没有匹配的组件")}</p>:<ul>{filtered.map(item=><li key={`${item.ownerId}:${item.parameter}:${item.preset??"default"}`}>
 
    <div className="studio-component-media">{readAssets&&(()=>{
@@ -45,10 +46,10 @@ export function ComponentCatalog({document,schema,locked,create,createText,readA
     const [name,field]=assets[0];
     return <MediaCreationMenu key={`${document.revision}:${item.ownerId}:${item.parameter}`} label={item.label} kind={field.accept!} disabled={locked||pending||item.count>=item.max} read={readAssets} create={asset=>create(item.ownerId,item.parameter,item.preset,{[name]:asset})}/>;
    })()}</div>
-   <AiMarkerTarget target={{kind:"component",componentId:schema.components[document.instances[item.ownerId].componentId].parameters[item.parameter].componentId!}}><Button data-telemetry-id="components.components.component-catalog.button.001" className="studio-component-card" variant="outline" aria-label={text("向{0}添加组件",[item.label])} title={text(item.count>=item.max?"已达到数量上限":"添加组件")} disabled={locked||pending||item.count>=item.max} onClick={()=>{
+   <AiMarkerTarget target={{kind:"component",componentId:schema.components[document.instances[item.ownerId].componentId].parameters[item.parameter].componentId!}}><CornerFrame asChild tone="neutral" surface><Button data-telemetry-id="components.components.component-catalog.button.001" className="studio-component-card" variant="outline" aria-label={text("向{0}添加组件",[item.label])} title={text(item.count>=item.max?"已达到数量上限":"添加组件")} disabled={locked||pending||item.count>=item.max} onClick={()=>{
     if(gate.current)return;gate.current=true;setPending(true);setError('');
     void create(item.ownerId,item.parameter,item.preset).catch(cause=>setError(cause instanceof Error?cause.message:String(cause))).finally(()=>{gate.current=false;setPending(false);});
-   }}><span className="studio-creation-symbol"><Component size={22}/></span><span className="studio-creation-copy"><b>{item.label}</b><small>{item.path}</small><small>{Number.isFinite(item.max)?text("{0} / {1} 项",[item.count,item.max]):text("{0} 项",[item.count])}</small></span></Button></AiMarkerTarget>
+   }}><span className="studio-creation-symbol"><Component size={22}/></span><span className="studio-creation-copy"><b>{item.label}</b><small>{item.path}</small><small>{Number.isFinite(item.max)?text("{0} / {1} 项",[item.count,item.max]):text("{0} 项",[item.count])}</small></span></Button></CornerFrame></AiMarkerTarget>
   </li>)}</ul>}
   {error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
  </section>;

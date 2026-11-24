@@ -72,6 +72,7 @@ try {
   report.checks.push('Agent and UI edits share versioned state; a build replacement preserves the latest user value');
 
   await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await page.locator('[data-project-menu-group="new"]').press('ArrowRight');
   await page.locator('[data-telemetry-id="project.create"]').click();
   await page.waitForFunction(() => window.embeddingProof.read().actions.includes('create'));
   assert(!(await page.evaluate(() => window.embeddingProof.read().calls)).includes('project/launch'));

@@ -4,14 +4,19 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t } from '@motionharness/core/i18n';
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
-import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, openTemplateCommunity } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
-import { ProjectHomeActions, hubEnabled, isDemo, localHome } from './project-home-actions.js';
+import { ProjectHomeActions, createProjectPublisher, hubEnabled, isDemo, localHome } from './project-home-actions.js';
 import type { StudioContext } from '@motionharness/studio';
 
 /** The local product owns page metadata, React mounting, paths, preferences and navigation. */
 export async function mountCompositionHost(options: { composition: Composition<any>; schema: CompositionSchema; buildId: string }) {
+  if (document.getElementById('mh-publication-state')) {
+    const { mountPublicationPlayer } = await import('./publication-player.js');
+    await mountPublicationPlayer(options);
+    return;
+  }
   initializeBrowserI18n();
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
   const api = meta('mh-api'), base = meta('mh-base');
@@ -76,13 +81,15 @@ export async function mountCompositionHost(options: { composition: Composition<a
     }
   }:undefined;
   const telemetry = !demo&&!publication ? createStudioTelemetryController(api) : undefined;
+  const navigate = (url: string) => { recovery?.dispose(); location.assign(url); };
+  const publishProject = publication ? undefined : createProjectPublisher(project.request, navigate);
   function LocalStudio() {
     const exportCapabilities = useLocalExportCapabilities(project.request);
     const studio = useRef<StudioHandle>(null);
     const recoveryState = useSyncExternalStore(recovery?.subscribe ?? (() => () => {}), recovery?.getSnapshot ?? (() => idleRecovery));
     const [navigationError,setNavigationError]=useState('');
     const openHome=async(url:string)=>{
-      try {await studio.current?.prepareProjectReopen();await project.transport.flush();recovery?.dispose();location.assign(url);}
+      try {await studio.current?.prepareProjectReopen();await project.transport.flush();navigate(url);}
       catch(cause){setNavigationError(cause instanceof Error?cause.message:String(cause));}
     };
     const [action, setAction] = useState<StudioProjectAction | null>(null);
@@ -97,8 +104,8 @@ export async function mountCompositionHost(options: { composition: Composition<a
     const theme=state?.uiPreferences?.theme;
     return <>
       <Studio product={publication?'publication-preview':'local'} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
-        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined} onTemplateCommunity={!demo&&!publication&&communityUrl?()=>void openHome(communityUrl):undefined}
-        hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions request={project.request} prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} preparePublish={async()=>{await studio.current?.prepareProjectArchive();}} navigate={url=>{recovery?.dispose();location.assign(url);}}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={url => { recovery?.dispose(); location.assign(url); }}/></>}
+        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined} onTemplateCommunity={!demo&&!publication&&communityUrl?()=>openTemplateCommunity(communityUrl):undefined}
+        hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
           if (!restored || !studio.current || project.getSnapshot().connection !== 'connected') return;
@@ -123,7 +130,9 @@ export async function mountCompositionHost(options: { composition: Composition<a
         exportPerformance exportCapabilities={exportCapabilities} presentExport={task=>!task.owner?.startsWith('bridge-davinci:')}
         exportActions={demo?undefined:context => <DavinciExportActions context={context} request={project.request} pendingStorage={bridgePending} sourceVersion={state ? `${state.buildId}:${state.document.revision}:${state.sourceRevision ?? 0}` : undefined}/>}
         onProjectAction={demo?undefined:(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
-        projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked} save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })} />}
+        projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked}
+          save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })}
+          publish={publishProject ? () => publishProject(prepare) : undefined}/>}
         exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
         />
       <StudioThemeProvider theme={theme} persist={false}>

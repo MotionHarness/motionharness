@@ -13,7 +13,6 @@ enum Kind {
     Directory,
     Destination,
     Vmg,
-    File,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -95,7 +94,6 @@ pub(crate) async fn pick(
                             .extension()
                             .is_some_and(|ext| ext.eq_ignore_ascii_case("vmg"))
                 }
-                Kind::File => path.is_file(),
                 Kind::Destination => match path.symlink_metadata() {
                     Ok(_) => bail!(picker.text(
                         "这个名称已被使用，请选择新的工程名。",
@@ -177,9 +175,6 @@ pub(crate) fn run() -> Result<()> {
         Kind::Vmg => dialog
             .set_title(picker.text("选择 .vmg 工程文件", "Choose a .vmg project file"))
             .add_filter("MotionHarness (.vmg)", &["vmg"])
-            .pick_file(),
-        Kind::File => dialog
-            .set_title(picker.text("选择替换文件", "Choose a replacement file"))
             .pick_file(),
     };
     if path.is_none() && LOG.0.load(Ordering::Relaxed) {

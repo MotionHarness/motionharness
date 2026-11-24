@@ -470,140 +470,225 @@ pub fn inspect_with<R: Read + Seek>(
     })
 }
 
-/// Writes current work as a VMG, streaming originals from the asset store.
-/// Source files come from the workspace snapshot, which already holds them.
-pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
-    let snapshot = Snapshot::read(root)?;
-    let document = match fs::read(root.join("document.json")) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
-    };
-    let mut inputs = snapshot
-        .files
-        .iter()
-        .map(|file| (format!("work/{}", file.path), file.bytes.clone()))
-        .collect::<Vec<_>>();
-    let config_path = if snapshot.file("mh.json").is_ok() { "mh.json" } else { "vmg.json" };
-    let config_bytes = snapshot.file(config_path)?;
-    let mut config: Value = serde_json::from_slice(config_bytes)?;
-    let project_type = domain::project::project_type(&config)?.to_owned();
-    let layout = super::audio_layout::read(root)
-        .and_then(|layout| super::audio_layout::for_config(&layout, &config));
-    let needs_type = config.get("projectType").is_none();
-    config["projectType"] = json!(project_type);
-    for (path, bytes) in &mut inputs {
-        if needs_type && (path == "work/mh.json" || path == "work/vmg.json") { *bytes = serde_json::to_vec_pretty(&config)?; }
-    }
-    if let Some(document) = &document {
-        inputs.push(("work/document.json".into(), document.clone()));
-    }
-    let assets = Assets::open(root)?;
-    let mut references = serde_json::Map::new();
-    fn visit(value: &Value, refs: &mut serde_json::Map<String, Value>) {
-        if domain::values::original(value) {
-            refs.insert(value["$asset"].as_str().unwrap().into(), value.clone());
+/// The shared payload for an editable copy and the archive written from it.
+pub(crate) struct ProjectFiles {
+    root: std::path::PathBuf,
+    snapshot: Snapshot,
+    saved_document: Option<Vec<u8>>,
+    saved_layout: Vec<u8>,
+    inputs: Vec<(String, Vec<u8>)>,
+    config_path: &'static str,
+    config: Value,
+    project_type: String,
+    layout: Option<Value>,
+    assets: Assets,
+    references: serde_json::Map<String, Value>,
+    original_paths: Vec<String>,
+}
+
+impl ProjectFiles {
+    fn read(root: &Path, publication: bool) -> Result<Self> {
+        let snapshot = Snapshot::read(root)?;
+        let saved_document = match fs::read(root.join("document.json")) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let document = if publication {
+            saved_document.as_deref().map(|bytes| -> Result<_> {
+                let mut document: Value = serde_json::from_slice(bytes)?;
+                let fields = document.as_object_mut().context("Invalid publication document")?;
+                fields.remove("markerTypes");
+                fields.remove("markerSequence");
+                if fields.get("version").and_then(Value::as_u64) == Some(1) {
+                    fields.remove("timeMarkers");
+                } else {
+                    fields.insert("timeMarkers".into(), json!({}));
+                }
+                fields.insert("revision".into(), json!(0));
+                Ok(serde_json::to_vec(&document)?)
+            }).transpose()?
         } else {
-            match value {
-                Value::Object(map) => {
-                    for value in map.values() {
-                        visit(value, refs)
+            saved_document.clone()
+        };
+        let mut inputs = snapshot
+            .files
+            .iter()
+            .map(|file| (format!("work/{}", file.path), file.bytes.clone()))
+            .collect::<Vec<_>>();
+        let config_path = if snapshot.file("mh.json").is_ok() { "mh.json" } else { "vmg.json" };
+        let config_bytes = snapshot.file(config_path)?;
+        let mut config: Value = serde_json::from_slice(config_bytes)?;
+        let project_type = domain::project::project_type(&config)?.to_owned();
+        let saved_layout = fs::read(root.join(super::audio_layout::FILE)).unwrap_or_default();
+        let layout = serde_json::from_slice(&saved_layout).ok()
+            .and_then(|layout| super::audio_layout::for_config(&layout, &config));
+        let needs_type = config.get("projectType").is_none();
+        config["projectType"] = json!(project_type);
+        for (path, bytes) in &mut inputs {
+            if needs_type && (path == "work/mh.json" || path == "work/vmg.json") { *bytes = serde_json::to_vec_pretty(&config)?; }
+        }
+        if let Some(document) = &document {
+            inputs.push(("work/document.json".into(), document.clone()));
+        }
+        let assets = Assets::open(root)?;
+        let mut references = serde_json::Map::new();
+        fn visit(value: &Value, refs: &mut serde_json::Map<String, Value>) {
+            if domain::values::original(value) {
+                refs.insert(value["$asset"].as_str().unwrap().into(), value.clone());
+            } else {
+                match value {
+                    Value::Object(map) => {
+                        for value in map.values() {
+                            visit(value, refs)
+                        }
                     }
-                }
-                Value::Array(values) => {
-                    for value in values {
-                        visit(value, refs)
+                    Value::Array(values) => {
+                        for value in values {
+                            visit(value, refs)
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
-    }
-    if let Some(bytes) = &document {
-        if let Ok(value) = serde_json::from_slice(bytes) {
-            visit(&value, &mut references);
+        if let Some(bytes) = &document {
+            if let Ok(value) = serde_json::from_slice(bytes) {
+                visit(&value, &mut references);
+            }
         }
+        for entry in assets.list().as_array().unwrap() {
+            let hash = domain::string(&entry["reference"]["$asset"])?;
+            let contains = |bytes: &[u8]| {
+                bytes
+                    .windows(hash.len())
+                    .any(|window| window == hash.as_bytes())
+            };
+            if snapshot.files.iter().any(|file| contains(&file.bytes))
+                || document.as_ref().is_some_and(|bytes| contains(bytes))
+            {
+                references.insert(hash.into(), entry["reference"].clone());
+            }
+        }
+        let original_paths = references
+            .keys()
+            .map(|hash| format!("originals/{hash}"))
+            .collect::<Vec<_>>();
+        payload_paths(
+            std::iter::once("manifest.json")
+                .chain(inputs.iter().map(|(path, _)| path.as_str()))
+                .chain(original_paths.iter().map(String::as_str)),
+        )?;
+        if inputs.len() + references.len() + 1 > MAX_ENTRIES {
+            bail!("Too many project files");
+        }
+        Ok(Self { root: root.into(), snapshot, saved_document, saved_layout, inputs, config_path,
+            config, project_type, layout, assets, references, original_paths })
     }
-    for entry in assets.list().as_array().unwrap() {
-        let hash = domain::string(&entry["reference"]["$asset"])?;
-        let contains = |bytes: &[u8]| {
-            bytes
-                .windows(hash.len())
-                .any(|window| window == hash.as_bytes())
+
+    #[cfg(feature = "auth")]
+    pub(crate) fn publication(root: &Path) -> Result<Self> {
+        Self::read(root, true)
+    }
+
+    pub(crate) fn ensure_current(&self) -> Result<()> {
+        let document = match fs::read(self.root.join("document.json")) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
         };
-        if snapshot.files.iter().any(|file| contains(&file.bytes))
-            || document.as_ref().is_some_and(|bytes| contains(bytes))
-        {
-            references.insert(hash.into(), entry["reference"].clone());
-        }
-    }
-    let original_paths = references
-        .keys()
-        .map(|hash| format!("originals/{hash}"))
-        .collect::<Vec<_>>();
-    payload_paths(
-        std::iter::once("manifest.json")
-            .chain(inputs.iter().map(|(path, _)| path.as_str()))
-            .chain(original_paths.iter().map(String::as_str)),
-    )?;
-    if inputs.len() + references.len() + 1 > MAX_ENTRIES {
-        bail!("Too many project files");
-    }
-    let mut zip = ZipWriter::new(writer);
-    let options = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Stored)
-        .last_modified_time(
-            zip::DateTime::from_date_and_time(2000, 1, 1, 0, 0, 0)
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?,
-        )
-        .unix_permissions(0o644);
-    let deflated = options.compression_method(CompressionMethod::Deflated).compression_level(Some(6));
-    let mut total = 0u64;
-    // ZIP32 without ZIP64 cannot address more than 4 GiB.
-    let mut count = |size: u64| -> Result<()> {
-        total += size;
-        if total > u64::from(u32::MAX) {
-            bail!("Project files exceed the 4 GiB ZIP32 format limit");
-        }
+        anyhow::ensure!(
+            self.snapshot.matches_workspace(&self.root)? && document == self.saved_document
+                && fs::read(self.root.join(super::audio_layout::FILE)).unwrap_or_default() == self.saved_layout,
+            "Current work changed while preparing the project; retry"
+        );
         Ok(())
-    };
-    let mut declarations = Vec::new();
-    for (path, bytes) in &inputs {
-        count(bytes.len() as u64)?;
-        declarations.push(json!({"path":path,"size":bytes.len(),"sha256":files::hash(bytes)}));
-        zip.start_file(path.as_str(), if bytes.len() >= 256 && super::assets::identify(bytes).is_err() { deflated } else { options })?;
-        zip.write_all(bytes)?;
     }
-    for (reference, path) in references.values().zip(&original_paths) {
-        let (file, size) = assets.open_original(reference)?;
-        count(size)?;
-        zip.start_file(path.as_str(), options)?;
+
+    #[cfg(feature = "auth")]
+    pub(crate) fn key(&self) -> Result<String> {
+        // Work files, sanitized document, portable audio layout and original
+        // hashes all contribute to the identity. Editor marker changes do not.
+        let document = self.inputs.iter().find(|(name, _)| name == "work/document.json")
+            .map(|(_, bytes)| files::hash(bytes));
+        Ok(files::hash(&serde_json::to_vec(&json!([
+            self.snapshot.hash, document, self.layout, self.original_paths,
+        ]))?))
+    }
+
+    #[cfg(feature = "auth")]
+    pub(crate) fn original_stamps(
+        &self,
+        verified: Option<&BTreeMap<String, files::ContentStamp>>,
+    ) -> Result<BTreeMap<String, files::ContentStamp>> {
+        self.references.iter().map(|(hash, reference)| {
+            let stamp = files::ContentStamp::read(&self.root.join(".mh/objects").join(hash))?;
+            if verified.is_some_and(|verified| verified.get(hash) != Some(&stamp)) {
+                self.assets.verify(reference)?;
+            }
+            Ok((hash.clone(), stamp))
+        }).collect()
+    }
+
+    fn write_original(reference: &Value, file: fs::File, size: u64, output: &mut impl Write) -> Result<String> {
         let mut contents = Hashing::new(file.take(size));
-        std::io::copy(&mut contents, &mut zip)?;
+        std::io::copy(&mut contents, output)?;
         let (written, sha256) = contents.finish();
-        if written != size || reference["$asset"] != sha256 {
-            bail!("Original integrity failure: {}", reference["name"]);
+        anyhow::ensure!(written == size && reference["$asset"] == sha256,
+            "Original integrity failure: {}", reference["name"]);
+        Ok(sha256)
+    }
+
+    pub(crate) fn write_archive<W: Write + Seek>(&self, writer: W) -> Result<W> {
+        let mut zip = ZipWriter::new(writer);
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored)
+            .last_modified_time(
+                zip::DateTime::from_date_and_time(2000, 1, 1, 0, 0, 0)
+                    .map_err(|error| anyhow::anyhow!("{error:?}"))?,
+            )
+            .unix_permissions(0o644);
+        let deflated = options.compression_method(CompressionMethod::Deflated).compression_level(Some(6));
+        let mut total = 0u64;
+        // ZIP32 without ZIP64 cannot address more than 4 GiB.
+        let mut count = |size: u64| -> Result<()> {
+            total += size;
+            if total > u64::from(u32::MAX) {
+                bail!("Project files exceed the 4 GiB ZIP32 format limit");
+            }
+            Ok(())
+        };
+        let mut declarations = Vec::new();
+        for (path, bytes) in &self.inputs {
+            count(bytes.len() as u64)?;
+            declarations.push(json!({"path":path,"size":bytes.len(),"sha256":files::hash(bytes)}));
+            zip.start_file(path.as_str(), if bytes.len() >= 256 && super::assets::identify(bytes).is_err() { deflated } else { options })?;
+            zip.write_all(bytes)?;
         }
-        declarations.push(json!({"path":path,"size":size,"sha256":sha256}));
+        for (reference, path) in self.references.values().zip(&self.original_paths) {
+            let (file, size) = self.assets.open_original(reference)?;
+            count(size)?;
+            zip.start_file(path.as_str(), options)?;
+            let sha256 = Self::write_original(reference, file, size, &mut zip)?;
+            declarations.push(json!({"path":path,"size":size,"sha256":sha256}));
+        }
+        let delivery = delivery_info(self.config_path, &self.config, self.snapshot.file("package.json").ok(), self.snapshot.file("pnpm-lock.yaml").ok(), Some(env!("CARGO_PKG_VERSION")))?;
+        // Delivery notes are archive metadata, not extra authored source files.
+        // Readers of older packages can derive the same reopen/dependency guidance.
+        let mut manifest = json!({"format":"mh-project","version":2,"projectType":self.project_type,"workState":"unverified","files":declarations,"delivery":delivery});
+        if let Some(layout) = &self.layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
+        zip.start_file("manifest.json", deflated)?;
+        zip.write_all(&serde_json::to_vec(&manifest)?)?;
+        let writer = zip.finish()?;
+        self.ensure_current()?;
+        Ok(writer)
     }
-    let delivery = delivery_info(config_path, &config, snapshot.file("package.json").ok(), snapshot.file("pnpm-lock.yaml").ok(), Some(env!("CARGO_PKG_VERSION")))?;
-    // Delivery notes are archive metadata, not extra authored source files.
-    // Readers of older packages can derive the same reopen/dependency guidance.
-    let mut manifest = json!({"format":"mh-project","version":2,"projectType":project_type,"workState":"unverified","files":declarations,"delivery":delivery});
-    if let Some(layout) = layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
-    zip.start_file("manifest.json", deflated)?;
-    zip.write_all(&serde_json::to_vec(&manifest)?)?;
-    let writer = zip.finish()?;
-    let after = match fs::read(root.join("document.json")) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
-    };
-    if Snapshot::read(root)?.hash != snapshot.hash || document != after {
-        bail!("Current work changed while preparing the project package; retry");
-    }
-    Ok(writer)
 }
+
+pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
+    ProjectFiles::read(root, false)?.write_archive(writer)
+}
+
 /// Packs into an unlinked temporary file under .tmp/, verified and rewound.
 pub fn collect_file(root: &Path) -> Result<fs::File> {
     let directory = root.join(".tmp");
@@ -727,6 +812,25 @@ pub fn collect(root: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "auth")]
+    #[test]
+    fn publication_keeps_legacy_documents_without_time_markers() -> Result<()> {
+        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/archive-tests");
+        fs::create_dir_all(&temporary)?;
+        let root = tempfile::tempdir_in(temporary)?;
+        let project = root.path().join("legacy");
+        super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
+        fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
+        files::atomic_json(&project.join("document.json"), &json!({"version":1,"revision":7}))?;
+
+        let bytes = ProjectFiles::publication(&project)?.write_archive(Cursor::new(Vec::new()))?.into_inner();
+        let package = inspect(&bytes)?;
+        let document: Value = serde_json::from_slice(&package.files["work/document.json"])?;
+        assert_eq!(document, json!({"version":1,"revision":0}));
+        assert_eq!(files::json(&project.join("document.json"))?["revision"], 7);
+        Ok(())
+    }
 
     #[test]
     fn standard_audio_rows_roundtrip_as_optional_metadata_without_source_changes() -> Result<()> {

@@ -1,5 +1,8 @@
 import {useCallback, useState} from 'react';
 import {ArrowLeft, Bookmark, Check, Copy, Download, FolderPlus, LogIn, Share2} from 'lucide-react';
+import {Button} from '@motionharness/ui/button';
+import {CornerFrame} from '@motionharness/ui/decoration';
+import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {Experience} from './Experience.js';
 import {useOperation, useResource} from './hooks.js';
@@ -17,7 +20,7 @@ export type DetailAccount = {userId?: string; identityKey?: string | number} | n
 function Detail({client, template, account, renderPrimary, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderPrimary?: DetailExtension; renderExtra?: DetailExtension; refresh: () => void}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal, readRequirements, saveRequirements} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
-  const [request, setRequest] = useState(() => readRequirements ? readRequirements(fixedUrl) ?? '' : readTemplateRequest(fixedUrl));
+  const [request, setRequest] = useState(() => readRequirements ? readRequirements(fixedUrl, template.versionId) ?? '' : readTemplateRequest(fixedUrl));
   const [copied, setCopied] = useState<'agent' | 'share' | 'command' | null>(null);
   const [clipboardFallback, setClipboardFallback] = useState<string | null>(null);
   const [local, setLocal] = useState(false);
@@ -36,7 +39,7 @@ function Detail({client, template, account, renderPrimary, renderExtra, refresh}
     sourceSha256: template.sourceSha256, manifestSha256: template.runtimeManifestSha256, signal}), [client, template]);
   const requireLogin = account === null ? requestLogin ?? (() => setLogin(true)) : undefined;
   if (login && account === null && renderLogin) {
-    return <><button data-telemetry-id="studio.community.detail.back-from-login" className="hub-text-link hub-back" onClick={() => setLogin(false)}><ArrowLeft size={14}/>{t('返回模板详情')}</button>
+    return <><Button variant="link" data-telemetry-id="studio.community.detail.back-from-login" className="hub-text-link hub-back" onClick={() => setLogin(false)}><ArrowLeft size={14}/>{t('返回模板详情')}</Button>
       {renderLogin(templateLink(template.id, template.versionNumber))}</>;
   }
   async function download() {
@@ -65,12 +68,12 @@ function Detail({client, template, account, renderPrimary, renderExtra, refresh}
   const command = openTemplateInStudioCommand(fixedUrl, request, powershell);
   const agentPrompt = templateAgentPrompt(fixedUrl, request, t);
   function openLocal() {
-    if (createLocal) createLocal({link: fixedUrl, requirements: request});
+    if (createLocal) createLocal({link: fixedUrl, versionId: template.versionId, requirements: request});
     else setLocal(value => !value);
   }
   return <><a className="hub-text-link hub-back" href={href('/templates/')}><ArrowLeft size={14}/>{t('全部模板')}</a>
-    <div className="hub-detail-layout"><div className="hub-detail-preview"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></div>
-      <aside className="hub-detail-info"><div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
+    <div className="hub-detail-layout"><CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
+      <CornerFrame asChild tone="neutral" surface><aside className="hub-detail-info"><div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
         <h1>{template.title}</h1>{template.author && <p className="hub-author">{t('作者')} <strong>{template.author}</strong></p>}<p className="hub-description">{template.description}</p>
         <dl className="hub-facts"><div><dt>{t('固定版本')}</dt><dd><code>{template.versionId}</code></dd></div>
           {runtime && <><div><dt>{t('画面尺寸')}</dt><dd>{runtime.context.settings.width} × {runtime.context.settings.height}</dd></div>
@@ -81,33 +84,33 @@ function Detail({client, template, account, renderPrimary, renderExtra, refresh}
         </dl>
         {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
         {renderPrimary?.(template, refresh)}
-        <label className="hub-template-request">{t('你想怎么改？')}<textarea data-telemetry-id="studio.community.detail.requirements" maxLength={4000} value={request} rows={3} onChange={event => {
+        <label className="hub-template-request">{t('你想怎么改？')}<Textarea data-telemetry-id="studio.community.detail.requirements" maxLength={4000} value={request} rows={3} onChange={event => {
           const value = event.target.value;
           setRequest(value);
-          if (saveRequirements) saveRequirements(fixedUrl, value);
+          if (saveRequirements) saveRequirements(fixedUrl, value, template.versionId);
           else storeTemplateRequest(fixedUrl, value);
           setCopied(null);
         }}/></label>
-        <button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-button-primary hub-download" onClick={() => void copy('agent', agentPrompt)}>{copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>} {t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}</button>
+        <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-download" onClick={() => void copy('agent', agentPrompt)}>{copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>} {t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}</Button>
         <p className="hub-local-note">{t('新建一个 Agent 会话，再粘贴。Agent 会在独立的新目录里创建工程。')}</p>
-        <button data-telemetry-id="studio.community.detail.create-local" className="hub-button" aria-expanded={createLocal ? undefined : local} onClick={openLocal}><FolderPlus size={16}/>{t('创建本地工程并打开…')}</button>
+        <Button variant="secondary" data-telemetry-id="studio.community.detail.create-local" className="hub-button" aria-expanded={createLocal ? undefined : local} onClick={openLocal}><FolderPlus size={16}/>{t('创建本地工程并打开…')}</Button>
         {local && <div className="hub-local-create">
           <p className="hub-local-note">{t('在 {0} 运行这条命令，然后在本地 Studio 中选择一个独立的新目录。', [powershell ? 'PowerShell' : t('终端')])}</p>
           <p className="hub-local-note">{t('如需登录，请在本地 Studio 授权。官网登录不会授予本机权限。')}</p>
-          <button data-telemetry-id="studio.community.detail.copy-command" className="hub-button" onClick={() => void copy('command', command)}><Copy size={15}/>{t(copied === 'command' ? '命令已复制' : '复制打开 Studio 命令')}</button>
+          <Button variant="outline" data-telemetry-id="studio.community.detail.copy-command" className="hub-button" onClick={() => void copy('command', command)}><Copy size={15}/>{t(copied === 'command' ? '命令已复制' : '复制打开 Studio 命令')}</Button>
           <a className="hub-text-link" href={href('/guide/#install')}>{t('安装或更新 MotionHarness')}</a>
         </div>}
-        {clipboardFallback && <label className="hub-template-request">{t('浏览器未能复制，请手动复制以下内容。')}<textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
-        <button data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-button hub-share" aria-pressed={saved} disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')} onClick={requireLogin ?? (() => void toggleFavorite())}><Bookmark size={15}/>{t(saved ? '取消收藏' : '收藏模板')}</button>
+        {clipboardFallback && <label className="hub-template-request">{t('浏览器未能复制，请手动复制以下内容。')}<Textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
+        <Button variant="outline" data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-button hub-share" aria-pressed={saved} disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')} onClick={requireLogin ?? (() => void toggleFavorite())}><Bookmark size={15}/>{t(saved ? '取消收藏' : '收藏模板')}</Button>
         {account && favorites.resource.kind === 'error' && <ErrorNotice error={favorites.resource.error} retry={favorites.reload}/>}
         <details className="hub-template-more"><summary>{t('更多操作')}</summary>
-          <button data-telemetry-id="studio.community.detail.download" className="hub-button" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>{requireLogin ? <LogIn size={15}/> : <Download size={15}/>} {t(requireLogin ? '登录后下载' : '下载原始模板')} <span>.vmg</span></button>
-          <button data-telemetry-id="studio.community.detail.copy-link" className="hub-button hub-share" onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={15}/> : <Share2 size={15}/>} {t(copied === 'share' ? '公开链接已复制' : '分享此版本')}</button>
+          <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>{requireLogin ? <LogIn size={15}/> : <Download size={15}/>} {t(requireLogin ? '登录后下载' : '下载原始模板')} <span>.vmg</span></Button>
+          <Button variant="outline" data-telemetry-id="studio.community.detail.copy-link" className="hub-button hub-share" onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={15}/> : <Share2 size={15}/>} {t(copied === 'share' ? '公开链接已复制' : '分享此版本')}</Button>
           {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
         </details>
         {operation.error != null && <ErrorNotice error={operation.error}/>}
         {renderExtra?.(template, refresh)}
-      </aside>
+      </aside></CornerFrame>
     </div></>;
 }
 

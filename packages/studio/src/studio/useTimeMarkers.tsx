@@ -8,6 +8,7 @@ import {instanceTree} from './instance-tree.js';
 import type {ProDestination} from './pro-navigation.js';
 import {TimeMarkerLane} from '../components/timeline/TimeMarkerLane.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
+import type {TimelineViewSource} from './TimelineView.js';
 import type {createStudioSession,MarkerSelection} from './session.js';
 import {createMarkerDragModel} from './marker-drag.js';
 import type {AiMarkerServices} from './ai-markers.js';
@@ -51,16 +52,20 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
   const emptyLane=useMemo(()=>[] as typeof timeMarkers,[]);
   const compactMarkers=useMemo(()=>displayMarkers.filter(marker=>marker.start!==undefined&&marker.origin!=='agent'),[displayMarkers]);
   const addFocusedMarker=()=>{const {markerInstanceId,playback}=session.read();return marker.addMarker({time:playback.time,...(markerInstanceId?{target:{kind:'instance' as const,instanceId:markerInstanceId}}:{})});};
-  const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps=false)=>
+  const timelineSource=useMemo<Pick<TimelineViewSource,'read'|'dispatch'>>(()=>({
+    read:()=>session.read().timeline,
+    dispatch:operation=>{session.dispatch({type:'timeline',operation});},
+  }),[session]);
+  const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps:boolean,timeline?:typeof timelineSource)=>
     <TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
-      layerNames={layerNames} revealLayer={reveal}
+      layerNames={layerNames} revealLayer={reveal} timeline={timeline}
       select={selectMarker} open={open??showMarker} leave={leaveMarker} drag={drag} locked={locked||moving||Boolean(markerCreation)} resolveOverlaps={resolveOverlaps}
       revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>;
   const renderMarkerLane = (view:TimelineGeometry, instanceId?:string,visible?:ReadonlySet<string>,includeHidden=false) =>{
     if(!showTimeline)return <></>;
     // Search can temporarily show unchecked rows without changing other timeline views.
     const hidden=instanceId!==undefined&&((visible&&!visible.has(instanceId))||!includeHidden&&hiddenTimelineInstances.includes(instanceId));
-    return renderMarkers(hidden?emptyLane:markerLanes.get(instanceId)??emptyLane,view,instanceId===undefined);
+    return renderMarkers(hidden?emptyLane:markerLanes.get(instanceId)??emptyLane,view,instanceId===undefined,timelineSource);
   };
   const renderCompactMarkers=(view:TimelineGeometry)=>renderMarkers(compactMarkers,view,true);
   return {...marker,timeMarkers,displayMarkers,addFocusedMarker,renderMarkerLane,renderCompactMarkers,

@@ -134,6 +134,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  const newHome=await fixture.run('studio','home','--no-browser','--first-install');
  assert.equal(newHome.status,'alreadyAcknowledged');
  await page.getByRole('button',{name:'工程菜单',exact:true}).click();
+ await page.locator('[data-project-menu-group="help"]').press('ArrowRight');
  await page.getByRole('menuitem',{name:'快速上手',exact:true}).click();
  await ready(page);
  await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@motionharness/ui/popover";
+import { CornerFrame } from "@motionharness/ui/decoration";
+import { FieldGroup } from "@motionharness/ui/field";
 
 export interface LocalFont {
   fullName: string;
@@ -61,7 +63,7 @@ export function LocalFontPicker({ disabled, contextKey, onChoose, onImport, quer
   const matching = fonts.filter(font => `${font.fullName} ${font.family} ${font.style}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   return <Popover open={open} onOpenChange={next => { if (!next && submitting.current) return; setOpen(next); if (!next) { epoch.current++; setLoading(false); setBusy(false); } }}>
     <PopoverTrigger asChild><Button data-telemetry-id="components.assets.local-font-picker.button.001" size="sm" variant="outline" disabled={disabled || busy} onClick={() => void load()}>{tr("本机字体")}</Button></PopoverTrigger>
-    <PopoverContent className="studio-asset-picker-popover" align="end">
+    <CornerFrame asChild tone="neutral" surface><FieldGroup asChild variant="inset"><PopoverContent className="studio-asset-picker-popover" align="end">
       <Input data-telemetry-id="assets.font.search" aria-label={tr("搜索本机字体")} placeholder={tr("搜索字体名称或样式")} value={search} onChange={event => setSearch(event.target.value)} />
       <p className="studio-field-description">{tr("选择后将字体原件保存到工程，便于重开和导出。")}</p>
       {error && <p role="alert">{tr(error)}</p>}
@@ -75,6 +77,6 @@ export function LocalFontPicker({ disabled, contextKey, onChoose, onImport, quer
       </div>
       {busy && <p role="status">{tr("正在导入字体…")}</p>}
       {onImport && <Button data-telemetry-id="components.assets.local-font-picker.button.003" variant="outline" size="sm" disabled={disabled || busy} onClick={() => { epoch.current++; setOpen(false); onImport(); }}>{tr("改用字体文件")}</Button>}
-    </PopoverContent>
+    </PopoverContent></FieldGroup></CornerFrame>
   </Popover>;
 }

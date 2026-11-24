@@ -31,12 +31,13 @@ async function assertVisiblePlayhead(page) {
   }
   assert(matches>=6,'the ruler must paint a head wider than the line at the current time');
 }
-async function projectMenu(page, item) {
+async function projectMenu(page, item, group) {
   const menu = page.locator('[data-slot="dropdown-menu-content"]');
   // Radix keeps a closed menu mounted during its exit animation. Wait for
   // that interaction to finish before opening the next menu.
   await menu.waitFor({state:'detached'});
   await control(page, 'topbar.project-menu').click();
+  if (group) await page.locator(`[data-project-menu-group="${group}"]`).press('ArrowRight');
   await control(page, item).click();
   await menu.waitFor({state:'detached'});
 }
@@ -169,7 +170,7 @@ test('Standard shares project chrome, switches and retains its theme and changes
   await chooseLanguage('language.zh-cn', '工程菜单');
   await page.setViewportSize({width:640, height:800});
   await screenshot(page, 'narrow.png');
-  await projectMenu(page, 'project.settings');
+  await projectMenu(page, 'project.settings', 'project');
   await page.locator('dl.standard-project-facts').waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
@@ -208,7 +209,7 @@ test('Standard explains project types, opens Pro creation and exposes shared his
     submitted = route.request().postDataJSON();
     await route.fulfill({status:400, contentType:'application/json', body:JSON.stringify({error:'UI verification: creation intercepted'})});
   });
-  await projectMenu(page, 'project.create-pro');
+  await projectMenu(page, 'project.create-pro', 'new');
   const dialog = page.getByRole('dialog', {name:'新建工程', exact:true});
   await dialog.waitFor();
   assert.equal((await dialog.getByRole('combobox', {name:'工程类型', exact:true}).innerText()).trim(), 'Pro');
@@ -227,7 +228,7 @@ test('Standard explains project types, opens Pro creation and exposes shared his
   await projectMenu(page, 'project.history');
   await page.locator('.studio-unified-history').waitFor();
   assert(await page.getByLabel('Checkpoint label', {exact:true}).isVisible());
-  await projectMenu(page, 'project.settings');
+  await projectMenu(page, 'project.settings', 'project');
   const facts = page.locator('dl.standard-project-facts');
   await facts.waitFor();
   const details = await facts.innerText();

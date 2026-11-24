@@ -72,6 +72,7 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   const manager=page.getByRole('dialog',{name:'Automatic marker sync',exact:true});
   const openManager=async()=>{
    await page.getByRole('button',{name:'Project menu',exact:true}).click();
+   await page.locator('[data-project-menu-group="settings"]').press('ArrowRight');
    await page.getByRole('menuitem',{name:/^(Automatic marker sync|Reconnect marker sync)…$/}).click();
    await manager.waitFor();
   };

@@ -1,8 +1,12 @@
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useEffect,useId,useRef,useState } from "react";
-import { Dialog,DialogContent,DialogTitle,DialogDescription } from "@motionharness/ui/dialog";
+import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@motionharness/ui/dialog";
 import { Button } from "@motionharness/ui/button";
 import { Select,SelectTrigger,SelectValue,SelectContent,SelectItem } from "@motionharness/ui/select";
+import { CornerFrame } from "@motionharness/ui/decoration";
+import { Field,FieldControl,FieldDescription,FieldGroup,FieldHeader,FieldLabel } from "@motionharness/ui/field";
+import { ActionBar } from "@motionharness/ui/action-bar";
+import { FileArchive,FolderOpen } from "lucide-react";
 import type { StudioProjectType } from "../workspace/ProjectTypeInfo.js";
 export type ProjectLaunchMode="open"|"create"|"import";
 export type PickLocalPath=(kind:"directory"|"destination"|"vmg"|"file",english:boolean)=>Promise<{path:string|null}>;
@@ -34,25 +38,31 @@ export function ProjectLaunchDialog({mode,close,launch,navigate,pickPath,returnF
   }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
   finally{busy.current=false;setSelecting(false);}
  };
- return <Dialog open={mode!==null} onOpenChange={open=>{if(!open&&!busy.current)close();}}><DialogContent returnFocusTo={returnFocusTo} showCloseButton={!locked} onEscapeKeyDown={event=>{if(busy.current)event.preventDefault();}} onInteractOutside={event=>{if(busy.current)event.preventDefault();}}>
-  <DialogTitle>{template?(english?"Create and open":"创建并打开"):text(title)}</DialogTitle><DialogDescription>{description}</DialogDescription>
-  <form className="studio-project-launch" onSubmit={event=>{
+ return <Dialog open={mode!==null} onOpenChange={open=>{if(!open&&!busy.current)close();}}>
+  <CornerFrame asChild tone="neutral" surface><DialogContent className="studio-project-launch-dialog" returnFocusTo={returnFocusTo} showCloseButton={!locked} onEscapeKeyDown={event=>{if(busy.current)event.preventDefault();}} onInteractOutside={event=>{if(busy.current)event.preventDefault();}}>
+  <DialogHeader><DialogTitle>{template?copy("创建并打开","Create and open"):text(title)}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+  <FieldGroup variant="inset" asChild><form className="studio-project-launch" onSubmit={event=>{
     event.preventDefault();if(!mode||busy.current||!directory||mode==="import"&&!packagePath)return;
     busy.current=true;setPending(true);setError("");void launch({operation:mode,directory,...(mode==="import"?{packagePath}:{}),...(mode==="create"?{projectType:selectedType}:{})})
       .then(result=>navigate(result.url)).catch(cause=>setError(cause instanceof Error?cause.message:String(cause))).finally(()=>{busy.current=false;setPending(false);});
   }}>
-   {mode==="create"&&!template&&<div><label htmlFor={typeId}>{copy("工程类型","Project type")}</label><Select value={selectedType} onValueChange={value=>setSelectedType(value as StudioProjectType)} disabled={locked}><SelectTrigger data-telemetry-id="components.history.project-launch-dialog.type" id={typeId} aria-label={copy("工程类型","Project type")}><SelectValue/></SelectTrigger><SelectContent><SelectItem data-telemetry-id="components.history.project-launch-dialog.type.standard" value="standard">Standard</SelectItem><SelectItem data-telemetry-id="components.history.project-launch-dialog.type.pro" value="pro">Pro</SelectItem></SelectContent></Select></div>}
-   {mode==="import"&&<div className="studio-project-path">
-    <Button data-telemetry-id="project.launch.package" type="button" variant="outline" disabled={locked} onClick={()=>void choose("vmg")}>{copy("选择 .vmg 文件…","Choose .vmg file…")}</Button>
-    {packagePath&&<span>{packagePath}</span>}
-   </div>}
-   <div className="studio-project-path">
-    <Button data-telemetry-id="project.launch.directory" type="button" variant="outline" disabled={locked} onClick={()=>void choose(mode==="open"?"directory":"destination")}>{mode==="open"?copy("选择工程文件夹…","Choose project folder…"):copy("选择保存位置…","Choose save location…")}</Button>
-    {directory&&<span>{directory}</span>}
-   </div>
+   {mode==="create"&&!template&&<Field layout="stacked">
+    <FieldHeader><FieldLabel htmlFor={typeId}>{copy("工程类型","Project type")}</FieldLabel></FieldHeader>
+    <FieldControl><Select value={selectedType} onValueChange={value=>setSelectedType(value as StudioProjectType)} disabled={locked}><SelectTrigger data-telemetry-id="components.history.project-launch-dialog.type" id={typeId}><SelectValue/></SelectTrigger><SelectContent><SelectItem data-telemetry-id="components.history.project-launch-dialog.type.standard" value="standard">Standard</SelectItem><SelectItem data-telemetry-id="components.history.project-launch-dialog.type.pro" value="pro">Pro</SelectItem></SelectContent></Select></FieldControl>
+   </Field>}
+   {mode==="import"&&<Field layout="stacked">
+    <FieldHeader><span data-slot="field-label">{copy("工程包","Project package")}</span></FieldHeader>
+    <FieldControl><Button data-telemetry-id="project.launch.package" type="button" variant="outline" disabled={locked} onClick={()=>void choose("vmg")}><FileArchive/>{copy("选择 .vmg 文件…","Choose .vmg file…")}</Button></FieldControl>
+    {packagePath&&<FieldDescription>{packagePath}</FieldDescription>}
+   </Field>}
+   <Field layout="stacked">
+    <FieldHeader><span data-slot="field-label">{mode==="open"?copy("工程目录","Project directory"):copy("保存位置","Save location")}</span></FieldHeader>
+    <FieldControl><Button data-telemetry-id="project.launch.directory" type="button" variant="outline" disabled={locked} onClick={()=>void choose(mode==="open"?"directory":"destination")}><FolderOpen/>{mode==="open"?copy("选择工程文件夹…","Choose project folder…"):copy("选择保存位置…","Choose save location…")}</Button></FieldControl>
+    {directory&&<FieldDescription>{directory}</FieldDescription>}
+   </Field>
    {selecting&&<p role="status">{copy("请在系统窗口中完成选择…","Complete your selection in the system dialog…")}</p>}
    {pending&&<p role="status">{text("正在准备工程与依赖，完成后将切换页面…")}</p>}{error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
-   <div className="studio-table-actions"><Button data-telemetry-id="components.history.project-launch-dialog.button.001" type="submit" disabled={locked||!directory||mode==="import"&&!packagePath}>{template?copy("创建并打开","Create and open"):text(title)}</Button><Button data-telemetry-id="components.history.project-launch-dialog.button.002" type="button" variant="ghost" disabled={locked} onClick={close}>{text("取消")}</Button></div>
-  </form>
- </DialogContent></Dialog>;
+   <ActionBar><Button data-telemetry-id="components.history.project-launch-dialog.button.002" type="button" variant="ghost" disabled={locked} onClick={close}>{text("取消")}</Button><Button data-telemetry-id="components.history.project-launch-dialog.button.001" type="submit" disabled={locked||!directory||mode==="import"&&!packagePath}>{template?copy("创建并打开","Create and open"):text(title)}</Button></ActionBar>
+  </form></FieldGroup>
+ </DialogContent></CornerFrame></Dialog>;
 }

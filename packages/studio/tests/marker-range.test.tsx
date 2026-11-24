@@ -20,7 +20,7 @@ beforeEach(()=>{
  vi.stubGlobal('matchMedia',()=>({matches:true}));
  vi.stubGlobal('CSS',{escape:(value:string)=>value});
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 
 function setup({duration=30,start=1,end,creating=false,width=900,pixelsPerSecond=100}:{duration?:number;start?:number;end?:number;creating?:boolean;width?:number;pixelsPerSecond?:number}={}){
  const schema=discoverComposition(defineComposition({id:'range',width:100,height:100,duration,fps:30,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
@@ -35,7 +35,7 @@ function setup({duration=30,start=1,end,creating=false,width=900,pixelsPerSecond
   const view=useSyncExternalStore(timeline.subscribe,source.read,source.read);
   const markers=listCompositionMarkers(saved,schema);
   return <StudioThemeProvider><MarkerRangeProvider timeline={source} project={draft=>listCompositionMarkers(editCompositionMarkers(saved,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:saved.revision}),schema)[0]}>
-   <TimeMarkerLane markers={markers} selected={[]} view={view} resolveOverlaps select={()=>{}} open={()=>{}} draft={creating&&open?{time:start,number:1,color:'#169cff'}:undefined}/>
+   <TimeMarkerLane markers={markers} selected={[]} view={view} timeline={source} resolveOverlaps select={()=>{}} open={()=>{}} draft={creating&&open?{time:start,number:1,color:'#169cff'}:undefined}/>
    {open&&(creating?<PointNote pending={{time:start,number:1,color:'#169cff'}} locked={false} submit={submit} onCancelPending={()=>setOpen(false)}/>:<MarkerQuickEdit marker={markers[0]} anchor={{id:'note',x:300,y:300}} types={{}} revision={saved.revision} locked={false} command={command} close={()=>setOpen(false)}/>) }
   </MarkerRangeProvider></StudioThemeProvider>;
  }
@@ -84,6 +84,28 @@ it('reveals the full initial range near the visible right edge without shortenin
  const f=setup({start:8.5});fireEvent.click(f.range());
  expect((f.endInput() as HTMLInputElement).value).toBe('11.5');const view=f.timeline.read().view;
  expect(view.scroll).toBeGreaterThan(0);expect(11.5*view.pixelsPerSecond-view.scroll).toBeLessThan(view.width);expect(8.5*view.pixelsPerSecond-view.scroll).toBeGreaterThanOrEqual(0);expect(f.command).not.toHaveBeenCalled();
+});
+
+it('extends a draft under a stationary pointer at the zoomed edge and stops scrolling on cancellation',()=>{
+ vi.useFakeTimers();
+ vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
+ const f=setup({creating:true,width:400});
+ const lane=f.container.querySelector('[data-time-markers]')!;
+ lane.getBoundingClientRect=()=>({left:0,width:400} as DOMRect);
+ fireEvent.click(f.range());
+ const end=f.endInput() as HTMLInputElement,originalEnd=Number(end.value);
+ const handle=lane.querySelector('[data-marker-range-draft]')!;
+ fireEvent.pointerDown(handle,{button:0,clientX:originalEnd*100});
+ fireEvent.pointerMove(window,{clientX:398});
+ act(()=>vi.advanceTimersByTime(64));
+ const scroll=f.timeline.read().view.scroll;
+ expect(scroll).toBeGreaterThan(0);
+ expect(Number(end.value)).toBeCloseTo((scroll+398)/100,10);
+ fireEvent.keyDown(window,{key:'Escape'});
+ act(()=>vi.advanceTimersByTime(64));
+ expect(f.timeline.read().view.scroll).toBe(scroll);
+ expect(Number(end.value)).toBe(originalEnd);
+ expect(f.submit).not.toHaveBeenCalled();
 });
 
 it('rejects empty, reversed and out-of-project input without saving and can retry corrected input',async()=>{

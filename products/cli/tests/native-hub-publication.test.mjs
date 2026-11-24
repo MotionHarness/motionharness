@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
-import {readFile,writeFile,access} from 'node:fs/promises';
+import {readFile,writeFile,access,cp,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {PNG} from 'pngjs';
@@ -10,8 +10,9 @@ import {unzipSync} from 'fflate';
 import {nativeFixture,execute} from './native-harness.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const submissionId='existing-receipt';
-const templateId='template-one',versionId='pinned-one';
+const templateId='qXD96Wq4',versionId='R9ipT3mn';
+const idAlphabet='23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+const publicId=()=> 'R'+Array.from(randomBytes(7),value=>idAlphabet[value%idAlphabet.length]).join('');
 const epoch='receipt-epoch';
 const token = generation => 'mh_cli_'+generation.toString().padStart(43,'x');
 const now = () => Math.floor(Date.now()/1000);
@@ -46,14 +47,17 @@ async function hubFixture(t,f) {
     }
     if(path==='/v1/hub/templates/'+templateId+'/favorite') return reply({saved:true});
     if(path==='/v1/hub/submissions'){
+      if(req.method==='GET'){
+        return reply({items:[...state.receipts].filter(([key])=>key.startsWith(state.owner+':')).map(([,item])=>item)});
+      }
       const key=req.headers['idempotency-key'];
       const input=JSON.parse(body);
       state.calls.push({key,owner:state.owner,input});
       if(state.rejectMetadata){state.rejectMetadata=false;return reply({error:'invalid_metadata',hint:'Check license metadata'},400);}
       const identity=state.owner+':'+key;
       if(!state.receipts.has(identity)){
-        const id=submissionId+'-'+(state.receipts.size+1);
-        state.receipts.set(identity,{id,state:'uploading',title:input.title,job:{phase:'queued'}});
+        const id=publicId();
+        state.receipts.set(identity,{id,templateId,state:'uploading',title:input.title,job:{phase:'queued'}});
       }
       if(state.loseCreate){state.loseCreate=false;state.dropCounts++;req.socket.destroy();return;}
       return reply(state.receipts.get(identity));
@@ -75,7 +79,7 @@ async function hubFixture(t,f) {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://localhost:'+server.address().port;
   t.after(()=>new Promise(resolve=>server.close(resolve)));
-  Object.assign(f.env,{MH_AUTH_DIR:join(f.root,'auth'),MH_API_BASE_URL:origin,MH_HUB_SITE_URL:origin});
+  Object.assign(f.env,{MH_AUTH_DIR:join(f.root,'auth'),MH_SETTINGS_DIR:join(f.root,'settings'),MH_API_BASE_URL:origin,MH_HUB_SITE_URL:origin});
   const login=async()=>{
     await f.run('auth','login','--no-wait');
     return await f.run('auth','wait');
@@ -112,12 +116,13 @@ test('fixed link import and interrupted CLI submission share the original accoun
   assert.equal(hub.state.downloads,1);
   await assert.rejects(access(join(f.root,'stale')),{code:'ENOENT'});
 
-  const args=['hub','submit',pkg,'--title','Fixture','--license','MIT','--no-wait'];
+  const args=['hub','submit',pkg,'--title','Fixture','--no-wait'];
   hub.state.loseCreate=true;hub.state.loseComplete=true;
   await assert.rejects(f.run(...args),/network_error/);
   await assert.rejects(f.run(...args),/network_error/);
   const submitted=await f.run(...args);
   assert.equal(submitted.submission.state,'pending_review');
+  assert.ok(hub.state.calls.every(call=>call.input.license==='MIT'));
   assert.equal(hub.state.dropCounts,2);
   assert.equal(hub.state.receipts.size,1);
   assert.equal(new Set(hub.state.calls.map(call=>call.key)).size,1);
@@ -150,10 +155,10 @@ const orientedPhoto = () => {
   return Buffer.concat([encoded.subarray(0,2),header,metadata,encoded.subarray(2)]);
 };
 
-test('publication snapshot restores media and survives policy rejection, reopening and ambiguous receipt', {timeout:180000},async t=>{
+test('publication preserves source media and survives policy rejection, reopening and ambiguous receipt', {timeout:180000},async t=>{
   const f=await nativeFixture(t,'hub-publish');
   const hub=await hubFixture(t,f);
-  await hub.login();
+  const auth=await hub.login();
   const source=join(f.root,'source');
   await f.run('new',source);
   const original=photo(450,380);
@@ -166,56 +171,66 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   await writeFile(join(source,'mh.json'),JSON.stringify({...config,width:96,height:64,duration:1,fps:10,audio:[{src:'tone.wav',volume:1}]}));
   await writeFile(join(source,'src/scene.js'),"import photo from '../photo.png'; export default ({root})=>{const img=document.createElement('img');img.src=photo;img.style.cssText='width:100%;height:100%;object-fit:contain';root.append(img);return {async prepareFrame(){await img.decode()},dispose(){img.remove()}}}");
   const item=await draft(f,'create',{source});
-  const byPath=(item,path)=>item.inspection.items.find(x=>x.path===path);
-  assert.equal(item.inspection.limitConfirmed,true);
-  assert.equal(item.inspection.limitBytes,300*1024*1024);
-  assert.ok(byPath(item,'photo.png').optimizable);
-  assert.ok(byPath(item,'tone.wav').optimizable);
-  await draft(f,'process',{...ref(item),items:[{path:'photo.png',action:'optimize',maxEdge:256},{path:'tone.wav',action:'optimize'},{path:'oriented.jpg',action:'optimize',maxEdge:128}]});
-  const ready=()=>f.until(async()=>{
-    const value=await draft(f,'get',{id:item.id});
-    return value.task?.status==='running'?null:value;
-  },'media preparation completed',60_000);
-  const optimized=await ready();
-  assert.equal(optimized.task.status,'completed',JSON.stringify(optimized.task));
-  assert.ok(optimized.inspection.packageBytes<item.inspection.packageBytes);
-  assert.match(optimized.task.results.find(entry=>entry.path==='oriented.jpg').reason,/EXIF/);
-  assert.deepEqual(await readFile(join(optimized.directory,'oriented.jpg')),oriented);
-  assert.equal(byPath(optimized,'photo.png').modified,true);
-  assert.ok(Math.abs(PNG.sync.read(await readFile(join(optimized.directory,'photo.png'))).data[3]-128)<=1);
-  assert.deepEqual(await readFile(join(source,'photo.png')),original);
-  await draft(f,'restore',{...ref(optimized),path:'photo.png'});
-  const restored=await ready();
-  assert.equal(restored.task.status,'completed',JSON.stringify(restored.task));
-  assert.equal(byPath(restored,'photo.png').modified,false);
-  assert.deepEqual(await readFile(join(restored.directory,'photo.png')),original);
-  await assert.rejects(draft(f,'metadata',{...ref(optimized),metadata:{title:'old'}}),/changed/);
+  assert.equal(item.directory,source);
+  assert.equal(item.inspection,undefined);
+  await assert.rejects(access(join(f.env.MH_SETTINGS_DIR,'publication-drafts',item.id,'working')),{code:'ENOENT'});
+  await assert.rejects(access(join(f.env.MH_SETTINGS_DIR,'publication-drafts',item.id,'packages')),{code:'ENOENT'});
+  const inspected=await draft(f,'inspect',ref(item));
+  assert.equal(inspected.inspection.limitConfirmed,true);
+  assert.equal(inspected.inspection.limitBytes,300*1024*1024);
+  assert.deepEqual(await readFile(join(inspected.directory,'photo.png')),original);
+  assert.deepEqual(await readFile(join(inspected.directory,'oriented.jpg')),oriented);
+  const metadata=await draft(f,'metadata',{...ref(inspected),metadata:{title:'Verified',license:'invalid example'}});
+  await assert.rejects(draft(f,'metadata',{...ref(item),metadata:{title:'old'}}),/changed/);
 
-  const metadata=await draft(f,'metadata',{...ref(restored),metadata:{title:'Verified',license:'invalid example'}});
   const verified=await draft(f,'preview',ref(metadata));
   assert.equal(verified.verification.packageBytes,verified.inspection.packageBytes);
-  assert.match(verified.studioUrl,/\/s\//);
+  assert.equal(verified.inspection.key,inspected.inspection.key);
   assert.equal((await fetch(verified.evidenceUrl)).headers.get('content-type'),'image/png');
+  const samePreview=await draft(f,'preview',ref(verified));
+  assert.equal(samePreview.previewToken,verified.previewToken);
+  const home=await f.run('studio','home','--no-browser');
+  const frame=await request(home.url,'publish/frame',{...ref(verified),previewToken:verified.previewToken,time:0.2});
+  assert.equal(frame.ok,true);
+  assert.equal(frame.data.cover.key,verified.inspection.key);
+  const scene=join(verified.directory,'src','scene.js');
+  const edited=(await readFile(scene,'utf8'))+'\n// new publication content\n';
+  await writeFile(scene,edited);
+  const changed=await draft(f,'preview',ref(verified));
+  assert.notEqual(changed.inspection.key,verified.inspection.key);
+  assert.equal(changed.cover,undefined);
   hub.state.limit=1;
-  await assert.rejects(draft(f,'freeze',ref(verified)),/upload size limit/);
+  await assert.rejects(draft(f,'freeze',ref(changed)),/upload size limit/);
   hub.state.limit=null;
-  const frozen=await draft(f,'freeze',ref(verified));
+  const frozen=await draft(f,'freeze',ref(changed));
   assert.equal(frozen.inspection.limitConfirmed,false);
-  assert.equal(frozen.frozen.sha256,verified.verification.sha256);
+  assert.equal(frozen.frozen.sha256,changed.verification.sha256);
+  await writeFile(scene,edited+'\n// newer content than the confirmed package\n');
+  await assert.rejects(draft(f,'submit',ref(frozen)),/Project changed/);
+  assert.equal(hub.state.receipts.size,0);
+  await writeFile(scene,edited);
   hub.state.rejectMetadata=true;
   await assert.rejects(draft(f,'submit',ref(frozen)),/invalid_metadata|Check license metadata/);
-  const corrected=await draft(f,'metadata',{...ref(frozen),metadata:{license:'MIT'}});
+  const corrected=await draft(f,'metadata',{...ref(frozen),metadata:{license:''}});
+  const afterMetadata=await draft(f,'preview',ref(corrected));
+  assert.equal(afterMetadata.previewToken,changed.previewToken);
+  assert.equal(afterMetadata.inspection.key,changed.inspection.key);
   const frozenAgain=await draft(f,'freeze',ref(corrected));
   hub.state.loseComplete=true;
   await assert.rejects(draft(f,'submit',ref(frozenAgain)),/network_error/);
+  await writeFile(scene,edited+'\n// changed after the request was pinned\n');
+  const inspectedDuringRetry=await draft(f,'inspect',ref(frozenAgain));
+  assert.equal(inspectedDuringRetry.frozen.sha256,frozenAgain.frozen.sha256);
   const received=await draft(f,'submit',ref(frozenAgain));
   assert.equal(received.submission.state,'pending_review');
+  assert.equal(hub.state.calls.at(-1).input.license,'MIT');
   assert.equal(hub.state.receipts.size,1);
   assert.equal(hub.state.calls.at(-2).key,hub.state.calls.at(-1).key);
   assert.equal(sha(hub.state.uploaded),received.frozen.sha256);
   const contents=unzipSync(hub.state.uploaded);
   assert.deepEqual(Buffer.from(contents['work/photo.png']),original);
-  assert.ok(contents['work/tone.wav'].length<(await readFile(join(source,'tone.wav'))).length);
+  assert.deepEqual(Buffer.from(contents['work/oriented.jpg']),oriented);
+  assert.deepEqual(Buffer.from(contents['work/tone.wav']),await readFile(join(source,'tone.wav')));
   const reopened=join(f.root,'reopened'),snapshot=join(f.root,'submitted.vmg');
   await writeFile(snapshot,hub.state.uploaded);
   await f.run('unpack',snapshot,reopened);
@@ -224,9 +239,44 @@ test('publication snapshot restores media and survives policy rejection, reopeni
   const rendered=await readFile(video);
   assert.equal(rendered.subarray(0,4).toString(),'RIFF');
   assert.ok(rendered.subarray(44).some(value=>value!==0),'exported audio has a non-silent mix');
+
+  const serverReceipt=[...hub.state.receipts.values()][0];
+  serverReceipt.state='rejected';
+  serverReceipt.reviewReason='Add artwork credit.';
+  const scope={accountId:auth.user.id,credentialId:auth.credential.id};
+  const status=await request(home.url,'publish/status',{...ref(received),...scope});
+  assert.equal(status.data.submission.state,'rejected');
+  const resultsUrl=new URL('api/hub/submissions',home.url);
+  resultsUrl.search=new URLSearchParams({...scope,includeReviewReceipts:'true'});
+  const results=await (await fetch(resultsUrl)).json();
+  assert.deepEqual(results.localDrafts,{[received.submission.id]:received.id});
+  assert.deepEqual(results.readReviewIds,[]);
+  const marked=await request(home.url,'hub/review-read',{...scope,id:received.submission.id});
+  assert.equal(marked.ok,true,JSON.stringify(marked.data));
+  assert.deepEqual((await (await fetch(resultsUrl)).json()).readReviewIds,[received.submission.id]);
+  await f.run('auth','logout');
+  hub.state.owner='author-b';
+  const second=await hub.login();
+  resultsUrl.search=new URLSearchParams({accountId:second.user.id,credentialId:second.credential.id,includeReviewReceipts:'true'});
+  const secondResults=await (await fetch(resultsUrl)).json();
+  assert.deepEqual(secondResults,{items:[],readReviewIds:[],localDrafts:{}});
+  const stale=await request(home.url,'publish/next-version',{...ref(received),accountId:second.user.id,credentialId:second.credential.id});
+  assert.equal(stale.ok,false);
+  assert.match(JSON.stringify(stale.data),/another account/);
+  await f.run('auth','logout');
+  hub.state.owner='author-a';
+  const renewed=await hub.login();
+  const next=await request(home.url,'publish/next-version',{...ref(received),accountId:renewed.user.id,credentialId:renewed.credential.id});
+  assert.equal(next.ok,true,JSON.stringify(next.data));
+  assert.notEqual(next.data.id,received.id);
+  assert.equal(next.data.source,received.directory);
+  assert.equal(next.data.directory,source);
+  assert.equal(next.data.metadata.templateId,received.submission.templateId);
+  assert.deepEqual(await readFile(join(next.data.directory,'src/scene.js')),await readFile(scene));
+  assert.equal((await draft(f,'get',{id:received.id})).frozen.sha256,sha(hub.state.uploaded));
 });
 
-test('supported MP4 compression keeps browser frame seeking and export on the reopened package', {
+test('original MP4 supports frame seeking and export on the reopened publishing package', {
   skip:process.platform!=='darwin',timeout:120000,
 },async t=>{
   const f=await nativeFixture(t,'hub-video');
@@ -250,27 +300,20 @@ export default ({root})=>{
   })},dispose(){video.remove()}};
 }`);
   const initial=await draft(f,'create',{source});
-  const request=await draft(f,'process',{...ref(initial),items:[{path:'clip.mp4',action:'optimize'}]});
-  assert.equal(request.task.status,'running');
-  const ready=await f.until(async()=>{
-    const value=await draft(f,'get',{id:initial.id});return value.task?.status==='running'?null:value;
-  },'native H.264 compression',60_000);
-  assert.equal(ready.task.status,'completed',JSON.stringify(ready.task));
-  assert.equal(ready.task.results[0].status,'changed',JSON.stringify(ready.task));
-  assert.ok(ready.task.results[0].beforeBytes > ready.task.results[0].afterBytes);
-  const verified=await draft(f,'preview',ref(ready));
-  assert.equal(verified.verification.packageBytes,ready.inspection.packageBytes);
+  const verified=await draft(f,'preview',ref(initial));
+  assert.equal(verified.verification.packageBytes,verified.inspection.packageBytes);
+  assert.deepEqual(await readFile(join(initial.directory,'clip.mp4')),await readFile(clip));
   const frames=PNG.sync.read(Buffer.from(await (await fetch(verified.evidenceUrl)).arrayBuffer()));
   assert.ok(frames.data.some((value,index)=>index%4!==3&&value<40),'reopened frames were actually rendered');
   const out=join(f.root,'video-export.mp4');
-  await f.run('render',out,'--project',ready.directory);
+  await f.run('render',out,'--project',initial.directory);
   const result=await execute(f.env.MH_FFPROBE??'ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=nb_frames,duration','-of','json',out],f.env,f.root);
   const [stream]=JSON.parse(result).streams;
   assert.equal(Number(stream.nb_frames),10);
   assert.equal(Number(stream.duration),1);
 });
 
-test('managed media replacement updates JSON references, excludes old bytes and preserves opaque source references', {
+test('publishing preserves managed and source references and omits author markers from the upload package', {
   timeout:120000,
 },async t=>{
   const f=await nativeFixture(t,'hub-managed-refs');
@@ -288,51 +331,142 @@ test('managed media replacement updates JSON references, excludes old bytes and 
   }]}),'--project',source);
   assert.ok(marker);
   const item=await draft(f,'create',{source});
-  assert.equal(item.removedAuthorMarkers,1);
-  const key='originals/'+asset.$asset,opaquePath='originals/'+opaque.$asset;
-  assert.match(item.inspection.items.find(item=>item.path===opaquePath).issue,/asset-logic\.js/);
-  assert.equal(item.inspection.items.find(item=>item.path===key).name,'original.png');
-  const alternate=join(f.root,'third-image.png');
-  await writeFile(alternate,photo(80,60));
-  await draft(f,'process',{...ref(item),items:[{path:key,action:'replace',source:alternate}]});
-  const result=await f.until(async()=>{
-    const value=await draft(f,'get',{id:item.id});return value.task?.status==='running'?null:value;
-  },'managed replacement');
-  assert.equal(result.task.status,'completed',JSON.stringify(result.task));
-  assert.equal(result.inspection.items.some(item=>item.path===key),false);
-  const json=JSON.parse(await readFile(join(result.directory,'asset-defaults.json'),'utf8'));
-  assert.notEqual(json.primary.$asset,asset.$asset);
-  assert.equal(json.aliases[0].$asset,json.primary.$asset);
-  assert.equal((await access(join(result.directory,'.mh','objects',asset.$asset)).then(()=>true,()=>false)),false);
-  assert.match(await readFile(opaqueFile,'utf8'),new RegExp(opaque.$asset));
+  const inspected=await draft(f,'inspect',ref(item));
+  const contents=unzipSync(await readFile(join(f.env.MH_SETTINGS_DIR,'publication-drafts',item.id,'packages',inspected.inspection.key,'project.vmg')));
+  const json=JSON.parse(Buffer.from(contents['work/asset-defaults.json']).toString());
+  assert.deepEqual(json,{primary:asset,aliases:[asset]});
+  assert.deepEqual(Buffer.from(contents['originals/'+asset.$asset]),await readFile(original));
+  assert.deepEqual(Buffer.from(contents['originals/'+opaque.$asset]),await readFile(replacement));
+  assert.match(Buffer.from(contents['work/src/asset-logic.js']).toString(),new RegExp(opaque.$asset));
   const originalDoc=JSON.parse(await readFile(join(source,'document.json'),'utf8'));
-  const draftDoc=JSON.parse(await readFile(join(result.directory,'document.json'),'utf8'));
+  const draftDoc=JSON.parse(Buffer.from(contents['work/document.json']).toString());
   assert.equal(originalDoc.timeMarkers['author-practice'].label,'Private author note');
   assert.deepEqual(draftDoc.timeMarkers,{});
 });
 
-test('cancelling a running media preparation prevents late results replacing the newer draft', {
-  timeout:60000,skip:process.platform==='win32',
-},async t=>{
-  const f=await nativeFixture(t,'hub-cancel-processing');
+test('legacy drafts resume with their saved project and discard obsolete media state', {timeout:90000},async t=>{
+  const f=await nativeFixture(t,'hub-legacy-draft');
   await hubFixture(t,f);
-  const shim=join(f.root,'slow-ffmpeg'),entered=join(f.root,'ffmpeg-entered');
-  await writeFile(shim,'#!/bin/sh\nprintf started > "$MH_TEST_OPTIMIZE_ENTERED"\nsleep 30\n',{mode:0o755});
-  Object.assign(f.env,{MH_FFMPEG:shim,MH_TEST_OPTIMIZE_ENTERED:entered});
-  const source=join(f.root,'cancellable-source');
+  const source=join(f.root,'source');
   await f.run('new',source);
-  const image=photo(300,220);
-  await writeFile(join(source,'scene.png'),image);
   const first=await draft(f,'create',{source});
-  const running=await draft(f,'process',{...ref(first),items:[{path:'scene.png',action:'optimize'}]});
-  await f.until(()=>access(entered).then(()=>true,()=>false),'encoder entered');
-  const canceled=await draft(f,'cancel',{id:first.id,taskId:running.task.id});
-  assert.equal(canceled.task.status,'cancelled');
-  const next=await draft(f,'metadata',{...ref(canceled),metadata:{title:'New work while old encoder closes'}});
-  assert.equal(next.revision,first.revision+1);
-  // Daemon-visible build state and draft bytes remain at the newer revision.
-  const active=await draft(f,'get',{id:first.id});
-  assert.equal(active.metadata.title,'New work while old encoder closes');
-  assert.equal(active.revision,next.revision);
-  assert.deepEqual(await readFile(join(active.directory,'scene.png')),image);
+  const base=join(f.env.MH_SETTINGS_DIR,'publication-drafts',first.id);
+  const record=join(base,'draft.json');
+  const legacy=JSON.parse(await readFile(record,'utf8'));
+  assert.equal('baseline' in legacy,false);
+  legacy.generation=randomUUID();
+  const saved=join(base,'working',legacy.generation);
+  await mkdir(join(base,'working'));
+  await cp(source,saved,{recursive:true});
+  const savedScene=join(saved,'src','scene.js');
+  const prepared=(await readFile(savedScene,'utf8'))+'\n// Previously prepared content.\n';
+  await writeFile(savedScene,prepared);
+  legacy.baseline='baseline.vmg';
+  legacy.inspection={packageBytes:100,limitBytes:200};
+  legacy.task={status:'running'};
+  legacy.assetAliases={'current.png':'old.png'};
+  legacy.inspection.items=[{path:'current.png'}];
+  legacy.inspection.originalPackageBytes=100;
+  legacy.preferences={useOldSource:true,resize:{'current.png':true},replacements:{}};
+  legacy.sourceStamp='old';
+  legacy.removedAuthorMarkers=1;
+  await writeFile(record,JSON.stringify(legacy));
+
+  const scene=join(source,'src','scene.js');
+  await writeFile(scene,(await readFile(scene,'utf8'))+'\n// Original has changed.\n');
+  const reopened=await draft(f,'get',{id:first.id});
+  assert.equal(reopened.directory,saved);
+  assert.equal(reopened.source,source);
+  for(const field of ['task','assetAliases','baseline','preferences','sourceStamp','useOldSource','removedAuthorMarkers'])assert.equal(field in reopened,false);
+  for(const field of ['items','originalPackageBytes'])assert.equal(field in reopened.inspection,false);
+  const verified=await draft(f,'preview',ref(reopened));
+  const frozen=await draft(f,'freeze',ref(verified));
+  assert.equal(frozen.frozen.sha256,verified.verification.sha256);
+  const contents=unzipSync(await readFile(join(base,frozen.frozen.path)));
+  assert.equal(Buffer.from(contents['work/src/scene.js']).toString(),prepared);
+  assert.equal(await readFile(savedScene,'utf8'),prepared);
+  assert.match(await readFile(scene,'utf8'),/Original has changed/);
+});
+
+test('guided preparation edits the original project and ships its verified contents without local markers', {timeout:120000}, async t=>{
+  const f=await nativeFixture(t,'hub-guided-preparation');
+  await hubFixture(t,f);
+  const source=join(f.root,'source');
+  await f.run('new',source);
+  const home=await f.run('studio','home','--no-browser');
+  const initial=await draft(f,'create',{source,guided:true});
+  const created=await draft(f,'metadata',{...ref(initial),metadata:{title:'Original project',description:'Keep the draft details.'}});
+  assert.equal(created.directory,source);
+  assert.equal(created.preparationStatus.state,'idle');
+  await assert.rejects(draft(f,'preview',ref(created)),/Finish preparing/);
+
+  const startInput={...ref(created),label:'Prepare your template',prompt:'Check the original project for personal information.'};
+  const first=await request(home.url,'publish/start-preparation',startInput);
+  assert.equal(first.ok,true,JSON.stringify(first.data));
+  const {markerId: abandonedId,requestVersion: abandonedVersion}=first.data.preparationStatus;
+  const retry=await request(home.url,'publish/start-preparation',startInput);
+  assert.equal(retry.data.preparationStatus.markerId,abandonedId);
+  await f.run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:[{id:'keep-this-note',label:'Editor note',timeSpace:'none',color:'#178abc'}]}),'--project',source);
+  await f.run('marker','edit','--json',JSON.stringify({operation:'progress',id:abandonedId,requestVersion:abandonedVersion,summary:'Checking files'}),'--project',source);
+  const working=await request(home.url,'publish/preparation-status',{id:created.id});
+  assert.equal(working.data.state,'working');
+  assert.equal(working.data.summary,'Checking files');
+  const scene=join(source,'src/scene.js');
+  const prepared=(await readFile(scene,'utf8'))+'\n// Keep this preparation edit.\n';
+  await writeFile(scene,prepared);
+  const abandonInput={...ref(created),markerId:abandonedId,requestVersion:abandonedVersion};
+  const abandoned=await request(home.url,'publish/abandon-preparation',abandonInput);
+  assert.equal(abandoned.ok,true,JSON.stringify(abandoned.data));
+  assert.equal(abandoned.data.preparationStatus.state,'idle');
+  assert.deepEqual(abandoned.data.metadata,created.metadata);
+  assert.equal(await readFile(scene,'utf8'),prepared);
+  assert.deepEqual((await f.run('marker','list','--project',source)).markers.map(item=>item.id),['keep-this-note']);
+  const repeated=await request(home.url,'publish/abandon-preparation',abandonInput);
+  assert.equal(repeated.ok,true,JSON.stringify(repeated.data));
+  assert.equal(repeated.data.preparationStatus.state,'idle');
+
+  const restarted=await request(home.url,'publish/start-preparation',startInput);
+  assert.equal(restarted.ok,true,JSON.stringify(restarted.data));
+  const markerId=restarted.data.preparationStatus.markerId;
+  assert.notEqual(markerId,abandonedId);
+  const stale=await request(home.url,'publish/abandon-preparation',abandonInput);
+  assert.equal(stale.ok,true,JSON.stringify(stale.data));
+  assert.equal(stale.data.preparationStatus.markerId,markerId);
+  assert.equal(stale.data.preparationStatus.state,'waiting');
+  const listed=await f.run('marker','list','--project',source);
+  const marker=listed.markers.find(item=>item.id===markerId);
+  assert.equal(marker.notes,startInput.prompt);
+  assert.equal(marker.timeSpace,'none');
+  const staleCompletion=JSON.stringify({completions:[{id:abandonedId,requestVersion:abandonedVersion}]});
+  await assert.rejects(f.run('marker','complete','--json',staleCompletion,'--project',source),/Unknown marker completion ID/);
+  await f.run('marker','edit','--json',JSON.stringify({operation:'progress',id:markerId,requestVersion:marker.requestVersion,summary:'Checking again'}),'--project',source);
+  const completion=JSON.stringify({completions:[{id:markerId,requestVersion:marker.requestVersion}]});
+  const other=join(f.root,'other');
+  await f.run('new',other);
+  await cp(join(source,'document.json'),join(other,'document.json'));
+  await f.run('marker','complete','--json',completion,'--project',other);
+  assert.equal((await request(home.url,'publish/preparation-status',{id:created.id})).data.state,'working');
+  await f.run('marker','complete','--json',completion,'--project',source);
+  const ready=await request(home.url,'publish/preparation-status',{id:created.id});
+  assert.equal(ready.data.state,'ready');
+  const finished=await request(home.url,'publish/abandon-preparation',{...ref(created),markerId,requestVersion:marker.requestVersion});
+  assert.equal(finished.ok,true,JSON.stringify(finished.data));
+  assert.equal(finished.data.preparationStatus.state,'ready');
+  const verified=await draft(f,'preview',ref(created));
+  const frozen=await draft(f,'freeze',ref(verified));
+  const localRecord=join(f.env.MH_SETTINGS_DIR,'publication-drafts',created.id,frozen.frozen.path);
+  const contents=unzipSync(await readFile(localRecord));
+  const document=JSON.parse(Buffer.from(contents['work/document.json']).toString());
+  assert.deepEqual(document.timeMarkers,{});
+  assert.equal(Buffer.from(contents['work/src/scene.js']).toString(),prepared);
+  assert.equal(await readFile(scene,'utf8'),prepared);
+  assert.equal((await f.run('marker','list','--project',source)).markers.find(item=>item.id===markerId).completion.requestVersion,marker.requestVersion);
+
+  await writeFile(scene,prepared+'\n// Editing after preparation requires a new confirmation.\n');
+  assert.equal((await request(home.url,'publish/preparation-status',{id:created.id})).data.state,'changed');
+  await assert.rejects(draft(f,'freeze',ref(verified)),/Finish preparing/);
+  const confirmed=await request(home.url,'publish/preparation-ready',ref(created));
+  assert.equal(confirmed.data.preparationStatus.state,'ready');
+  const updated=await draft(f,'preview',ref(confirmed.data));
+  assert.notEqual(updated.verification.sha256,frozen.frozen.sha256);
 });

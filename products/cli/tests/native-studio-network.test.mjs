@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, selectExportFormat } from './native-harness.mjs';
 
 const getJson = async response => {
   const value = await response.json();
@@ -85,7 +85,7 @@ test('open toggles the whole existing Studio service and serves Standard and Pro
 
     await page.getByRole('button', { name: '导出视频', exact: true }).click();
     await page.locator('[data-telemetry-id="studio.export-panel.settings"]').click();
-    await page.locator('[data-telemetry-id="export.format.png"]').click();
+    await selectExportFormat(page,'png');
     await page.getByRole('button', { name: '开始导出', exact: true }).click();
     const artifact = page.getByRole('link', { name: '下载导出文件', exact: true });
     await artifact.waitFor();
