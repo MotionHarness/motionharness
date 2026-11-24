@@ -48,6 +48,8 @@
  .studio-community-card p{font-size:12px;line-height:1.6;margin:0;text-align:center;overflow-wrap:anywhere}
  .studio-community-qr-frame p{padding:4px 6px;color:#555a61;font-size:12px;line-height:1.65}
  .studio-community-qr-note{font-size:12px;line-height:1.6;color:var(--studio-muted)}
+ .studio-community-recovery{display:grid;gap:12px}
+ .studio-community-recovery-actions{display:flex;flex-wrap:wrap;gap:8px}
  .studio-community-fallback{border-top:1px solid var(--studio-line);padding:18px 0 0;display:grid;gap:10px}
  .studio-community-fallback>p{color:var(--studio-muted);font-size:12px;line-height:1.6;margin:0 0 3px}
  .studio-community-fallback>div{display:grid;grid-template-columns:minmax(0,1fr) var(--community-copy-width,110px);align-items:center;gap:12px;font-size:12px}

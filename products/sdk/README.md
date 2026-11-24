@@ -44,7 +44,7 @@ SDK 不包含 Builder、Studio、数据引擎或导出 Renderer。根入口包�
 
 ## 反馈与交流
 
-请通过 [GitHub Issues](https://github.com/MotionHarness/motionharness/issues) 反馈问题和建议。运行中的 Studio 可从宿主配置的服务获取最新社群信息。
+可通过内测群反馈问题和建议。Studio 的「加入内测群」会读取最新入群信息，也可在 [MotionHarness 官网](https://motionharness.top/home/) 顶栏打开同一入口。
 
 ### Pro quick controls
 

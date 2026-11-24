@@ -12,6 +12,7 @@ type GroupKind='wechat'|'qq'|'discord';
 type CopyableQr='wechat'|'qq';
 type QrView={url:string;qr:CommunityQr}|null;
 const TIMER_CAP=2**31-2;
+const COMMUNITY_WEBSITE_URL='https://motionharness.top/home/';
 function QrBlock({kind,view,contact,isWechatContact,now,failed,loaded,onLoad,onError,text}:{kind:GroupKind;view:QrView;contact:string;isWechatContact:boolean;now:number;failed:boolean;loaded:boolean;onLoad():void;onError():void;text(source:string,values?:readonly (string|number)[]):string}){
  if(kind==='discord'&&(view===null||isCommunityQrExpired(view.qr,now)||failed))return <p className="studio-community-qr-note">{text('也可以直接点击下方按钮加入 Discord')}</p>;
  if(view===null)return<p className="studio-community-qr-note">{text(kind==='wechat'?'群二维码暂未开放，请添加微信 {0} 邀请入群。':'群二维码暂未开放，请通过群号 {0} 入群。',[contact])}</p>;
@@ -25,10 +26,13 @@ function QrBlock({kind,view,contact,isWechatContact,now,failed,loaded,onLoad,onE
    </>}
  </>;
 }
-export function CommunityDialog({open,close,configUrl=communityConfigUrl(),returnFocus}:{open:boolean;close():void;configUrl?:string;returnFocus?:RefObject<HTMLButtonElement|null>}){
+export function CommunityDialog({open,close,configUrl=communityConfigUrl(),returnFocus,showWebsiteLink=true}:{
+ open:boolean;close():void;configUrl?:string;returnFocus?:RefObject<HTMLButtonElement|null>;showWebsiteLink?:boolean;
+}){
  const {text,locale}=useStudioI18n();const [status,setStatus]=useState('');
  const [config,setConfig]=useState<CommunityConfig|null>(null);
  const [stale,setStale]=useState(false);
+ const [attempt,setAttempt]=useState(0);
  const [now,setNow]=useState(()=>Date.now());
  const [imageState,setImageState]=useState<Record<string,'ready'|'error'>>({});
  const [activity,setActivity]=useState<Record<string,number>>({});
@@ -54,7 +58,7 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl(),retur
    else setStale(true);
   });
   return()=>{cancelled=true;controller.abort();};
- },[open,serviceUrl]);
+ },[open,serviceUrl,attempt]);
  useEffect(()=>{
   if(!open||config===null)return;
   // Schedule from the time used to render the current QR; it may have expired since render.
@@ -111,6 +115,7 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl(),retur
   finally{if(request===copyRequest.current)setCopyingQr(null);}
  };
  const discord=config?.discord;
+ const loadingConfig=Boolean(serviceUrl)&&!stale&&config===null;
  const showWechat=!qqPrimary||Boolean(config?.wechat.qr);
  const showQq=qqPrimary||Boolean(config?.qq.qr)||!discord;
  const wechatCard=showWechat&&<CommunityCard key="wechat" kind="wechat" platform="WeChat" title={text(wechatIsContact?'微信小助手':'微信内测群')} sequence={activity.wechat??0} actions={<>
@@ -129,8 +134,14 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl(),retur
  return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><DialogContent className="studio-community-dialog"
   onCloseAutoFocus={event=>{if(returnFocus?.current){event.preventDefault();returnFocus.current.focus();}}}>
  <div className="studio-community-intro"><DialogTitle>{text('加入 MotionHarness 内测群')}</DialogTitle><DialogDescription>{text('交流使用问题、反馈 Bug，也欢迎分享你的作品和建议。')}</DialogDescription></div>
- {stale&&<p className="studio-community-qr-note" role="status">{text('未能获取最新入群信息，以下内容可能不是最新。')}</p>}
- {config===null?<Button asChild data-telemetry-id="community.support.open"><a data-telemetry-id="community.support.open" href="https://github.com/MotionHarness/motionharness/issues" target="_blank" rel="noopener noreferrer">{text('反馈问题')}</a></Button>:<><div className="studio-community-codes">
+ {stale&&config!==null&&<p className="studio-community-qr-note" role="status">{text('未能获取最新入群信息，以下内容可能不是最新。')}</p>}
+ {config===null?<div className="studio-community-recovery">
+  <p className="studio-community-qr-note" role="status">{text(loadingConfig?'正在加载入群信息…':'暂时无法获取入群信息。')}</p>
+  {!loadingConfig&&(showWebsiteLink||serviceUrl)&&<div className="studio-community-recovery-actions">
+   {showWebsiteLink&&<Button asChild><a data-telemetry-id="community.support.open" href={COMMUNITY_WEBSITE_URL} target="_blank" rel="noopener noreferrer">{text('前往官网查看入群方式')}</a></Button>}
+   {serviceUrl&&<Button variant={showWebsiteLink?'outline':'solid'} onClick={()=>setAttempt(value=>value+1)}>{text('重试')}</Button>}
+  </div>}
+ </div>:<><div className="studio-community-codes">
  {qqPrimary?[qqCard,wechatCard]:[wechatCard,qqCard]}
  {discord&&<CommunityCard kind="discord" platform="Discord" title={text('Discord 社群')} sequence={activity.discord??0} actions={<>
   <Button asChild data-telemetry-id="community.discord.join"><a data-telemetry-id="community.discord.join" href={discord.inviteUrl} target="_blank" rel="noopener noreferrer" onClick={()=>confirm('discord')}>{text('加入 Discord')} <span aria-hidden="true">↗</span></a></Button>

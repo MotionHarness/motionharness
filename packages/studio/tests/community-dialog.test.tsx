@@ -4,6 +4,7 @@ import { afterEach,expect,it,vi } from "vitest";
 import { StudioThemeProvider } from "../src/lib/theme.js";
 import { CommunityDialog } from "../src/components/workspace/CommunityDialog.js";
 const DEFAULT_COMMUNITY_CONFIG_URL = 'https://community.example.com/community/config.json';
+const WEBSITE_LINK_NAME = '前往官网查看入群方式';
 const HASH_A="a".repeat(64),HASH_B="b".repeat(64),HASH_C="c".repeat(64);
 const config=(wechatQr:unknown,qqQr:unknown)=>({schemaVersion:1,wechat:{contactId:"RemoteWechat",qr:wechatQr},qq:{groupNumber:"555000111",qr:qqQr}});
 const qr=(hash:string,expiresAt:string|null=null)=>({imagePath:`images/${hash}.png`,expiresAt});
@@ -14,7 +15,9 @@ it('does not contact a service or expose contacts without a configured endpoint'
  const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
  render(<CommunityDialog open={true} close={vi.fn()}/>,{wrapper:StudioThemeProvider});
  expect(fetcher).not.toHaveBeenCalled();
- expect(screen.getByRole('link',{name:'反馈问题'})).toBeTruthy();
+ expect(screen.getByText('暂时无法获取入群信息。')).toBeTruthy();
+ expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME}).getAttribute('href')).toBe('https://motionharness.top/home/');
+ expect(screen.queryByRole('button',{name:'重试'})).toBeNull();
  expect(screen.queryByRole('button',{name:'复制微信号'})).toBeNull();
 });
 it("shows the remote config with resolved image URLs after a successful fetch",async()=>{
@@ -37,12 +40,24 @@ it("offers to add the WeChat assistant when the remote QR is a contact",async()=
  expect(screen.getByRole('button',{name:'复制二维码图片'}).hasAttribute('disabled')).toBe(false);
  expect(screen.queryByText(/有效期至/)).toBeNull();
 });
-it("offers the project issue tracker when fetching fails without cache",async()=>{
- vi.stubGlobal("fetch",vi.fn(async()=>{throw new TypeError("offline");}));
+it('offers the official site and recovers on retry when fetching fails without cache',async()=>{
+ const fetcher=vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(ok(config(qr(HASH_A),qr(HASH_B))));
+ vi.stubGlobal('fetch',fetcher);
  open();
- expect(await screen.findByText("未能获取最新入群信息，以下内容可能不是最新。")).toBeTruthy();
- expect(screen.getByRole('link',{name:'反馈问题'}).getAttribute('href')).toBe('https://github.com/MotionHarness/motionharness/issues');
- expect(screen.queryByRole("img")).toBe(null);
+ expect(screen.getByText('正在加载入群信息…')).toBeTruthy();
+ expect(screen.queryByRole('link',{name:WEBSITE_LINK_NAME})).toBeNull();
+ expect(await screen.findByText('暂时无法获取入群信息。')).toBeTruthy();
+ expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME}).getAttribute('href')).toBe('https://motionharness.top/home/');
+ expect(screen.queryByRole('img')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'重试'}));
+ expect(await screen.findByAltText('MotionHarness 微信内测群二维码')).toBeTruthy();
+ expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it('offers retry on the website without linking back to the same site',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('offline')));
+ render(<CommunityDialog open={true} close={vi.fn()} configUrl={DEFAULT_COMMUNITY_CONFIG_URL} showWebsiteLink={false}/>,{wrapper:StudioThemeProvider});
+ expect(await screen.findByRole('button',{name:'重试'})).toBeTruthy();
+ expect(screen.queryByRole('link',{name:WEBSITE_LINK_NAME})).toBeNull();
 });
 it("keeps the last valid cached config when fetching fails",async()=>{
  localStorage.setItem(`mh.studio.community.v1:${DEFAULT_COMMUNITY_CONFIG_URL}`,JSON.stringify(config(qr(HASH_A),null)));
@@ -56,8 +71,8 @@ it("ignores structurally invalid configs and invalid caches",async()=>{
  localStorage.setItem(`mh.studio.community.v1:${DEFAULT_COMMUNITY_CONFIG_URL}`,"{not json");
  vi.stubGlobal("fetch",vi.fn(async()=>ok({schemaVersion:2,wechat:{},qq:{}})));
  open();
- expect(await screen.findByText("未能获取最新入群信息，以下内容可能不是最新。")).toBeTruthy();
- expect(screen.getByRole('link',{name:'反馈问题'})).toBeTruthy();expect(screen.queryByRole("img")).toBe(null);
+ expect(await screen.findByText('暂时无法获取入群信息。')).toBeTruthy();
+ expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME})).toBeTruthy();expect(screen.queryByRole("img")).toBe(null);
 });
 it("hides removed and expired codes but keeps contacts",async()=>{
  vi.stubGlobal("fetch",vi.fn(async()=>ok(config(null,qr(HASH_B,"2020-01-01T00:00:00+08:00")))));

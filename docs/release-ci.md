@@ -67,7 +67,7 @@ Ubuntu Arm64 的 CI 为下载的 Chromium 精确路径加载 AppArmor 配置，�
 
 发行包的 `repository.url` 必须与授权仓库一致。SDK 和桥接组件的源码 manifest 声明仓库地址；CLI 平台包与入口包在第一次打包时就带上仓库元数据；CI 直接复用已审计 tarball，不再为补元数据解压、重压整个原生包。源码仓库公开时，发布使用 `--provenance` 附带来源证明。npm 不为私有仓库生成来源证明，仓库私有时发布命令改用 `--provenance=false`，仍通过 Trusted Publisher 的 OIDC 短期凭证发布。工作流从 `github.event.repository.visibility` 读取可见性，并写入 `MH_RELEASE_REPOSITORY_VISIBILITY`。仓库公开后，下一次发布自动附带来源证明。
 
-发行构建从 GitHub 仓库 Variables 读取 `MH_API_BASE_URL`、`MH_TELEMETRY_ENDPOINT` 和 `MH_COMMUNITY_CONFIG_URL`。第三方构建不继承官方服务配置；未配置遥测地址时不上传统计，未配置社群地址时显示 GitHub 反馈入口。未配置账户服务地址时，用户可通过 `--server` 或运行时 `MH_API_BASE_URL` 指定。
+发行构建从 GitHub 仓库 Variables 读取 `MH_API_BASE_URL`、`MH_TELEMETRY_ENDPOINT` 和 `MH_COMMUNITY_CONFIG_URL`。第三方构建自行配置服务地址。未配置遥测地址时不上传统计。未配置社群地址时，入群弹窗提供官网入口。未配置账户服务地址时，用户可通过 `--server` 或运行时 `MH_API_BASE_URL` 指定。
 
 新的 Trusted Publisher 配置需在 **48 小时内完成首次成功发布**，之后绑定仓库身份且不再受首次验证时限影响。准备好构建流程后再保存配置，并立即执行首版验收。
 
