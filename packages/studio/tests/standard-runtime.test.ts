@@ -46,7 +46,7 @@ it('mounts Standard Studio on a browser session with only the isolated runtime t
   sessions.push(session);
   const runtime:StandardWorkRuntime=createIsolatedStandardRuntime({runtimeBase:base});
   const studio=mountStandardWorkStudio({root:document.getElementById('root')!,project:session,runtime,clientId:'web',
-    urls:{storageKey:'template',asset:reference=>`https://assets.invalid/${reference.$asset}`,exportArtifact:()=>{throw new Error('No exports');}},product:'template'});
+    urls:{storageKey:'template',asset:reference=>`https://assets.invalid/${reference.$asset}`,exportArtifact:()=>{throw new Error('No exports');}},features:{export:false,checkpoints:false,assets:false,agent:false,projectFiles:false}});
   mounted.push(studio);
   const preview=mocks.sandboxed.mock.calls[0][0];
   expect(preview.targets.at(-1)).toEqual({time:0,epoch:0,revision:0});
@@ -114,18 +114,21 @@ it('keeps the completed frame visible while a buffered sandbox prepares the next
   expect(document.querySelector('iframe')).toBeNull();
 });
 
-it('the template product hides Checkpoints, the Agent, marker screenshots and host extensions in Standard',async()=>{
+it('the host can omit Checkpoints, the Agent, marker screenshots and product actions in Standard',async()=>{
   vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-  const open=async(product:'local'|'template')=>{
+  const open=async(full:boolean)=>{
     document.body.innerHTML='<div id="root"></div>';
     const session=await createBrowserProjectSession({id:'template',content:{} as any,initialState:{document:structuredClone(template) as any,schema:config as any,buildId:'b',generation:'1',styles:[],sourceAssets:[],
       history:{revision:0,cursor:null,entries:[{id:'cp-1',label:'Saved look',created:'2026-11-14T00:00:00.000Z'}]}}});
     sessions.push(session);
     const calls:string[]=[],request=session.request;
     (session as {request:unknown}).request=((path:string,...rest:unknown[])=>{calls.push(path.split("?")[0]);return (request as any)(path,...rest);}) as typeof session.request;
-    const studio=mountStandardWorkStudio({root:document.getElementById('root')!,project:session,runtime:createIsolatedStandardRuntime({runtimeBase:base}),clientId:'web',product,
-      urls:{storageKey:'template',asset:reference=>`https://assets.invalid/${reference.$asset}`,exportArtifact:()=>{throw new Error('No exports');}},hostActions:createElement('button',null,'软件更新')});
+    const studio=mountStandardWorkStudio({root:document.getElementById('root')!,project:session,runtime:createIsolatedStandardRuntime({runtimeBase:base}),clientId:'web',
+      features:full?undefined:{export:false,checkpoints:false,assets:false,agent:false,projectFiles:false},
+      notice:full?undefined:'修改保存在本浏览器，仅用于预览',
+      urls:{storageKey:'template',asset:reference=>`https://assets.invalid/${reference.$asset}`,exportArtifact:()=>{throw new Error('No exports');}},
+      topbarActions:full?()=>createElement('button',null,'软件更新'):undefined});
     mounted.push(studio);
     // Session edits keep the history panel populated.
     await session.request('rename',{title:'Edited',expectedRevision:0,expectedBuildId:'b'});
@@ -137,14 +140,16 @@ it('the template product hides Checkpoints, the Agent, marker screenshots and ho
   const has=(id:string)=>document.querySelector(`[data-telemetry-id="${id}"]`)!==null;
   const button=(name:string)=>[...document.querySelectorAll('button')].some(item=>item.textContent===name);
 
-  const local=await open('local');
-  for(const id of ['toolbar.export','dock.notes','checkpoint.label','components.history.project-history-panel.button.002']) expect(has(id),id).toBe(true);
-  expect(document.querySelector('.studio-agent-row')).not.toBeNull();
+  const local=await open(true);
+  await vi.waitFor(()=>{
+    for(const id of ['toolbar.export','dock.notes','checkpoint.label','components.history.project-history-panel.button.002']) expect(has(id),id).toBe(true);
+    expect(document.querySelector('.studio-agent-row')).not.toBeNull();
+  });
   expect(button('软件更新')).toBe(true);
   expect(document.querySelector('.studio-product-notice')).toBeNull();
   local.studio.dispose();mounted.splice(0);
 
-  const {calls}=await open('template');
+  const {calls}=await open(false);
   expect(document.querySelector('[role="banner"] [role="note"]')?.textContent).toMatch(/^(修改保存在本浏览器，仅用于预览|Changes stay in this browser for preview only)$/);
   // Checkpoint creation and restore, the Agent row, notes and markers, export and host extensions are absent.
   for(const id of ['toolbar.export','dock.notes','checkpoint.label','components.history.project-history-panel.button.002','components.history.project-history-panel.button.001','markers.compose','markers.point']) expect(has(id),id).toBe(false);

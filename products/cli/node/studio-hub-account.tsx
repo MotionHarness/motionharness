@@ -3,15 +3,11 @@ import {Check, CircleAlert, UserRound} from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger} from '@motionharness/ui/dropdown-menu';
-import {openTemplateCommunity, StudioAccountSlot} from '@motionharness/studio/local';
+import {openTemplateCommunity} from './open-template-community.js';
 import {createStudioCommunityClient, type ReviewReceipt} from './studio-community-client.js';
 import {createHomeRequest, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
 
 export function StudioHubAccount({home}: {home: string}) {
-  return <StudioAccountSlot><AccountControl home={home}/></StudioAccountSlot>;
-}
-
-function AccountControl({home}: {home: string}) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const en = locale === 'en';
   const request = useMemo(() => createHomeRequest(new URL('api', home).href), [home]);

@@ -3,7 +3,10 @@ import {createAudioGainReader} from './audio-gain.js';
 import {planPreservedAudio} from './audio-preserve.js';
 import {compileInstanceClock,createAudioSourceClock} from './audio-source.js';
 import { type CompositionSchema, type Composition } from '@motionharness/sdk';
-import { compositionInstanceOwners, isComputedParameter, type CompositionDocument } from './document.js';
+import { isComputedParameter, type CompositionDocument } from './document.js';
+import { compositionInstanceOwners } from './instance-tree.js';
+import { visibleAudioInstanceIds } from './audio-visibility.js';
+export { hasCompositionAudio } from './audio-visibility.js';
 import type { CompositionResources } from './resources.js';
 import {mixAudioClips,type PreparedAudioClip} from './audio-mixer.js';
 import {compositionTimeRanges} from './timing.js';
@@ -15,18 +18,6 @@ export interface CompositionAudio {
   readonly instanceIds:readonly string[];
   prepare(signal?:AbortSignal):Promise<void>;
   render(start:number,duration:number,signal?:AbortSignal):Promise<AudioChunk>;
-}
-
-/** Saved visibility applies to the complete owned subtree, including sounds. */
-function visibleAudioInstanceIds(document:CompositionDocument,schema:CompositionSchema,owners=compositionInstanceOwners(document,schema)):string[]{
-  return Object.entries(document.instances).filter(([id,instance])=>{
-    if(!schema.components[instance.componentId].audio)return false;
-    for(let at:string|undefined=id;at;at=owners.get(at))if(document.instances[at].visible===false)return false;
-    return true;
-  }).map(([id])=>id);
-}
-export function hasCompositionAudio(document:CompositionDocument,schema:CompositionSchema):boolean {
-  return visibleAudioInstanceIds(document,schema).length>0;
 }
 
 /** Immutable data snapshot; collecting clips does not depend on mounted JSX. */

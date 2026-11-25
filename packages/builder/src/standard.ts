@@ -14,6 +14,8 @@ export async function buildStandardProject(options: {
   /** Host entries that receive the author's scene factory. */
   sceneEntries?: readonly string[];
   performance?: boolean;
+  /** Build-time constants provided by the host product. */
+  define?: Record<string, string>;
   /** `hostEntries` values are prebuilt modules (paths relative to the output root), imported and never bundled. */
   prebuiltHosts?: boolean;
 }): Promise<ReactCompositionBuild & {standardAudioMutable:boolean}> {
@@ -56,8 +58,8 @@ export async function buildStandardProject(options: {
   await build({
     root, base: './', logLevel: 'error', worker: { format: 'es', plugins:()=>[audioDependencies()] },
     define: {
+      ...options.define,
       __MH_PERF__: String(diagnostics),
-      __MH_COMMUNITY_CONFIG_URL__: JSON.stringify(process.env.MH_COMMUNITY_CONFIG_URL ?? ''),
     },
     plugins: [audioDependencies(),{
       name: 'mh-prebuilt-hosts', enforce: 'pre',

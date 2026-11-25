@@ -8,10 +8,12 @@ import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle, type StudioProps } from '../src/studio/CompositionStudio.js';
 import { createProjectSession, type ProjectSession, type ProjectState } from '../src/studio/project-session.js';
 import { createOperationTransport } from '../src/studio/transport.js';
-import { studioFeatures } from '../src/studio/studio-product.js';
+import { studioFeatures } from '../src/studio/studio-features.js';
 import { directRuntime } from './fixtures/work-runtime.js';
 
 const projects: ProjectSession[] = [];
+const features = { export: false, checkpoints: false, assets: false, agent: false, projectFiles: false };
+const notice = '修改保存在本浏览器，仅用于预览';
 function fixture() {
   const component = defineComponent({ id: 'poster', parameters: { caption: field.text({ label: 'Caption', default: 'Poster' }) }, component: ({ caption }) => <div>{caption}</div> });
   const composition = defineComposition({ id: 'poster', component, width: 320, height: 180, duration: 2, fps: 30 });
@@ -52,19 +54,20 @@ afterEach(async () => {
 
 const has = (root: HTMLElement, id: string) => root.querySelector(`[data-telemetry-id="${id}"]`) !== null;
 
-it('defaults to the local product with every feature', async () => {
-  expect(studioFeatures()).toMatchObject({ export: true, checkpoints: true, assets: true, agent: true, projectFiles: true, hostExtensions: true, community: true });
+it('defaults to the full editor without product actions', async () => {
+  expect(studioFeatures()).toEqual({ export: true, checkpoints: true, assets: true, agent: true, projectFiles: true });
   const { root, calls } = await mount({});
-  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent', 'topbar.community']) expect(has(root, id), id).toBe(true);
+  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent']) expect(has(root, id), id).toBe(true);
+  expect(has(root, 'topbar.community')).toBe(false);
   expect(screen.getByRole('button', { name: '软件更新' })).toBeTruthy();
-  expect(root.querySelector('.studio-agent-row')).not.toBeNull();
+  await waitFor(() => expect(root.querySelector('.studio-agent-row')).not.toBeNull());
   expect(root.querySelector('.studio-product-notice')).toBeNull();
   await waitFor(() => expect(calls).toContain('agent-sync'));
 });
 
-it('the template product hides files, export, Checkpoints, assets, the Agent, the community and host extensions', async () => {
+it('the host can omit project files, export, Checkpoints, assets, the Agent and product actions', async () => {
   const user = userEvent.setup();
-  const { root, calls } = await mount({ product: 'template' });
+  const { root, calls } = await mount({ features, notice, hostActions: undefined });
   const bar = screen.getByRole('banner');
   expect(within(bar).getByRole('note').textContent).toBe('修改保存在本浏览器，仅用于预览');
   for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent', 'topbar.community']) expect(has(root, id), id).toBe(false);
@@ -89,7 +92,7 @@ it('the template product hides files, export, Checkpoints, assets, the Agent, th
   expect(calls).not.toContain('agent-sync');
 });
 
-it('the template notice is translated', async () => {
-  await mount({ product: 'template', locale: 'en' });
+it('translates the host-provided notice', async () => {
+  await mount({ features, notice, locale: 'en' });
   expect(within(screen.getByRole('banner')).getByRole('note').textContent).toBe('Changes stay in this browser for preview only');
 });

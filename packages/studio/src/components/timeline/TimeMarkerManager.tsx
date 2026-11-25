@@ -12,7 +12,8 @@ import {useStudioI18n} from '../../lib/i18n.js';
 import {representativeTime} from '../../studio/project-time-interval.js';
 import {MarkerDetails,MarkerPolicyStatus,displayMarkerSeconds,type MarkerDetailsHandle} from './MarkerDetails.js';
 import {MARKER_COLORS,markerColor,MarkerFlag} from './TimeMarkerLane.js';
-import {markerTimeAt,type MarkerEditorProps} from './TimeMarkerEditor.js';
+import type {MarkerEditorProps} from './TimeMarkerEditor.js';
+import {markerTimeAt} from '../../studio/marker-occurrence.js';
 import {CopyMarkerPrompt} from './CopyMarkerPrompt.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
 

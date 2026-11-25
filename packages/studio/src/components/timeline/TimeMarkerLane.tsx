@@ -3,10 +3,10 @@ import {useTimelinePointerDrag} from '../../studio/timeline-drag.js';
 import {useTimelineEdgeScroll} from '../../studio/useTimelineEdgeScroll.js';
 import {timelineClientToPixel} from '../../studio/timeline.js';
 import type {TimelineViewSource} from '../../studio/TimelineView.js';
-import {MARKER_COLORS,MarkerToken,markerTone} from '../markers/MarkerToken.js';
+import {MARKER_COLORS,MarkerToken,markerTone,markerColor} from '../markers/MarkerToken.js';
 import {MarkerCard} from '../markers/MarkerCard.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
-import {useProWorkflow} from '../workspace/ProWorkflow.js';
+import {useProWorkflow} from '../workspace/pro-workflow-context.js';
 import {MarkerLayerBadge} from './MarkerLayerBadge.js';
 import {markerLayerInstanceId} from '../../studio/marker-data.js';
 import type {ProDestination} from '../../studio/pro-navigation.js';
@@ -24,8 +24,7 @@ import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerSelection} from '../../studio/session.js';
 import type {TimelineGeometry} from './TimelineRanges.js';
 import type {MarkerDragMode} from '../../studio/marker-drag.js';
-export {MARKER_COLORS} from '../markers/MarkerToken.js';
-export const markerColor=(marker:{color?:string})=>marker.color??MARKER_COLORS[0].value;
+export {MARKER_COLORS,markerColor} from '../markers/MarkerToken.js';
 function animateMarkerClick(element:HTMLElement,selected:boolean){
  if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
  for(const flag of element.querySelectorAll<SVGElement>('.studio-marker-flag,.studio-marker-half')){

@@ -1,5 +1,5 @@
 import { expect,it } from "vitest";
-import { communityImageUrl,isCommunityQrExpired,isCommunityTimestamp,nextCommunityExpiry,validateCommunityConfig } from "../src/lib/community-config.js";
+import { communityImageUrl,isCommunityQrExpired,isCommunityTimestamp,nextCommunityExpiry,validateCommunityConfig } from "../node/community-invite/community-config.js";
 const HASH_A="a".repeat(64),HASH_B="b".repeat(64);
 const valid={schemaVersion:1,wechat:{contactId:"LoomAgent",qr:{imagePath:`images/${HASH_A}.png`,expiresAt:"2026-09-30T00:00:00+08:00"}},qq:{groupNumber:"555000111",qr:{imagePath:`images/${HASH_B}.jpg`,expiresAt:null}}};
 it("accepts a complete valid config",()=>{

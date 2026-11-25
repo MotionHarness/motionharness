@@ -99,6 +99,14 @@
       "types": "./dist/composition/audio.d.ts",
       "import": "./dist/composition/audio.js"
     },
+    "./composition-audio-player": {
+      "types": "./dist/composition/audio-player.d.ts",
+      "import": "./dist/composition/audio-player.js"
+    },
+    "./composition-audio-visibility": {
+      "types": "./dist/composition/audio-visibility.d.ts",
+      "import": "./dist/composition/audio-visibility.js"
+    },
     "./composition-audio-media": {
       "types": "./dist/composition/audio-media.d.ts",
       "import": "./dist/composition/audio-media.js"
@@ -150,6 +158,14 @@
     "./composition-frame-host": {
       "types": "./dist/composition/frame-host.d.ts",
       "import": "./dist/composition/frame-host.js"
+    },
+    "./composition-playback-frame": {
+      "types": "./dist/composition/playback-frame.d.ts",
+      "import": "./dist/composition/playback-frame.js"
+    },
+    "./composition-snapshot": {
+      "types": "./dist/composition/snapshot.d.ts",
+      "import": "./dist/composition/snapshot.js"
     }
   },
   "files": [

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act,cleanup,fireEvent,render,screen,waitFor } from "@testing-library/react";
 import { afterEach,expect,it,vi } from "vitest";
-import { StudioThemeProvider } from "../src/lib/theme.js";
-import { CommunityDialog } from "../src/components/workspace/CommunityDialog.js";
+import { StudioThemeProvider } from '@motionharness/studio/local';
+import { CommunityDialog } from '../node/community-invite/CommunityDialog.js';
 const DEFAULT_COMMUNITY_CONFIG_URL = 'https://community.example.com/community/config.json';
 const WEBSITE_LINK_NAME = '前往官网查看入群方式';
 const HASH_A="a".repeat(64),HASH_B="b".repeat(64),HASH_C="c".repeat(64);

@@ -9,7 +9,8 @@ const implementations: Record<string, readonly string[]> = {
   'studio/work-scene-dom.ts': ['scene', 'frame'],
   'studio/CompositionPreview.tsx': ['render'],
   'studio/source-update.ts': ['module'],
-  'standard/runtime-direct.tsx': ['standard', 'module'],
+  'view/runtime-direct.tsx': ['author'],
+  'view/standard-runtime.ts': ['standard', 'module'],
   'standard/runtime-isolated.ts': ['standard'],
   'standard/export-preview.tsx': ['standard'],
   // Isolated runtime: only matches handshake sources and posts the port to its own sandboxed iframes.

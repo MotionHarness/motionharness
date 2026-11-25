@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
 import { useStudioI18n } from "../../lib/i18n.js";
-import { useStudioFeatures } from "../../studio/studio-product.js";
+import { useStudioFeatures } from "../../studio/studio-features.js";
 import { changeStudioShortcut, expandShortcutKey, performanceShortcut, resetStudioShortcuts, shortcutIssue, shortcutKeyLabel, shortcutKeys, studioShortcutActions, studioShortcutKey, useStudioShortcutBindings, type StudioShortcutId } from "../../studio/shortcut-bindings.js";
 
 type Shortcut = ({ action: string; keys: readonly string[]; diagnostics?: boolean } | { id: StudioShortcutId }) & { context?: string };

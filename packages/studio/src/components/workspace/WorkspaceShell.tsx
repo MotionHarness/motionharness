@@ -1,4 +1,5 @@
-import {ProWorkflowBanner,useProWorkflow} from './ProWorkflow.js';
+import {ProWorkflowBanner} from './pro-workflow-feature.js';
+import {useProWorkflow} from './pro-workflow-context.js';
 import {MonitorNotices} from '../canvas/MonitorNotice.js';
 import { PanelBottomClose, PanelBottomOpen } from "lucide-react";
 import { useStudioI18n } from "../../lib/i18n.js";
@@ -15,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import type { StudioProjectType } from "./ProjectTypeInfo.js";
-import { WorkspaceTopbar } from "./WorkspaceTopbar.js";
+import { WorkspaceTopbar, type StudioTopbarActions } from "./WorkspaceTopbar.js";
 import { StudioQuickStart, type QuickStartStep } from "./StudioQuickStart.js";
 import { StudioQuickStartOverview } from "./StudioQuickStartOverview.js";
 import { StudioQuickStartWelcome } from "./StudioQuickStartWelcome.js";
@@ -62,7 +63,7 @@ export function WorkspaceShell({
   acknowledgeWelcome,
   managedTutorial = false,
   onStartQuickStart,
-  onTemplateCommunity,
+  topbarActions,
   quickStartReady = false,
   saveStatus,
   exportStatus,
@@ -127,7 +128,7 @@ export function WorkspaceShell({
   acknowledgeWelcome?(): Promise<void>;
   managedTutorial?: boolean;
   onStartQuickStart?(): void;
-  onTemplateCommunity?():void;
+  topbarActions?: StudioTopbarActions;
   quickStartReady?: boolean;
   saveStatus: ReactNode;
   exportStatus?: ReactNode;
@@ -405,7 +406,7 @@ export function WorkspaceShell({
         onRename={onRename}
         onThemeChange={onThemeChange}
         onQuickStart={managedTutorial ? undefined : onStartQuickStart ?? (agentInput && notes ? startQuickStart : undefined)}
-        onTemplateCommunity={managedTutorial?undefined:onTemplateCommunity}
+        topbarActions={topbarActions}
         quickStartDisabled={!onStartQuickStart && !showQuickStart}
         onDock={openDock}
         dockOpen={dockOpen}

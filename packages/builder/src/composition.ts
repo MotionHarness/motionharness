@@ -33,6 +33,8 @@ export function prebuiltHostImport(entry: string, path: string): string {
  * controlled browser before the host accepts its contract or initializes data. */
 export async function buildReactComposition(options: {
   projectRoot: string; entry: string; directory: string; hostEntries: Record<string, string>; externalRuntime?: string[]; performance?: boolean;
+  /** Build-time constants provided by the host product. */
+  define?: Record<string, string>;
   /** `hostEntries` values are prebuilt modules (paths relative to the output root), imported and never bundled. */
   prebuiltHosts?: boolean;
   /** Template modules the prebuilt hosts import; they must share identity with the author's code. */
@@ -72,10 +74,8 @@ export async function buildReactComposition(options: {
   for (const module of exposed) if (!/^imports\/[a-z0-9-]+$/.test(module.entry)) throw new Error(`Invalid exposed module entry: ${module.entry}`);
   const output = await build({
     define: {
+      ...options.define,
       __MH_PERF__: JSON.stringify(performanceEnabled),
-      // Host runtime setting: Studio community dialog config service. Builds may
-      // override the production default via MH_COMMUNITY_CONFIG_URL.
-      __MH_COMMUNITY_CONFIG_URL__: JSON.stringify(process.env.MH_COMMUNITY_CONFIG_URL ?? ""),
     },
     configFile: false, root, base: "./", logLevel: "error", worker: { format: 'es' },
     resolve: { dedupe: ["react", "react-dom", "@motionharness/sdk", "three", "@react-three/fiber"] },

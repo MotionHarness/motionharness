@@ -6,7 +6,7 @@ import {PreviewLoading} from '../moments/PreviewLoading.js';
 import type {MonitorProblem,MonitorState} from '../../studio/monitor-state.js';
 import {projectFailure} from '../../studio/transport.js';
 import {isMissingMedia} from '../../studio/feedback.js';
-import {useStudioFeatures} from '../../studio/studio-product.js';
+import {useStudioFeatures} from '../../studio/studio-features.js';
 
 function guidance(problem:MonitorProblem,local:boolean){
  if(problem.kind==='connection'){

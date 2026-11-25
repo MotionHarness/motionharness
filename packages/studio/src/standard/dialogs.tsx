@@ -7,22 +7,22 @@ import {useMarkerInteraction} from '../studio/useMarkerInteraction.js';
 import {createProjectedMarkerDrag} from '../studio/marker-drag.js';
 import {markerAnchorFrom} from '../studio/canvas-marker-picker.js';
 import type {AiMarkerServices} from '../studio/ai-markers.js';
-import {ExportPanel} from '../studio/ExportPanel.js';
-import {useLocalExportCapabilities} from '../studio/useLocalExportCapabilities.js';
+import {lazyFeature} from '../studio/lazy-feature.js';
 import type {StudioRequest} from '../studio/transport.js';
 import {createAssetPreviewLoader} from '../studio/asset-preview.js';
-import {markerFrameCapture} from '../studio/marker-attachments.js';
+import {deferMarkerFrameCapture} from '../studio/marker-frame-loader.js';
 import {useMarkerNotes} from '../studio/useMarkerNotes.js';
 import {prepareProjectArchive} from '../studio/project-download.js';
 import type {createExportTask} from '../studio/export-task.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import type {AgentNote,PendingAnchor} from '../components/agent/AgentInput.js';
 import type {DockTab} from '../components/workspace/WorkspaceShell.js';
-import {TimeMarkerEditor} from '../components/timeline/TimeMarkerEditor.js';
-import {MarkerQuickEdit,quickEditAnchor,type QuickEditAnchor} from '../components/markers/MarkerQuickEdit.js';
-import {PendingTimelineNote} from '../components/agent/PointOverlay.js';
+import {MarkerQuickEdit,PendingTimelineNote,TimeMarkerEditor} from '../components/markers/deferred.js';
+import {quickEditAnchor,type QuickEditAnchor} from '../components/markers/quick-edit-anchor.js';
 import type {StandardWorkRuntime} from './runtime.js';
-import type {StudioFeatures} from '../studio/studio-product.js';
+import type {StudioFeatures} from '../studio/studio-features.js';
+
+const StandardExportPanel = lazyFeature(async () => (await import('./StandardExportPanel.js')).StandardExportPanel);
 
 export interface StandardDialogActions {
  request:StudioRequest;
@@ -31,7 +31,7 @@ export interface StandardDialogActions {
  command(path:string,body:Record<string,unknown>):Promise<StandardState>;
  preferences(value:Record<string,unknown>):Promise<void>;
  playback(operation:{type:'pause'}|{type:'seek';time:number}):void;
- exports:ReturnType<typeof createExportTask<StandardState>>;
+ exports?:ReturnType<typeof createExportTask<StandardState>>;
  fail(error:unknown):void;
  pointMarker(active:boolean):void;
 }
@@ -43,12 +43,12 @@ export interface StandardDialogActions {
 /** Host locations: originals and export artifacts, and the key for session-scoped UI memory. */
 export interface StandardStudioUrls {storageKey:string;asset(reference:{$asset:string}):string;exportArtifact(id:string):string}
 
-export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'>}){
+export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'>}){
  const {text}=useStudioI18n();
  const [selected,setSelected]=useState<AiMarkerServices['selected']>([]),selection=useRef(selected);selection.current=selected;
  const writeSelection=(next:typeof selected)=>{selection.current=next;setSelected(next);};
  const contextKey=`${state.buildId}:${state.generation}`;
- const marker=useMarkerInteraction({document:state.document,buildId:state.buildId,contextKey,
+ const marker=useMarkerInteraction({document:state.document,buildId:state.buildId,contextKey,enabled:features.agent,
   model:{list:document=>listStandardMarkerData(document,state.schema),update:(document,updates)=>editStandardMarkers(document,state.schema,updates),
    drag:(document,selection,mode)=>createProjectedMarkerDrag(document.settings.duration,listStandardMarkerData(document,state.schema).markers,selection,undefined,mode)},
   selection:{read:()=>selection.current,write:writeSelection},selected,locked,label:text('AI 标记'),
@@ -64,13 +64,12 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const focusInput=()=>setFocusRequest(value=>value+1);
  const nextNumber=()=>Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...[...data.markers,...notes.markers].map(item=>item.number??0))+1;
  const [exportOpen,setExportOpen]=useState(false),[exportTime,setExportTime]=useState(0);
- const capabilities=useLocalExportCapabilities(actions.request);
  const preview=useMemo(()=>createAssetPreviewLoader((path,signal)=>actions.request(path,undefined,{signal})),[actions.request]);
  const latest=useRef(state);latest.current=state;
- const captureFrame=useMemo(()=>markerFrameCapture(actions.request,()=>({buildId:latest.current.buildId,revision:latest.current.document.revision,width:latest.current.document.settings.width})),[actions.request]);
+ const captureFrame=useMemo(()=>deferMarkerFrameCapture(actions.request,()=>({buildId:latest.current.buildId,revision:latest.current.document.revision,width:latest.current.document.settings.width})),[actions.request]);
  // Screenshots and attachment previews are originals the host stores; without assets there are none.
  const access={preview:features.assets?preview:undefined,captureFrame:features.assets?captureFrame:undefined,assetUrl:urls.asset};
- const notes=useMarkerNotes({state,draft:pending,capture:captureFrame,command:body=>actions.command('markers',body),track:actions.track});
+ const notes=useMarkerNotes({state,enabled:features.agent,draft:pending,capture:captureFrame,command:body=>actions.command('markers',body),track:actions.track});
  const savePending=async()=>{if(!await marker.savePending())return false;try{await notes.flush();return true;}catch(error){actions.fail(error);return false;}};
  const prepareArchive=()=>prepareProjectArchive(()=>marker.saveDetailsForArchive(id=>{if(id)setExpanded(id);showNotes();}),()=>notes.flush(note=>{
   actions.playback({type:'pause'});actions.playback({type:'seek',time:note.start});showNotes();
@@ -125,8 +124,6 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    else if(!expanded&&!pending)marker.showMarker(id,anchor,'hover');
   },leave:marker.leaveMarker,
   commit:(markers,revision)=>actions.command('markers',{operation:'upsert',markers,expectedRevision:revision}),error:actions.fail,manage:showNotes};
- const dismissKey=`mh.standard.export-dismissed:${urls.storageKey}`;
- const dismissal=useMemo(()=>({read:()=>sessionStorage.getItem(dismissKey),write:(id:string|null)=>id?sessionStorage.setItem(dismissKey,id):sessionStorage.removeItem(dismissKey)}),[dismissKey]);
  const quickMarker=quick&&data.markers.find(item=>item.id===quick.id);
  const overlays=<>
   {pending?.timelineAnchor&&<PendingTimelineNote key={`${pending.time}:${pending.number}`} pending={pending} locked={locked} types={data.types} onTypeChange={setType} onCancelPending={cancelPending} submit={createNote} access={access}/>}
@@ -136,11 +133,8 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    close={marker.closeMarkerEditor} select={marker.selectMarker} command={actions.command} preview={preview}
    assetUrl={urls.asset} onKeep={marker.keepMarker} onLeave={marker.leaveMarker} onPin={marker.pinMarker}
    navigate={()=>{marker.setMarkerEditor(undefined);showNotes();}}/>}
-  <ExportPanel open={exportOpen} setOpen={setExportOpen} fileName={state.document.title??'animation'}
-  configuration={{format:'mp4',settings:state.document.settings,time:exportTime,capabilities,
-   preview:state.sourceCurrent&&runtime.capabilities.exportPreview?{kind:'standard',state,runtime,buildId:state.buildId,generation:state.generation}:undefined,
-   plan:actions.exports.plan,start:actions.exports.start,renderPreview:actions.exports.preview}}
-  result={{task:state.export,status:actions.exports.status,cancel:id=>void actions.exports.cancel(id).catch(actions.fail),artifactUrl:urls.exportArtifact,dismissal}}/>
+  {actions.exports&&<StandardExportPanel state={state} runtime={runtime} urls={urls} request={actions.request} task={actions.exports}
+    open={exportOpen} setOpen={setExportOpen} time={exportTime} fail={actions.fail}/>}
  </>;
  return {savePending,prepareArchive,hasPendingMarker:()=>Boolean(pending||marker.hasActiveGesture()||marker.markerCreation),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
   editMarker,openManager:showNotes,openExport,open:exportOpen,

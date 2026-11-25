@@ -7,6 +7,8 @@ import {test} from 'node:test';
 import {PNG} from 'pngjs';
 import jpeg from 'jpeg-js';
 import {unzipSync} from 'fflate';
+import {chromium} from 'playwright-core';
+import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {nativeFixture,execute} from './native-harness.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -138,6 +140,130 @@ test('fixed link import and interrupted CLI submission share the original accoun
 
 const draft = (f,action,input={}) => f.run('hub','draft',action,'--json',JSON.stringify(input));
 const ref = item => ({id:item.id,revision:item.revision});
+
+const viewerSettings = { width: 96, height: 64, duration: 3, fps: 20 };
+const viewerLabel = 'data-viewer-seconds';
+const viewerPro = `import {defineAudioComponent,defineComponent,defineComposition,field,useTime} from '@motionharness/sdk';
+import tone from '../tone.wav';
+const Tone=defineAudioComponent({id:'viewer-tone',asset:tone});
+const Scene=defineComponent({id:'viewer-scene',parameters:{tone:field.component({label:'Tone',component:Tone})},component(){
+  const time=useTime();return <div ${viewerLabel}={time} style={{width:'100%',height:'100%',background:'rgb('+Math.round(time*60)+',0,0)'}}/>;
+}});
+export default defineComposition({id:'viewer',component:Scene,...${JSON.stringify(viewerSettings)}});`;
+function viewerTone() {
+  const rate=48000, samples=rate*viewerSettings.duration, bytes=samples*2, wav=Buffer.alloc(44+bytes);
+  wav.write('RIFF');wav.writeUInt32LE(36+bytes,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);
+  wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(bytes,40);
+  for(let i=0;i<samples;i++) wav.writeInt16LE(Math.round(1500*Math.sin(2*Math.PI*440*i/rate)),44+i*2);
+  return wav;
+}
+
+for(const kind of ['standard','pro'])test(`${kind} publication viewer presents exact frames without loading an editor`,{timeout:120000},async t=>{
+  const f=await nativeFixture(t,`viewer-${kind}`);
+  await hubFixture(t,f);
+  const directory=join(f.root,kind);
+  await f.run('new',directory,'--type',kind);
+  const config=join(directory,'mh.json');
+  await writeFile(join(directory,'tone.wav'),viewerTone());
+  if(kind==='pro') {
+    await writeFile(config,JSON.stringify({...JSON.parse(await readFile(config,'utf8')),entry:'src/project.tsx'}));
+    await writeFile(join(directory,'src/project.tsx'),viewerPro);
+  } else {
+    await writeFile(config,JSON.stringify({...JSON.parse(await readFile(config,'utf8')),...viewerSettings,audio:[{src:'tone.wav',loop:true,duration:3}]}));
+    await writeFile(join(directory,'src/scene.js'),`export default ({root})=>({async prepareFrame(time){
+      await new Promise(resolve=>setTimeout(resolve,10));root.setAttribute('${viewerLabel}',time);
+      root.style.background='rgb('+Math.round(time*60)+',0,0)';},dispose(){}});`);
+  }
+  const home=await f.run('studio','home','--no-browser');
+  const verified=await request(home.url,'publish/preview',ref(await draft(f,'create',{source:directory})));
+  assert(verified.ok,JSON.stringify(verified.data));
+  const parentOrigin=new URL(home.url).origin;
+  const preview=new URL(verified.data.previewUrl);
+  preview.searchParams.set('locale','en');preview.searchParams.set('time','0.3');
+  const html=await fetch(preview);
+  const markup=await html.text();
+  assert(html.ok,markup);
+  assert.match(markup,/\/view\.js/);
+  assert.equal(html.headers.get('content-security-policy'),`frame-ancestors ${parentOrigin}`);
+  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:800,height:600}}), requests=[], scripts=[], errors=[], diagnostics=[];
+  page.on('requestfailed',request=>diagnostics.push([request.url(),request.failure()?.errorText]));
+  page.on('console',message=>{if(message.type()==='error')diagnostics.push(message.text());});
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('request',request=>requests.push(request.url()));
+  page.on('response',response=>{
+    if(response.request().resourceType()==='script') scripts.push(response.text().then(source=>({url:response.url(),source})));
+  });
+  await page.addInitScript(()=>{
+    window.viewerAudio=0;
+    const create=AudioContext.prototype.createBufferSource;
+    AudioContext.prototype.createBufferSource=function(){window.viewerAudio++;return create.call(this);};
+    const createGain=AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain=function(){
+      const node=createGain.call(this);window.viewerGain=node.gain;return node;
+    };
+  });
+  // Navigate to the real loopback socket so Chromium classifies the embedder
+  // as local (a fulfilled route has no peer address).
+  await page.goto(parentOrigin+'/viewer-probe');
+  await page.setContent(`<script>
+    window.configureViewer = disabled => document.querySelector('iframe').contentWindow.postMessage({type:'publication-preview-controls',disabled},${JSON.stringify(preview.origin)});
+    addEventListener('message',event=>{
+      if(event.origin!==${JSON.stringify(preview.origin)}||event.source!==document.querySelector('iframe').contentWindow)return;
+      if(event.data.type==='publication-preview-mounted')window.configureViewer(false);
+      if(event.data.type==='publication-preview-position')window.position=event.data;
+      if(event.data.type==='publication-preview-error')window.failure=event.data.message;
+    });</script><iframe width="600" height="320" title="Viewer" sandbox="allow-scripts allow-same-origin" allow="autoplay" src="${preview.href.replaceAll('&','&amp;')}"></iframe>`);
+  const viewer=page.frameLocator('iframe[title="Viewer"]');
+  const play=viewer.getByRole('button',{name:'Play preview'}), pause=viewer.getByRole('button',{name:'Pause preview'});
+  const seek=viewer.getByRole('slider',{name:'Preview position'});
+  const receipt=time=>page.waitForFunction(time=>window.position?.time===time&&window.position?.completed===time&&!window.position.playing,time);
+  await page.waitForFunction(()=>window.position?.completed===.3||window.failure,null,{timeout:8000}).catch(async error=>{
+    const status=await page.evaluate(()=>({position:window.position,failure:window.failure}));
+    throw new Error(JSON.stringify({status,errors,requests,diagnostics,frames:page.frames().map(frame=>frame.url())}),{cause:error});
+  });
+  assert.equal(await page.evaluate(()=>window.failure),undefined);
+  await receipt(.3);
+  const visual=async time=>{
+    const root=kind==='standard'?viewer.frameLocator('iframe[style*="opacity: 1"]'):
+      viewer.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"]');
+    const shown=root.locator(`[${viewerLabel}]`);
+    assert.equal(Number(await shown.getAttribute(viewerLabel)),time);
+    assert.equal(await shown.evaluate(node=>getComputedStyle(node).backgroundColor),`rgb(${Math.round(time*60)}, 0, 0)`);
+  };
+  await visual(.3);
+  const viewerFrame=page.frames().find(frame=>frame.url()===preview.href);
+  assert.equal(await viewerFrame.evaluate(()=>window.viewerGain),undefined,'paused preview does not open the audio device');
+  if(kind==='standard') assert.equal(requests.some(url=>new URL(url).pathname.endsWith('.wav')),false,'idle Standard preview does not fetch audio');
+  await viewer.getByRole('slider',{name:'Volume'}).fill('0.25');
+  for(const time of [1.7,.45,1.7]){await seek.fill(String(time));await receipt(time);await visual(time);}
+  await play.click();await page.waitForFunction(()=>window.position.playing&&window.position.completed>1.7);
+  await viewerFrame.waitForFunction(()=>window.viewerAudio>0&&Math.abs(window.viewerGain.value-.25)<.001);
+  await pause.click();await page.waitForFunction(()=>!window.position.playing);
+  await seek.fill('0.9');await receipt(.9);await visual(.9);
+  const frame=await request(home.url,'publish/frame',{...ref(verified.data),previewToken:verified.data.previewToken,time:.9});
+  assert(frame.ok,JSON.stringify(frame.data));
+  assert.equal(frame.data.cover.time,.9);
+  const cover=PNG.sync.read(Buffer.from(await(await fetch(frame.data.coverUrl)).arrayBuffer()));
+  const pixel=(Math.floor(cover.height/2)*cover.width+Math.floor(cover.width/2))*4;
+  assert.deepEqual([...cover.data.subarray(pixel,pixel+4)],[54,0,0,255]);
+  await page.evaluate(()=>window.configureViewer(true));
+  await viewer.locator('button[aria-label="Play preview"]:disabled').waitFor();
+  assert(await seek.isDisabled());
+  assert.equal(await viewer.locator('meta[name="mh-api"]').count(),0);
+  assert.equal(await page.evaluate(()=>window.failure),undefined);
+  assert.deepEqual(errors,[]);
+  assert(requests.some(url=>new URL(url).pathname.endsWith('/view.js')));
+  assert.deepEqual(requests.filter(url=>/\/api\/|\/studio\.js$|community\/config|\.wasm$/.test(new URL(url).pathname)),[]);
+  const editorCode=/toolbar\.export|topbar\.community|CompositionStudio|createExportTask|AgentHookManager|TimeMarkerEditor|captureCompositionSnapshot/;
+  for(const {url,source} of await Promise.all(scripts)){
+    const path=new URL(url).pathname;
+    assert(!editorCode.test(source),`${path} contains editor code`);
+    if(kind==='standard') assert(!/\bkernelBase64\b/.test(source),`${path} loads the Pro document kernel`);
+  }
+});
+
 const photo = (w,h) => {
   const png=new PNG({width:w,height:h});
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){

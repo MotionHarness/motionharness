@@ -1,17 +1,8 @@
 import{validateCommunityConfig}from'./community-config.js';
 import type{CommunityConfig}from'./community-config.js';
 
-/**
- * Remote community config loading for the Studio community dialog. The service
- * URL is a host runtime setting injected at build time (see
- * packages/builder/src/composition.ts); it is never stored in project data.
- */
-declare const __MH_COMMUNITY_CONFIG_URL__:string|undefined;
+/** The product supplies the public invitation configuration URL. */
 export const COMMUNITY_FETCH_TIMEOUT_MS=5000;
-
-export function communityConfigUrl():string{
- return typeof __MH_COMMUNITY_CONFIG_URL__!=='undefined'?__MH_COMMUNITY_CONFIG_URL__??'':'';
-}
 /** Cache is keyed by service origin+path and schema so a changed endpoint never reads stale entries. */
 function cacheKey(url:string):string{
  return `mh.studio.community.v1:${url}`;

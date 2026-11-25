@@ -6,9 +6,10 @@ import type { StudioRequest } from './transport.js';
 // MP4 choice until the host reports whether it has a working encoder.
 const initial: StudioExportCapabilities = { formats: ['mp4', 'png', 'png-sequence', 'apng', 'wav'], motionBlur: true };
 
-export function useLocalExportCapabilities(request: StudioRequest): StudioExportCapabilities {
+export function useLocalExportCapabilities(request: StudioRequest | undefined): StudioExportCapabilities {
   const [capabilities, setCapabilities] = useState(initial);
   useEffect(() => {
+    if (!request) return;
     const controller = new AbortController();
     setCapabilities(initial);
     void request<StudioExportCapabilities>('exports/capabilities', undefined, { signal: controller.signal })

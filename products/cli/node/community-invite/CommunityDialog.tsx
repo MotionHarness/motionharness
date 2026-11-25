@@ -1,12 +1,13 @@
-import{useEffect,useRef,useState,type RefObject}from'react';
+import{useEffect,useRef,useState,useSyncExternalStore,type RefObject}from'react';
+import {getLocale,localizeMessage,subscribeLocale} from '@motionharness/core/i18n';
+import {communityMessages} from './messages.js';
 import {CommunityCard} from './CommunityCard.js';
-import {copyCommunityQr} from '../../lib/community-clipboard.js';
+import {copyCommunityQr} from './community-clipboard.js';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@motionharness/ui/dialog';
 import {Button} from '@motionharness/ui/button';
-import {useStudioI18n} from '../../lib/i18n.js';
-import{isCommunityQrExpired,nextCommunityExpiry,communityImageUrl}from'../../lib/community-config.js';
-import type{CommunityConfig,CommunityQr}from'../../lib/community-config.js';
-import{communityConfigUrl,readCommunityCache,writeCommunityCache,fetchCommunityConfig}from'../../lib/community-remote.js';
+import{isCommunityQrExpired,nextCommunityExpiry,communityImageUrl}from'./community-config.js';
+import type{CommunityConfig,CommunityQr}from'./community-config.js';
+import{readCommunityCache,writeCommunityCache,fetchCommunityConfig}from'./community-remote.js';
 
 type GroupKind='wechat'|'qq'|'discord';
 type CopyableQr='wechat'|'qq';
@@ -26,10 +27,15 @@ function QrBlock({kind,view,contact,isWechatContact,now,failed,loaded,onLoad,onE
    </>}
  </>;
 }
-export function CommunityDialog({open,close,configUrl=communityConfigUrl(),returnFocus,showWebsiteLink=true}:{
+export function CommunityDialog({open,close,configUrl='',returnFocus,showWebsiteLink=true}:{
  open:boolean;close():void;configUrl?:string;returnFocus?:RefObject<HTMLButtonElement|null>;showWebsiteLink?:boolean;
 }){
- const {text,locale}=useStudioI18n();const [status,setStatus]=useState('');
+ const locale=useSyncExternalStore(subscribeLocale,getLocale,getLocale);
+ const text=(message:string,values:readonly (string|number)[]=[])=>{
+  const translation=locale==='en'&&Object.hasOwn(communityMessages,message)?communityMessages[message as keyof typeof communityMessages]:localizeMessage(message,locale);
+  return translation.replace(/\{(\d+)\}/g,(token,index:string)=>values[Number(index)]===undefined?token:String(values[Number(index)]));
+ };
+ const [status,setStatus]=useState('');
  const [config,setConfig]=useState<CommunityConfig|null>(null);
  const [stale,setStale]=useState(false);
  const [attempt,setAttempt]=useState(0);
@@ -138,8 +144,8 @@ export function CommunityDialog({open,close,configUrl=communityConfigUrl(),retur
  {config===null?<div className="studio-community-recovery">
   <p className="studio-community-qr-note" role="status">{text(loadingConfig?'正在加载入群信息…':'暂时无法获取入群信息。')}</p>
   {!loadingConfig&&(showWebsiteLink||serviceUrl)&&<div className="studio-community-recovery-actions">
-   {showWebsiteLink&&<Button asChild><a data-telemetry-id="community.support.open" href={COMMUNITY_WEBSITE_URL} target="_blank" rel="noopener noreferrer">{text('前往官网查看入群方式')}</a></Button>}
-   {serviceUrl&&<Button variant={showWebsiteLink?'outline':'solid'} onClick={()=>setAttempt(value=>value+1)}>{text('重试')}</Button>}
+   {showWebsiteLink&&<Button asChild data-telemetry-id="community.support.open"><a data-telemetry-id="community.support.open" href={COMMUNITY_WEBSITE_URL} target="_blank" rel="noopener noreferrer">{text('前往官网查看入群方式')}</a></Button>}
+   {serviceUrl&&<Button data-telemetry-id="community.config.retry" variant={showWebsiteLink?'outline':'solid'} onClick={()=>setAttempt(value=>value+1)}>{text('重试')}</Button>}
   </div>}
  </div>:<><div className="studio-community-codes">
  {qqPrimary?[qqCard,wechatCard]:[wechatCard,qqCard]}

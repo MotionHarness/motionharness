@@ -12,7 +12,7 @@ import {StandardAudioControls} from '../src/standard/AudioControls.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {createTimelineState} from '../src/studio/timeline.js';
-import {StudioFeaturesProvider,studioFeatures,type StudioProduct} from '../src/studio/studio-product.js';
+import {StudioFeaturesProvider,studioFeatures} from '../src/studio/studio-features.js';
 import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
 const mocks=vi.hoisted(()=>({dispose:vi.fn(),duration:vi.fn(async()=>.5)}));
 vi.mock('../src/standard/audio-data.js',()=>({createStandardAudioCache:()=>({duration:mocks.duration,dispose:mocks.dispose})}));
@@ -144,10 +144,10 @@ it('hides the audio controls when the project has no audio',()=>{
  expect(ui.queryByRole('button',{name:'音频控制'})).toBeNull();
  expect(ui.queryByRole('button',{name:'解锁全部音频'})).toBeNull();
 });
-it.each(['local','template'] as StudioProduct[])('offers the Agent hint and AI markers on the silent lane only with an Agent (%s)',async product=>{
- const {state,view}=fixture(),agent=studioFeatures(product).agent;
+it.each([true,false])('offers the Agent hint and AI markers on the silent lane only with an Agent (%s)',async agent=>{
+ const {state,view}=fixture();
  const markers={add:vi.fn(async()=>{})} as unknown as AiMarkerServices;
- const ui=render(<StudioFeaturesProvider value={studioFeatures(product)}><AiMarkerProvider value={markers}><SceneTimeline state={{...state,document:{...state.document,audio:[]}}} audioTracks={async()=>[]} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={async()=>{}}/></AiMarkerProvider></StudioFeaturesProvider>);
+ const ui=render(<StudioFeaturesProvider value={studioFeatures({agent})}><AiMarkerProvider value={markers}><SceneTimeline state={{...state,document:{...state.document,audio:[]}}} audioTracks={async()=>[]} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={async()=>{}}/></AiMarkerProvider></StudioFeaturesProvider>);
  expect(ui.getByText('无音轨')).toBeTruthy();
  expect(ui.queryByText(/Agent/)!==null).toBe(agent);
  fireEvent.contextMenu(ui.container.querySelector('.studio-standard-timeline-surface')!,{clientX:40,clientY:10});

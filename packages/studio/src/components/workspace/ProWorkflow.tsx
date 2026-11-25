@@ -1,29 +1,16 @@
-import {createContext,useContext,useEffect,useRef,useState,type ReactNode,type HTMLAttributes} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type HTMLAttributes} from 'react';
 import {ArrowRight,Check,Copy,Layers,MousePointer2,X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter} from '@motionharness/ui/dialog';
 import {StudioChrome} from '../../lib/theme.js';
 import {useStudioI18n} from '../../lib/i18n.js';
-import type {TimeMarker} from '@motionharness/sdk';
-import type {StudioRequest} from '../../studio/transport.js';
 import {emitStudioTelemetry} from '../../studio/ui-telemetry.js';
-
-export interface ProHandoff {directory:string;instanceIds:string[];time:number;requests:{id:string;requestVersion:number}[]}
-interface SplitEditor {id:string;render(close:()=>void):ReactNode;close():void}
-interface Workflow {projectType:'standard'|'pro';active:boolean;marking:boolean;locked:boolean;pending:number;handoff?:ProHandoff;error:string;copied:boolean;prompt:string;editor?:SplitEditor;start():void;finish():void;cancel():void;open():void;copy():void;dismiss():void;visible:boolean}
-const Context=createContext<Workflow|null>(null);
-export const useProWorkflow=()=>useContext(Context);
-export const proRequestIds=(markers?:Record<string,TimeMarker>,includeCompleted=false)=>Object.entries(markers??{}).filter(([,marker])=>marker.intent?.kind==='pro-edit'&&marker.origin!=='agent'&&(includeCompleted||!marker.completion)).map(([id])=>id);
+import {proRequestIds,useProWorkflow,type ProWorkflowProps,type Workflow} from './pro-workflow-context.js';
 function ProGlass({className,...props}:HTMLAttributes<HTMLDivElement>){
  return <StudioChrome style={{display:'contents'}}><div {...props} className={`studio-point-note-body ${className??''}`} data-mh-ui-glass="dense"/></StudioChrome>;
 }
 
-export function ProWorkflowProvider({disabled=false,projectType,projectDirectory,marking,onMarkingChange,onDiscard,onReveal,markers,handoff,request,locked,editor,children}:{
- /** No Pro handoff in this product: children render without the workflow. */
- disabled?:boolean;
- projectType:'standard'|'pro';projectDirectory?:string;marking:boolean;onMarkingChange(value:boolean):Promise<void>|void;
- onDiscard():Promise<void>|void;onReveal?(result:ProHandoff):void;markers?:Record<string,TimeMarker>;handoff?:ProHandoff;request:StudioRequest;locked:boolean;editor?:SplitEditor;children:ReactNode;
-}){
+function useWorkflow({projectType,projectDirectory,marking,onMarkingChange,onDiscard,onReveal,markers,handoff,request,locked,editor}:Omit<ProWorkflowProps,'children'>):Workflow{
  const {locale}=useStudioI18n(),zh=locale!=='en';
  // The host's owned capture tab must seek without an interactive focus trap.
  const capturing=new URLSearchParams(location.search).get('telemetry')==='preview';
@@ -45,14 +32,20 @@ export function ProWorkflowProvider({disabled=false,projectType,projectDirectory
   emitStudioTelemetry(document,'pro.result_opened',{item_count:handoff.instanceIds.length});
   window.location.assign(target.href);
  });
- const value:Workflow={projectType,active:!capturing&&active,marking,locked:locked||busy,pending,handoff,error,copied,prompt,editor,visible:!capturing&&(active||!dismissed&&(Boolean(handoff)||Boolean(error))),
+ return {projectType,active:!capturing&&active,marking,locked:locked||busy,pending,handoff,error,copied,prompt,editor,visible:!capturing&&(active||!dismissed&&(Boolean(handoff)||Boolean(error))),
   start:()=>{setDismissed(false);if(handoff&&pending===0&&projectType==='standard'){open();return;}run(async()=>{await onMarkingChange(true);setActive(true);});},
   finish:()=>run(async()=>{await onMarkingChange(false);setActive(true);}),
   cancel:()=>run(async()=>{await onMarkingChange(false);await onDiscard();setActive(false);setCopied(false);setDismissed(true);}),open,
   dismiss:()=>setDismissed(true),
   copy:()=>run(async()=>{await onMarkingChange(false);await navigator.clipboard.writeText(prompt);setCopied(true);}),
  };
- return disabled?<>{children}</>:<Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function ProWorkflowController({report,...props}:Omit<ProWorkflowProps,'children'>&{report(workflow:Workflow|null):void}){
+ const value=useWorkflow(props);
+ useLayoutEffect(()=>{report(value);});
+ useLayoutEffect(()=>()=>report(null),[report]);
+ return null;
 }
 
 function ProSplitPrompt({flow,ready,open}:{flow:Workflow;ready:boolean;open:boolean}){

@@ -4,9 +4,10 @@ import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {monitorState} from './monitor-state.js';
-import {ProWorkflowProvider,proRequestIds} from '../components/workspace/ProWorkflow.js';
-import {ProSplitEditor} from '../components/canvas/ProSplitMarkers.js';
-import {createExportTask} from './export-task.js';
+import {ProWorkflowProvider} from '../components/workspace/pro-workflow-feature.js';
+import {proRequestIds} from '../components/workspace/pro-workflow-context.js';
+import {AgentInput, MarkerQuickEdit, PendingPoint, PendingTimelineNote, PointingGuide, ProSplitEditor, TimeMarkerEditor} from '../components/markers/deferred.js';
+import {deferExportTask} from './export-task-loader.js';
 import {isFrameNavigation} from './frame-commit.js';
 import { WorkSceneProvider, type WorkRuntime } from './work-runtime.js';
 import { ParameterKeyframeNavigationProvider } from '../components/parameters/ParameterKeyframeNavigation.js';
@@ -25,15 +26,12 @@ import {useTimeMarkers} from './useTimeMarkers.js';
 import {AiMarkerProvider,type AiMarkerServices,type MarkerLocation} from './ai-markers.js';
 import {MarkerRangeProvider} from './marker-range.js';
 import {editCompositionMarkers,listCompositionMarkers} from '@motionharness/core/composition-markers';
-import {AgentInput,type AgentNote,type PendingAnchor} from '../components/agent/AgentInput.js';
+import type {AgentNote,PendingAnchor} from '../components/agent/AgentInput.js';
 import {timecode} from '../lib/timecode.js';
-import {PointingGuide,PendingPoint,PendingTimelineNote} from '../components/agent/PointOverlay.js';
 import {markerAnchorFrom} from './canvas-marker-picker.js';
-import {MarkerQuickEdit,quickEditAnchor,type QuickEditAnchor} from '../components/markers/MarkerQuickEdit.js';
-import {NotesPanel} from '../components/notes/NotesPanel.js';
+import {quickEditAnchor,type QuickEditAnchor} from '../components/markers/quick-edit-anchor.js';
 import type {DockTab} from '../components/workspace/WorkspaceShell.js';
 import {RetimeToolbar} from '../components/timeline/TimeEditingToolbar.js';
-import {TimeMarkerEditor} from '../components/timeline/TimeMarkerEditor.js';
 import {VideoSoundPanel} from '../components/timeline/VideoSoundPanel.js';
 import {AudioWaveform} from '../components/timeline/AudioWaveform.js';
 import {disposeAudioWaveforms} from './audio-waveform-cache.js';
@@ -50,7 +48,6 @@ import {useAudioMonitor} from './useAudioMonitor.js';
 import {useRetimeControls} from './useRetimeControls.js';
 import {TimeRemapPanel} from '../components/timeline/TimeRemapPanel.js';
 import { studioKeyframes } from "./keyframe-index.js";
-import { PerformancePanel } from "../components/performance/PerformancePanel.js";
 declare const __MH_PERF__: boolean;
 import { layoutSize, layerTransformOffset } from './canvas-geometry.js';
 import { AnchorPresets } from '../components/parameters/AnchorPresets.js';
@@ -82,11 +79,10 @@ import type { TableRow } from "@motionharness/sdk";
 import { effectDropTarget } from "./effect-drop.js";
 import { EffectCatalog } from "../components/effects/EffectCatalog.js";
 import { EffectStackPanel } from "../components/effects/EffectStackPanel.js";
-import { AssetPicker } from "../components/assets/AssetPicker.js";
+import { AssetPicker, AssetCenter } from '../components/assets/deferred-assets.js';
 import { fileBase64 } from "../components/assets/types.js";
-import { AssetCenter } from "../components/assets/AssetCenter.js";
 import { createAssetPreviewLoader } from "./asset-preview.js";
-import { markerFrameCapture } from "./marker-attachments.js";
+import { deferMarkerFrameCapture } from './marker-frame-loader.js';
 import {useMarkerNotes} from './useMarkerNotes.js';
 import { CameraPanel } from "../components/camera/CameraPanel.js";
 import { applyCompositionBatch } from "@motionharness/core/composition-commands";
@@ -160,8 +156,10 @@ import type {
 } from "@motionharness/sdk";
 import { TRANSFORM_AXES } from "@motionharness/sdk/values";
 import { type StudioExport } from "./ExportDialog.js";
-import { ExportPanel, type ExportDismissal } from "./ExportPanel.js";
-import { StudioFeaturesProvider, studioFeatures, useStudioFeatures, type StudioProduct } from "./studio-product.js";
+import type { ExportDismissal } from './ExportPanel.js';
+import { lazyFeature } from './lazy-feature.js';
+import { StudioFeaturesProvider, studioFeatures, useStudioFeatures, type StudioFeatures } from "./studio-features.js";
+import type { StudioTopbarActions } from '../components/workspace/WorkspaceTopbar.js';
 import { CanvasStage } from "./CanvasStage.js";
 import { timelineWaveformShift, type TimelineRangeMove } from './timeline-range-preview.js';
 import { timelineKeyZoom } from './useTimelineNavigation.js';
@@ -183,6 +181,10 @@ import {
 } from "@motionharness/core/composition";
 import { viewportSafeArea, type ViewInsets } from "./viewport.js";
 
+const ExportPanel = lazyFeature(async () => (await import('./ExportPanel.js')).ExportPanel);
+const PerformancePanel = lazyFeature(async () => (await import('../components/performance/PerformancePanel.js')).PerformancePanel);
+const NotesPanel = lazyFeature(async () => (await import('../components/notes/NotesPanel.js')).NotesPanel);
+
 export type StudioProjectAction = 'open' | 'create' | 'import' | 'save-copy';
 export interface StudioHandle {
   getContext(): StudioContext;
@@ -193,8 +195,10 @@ export interface StudioHandle {
 }
 export interface StudioProps {
   project: ProjectSession;
-  /** Feature set of the embedding product. Default `local` (everything). `template` hides files, export, Checkpoints, assets and the Agent. */
-  product?: StudioProduct;
+  /** Optional editing capabilities. Omitted flags keep their default (enabled). */
+  features?: Partial<StudioFeatures>;
+  /** Product-supplied notice in the toolbar. */
+  notice?: string;
   /** Version of the running product, displayed in the project menu. */
   hostVersion?: string;
   /** Product-owned controls directly beside the project menu. */
@@ -203,7 +207,8 @@ export interface StudioProps {
   acknowledgeWelcome?(): Promise<void>;
   managedTutorial?: boolean;
   onStartQuickStart?(): void;
-  onTemplateCommunity?():void;
+  /** Product-owned controls in the top-right toolbar. */
+  topbarActions?: StudioTopbarActions;
   theme?: StudioTheme;
   locale?: Locale;
   onThemeChange?(theme: StudioTheme): void | Promise<void>;
@@ -298,7 +303,7 @@ function StudioView({
   const { state, work } = view, composition = work.computed;
   const { buildId } = state;
   const latestState = useRef(state); latestState.current = state;
-  const captureMarkerFrame = useMemo(() => markerFrameCapture(request, () => ({ buildId: latestState.current.buildId, revision: latestState.current.document.revision, width: latestState.current.document.settings.width })), [request]);
+  const captureMarkerFrame = useMemo(() => deferMarkerFrameCapture(request, () => ({ buildId: latestState.current.buildId, revision: latestState.current.document.revision, width: latestState.current.document.settings.width })), [request]);
   const schemaSnapshot=useRef<{buildId:string;signature:string;schema:CompositionSchema}|undefined>(undefined);
   const schema=useMemo(()=>{
     const signature=JSON.stringify(state.schema),previous=schemaSnapshot.current;
@@ -488,7 +493,7 @@ function StudioView({
   const [viewClientId] = useState(() => project.createClientId());
   const clientId = useRef(viewClientId);
   const features = useStudioFeatures();
-  const hostActions = useMemo(() => features.hostExtensions ? props.hostActions?.(viewClientId) : undefined, [features, props.hostActions, viewClientId]);
+  const hostActions = useMemo(() => props.hostActions?.(viewClientId), [props.hostActions, viewClientId]);
   const replaceAssetPort = features.assets ? (instanceId: string, parameter: string, file: File) => replaceAsset(instanceId, parameter, file) : undefined;
   const frameErrorRef = useRef(frameError);
   frameErrorRef.current = frameError;
@@ -933,7 +938,7 @@ function StudioView({
   const [exportPanelOpen,setExportPanelOpen]=useState(false);
   useEffect(()=>{if(exportPanelOpen)setPlaying(false);},[exportPanelOpen]);
   const [recordExportPerformance,setRecordExportPerformance]=useState(false);
-  const exportTask=createExportTask({request,transport,owner:clientId.current,read:()=>state,
+  const exportTask=features.export?deferExportTask({request,transport,owner:clientId.current,read:()=>state,
     artifactUrl:id=>project.content.exportArtifactUrl(id),
     refresh:async()=>{const current=await request<State>('state');await publish(current);return current;},
     validate:current=>{
@@ -961,13 +966,14 @@ function StudioView({
         throw new Error("请先确认或取消参数输入，再开始导出");
 
     },
-  });
+  }):undefined;
   const startExport=async(options:ExportOptions)=>{
+    if(!exportTask)throw new Error('Export is unavailable');
     setPlaying(false);
     try{const task=await exportTask.start(options,{recordPerformance:Boolean(typeof __MH_PERF__!=="undefined"&&__MH_PERF__&&props.exportPerformance&&recordExportPerformance)});setError("");return task;}
     catch(cause){setError(String(cause));throw cause;}
   };
-  const cancelExport=async(id:string)=>{try{await exportTask.cancel(id);}catch(cause){setError(String(cause));}};
+  const cancelExport=async(id:string)=>{try{await exportTask?.cancel(id);}catch(cause){setError(String(cause));}};
   const presentation = studioPresentation({
     save: saveState,
     documentConflict: state.documentConflict,
@@ -1185,14 +1191,14 @@ function StudioView({
   // point is remembered and offered as the target when the note is opened in Notes.
   const [agentDraft,setAgentDraft]=useState<PendingAnchor&{target?:MarkerLocation['target'];candidateTarget?:MarkerLocation['candidateTarget']}>();
   const [agentFocus,setAgentFocus]=useState(0);
-  const markerNotes=useMarkerNotes({state,draft:agentDraft,capture:captureMarkerFrame,command:body=>commands.mutate('markers',body),track:transport.track});
+  const markerNotes=useMarkerNotes({state,enabled:features.agent,draft:agentDraft,capture:captureMarkerFrame,command:body=>commands.mutate('markers',body),track:transport.track});
   const candidates=useRef(new Map<string,NonNullable<MarkerLocation['candidateTarget']>>());
   // A marker clicked on the picture or the timeline opens in place, growing out of its plate.
   const [quick,setQuick]=useState<QuickEditAnchor&{n:number}>(),quickCount=useRef(0);
   const openMarkerPort=useRef<AiMarkerServices['open']>(()=>{});
   const openMarker=useRef<AiMarkerServices['open']>((...args)=>openMarkerPort.current(...args)).current;
   const {data:markerData,savePending:saveMarkerDetails,saveDetailsForArchive,creationColor,setCreationColor,markerEditor,markerCreation,hasActiveGesture:markerGestureActive,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkers({
-    draft:agentDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
+    enabled:features.agent,draft:agentDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
     hiddenTimelineInstances:studioView.hiddenTimelineInstances,
     reveal:revealMarkerLayer,
     locked:editingLocked,label:text('AI 标记'),pause:()=>setPlaying(false),seek:setTime,error:setError,
@@ -1781,7 +1787,7 @@ function StudioView({
         rename={async title=>{await commands.mutate("rename",{title,expectedRevision:state.document.revision,expectedBuildId:buildId});}}/>
       {!features.projectFiles || props.managedTutorial ? null : props.projectSave ? props.projectSave({ locked: editingLocked || Boolean(state.historyOperation), prepare: prepareArchive }) : props.onProjectAction && <Button data-telemetry-id="project.save-copy" variant="outline" disabled={editingLocked} onClick={() => void launchProject('save-copy')}>{text('导出工程（.vmg）')}</Button>}
     </section></CornerFrame>
-    <ProjectHistoryPanel edits={state.editHistory} entries={state.history?.entries??[]} cursor={state.history?.cursor??null} locked={Boolean(state.historyOperation)} seekLocked={editingLocked||Boolean(markerCreation)} operation={state.historyOperation?.kind}
+    <ProjectHistoryPanel edits={state.editHistory} entries={features.checkpoints ? state.history?.entries??[] : []} cursor={features.checkpoints ? state.history?.cursor??null : null} locked={Boolean(state.historyOperation)} seekLocked={editingLocked||Boolean(markerCreation)} operation={state.historyOperation?.kind}
     createBlocked={state.documentConflict?"请先解决工程的外部修改冲突。":state.preparing?"请等待当前源码准备完成。":state.error?"当前源码有错误，请修复或恢复 Checkpoint。":!state.sourceCurrent?"请等待当前源码准备完成。":frameError?"当前预览失败，请先修复后再创建 Checkpoint。":undefined}
     create={features.checkpoints?checkpoint:undefined} restore={features.checkpoints?restore:undefined} seek={seekEdit}/></div>;
   const splitMarker=timeMarkers.find(marker=>marker.id===markerEditor?.id&&marker.intent?.kind==='pro-edit');
@@ -1819,7 +1825,7 @@ function StudioView({
       title={state.document.title ?? schema.id}
       hostVersion={props.hostVersion}
       hostActions={hostActions}
-      acknowledgeWelcome={props.acknowledgeWelcome} managedTutorial={props.managedTutorial} onStartQuickStart={props.onStartQuickStart} onTemplateCommunity={props.onTemplateCommunity}
+      acknowledgeWelcome={props.acknowledgeWelcome} managedTutorial={props.managedTutorial} onStartQuickStart={props.onStartQuickStart} topbarActions={props.topbarActions}
       quickStartReady={monitor.phase==='normal'}
       onExportProject={features.projectFiles&&!props.managedTutorial?()=>void exportProject():undefined}
       onLaunchProject={features.projectFiles && props.onProjectAction ? (mode, _opener, projectType) => { void launchProject(mode, projectType ? { projectType } : undefined); } : undefined}
@@ -1854,8 +1860,8 @@ function StudioView({
       actions={
         <>
           {(typeof __MH_PERF__ !== "undefined" && __MH_PERF__) && <PerformancePanel locked={editingLocked} context={{projectType:'pro',buildId,revision:state.document.revision,...state.document.settings,instances:Object.keys(state.document.instances).length}} currentTime={()=>time} startPlayback={time=>{setTime(time??0);setPlaying(true);}}
-            exportService={props.exportPerformance?{request:project.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>setExportPanelOpen(true)}:undefined}/>}
-          {features.notice&&<span className="studio-product-notice" role="note" title={text(features.notice)}>{text(features.notice)}</span>}
+            exportService={features.export&&props.exportPerformance?{request:project.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>setExportPanelOpen(true)}:undefined}/>}
+          {props.notice&&<span className="studio-product-notice" role="note" title={text(props.notice)}>{text(props.notice)}</span>}
           <WorkspaceActions
             exportHidden={!features.export}
             undo={!editingLocked&&!markerCreation&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined}
@@ -2159,7 +2165,7 @@ function StudioView({
           access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}/>}
         {quick&&quickMarker&&<MarkerQuickEdit key={quick.n} marker={quickMarker} anchor={quick} types={markerData.types} revision={state.document.revision} locked={editingLocked}
           command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}} access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}} close={()=>setQuick(current=>current?.n===quick.n?undefined:current)}/>}
-        {features.export&&<ExportPanel fileName={state.document.title??schema.id} open={exportPanelOpen} setOpen={setExportPanelOpen} presentExport={props.presentExport}
+        {exportTask&&<ExportPanel fileName={state.document.title??schema.id} open={exportPanelOpen} setOpen={setExportPanelOpen} presentExport={props.presentExport}
           configuration={{format:'mp4',settings:state.document.settings,time,capabilities:props.exportCapabilities,
             actions:props.exportActions?context=>props.exportActions!({...context,hasPendingEdits:Boolean(hasDraft.current || projectSnapshot.save.pending > 0 || ['saving','error','conflict'].includes(projectSnapshot.save.phase)),observe:action=>context.observe(async()=>{
               setPlaying(false);
@@ -2226,7 +2232,7 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
     <StudioScopeProvider root={root}>
       <StudioI18nProvider locale={props.locale ?? localLocale} onLocaleChange={value => { if (props.locale === undefined) setLocalLocale(value); props.onLocaleChange?.(value); }}>
         <StudioThemeProvider theme={props.theme} onThemeChange={props.onThemeChange} persist={false}>
-          <StudioFeaturesProvider value={studioFeatures(props.product)}>
+          <StudioFeaturesProvider value={studioFeatures(props.features)}>
           {active ? <StudioView key={active.key} initial={active.state} work={active.runtime.build.runtime} schema={active.state.schema} buildId={active.state.buildId}
             resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref} />
             : <StudioChrome className="studio-project-startup" data-studio-shell="" style={{position:'relative',width:'100%',height:'100%'}}><MonitorStatus state={monitorState({hasFrame:false,startupError:failure})} retry={()=>retry(value=>value+1)}/></StudioChrome>}

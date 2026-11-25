@@ -3,8 +3,8 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionMarkerData,ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate} from '@motionharness/sdk';
-import {MARKER_COLORS} from '../components/timeline/TimeMarkerLane.js';
-import {markerTimeAt,type MarkerEditorTarget} from '../components/timeline/TimeMarkerEditor.js';
+import {MARKER_COLORS} from '../components/markers/MarkerToken.js';
+import {markerTimeAt,type MarkerEditorTarget} from './marker-occurrence.js';
 import {createMarkerCreation,type MarkerCreation} from './marker-creation.js';
 import {movedMarkerSelection,type createMarkerDragModel,type MarkerDragMode} from './marker-drag.js';
 import type {MarkerSelection} from './session.js';
@@ -20,8 +20,9 @@ export interface MarkerModel<D extends MarkerDocument> {
 }
 /** Shared creation, selection, drafts, hover and drag lifecycle. Only projection
  * and validation depend on the authored document; both adapters use the kernel. */
-export function useMarkerInteraction<D extends MarkerDocument>({document,buildId,contextKey,model,selection,selected,locked,label,pause,seek,getTime,error,command,onCreate}:{
- document:D;buildId:string;contextKey:string;model:MarkerModel<D>;
+const emptyMarkers:CompositionMarkerData={markers:[],types:{}};
+export function useMarkerInteraction<D extends MarkerDocument>({document,buildId,contextKey,model,selection,selected,locked,label,pause,seek,getTime,error,command,onCreate,enabled=true}:{
+ document:D;buildId:string;contextKey:string;model:MarkerModel<D>;enabled?:boolean;
  selection:{read():readonly MarkerSelection[];write(markers:MarkerSelection[]):void};selected:readonly MarkerSelection[];
  locked:boolean;label:string;pause():void;seek(time:number):void;getTime():number;error(message:string):void;
  command(body:Record<string,unknown>):Promise<{document:D}>;
@@ -78,10 +79,10 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
   const [moved,setMoved]=useState<{selection:readonly MarkerSelection[];delta:number;context:string}>();
   const gesture=useRef<{document:D;model:ReturnType<typeof createMarkerDragModel>;latest:NonNullable<typeof draft>;mode:MarkerDragMode}|undefined>(undefined);
   const cancelDrag=()=>{gesture.current=undefined;setDraft(undefined);};
-  const commit=useTimelineDragCommit({revision:document.revision,context:contextKey,disabled:locked,
+  const commit=useTimelineDragCommit({revision:document.revision,context:contextKey,disabled:locked||!enabled,
     clear:cancelDrag,error:cause=>error(String(cause))});
   const moving=commit.pending;
-  const data=useMemo(()=>model.list(document),[document,contextKey]);
+  const data=useMemo(()=>enabled?model.list(document):emptyMarkers,[enabled,document,contextKey]);
   const {markers:savedMarkers}=data;
   const timeMarkers=useMemo(()=>markerCreation&&!savedMarkers.some(marker=>marker.id===markerCreation.marker.id)
     ? [...savedMarkers,markerCreation.marker]:savedMarkers,[savedMarkers,markerCreation?.marker]);
@@ -120,7 +121,7 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
     clearHover();replaceMarkerEditor({id,anchor,pinned:true,focusNotes:true});
   };
   const addMarker = async (location:MarkerLocation,anchor?:DOMRect) => {
-    if (locked || addingMarkerRef.current) return;
+    if (!enabled || locked || addingMarkerRef.current) return;
     const at = location.time??(!location.target||location.target.kind==='instance'?getTime():undefined), id = randomUuid();
     addingMarkerRef.current = true; setAddingMarker(true); pause();
     try {
@@ -168,7 +169,7 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
   const drag={
     active:Boolean(draft),
     begin(id:string,at:number,additive=false,mode:MarkerDragMode='move'){
-      if(locked||gesture.current||commit.isPending()||creationRef.current)return false;
+      if(!enabled||locked||gesture.current||commit.isPending()||creationRef.current)return false;
       try{
         clearHover();setMarkerEditor(current=>current?.pinned===false?undefined:current);
         const current=selection.read();

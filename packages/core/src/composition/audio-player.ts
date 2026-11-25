@@ -1,5 +1,6 @@
 import {createFrameAudioPlayback} from './audio-preview-player.js';
 import type {CompositionAudio,AudioChunk} from './audio.js';
+export {nextPreviewFrameTime} from './audio-preview-player.js';
 // Browsers may leave resume() pending until a real gesture. Never let that
 // suspend the transport or keep a cancelled start alive indefinitely.
 async function resumeAudio(context:AudioContext,signal:AbortSignal,pending?:Promise<void>){
@@ -16,14 +17,14 @@ async function resumeAudio(context:AudioContext,signal:AbortSignal,pending?:Prom
   });
 }
 /** Real-time previews use the AudioContext clock; sequential previews use a bounded PCM cursor. */
-export function createCompositionAudioPlayer(){
+export function createCompositionAudioPlayer({ metering = true }: { metering?: boolean } = {}){
   let context:AudioContext|undefined,timer:ReturnType<typeof setTimeout>|undefined;
   let generation=0,base=0,initial=0,duration=0,nextFrame=0,playing=false,once=false;
   let framePlayback:Awaited<ReturnType<typeof createFrameAudioPlayback>>|undefined;
   let playbackCancellation:AbortController|undefined;
   let activation:{context:AudioContext;cancellation:AbortController;promise:Promise<void>}|undefined;
   let unlistenError:(()=>void)|undefined;
-  let monitor:GainNode|undefined,splitter:ChannelSplitterNode|undefined,analysers:AnalyserNode[]=[];let monitorDb=0;const meterData=new Float32Array(2048);
+  let monitor:GainNode|undefined,splitter:ChannelSplitterNode|undefined,analysers:AnalyserNode[]=[];let monitorDb=0;const meterData=metering?new Float32Array(2048):undefined;
   const nodes=new Set<AudioBufferSourceNode>();
   const audioContext=(sampleRate:number)=>{
     if(context?.state==='closed'){activation?.cancellation.abort();activation=undefined;context.onstatechange=null;unlistenError?.();unlistenError=undefined;monitor?.disconnect();splitter?.disconnect();analysers.forEach(node=>node.disconnect());monitor=undefined;splitter=undefined;analysers=[];context=undefined;}
@@ -56,7 +57,7 @@ export function createCompositionAudioPlayer(){
     get running(){return playing;},
     get monitorVolume(){return monitorDb;},
     setMonitorVolume(db:number){const gain=10**(db/20);if(!Number.isFinite(db)||!Number.isFinite(gain))throw new Error('Monitor volume must produce a finite gain');monitorDb=db;if(monitor&&context)monitor.gain.setTargetAtTime(gain,context.currentTime,.01);},
-    meter(){if(!playing)return [0,0];return analysers.map(analyser=>{analyser.getFloatTimeDomainData(meterData);let peak=0;for(const sample of meterData)peak=Math.max(peak,Math.abs(sample));return peak;});},
+    meter(){if(!playing||!meterData)return [0,0];return analysers.map(analyser=>{analyser.getFloatTimeDomainData(meterData);let peak=0;for(const sample of meterData)peak=Math.max(peak,Math.abs(sample));return peak;});},
     async play(audio:CompositionAudio,time:number,span:number,failed:(error:unknown)=>void,options?:{frameFps:number;once?:true}|{once:true}){
       // Retire old PCM, but keep the device activation begun by this interaction.
       stop(true);const token=generation,cancellation=new AbortController();playbackCancellation=cancellation;const signal=cancellation.signal;
@@ -79,7 +80,7 @@ export function createCompositionAudioPlayer(){
       const deviceError=()=>interrupted(new Error('声音设备发生错误。检查输出设备后请重新播放。'));
       current.addEventListener?.('error',deviceError);unlistenError=()=>current.removeEventListener?.('error',deviceError);
       const requireRunning=()=>{if(current.state!==undefined&&current.state!=='running')throw new Error('浏览器未允许声音播放或设备已中断，请点击播放按钮重试。');};
-      if(!monitor){monitor=current.createGain();monitor.gain.value=10**(monitorDb/20);monitor.connect(current.destination);splitter=current.createChannelSplitter(2);monitor.connect(splitter);analysers=[0,1].map(channel=>{const node=current.createAnalyser();node.fftSize=2048;splitter!.connect(node,channel);return node;});}
+      if(!monitor){monitor=current.createGain();monitor.gain.value=10**(monitorDb/20);monitor.connect(current.destination);if(metering){splitter=current.createChannelSplitter(2);monitor.connect(splitter);analysers=[0,1].map(channel=>{const node=current.createAnalyser();node.fftSize=2048;splitter!.connect(node,channel);return node;});}}
       await resumeAudio(current,signal,activation?.context===current?activation.promise:undefined);if(token!==generation)return;resumed=true;requireRunning();await audio.prepare();
       if(token!==generation)return;requireRunning();
       if(options&&'frameFps' in options){

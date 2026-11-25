@@ -230,5 +230,4 @@ function PreviewSurface({
 
 export { animationDocument } from "./animation-document.js";
 export { CompositionViewport, type CompositionViewportProps, type CompositionViewportSource, type ViewportFrameInput, type ViewportWindow } from './viewport-host.js';
-export { captureCompositionSnapshot } from './snapshot.js';
 export { viewportParent, viewportContains, viewportElements, viewportBounds, viewportHits, viewportPointerCapture } from './viewport-dom.js';

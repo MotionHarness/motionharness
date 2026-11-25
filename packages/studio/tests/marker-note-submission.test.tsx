@@ -25,7 +25,7 @@ function setup(){
 }
 it('starts capture while typing and returns a saving marker before capture or persistence finishes',async()=>{
  const f=setup(),commit=deferred<void>();f.command.mockImplementation(()=>commit.promise);
- expect(captureMarkerAttachment).toHaveBeenCalledWith(f.capture,1,{x:50,y:40},expect.any(AbortSignal),draft.color);
+ await waitFor(()=>expect(captureMarkerAttachment).toHaveBeenCalledWith(f.capture,1,{x:50,y:40},expect.any(AbortSignal),draft.color));
  act(()=>f.result.current.submit(marker,[]));
  expect(f.result.current.markers[0]).toMatchObject(marker);expect(f.result.current.saves.get('note')?.phase).toBe('saving');
  f.rerender({current:state,pending:undefined});
@@ -59,7 +59,9 @@ it('keeps the point screenshot alongside six user attachments',async()=>{
 });
 it('includes the colored region screenshot alongside references and recaptures after a capture failure',async()=>{
  const f=setup(),anchor={x:20,y:10,width:80,height:50},region={...marker,anchor};
- const capture=vi.mocked(captureMarkerAttachment);capture.mockResolvedValueOnce(undefined);
+ const capture=vi.mocked(captureMarkerAttachment);
+ await waitFor(()=>expect(capture).toHaveBeenCalledOnce());
+ capture.mockResolvedValueOnce(undefined);
  const references=Array.from({length:6},()=>attachment);
  act(()=>f.result.current.submit(region,references));
  await waitFor(()=>expect(f.result.current.saves.get('note')).toMatchObject({phase:'error'}));
@@ -98,13 +100,13 @@ it('reconciles a lost receipt from polling without duplicating the marker',async
  f.rerender({current:{...state,document:{...state.document,revision:2,timeMarkers:{note:marker}}},pending:undefined});
  expect(f.result.current.markers).toEqual([]);expect(f.command).toHaveBeenCalledOnce();
 });
-it('restarts aborted draft capture under StrictMode and cancels abandoned drafts',()=>{
- vi.mocked(captureMarkerAttachment).mockReset().mockResolvedValue(undefined);
+it('skips abandoned work while loading capture in StrictMode and cancels the live draft on unmount',async()=>{
+ const capture=vi.mocked(captureMarkerAttachment).mockReset().mockResolvedValue(undefined);
  const f=renderHook(()=>useMarkerNotes({state,draft,capture:vi.fn(),command:vi.fn()}),{wrapper:StrictMode});
- expect(captureMarkerAttachment).toHaveBeenCalledTimes(2);
- const signals=vi.mocked(captureMarkerAttachment).mock.calls.map(call=>call[3]!);
- expect(signals[0].aborted).toBe(true);expect(signals[1].aborted).toBe(false);
- f.unmount();expect(signals[1].aborted).toBe(true);
+ await waitFor(()=>expect(capture).toHaveBeenCalledOnce());
+ const signal=capture.mock.calls[0][3]!;
+ expect(signal.aborted).toBe(false);
+ f.unmount();expect(signal.aborted).toBe(true);
 });
 it('shows saving and retry feedback on the original canvas and timeline markers',()=>{
  const retry=vi.fn(),select=vi.fn(),open=vi.fn();

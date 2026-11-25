@@ -34,7 +34,7 @@ it('selects a created marker only after its committed revision arrives and rende
  expect(seek).toHaveBeenCalledTimes(1);expect(session.read().playback.time).toBe(2);
  const updated={...committed,revision:committed.revision+1,settings:{...committed.settings,fps:60},markerTypes:{[committed.timeMarkers![id].color!]:'New type'}};
  act(()=>{session.sync(updated,schema,'build');rerender({document:updated});});
- const lane=result.current.renderProjectMarkers!({width:100,pixelsPerSecond:25,scroll:0});
+ const lane=result.current.renderProjectMarkers!({width:100,pixelsPerSecond:25,scroll:0})!;
  expect(lane.props.fps).toBe(60);expect(lane.props.revision).toBe(updated.revision);expect(lane.props.types).toEqual(updated.markerTypes);
  unmount();session.dispose();
 });
@@ -58,7 +58,7 @@ it('saves a pinned note before switching to another marker',async()=>{
   const markers=useTimeMarkers({document:doc,schema,session,selected:view.selection.markers,locked:false,label:'Cue',pause:vi.fn(),seek:vi.fn(),error:vi.fn(),command:mutate});
   return <UiProvider>{markers.renderProjectMarkers!({width:400,pixelsPerSecond:100,scroll:0})}{markers.markerEditor&&<TimeMarkerEditor key={markers.markerEditor.id} target={markers.markerEditor} document={doc} schema={schema} composition={composition} close={markers.closeMarkerEditor} registerSave={markers.registerMarkerSave} locked={false} time={1} select={markers.selectMarker} resources={{} as any} preview={vi.fn()} command={(_,body)=>mutate(body)}/>}</UiProvider>;
  }
- const ui=render(<Harness/>);fireEvent.click(ui.getByRole('button',{name:'First · 1 s'}));fireEvent.change(ui.getByLabelText('AI 标记评论'),{target:{value:'Keep this draft'}});fireEvent.click(ui.getByRole('button',{name:'Second · 2 s'}));
+ const ui=render(<Harness/>);fireEvent.click(await ui.findByRole('button',{name:'First · 1 s'}));fireEvent.change(ui.getByLabelText('AI 标记评论'),{target:{value:'Keep this draft'}});fireEvent.click(ui.getByRole('button',{name:'Second · 2 s'}));
  await waitFor(()=>expect((ui.getByLabelText('AI 标记时间') as HTMLInputElement).value).toBe('2'));expect(document.timeMarkers!.a.notes).toBe('Keep this draft');expect(command).toHaveBeenCalledTimes(1);ui.unmount();session.dispose();
 });
 it('previews a group drag locally, commits only at release and restores on cancellation',async()=>{
@@ -66,7 +66,7 @@ it('previews a group drag locally, commits only at release and restores on cance
  const session=createStudioSession(document,schema,'build',createPlaybackController({duration:4}));session.dispatch({type:'select',markers:[{id:'a',occurrenceTime:1},{id:'b',occurrenceTime:2}]});
  const command=vi.fn(async(body:Record<string,unknown>)=>{document=editCompositionMarkers(document,schema,body as any);return {document};});
  const {result,rerender,unmount}=renderHook(({doc})=>useTimeMarkers({document:doc,schema,session,selected:session.read().selection.markers,locked:false,label:'Cue',pause:vi.fn(),seek:vi.fn(),error:vi.fn(),command}),{initialProps:{doc:document}});
- const lane=()=>result.current.renderProjectMarkers!({width:400,pixelsPerSecond:100,scroll:0});
+ const lane=()=>result.current.renderProjectMarkers!({width:400,pixelsPerSecond:100,scroll:0})!;
  act(()=>{lane().props.drag.begin('a',1);lane().props.drag.move(.5);});expect(command).not.toHaveBeenCalled();expect(lane().props.markers.map((m:any)=>m.start)).toEqual([1.5,2.5]);
  act(()=>lane().props.drag.cancel());expect(lane().props.markers.map((m:any)=>m.start)).toEqual([1,2]);
  await act(async()=>{lane().props.drag.begin('a',1);lane().props.drag.move(.5);await lane().props.drag.finish();});expect(command).toHaveBeenCalledTimes(1);
@@ -96,7 +96,7 @@ it('keeps pinned settings open when the pointer hovers a timeline marker',()=>{
  const {result,unmount}=renderHook(()=>useTimeMarkers({document,schema,session,selected:[],locked:false,label:'AI 标记',pause:vi.fn(),seek:vi.fn(),error:vi.fn(),command:vi.fn()}));
  try{
   act(()=>result.current.setMarkerEditor({view:'settings',pinned:true}));
-  act(()=>{result.current.renderMarkerLane({width:400,scroll:0,pixelsPerSecond:100}).props.open('a',new DOMRect(100,0,14,18),'hover');vi.advanceTimersByTime(300);});
+  act(()=>{result.current.renderMarkerLane({width:400,scroll:0,pixelsPerSecond:100})!.props.open('a',new DOMRect(100,0,14,18),'hover');vi.advanceTimersByTime(300);});
   expect(result.current.markerEditor?.view).toBe('settings');
  }finally{unmount();session.dispose();vi.useRealTimers();}
 });
@@ -117,7 +117,7 @@ it('collapses timed user requests across lanes while preserving completed reques
  expect(compact.props.markers.map((marker:any)=>marker.id).sort()).toEqual(['child','project']);
  const childMarker=compact.props.markers.find((marker:any)=>marker.id==='child');
  expect(childMarker.completion.summary).toBe('Done');expect(childMarker.target.instanceId).toBe(child);
- expect(result.current.renderMarkerLane(geometry).props.markers.some((marker:any)=>marker.id==='agent')).toBe(true);
+ expect(result.current.renderMarkerLane(geometry)!.props.markers.some((marker:any)=>marker.id==='agent')).toBe(true);
  act(()=>compact.props.select('child',2,false));expect(seek).toHaveBeenCalledWith(2);expect(session.read().selection.markers).toEqual([{id:'child',occurrenceTime:2}]);
  const ui=render(compact,{wrapper:UiProvider});expect(ui.container.querySelectorAll('[data-time-marker-id]')).toHaveLength(2);
  act(()=>result.current.setShowTimeline(false));ui.rerender(result.current.renderCompactMarkers(geometry));expect(ui.container.querySelectorAll('[data-time-marker-id]')).toHaveLength(0);

@@ -1,5 +1,5 @@
 import type { DisplayedFrame } from './CompositionPreview.js';
-import { nextPreviewFrameTime } from '@motionharness/core/composition-audio';
+import { nextPreviewFrameTime } from '@motionharness/core/composition-audio-player';
 /** Automatic playback may replace only the frame whose work has completed.
  * Seeks coalesce behind active work; content edits invalidate obsolete pixels. */
 export function previewMayAdvance(receipt: DisplayedFrame | undefined, target: Omit<DisplayedFrame, 'draft'>) {

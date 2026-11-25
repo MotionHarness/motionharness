@@ -8,23 +8,8 @@ import {useTimelineLink,timelineMarkOf} from '../agent/useTimelineLink.js';
 import {PointNoteBody,useComposer,type AgentNote} from '../agent/AgentInput.js';
 import {markerAttachmentIdentity,savedMarkerAttachments} from '../../studio/marker-attachments.js';
 import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
-import {MarkerNote,markerNoteSource,type MarkerNoteHandle,type MarkerNoteSource} from './MarkerNote.js';
-
-/** Where a marker was clicked: the point its leader stands on, in the window, and the
- * clicked mark's plate. The source captures its outline at the click (opened by the
- * pointer); the note grows out of it and, closing, folds back into the plate. */
-export type QuickEditAnchor={id:string;x:number;y:number;source?:MarkerNoteSource};
-/** Where a click on one of a marker's marks (on the picture, on the timeline) opens it:
- * the leader's foot is the bottom of the clicked mark (the start of a range), and the
- * note grows out of that mark's plate as the pointer had opened it. */
-export function quickEditAnchor(id:string,anchor:DOMRect):QuickEditAnchor{
- let plate:HTMLElement|undefined;
- for(const element of document.querySelectorAll(`[data-time-marker-id="${CSS.escape(id)}"]`)){
-  const bounds=element.getBoundingClientRect();
-  if(Math.abs(bounds.left-anchor.left)<.5&&Math.abs(bounds.top-anchor.top)<.5){plate=element.querySelector<HTMLElement>('.studio-mark-body')??undefined;break;}
- }
- return {id,x:anchor.width>24?anchor.left:anchor.left+anchor.width/2,y:anchor.bottom,source:plate?markerNoteSource(plate):undefined};
-}
+import {MarkerNote,type MarkerNoteHandle} from './MarkerNote.js';
+import type {QuickEditAnchor} from './quick-edit-anchor.js';
 
 /** A marker clicked on the picture or the timeline opens in place: its plate widens
  * into the same note the pick key writes, with the note and the type to change.

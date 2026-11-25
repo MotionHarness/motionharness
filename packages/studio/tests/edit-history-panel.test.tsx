@@ -4,7 +4,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {ProjectHistoryPanel} from '../src/components/history/ProjectHistoryPanel.js';
 afterEach(cleanup);
 const actions={locked:false,create:vi.fn(async()=>{}),restore:vi.fn(async()=>{})};
-it('interleaves edits and checkpoints by time, preserving undo state and separate identities',()=>{
+it('interleaves edits and checkpoints by time, preserving undo state and separate identities',async()=>{
  const base={source:'ui' as const,label:'修改参数',parameters:['字号'],undone:false,current:false};
  const edits=[{...base,id:'shared',timestamp:1000,current:true},{...base,id:'later',timestamp:3000,label:'修改关键帧',undone:true}];
  const checkpoints=[{id:'shared',label:'Milestone',created:new Date(2000).toISOString()}];
@@ -13,7 +13,7 @@ it('interleaves edits and checkpoints by time, preserving undo state and separat
  const rows=within(screen.getByRole('region',{name:'创作历史'})).getAllByRole('listitem');
  expect(rows.map(row=>row.dataset.historyKind)).toEqual(['edit','checkpoint','edit']);
  expect(rows[0].textContent).toContain('已撤销');expect(rows[1].textContent).toContain('Milestone');expect(rows[1].textContent).toContain('当前 Checkpoint');expect(rows[2].getAttribute('aria-current')).toBe('step');expect(rows[2].textContent).toContain('字号');
- expect(screen.getAllByRole('button',{name:'Restore checkpoint shared'})).toHaveLength(1);
+ expect(await screen.findAllByRole('button',{name:'Restore checkpoint shared'})).toHaveLength(1);
  expect(JSON.stringify({edits,checkpoints})).toBe(before);
 });
 it('renders one empty state and tolerates an unavailable checkpoint date',()=>{

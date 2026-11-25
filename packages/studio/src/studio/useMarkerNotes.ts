@@ -2,7 +2,8 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import type {TimeMarker} from '@motionharness/sdk';
 import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {PendingAnchor} from '../components/agent/AgentInput.js';
-import {captureMarkerAttachment,type MarkerAttachmentDraft,type MarkerFrameCapture} from './marker-attachments.js';
+import type {MarkerAttachmentDraft,MarkerFrameCapture} from './marker-attachments.js';
+import {loadMarkerAttachments} from './marker-frame-loader.js';
 import {markerAnchorFrom} from './canvas-marker-picker.js';
 
 type State={buildId:string;sourceCurrent?:boolean;document:{revision:number;timeMarkers?:Record<string,unknown>}};
@@ -20,8 +21,8 @@ function pictureKey(state:State){
 
 /** Draft capture overlaps typing. Submitted notes own their bytes and stable ID
  * until one atomic marker/attachment commit succeeds, including a lost receipt. */
-export function useMarkerNotes({state,draft,capture,command,track}:{
- state:State;draft?:PendingAnchor;capture:MarkerFrameCapture;
+export function useMarkerNotes({state,draft,capture,command,track,enabled=true}:{
+ state:State;draft?:PendingAnchor;capture:MarkerFrameCapture;enabled?:boolean;
  command(body:Record<string,unknown>):Promise<unknown>;
  track?(work:Promise<void>):Promise<void>;
 }){
@@ -30,36 +31,41 @@ export function useMarkerNotes({state,draft,capture,command,track}:{
  const [retryTarget,setRetryTarget]=useState<{id:string}>();
  const prepared=useRef<Prepared|undefined>(undefined),tail=useRef<Promise<void>>(Promise.resolve());
  const notify=()=>{if(mounted.current)setEntries([...items.current]);};
- const key=useMemo(()=>pictureKey(state),[state.buildId,state.document]);
+ const key=useMemo(()=>enabled?pictureKey(state):undefined,[enabled,state.buildId,state.document]);
  const prepare=(at:PendingAnchor)=>{
   const signature=JSON.stringify([pictureKey(latest.current.state),at.time,at.x,at.y,at.width,at.height,at.color]);
   if(prepared.current?.key===signature&&!prepared.current.controller.signal.aborted)return prepared.current;
   if(prepared.current&&!prepared.current.claimed)prepared.current.controller.abort();
   const controller=new AbortController();
-  const next:Prepared={key:signature,controller,claimed:false,work:captureMarkerAttachment(latest.current.capture,at.time,
-   markerAnchorFrom(at),controller.signal,at.color)};
+  const capture=latest.current.capture;
+  const work=loadMarkerAttachments().then(({captureMarkerAttachment})=>controller.signal.aborted?undefined:
+   captureMarkerAttachment(capture,at.time,markerAnchorFrom(at),controller.signal,at.color)).catch(()=>undefined);
+  const next:Prepared={key:signature,controller,claimed:false,work};
   prepared.current=next;return next;
  };
  useEffect(()=>{
-  if(!draft||state.sourceCurrent===false)return;
+  if(!enabled||!draft||state.sourceCurrent===false)return;
   const next=prepare(draft);
   return()=>{if(!next.claimed)next.controller.abort();};
- },[key,state.sourceCurrent,draft?.time,draft?.x,draft?.y,draft?.width,draft?.height,draft?.color]);
+ },[enabled,key,state.sourceCurrent,draft?.time,draft?.x,draft?.y,draft?.width,draft?.height,draft?.color]);
  useEffect(()=>{
   mounted.current=true;
   return()=>{mounted.current=false;prepared.current?.controller.abort();};
  },[]);
  useEffect(()=>{
   const leave=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
-  if(entries.length)window.addEventListener('beforeunload',leave);
+  if(!enabled||!entries.length)return;
+  window.addEventListener('beforeunload',leave);
   return()=>window.removeEventListener('beforeunload',leave);
- },[entries.length]);
+ },[enabled,entries.length]);
  useEffect(()=>{
+  if(!items.current.length)return;
   const kept=items.current.filter(entry=>!state.document.timeMarkers?.[entry.marker.id]);
   if(kept.length!==items.current.length){items.current=kept;notify();}
  },[state.document]);
 
  const submit=(marker:NoteMarker,attachments:MarkerAttachmentDraft[])=>{
+  if(!enabled)throw new Error('AI notes are unavailable');
   let version=pictureKey(latest.current.state);
   const at={time:marker.start,number:marker.number??0,color:marker.color??'#169cff',x:marker.anchor?.x,y:marker.anchor?.y,width:marker.anchor?.width,height:marker.anchor?.height};
   const region=marker.anchor?.width!==undefined;

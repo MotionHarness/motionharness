@@ -6,7 +6,7 @@ import {editCompositionMarkers} from '@motionharness/core/composition-markers';
 import {studioMarkerData,markerTimelineLane,markerLayerInstanceId} from './marker-data.js';
 import {instanceTree} from './instance-tree.js';
 import type {ProDestination} from './pro-navigation.js';
-import {TimeMarkerLane} from '../components/timeline/TimeMarkerLane.js';
+import {TimeMarkerLane} from '../components/markers/deferred.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
 import type {TimelineViewSource} from './TimelineView.js';
 import type {createStudioSession,MarkerSelection} from './session.js';
@@ -19,7 +19,7 @@ type Options = {
   hiddenTimelineInstances?:readonly string[];
   composition?:AuthorComputed;
   session:ReturnType<typeof createStudioSession>; selected:readonly MarkerSelection[];
-  locked:boolean; label:string;
+  locked:boolean; label:string; enabled?:boolean;
   reveal?(target:ProDestination,time?:number):void;
   pause():void; seek(time:number):void; error(message:string):void;
   command(body:Record<string,unknown>):Promise<{document:CompositionDocument}>;
@@ -31,13 +31,13 @@ type Options = {
 };
 const noHiddenInstances:readonly string[]=[];
 const noPendingMarkers:NonNullable<Options['pendingMarkers']>=[];
-export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,contextKey, document, schema, composition, session, selected, locked, label, pause, seek, error, command,reveal,hiddenTimelineInstances=noHiddenInstances}:Options) {
+export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,contextKey, document, schema, composition, session, selected, locked, label, pause, seek, error, command,reveal,enabled=true,hiddenTimelineInstances=noHiddenInstances}:Options) {
   const marker=useMarkerInteraction({document,buildId:session.read().buildId,contextKey:contextKey??document.rootInstanceId,
     model:{list:document=>studioMarkerData(document,schema),
       update:(document,markers)=>editCompositionMarkers(document,schema,{operation:'upsert',markers,expectedRevision:document.revision}),
       drag:(document,selection,mode)=>createMarkerDragModel(document,schema,selection,composition,mode)},
     selection:{read:()=>session.read().selection.markers,write:markers=>{const selection=session.read().selection;session.dispatch({type:'select',instances:[...selection.instances],keyframes:{keys:selection.keys},markers});}},
-    selected,locked,label,pause,seek,getTime:()=>session.read().playback.time,error,command,
+    selected,locked,enabled,label,pause,seek,getTime:()=>session.read().playback.time,error,command,
     onCreate:(marker,location,at)=>{if(marker.intent?.kind==='pro-edit')return;const instanceId=markerLayerInstanceId(marker);if(instanceId&&document.instances[instanceId])reveal?.({instanceId,...(location.target?.kind==='parameter'?{parameter:location.target.parameter}:{})},at);},
   });
   const {displaySelection,showTimeline,selectMarker,showMarker,leaveMarker,drag,moving,markerCreation}=marker;
@@ -48,7 +48,7 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
     for(const item of displayMarkers){if(item.start===undefined)continue;ruler.push(item);const id=markerTimelineLane(document,item);if(id){const lane=lanes.get(id)??[];lane.push(item);lanes.set(id,lane);}}
     lanes.set(undefined,ruler);return lanes;
   },[displayMarkers,document.rootInstanceId,document.instances]);
-  const layerNames=useMemo(()=>{const names=new Map<string,string>();const visit=(node:ReturnType<typeof instanceTree>)=>{names.set(node.id,node.label);node.children.forEach(visit);};visit(instanceTree(document,schema));return names;},[document,schema]);
+  const layerNames=useMemo(()=>{const names=new Map<string,string>();const visit=(node:ReturnType<typeof instanceTree>)=>{names.set(node.id,node.label);node.children.forEach(visit);};if(enabled)visit(instanceTree(document,schema));return names;},[enabled,document,schema]);
   const emptyLane=useMemo(()=>[] as typeof timeMarkers,[]);
   const compactMarkers=useMemo(()=>displayMarkers.filter(marker=>marker.start!==undefined&&marker.origin!=='agent'),[displayMarkers]);
   const addFocusedMarker=()=>{const {markerInstanceId,playback}=session.read();return marker.addMarker({time:playback.time,...(markerInstanceId?{target:{kind:'instance' as const,instanceId:markerInstanceId}}:{})});};
@@ -57,10 +57,10 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
     dispatch:operation=>{session.dispatch({type:'timeline',operation});},
   }),[session]);
   const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps:boolean,timeline?:typeof timelineSource)=>
-    <TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
+    enabled?<TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
       layerNames={layerNames} revealLayer={reveal} timeline={timeline}
       select={selectMarker} open={open??showMarker} leave={leaveMarker} drag={drag} locked={locked||moving||Boolean(markerCreation)} resolveOverlaps={resolveOverlaps}
-      revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>;
+      revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>:null;
   const renderMarkerLane = (view:TimelineGeometry, instanceId?:string,visible?:ReadonlySet<string>,includeHidden=false) =>{
     if(!showTimeline)return <></>;
     // Search can temporarily show unchecked rows without changing other timeline views.

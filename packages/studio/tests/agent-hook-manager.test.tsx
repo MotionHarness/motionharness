@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
-import {AgentHookProvider} from '../src/components/workspace/AgentHookManager.js';
+import {AgentHookProvider} from '../src/components/workspace/agent-hooks.js';
 import {WorkspaceTopbar} from '../src/components/workspace/WorkspaceTopbar.js';
 import type {AgentSyncStatus} from '../src/studio/agent-sync.js';
 import type {StudioRequest} from '../src/studio/transport.js';

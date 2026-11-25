@@ -2,7 +2,7 @@ import {Settings2, X} from 'lucide-react';
 import {useAiMarkers} from '../../studio/ai-markers.js';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
-import {MarkerFlag} from './TimeMarkerLane.js';
+import {MarkerFlag} from './MarkerGlyph.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 
 type Props = {

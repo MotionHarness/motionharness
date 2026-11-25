@@ -1,5 +1,6 @@
 export { Studio, type StudioProps, type StudioHandle, type StudioProjectAction } from './studio/CompositionStudio.js';
-export { studioFeatures, type StudioProduct, type StudioFeatures } from './studio/studio-product.js';
+export type { StudioFeatures } from './studio/studio-features.js';
+export type { StudioTopbarActions } from './components/workspace/WorkspaceTopbar.js';
 export { createProjectSession } from './studio/project-session.js';
 export { createProjectRecovery, retainProjectEntry } from './studio/project-recovery.js';
 export type { ProjectSession, ProjectSessionSnapshot, ProjectState, ProjectContent, PreparedComposition, StudioContext, StudioControlRequest, ProjectView } from './studio/project-session.js';

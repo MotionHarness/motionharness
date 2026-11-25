@@ -7,7 +7,8 @@ import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers,listCompositionMarkers} from '@motionharness/core/composition-markers';
-import {ProWorkflowProvider,ProWorkflowBanner,proRequestIds} from '../src/components/workspace/ProWorkflow.js';
+import {ProWorkflowProvider,ProWorkflowBanner} from '../src/components/workspace/pro-workflow-feature.js';
+import {proRequestIds,useProWorkflow} from '../src/components/workspace/pro-workflow-context.js';
 import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
 import {CanvasMarkers} from '../src/components/canvas/CanvasMarkers.js';
 import {ProjectTypeInfo} from '../src/components/workspace/ProjectTypeInfo.js';
@@ -18,18 +19,22 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 class Observer{observe(){} unobserve(){} disconnect(){}}
 function Theme({children}:{children:import('react').ReactNode}){vi.stubGlobal('ResizeObserver',Observer);vi.stubGlobal('CSS',{escape:(value:string)=>value});return <UiProvider><StudioThemeProvider theme="light" persist={false}>{children}</StudioThemeProvider></UiProvider>;}
 
-it('keeps pending split requests from trapping the host capture tab in a dialog',()=>{
+function WorkflowReady(){return useProWorkflow() ? <span data-testid="workflow-ready"/> : null;}
+
+it('keeps the capture tab available both before and after the split workflow loads',async()=>{
  vi.stubGlobal('location',new URL('http://127.0.0.1/?telemetry=preview'));
- const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={false} markers={{p:{id:'p',label:'Pro',timeSpace:'project',start:1,intent:{kind:'pro-edit'}}}} onMarkingChange={vi.fn()} onDiscard={vi.fn()} request={vi.fn()} locked={false}><ProWorkflowBanner/><input aria-label="Capture time"/></ProWorkflowProvider></Theme>);
+ const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={false} markers={{p:{id:'p',label:'Pro',timeSpace:'project',start:1,intent:{kind:'pro-edit'}}}} onMarkingChange={vi.fn()} onDiscard={vi.fn()} request={vi.fn()} locked={false}><ProWorkflowBanner/><input aria-label="Capture time"/><WorkflowReady/></ProWorkflowProvider></Theme>);
+ const clock=ui.getByRole('textbox',{name:'Capture time'});clock.focus();
+ await ui.findByTestId('workflow-ready');
  expect(ui.queryByRole('dialog')).toBeNull();expect(ui.queryByRole('region')).toBeNull();
- const clock=ui.getByRole('textbox',{name:'Capture time'});clock.focus();expect(document.activeElement).toBe(clock);
+ expect(document.activeElement).toBe(clock);
 });
 
 it('finishing keeps the split workspace open with a short prompt, and returning discards its requests',async()=>{
  const discard=vi.fn(),copy=vi.fn().mockResolvedValue(undefined);
  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:copy}});
- function Harness(){const [marking,setMarking]=useState(false),[markers,setMarkers]=useState({});return <Theme><ProWorkflowProvider projectType="standard" marking={marking} markers={markers} onMarkingChange={setMarking} onDiscard={()=>{discard();setMarkers({});}} request={vi.fn()} locked={false}><ProjectTypeInfo projectType="standard"/><ProWorkflowBanner/><button onClick={()=>setMarkers({p:{id:'p',label:'Pro',start:1,intent:{kind:'pro-edit'},notes:'Do not repeat these private details in the prompt'}})}>Choose</button></ProWorkflowProvider></Theme>;}
- const ui=render(<Harness/>);fireEvent.click(ui.getByRole('button',{name:'PRO'}));
+ function Harness(){const [marking,setMarking]=useState(false),[markers,setMarkers]=useState({});return <Theme><ProWorkflowProvider projectType="standard" marking={marking} markers={markers} onMarkingChange={setMarking} onDiscard={()=>{discard();setMarkers({});}} request={vi.fn()} locked={false}><ProjectTypeInfo projectType="standard"/><ProWorkflowBanner/><WorkflowReady/><button onClick={()=>setMarkers({p:{id:'p',label:'Pro',start:1,intent:{kind:'pro-edit'},notes:'Do not repeat these private details in the prompt'}})}>Choose</button></ProWorkflowProvider></Theme>;}
+ const ui=render(<Harness/>);await ui.findByTestId('workflow-ready');fireEvent.click(ui.getByRole('button',{name:'PRO'}));
  await waitFor(()=>expect(ui.getByText('选择要拆分的内容')).toBeTruthy());
  expect(ui.getByRole('button',{name:'完成选择'}).hasAttribute('disabled')).toBe(true);
  expect(ui.getByRole('button',{name:'标准'}).getAttribute('aria-pressed')).toBe('true');
@@ -62,7 +67,7 @@ it('keeps the waiting step during partial completion and reveals ready layers fr
  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:clipboard}});
  const marker=(id:string,done:boolean)=>({id,label:'Pro',timeSpace:'project' as const,start:1,intent:{kind:'pro-edit' as const},...(done?{completion:{requestVersion:1}}:{})});
  const draw=(completed:number)=><Theme><ProWorkflowProvider projectType="pro" projectDirectory="/current" marking={false} markers={{p:marker('p',completed>=1),q:marker('q',completed>=2)}} handoff={completed===2?{directory:'/current',instanceIds:['title'],time:1,requests:[]}:undefined} onMarkingChange={change} onDiscard={vi.fn()} onReveal={reveal} request={request} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>;
- const ui=render(draw(0));fireEvent.click(ui.getByRole('button',{name:'复制提示词'}));
+ const ui=render(draw(0));fireEvent.click(await ui.findByRole('button',{name:'复制提示词'}));
  await waitFor(()=>expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('等待 Agent 拆分'));
  ui.rerender(draw(1));expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('等待 Agent 拆分');
  ui.rerender(draw(2));expect(ui.getByRole('dialog',{name:'可编辑图层已准备好'})).toBeTruthy();expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('查看图层');
@@ -74,7 +79,7 @@ it('keeps the waiting step during partial completion and reveals ready layers fr
 it('a failed save keeps the workflow visible and never opens the destination',async()=>{
  const request=vi.fn(),change=vi.fn().mockRejectedValue(new Error('Unsaved marker'));
  const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={false} markers={{}} handoff={{directory:'/pro',instanceIds:['title'],time:1,requests:[]}} request={request} onMarkingChange={change} onDiscard={vi.fn()} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>);
- fireEvent.click(ui.getByRole('button',{name:'打开可编辑工程'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Unsaved marker'));expect(request).not.toHaveBeenCalled();
+ fireEvent.click(await ui.findByRole('button',{name:'打开可编辑工程'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Unsaved marker'));expect(request).not.toHaveBeenCalled();
 });
 
 it('Pro shortcuts save as versioned intent while ordinary notes keep their original editor',async()=>{
@@ -92,13 +97,13 @@ it('Pro shortcuts save as versioned intent while ordinary notes keep their origi
  expect(plain.queryByRole('checkbox',{name:'文字与图片'})).toBeNull();expect(plain.getByRole('button',{name:'保存'})).toBeTruthy();
 });
 
-it('only shows split choices at their own frame or within their range, while retaining timeline navigation',()=>{
+it('only shows split choices at their own frame or within their range, while retaining timeline navigation',async()=>{
  const split={id:'p',timeSpace:'project' as const,label:'Pro',start:1,intent:{kind:'pro-edit' as const},origin:'user' as const,anchor:{x:40,y:20},stale:false,occurrences:[{start:1,end:1}],notes:'Title controls'};
  const normal={...split,id:'normal',intent:undefined,notes:'Ordinary note'};
  const services:AiMarkerServices={markers:[normal,split],active:false,locked:false,selected:[],showCanvas:false,showTimeline:false,setShowCanvas:vi.fn(),setShowTimeline:vi.fn(),add:vi.fn(),select:vi.fn(),open:vi.fn(),leave:vi.fn(),commit:vi.fn(),error:vi.fn(),manage:vi.fn()};
  const draw=(time:number)=><Theme><ProWorkflowProvider projectType="standard" marking={false} markers={{p:split}} onMarkingChange={vi.fn()} onDiscard={vi.fn()} request={vi.fn()} locked={false}><AiMarkerProvider value={services}><CanvasMarkers document={{revision:1,settings:{width:640,height:360,duration:3,fps:30}}} time={time} viewport={{x:0,y:0,scale:1}}/><TimeMarkerLane visible={false} markers={services.markers} selected={[]} view={{width:400,pixelsPerSecond:100,scroll:0}} select={services.select} open={services.open}/></AiMarkerProvider></ProWorkflowProvider></Theme>;
  const ui=render(draw(1)),choice={name:/调整拆分选择.*Title controls/};
- expect(ui.getByRole('button',choice)).toBeTruthy();expect(ui.queryByText('Ordinary note')).toBeNull();
+ await ui.findByRole('button',choice);expect(ui.queryByText('Ordinary note')).toBeNull();
  fireEvent.click(ui.getByRole('button',choice));expect(services.select).toHaveBeenCalledWith('p',1);expect(services.open).toHaveBeenCalledWith('p',expect.anything());expect(services.add).not.toHaveBeenCalled();
  ui.rerender(draw(2));expect(ui.queryByRole('button',choice)).toBeNull();
  expect(ui.container.querySelector('[data-time-marker-id="p"]')).toBeTruthy();expect(ui.container.querySelector('[data-time-marker-id="normal"]')).toBeNull();
@@ -114,6 +119,6 @@ it('only discards pending user split requests and stays open when cleanup fails'
  expect(proRequestIds({p:split,n:ordinary,done:{...split,id:'done',completion:{requestVersion:1}},agent:{...split,id:'agent',origin:'agent'}})).toEqual(['p']);
  expect(proRequestIds({p:split,n:ordinary,done:{...split,id:'done',completion:{requestVersion:1}}},true)).toEqual(['p','done']);
  const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={true} markers={{p:split}} onMarkingChange={vi.fn()} onDiscard={vi.fn().mockRejectedValue(new Error('Cleanup failed'))} request={vi.fn()} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>);
- fireEvent.click(ui.getByRole('button',{name:'退回标准模式'}));fireEvent.click(ui.getByRole('button',{name:'删除并退回'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Cleanup failed'));
+ fireEvent.click(await ui.findByRole('button',{name:'退回标准模式'}));fireEvent.click(ui.getByRole('button',{name:'删除并退回'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Cleanup failed'));
  expect(ui.getByRole('alertdialog')).toBeTruthy();
 });

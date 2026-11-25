@@ -25,6 +25,8 @@ export interface CompositionViewportProps {
   drawingPixelRatio?: number;
   transparent?: boolean;
   doubleBuffered?: boolean;
+  /** Relay author-viewport input to editing tools. Read-only hosts opt out. */
+  interactive?: boolean;
   ready(receipt: DisplayedFrame): void;
   failed(message: string): void;
   preparing?(): void;
@@ -46,7 +48,7 @@ export interface ViewportFrameBridge {
   metrics?(read: () => MetricSession | undefined): void;
   update(input: ViewportFrameInput): void;
   dispose(): Promise<void>;
-  snapshot(instanceId: string, width: number, height: number): Promise<HTMLCanvasElement>;
+  snapshot?(instanceId: string, width: number, height: number): Promise<HTMLCanvasElement>;
 }
 export interface ViewportWindow extends Window {
   __mhFrameBridge?: ViewportFrameBridge;
@@ -83,7 +85,7 @@ export function CompositionViewport(props: CompositionViewportProps) {
   useLayoutEffect(() => {
     const current = latest.current, logical = current.frame.document.settings;
     const displayRatio = (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1);
-    const key = JSON.stringify([current.source.entry, current.buildId, current.generation, logical.width, logical.height, current.target?.width, current.target?.height, displayRatio,current.doubleBuffered===true]);
+    const key = JSON.stringify([current.source.entry, current.buildId, current.generation, logical.width, logical.height, current.target?.width, current.target?.height, displayRatio,current.doubleBuffered===true,current.interactive!==false]);
     let entry = entries.current.candidate ?? entries.current.visible;
     if (entry?.key !== key) {
       release(entries.current.candidate);release(entries.current.visible);
@@ -102,7 +104,8 @@ export function CompositionViewport(props: CompositionViewportProps) {
       const window = element.contentWindow as ViewportWindow;
       const document = element.contentDocument!;
       document.open(); document.write('<!doctype html><html><head></head><body style="margin:0;overflow:hidden"><div id="root"></div></body></html>'); document.close();
-      relayViewportEvents(element);
+      if (current.interactive !== false) relayViewportEvents(element);
+      else { element.inert = true; element.style.pointerEvents = 'none'; }
       window.__mhFrameConnect = bridge => {
         if (candidate.disposed) { void bridge.dispose(); return; }
         candidate.bridge = bridge; window.__mhFrameBridge = bridge;

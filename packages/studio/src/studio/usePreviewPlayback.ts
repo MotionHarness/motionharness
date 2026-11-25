@@ -1,18 +1,21 @@
 import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react';
-import {nextPreviewFrameTime, type CompositionAudio, type createCompositionAudioPlayer} from '@motionharness/core/composition-audio';
+import {nextPreviewFrameTime, type createCompositionAudioPlayer} from '@motionharness/core/composition-audio-player';
+import type {CompositionAudio} from '@motionharness/core/composition-audio';
 import type {createPlaybackController, PlaybackOperation} from './playback.js';
 import type {DisplayedFrame} from './CompositionPreview.js';
 import {createPreviewCadence, createPreviewRate, framePlaybackPreference, previewMayAdvance, readFramePlaybackPreference} from './preview-playback.js';
 
-export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, buildId, generation, revision, displayed, displayedAt, failed, once=false, framePlayback}: {
+export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, buildId, generation, revision, displayed, displayedAt, failed, once=false, framePlayback, waitForFrame=false}: {
   playing: boolean; playback: ReturnType<typeof createPlaybackController>;
-  audio: CompositionAudio | (()=>Promise<CompositionAudio|undefined>) | undefined; audioPlayer: ReturnType<typeof createCompositionAudioPlayer>;
+  audio: CompositionAudio | ((signal: AbortSignal)=>Promise<CompositionAudio|undefined>) | undefined; audioPlayer: ReturnType<typeof createCompositionAudioPlayer>;
   fps: number; buildId: string; generation: string; revision: number;
   displayed: RefObject<DisplayedFrame | undefined>; displayedAt: RefObject<number>;
   failed?(error: unknown): void;
   once?:boolean;framePlayback?:boolean;
+  /** Start from a completed picture and submit the latest clock sample only when it settles. */
+  waitForFrame?:boolean;
 }) {
-  const [sequential, setSequential] = useState(readFramePlaybackPreference);
+  const [sequential, setSequential] = useState(() => framePlayback ?? readFramePlaybackPreference());
   const [slow, setSlow] = useState(false);
   const [seekVersion, setSeekVersion] = useState(0);
   const pressureUntil = useRef(0), slowRef = useRef(false);
@@ -42,7 +45,8 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   },[playback,audio,audioPlayer]);
   useEffect(() => {
     if (!playing) return;
-    let frame = 0, cancelled = false, internal = false, started = !audio;
+    const audioLoad = new AbortController();
+    let frame = 0, cancelled = false, internal = false, started = false, beginning = false;
     let preparedAudio:CompositionAudio|undefined=typeof audio==='function'?undefined:audio;
     let previous = playback.read().view, lastReady: DisplayedFrame | undefined;
     let requestedAt: number | undefined, slowUntil = pressureUntil.current, wasSlow = slowRef.current;
@@ -64,7 +68,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       const current = playback.read().view;
       if (!current.playing || current.time !== previous.time) {
         audioPlayer.stop();
-        cancelled = true; cancelAnimationFrame(frame);
+        cancelled = true; audioLoad.abort(); cancelAnimationFrame(frame);
         if (current.playing) setSeekVersion(value => value + 1);
       }
       previous = current;
@@ -75,24 +79,36 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       const at = started ? audioPlayer.time : playback.read().view.time;
       dispatch({type: 'pause'});
       if (audio) dispatch({type: 'seek', time: at});
-      playback.failed(error);
+      playback.failed(error); audioLoad.abort();
       onFailure.current?.(error);
     };
-    if (audio) playback.preparing(); else playback.started(false);
-    if (audio) void (async()=>{
-      preparedAudio=typeof audio==='function'?await audio():audio;
-      if(cancelled)return;
-      if(preparedAudio)await audioPlayer.play(preparedAudio,startTime,previous.duration,fail,once&&sequentialMode?{once:true,frameFps:fps}:once?{once:true}:sequentialMode?{frameFps:fps}:undefined);
-      if(!cancelled&&(!preparedAudio||audioPlayer.running)){playback.started(Boolean(preparedAudio));started=true;origin=performance.now();lastPresentedAt=origin;}
-    })().catch(fail);
+    const begin = () => {
+      if (beginning) return;
+      beginning = true;
+      if (!audio) {
+        if (waitForFrame) { origin=performance.now(); lastPresentedAt=origin; }
+        started=true;
+        playback.started(false);
+        return;
+      }
+      playback.preparing();
+      void (async()=>{
+        preparedAudio=typeof audio==='function'?await audio(audioLoad.signal):audio;
+        if(cancelled)return;
+        if(preparedAudio)await audioPlayer.play(preparedAudio,startTime,previous.duration,fail,once&&sequentialMode?{once:true,frameFps:fps}:once?{once:true}:sequentialMode?{frameFps:fps}:undefined);
+        if(!cancelled&&(!preparedAudio||audioPlayer.running)){playback.started(Boolean(preparedAudio));started=true;origin=performance.now();lastPresentedAt=origin;}
+      })().catch(fail);
+    };
+    if (!waitForFrame) begin();
     const tick = (now: number) => {
       frame=0;
       if (cancelled || !playback.read().view.playing) return;
       const current = playback.read().view;
+      const receipt = displayed.current;
+      const ready = previewMayAdvance(receipt, {time: current.time, buildId, generation, revision});
+      if (waitForFrame && ready) begin();
       if (started) {
-        const receipt = displayed.current;
         const valid = receipt && !receipt.draft && receipt.buildId === buildId && receipt.generation === generation && receipt.revision === revision;
-        const ready = previewMayAdvance(receipt, {time: current.time, buildId, generation, revision});
         let overloaded = now - lastPresentedAt > Math.max(100, 2000 / fps);
         if (valid && receipt !== lastReady) {
           if (lastReady) {
@@ -130,7 +146,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
           // Sampling at a lower preview FPS must never rewind an off-grid seek.
           const wrapped = at + (preparedAudio ? 1 / preparedAudio.sampleRate : 0) < lastClock;
           lastClock = at;
-          if (target !== current.time && (target > current.time || wrapped)) dispatch({type: 'seek', time: target});
+          if ((!waitForFrame || ready) && target !== current.time && (target > current.time || wrapped)) dispatch({type: 'seek', time: target});
         }
         if (overloaded) { slowUntil = now + 2500; pressureUntil.current = slowUntil; }
         const nextSlow = now < slowUntil;
@@ -142,10 +158,10 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
     frame = requestAnimationFrame(tick);
     // Hidden browser tabs may suspend RAF. A once-through scene still follows
     // the audio clock and reaches its end; this is host work, not an author rule.
-    const background=once?setInterval(()=>{if(document.hidden||!frame)tick(performance.now());},200):undefined;
+    const background=once&&!waitForFrame?setInterval(()=>{if(document.hidden||!frame)tick(performance.now());},200):undefined;
     // Pause and unmount cancel activation synchronously above. Effect replacement
     // only retires PCM, retaining a new unmute interaction for the next source.
-    return () => { if(background)clearInterval(background);cancelled = true; unsubscribe(); cancelAnimationFrame(frame); audioPlayer.stopPlayback(); };
-  }, [playing, playback, audio, audioPlayer, fps, buildId, generation, revision, sequentialMode, once, seekVersion, displayed, displayedAt]);
+    return () => { if(background)clearInterval(background);cancelled = true; audioLoad.abort(); unsubscribe(); cancelAnimationFrame(frame); audioPlayer.stopPlayback(); };
+  }, [playing, playback, audio, audioPlayer, fps, buildId, generation, revision, sequentialMode, once, waitForFrame, seekVersion, displayed, displayedAt]);
   return {sequential, changeSequential, slow};
 }

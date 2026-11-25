@@ -9,8 +9,8 @@ import { ViewportControls } from "../components/canvas/ViewportControls.js";
 import { CanvasContextMenu } from '../components/canvas/CanvasContextMenu.js';
 import { canvasElementOwner, canvasHits, canvasHitInstances, canvasOwnerSelector, canvasTransformTarget, type CanvasHit, type CanvasMenuTarget } from './canvas-menu.js';
 import {useAiMarkers,type MarkerLocation} from './ai-markers.js';
-import {useProWorkflow} from '../components/workspace/ProWorkflow.js';
-import {CanvasMarkers} from '../components/canvas/CanvasMarkers.js';
+import {useProWorkflow} from '../components/workspace/pro-workflow-context.js';
+import {CanvasMarkers} from '../components/markers/deferred.js';
 import {MarkerRegion} from '../components/markers/MarkerRegion.js';
 import {createCanvasMarkerPicker,isCanvasOverlay} from './canvas-marker-picker.js';
 import type {MarkerAnchor} from '@motionharness/sdk';
@@ -160,8 +160,9 @@ export function CanvasStage({
   const stage = useRef<HTMLDivElement>(null);
   const [markerSelection,setMarkerSelection]=useState<MarkerAnchor>();
   const [markerPicker]=useState(()=>createCanvasMarkerPicker(setMarkerSelection));
-  useEffect(()=>{markerPicker.cancel();},[buildId,document.revision,annotationTime,locked,aiMarkers?.active,viewport]);
-  useEffect(()=>{const cancel=()=>markerPicker.cancel();const key=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel();};window.addEventListener('blur',cancel);window.addEventListener('keydown',key);return()=>{window.removeEventListener('blur',cancel);window.removeEventListener('keydown',key);markerPicker.cancel();};},[]);
+  const hasMarkers=Boolean(aiMarkers);
+  useEffect(()=>{if(hasMarkers)markerPicker.cancel();},[hasMarkers,buildId,document.revision,annotationTime,locked,aiMarkers?.active,viewport]);
+  useEffect(()=>{if(!hasMarkers)return;const cancel=()=>markerPicker.cancel();const key=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel();};window.addEventListener('blur',cancel);window.addEventListener('keydown',key);return()=>{window.removeEventListener('blur',cancel);window.removeEventListener('keydown',key);markerPicker.cancel();};},[hasMarkers,markerPicker]);
   const cancel = () => {
     blockedDrag.current = null;
     const active = gesture.current;
@@ -637,7 +638,7 @@ export function CanvasStage({
             begin(event, target, kind, corner);
           }}
         />
-        <CanvasMarkers document={document} time={annotationTime} playing={playing} viewport={viewport??{x:0,y:0,scale:1}}/>
+        {aiMarkers&&<CanvasMarkers document={document} time={annotationTime} playing={playing} viewport={viewport??{x:0,y:0,scale:1}}/>}
         <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={markerSelection??markerDraft?.anchor} viewport={viewport??{x:0,y:0,scale:1}} color={markerSelection?aiMarkers?.creationColor??'#169cff':markerDraft?.color??'#169cff'}/></StudioChrome>
         {/* Gate marks frame the picture from outside; they never paint over authored pixels. */}
         {viewport && <div className="studio-canvas-gate" aria-hidden="true" style={{

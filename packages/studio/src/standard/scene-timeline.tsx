@@ -3,7 +3,7 @@ import {TimelineScrollbar} from '../studio/TimelineScrollbar.js';
 import {audioLaneHeight as SOUND_LANE,audioClipInset} from '../studio/audio-timeline-layout.js';
 import {AudioClip} from '../components/timeline/AudioClip.js';
 import {useAiMarkers} from '../studio/ai-markers.js';
-import {useStudioFeatures} from '../studio/studio-product.js';
+import {useStudioFeatures} from '../studio/studio-features.js';
 import {useLayoutEffect,useRef,useState,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {standardAudioTiming} from '@motionharness/core/standard-audio';
@@ -15,7 +15,8 @@ import type {TimelineViewSource} from '../studio/TimelineView.js';
 import {useTimelineGestures} from '../studio/useTimelineGestures.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
-import {TimeMarkerLane,type MarkerDragHandlers} from '../components/timeline/TimeMarkerLane.js';
+import type {MarkerDragHandlers} from '../components/timeline/TimeMarkerLane.js';
+import {TimeMarkerLane} from '../components/markers/deferred.js';
 import {Annot} from '../components/common/Annot.js';
 import {StandardAudioWaveform} from './audio-waveform.js';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
@@ -107,7 +108,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
     {packed.error&&<p className="studio-standard-audio-error" role="status">{text(packed.error)}</p>}
     <div className="studio-standard-timeline-surface" ref={surface}
       onPointerDownCapture={event=>{if(event.button===0&&!(event.target as Element).closest('[data-audio-clip]'))editor.select(undefined);}}
-      onContextMenu={event=>{if(locked||!services)return;event.preventDefault();const bounds=surface.current!.getBoundingClientRect();const index=(event.target as Element).closest<HTMLElement>('[data-audio-clip]')?.dataset.audioClip;if(index!==undefined)editor.select(Number(index));setMenu({x:event.clientX,y:event.clientY,index:index===undefined?undefined:Number(index),time:timelinePixelToTime(view,timelineClientToPixel(view,event.clientX,bounds))});}}
+      onContextMenu={event=>{if(locked)return;event.preventDefault();const bounds=surface.current!.getBoundingClientRect();const index=(event.target as Element).closest<HTMLElement>('[data-audio-clip]')?.dataset.audioClip;if(index!==undefined)editor.select(Number(index));setMenu({x:event.clientX,y:event.clientY,index:index===undefined?undefined:Number(index),time:timelinePixelToTime(view,timelineClientToPixel(view,event.clientX,bounds))});}}
       >
       <div className="studio-standard-ruler-wrap">
         <TimelineRuler className="studio-standard-ruler studio-time-ruler" ref={ruler} role="slider" tabIndex={locked?-1:0} data-timeline-position="" data-telemetry-id="timeline.standard.ruler"
@@ -140,7 +141,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
       <TimelinePlayhead className="studio-standard-playhead" variant="overlay" x={playheadX}/>
     </div>
     <TimelineScrollbar width={view.width} contentWidth={duration*view.pixelsPerSecond} scroll={view.scroll} locked={locked} onScrollOffset={offset=>operation({type:'scroll',delta:offset-view.scroll})}/>
-    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{features.agent&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services?.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
+    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{services&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
   </div>;
 }
 

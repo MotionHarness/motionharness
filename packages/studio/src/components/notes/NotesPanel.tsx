@@ -26,7 +26,7 @@ import {timecode as clock} from '../../lib/timecode.js';
 import {EmptyPoster} from '../common/Constructs.js';
 import {confirmInto} from '../moments/gather.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
-import type {MarkerEditorTarget} from '../timeline/TimeMarkerEditor.js';
+import type {MarkerEditorTarget} from '../../studio/marker-occurrence.js';
 
 type Filter='all'|'pending'|'done';
 type Order='time'|'number';

@@ -1,4 +1,4 @@
-import {useProWorkflow} from './ProWorkflow.js';
+import {useProWorkflow} from './pro-workflow-context.js';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {Button} from '@motionharness/ui/button';
 import { useState } from 'react';

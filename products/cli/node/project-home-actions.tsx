@@ -3,7 +3,6 @@ import { ClipboardCopy, History } from 'lucide-react';
 import { getLocale, subscribeLocale } from '@motionharness/core/i18n';
 import type { StudioRequest } from '@motionharness/studio';
 import { useProjectMenuItem } from '@motionharness/studio/local';
-import { StudioHubAccount } from './studio-hub-account.js';
 
 export function localHome(page?:'community'|'publish'|'tutorial') {
   const value=document.querySelector<HTMLMetaElement>('meta[name="mh-studio-home"]')?.content;
@@ -69,8 +68,5 @@ export function ProjectHomeActions({prepare,navigate}:{
       await navigator.clipboard.writeText(created);setMessage(en?'Copied the new project path and Agent instructions.':'已复制新工程路径和 Agent 指令。');
     }),
   }:undefined);
-  return <>
-    {available && home && hubEnabled() && <StudioHubAccount home={home}/>}
-    {message && <span className="studio-product-notice" role="status">{message}</span>}
-  </>;
+  return message ? <span className="studio-product-notice" role="status">{message}</span> : null;
 }

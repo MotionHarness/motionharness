@@ -3,13 +3,9 @@ import {forwardRef,useImperativeHandle,useLayoutEffect,useRef,type CSSProperties
 import {expandMarkerGlass,markerGlassClip,OPEN_MARKER_GLASS,type MarkerGlassBox} from './marker-glass-motion.js';
 import {markerNoteLayout} from './marker-note-layout.js';
 
-export type MarkerNoteSource={plate?:Element;from:MarkerGlassBox;expanded?:boolean};
+import type {MarkerNoteSource} from './quick-edit-anchor.js';
+
 export type MarkerNoteHandle={element:HTMLDivElement|null;readonly finishing:boolean;finish():void};
-/** Capture the hovered plate before selection or focus can change its dimensions. */
-export function markerNoteSource(plate:HTMLElement):MarkerNoteSource{
- const box=plate.getBoundingClientRect();
- return {plate,from:{left:box.left,top:box.top,right:box.right,bottom:box.bottom,radius:parseFloat(getComputedStyle(plate).borderTopLeftRadius)||6},expanded:getComputedStyle(plate.querySelector('.studio-mark-note')??plate).whiteSpace==='normal'};
-}
 
 /** Shared shell for drafts, ordinary notes and split requests. The parent is the
  * picked point; the nearest note area supplies bounds. Content owns saving. */

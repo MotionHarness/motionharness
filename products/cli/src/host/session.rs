@@ -685,19 +685,24 @@ impl Session {
         let platform = self.platform.read().await;
         let title = match entry {
             Some("export") => "MotionHarness Export",
-            Some("frame") => "MotionHarness Preview",
+            Some("frame" | "view") => "MotionHarness Preview",
             _ => "MotionHarness Studio",
         };
         let version = env!("CARGO_PKG_VERSION");
-        let studio_base = self.studio_base.lock().unwrap().as_ref().map(|base| super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state.and_then(|state| state["document"]["title"].as_str()))).unwrap_or_else(|| self.base.clone());
-        let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\"><meta name=\"mh-api\" content=\"{}/api\">{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,self.base,serde_json::to_string(&*platform)?);
+        let view = entry == Some("view");
+        let host = if view {
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">".to_owned()
+        } else {
+            let studio_base = self.studio_base.lock().unwrap().as_ref().map(|base| super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state.and_then(|state| state["document"]["title"].as_str()))).unwrap_or_else(|| self.base.clone());
+            format!("<meta name=\"mh-api\" content=\"{}/api\"><meta name=\"mh-project-entry\" content=\"{studio_base}\">", self.base)
+        };
+        let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\">{host}{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,serde_json::to_string(&*platform)?);
         if entry == Some("studio") {
             let light = self.preferences.read().await["theme"] == "light";
             let (scheme, surround) = if light { ("light", "#e6e7e9") } else { ("dark", "#121315") };
             body.push_str(&format!(r#"<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{{background:{surround}}}</style><meta name="color-scheme" content="{scheme}">"#));
         }
-        body.push_str(&format!("<meta name=\"mh-project-entry\" content=\"{studio_base}\">"));
-        if let Some(state) = state.filter(|state| !(state["schema"]["projectType"] == "standard" && matches!(entry, Some("studio" | "export")))) {
+        if let Some(state) = state.filter(|state| !(view || state["schema"]["projectType"] == "standard" && matches!(entry, Some("studio" | "export")))) {
             for path in state["styles"].as_array().into_iter().flatten() {
                 body.push_str(&format!(
                     "<link data-mh-style=\"{}\" rel=\"stylesheet\" href=\"{}/build/{}/{}\">",

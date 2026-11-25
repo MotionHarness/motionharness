@@ -21,7 +21,8 @@ test('shipped Node modules include every relative import after transpilation', a
     }).outputText : content;
     for (const { fileName } of ts.preProcessFile(javascript).importedFiles) {
       if (!fileName.startsWith('.')) continue;
-      const dependency = posix.normalize(posix.join(posix.dirname(destination), fileName));
+      // Vite's CSS ?inline import resolves to the same file in the payload.
+      const dependency = posix.normalize(posix.join(posix.dirname(destination), fileName.replace(/\?inline$/, '')));
       assert(allowedRuntimeFiles.has(dependency), `${destination} imports missing release module ${dependency}`);
     }
   }

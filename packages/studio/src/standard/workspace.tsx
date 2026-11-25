@@ -1,14 +1,15 @@
 import type {ProjectFailure} from '../studio/transport.js';
 import type {ProjectRecoveryState} from '../studio/project-recovery.js';
-import {ProWorkflowProvider,proRequestIds} from '../components/workspace/ProWorkflow.js';
-import {ProSplitEditor} from '../components/canvas/ProSplitMarkers.js';
+import {ProWorkflowProvider} from '../components/workspace/pro-workflow-feature.js';
+import {proRequestIds} from '../components/workspace/pro-workflow-context.js';
+import {AgentInput,CanvasMarkers,PendingPoint,PointingGuide,ProSplitEditor} from '../components/markers/deferred.js';
 import {createRoot} from 'react-dom/client';
 import {flushSync,createPortal} from 'react-dom';
 import {useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
 import type {ReactNode} from 'react';
 import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
-import {PerformancePanel} from '../components/performance/PerformancePanel.js';
+import {lazyFeature} from '../studio/lazy-feature.js';
 declare const __MH_PERF__:boolean;
 import {monitorState,type MonitorState} from '../studio/monitor-state.js';
 import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
@@ -23,13 +24,11 @@ import {StudioScopeProvider} from '../studio/scope.js';
 import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
 import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
 import {ProjectNamePanel} from '../components/history/ProjectNamePanel.js';
-import {ProjectSavePanel} from '../components/history/ProjectSavePanel.js';
-import {ProjectLaunchDialog,type ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
+import type {ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
 import {TimelineTransport} from '../components/timeline/TimelineTransport.js';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
 import {createTimelineController,type TimelineOperation} from '../studio/timeline.js';
 import {timelineKeyZoom} from '../studio/useTimelineNavigation.js';
-import {CanvasMarkers} from '../components/canvas/CanvasMarkers.js';
 import type {ViewportState} from '../studio/viewport.js';
 import {usePreviewPlayback} from '../studio/usePreviewPlayback.js';
 import type {createPlaybackController} from '../studio/playback.js';
@@ -50,10 +49,7 @@ import {AiMarkerProvider} from '../studio/ai-markers.js';
 import {useStandardDialogs,type StandardStudioUrls} from './dialogs.js';
 import type {StandardWorkRuntime} from './runtime.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
-import {AgentInput} from '../components/agent/AgentInput.js';
 import {timecode} from '../lib/timecode.js';
-import {PointingGuide,PendingPoint} from '../components/agent/PointOverlay.js';
-import {NotesPanel} from '../components/notes/NotesPanel.js';
 import {MarkerCard} from '../components/markers/MarkerCard.js';
 import {ViewportControls} from '../components/canvas/ViewportControls.js';
 import {PreviewSettingsMenu} from '../components/canvas/PreviewSettingsMenu.js';
@@ -73,7 +69,13 @@ import {editStandardMarkers,listStandardMarkerData} from '@motionharness/core/co
 import {saveProjectFile} from '../studio/project-download.js';
 import {TelemetryControls} from '../studio/TelemetryControls.js';
 import type {StudioTelemetryController} from '../studio/telemetry-controller.js';
-import {StudioFeaturesProvider,type StudioFeatures} from '../studio/studio-product.js';
+import {StudioFeaturesProvider,type StudioFeatures} from '../studio/studio-features.js';
+import type {StudioTopbarActions} from '../components/workspace/WorkspaceTopbar.js';
+
+const PerformancePanel = lazyFeature(async () => (await import('../components/performance/PerformancePanel.js')).PerformancePanel);
+const NotesPanel = lazyFeature(async () => (await import('../components/notes/NotesPanel.js')).NotesPanel);
+const ProjectSavePanel = lazyFeature(async () => (await import('../components/history/ProjectSavePanel.js')).ProjectSavePanel);
+const ProjectLaunchDialog = lazyFeature(async () => (await import('../components/history/ProjectLaunchDialog.js')).ProjectLaunchDialog);
 
 export interface StandardWorkspaceView {
   state:StandardState; locked:boolean; disconnected:boolean; previewError:string; operationError:string; save:StudioSaveState; zoom:number; hand:boolean;
@@ -94,12 +96,13 @@ interface Actions {
   acknowledgeWelcome?():Promise<void>;
   managedTutorial?:boolean;
   onStartQuickStart?():void;
-  onTemplateCommunity?():void;
+  topbarActions?:StudioTopbarActions;
+  notice?:string;
   publishProject?():Promise<void>;
   track?(work:Promise<void>):Promise<void>;
   flushWrites():Promise<void>;
   command(path:string,body:Record<string,unknown>):Promise<StandardState>;
-  exports:ReturnType<typeof createExportTask<StandardState>>;
+  exports?:ReturnType<typeof createExportTask<StandardState>>;
   loadAudio():Promise<ReturnType<typeof createStandardAudio>|undefined>;
   audioTracks():Promise<readonly StandardAudioTrack[]>;
   rename(title:string):Promise<void>;
@@ -219,7 +222,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const [canvasMenu,setCanvasMenu]=useState<{x:number;y:number}>();
     const [recordExportPerformance,setRecordExportPerformance]=useState(false);
     const diagnostic=typeof __MH_PERF__!=='undefined'&&__MH_PERF__;
-    const dialogActions=diagnostic?{...actions,exports:{...actions.exports,start:(options:Parameters<Actions['exports']['start']>[0],extra?:Record<string,unknown>)=>actions.exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
+    const exports=actions.exports;
+    const dialogActions=diagnostic&&exports?{...actions,exports:{...exports,start:(options:Parameters<typeof exports.start>[0],extra?:Record<string,unknown>)=>exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
     const {features}=actions;
     const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
     useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
@@ -257,7 +261,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
           status={<span className="studio-project-save-status" role="status" data-save-phase={savePhase}><i aria-hidden="true"/>{saveLabel}</span>}/>
         <ProjectSavePanel locked={locked} save={saveProject} publish={actions.publishProject}/>
       </section></CornerFrame>}
-      <ProjectHistoryPanel edits={state.editHistory??[]} entries={state.history?.entries??[]} cursor={state.history?.cursor??null}
+      <ProjectHistoryPanel edits={state.editHistory??[]} entries={features.checkpoints ? state.history?.entries??[] : []} cursor={features.checkpoints ? state.history?.cursor??null : null}
         locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
         create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>
     </div>;
@@ -270,7 +274,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     ><AiMarkerProvider agentHook={!actions.managedTutorial} value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
       hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
       hostActions={<>{actions.telemetry&&<TelemetryControls controller={actions.telemetry}/>}{actions.hostActions}</>}
-      acknowledgeWelcome={actions.acknowledgeWelcome} managedTutorial={actions.managedTutorial} onStartQuickStart={actions.onStartQuickStart} onTemplateCommunity={actions.onTemplateCommunity}
+      acknowledgeWelcome={actions.acknowledgeWelcome} managedTutorial={actions.managedTutorial} onStartQuickStart={actions.onStartQuickStart} topbarActions={actions.topbarActions}
       quickStartReady={monitor.phase==='normal'}
       locked={locked} projectBusy={locked} onExportProject={canExportProject?()=>invoke(async()=>{await saveProject();}):undefined}
       onLaunchProject={actions.features.projectFiles&&!actions.managedTutorial?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
@@ -280,8 +284,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       actions={<>
        {diagnostic&&<PerformancePanel context={{projectType:'standard',buildId:state.buildId,revision:state.document.revision,...settings}} locked={locked||view.disconnected||!state.sourceCurrent}
         currentTime={()=>readClock().time} startPlayback={time=>{actions.playback({type:'seek',time:time??0});actions.playback({type:'play'});}}
-        exportService={{request:actions.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>invoke(dialogs.openExport)}}/>}
-       {features.notice&&<span className="studio-product-notice" role="note" title={text(features.notice)}>{text(features.notice)}</span>}
+        exportService={exports?{request:actions.request,task:state.export,recording:recordExportPerformance,setRecording:setRecordExportPerformance,openExport:()=>invoke(dialogs.openExport)}:undefined}/> }
+       {actions.notice&&<span className="studio-product-notice" role="note" title={text(actions.notice)}>{text(actions.notice)}</span>}
        <WorkspaceActions
         undo={!locked&&state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined}
         redo={!locked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined}
@@ -311,7 +315,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       timeline={null}
       compactTimeline={<CompactTimeline view={view} dialogs={dialogs}/>}
       overlays={<>{dialogs.overlays}
-        {launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} pickPath={(kind,english)=>actions.request('project/pick-path',{kind,english})} launch={actions.launch} navigate={url=>location.assign(url)}/>}
+        {features.projectFiles&&launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} pickPath={(kind,english)=>actions.request('project/pick-path',{kind,english})} launch={actions.launch} navigate={url=>location.assign(url)}/>}
         {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
           {features.agent&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
           <DropdownMenuItem data-telemetry-id="canvas.menu.fit" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('适合窗口')}</DropdownMenuItem>
@@ -363,7 +367,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         <span className="studio-gate-annot" data-at="tr" aria-hidden="true"><b>{value.document.settings.fps}</b><Annot en="FPS" zh="帧"/></span>
         <span className="studio-gate-annot" data-at="bl" aria-hidden="true"><Annot en="FRAME" zh="帧号"/><b>{String(Math.round(value.time*value.document.settings.fps)).padStart(4,'0')} / {String(Math.round(value.document.settings.duration*value.document.settings.fps)).padStart(4,'0')}</b></span>
       </div>
-      <CanvasMarkers {...value} playing={playing}/>
+      {actions.features.agent&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
       {pointing&&<PointingGuide/>}
     </>;

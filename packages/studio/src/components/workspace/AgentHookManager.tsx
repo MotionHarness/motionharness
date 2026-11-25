@@ -1,32 +1,14 @@
-import {createContext,useCallback,useContext,useEffect,useState,type ReactNode,type RefObject} from 'react';
+import {useEffect,useState} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@motionharness/ui/dialog';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Check,Copy,RefreshCw,ListRestart} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
-import type {StudioRequest} from '../../studio/transport.js';
-import {agentHookState,agentNames,useAgentSyncController,type AgentSyncController} from '../../studio/agent-sync.js';
+import {agentHookState,agentNames,type AgentSyncController} from '../../studio/agent-sync.js';
 
-type ManagerFocus={opener:HTMLElement|null;fallback?:HTMLElement|null};
-const Context=createContext<(AgentSyncController&{openManager(opener:HTMLElement|null,fallback?:HTMLElement|null):void})|null>(null);
-export function useAgentSync(){return useContext(Context);}
-
-/** Each project owns one subscription and one dialog, shared by both topbar entry points. */
-type AgentHookProviderProps={request?:StudioRequest;projectDirectory?:string;children:ReactNode};
-export function AgentHookProvider({request,projectDirectory,children}:AgentHookProviderProps){
- const shared=useAgentSync();
- return shared&&(!request||shared.request===request)?children:<AgentHookOwner request={request} projectDirectory={projectDirectory}>{children}</AgentHookOwner>;
-}
-function AgentHookOwner({request,projectDirectory,children}:AgentHookProviderProps){
- const controller=useAgentSyncController(request);
- const [dialog,setDialog]=useState<ManagerFocus&{open:boolean}>({open:false,opener:null});
- const openManager=useCallback((opener:HTMLElement|null,fallback?:HTMLElement|null)=>setDialog({open:true,opener,fallback}),[]);
- return <Context.Provider value={{...controller,openManager}}>{children}
-  {request&&<AgentHookManager {...dialog} close={()=>setDialog(current=>({...current,open:false}))} controller={controller} projectDirectory={projectDirectory}/>}
- </Context.Provider>;
-}
-
-function AgentHookManager({open,close,controller,opener,fallback,projectDirectory}:ManagerFocus&{open:boolean;close():void;controller:AgentSyncController;projectDirectory?:string}){
+export function AgentHookManager({open,close,controller,opener,fallback,projectDirectory}:{
+ open:boolean;close():void;controller:AgentSyncController;opener:HTMLElement|null;fallback?:HTMLElement|null;projectDirectory?:string;
+}){
  const {text}=useStudioI18n();
  const {sync,error,busy,refresh,change}=controller;
  const [copied,setCopied]=useState(''),[copyError,setCopyError]=useState(false);
@@ -83,14 +65,4 @@ function AgentHookManager({open,close,controller,opener,fallback,projectDirector
    <p>{text('暂停只影响后续同步，当前任务和手动读取不受影响。')}</p>
   </div>
  </DialogContent></CornerFrame></Dialog>;
-}
-
-export function AgentHookStatus({menuButton}:{menuButton:RefObject<HTMLButtonElement|null>}){
- const controller=useAgentSync(),{text}=useStudioI18n();
- const sync=controller?.sync;
- if(!controller?.request||!sync||!sync.agents.some(agent=>agentHookState(sync,agent)==='已运行'))return null;
- const label=text('标记自动同步');
- return <Button type="button" className="studio-agent-hook-trigger" variant="ghost" size="icon" data-telemetry-id="topbar.agent-hooks" aria-label={label} title={label} aria-haspopup="dialog" onClick={event=>controller.openManager(event.currentTarget,menuButton.current)}>
-  <ListRestart size={15} aria-hidden="true"/>
- </Button>;
 }

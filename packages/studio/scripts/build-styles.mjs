@@ -15,7 +15,7 @@ const css=await readFile(temporary,'utf8');
 const read=name=>readFile(resolve(root,`src/styles/${name}.css`),'utf8');
 // Order matters at equal specificity: Tailwind utilities, tokens and textures, the
 // panel layout sheets, then the shell and its surfaces, which therefore win.
-const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','community','project-type-info'];
+const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','project-type-info'];
 const surfaces=['shell','constructs','agent','notes','markers','timestrip','moments','export','recovery','pro-workflow','agent-hooks','detail'];
 const workspace=(await read('workspace')).replaceAll('.studio-workspace-shell',':scope');
 const output=[
@@ -27,6 +27,7 @@ const output=[
  ...await Promise.all(surfaces.map(read)),
 ];
 await writeFile(resolve(root,'dist/studio.css'),output.join('\n'));
+await writeFile(resolve(root,'dist/view.css'),await read('view'));
 await rm(temporary);
 
 const [hubStyles,hubWordmark]=await Promise.all([

@@ -17,7 +17,7 @@ impl Session {
                     "sourceAssets": state["sourceAssets"], "sourceCurrent": true
                 }))?.replace('<', "\\u003c");
                 let metas = format!(r#"<meta name="mh-parent-origin" content="{parent_origin}"><script id="mh-publication-state" type="application/json">{state_json}</script>"#);
-                let mut response = content("text/html", self.html(Some(state), Some("studio"), &metas).await?.into_bytes());
+                let mut response = content("text/html", self.html(Some(state), Some("view"), &metas).await?.into_bytes());
                 response.headers_mut().insert("content-security-policy", format!("frame-ancestors {parent_origin}").parse()?);
                 response.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse()?);
                 return Ok(response);

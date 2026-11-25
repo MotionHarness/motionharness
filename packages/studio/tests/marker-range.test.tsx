@@ -127,7 +127,7 @@ it('shows concise seconds while preserving exact stored timing when fields are o
  f.send();await waitFor(()=>expect(f.queryByRole('textbox')).toBeNull());expect(f.command).not.toHaveBeenCalled();expect(f.saved().timeMarkers!.note).toMatchObject({start:1.123456789,end:12.987654321});
 });
 
-it('mounts the first Pro marker draft on the full timeline before any marker has been saved',()=>{
+it('mounts the first Pro marker draft on the full timeline before any marker has been saved',async()=>{
  const schema=discoverComposition(defineComposition({id:'empty',width:100,height:100,duration:2,fps:30,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
  const document=createCompositionDocument(schema),session=createStudioSession(document,schema,'build',createPlaybackController({duration:2})),draft={time:.5,number:1,color:'#169cff'};
  function Fixture(){
@@ -137,7 +137,7 @@ it('mounts the first Pro marker draft on the full timeline before any marker has
    <PointNote pending={draft} locked={false} submit={vi.fn()} onCancelPending={()=>{}}/>
   </MarkerRangeProvider></StudioThemeProvider>;
  }
- const ui=render(<Fixture/>);expect(ui.container.querySelector('[data-time-marker-draft]')).not.toBeNull();
+ const ui=render(<Fixture/>);await waitFor(()=>expect(ui.container.querySelector('[data-time-marker-draft]')).not.toBeNull());
  fireEvent.click(ui.getByRole('checkbox',{name:'范围'}));expect(ui.container.querySelector('[data-time-marker-draft] .studio-marker-range')).not.toBeNull();expect(Object.keys(document.timeMarkers??{})).toHaveLength(0);
  ui.unmount();session.dispose();
 });

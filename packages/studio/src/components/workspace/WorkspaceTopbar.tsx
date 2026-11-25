@@ -1,12 +1,10 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectTypeInfo, type StudioProjectType } from "./ProjectTypeInfo.js";
-import { CommunityDialog } from "./CommunityDialog.js";
-import { AgentHookStatus, useAgentSync } from "./AgentHookManager.js";
+import { AgentHookStatus } from "./agent-hooks.js";
 import type { ReactNode } from "react";
-import { BookOpen, ChevronDown, CircleHelp, Download, FileInput, FilePlus2, FolderCog, FolderOpen, History, Info, Keyboard, Languages, LayoutGrid, ListRestart, Moon, PanelRightClose, PanelRightOpen, RotateCw, Settings2, Sun } from "lucide-react";
+import { BookOpen, ChevronDown, CircleHelp, Download, FileInput, FilePlus2, FolderCog, FolderOpen, History, Info, Keyboard, Languages, Moon, PanelRightClose, PanelRightOpen, RotateCw, Settings2, Sun } from "lucide-react";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
-import { ButtonGroup } from "@motionharness/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -22,13 +20,12 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motionharness/ui/tooltip";
 import { StudioMark } from "./StudioLogo.js";
 import { StudioShortcutsDialog } from "./StudioShortcutsDialog.js";
-import { SunDot } from "../common/Constructs.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { PerformanceMenuSlot, type PerformanceControls } from "./performance-menu.js";
 import { useMenuSelection } from "../common/useMenuSelection.js";
-import { useStudioFeatures } from "../../studio/studio-product.js";
 import { ProjectMenu, type ProjectMenuItem, type ProjectMenuSection } from "./project-menu.js";
-import { StudioAccountTarget } from "./account-slot.js";
+
+export type StudioTopbarActions = (context: { busy: boolean }) => ReactNode;
 
 // The mark writes itself once per page load, not on every remount.
 let markWritten = false;
@@ -44,7 +41,7 @@ export function WorkspaceTopbar({
   onDock,
   onThemeChange,
   onQuickStart,
-  onTemplateCommunity,
+  topbarActions,
   quickStartDisabled,
   dockOpen,
   dockId,
@@ -65,7 +62,7 @@ export function WorkspaceTopbar({
   actions: ReactNode;
   onThemeChange?(theme:StudioTheme): void;
   onQuickStart?(opener:HTMLButtonElement|null): void;
-  onTemplateCommunity?():void;
+  topbarActions?: StudioTopbarActions;
   quickStartDisabled?: boolean;
   onDock(tab: "history" | "global"): void;
   dockOpen?: boolean;
@@ -79,13 +76,6 @@ export function WorkspaceTopbar({
   onRename?(title:string):Promise<void>|void;
 }) {
   const projectMenuButton=useRef<HTMLButtonElement>(null);
-  const communityButton=useRef<HTMLButtonElement>(null);
-  const agentSync=useAgentSync();
-  const features=useStudioFeatures();
-  const openHookManager=agentSync?.request?agentSync.openManager:undefined;
-  const hookNeedsReconnect=agentSync?.sync?.enabled&&agentSync.sync.agents.some(agent=>agent.enabled!==false&&agent.issue?.code==='missingExecutable');
-  const [communityOpen,setCommunityOpen]=useState(false);
-  const [accountTarget,setAccountTarget]=useState<HTMLDivElement|null>(null);
   const [shortcutsOpen,setShortcutsOpen]=useState(false);
   const [menuItems,setMenuItems]=useState<Record<string, ProjectMenuItem>>({});
   const setMenuItem=useCallback((id:string,item?:ProjectMenuItem)=>{
@@ -102,9 +92,9 @@ export function WorkspaceTopbar({
   const [writing]=useState(()=>{const first=!markWritten;markWritten=true;return first;});
   // Callback identity changes with parent renders; events must still use the
   // latest committed handlers without invalidating static chrome subtrees.
-  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart,onTemplateCommunity});
+  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart});
   const {afterClose,onCloseAutoFocus}=useMenuSelection();
-  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart,onTemplateCommunity};});
+  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart};});
   const hasReopen=Boolean(onReopenProject),hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
   const hasQuickStart=Boolean(onQuickStart);
   const {theme,setTheme}=useStudioTheme();
@@ -191,9 +181,6 @@ export function WorkspaceTopbar({
               <Keyboard/>{text("键盘快捷键")}
             </DropdownMenuItem>
             {entries.settings}
-            {openHookManager&&<DropdownMenuItem data-telemetry-id="menu.marker-sync" aria-haspopup="dialog" onSelect={()=>afterClose(()=>openHookManager(projectMenuButton.current))}>
-              <ListRestart aria-hidden="true"/>{text(hookNeedsReconnect?"重新接入标记同步":"标记自动同步")+"…"}
-            </DropdownMenuItem>}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {(hasQuickStart||performanceMenu)&&<DropdownMenuSub>
@@ -209,11 +196,10 @@ export function WorkspaceTopbar({
     </DropdownMenu>
     {hostActions}
   </div>;
-  },[locale,text,en,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,openHookManager,hookNeedsReconnect,afterClose,onCloseAutoFocus,menuItems]);
+  },[locale,text,en,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,afterClose,onCloseAutoFocus,menuItems]);
   return (
     <PerformanceMenuSlot.Provider value={setPerformanceControls}>
     <ProjectMenu.Provider value={setMenuItem}>
-    <StudioAccountTarget.Provider value={accountTarget}>
     <StudioChrome className="studio-topbar" data-telemetry-region="topbar" role="banner">
       {brand}
       <div className="studio-project-identity">
@@ -223,27 +209,12 @@ export function WorkspaceTopbar({
           {saveStatus}
         </div>
       </div>
-      {features.community&&<CommunityDialog open={communityOpen} close={()=>setCommunityOpen(false)} returnFocus={communityButton}/>}
       <StudioShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} returnFocusTo={projectMenuButton.current} diagnostics={Boolean(performanceMenu)}/>
       <div className="studio-top-actions">
         {exportStatus}
         {performanceControls?.trigger}
         <AgentHookStatus menuButton={projectMenuButton}/>
-        {(features.community || onTemplateCommunity) && <div className="studio-hub-actions">
-          {features.community && <Button ref={communityButton} data-telemetry-id="topbar.community" className="studio-community-pill"
-            variant="outline" aria-label={text("加入内测群")} title={text("加入内测群")} aria-haspopup="dialog" onClick={()=>setCommunityOpen(true)}>
-            <SunDot/><span>{text("加入内测群")}</span>
-          </Button>}
-          {onTemplateCommunity && <ButtonGroup className="studio-template-group" size="default"
-            aria-label={en?"Template community and account":"模板社区与账号"}>
-            <div className="studio-account-slot" ref={setAccountTarget}/>
-            <Button data-telemetry-id="project.templates" className="studio-template-community" variant="ghost"
-              disabled={projectBusy} aria-label={en?"Template community":"模板社区"} title={en?"Template community":"模板社区"}
-              onClick={()=>callbacks.current.onTemplateCommunity?.()}>
-              <LayoutGrid/><span>{en?"Template community":"模板社区"}</span>
-            </Button>
-          </ButtonGroup>}
-        </div>}
+        {topbarActions?.({ busy: Boolean(projectBusy) })}
         {actions}
         {hasDockToggle && <Button data-telemetry-id="topbar.dock" className="studio-topbar-control" variant="ghost" size="icon"
           aria-label={text(dockOpen ? "收起侧栏" : "展开侧栏")} title={text(dockOpen ? "收起侧栏" : "展开侧栏")}
@@ -252,7 +223,6 @@ export function WorkspaceTopbar({
         </Button>}
       </div>
     </StudioChrome>
-    </StudioAccountTarget.Provider>
     </ProjectMenu.Provider>
     </PerformanceMenuSlot.Provider>
   );

@@ -21,7 +21,7 @@ import {RetimeControls} from '../src/components/timeline/RetimeControls.js';
 import {useState} from 'react';
 import {LayerTree} from '../src/components/layers/LayerTree.js';
 import {instanceTree} from '../src/studio/instance-tree.js';
-import {ProWorkflowProvider} from '../src/components/workspace/ProWorkflow.js';
+import {ProWorkflowProvider} from '../src/components/workspace/pro-workflow-feature.js';
 
 const composition=defineComposition({id:'ai-markers',component:defineComponent({id:'root',parameters:{title:field.text({default:'Title',label:'Title'}),progress:field.number({default:0,label:'Progress'})},component:()=>null}),width:200,height:100,fps:30,duration:3});
 const schema=discoverComposition(composition);
@@ -124,7 +124,7 @@ it('right-click speed annotations retain the menu time while the annotation tool
 });
 
 
-it('the Pro timeline shows timed layer annotations on both the ruler and their own row',()=>{
+it('the Pro timeline shows timed layer annotations on both the ruler and their own row',async()=>{
  const {document,schema,instanceId}=layerFixture();
  const session={read:()=>({selection:{instances:[],keys:[],markers:[]},playback:{time:0}}),dispatch:vi.fn()} as any;
  function App(){
@@ -135,7 +135,7 @@ it('the Pro timeline shows timed layer annotations on both the ruler and their o
  const ui=render(<StudioThemeProvider><App/></StudioThemeProvider>);
  const lane=ui.getByTestId(`timeline-${instanceId}`);
  const ruler=ui.container.querySelector<HTMLElement>('.studio-timeline-ruler-wrap')!;
- expect(ruler.querySelector('[data-time-marker-id="scene"]')).toBeTruthy();
+ await waitFor(()=>expect(ruler.querySelector('[data-time-marker-id="scene"]')).toBeTruthy());
  expect(within(lane).getByRole('button',{name:'Layer point · 1 s'})).toBeTruthy();
  expect(within(ruler).getByRole('button',{name:'Layer point · 1 s'})).toBeTruthy();
  expect(within(ruler).getByRole('button',{name:'Global point · 1.5 s'})).toBeTruthy();
@@ -243,7 +243,7 @@ it('monitor annotations use the presented frame and invert the viewport transfor
  expect(api.add).toHaveBeenCalledWith({time:1.1,anchor:{x:50,y:40},candidateTarget:{kind:'instance',instanceId}},expect.anything());expect(commit).not.toHaveBeenCalled();
 });
 
-it('keeps split editor controls interactive while continuous Pro picking stays active',()=>{
+it('keeps split editor controls interactive while continuous Pro picking stays active',async()=>{
  vi.stubGlobal('CSS',{escape:(value:string)=>value});
  const {document}=fixture(),placed=listCompositionMarkers(document,schema)[1];
  if(placed.timeSpace!=='project')throw new Error('Expected a placed marker in this fixture');
@@ -252,7 +252,7 @@ it('keeps split editor controls interactive while continuous Pro picking stays a
   editor={{id:split.id,close:vi.fn(),render:()=><><textarea aria-label="Split request"/><button onClick={save}>Save split</button><button onClick={remove}><span>Remove split</span></button></>}}>
   <AiMarkerProvider value={api}><CanvasStage document={document} schema={schema} time={1} annotationTime={1} buildId="b" viewport={{x:0,y:0,scale:1}} pause={vi.fn()} commit={vi.fn()} reportError={vi.fn()}>{()=> <div>Picture</div>}</CanvasStage></AiMarkerProvider>
  </ProWorkflowProvider></StudioThemeProvider>);
- for(const control of [ui.getByRole('textbox',{name:'Split request'}),ui.getByText('Save split'),ui.getByText('Remove split')]){
+ for(const control of [await ui.findByRole('textbox',{name:'Split request'}),ui.getByText('Save split'),ui.getByText('Remove split')]){
   expect(fireEvent.pointerDown(control,{button:0,clientX:50,clientY:40})).toBe(true);
   fireEvent.pointerUp(control,{button:0,clientX:50,clientY:40});fireEvent.click(control);
  }

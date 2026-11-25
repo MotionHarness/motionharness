@@ -19,7 +19,7 @@ export interface HostProjectState {
 
 export interface ProjectState {
   projectDirectory?:string;
-  proHandoff?:import('../components/workspace/ProWorkflow.js').ProHandoff;
+  proHandoff?:import('../components/workspace/pro-workflow-context.js').ProHandoff;
   editHistory?: CompositionEditHistoryEntry[];
   undoHistory?: { undo: number; redo: number };
   uiPreferences?: {

@@ -2,7 +2,7 @@ import {flushSync} from 'react-dom';
 import { localizeMessage } from "@motionharness/core/i18n";
 import { parameterPresentation } from "../../lib/parameter-labels.js";
 import {BoundParameterField} from './BoundParameterField.js';
-import {AssetPicker} from '../assets/AssetPicker.js';
+import {AssetPicker} from '../assets/deferred-assets.js';
 import type {AssetInfo} from '../assets/types.js';
 import type {AssetReference} from '@motionharness/sdk';
 import { useStudioI18n } from "../../lib/i18n.js";

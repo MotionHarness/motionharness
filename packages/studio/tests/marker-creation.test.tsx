@@ -45,7 +45,7 @@ it('shows and focuses an editable marker before its save returns, then preserves
  fireEvent.click(f.ui.getByText('Add'));
  const notes=f.ui.getByLabelText('AI 标记评论') as HTMLTextAreaElement;
  expect(notes.disabled).toBe(false);expect(document.activeElement).toBe(notes);
- expect(f.ui.getByRole('button',{name:'AI 标记 · 1 s'}).getAttribute('aria-pressed')).toBe('true');
+ expect((await f.ui.findByRole('button',{name:'AI 标记 · 1 s'})).getAttribute('aria-pressed')).toBe('true');
  expect(f.read().timeMarkers).toBeUndefined();
  fireEvent.change(notes,{target:{value:'Typed while saving'}});
  await act(async()=>gate.resolve());

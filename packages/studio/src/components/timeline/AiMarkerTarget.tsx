@@ -4,7 +4,8 @@ import {DropdownMenuItem,DropdownMenuLabel} from '@motionharness/ui/dropdown-men
 import {PointerMenu} from '../common/PointerMenu.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {markerTargetIdentity,useAiMarkers} from '../../studio/ai-markers.js';
-import {MarkerFlag,markerColor} from './TimeMarkerLane.js';
+import {MarkerFlag} from './MarkerGlyph.js';
+import {markerColor} from '../markers/MarkerToken.js';
 
 /** A semantic target shared by the annotation tool and right-click entry. */
 export function AiMarkerTarget({target,children,className,showMarkers=true}:{target?:MarkerTarget;children:ReactNode;className?:string;showMarkers?:boolean}){

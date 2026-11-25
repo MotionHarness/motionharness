@@ -16,7 +16,7 @@ import {
 import { StudioChrome } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
 import { CornerFrame } from "@motionharness/ui/decoration";
-import { useStudioFeatures } from "../../studio/studio-product.js";
+import { useStudioFeatures } from "../../studio/studio-features.js";
 const tools = [
   ["select", "选择", Crosshair],
   ["assets", "素材", Plus],

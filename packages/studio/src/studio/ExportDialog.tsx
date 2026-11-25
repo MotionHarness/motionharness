@@ -10,6 +10,7 @@ import { DialogDescription, DialogTitle } from "@motionharness/ui/dialog";
 import { Button } from "@motionharness/ui/button";
 import type { ExportFileDelivery } from './export-file.js';
 import {emitStudioTelemetry} from './ui-telemetry.js';
+import {exportPhases} from './export-phases.js';
 
 export interface StudioExport {
   id: string; phase: string; locked: boolean; cancelRequested: boolean; rendered: boolean; saved: boolean;
@@ -24,7 +25,6 @@ export interface StudioExport {
   preview?:{frame:number;time:number;base64:string};
   request?:{format:string;codec?:NativeExportCodec;width:number;height:number;fps:number;start:number;duration:number};
 }
-export const exportPhases:Record<string,string>={preparing:"正在准备画面与素材",'awaiting-action':"等待导出准备完成",rendering:"正在渲染",paused:"导出已暂停",resuming:"正在恢复导出",finalizing:"正在完成编码",cancelling:"正在取消并清理",saving:"正在保存",completed:"导出完成",failed:"导出失败",cancelled:"导出已取消"};
 /** Result content; ExportPanel owns the dialog and dismissal lifecycle. */
 export function ExportDialog({ task, cancel, artifactUrl, downloadName, saveFile, delivery, onBusyChange, onClose, onConfigure }: {
   onBusyChange?(busy:boolean):void;onClose():void;onConfigure():void;

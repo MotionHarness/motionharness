@@ -1,4 +1,4 @@
-/** Community copy shared by Studio and the website. */
+/** Copy for the CLI product's public invitation dialog, also used by the website. */
 export const communityMessages = {
  '复制群聊二维码图片':'Copy group QR image',
  '复制二维码图片':'Copy QR image',
@@ -29,8 +29,6 @@ export const communityMessages = {
  '复制QQ群号':'Copy QQ group number',
  '有效期至 {0}':'Valid until {0}',
  '二维码已过期':'QR code expired',
- '国内交流':'China',
- '海外交流':'International',
  '微信扫一扫加入群聊':'Scan with WeChat to join the group',
  'Discord 社群':'Discord community',
  '加入 Discord':'Join Discord',
@@ -39,4 +37,19 @@ export const communityMessages = {
  '如果想加微信内测群，请添加微信号 {0} 或 {1}。':'To join the WeChat beta group, add {0} or {1} on WeChat.',
  '运营微信':'WeChat contact',
  'QQ 群':'QQ group',
+ '交流使用问题、反馈 Bug，也欢迎分享你的作品和建议。':'Ask questions, report bugs, and share your work and suggestions.',
+ '复制微信号':'Copy WeChat ID',
+ '微信内测群':'WeChat beta group',
+ '查看微信群二维码原图':'View original WeChat group QR code',
+ '复制群号':'Copy group number',
+ 'QQ 内测群':'QQ beta group',
+ '查看 QQ 群二维码原图':'View original QQ group QR code',
+ '群二维码暂未开放，请添加微信 {0} 邀请入群。':'The group QR code is not available right now. Add WeChat ID {0} for an invitation.',
+ '群二维码暂未开放，请通过群号 {0} 入群。':'The group QR code is not available right now. Join with group number {0}.',
+ '微信群二维码已过期，请添加微信 {0} 邀请入群。':'The WeChat group QR code has expired. Add WeChat ID {0} for an invitation.',
+ 'QQ 群二维码已过期，请通过群号 {0} 入群。':'The QQ group QR code has expired. Join with group number {0}.',
+ '二维码图片加载失败，请添加微信 {0} 邀请入群。':'The QR code image failed to load. Add WeChat ID {0} for an invitation.',
+ '二维码图片加载失败，请通过群号 {0} 入群。':'The QR code image failed to load. Join with group number {0}.',
+ '二维码加载中…':'Loading QR code…',
+ '未能获取最新入群信息，以下内容可能不是最新。':'Could not fetch the latest community info; the content below may be outdated.',
 } as const;

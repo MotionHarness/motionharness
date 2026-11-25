@@ -176,6 +176,16 @@ const studio = createRef<StudioHandle>();
 </section>;
 ```
 
+The product chooses the entry point, not the end user. Use `@motionharness/studio`
+for Pro editing and `mountStandardWorkStudio` from `@motionharness/studio/standard`
+for Standard editing. Both accept `features` (optional overrides of the full
+editor), `notice` and `topbarActions({ busy })`. Export, checkpoints, asset
+management, Agent features and project-file actions can be omitted independently
+of the project type. Products inject their own controls, dialogs and requests;
+Studio has no account or beta-community implementation. A web embedder can
+create its session from `@motionharness/studio/browser-project` without importing
+the Pro editor, then load the appropriate editor for the saved project type.
+
 `locale` and `onLocaleChange` allow a product-owned language preference. When
 omitted, each Studio owns it in memory; the component does not persist it to
 browser storage. `theme` and `onThemeChange` likewise let the host control the
@@ -185,6 +195,35 @@ choice in that project’s Studio preferences. The authored picture keeps its ow
 colors. `className` and `style` apply to
 its root. Keyboard commands and portals belong to that root, so a sibling chat
 does not receive Studio styling or document shortcuts.
+
+### View only
+
+Load the playback entry instead of either editor. Supply an already prepared build
+and document, and import the viewer stylesheet, not the editor stylesheet:
+
+```tsx
+import { StudioViewer, type StudioViewSource } from '@motionharness/studio/view';
+import '@motionharness/studio/view.css';
+
+// The host prepares a Standard or Pro source and owns its resources.
+function Preview({ source }: { source: StudioViewSource }) {
+  return <section style={{ height: 480 }}><StudioViewer source={source} locale="en" /></section>;
+}
+```
+
+The viewer runs the same scene and audio semantics. It starts paused and has
+play/pause, a seek bar, and volume when the project has audio. It does not open a
+`ProjectSession` or load authoring UI. The Standard source takes a prepared state
+and a playback runtime, for example `createIsolatedStandardRuntime`. The Pro
+source takes the saved document, schema and prepared resources, plus a playback
+runtime. `createDirectPlaybackRuntime` from `@motionharness/studio/view/pro` is
+for trusted code. Pro playback uses the Core document validation and time mapping
+shared by the editor; Standard playback does not initialize that kernel. Isolate
+untrusted code from the product's origin, as the CLI does with its read-only
+preview page. The product owns loading/build selection and access policy. No project format or
+mode conversion is involved.
+
+### Editor host controls
 
 Optional `hostVersion` displays the running MotionHarness version at the top of the
 project menu, which opens from the mark at the top left. The local CLI supplies its executable version through the product

@@ -4,19 +4,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t } from '@motionharness/core/i18n';
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
-import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, openTemplateCommunity } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
-import { ProjectHomeActions, createProjectPublisher, hubEnabled, isDemo, localHome } from './project-home-actions.js';
+import { ProjectHomeActions, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
+import { StudioProjectTopbar, publicationPreviewFeatures } from './studio-project-topbar.js';
 import type { StudioContext } from '@motionharness/studio';
 
 /** The local product owns page metadata, React mounting, paths, preferences and navigation. */
 export async function mountCompositionHost(options: { composition: Composition<any>; schema: CompositionSchema; buildId: string }) {
-  if (document.getElementById('mh-publication-state')) {
-    const { mountPublicationPlayer } = await import('./publication-player.js');
-    await mountPublicationPlayer(options);
-    return;
-  }
   initializeBrowserI18n();
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
   const api = meta('mh-api'), base = meta('mh-base');
@@ -69,7 +65,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
   };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
-  const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial'), communityUrl=hubEnabled()?localHome('community'):undefined;
+  const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial');
   const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
     const result=await project.request<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
     if(demo){
@@ -84,7 +80,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
   const navigate = (url: string) => { recovery?.dispose(); location.assign(url); };
   const publishProject = publication ? undefined : createProjectPublisher(project.request, navigate);
   function LocalStudio() {
-    const exportCapabilities = useLocalExportCapabilities(project.request);
+    const exportCapabilities = useLocalExportCapabilities(publication ? undefined : project.request);
     const studio = useRef<StudioHandle>(null);
     const recoveryState = useSyncExternalStore(recovery?.subscribe ?? (() => () => {}), recovery?.getSnapshot ?? (() => idleRecovery));
     const [navigationError,setNavigationError]=useState('');
@@ -103,8 +99,9 @@ export async function mountCompositionHost(options: { composition: Composition<a
     }, [state?.projectEntry]);
     const theme=state?.uiPreferences?.theme;
     return <>
-      <Studio product={publication?'publication-preview':'local'} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
-        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined} onTemplateCommunity={!demo&&!publication&&communityUrl?()=>openTemplateCommunity(communityUrl):undefined}
+      <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
+        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
+        topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo}/>}
         hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {

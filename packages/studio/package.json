@@ -17,6 +17,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./browser-project": {
+      "types": "./dist/studio/browser-project-session.d.ts",
+      "import": "./dist/studio/browser-project-session.js"
+    },
     "./local": {
       "types": "./dist/local.d.ts",
       "import": "./dist/local.js"
@@ -25,6 +29,15 @@
       "types": "./dist/components.d.ts",
       "import": "./dist/components.js"
     },
+    "./view": {
+      "types": "./dist/view/index.d.ts",
+      "import": "./dist/view/index.js"
+    },
+    "./view/pro": {
+      "types": "./dist/view/runtime-direct.d.ts",
+      "import": "./dist/view/runtime-direct.js"
+    },
+    "./view.css": "./dist/view.css",
     "./viewport": {
       "types": "./dist/studio/viewport.d.ts",
       "import": "./dist/studio/viewport.js"

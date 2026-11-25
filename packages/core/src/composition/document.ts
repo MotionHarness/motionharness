@@ -7,6 +7,8 @@ import { GEOMETRY_AXES,type GeometryValue } from "@motionharness/sdk/geometry";
 import { mapAnimationTime } from "@motionharness/sdk/loop";
 import { type AssetLibrary } from "./asset-library.js";
 import { kernelCall,kernelEdit,kernelValidate } from './edit-kernel.js';
+import { attachedInstanceReferences } from './instance-tree.js';
+export { attachedInstanceReferences, compositionInstanceOwners } from './instance-tree.js';
 import { evaluateEffectStack } from "./effects.js";
 import { evaluateKeyframes } from "./keyframes.js";
 import { evaluateTimeRemap, type TimeRemap, type TimeRemapCurveSlice, type TimeRemapRetimeAction } from '@motionharness/sdk';
@@ -206,15 +208,6 @@ export function editCompositionVisibility(document: CompositionDocument, schema:
   return kernelEdit("visibility", document, schema, request);
 }
 
-export function compositionInstanceOwners(document: CompositionDocument, schema: CompositionSchema): Map<string, string> {
-  const owners = new Map<string,string>();
-  for(const [id,instance] of Object.entries(document.instances)) for(const [name,field] of Object.entries(schema.components[instance.componentId].parameters)) {
-    if(field.kind==='component') owners.set((instance.values[name] as InstanceReference).$instance,id);
-    if(field.kind==='component-list') for(const child of instance.values[name] as InstanceReference[]) owners.set(child.$instance,id);
-  }
-  for(const [id,instance] of Object.entries(document.instances))for(const child of attachedInstanceReferences(instance))owners.set(child.$instance,id);
-  return owners;
-}
 export function editCompositionLayerOrder(document: CompositionDocument, schema: CompositionSchema, request: {
   instanceId: string; targetId: string; expectedRevision: number;
 }): CompositionDocument {
@@ -232,10 +225,6 @@ export function instanceTimeBreakpoints(document:CompositionDocument,schema:Comp
  return kernelCall({operation:'timeBreakpoints',document,schema,instanceId});
 }
 
-/** Shared traversal of native content, including legacy sound ownership. */
-export function attachedInstanceReferences(instance: Pick<CompositionInstance,'sounds'|'elements'>): InstanceReference[] {
-  return [...instance.sounds??[], ...instance.elements??[]];
-}
 export function editCompositionElements(document:CompositionDocument,schema:CompositionSchema,request:{expectedRevision:number}&(
  {operation:'add';componentId?:'mh.text';ownerId?:string;initialProps?:Record<string,unknown>;start?:number;duration?:number;name?:string;timeSpace?:'project'|'parent'}|
  {operation:'remove'|'duplicate';instanceId:string}

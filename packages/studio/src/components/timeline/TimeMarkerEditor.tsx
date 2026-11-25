@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import type {CompositionSchema} from '@motionharness/sdk';
 import {compositionInstanceNames,type CompositionDocument} from '@motionharness/core/composition';
-import type {ListedTimeMarker,CompositionMarkerData} from '@motionharness/core/composition-markers';
+import type {CompositionMarkerData} from '@motionharness/core/composition-markers';
 import {studioMarkerData} from '../../studio/marker-data.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
@@ -13,22 +13,15 @@ import {Badge} from '@motionharness/ui/badge';
 import {Settings,X} from 'lucide-react';
 import type {AssetInfo} from '../assets/types.js';
 import {useStudioI18n} from '../../lib/i18n.js';
-import {containsProjectTime} from '../../studio/project-time-interval.js';
+import type {MarkerEditorTarget} from '../../studio/marker-occurrence.js';
 import {MARKER_COLORS,markerColor,MarkerFlag} from './TimeMarkerLane.js';
 import {MarkerDetails,MarkerPolicyStatus,displayMarkerSeconds,type MarkerDetailsHandle} from './MarkerDetails.js';
 import {TimeMarkerManager} from './TimeMarkerManager.js';
 import {MarkerSettings} from './MarkerSettings.js';
 import {MarkerAttachmentStrip,type MarkerAttachmentAccess} from './MarkerAttachments.js';
 import {savedMarkerAttachments} from '../../studio/marker-attachments.js';
-import type {MarkerTarget} from '@motionharness/sdk';
 import {MarkerAiHint} from './MarkerAiHint.js';
 
-/** Select the actual occurrence rather than jumping to an earlier source repeat. */
-export function markerTimeAt(marker:ListedTimeMarker,time:number):number|undefined{
- if(marker.occurrences.some(hit=>containsProjectTime(hit,time)))return time;
- return marker.occurrences.filter(hit=>hit.start===hit.end&&Math.abs(hit.start-time)<=1e-7).sort((a,b)=>Math.abs(a.start-time)-Math.abs(b.start-time))[0]?.start;
-}
-export type MarkerEditorTarget={candidateTarget?:MarkerTarget;id?:string;view?:'settings'|'manager';anchor?:DOMRect;anchorElement?:HTMLElement;pinned?:boolean;focusNotes?:boolean};
 export function markerEditorAnchor(anchor?:DOMRect,anchorElement?:HTMLElement){
  let lastVisible=anchor;
  return {current:{contextElement:anchorElement,getBoundingClientRect:()=>{

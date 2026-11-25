@@ -1,5 +1,5 @@
 import type {StudioExport} from '../../studio/ExportDialog.js';
-import {exportPhases} from '../../studio/ExportDialog.js';
+import {exportPhases} from '../../studio/export-phases.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 
 export const exportVersionNotice='本次导出使用开始时的版本，可继续编辑；后续修改不会包含在本次导出中。';

@@ -7,8 +7,7 @@ import { WorkspaceTopbar } from '../src/components/workspace/WorkspaceTopbar.js'
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import { StudioI18nProvider } from '../src/lib/i18n.js';
 import { PerformancePanel } from '../src/components/performance/PerformancePanel.js';
-import { AgentHookProvider } from '../src/components/workspace/AgentHookManager.js';
-import { StudioAccountSlot } from '../src/components/workspace/account-slot.js';
+import { AgentHookProvider } from '../src/components/workspace/agent-hooks.js';
 beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it.each([
@@ -37,7 +36,7 @@ it.each([
  expect(item.querySelector(':scope > svg.lucide-activity')).not.toBeNull();
  expect(item.querySelector('[data-slot="dropdown-menu-shortcut"]')?.textContent).toBe(shortcut);
  await user.click(item);expect(screen.getByRole('button',{name})).toBeTruthy();
- const trigger=screen.getByRole('button',{name}),hook=document.querySelector('[data-telemetry-id="topbar.agent-hooks"]');
+ const trigger=screen.getByRole('button',{name}),hook=await screen.findByRole('button',{name:locale==='en'?'Automatic marker sync':'标记自动同步'});
  expect(trigger.nextElementSibling).toBe(hook);
  trigger.focus();await user.tab();expect(document.activeElement).toBe(hook);
  await help();
@@ -63,19 +62,13 @@ it('keeps handlers fresh when chrome is reused and refreshes status',()=>{
  expect(within(type).getByRole('button',{name:'PRO'}).getAttribute('aria-pressed')).toBe('true');
  expect(within(type).getByRole('button',{name:'标准'}).getAttribute('aria-pressed')).toBe('false');
 });
-it('groups the account and community actions beside beta signup, with theme and language in the menu',async()=>{
- const user=userEvent.setup(),undo=vi.fn(),locale=vi.fn(),openCommunity=vi.fn(),openAccount=vi.fn();
+it('renders product actions in the supplied slot, with theme and language in the menu',async()=>{
+ const user=userEvent.setup(),undo=vi.fn(),locale=vi.fn(),openHost=vi.fn();
  const actions=<><Button onClick={undo}>撤销</Button><Button disabled>重做</Button><Button>导出</Button></>;
- render(<StudioI18nProvider locale="zh-CN" onLocaleChange={locale}><StudioThemeProvider><WorkspaceTopbar title="Demo" saveStatus="Saved" actions={actions} hostActions={<StudioAccountSlot><Button onClick={openAccount}>账号</Button></StudioAccountSlot>} onDock={vi.fn()} onToggleDock={vi.fn()} onTemplateCommunity={openCommunity}/></StudioThemeProvider></StudioI18nProvider>);
+ render(<StudioI18nProvider locale="zh-CN" onLocaleChange={locale}><StudioThemeProvider><WorkspaceTopbar title="Demo" saveStatus="Saved" actions={actions} topbarActions={({ busy })=><Button disabled={busy} onClick={openHost}>产品功能</Button>} onDock={vi.fn()} onToggleDock={vi.fn()}/></StudioThemeProvider></StudioI18nProvider>);
  const bar=screen.getByRole('banner');
- for(const name of ['撤销','重做','导出','展开侧栏','加入内测群','模板社区','账号'])expect(within(bar).getByRole('button',{name})).toBeTruthy();
- const group=within(bar).getByRole('group',{name:'模板社区与账号'});
- const [account,templates]=within(group).getAllByRole('button');
- expect(account.textContent).toBe('账号');
- expect(templates.getAttribute('aria-label')).toBe('模板社区');
- expect(group.previousElementSibling).toBe(within(bar).getByRole('button',{name:'加入内测群'}));
- await user.click(account);expect(openAccount).toHaveBeenCalledOnce();expect(openCommunity).not.toHaveBeenCalled();
- await user.click(templates);expect(openCommunity).toHaveBeenCalledOnce();
+ for(const name of ['撤销','重做','导出','展开侧栏','产品功能'])expect(within(bar).getByRole('button',{name})).toBeTruthy();
+ await user.click(within(bar).getByRole('button',{name:'产品功能'}));expect(openHost).toHaveBeenCalledOnce();
  expect(within(bar).queryByRole('combobox',{name:'界面语言'})).toBeNull();
  expect(within(bar).queryByRole('button',{name:'切换界面主题'})).toBeNull();
  expect(within(bar).queryByRole('button',{name:'更多操作'})).toBeNull();

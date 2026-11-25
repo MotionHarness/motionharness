@@ -11,7 +11,7 @@ import {markerColor} from '../timeline/TimeMarkerLane.js';
 import {canvasMarkerPresentation,type MarkerPresentation} from '../../studio/canvas-marker-presentation.js';
 import {MarkerRegion} from '../markers/MarkerRegion.js';
 import {StudioChrome} from '../../lib/theme.js';
-import {useProWorkflow} from '../workspace/ProWorkflow.js';
+import {useProWorkflow} from '../workspace/pro-workflow-context.js';
 import {ProSplitMarkers} from './ProSplitMarkers.js';
 
 const motionStyle=(motion:MarkerPresentation)=>({'--marker-glass':motion.glass,'--marker-stem':motion.stem,'--marker-dot':motion.dot,'--marker-opacity':motion.opacity,'--marker-rise':`${motion.rise}px`,'--marker-tilt':`${motion.tilt}deg`} as CSSProperties);

@@ -38,10 +38,8 @@ try {
   }
   request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   if (request.version !== 1) throw new Error('Incompatible build tool protocol');
-  if (request.communityConfigUrl !== undefined) {
-    if (typeof request.communityConfigUrl !== 'string') throw new Error('Invalid community config URL');
-    process.env.MH_COMMUNITY_CONFIG_URL = request.communityConfigUrl;
-  }
+  if (request.communityConfigUrl !== undefined && typeof request.communityConfigUrl !== 'string') throw new Error('Invalid community config URL');
+  const define = { __MH_COMMUNITY_CONFIG_URL__: JSON.stringify(request.communityConfigUrl ?? process.env.MH_COMMUNITY_CONFIG_URL ?? '') };
   let result;
   if (request.operation === 'platform') {
     result = await buildCompositionPlatform(request.options);
@@ -53,12 +51,17 @@ try {
     }});
     result = {};
   } else if (request.operation === 'standard') {
-    result = await buildStandardProject({ ...request.options, hostEntries: Object.fromEntries(['studio','frame','execution','export','preview'].map(name => [name, hostEntry(`standard/${name}`)])) });
+    result = await buildStandardProject({ ...request.options, define, hostEntries: {
+      ...Object.fromEntries(['studio','frame','execution','export','preview'].map(name => [name, hostEntry(`standard/${name}`)])),
+      view: hostEntry('publication-player'),
+    } });
   } else if (request.operation === 'composition') {
     const { captureProbe, ...options } = request.options;
-    result = await buildReactComposition({ ...options, hostEntries: {
+    result = await buildReactComposition({ ...options, define, hostEntries: {
       studio: hostEntry('composition-studio'),
       frame: hostEntry('composition-frame'),
+      view: hostEntry('publication-player'),
+      'view-frame': hostEntry('composition-view-frame'),
       execution: hostEntry('composition-execution'), export: hostEntry('composition-export'),
       ...(captureProbe ? { capture: fileURLToPath(new URL('../tests/fixtures/composition-capture.tsx', import.meta.url)) } : {}),
     } });

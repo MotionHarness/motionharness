@@ -9,6 +9,10 @@ import {useTimeMarkers} from '../src/studio/useTimeMarkers.js';
 import {createStudioSession} from '../src/studio/session.js';
 import {createPlaybackController} from '../src/studio/playback.js';
 
+// Use the real lane without waiting for a lazy chunk while the gesture clock is fake.
+vi.mock('../src/components/markers/deferred.js', async () => ({
+  TimeMarkerLane: (await import('../src/components/timeline/TimeMarkerLane.js')).TimeMarkerLane,
+}));
 afterEach(() => {cleanup(); vi.useRealTimers(); vi.unstubAllGlobals();});
 
 it.each(['point','selection','range end'] as const)('follows a parked %s drag through a zoomed timeline and saves at the scrolled position',async kind=>{
