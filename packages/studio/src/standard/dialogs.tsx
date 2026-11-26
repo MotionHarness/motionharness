@@ -20,7 +20,7 @@ import type {DockTab} from '../components/workspace/WorkspaceShell.js';
 import {MarkerQuickEdit,PendingTimelineNote,TimeMarkerEditor} from '../components/markers/deferred.js';
 import {quickEditAnchor,type QuickEditAnchor} from '../components/markers/quick-edit-anchor.js';
 import type {StandardWorkRuntime} from './runtime.js';
-import type {StudioFeatures} from '../studio/studio-features.js';
+import {markersEnabled,type StudioFeatures} from '../studio/studio-features.js';
 
 const StandardExportPanel = lazyFeature(async () => (await import('./StandardExportPanel.js')).StandardExportPanel);
 
@@ -43,12 +43,12 @@ export interface StandardDialogActions {
 /** Host locations: originals and export artifacts, and the key for session-scoped UI memory. */
 export interface StandardStudioUrls {storageKey:string;asset(reference:{$asset:string}):string;exportArtifact(id:string):string}
 
-export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'>}){
+export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'|'comments'>}){
  const {text}=useStudioI18n();
  const [selected,setSelected]=useState<AiMarkerServices['selected']>([]),selection=useRef(selected);selection.current=selected;
  const writeSelection=(next:typeof selected)=>{selection.current=next;setSelected(next);};
  const contextKey=`${state.buildId}:${state.generation}`;
- const marker=useMarkerInteraction({document:state.document,buildId:state.buildId,contextKey,enabled:features.agent,
+ const marker=useMarkerInteraction({document:state.document,buildId:state.buildId,contextKey,enabled:markersEnabled(features),
   model:{list:document=>listStandardMarkerData(document,state.schema),update:(document,updates)=>editStandardMarkers(document,state.schema,updates),
    drag:(document,selection,mode)=>createProjectedMarkerDrag(document.settings.duration,listStandardMarkerData(document,state.schema).markers,selection,undefined,mode)},
   selection:{read:()=>selection.current,write:writeSelection},selected,locked,label:text('AI 标记'),
@@ -69,7 +69,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const captureFrame=useMemo(()=>deferMarkerFrameCapture(actions.request,()=>({buildId:latest.current.buildId,revision:latest.current.document.revision,width:latest.current.document.settings.width})),[actions.request]);
  // Screenshots and attachment previews are originals the host stores; without assets there are none.
  const access={preview:features.assets?preview:undefined,captureFrame:features.assets?captureFrame:undefined,assetUrl:urls.asset};
- const notes=useMarkerNotes({state,enabled:features.agent,draft:pending,capture:captureFrame,command:body=>actions.command('markers',body),track:actions.track});
+ const notes=useMarkerNotes({state,enabled:markersEnabled(features),captureFrames:!features.comments,draft:pending,capture:captureFrame,command:body=>actions.command('markers',body),track:actions.track});
  const savePending=async()=>{if(!await marker.savePending())return false;try{await notes.flush();return true;}catch(error){actions.fail(error);return false;}};
  const prepareArchive=()=>prepareProjectArchive(()=>marker.saveDetailsForArchive(id=>{if(id)setExpanded(id);showNotes();}),()=>notes.flush(note=>{
   actions.playback({type:'pause'});actions.playback({type:'seek',time:note.start});showNotes();

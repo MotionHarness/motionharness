@@ -34,7 +34,18 @@ export interface BrowserProjectState extends ProjectState {
 }
 export type BrowserProjectInitialState = Pick<ProjectState, 'document' | 'schema' | 'buildId' | 'generation' | 'styles' | 'sourceAssets'> & Partial<Omit<BrowserProjectState, 'draftDiscarded' | 'draftRestored'>>;
 
+/**
+ * Product storage for markers, such as review comments on a server. The session checks
+ * each change with the editing kernel first; the stored result replaces its markers.
+ */
+export interface BrowserMarkerStore {
+  /** Save one kernel-checked change and return every stored marker. A rejection surfaces as a 409. */
+  commit(change: { request: Record<string, unknown>; before: Readonly<Record<string, unknown>>; after: Readonly<Record<string, unknown>> }): Promise<Record<string, unknown>>;
+}
+
 export interface BrowserProjectSession extends ProjectSession<BrowserProjectState> {
+  /** Show markers stored elsewhere, such as comments others wrote. Studio sees a new revision. */
+  replaceMarkers(markers: Record<string, unknown>): Promise<BrowserProjectState>;
   /** Delete the draft and return to the published document. Undo history is cleared. */
   resetToTemplateDefaults(): Promise<BrowserProjectState>;
   /** Write a pending debounced draft now. */
@@ -54,6 +65,9 @@ export interface BrowserProjectSessionOptions {
   onDraftError?(error: unknown): void;
   clientId?: string;
   pollInterval?: number;
+  /** Reject every write but markers. Marker changes then stay out of undo history. */
+  readOnly?: boolean;
+  markers?: BrowserMarkerStore;
 }
 
 export const unsupportedMessage = '此环境不支持';
@@ -176,6 +190,8 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     if (route === 'markers' && completesPro(input) || route === 'batch' && Array.isArray(input.operations) && input.operations.some((item: Input) => item?.type === 'markers' && completesPro(item)))
       throw new Error('Complete Pro requests with standalone marker complete and handoff.project / handoff.instanceIds so Studio can open the result');
     if (uploadsAttachments(route, input)) throw unsupported('markers/attachments');
+    if (options.readOnly && route !== 'markers') throw new StudioRequestError('只读工程不能修改', 403);
+    if (options.markers && route === 'markers') return commitMarkers(before, input);
     const candidate = history.clone();
     let committed = false, keyframeOccurrences: unknown[] = [];
     try {
@@ -205,6 +221,31 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
       return snapshot({ keyframeOccurrences });
     } finally { if (!committed) candidate.dispose(); }
   };
+
+  const withMarkers = (document: CompositionDocument, markers: Record<string, unknown>, revision: number): CompositionDocument => {
+    const numbers = Object.values(markers).map(marker => Number((marker as { number?: unknown }).number) || 0);
+    const sequence = Math.max(Number((document as { markerSequence?: unknown }).markerSequence) || 0, ...numbers);
+    const next = { ...document, revision } as CompositionDocument & { markerSequence?: number; timeMarkers?: unknown };
+    // Markers need document version 2, as the kernel's own marker edits upgrade to.
+    if (Object.keys(markers).length && next.version < 2) next.version = 2 as never;
+    if (Object.keys(markers).length) next.timeMarkers = structuredClone(markers) as never; else delete next.timeMarkers;
+    if (sequence > 0) next.markerSequence = sequence;
+    kernelValidate(next, schema);
+    return next;
+  };
+  const commitMarkers = async (before: CompositionDocument, input: Input) => {
+    const { document: next } = kernelMutateWithReceipt('markers', before, schema, input);
+    const markerMap = (document: CompositionDocument) => ((document as { timeMarkers?: Record<string, unknown> }).timeMarkers ?? {});
+    const stored = await options.markers!.commit({ request: structuredClone(input), before: markerMap(before), after: markerMap(next) });
+    if (disposed || state.document !== before) throw new Error('Document changed during marker save; read the markers again');
+    state = { ...state, document: withMarkers(before, stored, before.revision + 1) };
+    return snapshot();
+  };
+  const replaceMarkers = (markers: Record<string, unknown>) => exclusive(async () => {
+    if (disposed) throw new Error('Project session is closed');
+    state = { ...state, document: withMarkers(state.document, markers, state.document.revision + 1) };
+    return snapshot();
+  });
 
   const send: StudioRequest = async <T>(path: string, body?: unknown): Promise<T> => {
     const route = path.split('?')[0];
@@ -241,7 +282,7 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
       state = { ...state, uiPreferences: next as ProjectState['uiPreferences'] };
       return structuredClone(next) as T;
     }
-    if (route === 'template/reset') return reset() as Promise<T>;
+    if (route === 'template/reset') { if (options.readOnly) throw new StudioRequestError('只读工程不能修改', 403); return reset() as Promise<T>; }
     if (unsupportedRoutes.has(route) || unsupportedPrefixes.some(prefix => route.startsWith(prefix))) throw unsupported(route);
     return write(route, input) as Promise<T>;
   };
@@ -272,6 +313,7 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
   const dispose = session.dispose;
   return Object.assign(session, {
     resetToTemplateDefaults: () => session.request<BrowserProjectState>('template/reset', {}),
+    replaceMarkers: async (markers: Record<string, unknown>) => { const next = await replaceMarkers(markers); await session.refresh(); return next; },
     flushDraft: () => flushDraft(),
     dispose() {
       if (disposed) return;

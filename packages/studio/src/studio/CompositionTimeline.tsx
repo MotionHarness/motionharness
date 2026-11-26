@@ -103,6 +103,7 @@ export function CompositionTimeline({
   selectInstance,inspectKey,selectMarquee,selectedMarkers=[],beginMarquee,
   operation,
   locked = false,
+  navigationLocked = locked,
   contextKey,
   dropEffect,
   setVisible,
@@ -164,6 +165,8 @@ export function CompositionTimeline({
   selectedMarkers?:TimelineSelection['markers'];beginMarquee?():void;
   operation?(op: TimelineOperation): void;
   locked?: boolean;
+  /** Seeking, panning and zooming. Defaults to `locked`; a read-only Studio keeps navigation. */
+  navigationLocked?: boolean;
 }) {
   const { text } = useStudioI18n();
   const aiMarkers=useAiMarkers();
@@ -200,7 +203,7 @@ export function CompositionTimeline({
     width,
     time,
   });
-  const navigation = useTimelineNavigation({ view:current, locked:locked||labelsOnly||!active, coordinateElement:ruler, contextKey, seek:seekTimeline, operation });
+  const navigation = useTimelineNavigation({ view:current, locked:navigationLocked||labelsOnly||!active, coordinateElement:ruler, contextKey, seek:seekTimeline, operation });
   const [snapFrames,setSnapFrames]=useState(false);
   const timing = useTimelineRanges({document,schema,view:current,snapFrames,context:`${contextKey}:${time}`,locked:locked||labelsOnly||!active,select:selectInstance,commit:commitTiming,preview:previewTiming});
   const shown = timing.shown===document?(previewDocument??document):timing.shown;
@@ -208,13 +211,13 @@ export function CompositionTimeline({
   const rangeMove = pendingMove?.document === document && pendingMove.schema === schema ? pendingMove : undefined;
   const shownAnimation=animationDocument(rangeMove?.document ?? shown,schema), savedAnimation=animationDocument(document,schema);
   const shownRanges=rangeMove?.ranges ?? studioTimeRanges(shown,schema);
-  const latest = useRef({ current, operation, locked });
-  latest.current = { current, operation, locked };
+  const latest = useRef({ current, operation, locked: navigationLocked });
+  latest.current = { current, operation, locked: navigationLocked };
   const [pan]=useState(()=>createTimelinePan(()=>({view:latest.current.current,operation:latest.current.operation,locked:latest.current.locked})));
   const flushPan=()=>{if(pan.pending())flushSync(pan.flush);};
-  useLayoutEffect(()=>pan.cancel(),[pan,locked,contextKey,current.width,current.pixelsPerSecond]);
+  useLayoutEffect(()=>pan.cancel(),[pan,navigationLocked,contextKey,current.width,current.pixelsPerSecond]);
   useEffect(()=>()=>pan.cancel(),[pan]);
-  useTimelineGestures({element:root,coordinates:ruler,view:current,locked:locked||labelsOnly||!active,operation,pan:pan.delta,beforeZoom:flushPan,contextKey});
+  useTimelineGestures({element:root,coordinates:ruler,view:current,locked:navigationLocked||labelsOnly||!active,operation,pan:pan.delta,beforeZoom:flushPan,contextKey});
   const gestureChanged = useRef(onKeyframeGestureChange);
   gestureChanged.current = onKeyframeGestureChange;
   const clear = () => {

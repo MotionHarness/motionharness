@@ -465,3 +465,7 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-project-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .studio-settings-field { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 100px); align-items: center; gap: 8px; margin: 10px 0; font-size: 12px; }
 .studio-settings-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+/* ---------- review layout: no tool rail, picture and comments only ---------- */
+.studio-workspace-shell[data-layout="review"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) var(--studio-dock-width); }
+.studio-workspace-shell[data-layout="review"][data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) 0; }

@@ -5,7 +5,7 @@ import type {MarkerSelection} from './session.js';
 import type {StudioRequest} from './transport.js';
 import type {PendingMarkerSave} from './useMarkerNotes.js';
 import {AgentHookProvider} from '../components/workspace/agent-hooks.js';
-import {useStudioFeatures} from './studio-features.js';
+import {markersEnabled,useStudioFeatures} from './studio-features.js';
 
 export type MarkerLocation={intent?:import('@motionharness/sdk').ProEditIntent;target?:MarkerTarget;candidateTarget?:MarkerTarget;anchor?:MarkerAnchor;time?:number};
 export type AiMarkerServices={
@@ -25,8 +25,8 @@ export type AiMarkerServices={
 };
 const Context=createContext<AiMarkerServices|null>(null);
 export function AiMarkerProvider({value,projectDirectory,children,agentHook=true}:{value:AiMarkerServices;projectDirectory?:string;children:ReactNode;agentHook?:boolean}){
- const enabled=useStudioFeatures().agent;
- return <Context.Provider value={enabled?value:null}><AgentHookProvider request={enabled&&agentHook?value.request:undefined} projectDirectory={projectDirectory}>{children}</AgentHookProvider></Context.Provider>;
+ const features=useStudioFeatures(),enabled=markersEnabled(features);
+ return <Context.Provider value={enabled?value:null}><AgentHookProvider request={features.agent&&agentHook?value.request:undefined} projectDirectory={projectDirectory}>{children}</AgentHookProvider></Context.Provider>;
 }
 export function useAiMarkers(){return useContext(Context);}
 export function markerTargetIdentity(target?:MarkerTarget):string{

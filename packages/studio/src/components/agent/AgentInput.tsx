@@ -17,6 +17,13 @@ import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
 import {useMarkerRangeEditor,type MarkerRangeEditor} from '../../studio/marker-range.js';
 import {Input} from '@motionharness/ui/input';
 import {shortcutAria,shortcutKeyLabel,shortcutKeys,useStudioShortcutBindings} from '../../studio/shortcut-bindings.js';
+import {useStudioFeatures,type StudioCommentAuthor} from '../../studio/studio-features.js';
+
+/** Review comments: who wrote one, shown where the comment is read or edited. */
+export function CommentAuthor({author}:{author?:StudioCommentAuthor}){
+ if(!author)return null;
+ return <span className="studio-comment-author">{author.avatar?<img src={author.avatar} alt="" referrerPolicy="no-referrer"/>:<i aria-hidden="true">{Array.from(author.name.trim())[0]??'?'}</i>}<b>{author.name}</b></span>;
+}
 
 export type AgentNote={notes:string;attachments:MarkerAttachmentDraft[];start?:number;duration?:number;onResolve?:'keep'|'delete'};
 /** A note being written: its moment, its number-to-be and colour, and, for a
@@ -87,26 +94,28 @@ function focusNote(node:HTMLTextAreaElement|null){
 }
 
 function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocus=false,label='写给 Agent 的修改要求'}:{composer:Composer;locked:boolean;placeholder:string;onCancel():void;onFocus?():void;onBlur?():void;autoFocus?:boolean;label?:string}){
- const {text,value,setValue,field,add,send,busy}=composer;
+ const {text,value,setValue,field,add,send,busy}=composer,comments=useStudioFeatures().comments;
  useLayoutEffect(()=>{if(autoFocus)focusNote(field.current);},[]);
  return <textarea ref={field} rows={1} className="studio-agent-text" data-telemetry-id="markers.compose" aria-label={text(label)}
   placeholder={placeholder} value={value} disabled={locked||busy} spellCheck={false}
   onFocus={onFocus} onBlur={onBlur}
   onInput={collapseUndoSelection} onChange={event=>setValue(event.target.value)}
-  onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length){event.preventDefault();void add(files);}}}
+  onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length&&!comments){event.preventDefault();void add(files);}}}
   onKeyDown={event=>{
    if(event.nativeEvent.isComposing)return;
    if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onCancel();field.current?.blur();}
   }}/>;
 }
-function NoteActions({composer,locked,onDelete,deleteLabel='删除 AI 标记',pro=false,deleteDisabled=false}:{composer:Composer;locked:boolean;onDelete():void|Promise<void>;deleteLabel?:string;pro?:boolean;deleteDisabled?:boolean}){
- const {text,busy,preparing,empty,editing,add,send,attachmentState}=composer;
+function NoteActions({composer,locked,onDelete,deleteLabel,pro=false,deleteDisabled=false,deleteLocked=locked}:{composer:Composer;locked:boolean;onDelete():void|Promise<void>;deleteLabel?:string;pro?:boolean;deleteDisabled?:boolean;deleteLocked?:boolean}){
+ const {text,busy,preparing,empty,editing,add,send,attachmentState}=composer,comments=Boolean(useStudioFeatures().comments);
+ deleteLabel??=comments?'删除评论':'删除 AI 标记';
+ const saveLabel=pro?'确定拆分选择':comments?'发布评论':'保存为 AI 标记';
  return <>
-  <MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>
+  {!comments&&<MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>}
   <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(deleteLabel)} title={text(deleteLabel)}
-   disabled={locked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>
-  <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(pro?'确定拆分选择':'保存为 AI 标记')} title={text(pro?'确定（回车）':'保存为 AI 标记（回车）')}
+   disabled={deleteLocked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>
+  <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(saveLabel)} title={text(pro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
    disabled={locked||busy||preparing||attachmentState.hasFailed||!editing&&empty} onClick={()=>void send()}><CornerDownLeft/></Button>
  </>;
 }
@@ -121,7 +130,7 @@ function NoteOptions({composer,locked,timed=true,policyLocked=false}:{composer:C
  return <span className="studio-note-options">
   {timed&&<MarkerOption label={text('范围')} help={text('勾选后立即预览范围，默认取当前可见时间线的三分之一，最多 5 秒并止于工程末尾。可直接调整起止时间。')}
    checked={composer.ranged} onChange={composer.setRanged} disabled={locked||busy} telemetry="markers.compose.range"/>}
-  <MarkerKeepSwitch checked={composer.keep} onChange={composer.setKeep} disabled={locked||busy||policyLocked} telemetry="markers.compose.keep"/>
+  {!useStudioFeatures().comments&&<MarkerKeepSwitch checked={composer.keep} onChange={composer.setKeep} disabled={locked||busy||policyLocked} telemetry="markers.compose.keep"/>}
  </span>;
 }
 
@@ -138,25 +147,27 @@ function NoteRange({composer,locked}:{composer:Composer;locked:boolean}){
 }
 
 /** New and saved point notes share their fields, layout and attachment controls. */
-export function PointNoteBody({composer,number,color,types,onTypeChange,locked,onCancel,onDelete,access,bodyRef,children,timed=true,deleteLabel,policyLocked=false,pro=false,header,options,deleteDisabled=false}:TypeProps&{
+export function PointNoteBody({composer,number,color,types,onTypeChange,locked,onCancel,onDelete,access,bodyRef,children,timed=true,deleteLabel,policyLocked=false,pro=false,header,options,deleteDisabled=false,deleteLocked=locked}:TypeProps&{
  composer:Composer;number?:number;color:string;locked:boolean;onCancel():void;onDelete?():void|Promise<void>;access?:MarkerAttachmentAccess;bodyRef?:Ref<HTMLDivElement>;children?:ReactNode;timed?:boolean;deleteLabel?:string;policyLocked?:boolean;pro?:boolean;header?:ReactNode;options?:ReactNode;deleteDisabled?:boolean;
+ /** Deleting can stay open when the text cannot be changed (a product owner removing a comment). */
+ deleteLocked?:boolean;
 }){
- const {attachments,setAttachments,drafts,busy}=composer;
+ const {attachments,setAttachments,drafts,busy}=composer,comments=Boolean(useStudioFeatures().comments);
  return <><MarkerNoteSurface ref={bodyRef} className="studio-point-note-body"
   onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
-  onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();void composer.add(Array.from(event.dataTransfer.files));}}>
+  onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();void composer.add(Array.from(event.dataTransfer.files));}}>
   {children}
   <MarkerNoteNumber className="studio-point-note-number" number={number}/>
   <div className="studio-agent-field">
    {header}
    {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
-   <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':'AI 标记评论'} placeholder={composer.text(pro?'希望将这里拆成哪些可编辑图层？':'写下这里要改的地方，回车保存')}/>
+   <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':comments?'评论':'AI 标记评论'} placeholder={composer.text(pro?'希望将这里拆成哪些可编辑图层？':comments?'写下对这里的评论，回车发布':'写下这里要改的地方，回车保存')}/>
   </div>
   <div className="studio-point-note-controls">
    {types&&onTypeChange&&<MarkerTypePicker color={color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/>}
    {options}
    {!pro&&<NoteOptions composer={composer} locked={locked} timed={timed} policyLocked={policyLocked}/>}
-   <span className="studio-note-tools"><NoteActions composer={composer} locked={locked} pro={pro} deleteDisabled={deleteDisabled} deleteLabel={deleteLabel} onDelete={onDelete??(()=>{onCancel();composer.discard();})}/></span>
+   <span className="studio-note-tools"><NoteActions composer={composer} locked={locked} deleteLocked={deleteLocked} pro={pro} deleteDisabled={deleteDisabled} deleteLabel={deleteLabel} onDelete={onDelete??(()=>{onCancel();composer.discard();})}/></span>
   </div>
   {!pro&&<NoteRange composer={composer} locked={locked}/>}
  </MarkerNoteSurface><NoteStatus composer={composer} locked={locked}/></>;
@@ -192,6 +203,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  upcoming:{number:number;color:string};
 }){
  const [focused,setFocused]=useState(false);
+ const comments=Boolean(useStudioFeatures().comments);
  const pair=useRef<HTMLDivElement>(null);
  const own=pending&&pending.x===undefined&&!pending.timelineAnchor?pending:undefined;
  const shortcuts=useStudioShortcutBindings(),pointKey=shortcutKeyLabel(shortcutKeys('pointMarker',shortcuts)[0]);
@@ -207,7 +219,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  // A note for a place on the picture is written there; the row stays at rest.
  const elsewhere=Boolean(pending&&(pending.x!==undefined||pending.timelineAnchor));
  useEffect(()=>{composer.setKeep(false);composer.range?.reset();},[own?.number,own?.time]);
- const elsewhereText=text(pending?.timelineAnchor?'正在时间线上写修改要求':'正在画面上写修改要求');
+ const elsewhereText=text(comments?(pending?.timelineAnchor?'正在时间线上写评论':'正在画面上写评论'):(pending?.timelineAnchor?'正在时间线上写修改要求':'正在画面上写修改要求'));
  const state=own||focused||!empty?'open':'rest';
  // a moment with no place on the picture: its thread leaves from a lit dot under the bar
  useTimelineLink(Boolean(own)&&!locked,pair,draftMark,{under:true,delay:.08});
@@ -241,13 +253,13 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}
    onBlur={leaveEmpty(composer,own,onCancelPending)}
    onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
-   onDrop={event=>{if(!event.dataTransfer.files.length)return;event.preventDefault();if(!own)onActivate();void add(Array.from(event.dataTransfer.files));}}>
-   <span className="studio-agent-to" aria-hidden="true">TO AGENT</span>
+   onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!own)onActivate();void add(Array.from(event.dataTransfer.files));}}>
+   <span className="studio-agent-to" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>
    {own&&<span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={own.number} color={own.color}/></span>}
-   <div className="studio-agent-field" data-rest-hint={own||elsewhere?undefined:text('写下要改的地方')}>
+   <div className="studio-agent-field" data-rest-hint={own||elsewhere?undefined:text(comments?'写评论':'写下要改的地方')}>
     {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
     {!elsewhere&&<NoteField composer={composer} locked={locked} onCancel={onCancelPending}
-     placeholder={own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方，回车保存 · 先按「点选标记」可以指到画面上')}
+     placeholder={comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布 · 先按「点选标记」可以指到画面上')):own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方，回车保存 · 先按「点选标记」可以指到画面上')}
      onFocus={()=>{setFocused(true);if(!own&&!locked)onActivate();}} onBlur={()=>setFocused(false)}/>}
     {elsewhere&&<span className="studio-agent-elsewhere">{elsewhereText}</span>}
     <i className="studio-agent-caret" data-agent-caret="" data-hidden={!empty||focused||elsewhere||undefined} aria-hidden="true"/>

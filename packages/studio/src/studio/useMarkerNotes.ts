@@ -21,8 +21,10 @@ function pictureKey(state:State){
 
 /** Draft capture overlaps typing. Submitted notes own their bytes and stable ID
  * until one atomic marker/attachment commit succeeds, including a lost receipt. */
-export function useMarkerNotes({state,draft,capture,command,track,enabled=true}:{
+export function useMarkerNotes({state,draft,capture,command,track,enabled=true,captureFrames=true}:{
  state:State;draft?:PendingAnchor;capture:MarkerFrameCapture;enabled?:boolean;
+ /** Off: notes carry no frame (review comments; the CLI captures one when it pulls them). */
+ captureFrames?:boolean;
  command(body:Record<string,unknown>):Promise<unknown>;
  track?(work:Promise<void>):Promise<void>;
 }){
@@ -38,7 +40,7 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true}:
   if(prepared.current&&!prepared.current.claimed)prepared.current.controller.abort();
   const controller=new AbortController();
   const capture=latest.current.capture;
-  const work=loadMarkerAttachments().then(({captureMarkerAttachment})=>controller.signal.aborted?undefined:
+  const work=!captureFrames?Promise.resolve(undefined):loadMarkerAttachments().then(({captureMarkerAttachment})=>controller.signal.aborted?undefined:
    captureMarkerAttachment(capture,at.time,markerAnchorFrom(at),controller.signal,at.color)).catch(()=>undefined);
   const next:Prepared={key:signature,controller,claimed:false,work};
   prepared.current=next;return next;
@@ -89,7 +91,7 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true}:
       const current=latest.current;
       if(current.state.document.timeMarkers?.[marker.id]){items.current=items.current.filter(item=>item!==entry);notify();return;}
       if(current.state.sourceCurrent===false||pictureKey(current.state)!==version)throw new Error('工程画面已变化，请重试保存标记。');
-      if(region&&!captured){
+      if(region&&!captured&&captureFrames){
        if(prepared.current===frame)prepared.current=undefined;
        throw new Error('未能生成区域截图，请重试保存标记。');
       }

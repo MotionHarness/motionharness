@@ -27,6 +27,8 @@ import {EmptyPoster} from '../common/Constructs.js';
 import {confirmInto} from '../moments/gather.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import type {MarkerEditorTarget} from '../../studio/marker-occurrence.js';
+import {useStudioFeatures} from '../../studio/studio-features.js';
+import {CommentAuthor} from '../agent/AgentInput.js';
 
 type Filter='all'|'pending'|'done';
 type Order='time'|'number';
@@ -58,6 +60,8 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  editorTarget?:MarkerEditorTarget;
 }){
  const {text}=useStudioI18n();
+ // Review comments: read here, edited in place on the picture or timeline.
+ const comments=useStudioFeatures().comments;
  const service=useAiMarkers(),saves=service?.pendingSaves;
  const markers=useMemo(()=>allMarkers.filter(marker=>marker.intent?.kind!=='pro-edit'&&!saves?.has(marker.id)),[allMarkers,saves]);
  const unsaved=service?.markers.flatMap(marker=>{const save=saves?.get(marker.id);return save&&marker.intent?.kind!=='pro-edit'?[{marker,save}]:[];})??[];
@@ -107,9 +111,11 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  useEffect(()=>{if(!expanded)return;Array.from(list.current?.querySelectorAll<HTMLElement>('[data-note-id]')??[]).find(node=>node.dataset.noteId===expanded)?.scrollIntoView?.({block:'nearest',behavior:'smooth'});},[expanded]);
  const selectedIds=selected.map(ref=>ref.id).filter(id=>markers.some(marker=>marker.id===id));
  const selectedRequests=markers.filter(marker=>selectedIds.includes(marker.id));
+ const deletable=comments?selectedIds.filter(id=>comments.canDelete(id)):selectedIds;
  const colorCounts=useMemo(()=>{const counts:Record<string,number>={};for(const marker of markers){const color=markerColor(marker);counts[color]=(counts[color]??0)+1;}return counts;},[markers]);
  const open=async(marker:ListedTimeMarker,toggle:boolean)=>{
   if(toggle){select(marker.id,firstTime(marker),true);return;}
+  if(comments){select(marker.id,firstTime(marker));return;}
   if(expanded===marker.id){select(marker.id,firstTime(marker));return;}
   if(details.current&&!await details.current.save(false))return;
   setDraft(undefined);
@@ -125,20 +131,21 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
    setDraft({id:randomUuid(),label:text('AI 标记'),timeSpace:'none',color:creationColor,origin:'user',onResolve:'delete',occurrences:[],stale:false});
   }finally{adding.current=false;}
  };
- const batch=async(body:Record<string,unknown>)=>{
-  if(locked||busy||!selectedIds.length)return;
+ // A comment's own delete key acts without a selection.
+ const batch=async(body:Record<string,unknown>,single=false)=>{
+  if(locked||busy||!single&&!selectedIds.length)return;
   setBusy(true);setError('');
   try{await command('markers',{...body,expectedRevision:details.current?.revision?.()??revision});if(body.operation==='remove'){setSelected?.([]);setExpanded(undefined);}}
   catch(cause){setError(cause instanceof Error?cause.message:String(cause));}finally{setBusy(false);}
  };
- return <section className="studio-notes" aria-label={text('修改单')}>
+ return <section className="studio-notes" aria-label={text(comments?'评论':'修改单')}>
   <header className="studio-notes-head">
    <div className="studio-notes-filter" role="tablist" aria-label={text('按状态筛选')}>
-    {([['pending','待处理'],['done','已完成'],['all','全部']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={filter===id} data-telemetry-id={`notes.filter.${id}`} onClick={()=>setFilter(id)}>{text(label)}<small>{counts[id]}</small></button>)}
+    {([['pending','待处理'],['done',comments?'已关闭':'已完成'],['all','全部']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={filter===id} data-telemetry-id={`notes.filter.${id}`} onClick={()=>setFilter(id)}>{text(label)}<small>{counts[id]}</small></button>)}
    </div>
    <Button type="button" variant="ghost" size="sm" className="studio-notes-order" data-telemetry-id="notes.order" aria-label={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')}
     title={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')} onClick={()=>setOrder(value=>value==='time'?'number':'time')}><ArrowDownWideNarrow/><span>{text(order==='time'?'时间':'编号')}</span></Button>
-   <TooltipProvider delayDuration={350} disableHoverableContent><Tooltip><TooltipTrigger asChild>
+   {!comments&&<><TooltipProvider delayDuration={350} disableHoverableContent><Tooltip><TooltipTrigger asChild>
     <Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="notes.add" aria-label={text('添加标记')} disabled={locked||busy} onClick={()=>void add()}><Plus/></Button>
    </TooltipTrigger><TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} showArrow={false}>{text('添加一条无时间、无定位的标记')}</TooltipContent></Tooltip></TooltipProvider>
    <Popover open={settingsOpen} onOpenChange={open=>{if(open)setSettingsOpen(true);else void(settings.current?.save(false)??Promise.resolve(true)).then(ok=>{if(ok)setSettingsOpen(false);});}}>
@@ -149,13 +156,13 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
      <header><b>{text('AI 标记设置')}</b></header>
      <MarkerSettings ref={settings} showLocalPolicy color={creationColor} types={types} colorCounts={colorCounts} revision={revision} locked={locked} onColorChange={setCreationColor} close={()=>setSettingsOpen(false)} command={command}/>
     </PopoverContent>
-   </Popover>
+   </Popover></>}
   </header>
   {markers.length>6&&<div className="studio-notes-search"><input data-telemetry-id="markers.manager.search" aria-label={text('查找 AI 标记')} placeholder={text('查找备注、编号或类型')} value={query} onChange={event=>setQuery(event.target.value)}/></div>}
   {selectedIds.length>1&&<div className="studio-notes-batch" role="toolbar" aria-label={text('批量操作')}>
    <span>{text('已选择 {0} 个',[selectedIds.length])}</span>
-   <MarkerKeepSwitch multiple checked={selectedRequests.some(marker=>marker.onResolve!=='delete')} mixed={selectedRequests.some(marker=>marker.onResolve!=='delete')&&selectedRequests.some(marker=>marker.onResolve==='delete')} disabled={locked||busy||(!selectedRequests.some(marker=>marker.onResolve!=='delete')&&selectedRequests.some(marker=>marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio'))} telemetry="markers.manager.keep" onChange={keep=>void batch({operation:'upsert',markers:selectedIds.map(id=>({id,onResolve:keep?'keep':'delete'}))})}/>
-   <Button size="icon-xs" variant="ghost" className="studio-notes-batch-delete" data-telemetry-id="markers.manager.delete-selected" aria-label={text('删除选中 AI 标记')} title={text('删除选中 AI 标记')} disabled={locked||busy} onClick={()=>void batch({operation:'remove',ids:selectedIds})}><Trash2/></Button>
+   {!comments&&<MarkerKeepSwitch multiple checked={selectedRequests.some(marker=>marker.onResolve!=='delete')} mixed={selectedRequests.some(marker=>marker.onResolve!=='delete')&&selectedRequests.some(marker=>marker.onResolve==='delete')} disabled={locked||busy||(!selectedRequests.some(marker=>marker.onResolve!=='delete')&&selectedRequests.some(marker=>marker.intent?.kind==='delete-instance'||marker.intent?.kind==='delete-standard-audio'))} telemetry="markers.manager.keep" onChange={keep=>void batch({operation:'upsert',markers:selectedIds.map(id=>({id,onResolve:keep?'keep':'delete'}))})}/>}
+   <Button size="icon-xs" variant="ghost" className="studio-notes-batch-delete" data-telemetry-id="markers.manager.delete-selected" aria-label={text('删除选中 AI 标记')} title={text('删除选中 AI 标记')} disabled={locked||busy||!deletable.length} onClick={()=>void batch({operation:'remove',ids:deletable})}><Trash2/></Button>
    <Button size="icon-xs" variant="ghost" data-telemetry-id="markers.manager.clear-selection" aria-label={text('取消选择')} onClick={()=>setSelected?.([])}><X/></Button>
   </div>}
   {error&&<p role="alert" className="studio-field-error studio-notes-error">{text(error)}</p>}
@@ -174,15 +181,16 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
    })}
    {shown.map(marker=>{
     const active=selectedIds.includes(marker.id),isOpen=!draft&&expanded===marker.id,agent=marker.origin==='agent',done=Boolean(marker.completion);
-    const state=done?text('Agent 已修改'):agent?text('Agent 创建'):text('待处理');
+    const state=comments?text(done?'已关闭':'待处理'):done?text('Agent 已修改'):agent?text('Agent 创建'):text('待处理');
     return <MarkerNoteCard key={marker.id} active={active||isOpen} className="studio-note" data-note-id={marker.id} data-selected={active||undefined} data-expanded={isOpen||undefined} data-done={done||undefined} data-agent={agent||undefined}>
-     <button type="button" className="studio-note-head" data-telemetry-id="markers.manager.edit" aria-expanded={isOpen} aria-label={text('编辑 AI 标记：{0}',[marker.notes||marker.label||text('未命名 AI 标记')])}
+     <button type="button" className="studio-note-head" data-telemetry-id="markers.manager.edit" aria-expanded={isOpen} aria-label={comments?text('查看评论：{0}',[marker.notes||marker.label]):text('编辑 AI 标记：{0}',[marker.notes||marker.label||text('未命名 AI 标记')])}
       onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
       <MarkerCard size="lane" number={marker.number} color={markerColor(marker)} agent={agent} done={done}/>
       <span className="studio-note-where">{noteWhere(marker,text)}</span>
       <span className="studio-note-state" data-tone={done?'done':agent?'agent':undefined}>{state}</span>
      </button>
-     {isOpen?<FieldGroup className="studio-note-editor" variant="inset">
+     {comments&&<div className="studio-comment-byline"><CommentAuthor author={comments.author(marker.id)}/>{comments.canDelete(marker.id)&&<Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="comments.delete" aria-label={text('删除评论')} title={text('删除评论')} disabled={locked||busy} onClick={()=>void batch({operation:'remove',ids:[marker.id]},true)}><Trash2/></Button>}</div>}
+     {isOpen&&!comments?<FieldGroup className="studio-note-editor" variant="inset">
       <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked}
        creation={creation?.marker.id===marker.id?creation:undefined} candidateTarget={editorTarget?.candidateTarget} focusNotes={editorTarget?.focusNotes}
        document={document} schema={schema} assetUrl={access?.assetUrl} preview={access?.preview} captureFrame={access?.captureFrame} selectedMarkerIds={selectedIds}
@@ -190,26 +198,26 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
      </FieldGroup>:<button type="button" data-telemetry-id="notes.card.body" className="studio-note-body" tabIndex={-1} aria-hidden="true" onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
       <p>{marker.notes||<span className="studio-note-empty">{text('没有备注')}</span>}</p>
       <span className="studio-note-meta">
-       <MarkerAgentComment marker={marker}/>
-       {marker.attachments?.length?<span><Paperclip size={11}/>{marker.attachments.length}</span>:null}
-       {!agent&&marker.onResolve!=='delete'&&<span className="studio-note-keep">{text('依然保留')}</span>}
+       {comments&&marker.completion?.summary?<span className="studio-comment-result">{text('处理说明：{0}',[marker.completion.summary])}</span>:<MarkerAgentComment marker={marker}/>}
+       {!comments&&marker.attachments?.length?<span><Paperclip size={11}/>{marker.attachments.length}</span>:null}
+       {!comments&&!agent&&marker.onResolve!=='delete'&&<span className="studio-note-keep">{text('依然保留')}</span>}
       </span>
      </button>}
     </MarkerNoteCard>;
    })}
    {!draft&&!shown.length&&!unsaved.length&&<div className="studio-notes-empty">
-    {markers.length?<p>{text('没有符合条件的 AI 标记')}</p>:<EmptyPoster en="NOTES · 00" zh="修改单 · 00" title={text('还没有修改要求')} hideSun>
-     <p>{text('点「＋」添加无需定位的修改要求，也可在下方点选画面或写下当前时间的备注。')}</p>
+    {markers.length?<p>{text(comments?'没有符合条件的评论':'没有符合条件的 AI 标记')}</p>:<EmptyPoster en={comments?'COMMENTS · 00':'NOTES · 00'} zh={comments?'评论 · 00':'修改单 · 00'} title={text(comments?'还没有评论':'还没有修改要求')} hideSun>
+     <p>{text(comments?'按「点选标记」在画面上评论，或在下方写下当前时间的评论。':'点「＋」添加无需定位的修改要求，也可在下方点选画面或写下当前时间的备注。')}</p>
     </EmptyPoster>}
    </div>}
   </div>
-  <footer className="studio-notes-foot">
+  {!comments&&<footer className="studio-notes-foot">
    {!promptHintDismissed&&<div className="studio-notes-prompt-hint">
     <p>{text('保存标记后，复制下方提示词并发给当前工程的 Agent，让它按标记里的要求修改。')}</p>
     <Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="notes.marker-prompt-hint.dismiss"
      aria-label={text('不再显示标记提示')} title={text('不再显示标记提示')} onClick={dismissPromptHint}><X aria-hidden="true"/></Button>
    </div>}
    <CopyMarkerPrompt buttonRef={copyPromptButton}/>
-  </footer>
+  </footer>}
  </section>;
 }

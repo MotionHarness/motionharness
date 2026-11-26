@@ -13,7 +13,7 @@ import uiStyle from '@motionharness/ui/styles.css?inline';
 import studioStyle from '@motionharness/studio/styles.css?inline';
 import {standardWorkspaceStyle} from './workspace-style.js';
 import {mountStandardWorkspace} from './workspace.js';
-import {studioFeatures,type StudioFeatures} from '../studio/studio-features.js';
+import {markersEnabled,studioFeatures,type StudioFeatures} from '../studio/studio-features.js';
 import type {StudioTopbarActions} from '../components/workspace/WorkspaceTopbar.js';
 import {createProjectSession,type HostProjectState,type ProjectSession,type ProjectView,type StandardViewState} from '../studio/project-session.js';
 import {createProjectRecovery} from '../studio/project-recovery.js';
@@ -280,8 +280,8 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   });
   const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
   const mutate=commands.mutate;
-  function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(features.agent&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
-  const markerPicker=features.agent?createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor)):undefined;
+  function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(markersEnabled(features)&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
+  const markerPicker=markersEnabled(features)?createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor)):undefined;
   const cancelPoint=()=>markerPicker?.cancel();
   const blurPoint=(event:Event)=>{if(blurLeftPage(event))cancelPoint();};
   if(markerPicker){
@@ -408,7 +408,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     annotate:(x,y)=>{const bounds=stage.getBoundingClientRect();const inside=x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;editMarker(undefined,inside?{x:(x-bounds.left)*state.document.settings.width/bounds.width,y:(y-bounds.top)*state.document.settings.height/bounds.height}:undefined);},
     playback:controlPlayback,loadAudio,audioTracks,
     proMarker:active=>{if(active&&!features.agent)return;proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},
-    pointMarker:active=>{if(active&&!features.agent)return;cancelPoint();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
+    pointMarker:active=>{if(active&&!markersEnabled(features))return;cancelPoint();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
     rename:async title=>{pause();await mutate('rename',{title});},undoRedo:async operation=>{pause();await mutate(operation,{});},
     checkpoint:label=>sourceAction('checkpoints/create',{label}),restore:id=>sourceAction('checkpoints/restore',{id}),seekHistory:id=>sourceAction('history/seek',{id}),
     preferences:async preferences=>{await call('studio/preferences',preferences);await project.refresh();},

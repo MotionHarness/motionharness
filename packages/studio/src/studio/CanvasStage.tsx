@@ -106,6 +106,7 @@ export function CanvasStage({
   onDraftChange,
   stageSize,
   editable = true,
+  transforms = true,
   locked = false,
   selectionSuspended = false,
   annotationTime,
@@ -121,6 +122,8 @@ export function CanvasStage({
   commit(edit: CanvasEdit): Promise<void>;
   reportError(message: string): void;
   editable?: boolean;
+  /** Dragging handles edits transforms. Off in read-only Studio; selection and view gestures remain. */
+  transforms?: boolean;
   locked?: boolean;
   selectionSuspended?: boolean;
   annotationTime?:number;
@@ -253,7 +256,7 @@ export function CanvasStage({
       stage.current?.focus({ preventScroll: true });
       return;
     }
-    const target = hit && instanceId ? canvasTransformTarget(hit, instanceId, root) : undefined;
+    const target = transforms && hit && instanceId ? canvasTransformTarget(hit, instanceId, root) : undefined;
     if (!target) {
       setSelected(undefined);
       if (instanceId && instance) {
@@ -262,6 +265,7 @@ export function CanvasStage({
         onSelect?.([instanceId]);
         return;
       }
+      if (!transforms) { onSelect?.([]); return; }
       if (hit?.closest('[data-mh-readonly]')) {
         onReadonly?.({
           reason: "此元素的变换由代码计算或未开放编辑，不能直接拖动。",
@@ -635,6 +639,7 @@ export function CanvasStage({
             draft,
           ])}
           enabled={editable&&!aiMarkers?.active&&!proWorkflow?.active&&!selectionSuspended}
+          handles={transforms}
           onHandle={(event, target, kind, corner) => {
             event.stopPropagation();
             begin(event, target, kind, corner);

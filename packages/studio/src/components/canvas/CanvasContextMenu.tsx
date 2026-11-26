@@ -3,6 +3,7 @@ import { compositionInstanceNames, compositionInstanceOwners, type CompositionDo
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@motionharness/ui/dropdown-menu';
 import { PointerMenu } from '../common/PointerMenu.js';
 import { useStudioI18n } from '../../lib/i18n.js';
+import { useStudioFeatures } from '../../studio/studio-features.js';
 import type { CanvasMenuTarget } from '../../studio/canvas-menu.js';
 import { deleteSelectedInstances } from '../../studio/delete-selection.js';
 import { duplicateSelectedInstances } from '../../studio/duplicate-selection.js';
@@ -21,7 +22,7 @@ export function CanvasContextMenu({target,close,document,schema,select,reveal,du
   reset?(): void;
   annotate?():void;
 }) {
-  const {text}=useStudioI18n();
+  const {text}=useStudioI18n(),comments=Boolean(useStudioFeatures().comments);
   if (!target) return null;
   const names=compositionInstanceNames(document,schema),primary=target.hits[0];
   const parent=primary?compositionInstanceOwners(document,schema).get(primary):undefined;
@@ -30,7 +31,7 @@ export function CanvasContextMenu({target,close,document,schema,select,reveal,du
   };
   const run=(action:()=>void)=>{close();action();};
   return <PointerMenu point={target} close={close}>
-    {annotate&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>run(annotate)}>{text('添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
+    {annotate&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>run(annotate)}>{text(comments?'添加评论':'添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
     {primary&&<>
       <DropdownMenuLabel>{names.get(primary)??primary}</DropdownMenuLabel>
       {select&&<DropdownMenuItem data-telemetry-id="canvas.menu.select" onSelect={()=>run(()=>select(primary))}>{text('选择此对象')}</DropdownMenuItem>}

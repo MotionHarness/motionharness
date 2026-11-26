@@ -187,6 +187,24 @@ Studio has no account or beta-community implementation. A web embedder can
 create its session from `@motionharness/studio/browser-project` without importing
 the Pro editor, then load the appropriate editor for the saved project type.
 
+### Read-only review
+
+`features.editing: false` turns off authoring edits in Standard and Pro: parameters,
+layers, keyframes, timing, canvas transforms, undo and renaming. Viewing, selection,
+playback and markers remain. `features.comments` presents markers as review comments
+without the Agent features: the product supplies each comment's author and whether the
+viewer may edit or delete it, and Studio hides attachments, the Keep option, Agent
+sync and the prompt footer. Comments carry no captured frame. `features.layout:
+'review'` shows only the picture, the comment list and the collapsed comment timeline,
+without the tool rail or a way to open other panels.
+
+Pair these with `createBrowserProjectSession({ readOnly: true, markers })`. A read-only
+session rejects every write but markers. `markers.commit` receives each kernel-checked
+change, saves it (for example on a server) and returns every stored marker, which then
+replace the session's markers; `replaceMarkers` shows comments written elsewhere. Marker
+numbers come from the store. A version 1 document is raised to version 2 when it gains
+markers, as the kernel's own marker edits do.
+
 `locale` and `onLocaleChange` allow a product-owned language preference. When
 omitted, each Studio owns it in memory; the component does not persist it to
 browser storage. `theme` and `onThemeChange` likewise let the host control the

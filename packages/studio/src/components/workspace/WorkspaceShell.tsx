@@ -33,6 +33,7 @@ import { matchingShortcut, studioShortcutKey, useStudioShortcutBindings } from "
 import type { ViewInsets } from "../../studio/viewport.js";
 import { timelineOverlayOpen } from "../../studio/useTimelineNavigation.js";
 import { Annot } from "../common/Annot.js";
+import { useStudioFeatures } from "../../studio/studio-features.js";
 export type DockTab = "properties" | "controls" | "notes" | "global" | "camera" | "history";
 export interface WorkspaceLayout {
   dockWidth: number;
@@ -187,6 +188,9 @@ export function WorkspaceShell({
   const {theme}=useStudioTheme();
   const dockId = useId();
   const standard = projectType === "standard";
+  const features = useStudioFeatures();
+  // Review: the picture, its comments and the collapsed comment timeline only.
+  const review = features.layout === "review";
   const [layout, setLayout] = useState({
       ...defaultWorkspaceLayout,
       dockWidth: typeof window !== "undefined" ? dockWidth(window.innerWidth) : 320,
@@ -237,7 +241,8 @@ export function WorkspaceShell({
     target:assetTarget,open(name?:string){setActiveTool('assets');setAssetTarget({name});},
   }:undefined;
   const mode = projectType;
-  const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "notes" || notes !== undefined));
+  const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "notes" || notes !== undefined) && (!review || id === "notes"))
+    .map(entry => features.comments && entry[0] === "notes" ? ["notes", "评论", "Comments", "COMMENTS", "评论"] as const : entry);
   const available = shown.map(([id]) => id);
   useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),notes!==undefined]);
   const [compactSettings, setCompactSettings] = useState(false);
@@ -302,7 +307,7 @@ export function WorkspaceShell({
   useLayoutEffect(() => { if (compactDock) setCompactSettings(false); }, [compactDock]);
   useLayoutEffect(() => { if (!splitting && compactDock && dockEditing) setCompactSettings(true); }, [compactDock, dockEditing,splitting]);
   const dockOpen = !splitting && !previewFullscreen && (compactDock ? compactSettings : !layout.dockCollapsed);
-  const showQuickStart = quickStartReady && !locked && !splitting && !previewFullscreen;
+  const showQuickStart = quickStartReady && !locked && !splitting && !previewFullscreen && !review;
   useLayoutEffect(()=>{
     if(!proNavigation || projectType!=="pro")return;
     setPreviewFullscreen(false);
@@ -330,7 +335,7 @@ export function WorkspaceShell({
     setQuickStart(step);
   };
   useLayoutEffect(() => { if (!splitting && dockRequest) openDock(dockRequest.tab); }, [dockRequest?.nonce]);
-  const timelineOpen = !splitting && !previewFullscreen && !layout.timelineCollapsed;
+  const timelineOpen = !splitting && !previewFullscreen && !layout.timelineCollapsed && !review;
   const timelineHeightKey = standard ? "standardTimelineHeight" : "timelineHeight";
   const timelineMinHeight = standard ? 150 : 176;
   const timelineMaxHeight = Math.max(timelineMinHeight, compactDock
@@ -390,6 +395,7 @@ export function WorkspaceShell({
       data-timeline-collapsed={!timelineOpen}
       data-dock-collapsed={!dockOpen}
       data-rail-expanded={layout.railExpanded}
+      data-layout={review ? "review" : undefined}
       style={
         {
           "--studio-dock-width": `${Math.min(layout.dockWidth, Math.max(260, bounds.width * 0.5), 560)}px`,
@@ -413,7 +419,7 @@ export function WorkspaceShell({
         reopenBusy={reopenBusy}
         onRename={onRename}
         onThemeChange={onThemeChange}
-        onQuickStart={managedTutorial ? undefined : onStartQuickStart ?? (agentInput && notes ? startQuickStart : undefined)}
+        onQuickStart={managedTutorial || review ? undefined : onStartQuickStart ?? (agentInput && notes ? startQuickStart : undefined)}
         topbarActions={topbarActions}
         quickStartDisabled={!onStartQuickStart && !showQuickStart}
         onDock={openDock}
@@ -421,7 +427,7 @@ export function WorkspaceShell({
         dockId={dockId}
       />
       <div className="studio-workspace-grid">
-        <WorkspaceToolrail
+        {!review && <WorkspaceToolrail
           projectType={projectType}
           expanded={layout.railExpanded}
           onExpandedChange={(railExpanded) => change({ railExpanded })}
@@ -430,7 +436,7 @@ export function WorkspaceShell({
           panels={toolPanels}
           onDeleteSelection={onDeleteSelection}
           locked={locked}
-        />
+        />}
         <section className="studio-board-shell" data-telemetry-region="canvas" aria-label={text("画布监视器")}>
           <div className="studio-preview-tour-area" data-quick-start-anchor="preview" aria-hidden="true" />
           <div ref={clearArea} className="studio-monitor-clear-area" aria-hidden="true" />
@@ -529,7 +535,7 @@ export function WorkspaceShell({
           )}
           <div className="studio-transport">
             {typeof transport === "function" ? transport(timelineOpen) : transport}
-            {timelineToggle}
+            {!review && timelineToggle}
           </div>
           {standard&&<Activity mode={timelineOpen?'visible':'hidden'}>{standardTimeline}</Activity>}
           {!timelineOpen&&compactTimeline}

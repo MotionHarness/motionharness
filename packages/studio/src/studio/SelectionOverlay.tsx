@@ -22,6 +22,7 @@ export function SelectionOverlay({
   selection,
   version,
   enabled,
+  handles = true,
   onHandle,
   label,
 }: {
@@ -30,6 +31,8 @@ export function SelectionOverlay({
   selection: readonly string[];
   version: string;
   enabled: boolean;
+  /** Off: outlines only, as for computed elements. */
+  handles?: boolean;
   onHandle(
     event: PointerEvent<HTMLElement>,
     target: HTMLElement,
@@ -95,12 +98,12 @@ export function SelectionOverlay({
                 (rect.y + rect.height / 2 + screen.y - bounds.y) / cssScale,
             };
           });
-          const readonly = element.hasAttribute('data-mh-readonly');
+          const computed = element.hasAttribute('data-mh-readonly'), readonly = computed || !handles;
           next.push({
             element,
             points,
             readonly,
-            restriction: readonly ? 'computed' : undefined,
+            restriction: computed ? 'computed' : undefined,
             disabled: Object.fromEntries((["scale", "rotate", "resize", "anchor"] as const).map(kind => [kind, gestureDisabledReason(parent, own, kind)])),
           });
         } catch (error) {
@@ -113,7 +116,7 @@ export function SelectionOverlay({
     };
     measure();
     return scene.observe(root, selectedElements().map(({element}) => element), measure);
-  }, [stage, selection, version, enabled, scene]);
+  }, [stage, selection, version, enabled, handles, scene]);
   const messages = {
     spatial:text('这是 3D 图层，虚线框表示选中范围。暂不支持 3D 拖动，请在右侧属性面板调整。'),
     webgl:text('这是 3D / WebGL 绘图画布，虚线框表示整体选中。暂不支持直接拖动，请在右侧属性面板调整。'),

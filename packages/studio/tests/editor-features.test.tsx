@@ -55,7 +55,7 @@ afterEach(async () => {
 const has = (root: HTMLElement, id: string) => root.querySelector(`[data-telemetry-id="${id}"]`) !== null;
 
 it('defaults to the full editor without product actions', async () => {
-  expect(studioFeatures()).toEqual({ export: true, checkpoints: true, assets: true, agent: true, projectFiles: true });
+  expect(studioFeatures()).toEqual({ export: true, checkpoints: true, assets: true, agent: true, projectFiles: true, editing: true, layout: 'full', comments: null });
   const { root, calls } = await mount({});
   for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent']) expect(has(root, id), id).toBe(true);
   expect(has(root, 'topbar.community')).toBe(false);

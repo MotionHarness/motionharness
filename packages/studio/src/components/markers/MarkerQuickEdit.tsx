@@ -5,7 +5,8 @@ import {StudioChrome} from '../../lib/theme.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
 import {MarkerCard} from './MarkerCard.js';
 import {useTimelineLink,timelineMarkOf} from '../agent/useTimelineLink.js';
-import {PointNoteBody,useComposer,type AgentNote} from '../agent/AgentInput.js';
+import {CommentAuthor,PointNoteBody,useComposer,type AgentNote} from '../agent/AgentInput.js';
+import {useStudioFeatures} from '../../studio/studio-features.js';
 import {markerAttachmentIdentity,savedMarkerAttachments} from '../../studio/marker-attachments.js';
 import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
 import {MarkerNote,type MarkerNoteHandle} from './MarkerNote.js';
@@ -19,10 +20,13 @@ import type {QuickEditAnchor} from './quick-edit-anchor.js';
  * to the marker's moment on the timeline. Enter or a click elsewhere keeps the
  * change, Escape drops it; both fold the note back into its plate. The full form
  * stays in 修改单. */
-export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,close,access}:{
+export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLocked,command,close,access}:{
  marker:ListedTimeMarker;anchor:QuickEditAnchor;types:Record<string,string>;revision:number;locked:boolean;
  command(route:string,body:Record<string,unknown>):Promise<unknown>;close():void;access?:MarkerAttachmentAccess;
 }){
+ const comments=useStudioFeatures().comments;
+ // A comment others wrote can be read here; the product decides who may change or delete it.
+ const locked=sessionLocked||Boolean(comments&&!comments.canEdit(marker.id)),deleteLocked=sessionLocked||Boolean(comments&&!comments.canDelete(marker.id));
  const original=markerColor(marker);
  const opened=useRef(marker).current;
  const [color,setColor]=useState(original);
@@ -59,6 +63,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
   await command('markers',{operation:'upsert',markers:[update],expectedRevision:revision,...(uploads.length?{attachmentUploads:uploads}:{})});finish();
  }
  const remove=async()=>{
+  if(deleteLocked)return;
   await command('markers',{operation:'remove',ids:[marker.id],expectedRevision:revision});
   finish();
  };
@@ -74,7 +79,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked,command,clo
   {origin&&<style>{`${origin}[data-time-marker-id="${CSS.escape(marker.id)}"]>.studio-mark{visibility:hidden}`}</style>}
   <div ref={element} className="studio-pending-point studio-quick-edit" data-telemetry-id="markers.quick-edit" data-studio-draft={hasDraft||undefined} style={{left:anchor.x,top:anchor.y} as CSSProperties}>
    <MarkerNote ref={note} color={color} source={source} close={close} card={<MarkerCard size={size} number={marker.number} color={original} agent={marker.origin==='agent'} done={Boolean(marker.completion)} note={marker.notes||marker.label}/>}>
-    <PointNoteBody policyLocked={deleting} deleteLabel={deleting?'取消删除':undefined} composer={composer} number={marker.number} color={color} types={types} onTypeChange={setColor} locked={locked} onCancel={finish} onDelete={remove} access={access} bodyRef={body} timed={marker.start!==undefined}/>
+    <PointNoteBody header={comments?<CommentAuthor author={comments.author(marker.id)}/>:undefined} deleteLocked={deleteLocked} policyLocked={deleting} deleteLabel={deleting?'取消删除':undefined} composer={composer} number={marker.number} color={color} types={types} onTypeChange={setColor} locked={locked} onCancel={finish} onDelete={remove} access={access} bodyRef={body} timed={marker.start!==undefined}/>
    </MarkerNote>
   </div>
  </StudioChrome>;

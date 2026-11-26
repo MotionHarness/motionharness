@@ -177,3 +177,12 @@
  .studio-notes-head>.studio-notes-order[data-slot="button"]>svg{width:13px;height:13px}
  .studio-notes-head>.studio-notes-order[data-slot="button"]:hover{color:var(--studio-highlight)}
 }
+
+/* ---------- review comments: who wrote them ---------- */
+.studio-comment-author { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--studio-muted); }
+.studio-comment-author > img, .studio-comment-author > i { width: 18px; height: 18px; flex: none; border-radius: 50%; object-fit: cover; }
+.studio-comment-author > i { display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 600; color: var(--studio-text); background: var(--studio-recess); border: 1px solid var(--studio-border); }
+.studio-comment-author > b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; color: var(--studio-text); }
+.studio-comment-byline { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; }
+.studio-comment-result { color: var(--studio-muted); }
+.studio-point-note-body .studio-comment-author { margin-bottom: 4px; }
