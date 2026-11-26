@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronDown, LayoutGrid, Upload } from 'lucide-react';
+import { LayoutGrid, Upload } from 'lucide-react';
 import { getLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { Button } from '@motionharness/ui/button';
 import { ButtonGroup } from '@motionharness/ui/button-group';
@@ -55,7 +55,7 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
         <DropdownMenuTrigger asChild>
           <Button data-telemetry-id="project.templates" className="studio-template-community" variant="ghost" disabled={busy || publishing}
             aria-label={templateLabel} title={templateLabel}>
-            <LayoutGrid aria-hidden="true"/><span>{templateLabel}</span><ChevronDown aria-hidden="true"/>
+            <LayoutGrid aria-hidden="true"/><span>{templateLabel}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="studio-template-menu" align="end" onCloseAutoFocus={event => {
