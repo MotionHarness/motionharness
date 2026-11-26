@@ -34,10 +34,10 @@
  [data-slot="timeline-range"]:hover>[data-slot="timeline-range-visible"]{--clip-tone:color-mix(in srgb,var(--range-fill) 83%,var(--mh-ui-timeline-highlight));box-shadow:inset 0 0 0 1px var(--mh-ui-timeline-hover)}
  [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-visible"]{--clip-tone:color-mix(in srgb,var(--range-fill) 66%,var(--mh-ui-timeline-highlight));box-shadow:inset 0 0 0 2px var(--mh-ui-timeline-accent),0 0 0 1px #00000026;animation:mh-ui-timeline-range-select 170ms ease-out}
  [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-fill"]{opacity:.42}
- [data-slot="timeline-range"]:focus-within>[data-slot="timeline-range-visible"]{outline:1px solid var(--mh-ui-timeline-accent);outline-offset:2px}
  [data-slot="timeline-range"][data-dragging]>[data-slot="timeline-range-visible"]{box-shadow:inset 0 0 0 2px var(--mh-ui-timeline-accent),0 2px 5px #0006;filter:brightness(1.08)}
  [data-slot="timeline-range-edge"]::after{content:"";position:absolute;left:5px;top:11px;width:2px;height:12px;border-radius:1px;background:var(--mh-ui-timeline-accent);opacity:0;transition:opacity 120ms ease;pointer-events:none}
  [data-slot="timeline-range"]:is(:hover,[data-selected],[data-dragging])>[data-slot="timeline-range-edge"]:not(:disabled)::after{opacity:1}
+ [data-slot="timeline-range-edge"]:focus-visible::after{background:var(--mh-ui-foreground);opacity:1}
  @keyframes mh-ui-timeline-range-select{from{filter:brightness(1.16)}to{filter:brightness(1)}}
  @media(prefers-reduced-motion:reduce){[data-slot="timeline-range-visible"],[data-slot="timeline-range-fill"],[data-slot="timeline-range-edge"]::after{animation:none!important;transition:none!important}}
 
@@ -62,19 +62,25 @@
  [data-slot="audio-clip"]:hover>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-hover)}
  [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-edge);background:color-mix(in srgb,var(--mh-ui-timeline-prominent) 18%,var(--mh-ui-background))}
  [data-slot="audio-clip"][data-dragging]>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-accent)}
- [data-slot="audio-clip"]:focus-within>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-accent)}
  [data-slot="audio-clip-content"]{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
- [data-slot="audio-clip"]>[data-slot="audio-clip-move"],[data-slot="audio-clip"]>[data-slot="audio-clip-edge"]{position:absolute;top:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;outline:none;transform:none}
+ [data-slot="audio-clip"]>[data-slot="audio-clip-move"],[data-slot="audio-clip"]>[data-slot="audio-clip-edge"]{position:absolute;top:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;transform:none}
  [data-slot="audio-clip-move"]{left:0;right:0;cursor:grab;z-index:1}
  [data-slot="audio-clip-move"]:active{cursor:grabbing}
  [data-slot="audio-clip-edge"]{width:12px;cursor:ew-resize;z-index:3}
  [data-slot="audio-clip-edge"][data-edge="start"]{left:-4px}
  [data-slot="audio-clip-edge"][data-edge="end"]{right:-4px}
  [data-slot="audio-clip-edge"]::after{content:"";position:absolute;left:5px;top:50%;width:2px;height:12px;transform:translateY(-50%);border-radius:1px;background:var(--mh-ui-faint);opacity:0;transition:opacity var(--mh-ui-timeline-fast),background-color var(--mh-ui-timeline-fast);pointer-events:none}
- [data-slot="audio-clip"]:is(:hover,[data-selected],:focus-within)>[data-slot="audio-clip-edge"]:not(:disabled)::after{opacity:1}
+ [data-slot="audio-clip"]:is(:hover,[data-selected])>[data-slot="audio-clip-edge"]:not(:disabled)::after,
+ [data-slot="audio-clip-edge"]:focus-visible::after{opacity:1}
  [data-slot="audio-clip-edge"]:is(:hover,:active,:focus-visible)::after{background:var(--mh-ui-foreground)}
  [data-slot="audio-clip"] button:disabled{cursor:default}
  @media(prefers-reduced-motion:reduce){[data-slot="audio-clip-edge"]::after{transition:none}}
+
+ /* The visible clip carries the cue for its keyboard-focused move control. */
+ :is([data-slot="timeline-range-move"],[data-slot="audio-clip-move"]):focus-visible{outline:none}
+ [data-slot="timeline-range"]:has(>[data-slot="timeline-range-move"]:focus-visible)>[data-slot="timeline-range-visible"],
+ [data-slot="audio-clip"]:has(>[data-slot="audio-clip-move"]:focus-visible)>[data-slot="audio-clip-frame"]{outline:1px solid var(--mh-ui-foreground);outline-offset:1px}
+
  /* The corner sizes are zero where an audio endpoint is offscreen. */
  :is([data-slot="audio-clip-frame"],[data-slot="timeline-range-visible"])::after{
   --corner:linear-gradient(var(--corner-ink,rgb(var(--mh-ui-neutral) / .75)),var(--corner-ink,rgb(var(--mh-ui-neutral) / .75)));
@@ -86,7 +92,7 @@
  [data-clipped-start]>[data-slot="audio-clip-frame"]{--audio-start-bracket-size:0px}
  [data-clipped-end]>[data-slot="audio-clip-frame"]{--audio-end-bracket-size:0px}
  [data-slot="audio-clip"]:hover>[data-slot="audio-clip-frame"]::after,[data-slot="timeline-range"]:hover>[data-slot="timeline-range-visible"]::after{opacity:.5}
- [data-slot="audio-clip"]:is([data-selected],:focus-within)>[data-slot="audio-clip-frame"]::after,
+ [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]::after,
  [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-visible"]::after{--corner-ink:var(--mh-ui-timeline-accent);opacity:1}
  @media(prefers-reduced-motion:reduce){:is([data-slot="audio-clip-frame"],[data-slot="timeline-range-visible"])::after{transition:none}}
 }
