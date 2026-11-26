@@ -3326,7 +3326,7 @@ export default {
   "Studio 连不上本机工程": "Studio could not connect to the local project",
   "如果重新打开仍失败，请尝试以下操作：": "If reopening still fails, try the following:",
   "回到此前制作该项目的 Agent 对话，发送「请启动该工程，并打开 Studio」。": "Return to the agent chat where you created this project and send “Please start this project and open Studio.”",
-  "如果仍无法启动，可能是 MotionHarness CLI 只安装在了 Agent 的沙箱里。请向 Agent 发送「请检查 MotionHarness CLI 能否在本机全局运行，如有需要，请在本机全局安装。如果权限不足，请先向我申请在本机执行命令的权限。安装后请启动该工程并打开 Studio。」如果你的 Agent 不支持按次授权，但提供「完全访问」选项，可以开启后重试。": "If the project still won’t start, the MotionHarness CLI may be installed only in the agent’s sandbox. Send the agent “Please check whether the MotionHarness CLI is available globally on my computer and install it globally if needed. If you need permission to run commands on my computer, ask me first. After installation, start this project and open Studio.” If your agent doesn’t support per-command approval and offers a Full Access option, you can enable it and try again.",
+  "如果仍无法启动，请向 Agent 发送「请在该工程目录运行 mh doctor，根据诊断结果修复问题。如果找不到 mh，请检查并修复 MotionHarness CLI 的本机全局安装。修复后请启动该工程并打开 Studio。」": "If the project still won’t start, send the agent “Run mh doctor in the project folder and fix the issues it reports. If mh can’t be found, check and repair the global MotionHarness CLI installation on this computer. Then start the project and open Studio.”",
   "请重新连接；如果还不行，复制诊断以便排查。": "Reconnect. If that fails, copy the diagnostics for troubleshooting.",
   "预览所需的素材不可用": "An asset required for preview is unavailable",
   "请在素材库找回原文件或替换素材，再重试预览。": "Find or replace the original file in the asset library, then retry the preview.",

@@ -26,7 +26,7 @@ function guidance(problem:MonitorProblem,local:boolean){
    advice:'如果重新打开仍失败，请尝试以下操作：',
    steps:[
     '回到此前制作该项目的 Agent 对话，发送「请启动该工程，并打开 Studio」。',
-    '如果仍无法启动，可能是 MotionHarness CLI 只安装在了 Agent 的沙箱里。请向 Agent 发送「请检查 MotionHarness CLI 能否在本机全局运行，如有需要，请在本机全局安装。如果权限不足，请先向我申请在本机执行命令的权限。安装后请启动该工程并打开 Studio。」如果你的 Agent 不支持按次授权，但提供「完全访问」选项，可以开启后重试。',
+    '如果仍无法启动，请向 Agent 发送「请在该工程目录运行 mh doctor，根据诊断结果修复问题。如果找不到 mh，请检查并修复 MotionHarness CLI 的本机全局安装。修复后请启动该工程并打开 Studio。」',
    ],
   }:{title:'工程连接已断开',diagnostic,retry,advice:'请重新连接；如果还不行，复制诊断以便排查。'};
  }

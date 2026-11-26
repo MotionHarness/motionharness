@@ -50,9 +50,9 @@ it('has a locally themed reopen action for ambiguous failures and serializes ret
  const steps=within(alert).getAllByRole('listitem');
  expect(steps).toHaveLength(2);
  expect(steps[0].textContent).toContain('请启动该工程，并打开 Studio');
- expect(steps[1].textContent).toContain('请在本机全局安装');
- expect(steps[1].textContent).toContain('请先向我申请在本机执行命令的权限');
- expect(steps[1].textContent).toContain('如果你的 Agent 不支持按次授权，但提供「完全访问」选项');
+ expect(steps[1].textContent).toContain('请在该工程目录运行 mh doctor，根据诊断结果修复问题');
+ expect(steps[1].textContent).toContain('如果找不到 mh，请检查并修复 MotionHarness CLI 的本机全局安装');
+ expect(steps[1].textContent).toContain('修复后请启动该工程并打开 Studio');
  expect(alert.querySelector('details')?.open).toBe(false);
  const button=screen.getByRole('button',{name:'重新打开工程'});
  expect(button.closest('[data-mh-ui]')).toBeTruthy();
@@ -61,6 +61,8 @@ it('has a locally themed reopen action for ambiguous failures and serializes ret
  await act(async()=>reject(new Error('Host unavailable')));
  expect(screen.getByRole('button',{name:'重新打开工程'})).toBeTruthy();
  expect(alert.querySelector('pre')?.textContent).toContain('Host unavailable');
+ act(()=>setLocale('en'));
+ expect(within(alert).getAllByRole('listitem')[1].textContent).toContain('Run mh doctor in the project folder and fix the issues it reports.');
 });
 
 it('starts expanded, keeps the compact warning through retries, and expands for a new failure after recovery',()=>{
