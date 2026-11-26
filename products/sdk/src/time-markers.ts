@@ -12,6 +12,8 @@ export type MarkerAttachment = AssetReference | {readonly $asset:string;readonly
 export type ProEditIntent = {kind:'pro-edit'; controls?:readonly ('content'|'transform'|'appearance'|'animation')[]};
 /** A point, or a rectangular pixel region. Region x/y are its top-left; sizes are positive. */
 export type MarkerAnchor={x:number;y:number}&({width?:never;height?:never}|{width:number;height:number});
+/** Comment IDs use letters, digits and "-" (at most 64); buildNumber is a positive integer. */
+export type MarkerCloudSource={commentId:string;buildNumber:number};
 /** Editable timing annotations. Interpretation and animation decisions belong to the Agent. */
 export type TimeMarker = {
  id: string;
@@ -49,6 +51,8 @@ export type TimeMarker = {
  /** Latest Agent update for a request that is still pending. */
  readonly agentComment?:string;
  readonly completion?:{requestVersion:number;summary?:string};
+ /** Set when the request came from a cloud review comment: the comment and the cloud build it was written on. */
+ cloud?:MarkerCloudSource;
 } & (
  {timeSpace: 'project';start:number;end?:number; source?: never} |
  {timeSpace: 'source';start:number;end?:number; source: {instanceId: string; asset: AssetReference<'audio'|'video'>; stream: number; duration: number}} |
@@ -66,5 +70,6 @@ export type MarkerUpdate = {
  timeSpace?: 'project'|'source'|'object'|'none'; source?: (Omit<Extract<TimeMarker, {timeSpace:'source'}>['source'],'asset'>&{asset:AssetReference<'audio'|'video'>|string})|null;
  target?:MarkerTarget|null;anchor?:MarkerAnchor|null;
  onResolve?:'keep'|'delete';completion?:null;
+ cloud?:MarkerCloudSource|null;
 };
 export type MarkerCompletion={id:string;requestVersion:number;summary?:string;decision?:'keep'|'delete'};

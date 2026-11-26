@@ -196,6 +196,16 @@ fn target_context(document: &Value, schema: &Value, target: &Value) -> Result<Va
     Ok(result)
 }
 fn request_version(marker: &Value) -> Value { marker.get("requestVersion").cloned().unwrap_or(json!(0)) }
+/// Links a pulled review comment to its cloud record so pulls stay idempotent
+/// and pushes can report the result. The time, anchor and notes stay ordinary fields.
+fn cloud_source(cloud: &Value) -> Result<()> {
+    let fields = object(cloud).context("Marker cloud source must be an object")?;
+    if fields.keys().any(|key| !["commentId", "buildNumber"].contains(&key.as_str())) { bail!("Marker cloud source has commentId and buildNumber only"); }
+    let comment = string(&cloud["commentId"]).context("Marker cloud source requires commentId")?;
+    if comment.is_empty() || comment.len() > 64 || !comment.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') { bail!("Invalid marker cloud comment ID"); }
+    if !crate::safe_integer(&cloud["buildNumber"]) || number(&cloud["buildNumber"])? < 1.0 { bail!("Marker cloud source requires a positive buildNumber"); }
+    Ok(())
+}
 fn instruction_changed(before: &Value, after: &Value) -> bool {
     ["label", "notes", "attachments", "screenshot", "target", "anchor", "timeSpace", "start", "end", "source", "intent"].iter().any(|name| before[*name] != after[*name])
 }
@@ -339,6 +349,7 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
         if let Some(version) = marker.get("requestVersion") {
             if !crate::safe_integer(version) || number(version)? < 1.0 { bail!("Invalid marker request version"); }
         }
+        if let Some(cloud) = marker.get("cloud") { cloud_source(cloud)?; }
         if let Some(context) = marker.get("context") {
             object(context)?; string(&context["name"])?;
             if !crate::safe_integer(&context["documentRevision"]) || number(&context["documentRevision"])? < 0.0 { bail!("Invalid marker context revision"); }
@@ -493,7 +504,7 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
                         .map_err(|error| anyhow::anyhow!("Marker source.asset: {error}"))?;
             }
             // Explicit null removes optional fields; absent fields retain user edits.
-            for name in ["end", "origin", "lineageId", "source", "notes", "attachments", "screenshot", "color", "target", "anchor", "completion", "intent"] {
+            for name in ["end", "origin", "lineageId", "source", "notes", "attachments", "screenshot", "color", "target", "anchor", "completion", "intent", "cloud"] {
                 if marker.get(name).is_some_and(Value::is_null) {
                     marker.as_object_mut().unwrap().shift_remove(name);
                 }

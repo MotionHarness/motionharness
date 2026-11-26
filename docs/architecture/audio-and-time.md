@@ -133,7 +133,7 @@ mh marker edit --json '{"operation":"upsert","types":{"#cf7772":"旁白"},"marke
 mh instance timing VISUAL_ID --time 0.32 --edge start --timeSpace project
 ```
 
-标记还支持工程时间 timeSpace=project；end 可省略成为点标记。label 可以为空；notes 保存备注，color 使用 #RRGGBB。工程 markerTypes 保存颜色对应的类型名称，marker list 返回解析后的 kind 及 types。颜色没有预设含义，修改某颜色的类型会影响工程中所有同色标记。kind 只在列表中从色表派生，写入时使用 color 和 types。origin 不限定内容含义。upsert 按 ID 增量修改，缺省字段保留，显式 null 清除可选字段；删除或 replace 必须列出目标 IDs。复制附属源标记会生成新 ID，并保留 lineageId。源标记引用旧原件，防止被未使用素材清理误删。
+标记还支持工程时间 timeSpace=project；end 可省略成为点标记。label 可以为空；notes 保存备注，color 使用 #RRGGBB。工程 markerTypes 保存颜色对应的类型名称，marker list 返回解析后的 kind 及 types。颜色没有预设含义，修改某颜色的类型会影响工程中所有同色标记。kind 只在列表中从色表派生，写入时使用 color 和 types。origin 不限定内容含义。upsert 按 ID 增量修改，缺省字段保留，显式 null 清除可选字段；删除或 replace 必须列出目标 IDs。复制附属源标记会生成新 ID，并保留 lineageId。来自云端审阅评论的标记带 cloud（commentId 与 buildNumber），用于按评论幂等拉取和回报处理结果；时间、画面锚点和 notes 仍是普通字段，显式 null 可清除 cloud。源标记引用旧原件，防止被未使用素材清理误删。
 
 源标记读取静态素材起点/速率/定格/循环，并完整投影共享时间曲线（含倒放、重复、冻结及半开循环边界）。旧工程若把 startFrom/playbackRate 等素材时间参数做成动画或计算属性，源标记返回明确 projectionError；可改用共享时间曲线或工程标记。波形和声音仍按这些实际参数求值，不会把错误标记用于对齐。
 
