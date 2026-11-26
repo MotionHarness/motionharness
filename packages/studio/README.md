@@ -47,7 +47,7 @@ Both editors reuse the same interaction owners. Keep renderer/document adapters 
 | --- | --- | --- |
 | Marker creation, drafts, selection, hover and dragging | `useMarkerInteraction`, `CanvasMarkers`, `TimeMarkerLane`, `TimeMarkerEditor` | Kernel projection/update adapter; Pro alone resolves object/source targets |
 | Timeline geometry and navigation | `createTimelineController`, `TimelineView`, `useTimelineNavigation`, `useTimelineGestures`, `TimelineZoomControls` | Scene/audio ranges or editable Pro lanes; measured CSS width |
-| Playback intent, audio preparation and cancellation | `createPlaybackController`, `usePreviewPlayback` | Audio source and shared frame preference; Standard plays once, Pro loops |
+| Playback intent, audio preparation and cancellation | `createPlaybackController`, `usePreviewPlayback` | Audio source and shared frame preference; Standard plays once, Pro loops by default |
 | Host connection, edit queue and frame acknowledgements | `createProjectSession`, `createStudioCommands`, `waitForFrameCommit` | Minimal host versions and the renderer's committed frame |
 | Export task and file delivery | `createExportTask`, `ExportPanel` | Preview renderer and optional host actions |
 
@@ -609,4 +609,4 @@ stops and resumes use 3ms gain ramps; continuous frame and PCM boundaries do not
 With it disabled, audio (or a monotonic clock for silent projects) drives real-time
 playback, allowing skipped preview frames while still presenting complete frames.
 Standard stops at its exact project end in either playback mode, including the
-audio of a final partial frame; Pro retains its existing looping behavior.
+audio of a final partial frame. In Pro, turn off **Loop playback** in the monitor’s Preview settings to stop at the project end. The preference is stored in the browser.

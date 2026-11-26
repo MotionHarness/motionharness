@@ -18,8 +18,9 @@ it('defaults frame-by-frame playback off and restores only an explicit opt-in', 
 it('restores preview preferences independently of the project and existing playback preference', () => {
   localStorage.setItem('mh.studio.frame-playback', 'false');
   expect(readPreviewSettings()).toEqual(defaultPreviewSettings);
-  savePreviewSettings({ resolution: .25, frameRate: 8, doubleBuffered: true });
-  expect(readPreviewSettings()).toEqual({ resolution: .25, frameRate: 8, doubleBuffered: true });
+  const settings = { ...defaultPreviewSettings, resolution: .25, frameRate: 8, doubleBuffered: true, loopPlayback: false } as const;
+  savePreviewSettings(settings);
+  expect(readPreviewSettings()).toEqual(settings);
   expect(localStorage.getItem('mh.studio.frame-playback')).toBe('false');
 });
 it('ignores malformed or unsupported stored values', () => {
@@ -28,24 +29,30 @@ it('ignores malformed or unsupported stored values', () => {
     expect(readPreviewSettings()).toEqual(defaultPreviewSettings);
   }
   localStorage.setItem(previewSettingsPreference, '{"resolution":0.5,"frameRate":null}');
-  expect(readPreviewSettings()).toEqual({ resolution: .5, frameRate: 'project', doubleBuffered: false });
+  expect(readPreviewSettings()).toEqual({ ...defaultPreviewSettings, resolution: .5 });
 });
 it('keeps usable defaults when browser storage is unavailable', () => {
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
   expect(readPreviewSettings()).toEqual(defaultPreviewSettings);
   expect(readFramePlaybackPreference()).toBe(false);
-  expect(() => savePreviewSettings({ resolution: .5, frameRate: 15, doubleBuffered: false })).not.toThrow();
+  expect(() => savePreviewSettings({ ...defaultPreviewSettings, resolution: .5, frameRate: 15 })).not.toThrow();
 });
 it('defaults old preferences to a single scene and accepts only an explicit boolean opt-in',()=>{
   for(const value of [undefined,false,'true',1,null]){
     localStorage.setItem(previewSettingsPreference,JSON.stringify({resolution:.5,frameRate:15,doubleBuffered:value}));
-    expect(readPreviewSettings()).toEqual({resolution:.5,frameRate:15,doubleBuffered:false});
+    expect(readPreviewSettings()).toEqual({...defaultPreviewSettings,resolution:.5,frameRate:15});
   }
   savePreviewSettings({...defaultPreviewSettings,doubleBuffered:true});
   expect(readPreviewSettings().doubleBuffered).toBe(true);
   savePreviewSettings({...readPreviewSettings(),doubleBuffered:false});
   expect(readPreviewSettings().doubleBuffered).toBe(false);
+});
+it('defaults earlier preferences and invalid loop values to looping', () => {
+  for (const loopPlayback of [undefined, null, 'false', 0, true]) {
+    localStorage.setItem(previewSettingsPreference, JSON.stringify({ loopPlayback }));
+    expect(readPreviewSettings().loopPlayback).toBe(true);
+  }
 });
 it('caps preview requests at the project frame rate without changing it', () => {
   expect(previewFramesPerSecond(60, 'project')).toBe(60);

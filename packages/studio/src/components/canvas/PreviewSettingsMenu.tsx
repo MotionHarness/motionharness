@@ -9,11 +9,11 @@ import { usePreviewFullscreen } from '../workspace/stage-slot.js';
 import { StudioShortcutsDialog } from '../workspace/StudioShortcutsDialog.js';
 import { useMenuSelection } from '../common/useMenuSelection.js';
 
-export function PreviewSettingsMenu({ settings, change, project, sequential, changeSequential, locked, canMuteAudio = false }: {
+export function PreviewSettingsMenu({ settings, change, project, sequential, changeSequential, locked, canMuteAudio = false, showLoopPlayback = false }: {
   settings: PreviewSettings; change(settings: PreviewSettings): void;
   project: { width: number; height: number; fps: number };
   sequential: boolean; changeSequential(value: boolean): void;
-  locked: boolean; canMuteAudio?: boolean;
+  locked: boolean; canMuteAudio?: boolean; showLoopPlayback?: boolean;
 }) {
   const { text } = useStudioI18n();
   const fullscreen = usePreviewFullscreen();
@@ -52,6 +52,8 @@ export function PreviewSettingsMenu({ settings, change, project, sequential, cha
         onCheckedChange={value=>change({...settings,doubleBuffered:value===true})}
         title={text('保留两份场景，准备完成后切换画面，会增加资源占用。')}>{text('双缓冲预览')}</DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem data-telemetry-id="preview.frame-playback" checked={sequential} disabled={locked} onCheckedChange={changeSequential} title={description}>{text('逐帧慢放')}</DropdownMenuCheckboxItem>
+      {showLoopPlayback && <DropdownMenuCheckboxItem data-telemetry-id="preview.loop-playback" checked={settings.loopPlayback} disabled={locked}
+        onCheckedChange={value=>change({...settings,loopPlayback:value===true})}>{text('循环播放')}</DropdownMenuCheckboxItem>}
       <p className="studio-preview-settings-help">{text('仅影响监视器预览，工程与导出设置不变。')}</p>
       <DropdownMenuSeparator />
       <DropdownMenuItem data-telemetry-id="preview.shortcuts" aria-haspopup="dialog" onSelect={() => menu.afterClose(()=>setShortcutsOpen(true))}>

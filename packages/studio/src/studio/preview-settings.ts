@@ -4,8 +4,11 @@ export interface PreviewSettings {
   resolution: typeof previewResolutions[number];
   frameRate: typeof previewFrameRates[number];
   doubleBuffered: boolean;
+  loopPlayback: boolean;
 }
-export const defaultPreviewSettings: PreviewSettings = { resolution: 1, frameRate: 'project', doubleBuffered: false };
+export const defaultPreviewSettings: PreviewSettings = {
+  resolution: 1, frameRate: 'project', doubleBuffered: false, loopPlayback: true,
+};
 export const previewSettingsPreference = 'mh.studio.preview-settings';
 
 export function readPreviewSettings(): PreviewSettings {
@@ -15,6 +18,7 @@ export function readPreviewSettings(): PreviewSettings {
       resolution: previewResolutions.includes(saved?.resolution) ? saved.resolution : defaultPreviewSettings.resolution,
       frameRate: previewFrameRates.includes(saved?.frameRate) ? saved.frameRate : defaultPreviewSettings.frameRate,
       doubleBuffered: saved?.doubleBuffered === true,
+      loopPlayback: saved?.loopPlayback !== false,
     };
   } catch { return { ...defaultPreviewSettings }; }
 }

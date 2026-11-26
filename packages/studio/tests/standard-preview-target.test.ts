@@ -47,7 +47,7 @@ it('prepares the current target when an audio edit arrives during an unfinished 
 });
 it('starts with one scene and retires the whole preview before switching buffering at the current time',async()=>{
  await mount();const first=mocks.instances[0];expect(first.options).toEqual({doubleBuffered:false,drawingPixelRatio:1});
- seek(2.125);present(first);const preference={resolution:1,frameRate:'project',doubleBuffered:true};
+ seek(2.125);present(first);const preference={resolution:1,frameRate:'project',doubleBuffered:true,loopPlayback:true};
  mocks.actions.previewSettings(preference);const replacement=mocks.instances[1];
  expect(first.dispose).toHaveBeenCalledOnce();expect(first.node.isConnected).toBe(false);
  expect(replacement.options).toEqual({doubleBuffered:true,drawingPixelRatio:1});expect(replacement.targets.at(-1).time).toBe(2.125);
@@ -61,13 +61,13 @@ it('starts with one scene and retires the whole preview before switching bufferi
 it('changes local drawing density without changing project dimensions, time or playback intent',async()=>{
  await mount();seek(1.125);const first=mocks.instances[0];present(first);mocks.actions.playback({type:'play'});
  const before=JSON.stringify(mocks.state.document);
- mocks.actions.previewSettings({resolution:.5,frameRate:15,doubleBuffered:false});
+ mocks.actions.previewSettings({resolution:.5,frameRate:15,doubleBuffered:false,loopPlayback:true});
  expect(mocks.instances).toHaveLength(2);const replacement=mocks.instances[1];
  expect(first.dispose).toHaveBeenCalledOnce();expect(replacement.options).toEqual({doubleBuffered:false,drawingPixelRatio:.5});
  expect(replacement.targets.at(-1).time).toBe(1.125);expect(mocks.clock.read().view.playing).toBe(true);
- mocks.actions.previewSettings({resolution:.5,frameRate:8,doubleBuffered:false});
+ mocks.actions.previewSettings({resolution:.5,frameRate:8,doubleBuffered:false,loopPlayback:true});
  expect(mocks.instances).toHaveLength(2);expect(JSON.stringify(mocks.state.document)).toBe(before);
- expect(JSON.parse(localStorage.getItem('mh.studio.preview-settings')!)).toEqual({resolution:.5,frameRate:8,doubleBuffered:false});
+ expect(JSON.parse(localStorage.getItem('mh.studio.preview-settings')!)).toEqual({resolution:.5,frameRate:8,doubleBuffered:false,loopPlayback:true});
  present(first);expect(mocks.element.dataset.previewCurrent).toBe('false');
  present(replacement);expect(mocks.element.dataset.previewCurrent).toBe('true');
 });

@@ -782,6 +782,7 @@ function StudioView({
   const {sequential: framePlayback, changeSequential: changeFramePlayback, slow: slowPlayback} = usePreviewPlayback({
     playing, playback, audio, audioPlayer, fps: previewFramesPerSecond(state.document.settings.fps, previewSettings.frameRate), buildId,
     generation: state.generation, revision: state.document.revision, displayed: displayedRef, displayedAt: displayedAtRef,
+    once: !previewSettings.loopPlayback,
   });
 
   const edit = async (
@@ -1894,7 +1895,7 @@ function StudioView({
         >
           <CanvasStage playing={playing} markerDraft={agentDraft?{anchor:markerAnchorFrom(agentDraft),color:agentDraft.color}:undefined} locked={editingLocked} selectionSuspended={timingSelectionSuspended} annotationTime={displayed?.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&!displayed.draft?displayed.time:undefined}
             previewSettings={<PreviewSettingsMenu settings={previewSettings} change={changePreviewSettings} project={state.document.settings}
-              sequential={framePlayback} changeSequential={changeFramePlayback} locked={editingLocked} canMuteAudio={Boolean(audio)} />}
+              sequential={framePlayback} changeSequential={changeFramePlayback} locked={editingLocked} canMuteAudio={Boolean(audio)} showLoopPlayback />}
             onRevealInstance={id=>{void openPro({instanceId:id}).catch(cause=>setError(String(cause)));}}
             onDuplicateInstances={ids=>operateInstances(ids,'duplicate')}
             onDeleteInstances={ids=>operateInstances(ids,'remove')}

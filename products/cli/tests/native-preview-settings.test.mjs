@@ -57,7 +57,12 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
   await menu.evaluate(async element=>{await Promise.all(element.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{})));});
  };
  const choose=async id=>{await open();await page.locator(`[data-telemetry-id="${id}"]`).click();await menu.waitFor({state:'detached'});};
- await open();assert.equal(await page.locator('[data-telemetry-id="preview.frame-playback"]').getAttribute('aria-checked'),'false');await page.keyboard.press('Escape');
+ const loopToggle=page.locator('[data-telemetry-id="preview.loop-playback"]');
+ await open();
+ assert.equal(await page.locator('[data-telemetry-id="preview.frame-playback"]').getAttribute('aria-checked'),'false');
+ if(type==='pro')assert.equal(await loopToggle.getAttribute('aria-checked'),'true');
+ else assert.equal(await loopToggle.count(),0);
+ await page.keyboard.press('Escape');
  assert.deepEqual(await dimensions(),{width:320,height:180,logicalWidth:320,logicalHeight:180});
  await choose('preview.resolution.0.5');await f.until(async()=>(await dimensions()).width===160,'Preview canvas uses the selected drawing density');await ready();assert.deepEqual(await dimensions(),{width:160,height:90,logicalWidth:320,logicalHeight:180});
  await choose('preview.resolution.0.25');await f.until(async()=>(await dimensions()).width===80,'Quarter preview density');
@@ -68,8 +73,12 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  const play=page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]');
  await record();await play.click();
  await f.until(async()=>{const value=await playback();return value?.playing&&!value.starting&&value.time>.1;},'Real audio starts with preview rate 8');
- if(type==='standard')await f.until(async()=>{const value=await playback();return value&&!value.playing&&value.time===1.05;},'Real-time Standard ends once');
- else await play.click();
+ if(type==='pro'){
+  await page.waitForFunction(()=>window.frameTimes.some((time,index,times)=>index>0&&time<times[index-1]));
+  await choose('preview.loop-playback');
+ }
+ const ended=async()=>{const value=await playback();return value&&!value.playing&&value.time===1.05;};
+ await f.until(ended,'Real-time preview stops at the project end');
  const realtime=await page.evaluate(()=>window.frameTimes);
  assert(realtime.some(time=>time>0&&time<1.05));
  assert(realtime.every(time=>time===1.05||Math.abs(time*8-Math.round(time*8))<1e-6),`Actual preview requests use 8 fps: ${realtime}`);
@@ -98,11 +107,10 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  await notice.getByRole('button',{name:'关闭预览性能提示'}).click();
  await notice.waitFor({state:'detached'});
  await canvas().evaluate(c=>{c.ownerDocument.defaultView.__testPreviewDelay=0;});
- if(type==='standard'){
-  await f.until(async()=>{const value=await playback();return value&&!value.playing&&value.time===1.05;},'Sequential Standard releases the final audio interval and stops once');await ready();
-  const times=await page.evaluate(()=>window.frameTimes);
-  for(const time of [.125,.25,.375,.5,.625,.75,.875,1,1.05])assert(times.includes(time),`Sequential playback presents ${time}s: ${times}`);
- }else await play.click();
+ await f.until(ended,'Sequential preview releases the final audio interval and stops');
+ await ready();
+ const times=await page.evaluate(()=>window.frameTimes);
+ for(const time of [.125,.25,.375,.5,.625,.75,.875,1,1.05])assert(times.includes(time),`Sequential playback presents ${time}s: ${times}`);
  await notice.waitFor({state:'detached'});
  await open();
  assert.equal(await page.locator('[data-telemetry-id="preview.frame-playback"]').getAttribute('aria-checked'),'true');
@@ -120,6 +128,7 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-preview-settings.png')});}
  await page.keyboard.press('Escape');await page.reload();await ready();await open();
  for(const id of ['preview.frame-playback','preview.resolution.0.5','preview.fps.8'])assert.equal(await page.locator(`[data-telemetry-id="${id}"]`).getAttribute('aria-checked'),'true');
+ if(type==='pro')assert.equal(await loopToggle.getAttribute('aria-checked'),'false');
  assert.deepEqual(await dimensions(),{width:160,height:90,logicalWidth:320,logicalHeight:180});
  await page.keyboard.press('Escape');
  const image=join(f.root,'unchanged-output.png');await f.run('render',image,'--json',JSON.stringify({start:.25}),'--project',project);
