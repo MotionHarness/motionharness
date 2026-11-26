@@ -8,6 +8,7 @@ use chromiumoxide::cdp::browser_protocol::{
         SetFocusEmulationEnabledParams,
     },
     system_info::GetInfoParams,
+    target::CreateTargetParams,
 };
 use chromiumoxide::{Browser, Page};
 use futures::StreamExt;
@@ -316,6 +317,18 @@ impl Chrome {
 
     pub fn connected(&self) -> bool {
         !self.handler.is_finished()
+    }
+
+    pub async fn new_render_window(&self) -> Result<Page> {
+        let mut target = CreateTargetParams::new("about:blank");
+        target.new_window = Some(true);
+        // Each window has its own visible render surface. On macOS an open-URL
+        // event can promote headless Chrome to a regular app, so opening the
+        // window in the foreground would also take focus from the user's app.
+        if cfg!(target_os = "macos") {
+            target.background = Some(true);
+        }
+        Ok(self.browser.new_page(target).await?)
     }
 
     pub fn capture_diagnostics(&self) -> Result<CaptureDiagnostics> {

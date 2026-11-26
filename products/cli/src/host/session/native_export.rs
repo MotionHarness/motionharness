@@ -51,6 +51,8 @@ async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, h
     let page = page.lock().await;
     let started = Instant::now();
     tokio::time::timeout(Duration::from_secs(20), async {
+        // On macOS each worker composites its own window without activating the app.
+        #[cfg(not(target_os = "macos"))]
         page.bring_to_front().await?;
         let metrics: Value = page.evaluate(format!("(async () => {{ while (!window.__mhExportFrame) await new Promise(resolve => setTimeout(resolve, 10)); return window.__mhExportFrame({time}); }})()"))
             .await.map_err(super::super::browser::page_error)?.into_value()?;

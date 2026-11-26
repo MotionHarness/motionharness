@@ -289,6 +289,21 @@ pub fn persist_new_file(temporary: tempfile::NamedTempFile, target: &Path) -> Re
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_url_command(url: &str, handler: Option<&Path>, renderer: Option<&Path>) -> std::process::Command {
+    let mut command = std::process::Command::new("/usr/bin/open");
+    if let Some(app) = handler.filter(|app| {
+        renderer.and_then(Path::parent).is_some_and(|dir| dir == app.join("Contents/MacOS"))
+    }) {
+        // A URL Apple event can activate our headless instance of this very app.
+        // Launch Chromium with the URL on its command line so its normal profile
+        // receives it, including when a user browser is already running.
+        command.arg("-n").arg("-a").arg(app).arg("--args");
+    }
+    command.arg(url);
+    command
+}
+
 pub fn open_url(url: &str) -> Result<()> {
     #[cfg(windows)]
     {
@@ -296,16 +311,26 @@ pub fn open_url(url: &str) -> Result<()> {
     }
     #[cfg(unix)]
     {
-        let status = std::process::Command::new(if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        })
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()?;
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            use objc2_app_kit::NSWorkspace;
+            use objc2_foundation::{NSString, NSURL};
+            let handler = NSURL::URLWithString(&NSString::from_str(url))
+                .and_then(|url| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url))
+                .and_then(|app| app.to_file_path()?.canonicalize().ok());
+            macos_url_command(url, handler.as_deref(), crate::host::browser::executable().ok().as_deref())
+        };
+        #[cfg(not(target_os = "macos"))]
+        let mut command = {
+            let mut command = std::process::Command::new("xdg-open");
+            command.arg(url);
+            command
+        };
+        let status = command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
         if !status.success() {
             bail!("Could not open the default browser");
         }
@@ -532,5 +557,20 @@ mod transfer_tests {
         // A missing source cannot be linked; the caller then copies and reports the real error.
         assert!(!move_new_file(&root.path().join("missing.mp4"), &root.path().join("other.mp4"))?);
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_opens_urls_in_the_normal_browser_profile() {
+        let app = Path::new("/Applications/Google Chrome.app");
+        let renderer = app.join("Contents/MacOS/Google Chrome");
+        let other = Path::new("/Applications/Microsoft Edge.app");
+        let url = "http://127.0.0.1:8000/studio/project?view=1&frame=2";
+        let command = macos_url_command(url, Some(app), Some(&renderer));
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["-n", "-a", app.to_str().unwrap(), "--args", url]);
+        for (handler, renderer) in [(Some(other), Some(renderer.as_path())), (Some(app), None), (None, None)] {
+            let command = macos_url_command(url, handler, renderer);
+            assert_eq!(command.get_args().collect::<Vec<_>>(), [url]);
+        }
     }
 }

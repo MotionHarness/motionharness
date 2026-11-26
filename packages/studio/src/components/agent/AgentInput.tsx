@@ -166,7 +166,10 @@ type TypeProps={types?:Record<string,string>;onTypeChange?(color:string):void};
 
 /** Leaving an untouched draft (focus moving outside the composer) drops it. */
 const leaveEmpty=(composer:Composer,pending:PendingAnchor|undefined,cancel:()=>void)=>(event:React.FocusEvent<HTMLElement>)=>{
- if(event.currentTarget.contains(event.relatedTarget as Node|null))return;
+ const note=event.currentTarget,doc=note.ownerDocument;
+ if(note.contains(event.relatedTarget as Node|null))return;
+ // Switching apps or tabs blurs the window while the field still owns DOM focus.
+ if(!event.relatedTarget&&!doc.hasFocus()&&note.contains(doc.activeElement))return;
  if(composer.range?.owner&&(event.relatedTarget as Element|null)?.getAttribute?.('data-marker-range-draft')===composer.range.owner)return;
  if(pending&&composer.empty&&!composer.busy)cancel();
 };

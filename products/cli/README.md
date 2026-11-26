@@ -258,6 +258,7 @@ mh hub cancel <submissionId>
 后续编辑、构建和导出不再弹窗，
 也不关闭用户页面。用户关闭页面后不会因后续命令自动重开。
 `open --browser` 可主动重开或复用页面，并等待连接，适合需要立即控制播放的调用方。
+在 macOS 上手动指定 Chrome 打开 Studio 时，可用 `open -n -a "Google Chrome" --args "$studio_url"`，其中 `studio_url` 为工程的本机地址。Chrome 会把地址交给日常使用的浏览器配置，避免系统将打开请求发给后台渲染进程。
 批处理和服务器环境设置 `MH_NO_BROWSER=1` 可关闭自动打开；显式 `--browser` 仍然有效。
 浏览器启动失败会提示 Studio 地址，不影响工程准备与导出，可用 `open --browser` 重试。
 同一用户共享 daemon，

@@ -35,7 +35,9 @@ test('Standard supports normal keyboard editing and retains marker focus and com
   }finally{await page.mouse.up();}
   await input.focus();await input.press('ControlOrMeta+A');await input.pressSequentially('1.25');await input.press('Enter');
   await page.waitForSelector('main[data-preview-time="1.25"]');assert.equal(await input.inputValue(),'1.25');
-  const projectButton=page.locator('[data-telemetry-id="topbar.project-menu"]');await projectButton.focus();await page.keyboard.press('Space');await page.getByRole('menu').waitFor({state:'visible'});
+  // Enter keyboard navigation after the mouse drag, as a user tabbing to the menu would.
+  await page.keyboard.press('Tab');
+  const projectButton=page.locator('[data-telemetry-id="topbar.project-menu"]');await projectButton.press('Space');await page.getByRole('menu').waitFor({state:'visible'});
   // The shared modal menu hides background controls from the accessibility
   // tree; Space must still leave the transport paused while opening it.
   assert.equal(await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').count(),1);
@@ -44,7 +46,9 @@ test('Standard supports normal keyboard editing and retains marker focus and com
   // timeline at the playhead, a thread runs to it from a lit dot under the bar, and nothing is
   // saved until the note is sent.
   const compose=page.locator('[data-telemetry-id="markers.compose"]'),beforeDraft=(await request('state')).document;
-  await compose.fill('A timed draft');
+  await page.getByText('TO AGENT',{exact:true}).click();
+  assert(await compose.evaluate(node=>node===document.activeElement),'clicking To Agent puts the caret in the note');
+  await page.keyboard.type('A timed draft');
   const link=page.locator('[data-timeline-link]'),draft=page.locator('[data-time-marker-draft]');
   await link.waitFor({state:'visible'});await draft.first().waitFor();
   assert.equal(await link.getAttribute('data-timeline-link'),'under');

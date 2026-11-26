@@ -2,7 +2,6 @@ use super::*;
 use chromiumoxide::cdp::browser_protocol::{
     emulation::{SetPageScaleFactorParams, SetDefaultBackgroundColorOverrideParams},
     dom::Rgba,
-    target::CreateTargetParams,
 };
 use futures::StreamExt;
 use std::time::Instant;
@@ -523,9 +522,7 @@ impl Session {
             let page_started = Instant::now();
             let request = &request;
             let pages = futures::future::join_all(chromes.iter().enumerate().map(|(worker, chrome)| async move {
-                // The window stays visible, so its browser composites every frame.
-                let page = chrome.browser.new_page(CreateTargetParams::builder().url("about:blank").new_window(true).build()
-                    .map_err(anyhow::Error::msg)?).await.with_context(|| format!("Cannot create export window {}", worker + 1))?;
+                let page = chrome.new_render_window().await.with_context(|| format!("Cannot create export window {}", worker + 1))?;
                 if !audio_only { browser::viewport(&page, width as i64, height as i64).await.with_context(|| format!("Cannot size export window {}", worker + 1))?; }
                 page.goto(format!("{}/export/{id}/frame", self.url)).await.with_context(|| format!("Cannot load export scene in window {}", worker + 1))?;
                 if !audio_only { page.execute(SetPageScaleFactorParams::new(raster_scale)).await.context("Cannot configure export raster scale")?; }

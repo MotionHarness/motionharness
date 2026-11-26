@@ -41,7 +41,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chromiumoxide::{cdp::browser_protocol::target::CreateTargetParams, Page};
+use chromiumoxide::Page;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -493,13 +493,10 @@ impl Session {
             bail!("Session is closing");
         }
         let chrome = self.chrome.lock().await;
-        let mut target = CreateTargetParams::new("about:blank");
-        target.new_window = Some(true);
         let page = chrome
             .as_ref()
             .context("Session browser is not ready")?
-            .browser
-            .new_page(target)
+            .new_render_window()
             .await?;
         drop(chrome);
         if let Some((width, height)) = dimensions {

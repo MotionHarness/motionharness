@@ -54,6 +54,30 @@ it.each(['Enter','button'])('folds the input row after sending with %s and start
  expect(submit.mock.calls.map(([note])=>note.notes)).toEqual(['First request','Second request']);
 });
 
+it('keeps the same empty draft while the window is inactive and accepts typing on return',async()=>{
+ const submit=vi.fn(async(_note:AgentNote)=>{}),user=userEvent.setup(),ui=renderInputRow(submit);
+ const field=ui.getByRole('textbox',{name:'写给 Agent 的修改要求'});
+ await user.click(ui.getByText('TO AGENT'));
+ expect(document.activeElement).toBe(field);
+ const focus=vi.spyOn(document,'hasFocus').mockReturnValue(false);
+ try{
+  fireEvent.focusOut(field,{relatedTarget:null});
+  expect(ui.row.dataset.state).toBe('open');
+  focus.mockReturnValue(true);
+  fireEvent.focusIn(field,{relatedTarget:null});
+  expect(ui.activate).toHaveBeenCalledOnce();
+  await user.keyboard('Keep this moment{Enter}');
+  await waitFor(()=>expect(submit).toHaveBeenCalledWith(expect.objectContaining({notes:'Keep this moment'})));
+ }finally{focus.mockRestore();}
+});
+
+it('drops an empty draft when a click moves focus to the page background',async()=>{
+ const user=userEvent.setup(),ui=renderInputRow(vi.fn(async()=>{}));
+ await user.click(ui.getByText('TO AGENT'));
+ await user.click(document.body);
+ expect(ui.row.dataset.state).toBe('rest');
+});
+
 it('keeps a rejected row submission open with its text and folds after a successful retry',async()=>{
  const submit=vi.fn().mockRejectedValueOnce(Error('Offline')).mockResolvedValue(undefined),user=userEvent.setup(),ui=renderInputRow(submit);
  const field=ui.getByRole('textbox',{name:'写给 Agent 的修改要求'});await user.click(field);await user.type(field,'Keep this draft{Enter}');
