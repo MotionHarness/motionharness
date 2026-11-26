@@ -228,6 +228,8 @@ export function WorkspaceShell({
     // An unavailable settings file must not stop the user from continuing.
     if (acknowledge) void acknowledge().catch(() => { pendingWelcome.current = acknowledge; });
   };
+  // Finishing a managed tutorial closes its project. Skipping only hides the tour.
+  const skipQuickStart = managedTutorial ? () => setQuickStart(null) : finishQuickStart;
   const activeTool=markerToolActive===true?'markers':markerToolActive===false&&selectedTool==='markers'?'select':selectedTool;
   const [assetTarget,setAssetTarget]=useState<{name?:string}>();
   const setActiveTool=(tool:string)=>{setSelectedTool(tool);if(tool!=='assets')setAssetTarget(undefined);onToolChange?.(tool);};
@@ -544,14 +546,14 @@ export function WorkspaceShell({
       {overlays}
       {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
       {quickStart === "welcome" && showQuickStart &&
-        <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={finishQuickStart} />}
+        <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={skipQuickStart} />}
       {quickStart === "overview" &&
         <StudioQuickStartOverview root={root} visible={showQuickStart} pro={!standard} dockOpen={dockOpen}
-          onNext={nextQuickStart} onSkip={finishQuickStart} />}
+          onNext={nextQuickStart} onSkip={skipQuickStart} />}
       {quickStart && quickStart !== "welcome" && quickStart !== "overview" &&
-        <StudioQuickStart root={root} step={quickStart} managedTutorial={managedTutorial} visible={showQuickStart}
+        <StudioQuickStart root={root} step={quickStart} visible={showQuickStart}
           notesAnchor={!dockOpen ? "notes-handle" : tab === "notes" ? "copy" : "notes-tab"}
-          focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={finishQuickStart} />}
+          focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={skipQuickStart} />}
     </main>
     </AssetCenterNavigation.Provider>
     </PreviewFullscreen.Provider>

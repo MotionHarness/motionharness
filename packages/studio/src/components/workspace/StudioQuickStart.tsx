@@ -8,10 +8,10 @@ import {useStudioI18n} from '../../lib/i18n.js';
 
 const steps={
  play:{number:'01',title:'预览视频',description:'点击播放或者拖动时间线，在Studio中预览视频'},
- write:{number:'02',title:'写下修改',description:'看到不满意的地方，可点击该输入框，使用AI标记功能输入你的提示词，写完按回车保存。AI标记的提示词自带视频时间属性，可指示Agent精确修改。'},
+ write:{number:'02',title:'写下修改',description:'看到不满意的地方，可点击该输入框，使用AI标记功能输入你的提示词，写完按回车保存。'},
  pick:{number:'03',title:'精确调整',description:'如果你想调整画面上的某些元素，可以使用「点选标记」。此时便可以对画面进行点选或拖选，并要求Agent只修改所选的点或区域。'},
- handoff:{number:'04',title:'交给 Agent',description:'保存后，可直接对负责当前工程的 Agent发送：「请读取工程中的 AI 标记，按评论逐项修改。」Agent会自主读取标记，并进行修改。我们还提供hook功能，支持的 Agent 会在你发送下一条消息时自动附上待处理标记。'},
- export:{number:'05',title:'收尾',description:'等待Agent修改完成，定稿时可点击右上角「导出」，也可指示Agent帮助你导出视频'},
+ handoff:{number:'04',title:'交给 Agent',description:'保存后，可直接发送给当前工程 Agent，它会自主读取标记，并进行修改。'},
+ export:{number:'05',title:'收尾',description:'工程结束后，点击导出即可存储视频文件。'},
 } as const;
 export type QuickStartStep=keyof typeof steps;
 export type QuickStartNotesAnchor='copy'|'notes-tab'|'notes-handle';
@@ -30,9 +30,9 @@ type Decoration={
 };
 
 /** These callouts leave the real editor controls in charge of pointer and keyboard input. */
-export function StudioQuickStartCallout({root,stage,step,selector,placement,visible,focusOnOpen,limitToDock,kicker,progress,heading,description,extra,nextLabel,decoration,onNext,onSkip}:CalloutProps&{
+export function StudioQuickStartCallout({root,stage,step,selector,placement,visible,focusOnOpen,limitToDock,kicker,progress,heading,description,nextLabel,decoration,onNext,onSkip}:CalloutProps&{
  stage:'overview'|'workflow';step:string;selector:string;placement:Placement;limitToDock?:boolean;
- kicker:string;progress:string;heading:string;description:string;extra?:string;nextLabel:string;decoration?:Decoration;
+ kicker:string;progress:string;heading:string;description:string;nextLabel:string;decoration?:Decoration;
 }){
  const {text}=useStudioI18n();
  const portal=useUiPortalContainer();
@@ -76,7 +76,7 @@ export function StudioQuickStartCallout({root,stage,step,selector,placement,visi
   <div id={copyId} className="studio-quick-start-copy" aria-live="polite">
    <div className="studio-quick-start-kicker"><span>{text(kicker)}</span><span>{progress}</span></div>
    <h2>{text(heading)}</h2>
-   <p>{text(description)}{extra}</p>
+   <p>{text(description)}</p>
   </div>
   <footer>
    <Button type="button" variant="ghost" size="sm" data-telemetry-id="studio.quick-start.skip" onClick={onSkip}>{text('跳过')}</Button>
@@ -85,13 +85,11 @@ export function StudioQuickStartCallout({root,stage,step,selector,placement,visi
  </section></CornerFrame></>,portal);
 }
 
-export function StudioQuickStart({step,notesAnchor,managedTutorial,...props}:CalloutProps&{step:QuickStartStep;notesAnchor:QuickStartNotesAnchor;managedTutorial?:boolean}){
+export function StudioQuickStart({step,notesAnchor,...props}:CalloutProps&{step:QuickStartStep;notesAnchor:QuickStartNotesAnchor}){
  const anchor=step==='handoff'?notesAnchor:step;
  const placement:Placement=anchor==='notes-tab'||anchor==='pick'?'bottom-start':anchor==='notes-handle'?'left':anchor==='export'?'bottom-end':'top-start';
  const {number,title,description}=steps[step];
- const {locale}=useStudioI18n();
- const practice = managedTutorial && step==='handoff' ? (locale==='en' ? ' For this practice project, you can continue without asking an Agent to make changes.' : ' 这是练习工程，不需要真的让 Agent 修改，直接继续即可。') : '';
  return <StudioQuickStartCallout {...props} stage="workflow" step={step} selector={'[data-quick-start-anchor="'+anchor+'"]'} placement={placement}
-  limitToDock={anchor==='copy'} kicker="操作指引" progress={number+' / 05'} heading={title} description={description} extra={practice}
+  limitToDock={anchor==='copy'} kicker="操作指引" progress={number+' / 05'} heading={title} description={description}
   nextLabel={step==='export'?'完成':'下一步'}/>;
 }

@@ -76,7 +76,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  t.after(()=>browser.close());
  const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'no-preference'});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
- const templateId='2ed196eb-23da-4d2b-8343-61dd17c93270', versionId='d4c93723-81e5-405d-9031-fb5a207332f3';
+ const templateId='T3mp9AbC', versionId='V4rs7EfG';
  const version={id:versionId,templateId,state:'published',createdAt:1,sourceSha256:'a'.repeat(64),manifestSha256:'b'.repeat(64),
   version:1,title:'固定版本雪景',description:'雪景',license:'MIT',attribution:'作者',projectType:'standard'};
  await page.route('**/api/hub/catalog*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
@@ -102,6 +102,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  const next=()=>zh.getByRole('button',{name:'下一步',exact:true}).click();
  await next();
  await step(page,{name:'write',heading:'写下修改',target:'write',skip:'跳过'});
+ assert.equal(await zh.locator('p').innerText(),'看到不满意的地方，可点击该输入框，使用AI标记功能输入你的提示词，写完按回车保存。');
  const compose=page.locator('[data-telemetry-id="markers.compose"]');
  await compose.fill('Tutorial-only mark');
  await compose.press('Enter');
@@ -114,9 +115,10 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await pick.click();
  await next();
  await step(page,{name:'handoff',heading:'交给 Agent',target:'copy',skip:'跳过'});
- assert.match(await zh.textContent(),/不需要真的让 Agent 修改/);
+ assert.equal(await zh.locator('p').innerText(),'保存后，可直接发送给当前工程 Agent，它会自主读取标记，并进行修改。');
  await next();
  await step(page,{name:'export',heading:'收尾',target:'export',skip:'跳过'});
+ assert.equal(await zh.locator('p').innerText(),'工程结束后，点击导出即可存储视频文件。');
  await zh.getByRole('button',{name:'完成',exact:true}).click();
  await page.getByRole('heading',{name:version.title,exact:true}).waitFor();
  assert.equal(await page.getByRole('textbox',{name:'你想怎么改？'}).inputValue(),'保留这次需求');
@@ -128,7 +130,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
 
  await page.getByRole('button',{name:'最近工程',exact:true}).click();
  await page.getByRole('heading',{name:'最近工程',exact:true}).waitFor();
- await page.getByRole('button',{name:'打开',exact:true}).click();
+ await page.getByRole('button',{name:/^打开工程 /}).filter({hasText:directory}).click();
  await ready(page);
  assert.equal(await welcome(page).count(),0);
  const newHome=await fixture.run('studio','home','--no-browser','--first-install');
@@ -136,13 +138,38 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await page.getByRole('button',{name:'工程菜单',exact:true}).click();
  await page.locator('[data-project-menu-group="help"]').press('ArrowRight');
  await page.getByRole('menuitem',{name:'快速上手',exact:true}).click();
- await ready(page);
- await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();
+ for(const stage of ['welcome','overview','workflow']){
+  await ready(page);
+  await welcome(page).waitFor();
+  const tutorialUrl=page.url();
+  let card=welcome(page);
+  if(stage==='overview'){
+   await card.getByRole('button',{name:'进入新手教程',exact:true}).click();
+   card=page.getByRole('region',{name:'认识 Studio',exact:true});
+  }else if(stage==='workflow'){
+   await visitOverview(page);
+   card=guide(page);
+  }
+  await card.getByRole('button',{name:'跳过',exact:true}).click();
+  await card.waitFor({state:'detached'});
+  assert.equal(await page.locator('.studio-quick-start-welcome,.studio-quick-start,.studio-quick-start-spotlight').count(),0);
+  const note='Skipped '+stage;
+  await compose.fill(note);
+  await compose.press('Enter');
+  await page.getByRole('tab',{name:'待处理 1',exact:true}).waitFor();
+  await page.getByRole('region',{name:'修改单',exact:true}).getByText(note,{exact:true}).waitFor();
+  assert.equal(page.url(),tutorialUrl,'skipping leaves the same editable project open');
+  if(stage!=='workflow'){
+   await page.getByRole('button',{name:'退出教程',exact:true}).click();
+   await page.getByRole('button',{name:'最近工程',exact:true}).click();
+   await page.getByRole('button',{name:'快速上手',exact:true}).click();
+  }
+ }
  await page.route('**/api/studio/welcome/acknowledge',route=>route.fulfill({status:409,json:{error:'Settings unavailable'}}),{times:1});
- await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
- await welcome(page).getByRole('alert').getByText('Settings unavailable').waitFor();
- await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
- await page.locator('.hub-heading h1').waitFor().catch(async error=>{throw new Error('Expected catalog after skipping: '+(await page.locator('body').innerText()).slice(0,400),{cause:error});});
+ await page.getByRole('button',{name:'退出教程',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:'Settings unavailable'}).waitFor();
+ await page.getByRole('button',{name:'重试退出',exact:true}).click();
+ await page.locator('.hub-heading h1').waitFor();
  assert.deepEqual(errors,[]);
 });
 
