@@ -10,6 +10,6 @@ export async function mountStandardHost(options: Parameters<typeof mountStandard
   return mountStandardStudio({ ...options,
     features: publication ? publicationPreviewFeatures : undefined,
     notice: publication ? '发布副本预览 · 只读' : undefined,
-    topbarActions: publication ? undefined : ({ busy }) => createElement(StudioProjectTopbar, { busy, templates: !demo }),
+    topbarActions: publication ? undefined : ({ busy, publishProject }) => createElement(StudioProjectTopbar, { busy, templates: !demo, publishProject }),
   }, props => demo || publication ? null : createElement(Fragment,null,createElement(ProjectHomeActions,props),createElement(SoftwareUpdateButton,props)), createProjectPublisher);
 }

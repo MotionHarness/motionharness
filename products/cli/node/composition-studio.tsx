@@ -98,10 +98,14 @@ export async function mountCompositionHost(options: { composition: Composition<a
         history.replaceState(null, '', state.projectEntry + '/' + location.search + location.hash);
     }, [state?.projectEntry]);
     const theme=state?.uiPreferences?.theme;
+    const publish=publishProject?()=>publishProject(async()=>{
+      if(!studio.current)throw new Error(locale==='en'?'Studio is still opening.':'Studio 正在打开。');
+      await studio.current.prepareProjectArchive();
+    }):undefined;
     return <>
       <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
         acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
-        topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo}/>}
+        topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}/>}
         hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
@@ -129,7 +133,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
         onProjectAction={demo?undefined:(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
         projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked}
           save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })}
-          publish={publishProject ? () => publishProject(prepare) : undefined}/>}
+          publish={publish}/>}
         exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
         />
       <StudioThemeProvider theme={theme} persist={false}>

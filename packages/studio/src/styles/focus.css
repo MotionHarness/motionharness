@@ -1,0 +1,36 @@
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+  /* Studio uses the control surface for focus, including shared controls in portals. */
+  :focus-visible {
+    outline-width: 0 !important;
+    --tw-ring-shadow: 0 0 transparent !important;
+    --tw-ring-offset-shadow: 0 0 transparent !important;
+    background-color: color-mix(in srgb, var(--studio-focus) 22%, var(--studio-panel)) !important;
+  }
+
+  :is(input, textarea, select, [role="combobox"]):focus-visible {
+    border-color: var(--studio-focus);
+  }
+
+  a:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: .22em;
+  }
+
+  [data-slot="timeline-range"]:focus-within > [data-slot="timeline-range-visible"] {
+    outline-width: 0 !important;
+    filter: brightness(1.25);
+  }
+
+  [data-marker-anchor="canvas"]:focus-visible [data-slot="marker-card-body"] {
+    box-shadow: inset 0 0 0 1.5px var(--mh-ui-focus);
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      forced-color-adjust: none;
+      background-color: Highlight !important;
+      color: HighlightText;
+      border-color: Highlight;
+    }
+  }
+}

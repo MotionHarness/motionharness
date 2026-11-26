@@ -50,7 +50,7 @@
  .studio-export-range-handle[data-edge="start"]{transform:translateX(-100%)}
  .studio-export-range-handle[data-edge="end"]{transform:none}
  .studio-export-range-handle:focus-visible,
- .studio-export-timeline:not([data-active="preview"]) .studio-export-scrubber:focus-visible .studio-export-cursor{outline:1px solid var(--studio-focus);outline-offset:2px}
+ .studio-export-timeline:not([data-active="preview"]) .studio-export-scrubber:focus-visible .studio-export-cursor{background-color:var(--studio-focus)}
  .studio-export-timeline[data-disabled]{opacity:.5}
  .studio-export-timeline[data-disabled] .studio-export-scrubber,.studio-export-range-handle:disabled{cursor:default}
  .studio-export-range-scale>span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}

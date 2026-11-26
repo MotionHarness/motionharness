@@ -15,6 +15,7 @@ import {representativeTime} from '../../studio/project-time-interval.js';
 import {markerColor,MARKER_COLORS} from './TimeMarkerLane.js';
 import {markerTone} from '../markers/MarkerToken.js';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
+import {collapseUndoSelection} from '../markers/text-undo.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import {MarkerTargetPicker} from './MarkerTargetPicker.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
@@ -195,7 +196,7 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
    <MarkerAttachmentStrip items={attachments} assetUrl={assetUrl} preview={preview} disabled={locked||busy||preparingAttachments} remove={index=>setAttachments(attachmentDraft.current.filter((_,at)=>at!==index))}/>
    {preparingAttachments&&<small role="status">{text('正在准备附件…')}</small>}
    {attachmentFeedback}
-   <Textarea data-telemetry-id="markers.text" id={notesId} ref={notesInput} aria-label={text('AI 标记评论')} placeholder={proEditing?(locale==='en'?'For example: make this title editable, keeping its current animation.':'例如：把这里的标题拆出来，方便改字和位置，保留原动画。'):text('说明希望 AI 修改的内容…')} value={notes} disabled={locked||busy} onChange={event=>setNotes(event.target.value)} onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length){event.preventDefault();addAttachments(files);}}}/>
+   <Textarea data-telemetry-id="markers.text" id={notesId} ref={notesInput} aria-label={text('AI 标记评论')} placeholder={proEditing?(locale==='en'?'For example: make this title editable, keeping its current animation.':'例如：把这里的标题拆出来，方便改字和位置，保留原动画。'):text('说明希望 AI 修改的内容…')} value={notes} disabled={locked||busy} onInput={collapseUndoSelection} onChange={event=>setNotes(event.target.value)} onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length){event.preventDefault();addAttachments(files);}}}/>
   </div>
   {marker.stale&&<p role="status">{text('素材已变化，请核对这个 AI 标记。')}</p>}{marker.projectionError&&<p role="status">{text(marker.projectionError)}</p>}
   {marker.timeSpace==='source'&&<div className="studio-marker-occurrences"><span>{text('工程中位置')}</span>{marker.occurrences.map((hit,index)=><Button data-telemetry-id="markers.occurrence" type="button" variant="ghost" size="sm" key={index} onClick={()=>select(representativeTime(hit))}>{displayMarkerSeconds(hit.start)}s{hit.end===hit.start?'':`–${displayMarkerSeconds(hit.end)}s`}</Button>)}</div>}

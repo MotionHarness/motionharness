@@ -5,6 +5,7 @@
  .studio-community-pill:hover>.studio-sun-dot{box-shadow:0 0 1px rgba(0,0,0,.35),0 0 12px rgba(255,106,26,.85)}
  .studio-template-group[data-slot="button-group"][data-variant="joined"]{--mh-ui-group-edge:var(--studio-line-2);background:rgb(var(--studio-neutral) / .025)}
  .studio-template-group[data-slot="button-group"]:is(:hover,:focus-within){--mh-ui-group-edge:var(--studio-line-3)}
+ .studio-template-menu[data-state="closed"]{animation:none;pointer-events:none}
  .studio-account-slot{display:flex;align-items:center}
  .studio-account-slot:empty{display:none}
  .studio-template-group :is(.studio-hub-account,.studio-template-community)[data-mh-button]{height:100%;min-height:0;color:var(--studio-ink);font:500 12px/1 var(--studio-sans)}

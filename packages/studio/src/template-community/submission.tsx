@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import {useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {autoUpdate, computePosition, flip, shift, size} from '@floating-ui/dom';
 import {ChevronDown, ShieldAlert} from 'lucide-react';
@@ -114,11 +115,12 @@ export function SubmissionPreparation({actions}: {actions?: (prompt: string) => 
   </section>;
 }
 
-export function SubmissionFields({value, onChange, disabled, authorName}: {
+export function SubmissionFields({value, onChange, disabled, authorName, showAuthorNameHint}: {
   value: SubmissionMetadata;
   onChange: (field: SubmissionField, value: string) => void;
   disabled?: boolean;
   authorName?: string | null;
+  showAuthorNameHint?: boolean;
 }) {
   const {t} = useCommunity();
   const licenseHint = useId(), rightsHint = useId();
@@ -126,7 +128,14 @@ export function SubmissionFields({value, onChange, disabled, authorName}: {
   return <>
     <label>{t('模板标题')}<Input data-telemetry-id="studio.community.submission.title" value={value.title} maxLength={160} required disabled={disabled} onChange={event => onChange('title', event.target.value)}/></label>
     <label>{t('模板描述')}<Textarea data-telemetry-id="studio.community.submission.description" value={value.description} maxLength={4000} rows={4} disabled={disabled} onChange={event => onChange('description', event.target.value)}/></label>
-    {authorName && <p className="hub-author">{t('作者署名')} <strong>{authorName}</strong></p>}
+    {(authorName || showAuthorNameHint) && <p className="hub-author">{t('作者署名')}{' '}
+      {showAuthorNameHint ? <TooltipProvider delayDuration={300}><Tooltip>
+        <TooltipTrigger asChild>
+          <strong tabIndex={0}>{authorName ?? t(authorName === null ? '未设置' : '正在读取作者署名…')}</strong>
+        </TooltipTrigger>
+        <TooltipContent>{t('请在个人资料中修改')}</TooltipContent>
+      </Tooltip></TooltipProvider> : <strong>{authorName}</strong>}
+    </p>}
     <div className="hub-license">
       <PanelSection defaultOpen={false} title={<span className="hub-license-summary">
         <span>{t('许可')}</span><small>{license || t('默认 MIT')}</small>

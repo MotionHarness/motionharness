@@ -10,7 +10,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   color-scheme: dark;
   font: 14px/1.55 var(--studio-sans);
 }
-.mh-home :is(button, a, summary):focus-visible { outline: 2px solid var(--hub-accent-hot); outline-offset: 3px; }
 .home-top {
   position: sticky;
   top: 0;
@@ -173,6 +172,21 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .publish-rail .home-actions { align-items: center; }
 .publish-rail .home-actions [data-slot="button"] { white-space: normal; text-align: start; }
 .publish-rail [data-slot="button"][data-variant="default"]:disabled { color: var(--hub-quiet); background: var(--hub-well); border-color: var(--hub-line); box-shadow: none; }
+.publish-progress { container: publish-progress / inline-size; display: grid; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hub-line); }
+.publish-progress ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 0; margin: 0; list-style: none; }
+@container publish-progress (min-width: 690px) {
+  .publish-progress ol { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@container publish-progress (max-width: 320px) {
+  .publish-progress ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.publish-progress li { display: flex; align-items: center; gap: 6px; color: var(--hub-quiet); font-size: 12px; }
+.publish-step-icon { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--hub-well); }
+.publish-progress li[data-stage="done"] .publish-step-icon { color: var(--hub-ok); }
+.publish-progress li[aria-current="step"] { color: var(--hub-ink); font-weight: 600; }
+.publish-progress li[aria-current="step"] .publish-step-icon { background: var(--hub-accent-hot); color: #15100b; }
+.publish-progress li[data-stage="failed"] .publish-step-icon { background: var(--hub-danger, #fa867c); }
+.publish-progress p { margin: 0; }
 .publish-review { padding-top: 12px; border-top: 1px solid var(--hub-line); }
 .publish-review > [data-telemetry-id="studio.home.publish.submit"] { width: 100%; }
 

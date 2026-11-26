@@ -86,6 +86,6 @@
  .studio-agent-point[data-slot="button"]:is([aria-pressed="true"],[data-held])::before{--mh-ui-rim-a:rgb(255 249 237 / .92),rgb(255 201 149 / .36) 58%;--mh-ui-rim-b:rgb(255 243 227 / .78),rgb(255 191 127 / .29) 56%}
  .studio-agent-point[data-slot="button"]:is(:hover,[aria-pressed="true"],[data-held]) .studio-agent-point-glyph{filter:none}
  :scope.studio-view-controls[data-studio-canvas-tools] [data-slot="slider"] [data-slot="slider-thumb"]{box-shadow:0 0 0 1px var(--studio-glass-edge)}
- :scope.studio-view-controls[data-studio-canvas-tools] [data-slot="slider"]:is(:hover,:focus-within) [data-slot="slider-thumb"]{background:var(--studio-ink);box-shadow:0 0 0 1px var(--studio-focus)}
+ :scope.studio-view-controls[data-studio-canvas-tools] [data-slot="slider"]:is(:hover,:focus-within) [data-slot="slider-thumb"]{background:var(--studio-ink)}
  :scope.studio-view-controls[data-studio-canvas-tools] [data-slot="slider-thumb"]:focus-visible{outline:2px solid var(--studio-focus);outline-offset:2px}
 }

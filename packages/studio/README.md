@@ -434,8 +434,9 @@ and time-remap speed points, with relative spacing preserved for multi-key drags
 
 Tracks and motion curves share one timeline header, layer list, search/filter,
 property disclosure, selection, vertical scroll, horizontal zoom/scroll and snapping
-settings. Switching modes replaces only the right-hand display. Temporary search
-results have matching curve controls; curve visibility choices survive mode switches.
+settings. Switching modes replaces only the right-hand picture display. The audio
+section stays below it with its original grouping, order, waveform and clip controls.
+Temporary search results have matching curve controls; curve visibility choices survive mode switches.
 Curve value-axis fitting and easing presets remain specific to the curve display.
 
 Previous/next controls in the shared timeline heading follow selected layers,

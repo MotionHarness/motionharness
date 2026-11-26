@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
+import { ArrowLeft, Check, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
 import { ActionBar } from '@motionharness/ui/action-bar';
 import { Button } from '@motionharness/ui/button';
 import { CornerFrame } from '@motionharness/ui/decoration';
 import { FieldGroup } from '@motionharness/ui/field';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import { MarkerCard } from '@motionharness/studio/local';
-import { CoreCreatorApplicationLink, SubmissionFields, SubmissionPreparation, SubmissionTarget, SubmissionStatus, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
+import { SubmissionFields, SubmissionPreparation, SubmissionTarget, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import type {StudioCommunityClient} from './studio-community-client.js';
 import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
 import { PublicationPreview } from './studio-home-publication-preview.js';
@@ -32,16 +32,66 @@ function bytes(value:number) {
   return value < 1024 ? value+' B' : value < 2**20 ? (value/1024).toFixed(1)+' KiB' : (value/2**20).toFixed(2)+' MiB';
 }
 
+const submissionProgress: Record<SubmissionState, {step:number; message:[string,string]; failed?:boolean}> = {
+  uploading: {step:2, message:['投稿包上传尚未完成，可以继续上传。','The upload is incomplete. You can resume it.']},
+  processing: {step:3, message:['投稿包已上传，系统正在处理。检查通过后会进入人工审核。','The package is uploaded. It will enter manual review after the system checks pass.']},
+  pending_review: {step:4, message:['系统处理完成，正在等待人工审核。','System checks passed. The template is awaiting manual review.']},
+  published: {step:5, message:['审核通过，模板已发布。','Review passed. The template is published.']},
+  rejected: {step:4, failed:true, message:['未通过审核。请查看审核原因后准备新版本。','Review did not pass. Read the review notes before preparing a new version.']},
+  failed: {step:3, failed:true, message:['系统处理失败。请查看下方的错误信息。','System checks failed. See the error details below.']},
+  cancelled: {step:5, message:['投稿已取消。','Submission cancelled.']},
+};
+
+function PublicationProgress({copy, preparing, uploading, resuming, lockedPackage, submission}: {
+  copy:Copy;
+  preparing:boolean;
+  uploading:boolean;
+  resuming:boolean;
+  lockedPackage:boolean;
+  submission?:Submission;
+}) {
+  const steps = [
+    copy('整理工程','Prepare project'),
+    copy('核对资料与预览','Review details'),
+    copy('上传投稿包','Upload'),
+    copy('系统处理','System checks'),
+    copy('人工审核','Manual review'),
+    copy('发布结果','Result'),
+  ];
+  const state = submission?.state;
+  const remote = state ? submissionProgress[state] : undefined;
+  const readyToUpload = uploading || resuming || lockedPackage;
+  const current = remote?.step ?? (preparing ? 0 : readyToUpload ? 2 : 1);
+  const message = remote ? copy(...remote.message)
+    : uploading ? copy('正在上传投稿包。','Uploading the submission package.')
+    : resuming ? copy(...submissionProgress.uploading.message) : undefined;
+  return <div className="publish-progress">
+    <ol aria-label={copy('投稿流程','Submission progress')}>
+      {steps.map((label, index) => {
+        const done = index < current && state !== 'cancelled';
+        return <li key={label} aria-current={index === current ? 'step' : undefined}
+          data-stage={done ? 'done' : index === current ? remote?.failed ? 'failed' : 'current' : 'pending'}>
+          <span className="publish-step-icon" aria-hidden="true">{done ? <Check size={13}/> : index + 1}</span>
+          <span>{label}</span>
+          {done && <span className="sr-only">{copy('已完成','Completed')}</span>}
+        </li>;
+      })}
+    </ol>
+    {message && <p role="status">{message}</p>}
+  </div>;
+}
+
 export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, requireAccount}: {
   draftId:string;openDraft(id:string):void;request:HomeRequest;client:StudioCommunityClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
   requireAccount():void;
 }) {
-  const {t,locale,siteOrigin} = useCommunity();
+  const {t,locale} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
   const [drafts,setDrafts] = useState<Draft[]>();
   const [source,setSource] = useState('');
   const [metadata,setMetadata] = useState<Metadata>();
   const [pending,setPending] = useState('');
+  const [uploading,setUploading] = useState(false);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [retry,setRetry] = useState(0);
@@ -173,7 +223,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     });
   const status = (label:string, operation:'status'|'retry'|'submit') => {
     if (!scope.accountId) {requireAccount();return;}
-    if (!draft) return;
+    if (!draft || busy.current) return;
+    if (operation === 'submit') setUploading(true);
     void run(label,async(valid,current) => {
       try {
         const result = await request<Draft>('publish/'+operation,{
@@ -188,7 +239,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         }
         throw cause;
       }
-    },true);
+    },true).finally(() => {if (active.current && operation === 'submit') setUploading(false);});
   };
   const edit = (key:keyof Metadata, value:string) => {
     if (!metadata||!draft) return;
@@ -283,6 +334,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const unconfirmedTarget = Boolean(target && !selectedTemplate);
   const blockedTarget = unconfirmedTarget && !resuming;
   const submittedLicense = submission?.license ?? (resuming ? draft.submissionAttempt?.license : undefined);
+  const progress = <PublicationProgress copy={copy} preparing={preparing} uploading={uploading} resuming={resuming}
+    lockedPackage={Boolean(frozen && !modified && required)} submission={submission}/>;
 
   return <section className={preparing ? "home-stack publish-workspace publish-workspace--preparing" : "home-stack publish-workspace"}>
     <header className="publish-heading">
@@ -302,6 +355,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       <Button data-telemetry-id="studio.home.publish.retry-project" variant="outline" onClick={() => setRetry(value=>value+1)}>{copy('重试','Retry')}</Button>
     </div>}
     {preparing ? <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-preparation-page">
+      {progress}
       <SubmissionPreparation actions={prompt => <>
         {waiting ? <div className="home-stack publish-marker-handoff" aria-live="polite">
           <div className="studio-note-head publish-marker-status">
@@ -370,7 +424,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-details">
       <h2>{copy('投稿资料','Submission details')}</h2>
       <FieldGroup asChild variant="inset"><form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
-        <SubmissionFields value={{...metadata, license: submittedLicense ?? metadata.license}} onChange={edit} disabled={locked} authorName={submission ? submission.authorName : publicName}/>
+        <SubmissionFields value={{...metadata, license: submittedLicense ?? metadata.license}} onChange={edit} disabled={locked}
+          authorName={submission ? submission.authorName : publicName} showAuthorNameHint={!submission && Boolean(scope.accountId)}/>
         {!submission && <>
           <SubmissionTarget target={target} options={availableTemplates?.items??[]} disabled={locked}
             unconfirmed={unconfirmedTarget} onChange={value=>edit('templateId',value)}/>
@@ -388,6 +443,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     </section></CornerFrame>
     </div><CornerFrame asChild tone="neutral" surface><aside className="home-panel home-stack publish-rail">
       <h2>{submission || resuming ? copy('投稿状态','Submission status') : copy('发布预览','Publishing preview')}</h2>
+      {progress}
       <PublicationPreview key={draft.id} draft={draft}
         allowed={!submission && !resuming} disabled={locked}
         freezeAllowed={Boolean(verification && !modified && required && !blockedTarget && !overLimit)}
@@ -395,10 +451,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <section className="home-stack publish-review">
       {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {bytes(frozen.packageBytes)}</p>}
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
-      {!submission && publicName === null && <p><a className="hub-text-link" href={new URL('/account/',siteOrigin).href} target="_blank" rel="noreferrer">{copy('设置公开作者名','Set your public author name')}</a></p>}
       {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
-        <p role="status"><SubmissionStatus state={submission.state}/>{submission.job?.phase && ` · ${submission.job.phase}`}</p>
         {submission.job?.errorCode && <p role="alert">{submission.job.errorCode}</p>}
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
         {!!submission.diagnostics?.length&&<details><summary>{copy('构建诊断','Build diagnostics')}</summary><ul>{submission.diagnostics.map((item,index)=><li key={index}>{item.phase} · {item.code}{item.message?' · '+item.message:''}</li>)}</ul></details>}
@@ -413,7 +467,6 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           },true)}>{copy('准备新版本','Prepare a new version')}</Button>}
         <div className="home-actions"><Button data-telemetry-id="studio.home.publish.refresh-status" variant="outline" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在读取审核状态…','Checking review status…'),'status')}><RefreshCw/>{copy('刷新状态','Refresh status')}</Button>
           {(submission.state==='uploading'||submission.job?.retryable) && <Button data-telemetry-id="studio.home.publish.retry-submission" disabled={Boolean(pending)||!scope.accountId||blockedByOwner} onClick={()=>status(copy('正在重试同一投稿…','Retrying the same submission…'),'retry')}>{copy('重试投稿','Retry submission')}</Button>}</div>
-        {['processing','pending_review','published','rejected'].includes(submission.state) && <div className="home-actions"><CoreCreatorApplicationLink/></div>}
       </> : <Button data-telemetry-id="studio.home.publish.submit" disabled={Boolean(pending)||!scope.accountId||blockedByOwner||(!resuming&&(modified||!frozen||!required||blockedTarget||publicName===null))} onClick={()=>status(copy('正在上传经验证的投稿包…','Uploading the validated package…'),'submit')}>{resuming?copy('恢复同一投稿','Resume the same submission'):copy('上传并提交人工审核','Upload and submit for manual review')}</Button>}
     </section>
     </aside></CornerFrame></div></>}

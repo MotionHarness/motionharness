@@ -2,7 +2,7 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { defineComponent, defineComposition, discoverComposition, field, type InstanceReference } from '@motionharness/sdk';
+import { defineAudioComponent, defineComponent, defineComposition, discoverComposition, field, type InstanceReference } from '@motionharness/sdk';
 import { applyCompositionBatch } from '@motionharness/core/composition-commands';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
@@ -10,6 +10,7 @@ import { createProjectSession, type ProjectSession, type ProjectState } from '..
 import { createOperationTransport } from '../src/studio/transport.js';
 import { directRuntime } from './fixtures/work-runtime.js';
 
+const referenceAudio = 'UklGRoQAAABXQVZFZm10IBAAAAABAAEAgLsAAAB3AQACABAAZGF0YWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const projects: ProjectSession[] = [];
 beforeEach(() => {
   vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
@@ -37,13 +38,15 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); projects.splice(0).forEach(project => project.dispose()); vi.restoreAllMocks(); vi.unstubAllGlobals(); for(const proto of [HTMLElement.prototype,SVGElement.prototype]) for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture']) delete (proto as any)[name]; delete (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView; });
 
-function fixture(standard: boolean, animated = false, count = 4) {
+function fixture(standard: boolean, animated = false, count = 4, withAudio = false) {
   const Box = defineComponent({ id: 'box', parameters: animated ? {
     x: field.number({ label: 'Horizontal position', default: 0, animatable: true,
       defaultAnimation: { keyframes: [{ time: 15, value: 0 }, { time: 20, value: 100 }] } }),
     opacity: field.number({label:'Opacity',default:1,animatable:true,defaultAnimation:{keyframes:[{time:15,value:1},{time:20,value:.5}]}}),
   } : {}, component: () => null });
+  const Sound = defineAudioComponent({ id: 'reference-audio', asset: { $asset: '62cb62f908dda3d5e75781db340f89ccac66add9c9c20aa877ae1ef04297ac2b', kind: 'audio', name: 'reference.wav' } });
   const Root = defineComponent({ id: 'root', parameters: {
+    ...(withAudio ? { sound: field.component({ label: 'Reference audio', component: Sound }) } : {}),
     boxes: field.componentList({ label: 'Boxes', component: Box, initialItems: Array.from({ length: count }, () => ({})) }),
   }, component: () => null, ...(standard ? { controls: { quick: { label: 'Quick', placement: 'standard' as const, parameters: [], component: () => <p>Quick controls</p> } } } : {}) });
   const composition = defineComposition({ id: 'canvas-navigation', component: Root, width: 1200, height: 800, duration: 30, fps: 30 });
@@ -52,7 +55,7 @@ function fixture(standard: boolean, animated = false, count = 4) {
   const calls: {path: string; body?: any}[] = [];
   const project = createProjectSession({ id: 'canvas-navigation', pollInterval: 60000,
     transport: createOperationTransport(async <T,>(path: string, body?: unknown) => { calls.push({path, body}); if(path==='batch'){state={...state,document:applyCompositionBatch(state.document,schema,body as Parameters<typeof applyCompositionBatch>[2])};return state as T;} return (path.startsWith('state') ? state : path === 'studio/report' ? { command: null } : {}) as T; }),
-    content: { loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }), assetUrl: () => '', downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
+    content: { loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }), assetUrl: () => 'data:audio/wav;base64,' + referenceAudio, downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
   });
   projects.push(project);
   return { project, document, calls, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
@@ -90,6 +93,29 @@ it('keeps one timeline and active search/filter controls while switching the rig
   expect(rowsOf(timeline).filter(id => f.ids.includes(id!))).toEqual([f.ids[0]]);
   expect(timeline.querySelector('[data-telemetry-id="layers.search.open"]')?.getAttribute('data-active')).toBe('true');
   expect(JSON.stringify(f.document)).toBe(before);
+});
+
+it('keeps the same ordered picture tracks and independent audio section across curve mode', async () => {
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(Buffer.from(referenceAudio, 'base64'))));
+  const f = fixture(false, true, 4, true);
+  const view = render(<Studio project={f.project} locale="en"/>);
+  await waitFor(() => expect(timelineOf(view.container)?.querySelector('[data-pro-audio]')).toBeTruthy());
+  const timeline = timelineOf(view.container);
+  const picture = timeline.querySelector('.studio-timeline-surfaces')!;
+  const audio = timeline.querySelector('[data-pro-audio]')!;
+  const pictureRows = [...picture.querySelectorAll('[data-timeline-instance]')].map(row => row.getAttribute('data-timeline-instance'));
+  const group = audio.querySelector<HTMLButtonElement>('[data-audio-owner] > button')!;
+  fireEvent.click(group);
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  toggleCurve(view.container);
+  expect(timeline.hasAttribute('data-curve-mode')).toBe(true);
+  expect(timeline.querySelector('[data-pro-audio]')).toBe(audio);
+  expect(picture.nextElementSibling).toBe(audio);
+  expect([...picture.querySelectorAll('[data-timeline-instance]')].map(row => row.getAttribute('data-timeline-instance'))).toEqual(pictureRows);
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  toggleCurve(view.container);
+  expect(timeline.querySelector('[data-pro-audio]')).toBe(audio);
+  expect(group.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('keeps temporary search results and their curve controls in the shared list', async () => {

@@ -10,6 +10,7 @@ import {MarkerAttachmentPicker,MarkerAttachmentStrip,type MarkerAttachmentAccess
 import {MarkerCard} from '../markers/MarkerCard.js';
 import {MarkerTypePicker} from '../markers/MarkerTypePicker.js';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
+import {collapseUndoSelection} from '../markers/text-undo.js';
 import {MarkerOption} from '../markers/MarkerOption.js';
 import {useTimelineLink,draftMark} from './useTimelineLink.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
@@ -91,7 +92,7 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
  return <textarea ref={field} rows={1} className="studio-agent-text" data-telemetry-id="markers.compose" aria-label={text(label)}
   placeholder={placeholder} value={value} disabled={locked||busy} spellCheck={false}
   onFocus={onFocus} onBlur={onBlur}
-  onChange={event=>setValue(event.target.value)}
+  onInput={collapseUndoSelection} onChange={event=>setValue(event.target.value)}
   onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length){event.preventDefault();void add(files);}}}
   onKeyDown={event=>{
    if(event.nativeEvent.isComposing)return;

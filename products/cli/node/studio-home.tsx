@@ -388,7 +388,12 @@ export function StudioHome({request}: {request:HomeRequest}) {
         <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
         {auth.status==='signed_in' ? <>
           <p>{auth.user?.displayName || auth.user?.id}</p>
-          <Button data-telemetry-id="studio.home.sign-out" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('退出登录','Sign out')}</Button>
+          <div className="home-actions">
+            <Button asChild data-telemetry-id="studio.home.account.settings" variant="outline">
+              <a href={new URL('/account/',site).href} target="_blank" rel="noopener noreferrer">{copy('账户设置','Account settings')}<ArrowUpRight aria-hidden="true" size={14}/></a>
+            </Button>
+            <Button data-telemetry-id="studio.home.sign-out" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('退出登录','Sign out')}</Button>
+          </div>
         </> : auth.status==='authorization_pending' ? <>
           <p role="status">{copy('等待在浏览器确认授权…','Waiting for authorization in the browser…')}</p>
           {auth.userCode && <p>{copy('设备代码','Device code')}: <code>{auth.userCode}</code></p>}

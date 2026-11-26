@@ -66,7 +66,7 @@
   background:var(--studio-orange);box-shadow:0 0 0 1px var(--studio-bg)}
  .studio-playback-thumb::after{content:"";width:2px;height:7px;border-radius:1px;background:#fff0dc}
  .studio-playback-scrubber:active:not([aria-disabled="true"]) .studio-playback-thumb{background:var(--studio-orange-hot)}
- .studio-playback-scrubber:focus-visible .studio-playback-thumb{outline:2px solid var(--studio-focus);outline-offset:2px}
+ .studio-playback-scrubber:focus-visible .studio-playback-thumb{background-color:var(--studio-focus)}
 }
 
 /* Standard shares Pro’s ruler placement, then shows the scene and its sound. */

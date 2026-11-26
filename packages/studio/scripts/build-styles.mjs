@@ -25,6 +25,7 @@ const output=[
  ...await Promise.all(panels.map(read)),
  `@scope ([data-studio-shell]) to ([data-mh-scene]) {\n${workspace}\n}`,
  ...await Promise.all(surfaces.map(read)),
+ await read('focus'),
 ];
 await writeFile(resolve(root,'dist/studio.css'),output.join('\n'));
 await writeFile(resolve(root,'dist/view.css'),await read('view'));

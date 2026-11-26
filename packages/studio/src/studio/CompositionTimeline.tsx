@@ -201,7 +201,7 @@ export function CompositionTimeline({
   });
   const navigation = useTimelineNavigation({ view:current, locked:locked||labelsOnly||!active, coordinateElement:ruler, contextKey, seek:seekTimeline, operation });
   const [snapFrames,setSnapFrames]=useState(false);
-  const timing = useTimelineRanges({document,schema,view:current,snapFrames,context:`${contextKey}:${time}`,locked:locked||labelsOnly||curveMode||!active,select:selectInstance,commit:commitTiming,preview:previewTiming});
+  const timing = useTimelineRanges({document,schema,view:current,snapFrames,context:`${contextKey}:${time}`,locked:locked||labelsOnly||!active,select:selectInstance,commit:commitTiming,preview:previewTiming});
   const shown = timing.shown===document?(previewDocument??document):timing.shown;
   const pendingMove = timing.move ?? (previewDocument ? previewMove : undefined);
   const rangeMove = pendingMove?.document === document && pendingMove.schema === schema ? pendingMove : undefined;
@@ -223,7 +223,7 @@ export function CompositionTimeline({
     marquee.cancel();
     if (!keyCommit.isPending()) gestureChanged.current?.(false);
   };
-  const keyCommit = useTimelineDragCommit({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||curveMode||!active,
+  const keyCommit = useTimelineDragCommit({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||!active,
     clear,error:cause=>setLayerError(cause instanceof Error?cause.message:String(cause))});
   const commitPending = keyCommit.pending;
   const selectedKeySignature=selectedKeys?.length?JSON.stringify(selectedKeys):'';
@@ -304,12 +304,12 @@ export function CompositionTimeline({
   const temporaryInstances = useMemo(() => new Set(searching ? hiddenInstances : []), [searching, hiddenSignature]);
   const structuralRows = useMemo(() => {
     const candidates = timelineRows(shownAnimation, schema, expanded, displayHidden, shownAnimation.layerOrder);
-    const displayed=audioResources&&!labelsOnly&&!curveMode?candidates.filter(row=>!row.audio):candidates;
+    const displayed=audioResources&&!labelsOnly?candidates.filter(row=>!row.audio):candidates;
     if (!searching) return displayed;
     return displayed.filter(row => search.result.included.has(row.instanceId) && (!row.property ||
       search.result.matches.has(row.instanceId) && (!search.result.propertyMatches.has(row.instanceId) ||
         row.markers.some(marker => search.result.propertyMatches.get(row.instanceId)!.has(keyframeTrackIdentity(marker.members[0]))))));
-  }, [shownAnimation, schema, expanded, hiddenSignature, searching, search.result,audioResources,labelsOnly,curveMode]);
+  }, [shownAnimation, schema, expanded, hiddenSignature, searching, search.result,audioResources,labelsOnly]);
   const navigationKeys = navigationKeyframes(allKeys.filter(key => searching
     ? search.result.matches.has(key.instanceId) && (!search.result.propertyMatches.has(key.instanceId) || search.result.propertyMatches.get(key.instanceId)!.has(keyframeTrackIdentity(key)))
     : !hiddenInstances.includes(key.instanceId)), (selectedInstances.length ? [] : selectedReferences ?? allKeys.filter(key => selectedKeys?.includes(key.keyframeId))), selectedInstances, current.duration);
@@ -384,7 +384,7 @@ export function CompositionTimeline({
   const canMoveInstance=(instanceId:string)=>movableInstances.has(instanceId);
   // Rows depend on display state. All gestures use one port updated only after
   // commit, so time-only renders refresh commands without repainting controls.
-  const keyPointer = useTimelinePointerDrag({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||curveMode||!active,
+  const keyPointer = useTimelinePointerDrag({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||!active,
     cancel:clear,
     move(event) {
       const active = drag.current;
@@ -599,7 +599,7 @@ export function CompositionTimeline({
       {layerDrag && <p className="studio-layer-drag-status" role="status" data-blocked={layerDrag.blocked||undefined}>{text(layerDrag.blocked?layerError||"只能拖到同组图层，不能改变所属组":"拖到高亮图层调整前后顺序；Esc 取消")}</p>}
       {timing.error&&<p role="alert" className="studio-field-error">{text(timing.error)}</p>}
       {layerError&&<p role="alert" className="studio-field-error">{text(layerError)}</p>}
-      <div className="studio-timeline-surfaces"><div className="studio-timeline-tracks">
+      <div className="studio-timeline-track-area"><div className="studio-timeline-surfaces"><div className="studio-timeline-tracks">
       <div className="studio-timeline-ruler-row">
         <div className="studio-timeline-heading studio-timeline-label-resizer">
           <span>{text(curveMode||labelsOnly?"图层 / 曲线":audioResources?"画面 / 素材":"图层 / 关键帧")}</span>
@@ -646,15 +646,21 @@ export function CompositionTimeline({
           labelsOnly={labelsOnly} curveCheckbox={curveMode?curveDisplay.checkbox:curveCheckbox} curveLegend={curveMode?curveDisplay.legend:curveLegend} owners={owners} movableInstances={movableInstances}
           locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           layerDrag={layerDrag} dropLineRow={dropLineRow} dropAfter={dropAfter} ranges={shownRanges} rangeMove={rangeMove}
-          rangeDisabled={commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={commitPending||timing.pending}
-          draggingRange={timing.draggingId} keysDisabled={timing.pending||timing.active||Boolean(previewDocument)}/>
+          rangeDisabled={curveMode||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={curveMode||commitPending||timing.pending}
+          draggingRange={timing.draggingId} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
         {!rows.length && (
           <p className="studio-field-description">
             {text(searching ? "没有匹配的图层，试试其他关键词或清除筛选。" : "在图层面板勾选要显示的对象。")}
           </p>
         )}
       </div>
-      {!labelsOnly&&!curveMode&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
+      </div>
+      {renderGraph&&<Activity mode={active&&curveMode?'visible':'hidden'}><div className="studio-timeline-curve-surface">
+        {renderGraph({view:current,curves:curveDisplay.curves,selection:curveDisplay.selection,snapFrames,revealKey:key=>setCurveReveal({contextKey,target:{...key,nearest:true,centerTime:false}}),
+          snapTargets:keys=>keyframeSnapTargets(allKeys,keys,shownRanges.values(),time,current.duration)})}
+      </div></Activity>}
+      </div>
+      {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined}
         renderDetails={id=><TimelineRowsView rows={timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id)}
@@ -662,11 +668,6 @@ export function CompositionTimeline({
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           dropAfter={false} ranges={shownRanges} rangeMove={rangeMove} rangeDisabled={commitPending||timing.pending||!commitTiming} rangeSelectionDisabled={commitPending||timing.pending} keysDisabled={timing.pending||timing.active||Boolean(previewDocument)}
           renderRetime={renderRetime} renderInstanceMarkers={renderVisibleMarkers} soloIds={soloIds}/>} />}
-      </div>
-      {renderGraph&&<Activity mode={active&&curveMode?'visible':'hidden'}><div className="studio-timeline-curve-surface">
-        {renderGraph({view:current,curves:curveDisplay.curves,selection:curveDisplay.selection,snapFrames,revealKey:key=>setCurveReveal({contextKey,target:{...key,nearest:true,centerTime:false}}),
-          snapTargets:keys=>keyframeSnapTargets(allKeys,keys,shownRanges.values(),time,current.duration)})}
-      </div></Activity>}
       </div>
       <PointerMenu keyframes point={surfaceMenu} close={()=>setSurfaceMenu(undefined)}>
         {surfaceMenu&&<TimelineMenuTime time={surfaceMenu.time} fps={document.settings.fps}/> }

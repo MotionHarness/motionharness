@@ -214,7 +214,7 @@
  .studio-layer-drag-handle:not(:disabled):is(:hover,:focus-visible,:active)>svg{filter:drop-shadow(0 0 3px var(--studio-adjust-glow))}
  .studio-timeline-key:not(:disabled):hover>i{border-color:var(--studio-key-active-edge);box-shadow:0 0 5px var(--studio-adjust-glow)}
  .studio-timeline-key:focus-visible{outline:none}
- .studio-timeline-key:focus-visible>i{outline:2px solid var(--studio-focus);outline-offset:2px}
+ .studio-timeline-key:focus-visible>i{background:var(--studio-focus);border-color:var(--studio-focus)}
  .studio-timeline-key:disabled{opacity:.45;cursor:default}
  .studio-timeline-label-resizer>.studio-divider:is(:hover,:focus-visible,:active){background:transparent;opacity:1}
  .studio-timeline-label-resizer>.studio-divider:is(:hover,:focus-visible,:active)::after{background:var(--studio-adjust-accent);box-shadow:0 0 7px var(--studio-adjust-glow)}
@@ -328,13 +328,14 @@
 
 /* Value graph replaces the keyframe lanes, sharing their horizontal time scale. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
- .studio-timeline-surfaces{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);align-items:start;min-height:calc(var(--timeline-viewport-height,220px) - 13px)}
- .studio-timeline-tracks{grid-column:1/-1;grid-row:1;min-width:0;min-height:calc(var(--timeline-viewport-height,220px) - 13px)}
- .studio-timeline-curve-surface{grid-column:2;grid-row:1;position:sticky;top:32px;margin-top:32px;height:calc(var(--timeline-viewport-height,220px) - 45px);min-height:80px;min-width:0;z-index:2}
- .studio-timeline[data-curve-mode] .studio-timeline-lane,.studio-timeline[data-curve-mode] .studio-timeline-retime{visibility:hidden;pointer-events:none}
- .studio-timeline[data-curve-mode] .studio-timeline-track-heading{grid-template-columns:12px 21.6px minmax(0,1fr) 23.76px}
- .studio-timeline[data-curve-mode] .studio-timeline-row[data-property-row]>.studio-timeline-track-heading{grid-template-columns:12px minmax(0,1fr);gap:8px}
- .studio-timeline[data-curve-mode] .studio-timeline-row[data-audio-row]>.studio-timeline-track-heading{grid-template-columns:12px 21.6px minmax(0,1fr) 52px}
+ .studio-timeline-track-area{display:flex;flex-direction:column;min-height:calc(var(--timeline-viewport-height,220px) - 13px)}
+ .studio-timeline-surfaces{flex:1 0 auto;display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);align-items:start}
+ .studio-timeline-tracks{grid-column:1/-1;grid-row:1;min-width:0}
+ .studio-timeline-curve-surface{grid-column:2;grid-row:1;position:sticky;align-self:stretch;top:32px;margin-top:32px;contain:size;max-height:calc(var(--timeline-viewport-height,220px) - 45px);min-height:80px;min-width:0;z-index:2}
+ .studio-timeline[data-curve-mode] .studio-timeline-surfaces :is(.studio-timeline-lane,.studio-timeline-retime){visibility:hidden;pointer-events:none}
+ .studio-timeline[data-curve-mode] .studio-timeline-surfaces .studio-timeline-track-heading{grid-template-columns:12px 21.6px minmax(0,1fr) 23.76px}
+ .studio-timeline[data-curve-mode] .studio-timeline-surfaces .studio-timeline-row[data-property-row]>.studio-timeline-track-heading{grid-template-columns:12px minmax(0,1fr);gap:8px}
+ .studio-timeline[data-curve-mode] .studio-timeline-surfaces .studio-timeline-row[data-audio-row]>.studio-timeline-track-heading{grid-template-columns:12px 21.6px minmax(0,1fr) 52px}
  .studio-graph-checkbox{appearance:none;flex:none;width:12px;height:12px;margin:0 0 0 3px;border:1px solid var(--studio-border);border-radius:2px;background:var(--studio-recess);cursor:pointer;display:grid;place-items:center}
  .studio-graph-checkbox:checked,.studio-graph-checkbox:indeterminate{background:var(--studio-focus);border-color:var(--studio-focus)}
  .studio-graph-checkbox:checked::after{content:"✓";color:var(--studio-background);font:10px/1 sans-serif}
