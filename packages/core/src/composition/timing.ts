@@ -1,6 +1,7 @@
-import {attachedInstanceReferences} from './document.js';
+import {attachedInstanceReferences,compositionInstanceOwners} from './instance-tree.js';
 import type { CompositionSchema, InstanceReference, InstanceTiming } from '@motionharness/sdk';
-import {projectTimeIntervals,projectTimeIntervalsBatch,instanceLocalTime,instanceTimeInputRange,compositionInstanceOwners,type ProjectTimeInterval,type CompositionDocument} from './document.js';
+import type {CompositionDocument} from './document.js';
+import {projectTimeIntervals,projectTimeIntervalsBatch,instanceLocalTime,instanceTimeInputRange,type ProjectTimeInterval} from './time-projection.js';
 
 export interface InstanceTimeRange {
   start: number;
