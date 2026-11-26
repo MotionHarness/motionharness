@@ -49,6 +49,7 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   await reconnect.waitFor();
   await f.until(async () => await reconnect.isEnabled(), 'manual reconnect becomes available');
   await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
+  await page.locator('[data-project-menu-group="project"]').press('ArrowRight');
   assert(await page.getByRole('menuitem', { name: 'Reopen current project', exact: true }).isEnabled());
   await page.keyboard.press('Escape');
   const report = fileURLToPath(new URL('../../../.tmp/project-reconnect/', import.meta.url));

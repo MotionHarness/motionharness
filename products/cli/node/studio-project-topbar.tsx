@@ -64,8 +64,8 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
           if (openingCommunityTab.current) event.preventDefault();
           openingCommunityTab.current = false;
         }}>
-          <DropdownMenuItem asChild onSelect={() => { openingCommunityTab.current = true; }}>
-            <a data-telemetry-id="project.templates.browse" href={community} target="_blank" rel="noopener noreferrer">
+          <DropdownMenuItem asChild data-telemetry-id="project.templates.browse" onSelect={() => { openingCommunityTab.current = true; }}>
+            <a href={community} target="_blank" rel="noopener noreferrer">
               <LayoutGrid aria-hidden="true"/>{en ? 'Open template community' : '进入模板社区'}
             </a>
           </DropdownMenuItem>

@@ -5,6 +5,7 @@ import {MonitorStatus} from '../src/components/canvas/MonitorStatus.js';
 import {monitorState} from '../src/studio/monitor-state.js';
 import {SaveIndicator} from '../src/components/workspace/WorkspaceActions.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
+import {AssetCenterNavigation} from '../src/components/assets/AssetCenterNavigation.js';
 import {createStudioTransport,projectFailure} from '../src/studio/transport.js';
 import {setLocale} from '@motionharness/core/i18n';
 vi.mock('../src/components/moments/OpeningBall.js',()=>({OpeningBall:()=> <canvas/>}));
@@ -38,6 +39,31 @@ it('guides a source repair without an ineffective retry or a claim that an old f
  expect(details.open).toBe(false);
  fireEvent.click(details.querySelector('summary')!);
  expect(details.querySelector('pre')?.textContent).toBe('scene failed\nfull diagnostic');
+});
+
+it('starts compact when a valid picture remains and opens its source diagnostics without a retry',()=>{
+ const state=monitorState({hasFrame:false,sourceError:'Syntax error',showingPrevious:true});
+ const view=render(<MonitorStatus state={state} retry={vi.fn()}/>,{wrapper:StudioThemeProvider});
+ expect(view.container.querySelector('[data-error-placement="edge"]')).toBeTruthy();
+ expect(screen.queryByRole('alert')).toBeNull();
+ expect(view.container.querySelector('[aria-live="polite"]')?.textContent?.trim()).toBe('新版源码无法预览，正在显示上一版');
+ fireEvent.click(screen.getByRole('button',{name:/正在显示上一版/}));
+ expect(screen.getByRole('alert').querySelector('pre')?.textContent).toBe('Syntax error');
+ expect(screen.queryByRole('button',{name:'重试预览'})).toBeNull();
+});
+
+it('centers a missing-original error and opens the available asset center on the named original',()=>{
+ const state=monitorState({hasFrame:false,previewError:'Frame preparation failed: Original unavailable: 封面 (最终).png (404)'});
+ const open=vi.fn(),retry=vi.fn();
+ const view=render(<StudioThemeProvider><AssetCenterNavigation.Provider value={{open}}>
+  <MonitorStatus state={state} retry={retry}/>
+ </AssetCenterNavigation.Provider></StudioThemeProvider>);
+ expect(view.container.querySelector('[data-error-placement="center"]')).toBeTruthy();
+ expect(screen.getByText('封面 (最终).png')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'打开素材中心'}));
+ expect(open).toHaveBeenCalledWith('封面 (最终).png');
+ expect(screen.getByRole('button',{name:'重试预览'})).toBeTruthy();
+ expect(screen.getByRole('alert').querySelector('details')?.open).toBe(false);
 });
 
 it('has a locally themed reopen action for ambiguous failures and serializes retries',async()=>{

@@ -389,6 +389,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const renderTopbarActions=local?.renderTopbarActions;
   workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
     request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
+    opening:features.agent&&!managedTutorial&&!restored&&(!local||new URLSearchParams(location.search).get('telemetry')!=='preview'),
     hostActions:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},navigate}):host.hostActions,
     topbarActions:renderTopbarActions?({busy})=>renderTopbarActions({busy,publishProject}):host.topbarActions,notice:host.notice,managedTutorial,
     onStartQuickStart:features.projectFiles&&!managedTutorial&&tutorialUrl?()=>void openHome(tutorialUrl).catch(failure):undefined,

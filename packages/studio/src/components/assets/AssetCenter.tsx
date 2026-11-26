@@ -1,7 +1,7 @@
 import {AudioAudition} from './AudioAudition.js';
 import { useStudioI18n } from "../../lib/i18n.js";
 import { Tabs, TabsList, TabsTrigger } from "@motionharness/ui/tabs";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Upload, LocateFixed, Replace, Trash2, Tags, Star } from "lucide-react";
 import type { AssetReference } from "@motionharness/sdk";
 import type { AssetCatalogItem, AssetInfo } from "./types.js";
@@ -12,6 +12,7 @@ import {
   fileBase64,
 } from "./types.js";
 import { AssetThumbnail } from "./AssetThumbnail.js";
+import { AssetCenterNavigation } from "./AssetCenterNavigation.js";
 import { ReadonlyNotice } from "../parameters/ReadonlyNotice.js";
 import { TextEditor } from "../parameters/TextEditor.js";
 import { Button } from "@motionharness/ui/button";
@@ -56,11 +57,12 @@ export function AssetCenter({
   selectInstance(id: string): void;
 }) {
   const {text:tr}=useStudioI18n();
+  const reveal=useContext(AssetCenterNavigation)?.target;
   const [auditionHash,setAuditionHash]=useState<string>();
   const [projectItems, setProjectItems] = useState<AssetCatalogItem[]>([]),
     [deviceItems, setDeviceItems] = useState<AssetCatalogItem[]>([]),
     [source, setSource] = useState("project"),
-    [search, setSearch] = useState(""),
+    [search, setSearch] = useState(reveal?.name??""),
     [kind, setKind] = useState("all"),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
@@ -73,6 +75,12 @@ export function AssetCenter({
     target = useRef<
       { item: AssetCatalogItem; revision: number; buildId: string } | undefined
     >(undefined);
+  useEffect(() => {
+    if (!reveal) return;
+    setSource("project");
+    setKind("all");
+    setSearch(reveal.name??"");
+  }, [reveal]);
   useEffect(() => {
     let current = true;
     setLoading(true);

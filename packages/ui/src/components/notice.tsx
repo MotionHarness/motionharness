@@ -59,14 +59,15 @@ function CopyButton({value,label,labels}:{value:string;label:string;labels:Diagn
 }
 
 /** A themed, actionable error. Products supply context and recovery; the UI owns the disclosure and copy controls. */
-export function DiagnosticNotice({advice,steps,diagnostic,labels,action,command,collapseLabels,id,...props}:
+export function DiagnosticNotice({advice,steps,diagnostic,labels,action,command,collapseLabels,defaultCollapsed=false,id,...props}:
  Omit<NoticeProps,'children'|'tone'> & {
   advice:ReactNode; steps?:readonly string[]; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;
   command?:{label:string;value:string};
-  collapseLabels?:{collapse:string;expand:string};
+  collapseLabels?:{collapse:string;expand:string;title?:ReactNode};
+  defaultCollapsed?:boolean;
  }){
  const generatedId=useId(),noticeId=id??generatedId;
- const [collapsed,setCollapsed]=useState(false);
+ const [collapsed,setCollapsed]=useState(defaultCollapsed);
  const toggle=props.portal?undefined:collapseLabels;
  return <UiSurface data-slot="diagnostic-notice" data-collapsible={toggle?'':undefined} data-collapsed={toggle&&collapsed?'':undefined}>
   <Notice {...props} id={noticeId} tone="error" hidden={props.hidden||Boolean(toggle&&collapsed)}>
@@ -85,7 +86,7 @@ export function DiagnosticNotice({advice,steps,diagnostic,labels,action,command,
   {toggle&&<Button type="button" variant="ghost" size={collapsed?'xs':'icon-xs'} data-slot="notice-toggle"
    aria-expanded={!collapsed} aria-controls={noticeId} aria-label={collapsed?undefined:toggle.collapse}
    title={collapsed?undefined:toggle.collapse} onClick={()=>setCollapsed(!collapsed)}>
-   {collapsed?<><TriangleAlert aria-hidden="true"/><span data-slot="notice-short-title">{props.title}</span><span>{toggle.expand}</span><ChevronUp aria-hidden="true"/></>
+   {collapsed?<>{props.icon??<TriangleAlert aria-hidden="true"/>}<span data-slot="notice-short-title">{toggle.title??props.title}</span><span>{toggle.expand}</span><ChevronUp aria-hidden="true"/></>
     :<ChevronDown aria-hidden="true"/>}
   </Button>}
  </UiSurface>;

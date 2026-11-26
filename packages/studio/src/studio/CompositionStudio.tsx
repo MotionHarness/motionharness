@@ -206,6 +206,8 @@ export interface StudioProps {
   /** The local host supplies confirmation only when the user has not seen the welcome. */
   acknowledgeWelcome?(): Promise<void>;
   managedTutorial?: boolean;
+  /** Hosts resuming an existing view may skip the initial caret transition. */
+  openingAnimation?: boolean;
   onStartQuickStart?(): void;
   /** Product-owned controls in the top-right toolbar. */
   topbarActions?: StudioTopbarActions;
@@ -246,7 +248,7 @@ function StudioView({
   resources,
   frames,
   transport,
-  project, runtime, props, studioRef,
+  project, runtime, props, studioRef, opening,
 }: {
   work: WorkRuntime;
   schema: CompositionSchema;
@@ -255,7 +257,7 @@ function StudioView({
   transport: StudioTransport;
   resources: CompositionResources;
   frames: CompositionFrameScope;
-  project: ProjectSession; runtime: ViewRuntime; props: StudioProps; studioRef: Ref<StudioHandle>;
+  project: ProjectSession; runtime: ViewRuntime; props: StudioProps; studioRef: Ref<StudioHandle>; opening:boolean;
 }) {
   const {text,locale}=useStudioI18n();
   const {setTheme}=useStudioTheme();
@@ -1873,7 +1875,7 @@ function StudioView({
       canvasToolbar={authorSurface("toolbar")}
       canvasOverlay={authorSurface("overlay")}
       canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined}
-        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor}/>}
+        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor} opening={opening&&features.agent}/>}
       stageNotice={<PlaybackNotice visible={playing&&slowPlayback&&monitor.phase==='normal'&&projectSnapshot.state?.uiPreferences?.previewPerformanceNoticeDismissed!==true}
         sequential={framePlayback} canMuteAudio={Boolean(audio)} saveDismissal={async()=>{
           await request('studio/preferences',{previewPerformanceNoticeDismissed:true});
@@ -2235,7 +2237,8 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
         <StudioThemeProvider theme={props.theme} onThemeChange={props.onThemeChange} persist={false}>
           <StudioFeaturesProvider value={studioFeatures(props.features)}>
           {active ? <StudioView key={active.key} initial={active.state} work={active.runtime.build.runtime} schema={active.state.schema} buildId={active.state.buildId}
-            resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref} />
+            resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref}
+            opening={attempt===0&&props.openingAnimation!==false&&!props.managedTutorial} />
             : <StudioChrome className="studio-project-startup" data-studio-shell="" style={{position:'relative',width:'100%',height:'100%'}}><MonitorStatus state={monitorState({hasFrame:false,startupError:failure})} retry={()=>retry(value=>value+1)}/></StudioChrome>}
           </StudioFeaturesProvider>
         </StudioThemeProvider>

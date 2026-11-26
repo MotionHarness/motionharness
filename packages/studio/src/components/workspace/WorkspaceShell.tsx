@@ -1,6 +1,7 @@
 import {ProWorkflowBanner} from './pro-workflow-feature.js';
 import {useProWorkflow} from './pro-workflow-context.js';
 import {MonitorNotices} from '../canvas/MonitorNotice.js';
+import {AssetCenterNavigation} from '../assets/AssetCenterNavigation.js';
 import { PanelBottomClose, PanelBottomOpen } from "lucide-react";
 import { useStudioI18n } from "../../lib/i18n.js";
 import {
@@ -228,7 +229,11 @@ export function WorkspaceShell({
     if (acknowledge) void acknowledge().catch(() => { pendingWelcome.current = acknowledge; });
   };
   const activeTool=markerToolActive===true?'markers':markerToolActive===false&&selectedTool==='markers'?'select':selectedTool;
-  const setActiveTool=(tool:string)=>{setSelectedTool(tool);onToolChange?.(tool);};
+  const [assetTarget,setAssetTarget]=useState<{name?:string}>();
+  const setActiveTool=(tool:string)=>{setSelectedTool(tool);if(tool!=='assets')setAssetTarget(undefined);onToolChange?.(tool);};
+  const assetNavigation=toolPanels.assets&&!locked?{
+    target:assetTarget,open(name?:string){setActiveTool('assets');setAssetTarget({name});},
+  }:undefined;
   const mode = projectType;
   const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "notes" || notes !== undefined));
   const available = shown.map(([id]) => id);
@@ -369,6 +374,7 @@ export function WorkspaceShell({
   return (
     <div style={{width:'100%',height:'100%',minWidth:0,minHeight:0,containerType:'size',containerName:'studio-workspace'}}>
     <PreviewFullscreen.Provider value={splitting ? null : fullscreen}>
+    <AssetCenterNavigation.Provider value={assetNavigation}>
     <main
       {...metadata}
       ref={root}
@@ -547,6 +553,7 @@ export function WorkspaceShell({
           notesAnchor={!dockOpen ? "notes-handle" : tab === "notes" ? "copy" : "notes-tab"}
           focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={finishQuickStart} />}
     </main>
+    </AssetCenterNavigation.Provider>
     </PreviewFullscreen.Provider>
     </div>
   );

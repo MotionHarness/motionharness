@@ -33,6 +33,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     try { restored = JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))); } catch { /* A malformed resume fragment cannot change project data. */ }
     history.replaceState(null, '', location.pathname + location.search);
   }
+  const openingAnimation=!restored&&new URLSearchParams(location.search).get('telemetry')!=='preview';
   const recovery = stableEntry ? createProjectRecovery({ project, entry: stableEntry, sessionUrl: new URL(base, location.origin).href, events: window,
     beforeReload: async manual => {
       try { await activeStudio?.prepareProjectReopen(); }
@@ -104,7 +105,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     }):undefined;
     return <>
       <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
-        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
+        acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} openingAnimation={openingAnimation} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
         topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}/>}
         hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}

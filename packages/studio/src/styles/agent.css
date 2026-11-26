@@ -1,3 +1,9 @@
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
+ :is(.studio-agent-caret,.studio-opening-caret){
+  border-radius:1px;background:var(--studio-orange);box-shadow:0 0 10px rgba(255,106,26,.9),0 0 2px var(--studio-orange);pointer-events:none
+ }
+}
+
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  /* To Agent floats under the picture as one bar of glass holding the pick key and the
     note. Nothing moves on hover. Clicking anywhere in the bar but the key opens it upward
@@ -106,8 +112,9 @@
  .studio-agent-input[data-state="rest"] .studio-agent-field[data-rest-hint]:has(.studio-agent-text:placeholder-shown)::after{
   content:attr(data-rest-hint);position:absolute;left:12px;right:0;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:14px/20px var(--studio-sans);color:var(--studio-glass-caption)}
  /* The resting caret: where the opening's ball comes to rest. */
- .studio-agent-caret{position:absolute;left:0;bottom:3px;width:2px;height:18px;border-radius:1px;background:var(--studio-orange);box-shadow:0 0 10px rgba(255,106,26,.9),0 0 2px var(--studio-orange);animation:studio-caret-breathe 2.8s ease-in-out infinite;pointer-events:none}
- .studio-agent-caret[data-hidden]{visibility:hidden;animation:none}
+ .studio-agent-caret{position:absolute;left:0;bottom:3px;width:2px;height:18px;animation:studio-caret-breathe 2.8s ease-in-out infinite}
+ .studio-agent-caret[data-hidden]{visibility:hidden}
+ .studio-agent-caret:is([data-hidden],[data-monitor-morphing]){animation:none}
  @keyframes studio-caret-breathe{50%{opacity:.32;box-shadow:0 0 4px rgba(255,106,26,.4)}}
  .studio-agent-time{font:500 11px/1 var(--studio-mono);letter-spacing:.04em;color:var(--studio-glass-caption);font-variant-numeric:tabular-nums}
  .studio-note-options{display:inline-flex;align-items:center;gap:10px;flex:none}

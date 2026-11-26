@@ -92,6 +92,7 @@ interface Actions {
   urls:StandardStudioUrls;
   /** Host features outside the template's code (see `studioFeatures`). */
   features:StudioFeatures;
+  opening?:boolean;
   hostActions?:ReactNode;
   acknowledgeWelcome?():Promise<void>;
   managedTutorial?:boolean;
@@ -173,7 +174,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;
   }){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    return <MonitorStatus state={status} picture={state.document.settings} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting}
+    return <MonitorStatus state={status} picture={state.document.settings} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting} opening={actions.opening}
       retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}: {view:StandardWorkspaceView}) {
