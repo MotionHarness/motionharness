@@ -59,9 +59,9 @@ function CopyButton({value,label,labels}:{value:string;label:string;labels:Diagn
 }
 
 /** A themed, actionable error. Products supply context and recovery; the UI owns the disclosure and copy controls. */
-export function DiagnosticNotice({advice,diagnostic,labels,action,command,collapseLabels,id,...props}:
+export function DiagnosticNotice({advice,steps,diagnostic,labels,action,command,collapseLabels,id,...props}:
  Omit<NoticeProps,'children'|'tone'> & {
-  advice:ReactNode; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;
+  advice:ReactNode; steps?:readonly string[]; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;
   command?:{label:string;value:string};
   collapseLabels?:{collapse:string;expand:string};
  }){
@@ -71,6 +71,7 @@ export function DiagnosticNotice({advice,diagnostic,labels,action,command,collap
  return <UiSurface data-slot="diagnostic-notice" data-collapsible={toggle?'':undefined} data-collapsed={toggle&&collapsed?'':undefined}>
   <Notice {...props} id={noticeId} tone="error" hidden={props.hidden||Boolean(toggle&&collapsed)}>
    <NoticeDescription>{advice}</NoticeDescription>
+   {steps&&<ol data-slot="notice-steps">{steps.map(step=><li key={step}>{step}</li>)}</ol>}
    {(action||command)&&<div data-slot="notice-actions">
     {action}
     {command&&<CopyButton key={command.value} value={command.value} label={command.label} labels={labels}/>}

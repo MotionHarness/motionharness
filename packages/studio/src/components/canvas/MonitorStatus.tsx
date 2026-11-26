@@ -23,7 +23,11 @@ function guidance(problem:MonitorProblem,local:boolean){
    advice:'重新打开工程可建立新的会话。',diagnostic,retry};
   return local?{
    title:'Studio 连不上本机工程',diagnostic,retry,
-   advice:'如果重新打开仍失败，请确认 Agent 有权限在本机启动 MotionHarness，或在自己的终端打开工程。',
+   advice:'如果重新打开仍失败，请尝试以下操作：',
+   steps:[
+    '回到此前制作该项目的 Agent 对话，发送「请启动该工程，并打开 Studio」。',
+    '如果仍无法启动，可能是 MotionHarness CLI 只安装在了 Agent 的沙箱里。请向 Agent 发送「请检查 MotionHarness CLI 能否在本机全局运行，如有需要，请在本机全局安装。如果权限不足，请先向我申请在本机执行命令的权限。安装后请启动该工程并打开 Studio。」如果你的 Agent 不支持按次授权，但提供「完全访问」选项，可以开启后重试。',
+   ],
   }:{title:'工程连接已断开',diagnostic,retry,advice:'请重新连接；如果还不行，复制诊断以便排查。'};
  }
  const {diagnostic}=problem;
@@ -52,6 +56,7 @@ function MonitorFailure({problem,retry,busy}:{problem:MonitorProblem;retry?:()=>
  const feedback=guidance(problem.kind==='connection'&&retryFailure?.errorCode?
   {...problem,failure:retryFailure}:problem,local);
  return <StudioDiagnosticNotice title={text(feedback.title)} advice={text(feedback.advice)}
+  steps={feedback.steps?.map(step=>text(step))}
   diagnostic={retryFailure?.error??feedback.diagnostic} aria-busy={busy||working}
   collapseLabels={problem.kind!=='startup'?{collapse:text('收起提示'),expand:text('怎么解决')}:undefined}
   command={feedback.command?{label:text('复制打开命令'),value:feedback.command}:undefined}

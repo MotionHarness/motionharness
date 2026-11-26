@@ -46,7 +46,13 @@ it('has a locally themed reopen action for ambiguous failures and serializes ret
  render(<MonitorStatus state={state} retry={retry}/>,{wrapper:StudioThemeProvider});
  const alert=screen.getByRole('alert');
  expect(alert.querySelector('strong')?.textContent).toBe('Studio 连不上本机工程');
- expect(alert.querySelector('p')?.textContent).toContain('自己的终端');
+ expect(alert.querySelector('p')?.textContent).toBe('如果重新打开仍失败，请尝试以下操作：');
+ const steps=within(alert).getAllByRole('listitem');
+ expect(steps).toHaveLength(2);
+ expect(steps[0].textContent).toContain('请启动该工程，并打开 Studio');
+ expect(steps[1].textContent).toContain('请在本机全局安装');
+ expect(steps[1].textContent).toContain('请先向我申请在本机执行命令的权限');
+ expect(steps[1].textContent).toContain('如果你的 Agent 不支持按次授权，但提供「完全访问」选项');
  expect(alert.querySelector('details')?.open).toBe(false);
  const button=screen.getByRole('button',{name:'重新打开工程'});
  expect(button.closest('[data-mh-ui]')).toBeTruthy();
