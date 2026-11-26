@@ -8,6 +8,7 @@ import type {MarkerAnchor} from '@motionharness/sdk';
 import type {ReactNode} from 'react';
 import {flushSync} from 'react-dom';
 import {createCanvasMarkerPicker,isCanvasOverlay} from '../studio/canvas-marker-picker.js';
+import {blurLeftPage} from '../studio/window-blur.js';
 import uiStyle from '@motionharness/ui/styles.css?inline';
 import studioStyle from '@motionharness/studio/styles.css?inline';
 import {standardWorkspaceStyle} from './workspace-style.js';
@@ -282,6 +283,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(features.agent&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
   const markerPicker=features.agent?createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor)):undefined;
   const cancelPoint=()=>markerPicker?.cancel();
+  const blurPoint=(event:Event)=>{if(blurLeftPage(event))cancelPoint();};
   if(markerPicker){
     // Outside pointing, a click on the picture or around it clears the marker selection.
     area.addEventListener('click',event=>{if(pointMode||isCanvasOverlay(event.target))return;workspace?.clearSelection();});
@@ -303,7 +305,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     stage.addEventListener('pointercancel',cancelPoint);
     stage.addEventListener('lostpointercapture',()=>{if(markerPicker.active)markerPicker.cancel();});
     stage.addEventListener('click',event=>{if(isCanvasOverlay(event.target))return;if(pointMode||skipMarkerClick){skipMarkerClick=false;event.preventDefault();event.stopImmediatePropagation();}},true);
-    addEventListener('blur',cancelPoint);
+    addEventListener('blur',blurPoint);
   }
   let wasLocked=false,wasRebuilding=false;
   function refresh(){
@@ -453,7 +455,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   addEventListener('keydown',keydown);
   return {dispose(){
     if(closed)return;
-    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',cancelPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
+    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',blurPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
     // The local page owns its session; an embedding host keeps its own.
     if(local)project.dispose();
     workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;

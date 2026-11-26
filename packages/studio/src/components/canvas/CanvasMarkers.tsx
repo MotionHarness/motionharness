@@ -10,6 +10,7 @@ import {projectToViewport,type ViewportState} from '../../studio/viewport.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
 import {canvasMarkerPresentation,type MarkerPresentation} from '../../studio/canvas-marker-presentation.js';
 import {MarkerRegion} from '../markers/MarkerRegion.js';
+import {blurLeftPage} from '../../studio/window-blur.js';
 import {StudioChrome} from '../../lib/theme.js';
 import {useProWorkflow} from '../workspace/pro-workflow-context.js';
 import {ProSplitMarkers} from './ProSplitMarkers.js';
@@ -52,7 +53,7 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
  const gesture=useRef<{pointer:number;x:number;y:number;scaleX:number;scaleY:number;revision:number;model:ReturnType<typeof createCanvasMarkerDrag>;started:boolean;ready:boolean;timer:ReturnType<typeof setTimeout>;updates:MarkerUpdate[];capture:HTMLElement;origin:HTMLElement}|undefined>(undefined),skipClick=useRef(false);
  const cancel=()=>{const current=gesture.current;if(!current)return;clearTimeout(current.timer);gesture.current=undefined;setDraft(undefined);for(const element of [current.capture,current.origin])if(element.hasPointerCapture?.(current.pointer))element.releasePointerCapture(current.pointer);};
  useEffect(()=>{cancel();},[document.revision,time,services?.locked,services?.showCanvas,viewport]);
- useEffect(()=>{window.addEventListener('blur',cancel);return()=>{window.removeEventListener('blur',cancel);cancel();};},[]);
+ useEffect(()=>{const blur=(event:Event)=>{if(blurLeftPage(event))cancel();};window.addEventListener('blur',blur);return()=>{window.removeEventListener('blur',blur);cancel();};},[]);
  if(!services||!services.showCanvas||time===undefined)return null;
  // An opened plate stays over the picture: the room to each edge, a little inside the gate.
  const pictureLeft=viewport.x+6,pictureRight=viewport.x+document.settings.width*viewport.scale-6;

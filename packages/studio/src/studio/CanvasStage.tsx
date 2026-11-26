@@ -13,6 +13,7 @@ import {useProWorkflow} from '../components/workspace/pro-workflow-context.js';
 import {CanvasMarkers} from '../components/markers/deferred.js';
 import {MarkerRegion} from '../components/markers/MarkerRegion.js';
 import {createCanvasMarkerPicker,isCanvasOverlay} from './canvas-marker-picker.js';
+import {blurLeftPage} from './window-blur.js';
 import type {MarkerAnchor} from '@motionharness/sdk';
 import {viewportSafeArea,viewportToProject,type ViewInsets} from './viewport.js';
 import { SelectionOverlay } from "./SelectionOverlay.js";
@@ -162,7 +163,7 @@ export function CanvasStage({
   const [markerPicker]=useState(()=>createCanvasMarkerPicker(setMarkerSelection));
   const hasMarkers=Boolean(aiMarkers);
   useEffect(()=>{if(hasMarkers)markerPicker.cancel();},[hasMarkers,buildId,document.revision,annotationTime,locked,aiMarkers?.active,viewport]);
-  useEffect(()=>{if(!hasMarkers)return;const cancel=()=>markerPicker.cancel();const key=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel();};window.addEventListener('blur',cancel);window.addEventListener('keydown',key);return()=>{window.removeEventListener('blur',cancel);window.removeEventListener('keydown',key);markerPicker.cancel();};},[hasMarkers,markerPicker]);
+  useEffect(()=>{if(!hasMarkers)return;const cancel=()=>markerPicker.cancel();const blur=(event:Event)=>{if(blurLeftPage(event))cancel();};const key=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel();};window.addEventListener('blur',blur);window.addEventListener('keydown',key);return()=>{window.removeEventListener('blur',blur);window.removeEventListener('keydown',key);markerPicker.cancel();};},[hasMarkers,markerPicker]);
   const cancel = () => {
     blockedDrag.current = null;
     const active = gesture.current;
@@ -188,11 +189,12 @@ export function CanvasStage({
     const key = (event: KeyboardEvent) => { if (!inStudioScope(studioScope, event)) return;
       if (event.key === "Escape") cancel();
     };
+    const blur = (event: Event) => { if (blurLeftPage(event)) cancel(); };
     window.addEventListener("keydown", key);
-    window.addEventListener("blur", cancel);
+    window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", key);
-      window.removeEventListener("blur", cancel);
+      window.removeEventListener("blur", blur);
     };
   }, []);
   useEffect(() => {
