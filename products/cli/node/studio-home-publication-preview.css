@@ -14,7 +14,6 @@
   gap: 7px;
   min-height: 44px;
   padding-block: 4px;
-  border-block-start: 1px solid var(--hub-line);
 }
 .publish-captured-frame > img { width: 44px; max-height: 33px; object-fit: contain; }
 .publish-captured-frame :is(b,small) { display: block; }

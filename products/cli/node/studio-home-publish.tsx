@@ -59,6 +59,7 @@ function PublicationProgress({copy, preparing, uploading, resuming, lockedPackag
     copy('发布结果','Result'),
   ];
   const state = submission?.state;
+  const waitingForReview = state === 'processing' || state === 'pending_review';
   const remote = state ? submissionProgress[state] : undefined;
   const readyToUpload = uploading || resuming || lockedPackage;
   const current = remote?.step ?? (preparing ? 0 : readyToUpload ? 2 : 1);
@@ -77,7 +78,7 @@ function PublicationProgress({copy, preparing, uploading, resuming, lockedPackag
         </li>;
       })}
     </ol>
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status">{message}{waitingForReview && <> {copy('您可以退出当前页面，等待审核通知。','You can leave this page and wait for the review notification.')}</>}</p>}
   </div>;
 }
 

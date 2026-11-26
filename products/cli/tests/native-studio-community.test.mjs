@@ -328,7 +328,7 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  let draft={id,revision:1,metadata,source:project,directory:project,
   preparationStatus:{state:'idle',guided:true}};
  let attempts=0, creates=0, previews=0, startedPreparations=0, abandonedPreparations=0;
- let readyToPreview=false, agentStarted=false, reject=false;
+ let readyToPreview=false, agentStarted=false, awaitingReview=false, reject=false;
  const previewUrl=new URL(home.url);
  previewUrl.hostname=previewUrl.hostname==='localhost'?'127.0.0.1':'localhost';
  previewUrl.pathname='/s/mock-preview/preview/publication';
@@ -381,6 +381,7 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
    case 'publish/status':
     assert.equal(body.accountId,owner);assert.equal(body.credentialId,credential);
     if(reject)draft={...draft,submission:{...draft.submission,state:'rejected',version:3,reviewReason:'Credit the icon artwork.'}};
+    else if(awaitingReview)draft={...draft,submission:{...draft.submission,state:'pending_review'}};
     return json(route,draft);
    case 'publish/metadata':
     assert.equal(body.revision,draft.revision);
@@ -415,7 +416,7 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
      return route.fulfill({status:503,json:{error:'Submission reply was lost'}});
     }
     assert.equal(draft.submissionAttempt.state,'pending');
-    draft={...draft,submissionAttempt:{owner,state:'accepted'},submission:{id,templateId,state:'pending_review',license:'MIT'}};
+    draft={...draft,submissionAttempt:{owner,state:'accepted'},submission:{id,templateId,state:'processing',license:'MIT'}};
     return json(route,draft);
    default:
     if(url.pathname===previewUrl.pathname)return route.fulfill({contentType:'text/html',body:`<h1>Publishing preview</h1><script>
@@ -619,10 +620,22 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  await page.getByText('Submission reply was lost',{exact:true}).waitFor();
  await page.reload();
  await page.getByRole('button',{name:'Resume the same submission'}).click();
- await page.getByText('Awaiting review',{exact:true}).waitFor();
- await creatorApplication.waitFor();
- assert.equal(await creatorApplication.getAttribute('href'),creatorForm);
- assert.equal(await creatorApplication.getAttribute('target'),'_blank');
+ const leaveHint='You can leave this page and wait for the review notification.';
+ await previewRail.getByRole('status').filter({hasText:'The package is uploaded.'}).filter({hasText:leaveHint}).waitFor();
+ const capturedFrame=previewRail.locator('.publish-captured-frame');
+ assert.equal(await capturedFrame.evaluate(element=>getComputedStyle(element).borderBlockStartWidth),'0px');
+ awaitingReview=true;
+ await previewRail.getByRole('button',{name:'Refresh status'}).click();
+ const awaitingStatus=previewRail.getByRole('status').filter({hasText:'System checks passed.'}).filter({hasText:leaveHint});
+ await awaitingStatus.waitFor();
+ assert.equal(await creatorApplication.count(),0);
+ const localizedDraft=new URL(page.url());
+ localizedDraft.searchParams.set('lang','zh-CN');
+ await page.goto(localizedDraft.href);
+ await previewRail.getByRole('status').filter({hasText:'您可以退出当前页面，等待审核通知。'}).waitFor();
+ localizedDraft.searchParams.set('lang','en');
+ await page.goto(localizedDraft.href);
+ await awaitingStatus.waitFor();
  await licenseDisclosure.getByText('MIT',{exact:true}).waitFor();
  assert.equal(await license.isVisible(),false);
  await licenseDisclosure.press('Enter');
@@ -632,6 +645,7 @@ test('Studio resumes the same frozen draft after a lost submission reply',{timeo
  reject=true;
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  await page.getByText('Credit the icon artwork.',{exact:true}).waitFor();
+ assert.equal(await previewRail.getByText(leaveHint).count(),0);
  await page.getByRole('button',{name:'Back to publishing workspace'}).click();
  assert.equal(new URL(page.url()).searchParams.get('tab'),'publish');
  assert.equal(new URL(page.url()).searchParams.has('draft'),false);
