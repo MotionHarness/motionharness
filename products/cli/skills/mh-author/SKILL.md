@@ -127,6 +127,21 @@ in Codex use `exec_command` `yield_time_ms` 30000 with no shorter `// @exec` yie
 then an empty `write_stdin` with `yield_time_ms` 300000. Check the exit status and
 result before using a file, and chain dependent commands with `&&`.
 
+## Cloud review comments
+
+When the user mentions client, reviewer or cloud comments on a shared project, run
+`mh cloud pull` in that project. Each open comment becomes a user marker: `label` is
+the commenter, `cloud.buildNumber` the cloud build they watched, with a local frame
+when capture works. Handle them like Studio marker requests and complete each with a
+summary; the next push sends the summaries back as replies. Comments describe that
+build, so check them against later local changes.
+
+Ask the user before `mh cloud push`: the command builds the project locally, uploads the
+source and runtime archive, and a successful push replaces the shared version and closes
+every open comment, including ones written after the pull. If it reports `failed`, follow
+`next` and `diagnostics`. `mh cloud share` creates the review link, shown only once;
+`mh cloud status` reports the link, builds and open comments.
+
 ## Studio and files
 
 Once a new project is runnable, run `mh open` to show its paused Studio to the user.

@@ -24,7 +24,9 @@ const MAX_POLL_FAILURES: u32 = 10;
 pub struct Failure {
     pub code: String,
     pub message: String,
-    status: u16,
+    pub(crate) status: u16,
+    /// Command-specific recovery step, printed with the error.
+    pub next: Option<String>,
 }
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -32,11 +34,12 @@ impl std::fmt::Display for Failure {
     }
 }
 impl std::error::Error for Failure {}
-fn failure(code: &str, message: &str, status: u16) -> anyhow::Error {
+pub(crate) fn failure(code: &str, message: &str, status: u16) -> anyhow::Error {
     Failure {
         code: code.into(),
         message: message.into(),
         status,
+        next: None,
     }
     .into()
 }
@@ -47,7 +50,7 @@ fn network() -> anyhow::Error {
         0,
     )
 }
-fn transient(error: &anyhow::Error) -> bool {
+pub(crate) fn transient(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<Failure>()
         .is_some_and(|f| f.status == 0 || f.status == 429 || f.status >= 500)
@@ -55,7 +58,7 @@ fn transient(error: &anyhow::Error) -> bool {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct UploadGrant {
+pub(crate) struct UploadGrant {
     method: String,
     url: String,
     expires_at: i64,
@@ -152,7 +155,7 @@ impl Hub {
     }
 }
 
-fn valid_public_id(value: &str) -> bool {
+pub(crate) fn valid_public_id(value: &str) -> bool {
     const ALPHABET: &[u8] = b"23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
     value.len() == 8
         && value.bytes().all(|c| ALPHABET.contains(&c))
@@ -221,6 +224,15 @@ fn archive_path(path: &Path) -> Result<String> {
     Ok(value)
 }
 
+fn valid_platform_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("platform/") else { return false; };
+    let Some((digest, file)) = rest.split_once('/') else { return false; };
+    digest.len() == 64
+        && digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && !file.is_empty()
+        && !file.contains('/')
+}
+
 fn add_artifact_file(writer: &mut ZipWriter<&mut File>, path: &Path, name: &str) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(metadata.is_file() && !metadata.file_type().is_symlink(), "Artifacts must contain regular files");
@@ -284,8 +296,10 @@ pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<temp
                 collect_directory(root, &path, out)?;
             } else {
                 ensure!(
-                    name != "cover.png" && name != "manifest.json" && !name.starts_with("platform/"),
-                    "Artifacts contain reserved path: {name}"
+                    name != "cover.png"
+                        && name != "manifest.json"
+                        && (!name.starts_with("platform/") || valid_platform_path(&name)),
+                    "Artifacts contain reserved or invalid path: {name}"
                 );
                 out.push((name, path));
             }
@@ -324,7 +338,7 @@ fn upload_url(value: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn upload(path: &Path, bytes: u64, grant: &UploadGrant) -> Result<()> {
+pub(crate) fn upload(path: &Path, bytes: u64, grant: &UploadGrant) -> Result<()> {
     ensure!(
         grant.method == "PUT",
         failure("invalid_response", "MotionHarness returned an unsupported upload method.", 0)

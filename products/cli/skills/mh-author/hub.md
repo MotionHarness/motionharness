@@ -122,12 +122,15 @@ new local build and a new submission attempt.
 | `processing` | Check `mh hub status <id>` later. |
 | `rejected` | Show `reviewReason`; submit a corrected version when the user wants. |
 
-## Cloud-build recovery
+## Build mode
 
-The cloud scheduler remains available for recovery and controlled environments. A CLI
-submission without `--artifacts` uses the cloud build mode and a VMG-only upload. It
-works when the server runs with `MH_HUB_BUILD_MODE=cloud`. The public server uses local
-build mode, so public template submissions should include `--artifacts`.
+Public template submissions use local builds. Run `mh hub build` and submit with
+`--artifacts` so the server receives the source and verified runtime archive. The
+server validates and stores the uploaded runtime without executing an author build.
+
+Cloud Project pushes use the same local build path automatically. `mh cloud push`
+creates the runtime locally, uploads the fixed archive, and waits for server-side
+validation and artifact storage.
 
 ## Errors
 

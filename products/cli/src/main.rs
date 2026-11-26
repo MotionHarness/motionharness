@@ -7,6 +7,8 @@ mod hub;
 mod hub_preview;
 #[cfg(feature = "auth")]
 mod publish;
+#[cfg(feature = "auth")]
+mod cloud;
 mod cli;
 mod bridge;
 mod host;
@@ -175,7 +177,9 @@ fn main() {
         }
         #[cfg(feature = "auth")]
         if let Some(failure) = error.downcast_ref::<hub::Failure>() {
-            eprintln!("{}", serde_json::json!({"error":failure.code,"message":failure.message}));
+            let mut report = serde_json::json!({"error":failure.code,"message":failure.message});
+            if let Some(next) = &failure.next { report["next"] = serde_json::json!(next); }
+            eprintln!("{report}");
             std::process::exit(1);
         }
         if error

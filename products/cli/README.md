@@ -242,7 +242,7 @@ mh hub retry <submissionId>       # 临时故障后用同一份冻结输入重�
 mh hub cancel <submissionId>
 ```
 
-`hub build` 在本地把 Standard 或 Pro `.vmg` 编译成包含 `manifest.json`、`cover.png` 和 `files/` 的 Hub runtime 目录。Pro 构建按项目锁文件安装依赖并禁用生命周期脚本。`submit` 计算原始 `.vmg` 与本地归档的 SHA-256。指定 `--artifacts <目录>` 时，CLI 将 `.vmg` 与目录中的 `manifest.json`、`cover.png`、`files/` 打成固定 ZIP 后直传。省略 `--artifacts` 时保留云端构建投稿路径，便于云端构建恢复。
+`hub build` 在本地把 Standard 或 Pro `.vmg` 编译成包含 `manifest.json`、`cover.png` 和 `files/` 的 Hub runtime 目录。Pro 构建按项目锁文件安装依赖并禁用生命周期脚本。`submit` 计算原始 `.vmg` 与本地归档的 SHA-256。指定 `--artifacts <目录>` 时，CLI 将 `.vmg` 与目录中的 `manifest.json`、`cover.png`、`files/` 打成固定 ZIP 后直传。Cloud Project 的 `mh cloud push` 也使用同一套本地构建和归档上传路径。
 上传请求只带授权中的请求头，不带 CLI 凭据。默认继续轮询，在 stderr 逐行输出阶段变化，
 到 `pending_review`、`failed` 等终态（或 60 分钟）后在 stdout 输出结果和 `next` 提示；`--no-wait` 在受理后立即返回。
 中断等待不会取消服务端构建。`--template <templateId>` 为自己已有的模板提交新版本。

@@ -47,7 +47,7 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
-    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured") { return true; }
+    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured" | "reset" | "revoke") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
@@ -143,6 +143,14 @@ const SPECS: &[Spec] = &[
     Spec { path:"hub retry", command:"hub", prefix:"retry", fields:&["submission", "--server?", "--no-wait?"], about:"Retry a temporarily failed build with the same frozen input" },
     #[cfg(feature = "auth")]
     Spec { path:"hub cancel", command:"hub", prefix:"cancel", fields:&["submission", "--server?"], about:"Cancel a submission that is uploading, building or waiting for review" },
+    #[cfg(feature = "auth")]
+    Spec { path:"cloud push", command:"cloud", prefix:"push", fields:&["--server?"], about:"Build this project locally, upload the source and runtime to its private cloud space, and wait for server validation. A successful push closes every open review comment. Requires mh auth login" },
+    #[cfg(feature = "auth")]
+    Spec { path:"cloud share", command:"cloud", prefix:"share", fields:&["--reset?", "--revoke?", "--comments?"], about:"Create the review link (shown only once), reset or revoke it, or turn comments on or off" },
+    #[cfg(feature = "auth")]
+    Spec { path:"cloud pull", command:"cloud", prefix:"pull", fields:&[], about:"Write open cloud review comments as local user markers; adds, updates and removes them by comment ID" },
+    #[cfg(feature = "auth")]
+    Spec { path:"cloud status", command:"cloud", prefix:"status", fields:&[], about:"Show the review link, current build, open comments and whether local work is unpushed" },
     Spec {
         path: "new",
         command: "new",
@@ -814,6 +822,12 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
             .mut_arg("columns", |arg| arg.requires("contact-sheet").help("Contact sheet columns (1–8, default 4)"))
             .group(ArgGroup::new("preview-mode").args(["file", "time", "times"]).required(true).multiple(true));
     }
+    if spec.path == "cloud share" {
+        command = command.mut_arg("reset", |arg| arg.help("Replace the link with a new one; the old link stops working"))
+            .mut_arg("revoke", |arg| arg.help("Turn the link off; viewers lose access"))
+            .mut_arg("comments", |arg| arg.value_parser(["on", "off"]).help("Allow or stop new comments; existing comments stay visible"))
+            .group(ArgGroup::new("share-action").args(["reset", "revoke", "comments"]).multiple(false));
+    }
     if matches!(spec.path, "studio seek" | "studio play" | "studio pause") {
         command = command.mut_arg("client", |arg| arg.help("Studio client ID from mh studio sessions; optional when one page is connected"));
         if spec.path == "studio seek" {
@@ -860,6 +874,8 @@ fn group_description(path: &str) -> &'static str {
         "auth" => "Authorize, inspect and revoke this CLI's MotionHarness account access",
         #[cfg(feature = "auth")]
         "hub" => "Browse, preview, import and submit templates in the MotionHarness template community",
+        #[cfg(feature = "auth")]
+        "cloud" => "Share this project for review from a private cloud space and pull comments back as markers",
         "asset" => "Import, bind, inspect and organize original assets",
         "audio" => "Pro sound instances; Standard declares audio in mh.json",
         "camera" => "Edit the output camera",
@@ -882,7 +898,7 @@ fn group_description(path: &str) -> &'static str {
 
 fn default_command(path: &str) -> bool {
     path == "studio home" || crate::host::capabilities::standard_action(operation_id(path))
-        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth" | "hub")
+        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth" | "hub" | "cloud")
 }
 
 fn children(prefix: &str, standard: bool) -> Vec<Command> {
@@ -1120,6 +1136,8 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         .get_one::<String>("project")
         .map(String::as_str)
         .unwrap_or(".");
+    #[cfg(feature = "auth")]
+    if spec.command == "cloud" { return crate::cloud::command(spec.prefix, std::path::Path::new(project), matches); }
     if spec.command == "hook" {
         return match spec.prefix {
             "context" => crate::marker_context::context(parsed.get_one::<String>("project").map(String::as_str),matches.get_one::<String>("agent").map(String::as_str)),

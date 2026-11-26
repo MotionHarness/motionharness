@@ -241,6 +241,12 @@ fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_brow
     }
     Ok(session)
 }
+/// A project session for background reads and marker writes; never opens Studio.
+#[cfg(feature = "auth")]
+pub(crate) fn background_session(root: &Path) -> Result<Value> {
+    require_project(root, "Run the command in the project directory, or add --project <directory>.")?;
+    open_project(root, false, false, false, None)
+}
 pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Result<Value> {
     let address = session["url"].as_str().context("Invalid project session")?;
     let url = url::Url::parse(address)?;

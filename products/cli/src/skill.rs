@@ -99,13 +99,14 @@ fn section(content: &str, query: &str) -> Result<String> {
     Ok(content.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n") + "\n")
 }
 
-/// Builds without the account module cannot access hub/style guides, so omit those hints.
+/// Builds without the account module cannot access hub/style guides or cloud
+/// projects, so the guide omits those hints and the cloud review section.
 fn without_hub(guide: &str) -> String {
-    guide
-        .lines()
-        .filter(|line| !line.contains("--reference hub") && !line.contains("mh-style"))
-        .map(|line| format!("{line}\n"))
-        .collect()
+    let mut cloud = false;
+    guide.lines().filter(|line| {
+        if line.starts_with("## ") { cloud = *line == "## Cloud review comments"; }
+        !cloud && !line.contains("--reference hub") && !line.contains("mh-style")
+    }).map(|line| format!("{line}\n")).collect()
 }
 
 pub fn text(value: &Value) -> Option<String> {
@@ -266,6 +267,14 @@ mod tests {
         ] {
             assert!(section(guide, title).unwrap().starts_with(&format!("## {title}\n")));
         }
+    }
+    #[test]
+    fn builds_without_accounts_omit_hub_and_cloud_guidance() {
+        let guide = include_str!("../skills/mh-author/SKILL.md");
+        assert!(section(guide, "Cloud review comments").unwrap().contains("mh cloud pull"));
+        let trimmed = without_hub(guide);
+        assert!(!trimmed.contains("mh cloud") && !trimmed.contains("--reference hub"));
+        assert!(trimmed.contains("## Studio and files\n") && trimmed.contains("## Delivery\n"));
     }
     #[test]
     fn finds_sections_without_matching_headings_in_code_examples() {

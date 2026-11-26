@@ -113,6 +113,10 @@
     "hub list",
     "hub retry",
     "hub cancel",
+    "cloud push",
+    "cloud share",
+    "cloud pull",
+    "cloud status",
     "new",
     "open",
     "close",
@@ -471,6 +475,10 @@
     "hub status",
     "hub list",
     "hub retry",
-    "hub cancel"
+    "hub cancel",
+    "cloud push",
+    "cloud share",
+    "cloud pull",
+    "cloud status"
   ]
 }
