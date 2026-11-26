@@ -28,8 +28,7 @@
 .mh-viewer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--mh-viewer-line); }
 .mh-viewer-controls button, .mh-viewer-status button { display: grid; place-items: center; min-width: 32px; height: 32px; color: inherit; font: inherit; background: transparent; border: 1px solid var(--mh-viewer-line); border-radius: 4px; cursor: pointer; }
 .mh-viewer-controls button:disabled { opacity: .5; cursor: default; }
-.mh-viewer-controls input { cursor: pointer; accent-color: #ed6415; }
 .mh-viewer-progress { flex: 1 1 110px; min-width: 0; }
 .mh-viewer-controls small { color: inherit; font-variant-numeric: tabular-nums; }
 .mh-viewer-volume { display: flex; align-items: center; gap: 5px; }
-.mh-viewer-volume input { width: 62px; }
+.mh-viewer-volume input { width: 62px; cursor: pointer; accent-color: #ed6415; }

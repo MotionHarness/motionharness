@@ -233,6 +233,19 @@ for(const kind of ['standard','pro'])test(`${kind} publication viewer presents e
     assert.equal(await shown.evaluate(node=>getComputedStyle(node).backgroundColor),`rgb(${Math.round(time*60)}, 0, 0)`);
   };
   await visual(.3);
+  const seekStyle=await seek.evaluate(element=>{
+    const style=getComputedStyle(element);
+    return {appearance:style.appearance,height:style.height};
+  });
+  assert.deepEqual(seekStyle,{appearance:'none',height:'4px'});
+  const track=await seek.boundingBox();
+  assert(track);
+  const trackY=track.y+track.height/2;
+  await page.mouse.move(track.x+track.width*.1,trackY);
+  await page.mouse.down();
+  await page.mouse.move(track.x+track.width*.6,trackY,{steps:6});
+  await page.mouse.up();
+  await page.waitForFunction(()=>window.position?.completed===window.position?.time&&window.position.time>1.5&&!window.position.playing);
   const viewerFrame=page.frames().find(frame=>frame.url()===preview.href);
   assert.equal(await viewerFrame.evaluate(()=>window.viewerGain),undefined,'paused preview does not open the audio device');
   if(kind==='standard') assert.equal(requests.some(url=>new URL(url).pathname.endsWith('.wav')),false,'idle Standard preview does not fetch audio');

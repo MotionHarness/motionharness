@@ -28,7 +28,8 @@ const output=[
  await read('focus'),
 ];
 await writeFile(resolve(root,'dist/studio.css'),output.join('\n'));
-await writeFile(resolve(root,'dist/view.css'),await read('view'));
+const uiStyles=await readFile(new URL(import.meta.resolve('@motionharness/ui/styles.css')),'utf8');
+await writeFile(resolve(root,'dist/view.css'),uiStyles+'\n'+await read('view'));
 await rm(temporary);
 
 const [hubStyles,hubWordmark]=await Promise.all([

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { Pause, Play, Volume2 } from 'lucide-react';
+import { RangeInput } from '@motionharness/ui/slider';
 import { createCompositionAudioPlayer } from '@motionharness/core/composition-audio-player';
 import { hasCompositionAudio } from '@motionharness/core/composition-audio-visibility';
 import type { Locale } from '@motionharness/core/i18n';
@@ -121,11 +122,11 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
       {!firstFrame && !error && <div className="mh-viewer-status" role="status">{en ? 'Preparing preview…' : '正在准备预览…'}</div>}
       {error && <div className="mh-viewer-status" role="alert"><span>{error}</span><button type="button" data-telemetry-id="viewer.retry" disabled={disabled} onClick={retry}>{en ? 'Retry' : '重试'}</button></div>}
     </div>
-    <div className="mh-viewer-controls">
+    <div className="mh-viewer-controls" data-mh-ui="" data-mh-ui-theme={theme}>
       <button type="button" data-telemetry-id="viewer.play" aria-label={view.playing ? en ? 'Pause preview' : '暂停预览' : en ? 'Play preview' : '播放预览'}
         disabled={disabled || completed === undefined && !view.playing || Boolean(error)}
         onClick={() => playback.dispatch({ type: view.playing ? 'pause' : 'play' })}>{view.playing ? <Pause size={16}/> : <Play size={16}/>}</button>
-      <input type="range" data-telemetry-id="viewer.position" className="mh-viewer-progress" min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
+      <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-progress" min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
         aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
       <small>{timecode(view.time)} / {timecode(duration)}</small>
       {hasAudio && <label className="mh-viewer-volume"><Volume2 size={16} aria-hidden="true"/>
