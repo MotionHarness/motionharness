@@ -22,6 +22,7 @@ export type Draft = {
   id:string;revision:number;source:string;directory:string;metadata:Metadata;
   preparationStatus?:Preparation;
   inspection?:{key?:string;packageBytes:number;limitBytes:number;limitConfirmed?:boolean};
+  compiled?:{key?:string;uploadBytes:number;uploadSha256:string;builtAt?:number};
   verification?:{key?:string;revision:number;packageBytes:number;sha256:string;previewedAt?:number};
   cover?:{key?:string;time:number;sha256:string};coverUrl?:string;
   frozen?:{key?:string;revision:number;packageBytes:number;sha256:string};
@@ -33,18 +34,20 @@ function bytes(value:number) {
 }
 
 const submissionProgress: Record<SubmissionState, {step:number; message:[string,string]; failed?:boolean}> = {
-  uploading: {step:2, message:['投稿包上传尚未完成，可以继续上传。','The upload is incomplete. You can resume it.']},
-  processing: {step:3, message:['投稿包已上传，系统正在处理。检查通过后会进入人工审核。','The package is uploaded. It will enter manual review after the system checks pass.']},
-  pending_review: {step:4, message:['系统处理完成，正在等待人工审核。','System checks passed. The template is awaiting manual review.']},
+  uploading: {step:3, message:['投稿包上传尚未完成，可以继续上传。','The upload is incomplete. You can resume it.']},
+  processing: {step:3, message:['投稿包已上传，正在校验。校验通过后会进入人工审核。','The package is uploaded and being checked. It will enter manual review once checks pass.']},
+  pending_review: {step:4, message:['静态校验通过，正在等待人工审核。','Validation passed. The template is awaiting manual review.']},
   published: {step:5, message:['审核通过，模板已发布。','Review passed. The template is published.']},
   rejected: {step:4, failed:true, message:['未通过审核。请查看审核原因后准备新版本。','Review did not pass. Read the review notes before preparing a new version.']},
-  failed: {step:3, failed:true, message:['系统处理失败。请查看下方的错误信息。','System checks failed. See the error details below.']},
+  failed: {step:3, failed:true, message:['校验或处理失败。请查看下方的错误信息。','Validation failed. See the error details below.']},
   cancelled: {step:5, message:['投稿已取消。','Submission cancelled.']},
 };
 
-function PublicationProgress({copy, preparing, uploading, resuming, lockedPackage, submission}: {
+function PublicationProgress({copy, preparing, compiling, compileFailed, uploading, resuming, lockedPackage, submission}: {
   copy:Copy;
   preparing:boolean;
+  compiling:boolean;
+  compileFailed?:boolean;
   uploading:boolean;
   resuming:boolean;
   lockedPackage:boolean;
@@ -52,9 +55,9 @@ function PublicationProgress({copy, preparing, uploading, resuming, lockedPackag
 }) {
   const steps = [
     copy('整理工程','Prepare project'),
+    copy('模板编译','Compile template'),
     copy('核对资料与预览','Review details'),
     copy('上传投稿包','Upload'),
-    copy('系统处理','System checks'),
     copy('人工审核','Manual review'),
     copy('发布结果','Result'),
   ];
@@ -62,8 +65,10 @@ function PublicationProgress({copy, preparing, uploading, resuming, lockedPackag
   const waitingForReview = state === 'processing' || state === 'pending_review';
   const remote = state ? submissionProgress[state] : undefined;
   const readyToUpload = uploading || resuming || lockedPackage;
-  const current = remote?.step ?? (preparing ? 0 : readyToUpload ? 2 : 1);
+  const current = remote?.step ?? (preparing ? 0 : compiling ? 1 : readyToUpload ? 3 : 2);
+  const failed = remote?.failed || (compiling && compileFailed);
   const message = remote ? copy(...remote.message)
+    : compiling ? (compileFailed ? copy('模板编译失败。请查看下方错误，修改工程后重试。','Template compilation failed. Review the error below and retry.') : copy('正在本地编译模板发布产物，完成后将自动进入预览。','Compiling the template runtime locally. Preview opens automatically when finished.'))
     : uploading ? copy('正在上传投稿包。','Uploading the submission package.')
     : resuming ? copy(...submissionProgress.uploading.message) : undefined;
   return <div className="publish-progress">
@@ -71,7 +76,7 @@ function PublicationProgress({copy, preparing, uploading, resuming, lockedPackag
       {steps.map((label, index) => {
         const done = index < current && state !== 'cancelled';
         return <li key={label} aria-current={index === current ? 'step' : undefined}
-          data-stage={done ? 'done' : index === current ? remote?.failed ? 'failed' : 'current' : 'pending'}>
+          data-stage={done ? 'done' : index === current ? failed ? 'failed' : 'current' : 'pending'}>
           <span className="publish-step-icon" aria-hidden="true">{done ? <Check size={13}/> : index + 1}</span>
           <span>{label}</span>
           {done && <span className="sr-only">{copy('已完成','Completed')}</span>}
@@ -93,6 +98,9 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const [metadata,setMetadata] = useState<Metadata>();
   const [pending,setPending] = useState('');
   const [uploading,setUploading] = useState(false);
+  const [compilingBusy,setCompilingBusy] = useState(false);
+  const [compileError,setCompileError] = useState('');
+  const [compileAttempt,setCompileAttempt] = useState(0);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [retry,setRetry] = useState(0);
@@ -106,7 +114,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   useEffect(() => {active.current = true;return () => {active.current = false;};},[]);
   useEffect(() => {
     const controller = new AbortController();
-    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setNotice('');setHandoffCopied(false);
+    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setNotice('');setHandoffCopied(false);setCompileError('');setCompilingBusy(false);
     if (draftId) {
       void request<Draft>('publish/get',{id:draftId},controller.signal).then(item => {
         if (!controller.signal.aborted) {
@@ -264,6 +272,33 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       if (valid()) {updateDraft(item);setMetadata(item.metadata);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:item.metadata});setNotice(copy('投稿资料已保存。','Submission details saved.'));}
     });
   };
+  const compiledReady = Boolean(draft?.compiled?.key && (!draft.inspection?.key || draft.compiled.key === draft.inspection.key));
+  const needsCompile = Boolean(
+    draft && !draft.submission && draft.submissionAttempt?.state !== 'pending' &&
+    draft.preparationStatus?.state !== 'unavailable' &&
+    (!draft.preparationStatus || draft.preparationStatus.state === 'ready') &&
+    !compiledReady,
+  );
+  useEffect(() => {
+    if (!draft || !needsCompile) return;
+    const controller = new AbortController();
+    setCompilingBusy(true);
+    setCompileError('');
+    void request<Draft>('publish/compile', {id: draft.id, revision: draft.revision}, controller.signal)
+      .then(item => {
+        if (!controller.signal.aborted) {
+          updateDraft(item);
+          setCompileError('');
+        }
+      }, cause => {
+        if (!controller.signal.aborted) setCompileError(errorText(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCompilingBusy(false);
+      });
+    return () => controller.abort();
+  }, [draft?.id, draft?.revision, needsCompile, compileAttempt, request]);
+
   const modified = Boolean(draft && metadata && (
     draft.metadata.title !== metadata.title || draft.metadata.description !== metadata.description ||
     draft.metadata.license !== metadata.license || draft.metadata.attribution !== metadata.attribution ||
@@ -335,10 +370,10 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const unconfirmedTarget = Boolean(target && !selectedTemplate);
   const blockedTarget = unconfirmedTarget && !resuming;
   const submittedLicense = submission?.license ?? (resuming ? draft.submissionAttempt?.license : undefined);
-  const progress = <PublicationProgress copy={copy} preparing={preparing} uploading={uploading} resuming={resuming}
+  const progress = <PublicationProgress copy={copy} preparing={preparing} compiling={needsCompile} compileFailed={Boolean(compileError)} uploading={uploading} resuming={resuming}
     lockedPackage={Boolean(frozen && !modified && required)} submission={submission}/>;
 
-  return <section className={preparing ? "home-stack publish-workspace publish-workspace--preparing" : "home-stack publish-workspace"}>
+  return <section className={preparing || needsCompile ? "home-stack publish-workspace publish-workspace--preparing" : "home-stack publish-workspace"}>
     <header className="publish-heading">
       <div className="home-actions">
         <Button data-telemetry-id="studio.home.publish.back-to-project" variant="ghost" size="sm" disabled={Boolean(pending)||missingProject} onClick={returnToProject}>
@@ -407,9 +442,24 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           </div>
         </>}
       </>}/>
+    </section></CornerFrame> : needsCompile ? <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-compile-page">
+      {progress}
+      <div className="publish-compile-body">
+        <h2>{compileError ? copy('模板编译失败','Template compilation failed') : copy('正在编译模板…','Compiling template…')}</h2>
+        {compileError ? <>
+          <p className="home-band home-error" role="alert">{compileError}</p>
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.publish.retry-compile" disabled={compilingBusy} onClick={() => setCompileAttempt(value => value + 1)}><RefreshCw size={15}/>{copy('重新编译','Retry compile')}</Button>
+            <Button data-telemetry-id="studio.home.publish.compile-back-to-project" variant="outline" disabled={Boolean(pending)||missingProject} onClick={returnToProject}><ArrowLeft size={15}/>{copy('回到工程修改','Back to project')}</Button>
+          </div>
+        </> : <>
+          <p className="hub-muted" role="status">{copy('正在本地打包源码并编译模板运行产物，校验通过后会自动进入「核对资料与预览」。','Packing source and building the template runtime locally. Preview will open automatically once finished.')}</p>
+          <div className="publish-compile-bar" role="progressbar" aria-label={copy('模板编译进度','Template compilation progress')}><span/></div>
+        </>}
+      </div>
     </section></CornerFrame> : <>
     {preparation?.guided && !submission && draft.submissionAttempt?.state!=='pending' && <CornerFrame asChild tone="neutral" surface>
-      <p className="home-band publish-prepared" role="status">{copy('整理完成。请预览并核对投稿资料。','Preparation complete. Preview and review the submission details.')}</p>
+      <p className="home-band publish-prepared" role="status">{copy('整理与模板编译已完成。请预览并核对投稿资料。','Preparation and compilation complete. Preview and review the submission details.')}</p>
     </CornerFrame>}
     <div className="publish-grid"><div className="publish-edit">
     {candidate && <CornerFrame className="home-panel home-stack" tone="neutral" surface>

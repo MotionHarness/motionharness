@@ -189,6 +189,13 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .publish-progress p { margin: 0; }
 .publish-review { padding-top: 12px; border-top: 1px solid var(--hub-line); }
 .publish-review > [data-telemetry-id="studio.home.publish.submit"] { width: 100%; }
+.publish-compile-page { gap: 20px; }
+.publish-compile-body { display: grid; gap: 14px; padding-block: 8px 4px; }
+.publish-compile-body h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.publish-compile-body p { margin: 0; font-size: 13px; line-height: 1.7; }
+.publish-compile-bar { position: relative; height: 6px; border-radius: 999px; background: var(--hub-well); overflow: hidden; border: 1px solid var(--hub-line); }
+.publish-compile-bar > span { position: absolute; inset-block: 0; left: 0; width: 38%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--hub-accent-hot), transparent); animation: publish-compile-sweep 1.35s ease-in-out infinite; }
+@keyframes publish-compile-sweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(280%); } }
 .hub-submissions { display: grid; gap: 20px; max-width: 960px; }
 .hub-submission { padding: 26px 28px; scroll-margin-top: 100px; }
 .hub-submission-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }

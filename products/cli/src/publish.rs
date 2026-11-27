@@ -120,7 +120,7 @@ impl Draft {
         Ok(())
     }
     fn invalidate_media(&mut self) {
-        for key in ["inspection", "verification", "frozen", "cover"] {
+        for key in ["inspection", "compiled", "verification", "frozen", "cover"] {
             self.value.as_object_mut().unwrap().remove(key);
         }
     }
@@ -203,6 +203,7 @@ impl Draft {
         value.as_object_mut().unwrap().remove("preparation");
         value["preparationStatus"] = self.preparation_status()?;
         if value["inspection"]["key"].is_null() && value["submissionAttempt"]["state"] != "pending" {
+            value["compiled"] = Value::Null;
             value["verification"] = Value::Null;
             value["cover"] = Value::Null;
             value["frozen"] = Value::Null;
@@ -343,6 +344,62 @@ fn working_package(draft: &Draft, build: bool) -> Result<Package> {
     fs::rename(staging.path(), &directory)?;
     crate::platform::sync_directory(parent)?;
     Ok(package)
+}
+
+fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(PathBuf, u64, String)> {
+    let archive = folder.join("local-upload.zip");
+    let receipt_path = folder.join("compiled.json");
+    if archive.is_file() && receipt_path.is_file() {
+        if let Ok(cached) = files::json(&receipt_path) {
+            if cached["key"] == key {
+                if let (Some(bytes), Some(sha256)) = (cached["uploadBytes"].as_u64(), cached["uploadSha256"].as_str()) {
+                    if let Ok((actual_bytes, actual_sha)) = hub::file_digest(&archive) {
+                        if actual_bytes == bytes && actual_sha == sha256 {
+                            return Ok((archive, bytes, sha256.to_owned()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let runtime = folder.join("local-runtime");
+    if runtime.exists() {
+        let _ = fs::remove_dir_all(&runtime);
+    }
+    hub::build_runtime(package, &runtime, None)?;
+    let temporary = hub::package_local(package, &runtime)?;
+    let staged = tempfile::NamedTempFile::new_in(folder)?;
+    fs::copy(temporary.path(), staged.path())?;
+    staged.as_file().sync_all()?;
+    staged.persist(&archive).map_err(|error| error.error)?;
+    let (bytes, sha256) = hub::file_digest(&archive)?;
+    files::atomic_json(&receipt_path, &json!({
+        "key": key,
+        "uploadBytes": bytes,
+        "uploadSha256": sha256,
+        "builtAt": now(),
+    }))?;
+    Ok((archive, bytes, sha256))
+}
+
+fn compile(draft: &mut Draft, input: &Value) -> Result<Value> {
+    draft.check(input)?;
+    draft.editable()?;
+    draft.value["quotaBytes"] = json!(hub::upload_limit(input["server"].as_str().map(str::to_owned)));
+    let package = working_package(draft, true)?;
+    package.set_inspection(draft);
+    let folder = Package::folder(&draft.base, &package.key);
+    let package_path = package.path(&draft.base);
+    let (_, upload_bytes, upload_sha256) = ensure_compiled_archive(&folder, &package_path, &package.key)?;
+    draft.value["compiled"] = json!({
+        "key": package.key,
+        "uploadBytes": upload_bytes,
+        "uploadSha256": upload_sha256,
+        "builtAt": now(),
+    });
+    draft.save()?;
+    draft.prune_packages();
+    draft.receipt()
 }
 
 fn inspect(draft: &mut Draft, input: &Value) -> Result<Value> {
@@ -494,6 +551,7 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
             create_draft(&root()?, &draft.project()?.canonicalize()?, true, Some(metadata))
         }
         "inspect" => inspect(&mut draft, input),
+        "compile" => compile(&mut draft, input),
         "preparation-status" => draft.preparation_status(),
         "preparation-ready" => {
             draft.check(input)?;
@@ -579,8 +637,22 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
 }
 
 fn prepare_local_archive(base: &Path, package: &Path, request: &mut Value) -> Result<()> {
-    let runtime = base.join("local-runtime");
     let archive = base.join("local-upload.zip");
+    if let Some(cached_dir) = package.parent() {
+        let cached = cached_dir.join("local-upload.zip");
+        if cached.is_file() {
+            let staged = tempfile::NamedTempFile::new_in(base)?;
+            fs::copy(&cached, staged.path())?;
+            staged.as_file().sync_all()?;
+            staged.persist(&archive).map_err(|error| error.error)?;
+            let (bytes, sha256) = hub::file_digest(&archive)?;
+            request["buildMode"] = json!("local");
+            request["uploadBytes"] = json!(bytes);
+            request["uploadSha256"] = json!(sha256);
+            return Ok(());
+        }
+    }
+    let runtime = base.join("local-runtime");
     hub::build_runtime(package, &runtime, None)?;
     let temporary = hub::package_local(package, &runtime)?;
     let staged = tempfile::NamedTempFile::new_in(base)?;
