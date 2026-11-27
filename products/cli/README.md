@@ -109,7 +109,7 @@ Studio 的“软件更新”入口位于工程下拉菜单右侧。有新版时�
 - 运行与发现：`daemon / capabilities / describe / skill / doctor / update`。
 - 可选桥接：`bridge davinci install / status / send / update / restore / uninstall`。
 - MotionHarness 账户（构建启用 `auth` 时）：`auth login / auth wait / auth status / auth logout`，独立于工程和 daemon。
-- 模板社区（仅启用 `auth` 的开发构建；正式发布包暂未开放）：`hub submit / hub status / hub list / hub retry / hub cancel`。
+- 模板社区：`hub submit / hub status / hub list / hub retry / hub cancel`。正式发行包包含账户授权、Hub 投稿和 Studio 社区入口。
 
 每一层都支持 `--help` 和相关命令示例。`mh describe "param set" <instance> <parameter>` 返回请求契约；
 原有 API capability ID 仍可用于 describe。HTTP 路由和 batch operation type 不随 CLI 改名。
@@ -229,21 +229,20 @@ mh auth logout                   # 撤销当前凭据，取消尚未完成的授
 
 ## 模板社区投稿
 
-模板社区尚未上线，正式发布包暂不包含 `mh auth`、`mh hub` 及 Studio 社区和投稿入口。以下命令用于启用 `auth` 的开发构建。
-
-`mh hub` 使用 `auth login` 保存的设备凭据，可以直接提交已有的 VMG。未指定许可时使用 MIT。
-先用 `mh pack` 打包，再投稿：
+正式发行包包含 `mh auth`、`mh hub` 以及 Studio 社区和投稿入口。`mh hub` 使用 `auth login` 保存的设备凭据。
+公开模板使用本地构建产物投稿，先用 `mh pack` 得到原始 `.vmg`，再准备 Hub runtime 目录：
 
 ```sh
 mh pack demo.vmg
-mh hub submit demo.vmg --title "标题" [--license MIT] [--description ...] [--attribution ...]
+mh hub build demo.vmg --output .tmp/hub-runtime
+mh hub submit demo.vmg --artifacts .tmp/hub-runtime --title "标题" [--license MIT] [--description ...] [--attribution ...]
 mh hub status <submissionId>      # 状态、构建阶段；失败时附带诊断
 mh hub list                       # 我的投稿
 mh hub retry <submissionId>       # 临时故障后用同一份冻结输入重试
 mh hub cancel <submissionId>
 ```
 
-`submit` 计算 SHA-256、创建投稿、按服务器返回的短期授权直传 `.vmg`，再通知上传完成。
+`hub build` 在本地把 Standard 或 Pro `.vmg` 编译成包含 `manifest.json`、`cover.png` 和 `files/` 的 Hub runtime 目录。Pro 构建按项目锁文件安装依赖并禁用生命周期脚本。`submit` 计算原始 `.vmg` 与本地归档的 SHA-256。指定 `--artifacts <目录>` 时，CLI 将 `.vmg` 与目录中的 `manifest.json`、`cover.png`、`files/` 打成固定 ZIP 后直传。省略 `--artifacts` 时保留云端构建投稿路径，便于云端构建恢复。
 上传请求只带授权中的请求头，不带 CLI 凭据。默认继续轮询，在 stderr 逐行输出阶段变化，
 到 `pending_review`、`failed` 等终态（或 60 分钟）后在 stdout 输出结果和 `next` 提示；`--no-wait` 在受理后立即返回。
 中断等待不会取消服务端构建。`--template <templateId>` 为自己已有的模板提交新版本。

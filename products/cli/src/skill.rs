@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn hub_guide_sections_resolve() {
         let guide = include_str!("../skills/mh-author/hub.md");
-        for title in ["Before submitting", "Submit", "Errors", "Other commands"] {
+        for title in ["Before submitting", "Prepare the original project and submit a verified package", "Errors", "Other commands"] {
             assert!(section(guide, title).unwrap().starts_with(&format!("## {title}\n")));
         }
     }

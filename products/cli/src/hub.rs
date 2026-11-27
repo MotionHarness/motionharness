@@ -8,11 +8,12 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{BufReader, Read},
+    io::{self, BufReader, Read},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use url::Url;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -189,6 +190,96 @@ pub(crate) fn source(path: &Path) -> Result<(u64, String)> {
     Ok((bytes, hasher.finalize().iter().map(|v| format!("{v:02x}")).collect()))
 }
 
+pub(crate) fn file_digest(path: &Path) -> Result<(u64, String)> {
+    let file = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    let metadata = file.metadata()?;
+    ensure!(metadata.is_file(), "Input must be a regular file");
+    let mut reader = BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 256 * 1024];
+    let mut bytes = 0u64;
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+        bytes += count as u64;
+    }
+    ensure!(bytes > 0, "The upload archive is empty");
+    Ok((bytes, hasher.finalize().iter().map(|v| format!("{v:02x}")).collect()))
+}
+
+fn archive_path(path: &Path) -> Result<String> {
+    let value = path.to_str().context("Artifact paths must be UTF-8")?.replace('\\', "/");
+    ensure!(
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && !value.starts_with('/')
+            && value.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
+        "Artifact paths must be relative portable paths"
+    );
+    Ok(value)
+}
+
+fn add_artifact_file(writer: &mut ZipWriter<&mut File>, path: &Path, name: &str) -> Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    ensure!(metadata.is_file() && !metadata.file_type().is_symlink(), "Artifacts must contain regular files");
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default())
+        .unix_permissions(0o644);
+    writer.start_file(name, options)?;
+    let mut file = File::open(path)?;
+    io::copy(&mut file, writer)?;
+    Ok(())
+}
+
+pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<tempfile::NamedTempFile> {
+    let metadata = fs::metadata(artifacts).with_context(|| format!("Cannot read {}", artifacts.display()))?;
+    ensure!(metadata.is_dir(), "--artifacts must be a directory");
+    let manifest = artifacts.join("manifest.json");
+    let cover = artifacts.join("cover.png");
+    let files = artifacts.join("files");
+    ensure!(manifest.is_file() && cover.is_file() && files.is_dir(), "Artifacts must contain manifest.json, cover.png and files/");
+    let mut entries = Vec::new();
+    fn collect_directory(root: &Path, directory: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            let file_type = entry.file_type()?;
+            ensure!(!file_type.is_symlink(), "Artifacts must not contain symbolic links");
+            let name = archive_path(path.strip_prefix(root)?)?;
+            if file_type.is_dir() {
+                collect_directory(root, &path, out)?;
+            } else {
+                ensure!(
+                    name != "cover.png" && name != "manifest.json" && !name.starts_with("platform/"),
+                    "Artifacts contain reserved path: {name}"
+                );
+                out.push((name, path));
+            }
+        }
+        Ok(())
+    }
+    collect_directory(&files, &files, &mut entries)?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut archive = tempfile::NamedTempFile::new()?;
+    {
+        let file = archive.as_file_mut();
+        let mut writer = ZipWriter::new(file);
+        add_artifact_file(&mut writer, source_path, "source.vmg")?;
+        add_artifact_file(&mut writer, &manifest, "runtime/manifest.json")?;
+        add_artifact_file(&mut writer, &cover, "runtime/cover.png")?;
+        for (name, path) in &entries {
+            add_artifact_file(&mut writer, path, &format!("runtime/files/{name}"))?;
+        }
+        writer.finish()?;
+    }
+    archive.as_file_mut().sync_all()?;
+    Ok(archive)
+}
+
 /// Grant URLs are presigned capabilities; only send them over TLS, except for local development.
 fn upload_url(value: &str) -> Result<Url> {
     let url = Url::parse(value).map_err(|_| failure("invalid_response", "MotionHarness returned an invalid upload address.", 0))?;
@@ -209,7 +300,7 @@ fn upload(path: &Path, bytes: u64, grant: &UploadGrant) -> Result<()> {
     );
     ensure!(
         bytes <= grant.max_bytes,
-        failure("upload_too_large", "Choose a VMG within the upload limit.", 413)
+        failure("upload_too_large", "Choose a local template archive within the upload limit.", 413)
     );
     let url = upload_url(&grant.url)?;
     let file = File::open(path)?;
@@ -312,20 +403,33 @@ pub(crate) fn submission_license(value: Option<&str>) -> &str {
 }
 
 fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
-    let path = Path::new(matches.get_one::<String>("input").unwrap());
-    let (bytes, sha256) = source(path)?;
+    let source_path = Path::new(matches.get_one::<String>("input").unwrap());
+    let (source_bytes, source_sha256) = source(source_path)?;
+    let local_archive = matches
+        .get_one::<String>("artifacts")
+        .map(|path| package_local(source_path, Path::new(path)))
+        .transpose()?;
+    let upload_path = local_archive
+        .as_ref()
+        .map(tempfile::NamedTempFile::path)
+        .unwrap_or(source_path);
+    let (upload_bytes, upload_sha256) = file_digest(upload_path)?;
+    let build_mode = if local_archive.is_some() { "local" } else { "cloud" };
     let request = json!({
         "templateId": matches.get_one::<String>("template"),
         "title": text(matches, "title"),
         "description": text(matches, "description"),
         "license": submission_license(matches.get_one::<String>("license").map(String::as_str)),
         "attribution": text(matches, "attribution"),
-        "sourceBytes": bytes,
-        "sourceSha256": sha256,
+        "buildMode": build_mode,
+        "sourceBytes": source_bytes,
+        "sourceSha256": source_sha256,
+        "uploadBytes": upload_bytes,
+        "uploadSha256": upload_sha256,
     });
     let owner = hub.owner(None,None)?;
     let key = request_key(hub, &owner, &request, matches.get_flag("new-attempt"))?;
-    let accepted = submit_package(hub, path, &request, &key)?;
+    let accepted = submit_package(hub, upload_path, &request, &key)?;
     if matches.get_flag("no-wait") {
         return report(hub, accepted);
     }
@@ -362,9 +466,10 @@ fn request_key(hub: &Hub, owner: &str, request: &Value, new_attempt: bool) -> Re
 }
 
 pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str) -> Result<Value> {
-    let bytes = request["sourceBytes"].as_u64().context("Missing package size")?;
-    let actual = source(path)?;
-    ensure!(actual.0 == bytes && request["sourceSha256"] == actual.1, "The frozen VMG has changed");
+    let bytes = request["uploadBytes"].as_u64().or_else(|| request["sourceBytes"].as_u64()).context("Missing upload size")?;
+    let expected = request["uploadSha256"].as_str().or_else(|| request["sourceSha256"].as_str()).context("Missing upload hash")?;
+    let actual = file_digest(path)?;
+    ensure!(actual.0 == bytes && expected == actual.1, "The local upload archive changed");
     hub.check_credential()?;
     let created = hub.call("POST", "submissions", Some(request), Some(key))?;
     let base = submission_path(created["id"].as_str().unwrap_or_default())?;
@@ -550,7 +655,40 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
     Ok(result)
 }
 
+pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Option<&str>) -> Result<Value> {
+    ensure!(source.is_file(), "The Hub build input must be a packed .vmg file");
+    ensure!(source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vmg")), "The Hub build input must end with .vmg");
+    let source = fs::canonicalize(source)?;
+    let output = if output.is_absolute() { output.to_owned() } else { std::env::current_dir()?.join(output) };
+    let location = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))?;
+    let script = location.root.join("node/hub-build.mjs");
+    ensure!(script.is_file(), "This CLI release does not include the local Hub builder");
+    let request = json!({"version": 1, "source": source, "output": output, "toolchainDigest": toolchain_digest});
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let bytes = runtime.block_on(crate::host::process::run(
+        "node",
+        &[script.to_string_lossy().into_owned()],
+        &location.root,
+        Some(serde_json::to_vec(&request)?),
+        &tokio_util::sync::CancellationToken::new(),
+        Duration::from_secs(30 * 60),
+    ))?;
+    serde_json::from_slice(&bytes).context("The local Hub builder returned invalid JSON")
+}
+
+fn build(matches: &ArgMatches) -> Result<()> {
+    let result = build_runtime(
+        Path::new(matches.get_one::<String>("input").unwrap()),
+        Path::new(matches.get_one::<String>("output").unwrap()),
+        matches.get_one::<String>("toolchain-digest").map(String::as_str),
+    )?;
+    crate::cli::output(&result)
+}
+
 pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
+    if command == "build" {
+        return build(matches);
+    }
     let hub = Hub::open(matches)?;
     let id = || submission_path(matches.get_one::<String>("submission").unwrap());
     match command {
@@ -628,6 +766,35 @@ mod tests {
         assert_eq!(bytes, 3);
         assert_eq!(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
+    #[test]
+    fn local_artifacts_are_packed_with_the_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("demo.vmg");
+        std::fs::write(&source, b"vmg").unwrap();
+        let artifacts = directory.path().join("runtime");
+        std::fs::create_dir_all(artifacts.join("files/chunks")).unwrap();
+        std::fs::write(artifacts.join("manifest.json"), b"manifest").unwrap();
+        std::fs::write(artifacts.join("cover.png"), b"cover").unwrap();
+        std::fs::write(artifacts.join("files/experience.html"), b"html").unwrap();
+        std::fs::write(artifacts.join("files/chunks/app.js"), b"js").unwrap();
+        let archive = package_local(&source, &artifacts).unwrap();
+        let second = package_local(&source, &artifacts).unwrap();
+        assert_eq!(file_digest(archive.path()).unwrap(), file_digest(second.path()).unwrap());
+        let file = File::open(archive.path()).unwrap();
+        let mut zip = zip::ZipArchive::new(file).unwrap();
+        let names = (0..zip.len()).map(|index| zip.by_index(index).unwrap().name().to_owned()).collect::<Vec<_>>();
+        assert_eq!(names, vec![
+            "source.vmg",
+            "runtime/manifest.json",
+            "runtime/cover.png",
+            "runtime/files/chunks/app.js",
+            "runtime/files/experience.html",
+        ]);
+        std::fs::create_dir_all(artifacts.join("files/platform/deadbeef")).unwrap();
+        std::fs::write(artifacts.join("files/platform/deadbeef/host.js"), b"x").unwrap();
+        assert!(package_local(&source, &artifacts).is_err());
+    }
+
     #[test]
     fn waiting_stops_at_review_and_failure_states() {
         for state in ["uploading", "processing"] {

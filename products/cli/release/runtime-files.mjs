@@ -2,6 +2,7 @@
 // HTTP servers, CDP clients and legacy CLI dispatch are deliberately excluded.
 export const runtimeFiles = new Map([
   ['build-tool.mjs', 'build-tool.mjs'],
+  ['hub-build.mjs', 'hub-build.mjs'],
   ['sdk-reference.mjs', 'sdk-reference.mjs'],
   ['browser-assets.mjs', 'browser-assets.mjs'],
   ['composition-studio.tsx', 'composition-studio.js'],
@@ -39,6 +40,8 @@ export const runtimeFiles = new Map([
   ['standard/studio.ts', 'standard/studio.js'],
   ['standard/export.ts', 'standard/export.js'],
   ['standard/preview.ts', 'standard/preview.js'],
-
+  ['hub/pro-scene.tsx', 'hub/pro-scene.js'],
+  ['hub/wire.ts', 'hub/wire.js'],
+  ['hub/audio.ts', 'hub/audio.js'],
 ]);
 export const allowedRuntimeFiles = new Set([...runtimeFiles.values(), 'sdk-candidate.tgz']);

@@ -26,12 +26,12 @@ pnpm release:cli:npm --candidate --out .tmp/mh-release
 ```
 
 Authentication is compiled in by default. Add `--no-auth` to either
-`pnpm release:cli` or `pnpm release:cli:npm` to omit the account module and all
-`mh auth` commands. Runtime environment variables cannot re-enable it. The
-embedded resource manifest and build report record `authEnabled`; native
-development builds use `cargo build --no-default-features`. Until the template
-community launches, `ci-release.mjs build` always passes `--no-auth`, so public
-releases ship without `mh auth`, `mh hub` or the Studio community and publishing
+`pnpm release:cli` or `pnpm release:cli:npm` when producing a private build that
+intentionally omits account features. Runtime environment variables cannot
+re-enable it. The embedded resource manifest and build report record
+`authEnabled`; native development builds use `cargo build --no-default-features`.
+Official `ci-release.mjs build` runs with authentication enabled, so public
+releases include `mh auth`, `mh hub` and the Studio community and publishing
 entries. For example:
 
 ```sh

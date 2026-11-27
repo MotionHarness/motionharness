@@ -263,7 +263,8 @@ test('both Studio editors share one control for account information and the comm
    assert.match(await addKeyframe.evaluate(element=>getComputedStyle(element).backgroundColor),/^rgba\(255, 255, 255, 0\.0\d+\)$/);
   }
   const original=page.url();
-  const communityPage=await openPopup(()=>community.click());
+  await community.click();
+  const communityPage=await openPopup(()=>page.getByRole('menuitem',{name:/Open template community|进入模板社区/}).click());
   await communityPage.waitForURL('**/?tab=community*');
   await communityPage.close();
   assert.equal(page.url(),original);

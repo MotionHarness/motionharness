@@ -578,6 +578,22 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
     }
 }
 
+fn prepare_local_archive(base: &Path, package: &Path, request: &mut Value) -> Result<()> {
+    let runtime = base.join("local-runtime");
+    let archive = base.join("local-upload.zip");
+    hub::build_runtime(package, &runtime, None)?;
+    let temporary = hub::package_local(package, &runtime)?;
+    let staged = tempfile::NamedTempFile::new_in(base)?;
+    fs::copy(temporary.path(), staged.path())?;
+    staged.as_file().sync_all()?;
+    staged.persist(&archive).map_err(|error| error.error)?;
+    let (bytes, sha256) = hub::file_digest(&archive)?;
+    request["buildMode"] = json!("local");
+    request["uploadBytes"] = json!(bytes);
+    request["uploadSha256"] = json!(sha256);
+    Ok(())
+}
+
 fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
     let hub = Hub::connect(
         crate::auth::configured_server(input["server"].as_str().map(str::to_owned))?,
@@ -599,6 +615,13 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
             request["license"] = json!(hub::submission_license(request["license"].as_str()));
             request["sourceBytes"] = draft.value["frozen"]["packageBytes"].clone();
             request["sourceSha256"] = draft.value["frozen"]["sha256"].clone();
+            let package = working_package(&draft, false)?.path(&draft.base);
+            let capabilities = hub.get("capabilities")?;
+            if capabilities["buildMode"] == "local" {
+                prepare_local_archive(&draft.base, &package, &mut request)?;
+            } else {
+                request["buildMode"] = json!("cloud");
+            }
             draft.value["attempt"] = json!({"owner":owner,"key":uid(),"request":request,"path":path,"state":"pending","server":hub.server_origin()});
             draft.save()?;
         }
@@ -612,11 +635,27 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("frozen-{}.vmg", draft.revision()))
         );
-        let key = text(attempt, "key")?.to_owned();
-        let request = attempt["request"].clone();
+        let mut key = text(attempt, "key")?.to_owned();
+        let mut request = attempt["request"].clone();
+        let upload = if request["buildMode"] == "local" {
+            let archive = draft.base.join("local-upload.zip");
+            if !archive.is_file() {
+                let previous = request.clone();
+                prepare_local_archive(&draft.base, &package, &mut request)?;
+                if request != previous {
+                    key = uid();
+                    draft.value["attempt"]["key"] = json!(&key);
+                    draft.value["attempt"]["request"] = request.clone();
+                    draft.save()?;
+                }
+            }
+            archive
+        } else {
+            package.clone()
+        };
         let base = draft.base.clone();
         drop(draft);
-        let result = hub::submit_package(&hub, &package, &request, &key);
+        let result = hub::submit_package(&hub, &upload, &request, &key);
         draft = Draft::open(base)?;
         ensure!(
             draft.value["attempt"]["key"] == key,

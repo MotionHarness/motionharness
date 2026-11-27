@@ -106,7 +106,9 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"auth logout", command:"auth", prefix:"logout", fields:&["--server?"], about:"Revoke this CLI credential and cancel pending authorization" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--title", "--license?", "--description?", "--attribution?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a packed .vmg for human review. The default license is MIT. Requires mh auth login" },
+    Spec { path:"hub build", command:"hub", prefix:"build", fields:&["input", "--output", "--toolchain-digest?"], about:"Build a packed VMG into a local Hub runtime directory" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--artifacts?", "--title", "--license?", "--description?", "--attribution?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a local Hub build archive for human review. Use --artifacts with the runtime output directory. Requires mh auth login" },
     #[cfg(feature = "auth")]
     Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
     #[cfg(feature = "auth")]
