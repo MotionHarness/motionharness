@@ -113,9 +113,15 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
   assert(introText.maxRed < settledText.maxRed, 'the title fades in during its entrance');
   assertSameFrame(await preview(.3), intro, 'seeking back from later frames reproduces the entrance');
   assertSameFrame(await preview(expected.settledTime), settled, 'the title holds after its entrance finishes');
-  const roundTrip = async (name, frames) => {
+  // Chromium can rasterize settled text one colour level apart depending on
+  // whether the previous preview drew it semi-transparent. Compare reopened
+  // frames with original frames captured in the same order, so the round trip
+  // checks packaging rather than which frame an earlier assertion displayed.
+  const roundTrip = async (name, times) => {
     const before = (await f.run('inspect', '--view', 'full', '--project', directory)).document;
-    const exportTime = frames[0][0];
+    const exportTime = times[0];
+    const frames = [];
+    for (const time of times) frames.push([time, await preview(time)]);
     const exported = join(f.root, `${name}-export.png`);
     const rendered = await f.run('render', exported, '--json', JSON.stringify({ start: exportTime }), '--project', directory);
     assert.equal(rendered.saved, true);
@@ -134,7 +140,7 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
     await f.run('render', reexported, '--json', JSON.stringify({ start: exportTime }), '--project', reopened);
     assertSameFrame(PNG.sync.read(await readFile(reexported)), exportedFrame, `${name} preserves exported PNG pixels`);
   };
-  await roundTrip('default', [[.3, intro], [0, zero], [2.37, settled]]);
+  await roundTrip('default', [.3, 0, 2.37]);
   if (type === 'pro') {
     const root = state.document.instances[state.document.rootInstanceId];
     const mainId = root.values.main.$instance, subtitleId = root.values.subtitle.$instance;
@@ -142,7 +148,8 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
       const edited = await f.run('param', 'set', id, parameter, '--value', JSON.stringify(value), '--project', directory);
       assert.equal(edited.saved, true);
     }
-    const editedPoster = await preview(2.37), editedIntro = await preview(.3);
+    // Capture the settled poster after an entrance frame, as it is compared below.
+    const editedIntro = await preview(.3), editedPoster = await preview(2.37);
     assert(!editedPoster.data.equals(settled.data), 'editing the title parameters changes the poster');
     await f.run('keyframe', 'set', mainId, 'y', '--time', '.3', '--value', '80', '--project', directory);
     const edited = await f.run('inspect', '--view', 'full', '--project', directory);
@@ -159,6 +166,6 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
     assert(!animatedIntro.data.equals(editedIntro.data), 'editing a Title keyframe changes its entrance pixels');
     assertSameFrame(await preview(2.37), editedPoster, 'the edited entrance still settles at its original endpoint');
     assertSameFrame(await preview(.3), animatedIntro, 'edited titles also support repeatable arbitrary seeking');
-    await roundTrip('edited', [[.3, animatedIntro], [2.37, editedPoster]]);
+    await roundTrip('edited', [.3, 2.37]);
   }
 });
