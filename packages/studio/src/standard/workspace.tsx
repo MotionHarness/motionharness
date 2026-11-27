@@ -40,7 +40,8 @@ import {useStudioShortcuts} from '../studio/useStudioShortcuts.js';
 import {useStandardAudioEditor,type StandardAudioEditor} from './useAudioEditor.js';
 import {StandardAudioControls} from './AudioControls.js';
 import {useStandardTimelineAudio,type StandardTimelineAudio} from './useTimelineAudio.js';
-import {createStandardAudioLayout,placeStandardAudio} from './audio-layout.js';
+import {createStandardAudioLayout} from './audio-layout.js';
+import {placeAudioClip} from '../studio/audio-timeline-layout.js';
 import {useStandardAudioLayout} from './useAudioLayout.js';
 import {standardAudioRange} from './audio-timeline.js';
 import {PointerMenu} from '../components/common/PointerMenu.js';
@@ -203,7 +204,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         if(!audioLayout.read().busy){
           const tracks=state.document.audio as readonly StandardAudioTrack[],next=tracks.map((track,i)=>i===index?{...track,...patch}:track);
           const duration=audio.durations.get(index),current=audioLayout.read();
-          const placed=duration===undefined?current:placeStandardAudio(current.clips,index,standardAudioRange(next[index],duration,state.document.settings.duration),current.clips.find(clip=>clip.index===index)?.lane??0);
+          const placed=duration===undefined?current:placeAudioClip(current.clips,index,standardAudioRange(next[index],duration,state.document.settings.duration),current.clips.find(clip=>clip.index===index)?.lane??0);
           audioLayout.stage(next,placed);
         }
         try{const result=await actions.command('audio/config',{index,patch,expectedRevision});audioLayout.settle(true);return result;}

@@ -26,7 +26,8 @@ import {editStandardAudioTime,type StandardAudioPatch} from './audio-edit.js';
 import {PointerMenu} from '../components/common/PointerMenu.js';
 import {DropdownMenuItem} from '@motionharness/ui/dropdown-menu';
 import type {StandardAudioEditor} from './useAudioEditor.js';
-import {placeStandardAudio,standardAudioKey,type StandardAudioLayoutStore} from './audio-layout.js';
+import {standardAudioKey,type StandardAudioLayoutStore,type StandardAudioPlacement} from './audio-layout.js';
+import {placeAudioClip} from '../studio/audio-timeline-layout.js';
 import {useStandardAudioLayout} from './useAudioLayout.js';
 
 /** The original Standard timeline presentation, fed only by real browser-scene
@@ -37,7 +38,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   const [menu,setMenu]=useState<{x:number;y:number;time:number;index?:number}>();
   const {cache}=audio;
   const {selected,saving}=editor;
-  const [draft,setDraft]=useState<{index:number;patch:StandardAudioPatch;layout:ReturnType<typeof placeStandardAudio>;target?:string}>();
+  const [draft,setDraft]=useState<{index:number;patch:StandardAudioPatch;layout:StandardAudioPlacement;target?:string}>();
   const gesture=useRef<{index:number;mode:'move'|'start'|'end';x:number;y:number;rowHeight:number;scrollTop:number;scale:number;lane:number;width:number;view:TimelineState;revision:number;track:StandardAudioTrack;mediaDuration:number;moved:boolean}|undefined>(undefined);
   const [rowWindow,setRowWindow]=useState({top:0,height:320});
   const scroller=useRef<HTMLDivElement>(null);
@@ -72,7 +73,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
     const patch=calculate(active,event.clientX),dy=event.clientY-active.y+((scroller.current?.scrollTop??0)-active.scrollTop)*active.scale;
     const wanted=active.mode==='move'?Math.max(0,Math.min(declaredAudio.length-1,active.lane+Math.round(dy/active.rowHeight))):active.lane;
     const range=standardAudioRange({...active.track,...patch},active.mediaDuration,duration);
-    return {index:active.index,patch,layout:placeStandardAudio(frozen.current!.clips,active.index,range,wanted)};
+    return {index:active.index,patch,layout:placeAudioClip(frozen.current!.clips,active.index,range,wanted)};
   };
   const pointer=useTimelinePointerDrag({revision:state.document.revision,context:state.generation,disabled:locked||saving||editor.audioLocked,cancel:clearDrag,
     move(event){const active=gesture.current;if(!active)return;active.moved ||= Math.abs(event.clientX-active.x)>=3||active.mode==='move'&&Math.abs(event.clientY-active.y)>=3;if(active.moved)setDraft(preview(active,event));},

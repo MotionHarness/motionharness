@@ -15,41 +15,68 @@ export function visibleAudioLanes(count:number,offset:number,top:number,bottom:n
 
 export type AudioTimelineClip={index:number;label:string;start:number;end:number;lane:number};
 
-/** Interval partitioning: a row is reused as soon as its preceding clip has ended. */
-export function packAudioClips(input:readonly Omit<AudioTimelineClip,'lane'>[]){
- const heap:{end:number;lane:number}[]=[],clips:AudioTimelineClip[]=[];
- const less=(a:typeof heap[number],b:typeof heap[number])=>a.end<b.end||a.end===b.end&&a.lane<b.lane;
- const push=(item:typeof heap[number])=>{heap.push(item);let i=heap.length-1;while(i){const p=(i-1)>>1;if(!less(heap[i],heap[p]))break;[heap[i],heap[p]]=[heap[p],heap[i]];i=p;}};
- const pop=()=>{const first=heap[0],last=heap.pop()!;if(heap.length){heap[0]=last;let i=0;for(;;){let next=i;for(const child of [i*2+1,i*2+2])if(child<heap.length&&less(heap[child],heap[next]))next=child;if(next===i)break;[heap[i],heap[next]]=[heap[next],heap[i]];i=next;}}return first;};
- let lanes=0;
- for(const clip of [...input].filter(clip=>clip.end>clip.start).sort((a,b)=>a.start-b.start||b.end-a.end||a.index-b.index)){
-  const lane=heap.length&&heap[0].end<=clip.start?pop().lane:lanes++;
-  clips.push({...clip,lane});push({end:clip.end,lane});
- }
- return {clips,lanes};
+/** A remembered row. `changed` marks a clip whose range or content was edited
+ * since that row was chosen; on a collision it moves instead of its neighbours. */
+export interface AudioRowHint {row:number;changed:boolean}
+
+/** What placement reads from a clip. Pro rows are numbered within each owning
+ * group; `source` identifies the original, so a copy can settle beside it. */
+export interface ArrangeableAudioClip {index:number;start:number;end:number;source?:string;group?:string}
+
+export interface AudioArrangement<T extends ArrangeableAudioClip> {
+ clips:(T&{lane:number})[];
+ /** Rows used by the ungrouped (Standard) view, or the largest group. */
+ lanes:number;
+ groups:ReadonlyMap<string,number>;
 }
 
-/** A clip's row and time range in the previously displayed layout. */
-export type AudioLaneHint={lane:number;start:number;end:number};
-
-/** Repacking from scratch after an edit lets a single deletion cascade through
- * every later row. Keep each displayed clip on its previous row instead. Clips
- * whose range is unchanged claim their rows first, so a moved clip that now
- * collides is the one relocated. New and relocated clips take the first free row. */
-export function keepAudioLanes(input:readonly Omit<AudioTimelineClip,'lane'>[],hints:readonly (AudioLaneHint|undefined)[]){
- if(!input.some(clip=>hints[clip.index]))return packAudioClips(input);
- const occupied=new Map<number,AudioTimelineClip[]>(),clips:AudioTimelineClip[]=[];
- const position=(items:readonly AudioTimelineClip[],start:number)=>{
+/** The single placement rule for Standard and Pro timelines. Rows are display
+ * only; they never change playback or saved work.
+ *
+ * 1. Clips keep their remembered row. Unedited clips claim rows first, so when
+ *    an edited clip now overlaps a neighbour, the edited clip is the one moved,
+ *    to the nearest free row (below first on a tie).
+ * 2. A clip with no remembered row is new. Copies take the nearest free row
+ *    below the overlapping clip they share an original with; other new clips
+ *    take the first free row, longest first, so music and ambience settle on top.
+ * Removing a clip leaves its row empty; nothing below moves up. */
+export function arrangeAudioClips<T extends ArrangeableAudioClip>(input:readonly T[],hint:(clip:T)=>AudioRowHint|undefined):AudioArrangement<T>{
+ const occupied=new Map<string,Map<number,(T&{lane:number})[]>>(),lanes=new Map<string,number>(),placed=new Map<T,T&{lane:number}>();
+ const position=(items:readonly {start:number}[],start:number)=>{
   let left=0,right=items.length;while(left<right){const middle=(left+right)>>>1;if(items[middle].start<start)left=middle+1;else right=middle;}return left;
  };
- const fits=(lane:number,clip:Omit<AudioTimelineClip,'lane'>)=>{
-  const items=occupied.get(lane);if(!items)return true;const index=position(items,clip.start);
+ const rows=(clip:T)=>{const group=clip.group??'';let value=occupied.get(group);if(!value){value=new Map();occupied.set(group,value);}return value;};
+ const fits=(clip:T,lane:number)=>{
+  const items=rows(clip).get(lane);if(!items)return true;const index=position(items,clip.start);
   return (!index||items[index-1].end<=clip.start)&&(index===items.length||clip.end<=items[index].start);
  };
- const rank=(clip:Omit<AudioTimelineClip,'lane'>)=>{const hint=hints[clip.index];return !hint?2:hint.start===clip.start&&hint.end===clip.end?0:1;};
- for(const clip of input.filter(clip=>clip.end>clip.start).sort((a,b)=>rank(a)-rank(b)||a.start-b.start||a.index-b.index)){
-  let lane=hints[clip.index]?.lane;if(lane===undefined||!fits(lane,clip)){lane=0;while(!fits(lane,clip))lane++;}
-  const placed={...clip,lane},items=occupied.get(lane)??[];items.splice(position(items,clip.start),0,placed);occupied.set(lane,items);clips.push(placed);
+ const nearest=(clip:T,lane:number)=>{for(let distance=0;;distance++){if(fits(clip,lane+distance))return lane+distance;if(distance&&lane-distance>=0&&fits(clip,lane-distance))return lane-distance;}};
+ const below=(clip:T,lane:number)=>{let next=lane+1;while(!fits(clip,next))next++;return next;};
+ const first=(clip:T)=>{let next=0;while(!fits(clip,next))next++;return next;};
+ const originals=new Map<string,(T&{lane:number})[]>(),originalKey=(clip:T)=>JSON.stringify([clip.group??'',clip.source]);
+ const place=(clip:T,lane:number)=>{
+  const result={...clip,lane},items=rows(clip).get(lane)??[];items.splice(position(items,clip.start),0,result);rows(clip).set(lane,items);
+  placed.set(clip,result);const group=clip.group??'';lanes.set(group,Math.max(lanes.get(group)??0,lane+1));
+  if(clip.source!==undefined){const key=originalKey(clip),same=originals.get(key);if(same)same.push(result);else originals.set(key,[result]);}
+ };
+ const kept:[T,AudioRowHint][]=[],moved:[T,AudioRowHint][]=[],added:T[]=[];
+ for(const clip of input){
+  if(!(clip.end>clip.start))continue;
+  const row=hint(clip);if(!row)added.push(clip);else (row.changed?moved:kept).push([clip,row]);
  }
- return {clips,lanes:Math.max(0,...clips.map(clip=>clip.lane+1))};
+ const byStart=(a:[T,AudioRowHint],b:[T,AudioRowHint])=>a[0].start-b[0].start||a[0].index-b[0].index;
+ for(const [clip,row] of [...kept.sort(byStart),...moved.sort(byStart)])place(clip,nearest(clip,row.row));
+ for(const clip of added.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start||a.index-b.index)){
+  const original=clip.source===undefined?undefined:originals.get(originalKey(clip))?.find(other=>other.start<clip.end&&clip.start<other.end);
+  place(clip,original?below(clip,original.lane):first(clip));
+ }
+ const clips=input.flatMap(clip=>placed.get(clip)??[]);
+ return {clips,lanes:Math.max(0,...lanes.values()),groups:lanes};
+}
+
+/** Recompute a gesture from the arrangement it started with: every other clip
+ * keeps its row and the dragged clip takes the wanted row or the nearest free one. */
+export function placeAudioClip<T extends ArrangeableAudioClip>(clips:readonly (T&{lane:number})[],index:number,range:{start:number;end:number},wanted:number):AudioArrangement<T&{lane:number}>{
+ const input=clips.map(clip=>clip.index===index?{...clip,...range}:clip);
+ return arrangeAudioClips(input,clip=>clip.index===index?{row:wanted,changed:true}:{row:clip.lane,changed:false});
 }

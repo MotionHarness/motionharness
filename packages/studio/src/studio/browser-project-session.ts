@@ -5,6 +5,7 @@ import {
   KernelHistory, kernelBakeApply, kernelBakePlan, kernelComponentApply, kernelMutateWithReceipt,
   kernelRetainedAssets, kernelValidate, kernelValidateLibraryRemoval,
 } from '@motionharness/core/composition-kernel-host';
+import { readAudioLayout } from '@motionharness/project-format';
 import { createProjectSession, type ProjectContent, type ProjectSession, type ProjectState } from './project-session.js';
 import { createOperationTransport, StudioRequestError, type StudioRequest } from './transport.js';
 
@@ -60,7 +61,7 @@ const unsupported = (route: string) => new StudioRequestError(`${unsupportedMess
 const conflict = (error: unknown) => error instanceof StudioRequestError ? error
   : Object.assign(new StudioRequestError(error instanceof Error ? error.message : String(error), 409), (error as { operationIndex?: number })?.operationIndex === undefined ? {} : { operationIndex: (error as { operationIndex: number }).operationIndex });
 // Host features that need a file system, native media, exports or an Agent.
-const unsupportedRoutes = new Set(['document/reload', 'migrate', 'agent-sync', 'project/launch', 'project/pick-path', 'project/download', 'preview/capture', 'studio/audio-layout', 'studio/control']);
+const unsupportedRoutes = new Set(['document/reload', 'migrate', 'agent-sync', 'project/launch', 'project/pick-path', 'project/download', 'preview/capture', 'studio/control']);
 const unsupportedPrefixes = ['exports/', 'assets/', 'checkpoints/'];
 const isStandard = (document: unknown) => (document as { projectType?: unknown } | null)?.projectType === 'standard';
 type Input = Record<string, any>;
@@ -219,6 +220,13 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     if (route === 'preview/ack') {
       if (input.buildId !== state.buildId || input.generation !== state.generation || input.revision !== state.document.revision) throw new StudioRequestError('Preview version changed', 409);
       return { accepted: true } as T;
+    }
+    if (route === 'studio/audio-layout') {
+      // Display rows stay with this in-memory session, like its preferences.
+      const layout = readAudioLayout(body);
+      if (!layout) throw new StudioRequestError('Invalid audio layout', 409);
+      state = { ...state, audioLayout: layout };
+      return structuredClone(layout) as T;
     }
     if (route === 'studio/preferences') {
       const next = { ...state.uiPreferences } as Input;

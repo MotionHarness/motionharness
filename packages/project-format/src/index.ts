@@ -4,5 +4,6 @@ export { verifyArchiveFileIndex, type ArchiveFileDeclaration } from "./file-inde
 export { createCompositionPackage, inspectCompositionPackage, type CompositionPackageManifest, type CompositionPackageFile } from "./composition-package.js";
 
 export { projectType, validateProjectConfig, type ProjectType, type StandardConfig } from "./project-config.js";
+export {readAudioLayout,audioLayoutLimits,type AudioLayout,type AudioLayoutClip} from './audio-layout.js';
 export {readStandardAudioLayout,type StandardAudioLayout} from './standard-audio-layout.js';
 export {readTemplateRuntime, readTemplateRenderContext, readTemplateSettings, runtimeRecord, type TemplateRuntime, type TemplateRenderContext, type TemplateFile, type TemplateAsset, type TemplateSettings} from './template-runtime.js';

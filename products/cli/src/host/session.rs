@@ -277,6 +277,8 @@ pub struct Session {
     active: RwLock<Option<Active>>,
     preferences: RwLock<Value>,
     audio_layout: RwLock<Option<Value>>,
+    /// Legacy Standard rows, offered to Studio until it saves a per-clip layout.
+    standard_audio_layout: RwLock<Option<Value>>,
     audio_layout_write: Mutex<()>,
     studios: Mutex<super::studio::Studios>,
     browser_open_attempted: AtomicBool,
@@ -374,7 +376,8 @@ impl Session {
             &json!({"root":root,"pid":std::process::id(),"token":token}),
         )?;
         let preferences = read_studio_preferences(&root);
-        let audio_layout = super::audio_layout::read(&root);
+        let audio_layout = super::audio_layout::read_layout(&root);
+        let standard_audio_layout = super::audio_layout::read(&root);
         let (ready, _) = watch::channel(None);
         Ok(Self {
             maintenance: AtomicBool::new(false),
@@ -407,6 +410,7 @@ impl Session {
             active: RwLock::new(None),
             preferences: RwLock::new(preferences),
             audio_layout: RwLock::new(audio_layout),
+            standard_audio_layout: RwLock::new(standard_audio_layout),
             audio_layout_write: Mutex::new(()),
             studios: Mutex::new(super::studio::Studios::default()),
             browser_open_attempted: AtomicBool::new(false),
@@ -621,9 +625,9 @@ impl Session {
         if let Ok(agent_decides) = crate::marker_policy::read() {
             state["uiPreferences"]["markerAgentDecides"] = json!(agent_decides);
         }
-        if state["projectType"] == "standard" {
-            state["standardAudioFingerprint"] = json!(super::audio_layout::fingerprint(&state["document"]["audio"]));
-            state["standardAudioLayout"] = self.audio_layout.read().await.as_ref()
+        state["audioLayout"] = self.audio_layout.read().await.clone().unwrap_or(Value::Null);
+        if state["projectType"] == "standard" && state["audioLayout"].is_null() {
+            state["standardAudioLayout"] = self.standard_audio_layout.read().await.as_ref()
                 .and_then(|layout| super::audio_layout::matching(layout, &state["document"]["audio"]))
                 .unwrap_or(Value::Null);
         }

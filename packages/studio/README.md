@@ -20,16 +20,17 @@ ready. Both modes publish successful receipts only after preparation completes
 and preserve cancellation/version checks. The preference is not authored
 project data and does not change export settings or frame preparation.
 
-Standard audio keeps stable display rows during moves and trims. Unlock audio
-before editing; dragging vertically rearranges its display row without editing
-the audio declaration. A timeline context menu offers Arrange audio when a
-compact layout is wanted. Row preferences live in the workspace controller and
-survive timeline folding. Optional `editor.standardAudioLayout` VMG metadata
-carries these preferences across package reopen; `.mh` itself stays excluded.
-Packing an active Standard Studio collects its current confirmed layout through
-the existing bounded Studio control channel, independently of cache writes.
-Anonymous audio-list rewrites invalidate positional hints instead of guessing
-which repeated source reference moved. Authors need no track IDs or new fields.
+Standard and Pro audio share one display-row layout (`audio-layout-store`).
+Each clip keeps its row through moves, trims and outside edits; an edited clip
+that now overlaps a neighbour moves to the nearest free row, deletions leave
+their row empty, and new sounds are placed longest first so music settles on
+top. Dragging a clip vertically changes only its display row; Arrange audio
+lays everything out afresh. Rows are keyed per clip (Pro owner and instance ID;
+Standard content hash, with the original recognising edited references), live
+in the workspace controller, and are saved by the host as editor metadata in
+`.mh/audio-layout.json` and the optional `editor.audioLayout` VMG field.
+Authors and Agents need no track IDs or new fields. See
+[audio layout](../../docs/design/audio-layout.md).
 
 Both editors cancel browser pinch/modified-wheel zoom throughout the Studio,
 including controls and dialogs. The monitor zooms around the pointer with a pinch

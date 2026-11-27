@@ -30,6 +30,8 @@ export interface ProjectState {
     previewPerformanceNoticeDismissed?: boolean;
   };
   export?: StudioExport | null;
+  /** Studio display rows for sounds; editor metadata, never authored data. */
+  audioLayout?: import('@motionharness/project-format').AudioLayout | null;
   history: { revision: number; cursor: string | null; entries: { id: string; label: string; created: string }[] };
   historyOperation?: { kind: string };
   document: CompositionDocument;

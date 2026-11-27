@@ -1,8 +1,10 @@
-import type { StandardConfig, StandardAudioLayout } from '@motionharness/project-format';
+import type { StandardConfig, StandardAudioLayout, AudioLayout } from '@motionharness/project-format';
 export interface StandardState {
   /** Internal build certificate; never an author-supplied project option. */
   standardAudioMutable?:boolean;
-  standardAudioFingerprint?:string;
+  /** Studio display rows, matched per clip; see `AudioLayout`. */
+  audioLayout?:AudioLayout|null;
+  /** Legacy rows the host matched to this exact audio, read once to migrate. */
   standardAudioLayout?:StandardAudioLayout|null;
   projectType: 'standard'; schema: StandardConfig; buildId: string; generation: string; styles: string[];
   document: { revision: number; title?: string; settings: {width:number;height:number;duration:number;fps:number}; audio: unknown[]; markerTypes?:Record<string,string>; timeMarkers?: Record<string,any> };

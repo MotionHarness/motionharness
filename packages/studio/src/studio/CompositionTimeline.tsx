@@ -79,7 +79,7 @@ const markerControls='[data-time-marker-id],[data-time-marker-resize-id],[data-m
 export function CompositionTimeline({
   document, previewDocument, previewMove,
   schema,
-  renderAudio, audioResources, composition, renderRetime, renderInstanceMarkers, openRetime, retimeInstances,
+  renderAudio, audioResources, audioLayout, savedAudioLayout, composition, renderRetime, renderInstanceMarkers, openRetime, retimeInstances,
   addMarkerAt, addKeysAt, canAddKeysAt,
   renderMarkers,
   soloIds,
@@ -132,6 +132,7 @@ export function CompositionTimeline({
   renderInstanceMarkers?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry,visible?:ReadonlySet<string>,includeHidden?:boolean):ReactNode;
   renderRetime?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry):ReactNode;openRetime?(id:string):void;retimeInstances?:ReadonlySet<string>;
   audioResources?:CompositionResources;composition?:AuthorComputed;
+  audioLayout?:import('./pro-audio-layout.js').ProAudioLayoutStore;savedAudioLayout?:import('@motionharness/project-format').AudioLayout|null;
   renderAudio?(id:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry):ReactNode;
   soloIds?:ReadonlySet<string>;toggleSolo?(id:string):void;toggleMuted?(id:string):void;
   time: number;
@@ -662,7 +663,7 @@ export function CompositionTimeline({
       </div>
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
-        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined}
+        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} savedLayout={savedAudioLayout}
         renderDetails={id=><TimelineRowsView rows={timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id)}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}

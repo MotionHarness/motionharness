@@ -19,7 +19,7 @@ it('does not write an archive if a note becomes unsaved while the destination pi
 it('does not request an archive or open its destination before this page confirms layout saving',async()=>{
  let reject!:(error:Error)=>void;
  const write=new Promise<void>((_,no)=>{reject=no;}),store=createStandardAudioLayout(()=>write);
- store.sync([{src:'one.wav'}],'a'.repeat(64),[{index:0,label:'one',start:0,end:1}],undefined,true);
+ store.sync([{src:'one.wav'}],[{index:0,label:'one',start:0,end:1}],undefined,true);
  const picker=vi.fn(),download=vi.fn(async()=>new Blob(['project']));vi.stubGlobal('showSaveFilePicker',picker);
  const saving=saveProjectFile({name:'example',prepare:store.flush,download});
  await Promise.resolve();expect(picker).not.toHaveBeenCalled();expect(download).not.toHaveBeenCalled();

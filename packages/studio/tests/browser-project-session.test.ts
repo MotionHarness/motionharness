@@ -159,7 +159,7 @@ it('rejects host features this environment does not provide', async () => {
     ['exports/start', {}], ['exports/capabilities', undefined], ['assets/import', version], ['assets/replace', version],
     ['assets/library-replace', version], ['assets/device/use', version], ['document/reload', version], ['migrate', version],
     ['agent-sync', {}], ['project/launch', {}], ['project/pick-path', {kind:'directory'}], ['preview/capture', {}], ['checkpoints/create', { label: 'x' }],
-    ['checkpoints/restore', { id: 'x' }], ['studio/audio-layout', {}], ['assets/catalog', undefined],
+    ['checkpoints/restore', { id: 'x' }], ['assets/catalog', undefined],
     ['component/action', { instanceId: id, action: 'grow', time: 0, ...version }],
   ] as const) {
     const error = await failure(session.request(route, body));
@@ -167,6 +167,10 @@ it('rejects host features this environment does not provide', async () => {
     expect(error.message).toContain('此环境不支持');
   }
   expect(await session.request('studio/attach', { clientId: 'a' })).toEqual({ attached: true });
+  const layout = { version: 2, clips: [{ key: `${id}/x`, row: 1 }] };
+  expect(await session.request('studio/audio-layout', layout)).toEqual(layout);
+  expect((await session.request<{ audioLayout?: unknown }>('state')).audioLayout).toEqual(layout);
+  expect((await failure(session.request('studio/audio-layout', { version: 1 }))).status).toBe(409);
   expect(await session.request('studio/report', { clientId: 'a' })).toEqual({ command: null });
   expect(await session.request('clients/release', { clientId: 'a' })).toEqual({ released: true });
   expect(await session.request('preview/ack', { buildId, generation: '1', revision: 0, time: 0 })).toEqual({ accepted: true });

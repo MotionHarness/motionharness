@@ -1,5 +1,6 @@
 import {TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,useContext,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useContext,useSyncExternalStore,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
+import {readAudioLayout,type AudioLayout} from '@motionharness/project-format';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import {compositionInstanceNames,compositionInstanceOwners,type CompositionDocument,type InstanceTimeRange} from '@motionharness/core/composition';
 import type {CompositionSchema} from '@motionharness/sdk';
@@ -15,61 +16,74 @@ import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {TimelineGrid} from './TimelineAxis.js';
 import {WaveformActualAmplitude} from './WaveformCanvas.js';
-import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,keepAudioLanes,type AudioLaneHint} from '../../studio/audio-timeline-layout.js';
+import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,arrangeAudioClips} from '../../studio/audio-timeline-layout.js';
+import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type ProAudioLayoutStore} from '../../studio/pro-audio-layout.js';
 
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 
 function AudioPlayhead(){const left=useContext(PlayheadPosition);return <TimelinePlayhead className="studio-playhead-line" x={left}/>;}
-export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included}:{
+export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
  selected:readonly string[];select?(id:string):void;renderAudio?(id:string,view:TimelineGeometry):ReactNode;renderDetails(id:string):ReactNode;
  soloIds?:ReadonlySet<string>;toggleSolo?(id:string):void;toggleMuted?(id:string):void;reorder?(id:string,target:string,revision:number):Promise<void>;
  commit?(operations:CompositionOperation[],revision:number):Promise<unknown>;revealId?:string;hiddenInstances?:readonly string[];included?:ReadonlySet<string>;
+ /** Workspace-owned display rows; without one the timeline keeps rows for this mount only. */
+ audioLayout?:ProAudioLayoutStore;savedLayout?:AudioLayout|null;
 }){
  const {text}=useStudioI18n(),[folded,setFolded]=useState(new Set<string>()),[details,setDetails]=useState<string>(),[version,setVersion]=useState(0),[error,setError]=useState(''),[pending,setPending]=useState(false);
  const [actualAmplitude,setActualAmplitude]=useState(()=>{try{return localStorage.getItem(amplitudePreference)==='true';}catch{return false;}});
  const [drop,setDrop]=useState<{source:string;owner?:string;target?:string;reason?:string}>();
+ // A vertical clip drag; `released` keeps its preview while a time edit from
+ // the same gesture saves, so the clip does not flash back to its old row.
+ const [rowDrag,setRowDrag]=useState<{clip:string;wanted:number;released?:boolean}>();
  const area=useRef<HTMLDivElement>(null),[window,setWindow]=useState({top:0,bottom:0,detailHeight:0});
+ const local=useMemo(()=>audioLayout?undefined:createProAudioLayout(),[audioLayout]),store=audioLayout??local!;
  const stable=animationDocument(document,schema);
  const owners=useMemo(()=>compositionInstanceOwners(stable,schema),[stable,schema]),names=useMemo(()=>compositionInstanceNames(stable,schema),[stable,schema]);
- const ids=useMemo(()=>Object.keys(stable.instances).filter(id=>schema.components[stable.instances[id].componentId].audio&&!hiddenInstances?.includes(id)&&(!included||included.has(id))),[stable,schema,hiddenInstances,included]);
- const entries=useMemo(()=>ids.map(instanceId=>({id:instanceId,entry:audioWaveformCache(resources).ranges({document:stable,schema,instanceId,composition})})),[stable,schema,resources,composition,ids]);
+ // Every sound keeps a remembered row, including those a search or hidden
+ // layer leaves out of view; the view filters only what it shows.
+ const sounds=useMemo(()=>Object.keys(stable.instances).filter(id=>schema.components[stable.instances[id].componentId].audio),[stable,schema]);
+ const ids=useMemo(()=>sounds.filter(id=>!hiddenInstances?.includes(id)&&(!included||included.has(id))),[sounds,hiddenInstances,included]);
+ const entries=useMemo(()=>sounds.map(instanceId=>({id:instanceId,entry:audioWaveformCache(resources).ranges({document:stable,schema,instanceId,composition})})),[stable,schema,resources,composition,sounds]);
  useEffect(()=>{
   let frame=0;const update=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;setVersion(value=>value+1);});};
   const off=entries.map(({entry})=>entry.subscribe(update));update();return()=>{off.forEach(dispose=>dispose());cancelAnimationFrame(frame);};
  },[entries]);
- // Rows are a session view: keep them across edits so deleting or moving one
- // clip does not repack every later clip into a different row.
- const rows=useRef(new Map<string,AudioLaneHint&{id:string}>());
  const model=useMemo(()=>{
-  const groups=new Map<string,{id:string;label:string;ids:string[];clips:{id:string;occurrence:number;start:number;end:number;lane:number;index:number;label:string}[];lanes:number;loading:number}>();
-  for(const {id,entry} of entries){const owner=owners.get(id)??stable.rootInstanceId;
-   let group=groups.get(owner);if(!group){group={id:owner,label:owner===stable.rootInstanceId?'工程音频':names.get(owner)??owner,ids:[],clips:[],lanes:0,loading:0};groups.set(owner,group);}
-   group.ids.push(id);const snapshot=entry.read(),intervals=snapshot.intervals;
+  const order=stable.layerOrder??[],rank=(id:string)=>order.indexOf(id);
+  const groups=new Map<string,{id:string;label:string;ids:string[];loading:number}>(),clips:ProAudioClip[]=[],keys:{key:string}[]=[];
+  for(const {id,entry} of [...entries].sort((a,b)=>rank(a.id)-rank(b.id))){const owner=owners.get(id)??stable.rootInstanceId,key=proAudioKey(owner,id),source=proAudioSource(stable,schema,id);
+   let group=groups.get(owner);if(!group){group={id:owner,label:owner===stable.rootInstanceId?'工程音频':names.get(owner)??owner,ids:[],loading:0};groups.set(owner,group);}
+   group.ids.push(id);keys.push({key});const snapshot=entry.read(),intervals=snapshot.intervals;
    if(!intervals){if(snapshot.status==='pending')group.loading++;continue;}
-   intervals.forEach((range,occurrence)=>group!.clips.push({id,occurrence,...range,lane:0,index:group!.clips.length,label:names.get(id)??id}));
+   intervals.forEach((range,occurrence)=>clips.push({id,occurrence,...range,index:clips.length,key,source,group:owner,label:names.get(id)??id}));
   }
-  for(const group of groups.values()){
-   const order=stable.layerOrder??[];group.clips.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
-   const packed=keepAudioLanes(group.clips.map((clip,index)=>({...clip,index})),group.clips.map(clip=>rows.current.get(`${clip.id}:${clip.occurrence}`)));
-   group.clips=packed.clips.map(clip=>({...group.clips[clip.index],lane:clip.lane}));group.lanes=packed.lanes;
-  }
-  return [...groups.values()];
- },[entries,version,owners,names,stable]);
- const frozen=useRef<Map<string,number>|undefined>(undefined),settled=useRef(new Map<string,number>());
- if((dragging||drop)&&!frozen.current)frozen.current=settled.current;
- if(!dragging&&!drop){
-  frozen.current=undefined;settled.current=new Map(model.flatMap(group=>group.clips.map(clip=>[`${clip.id}:${clip.occurrence}`,clip.lane] as const)));
-  // Record rows only from complete groups: a partial first load would otherwise
-  // fix rows in waveform arrival order. A reloading group keeps its earlier rows.
-  const previous=rows.current;rows.current=new Map();
-  for(const group of model){
-   if(group.loading){const ids=new Set(group.ids);for(const [key,row] of previous)if(ids.has(row.id))rows.current.set(key,row);}
-   else for(const clip of group.clips)rows.current.set(`${clip.id}:${clip.occurrence}`,{id:clip.id,lane:clip.lane,start:clip.start,end:clip.end});
-  }
- }
- const groups=model.map(group=>{const clips=group.clips.filter(clip=>!frozen.current||frozen.current.has(`${clip.id}:${clip.occurrence}`)).map(clip=>({...clip,lane:frozen.current?.get(`${clip.id}:${clip.occurrence}`)??clip.lane}));return {...group,clips,lanes:Math.max(frozen.current?0:group.lanes,...clips.map(clip=>clip.lane+1))};});
+  return {groups:[...groups.values()],clips,keys,complete:[...groups.values()].every(group=>!group.loading)};
+ },[entries,version,owners,names,stable,schema]);
+ const snapshot=useSyncExternalStore(store.subscribe,store.read,store.read);
+ // Gestures preview against the arrangement they started from; the store
+ // learns the result once the gesture and any time edit it saves have settled.
+ const gesturing=dragging||Boolean(drop)||Boolean(rowDrag);
+ useLayoutEffect(()=>{if(!gesturing)store.sync(model.keys,model.clips,readAudioLayout(savedLayout)??undefined,model.complete);},[store,model,savedLayout,gesturing]);
+ const frozen=useRef<typeof snapshot|undefined>(undefined);
+ if(gesturing&&!frozen.current)frozen.current=snapshot;else if(!gesturing)frozen.current=undefined;
+ const slot=(clip:{key:string;occurrence:number})=>`${clip.key}:${clip.occurrence}`;
+ const arranged=useMemo(()=>{
+  const base=frozen.current;if(!base)return snapshot;
+  const before=new Map(base.clips.map(clip=>[slot(clip),clip]));
+  return arrangeAudioClips(model.clips.filter(clip=>before.has(slot(clip))),clip=>{
+   const previous=before.get(slot(clip))!,row=rowDrag?.clip===slot(clip)?rowDrag.wanted:previous.lane;
+   return {row,changed:row!==previous.lane||previous.start!==clip.start||previous.end!==clip.end};
+  });
+ },[snapshot,model,rowDrag,gesturing]);
+ const latest=useRef(arranged);latest.current=arranged;
+ useLayoutEffect(()=>{if(rowDrag?.released&&!dragging)setRowDrag(undefined);},[rowDrag,dragging]);
+ const shown=new Set(ids);
+ const groups=model.groups.filter(group=>group.ids.some(id=>shown.has(id))).map(group=>{
+  const clips=arranged.clips.filter(clip=>clip.group===group.id&&shown.has(clip.id));
+  return {...group,ids:group.ids.filter(id=>shown.has(id)),clips,lanes:Math.max(arranged.groups.get(group.id)??0,frozen.current?.groups.get(group.id)??0,...clips.map(clip=>clip.lane+1))};
+ });
  // Only mount clips near the enclosing timeline's vertical viewport.
  useLayoutEffect(()=>{
   const node=area.current;if(!node)return;let scroller:HTMLElement=node;
@@ -81,6 +95,35 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  useEffect(()=>{if(!revealId||!ids.includes(revealId))return;const owner=owners.get(revealId);if(owner)setFolded(previous=>{const next=new Set(previous);next.delete(owner);return next;});setDetails(revealId);requestAnimationFrame(()=>area.current?.querySelector(`[data-audio-clip-id="${CSS.escape(revealId)}"]`)?.scrollIntoView({block:'nearest'}));},[revealId]);
  const dragCleanup=useRef<(()=>void)|undefined>(undefined);useEffect(()=>()=>dragCleanup.current?.(),[]);
  useEffect(()=>{dragCleanup.current?.();},[document.revision,locked]);
+ /** Dragging a clip up or down picks its display row. Time stays with the shared
+  * range gesture; this only follows the pointer's vertical travel. */
+ const beginRow=(event:ReactPointerEvent<HTMLButtonElement>,clip:{key:string;occurrence:number;lane:number},rows:number)=>{
+  if(event.button!==0||locked||pending||dragging)return;
+  dragCleanup.current?.();
+  const id=slot(clip),origin=event.clientY,node=area.current,scale=node&&node.offsetHeight?node.getBoundingClientRect().height/node.offsetHeight||1:1;
+  let active=false;
+  const move=(next:PointerEvent)=>{
+   if(next.pointerId!==event.pointerId)return;const travel=next.clientY-origin;active ||= Math.abs(travel)>=3;if(!active)return;
+   const wanted=Math.max(0,Math.min(rows-1,clip.lane+Math.round(travel/(audioRowHeight*scale))));
+   setRowDrag(previous=>previous?.clip===id&&previous.wanted===wanted?previous:{clip:id,wanted});
+  };
+  const cleanup=()=>{windowEvent.removeEventListener('pointermove',move);windowEvent.removeEventListener('pointerup',up);windowEvent.removeEventListener('pointercancel',cancel);windowEvent.removeEventListener('keydown',key);windowEvent.removeEventListener('blur',cancel);dragCleanup.current=undefined;};
+  const cancel=()=>{cleanup();setRowDrag(undefined);};
+  const up=(next:PointerEvent)=>{
+   if(next.pointerId!==event.pointerId)return;move(next);cleanup();if(!active)return;
+   // Record where the preview placed the clip, then apply it once any time
+   // edit from this gesture has saved.
+   const lane=latest.current.clips.find(item=>slot(item)===id)?.lane;
+   if(lane!==undefined&&lane!==clip.lane)store.setRows(new Map([[clip.key,lane]]),false);
+   setRowDrag(previous=>previous?.clip===id?{...previous,wanted:lane??previous.wanted,released:true}:previous);
+  };
+  const key=(next:KeyboardEvent)=>{if(next.key==='Escape')cancel();};
+  const windowEvent=globalThis.window;dragCleanup.current=cancel;windowEvent.addEventListener('pointermove',move);windowEvent.addEventListener('pointerup',up);windowEvent.addEventListener('pointercancel',cancel);windowEvent.addEventListener('keydown',key);windowEvent.addEventListener('blur',cancel);
+ };
+ const moveHandlers=(clip:{id:string;key:string;occurrence:number;lane:number},rows:number,range:InstanceTimeRange)=>{
+  const base=handlers(clip.id,'move',range);
+  return {...base,onPointerDown(event:ReactPointerEvent<HTMLButtonElement>){base.onPointerDown(event);beginRow(event,clip,rows);}};
+ };
  const beginName=(event:ReactPointerEvent,id:string)=>{
   if(event.button!==0||locked||pending)return;event.preventDefault();event.stopPropagation();select?.(id);
   dragCleanup.current?.();const revision=document.revision;let target:typeof drop;let moved=false;const origin={x:event.clientX,y:event.clientY};
@@ -102,6 +145,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  let top=audioSectionHeight;
  return <WaveformActualAmplitude.Provider value={actualAmplitude}><div className="studio-pro-audio" ref={area} data-pro-audio="" style={{'--audio-section-height':`${audioSectionHeight}px`,'--audio-group-height':`${audioGroupHeight}px`} as CSSProperties}>
   <div className="studio-pro-audio-title"><b>{text('音频')}</b><span>{text('按实际所属组收纳')} · {ids.length}</span>
+   <button data-telemetry-id="timeline.audio.compact" type="button" disabled={locked||gesturing||!ids.length} title={text('重新排列全部声音片段，长片段放在上方。只改变显示，不影响声音。')} onClick={()=>store.compact()}>{text('整理音频')}</button>
    <label className="studio-audio-amplitude-option" title={text('按原始电平显示波形；关闭时放大轻声音，便于查看。不改变音量。')}><input data-telemetry-id="timeline.audio.actual-amplitude" type="checkbox" checked={actualAmplitude} onChange={event=>{const value=event.target.checked;setActualAmplitude(value);try{localStorage.setItem(amplitudePreference,String(value));}catch{/* The session setting still applies. */}}}/>{text('实际振幅')}</label>
   </div>
   {drop&&<p role="status" className="studio-pro-audio-drag-status">{text(drop.reason??(drop.owner?'松开以更改所属组，保留工程时间位置':drop.target?'松开以调整同组顺序':'拖到同组声音名称以排序，拖到其他组标题以移组'))}</p>}
@@ -111,7 +155,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
    return <section key={group.id} data-audio-group={group.id}>
     <div className="studio-pro-audio-group-title" data-audio-owner={group.id} data-drop-target={drop?.owner===group.id||undefined} data-blocked={drop?.owner===group.id&&Boolean(drop.reason)||undefined}>
      <button data-telemetry-id="timeline.audio.toggle-group" aria-expanded={!closed} onClick={()=>setFolded(previous=>{const next=new Set(previous);if(closed)next.delete(group.id);else next.add(group.id);return next;})}><span>{closed?'▸':'▾'}</span><strong>{text(group.label)}</strong><small>{group.ids.length}</small></button>
-     <span>{group.loading?text('正在读取音频范围…'):text('拖片段调时间 · 拖名称排序 / 移组')}</span>
+     <span>{group.loading?text('正在读取音频范围…'):text('拖片段调时间或换行 · 拖名称排序 / 移组')}</span>
     </div>
     {!closed&&<div className="studio-pro-audio-lanes" style={{height:laneCount*audioRowHeight}}>
      {visible.filter(lane=>lane<Math.max(1,group.lanes)).map(lane=><div key={lane} className="studio-timeline-row studio-pro-audio-row" data-audio-lane={lane} style={{position:'absolute',top:lane*audioRowHeight,left:0,right:0,height:audioRowHeight}}>
@@ -123,7 +167,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
         const occurrence={...range,intervals:undefined,start:clip.start,end:clip.end,visibleStart:clip.start,visibleEnd:clip.end};
         return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence}>
          <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-pro-audio-clip-content"
-          move={{'aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[clip.label]),'aria-pressed':chosen,disabled:locked||pending,...handlers(clip.id,'move',occurrence)}}
+          move={{'aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[clip.label]),'aria-pressed':chosen,disabled:locked||pending,...moveHandlers(clip,group.ids.length,occurrence)}}
           start={{'aria-label':text('调整{0}开始时间',[clip.label]),disabled,...handlers(clip.id,'start',occurrence)}}
           end={{'aria-label':text('调整{0}结束时间',[clip.label]),disabled,...handlers(clip.id,'end',occurrence)}}>
           <div className="studio-pro-audio-wave" style={{width:geometry.width}}>{renderAudio?.(clip.id,geometry)}</div>

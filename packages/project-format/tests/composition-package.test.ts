@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { zipSync } from "fflate";
 import { createCompositionPackage, inspectCompositionPackage, readZipArchive } from "../src/index.js";
-import {readStandardAudioLayout} from '../src/index.js';
+import {readAudioLayout,readStandardAudioLayout} from '../src/index.js';
 const bytes = (text: string) => new TextEncoder().encode(text);
 const source = () => [
   { path: "work/mh.json", bytes: bytes('{"version":2,"projectType":"pro","entry":"src/动画.tsx"}') },
@@ -80,4 +80,20 @@ it('carries optional audio row metadata without adding an authored file or chang
  }
  expect(readStandardAudioLayout({...layout,rows:[null,1]},2)?.rows).toEqual([null,1]);
  expect(readStandardAudioLayout(layout,1)).toBeUndefined();
+});
+it('carries the per-clip audio layout for either project type and prefers it over legacy rows',async()=>{
+ const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:640,height:360,duration:3,fps:30,audio:[{src:'same.wav',start:0}]};
+ const input=[{path:'work/mh.json',bytes:bytes(JSON.stringify(config))},{path:'work/scene.js',bytes:bytes('export default () => ({prepareFrame(){},dispose(){}})')}];
+ const audioLayout={version:2 as const,clips:[{key:'a1',row:3,source:'s1'},{key:'b2',row:0}]};
+ const legacy={version:1 as const,audioFingerprint:'a'.repeat(64),rows:[0]};
+ const packed=await createCompositionPackage(input,'unverified',{editor:{audioLayout,standardAudioLayout:legacy}});
+ expect(packed.manifest.editor).toEqual({audioLayout});
+ expect((await inspectCompositionPackage(packed.bytes)).manifest.editor).toEqual({audioLayout});
+ const files=Object.fromEntries(readZipArchive(packed.bytes).files);
+ const manifest=JSON.parse(new TextDecoder().decode(files['manifest.json']));
+ for(const invalid of [{...audioLayout,version:3},{version:2,clips:[{key:'a',row:-1}]},{version:2,clips:[{key:'a',row:0},{key:'a',row:1}]},{version:2,clips:[{key:'',row:0}]}]){
+  manifest.editor={audioLayout:invalid};files['manifest.json']=bytes(JSON.stringify(manifest));
+  expect((await inspectCompositionPackage(zipSync(files))).manifest.editor).toBeUndefined();
+ }
+ expect(readAudioLayout({version:2,clips:[{key:'x',row:1,extra:true}]})).toEqual({version:2,clips:[{key:'x',row:1}]});
 });

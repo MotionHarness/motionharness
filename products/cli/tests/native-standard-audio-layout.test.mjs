@@ -6,6 +6,10 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {inspectCompositionPackage} from '../../../packages/project-format/dist/index.js';
+import {standardAudioEntries} from '../../../packages/studio/dist/standard/audio-keys.js';
+
+/** The saved row of reference `index` in `audio`, as Studio keys it. */
+const rowOf=(layout,audio,index)=>layout?.clips.find(clip=>clip.key===standardAudioEntries(audio)[index].key)?.row;
 import {nativeFixture} from './native-harness.mjs';
 
 test('Standard audio rows save before GUI export while CLI packages only saved metadata',{timeout:180000},async t=>{
@@ -52,14 +56,14 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  await ready(page);assert.equal(await lane(1),'1','moving into a gap must retain its original row');
  await drag(2,0,2);
  await f.until(async()=>await lane(2)==='2','vertical move changes only display row');
- await f.until(async()=>(await state()).standardAudioLayout?.rows[2]===2,'first layout saved');
- const authored=await readFile(join(directory,'mh.json'),'utf8');
+ const authored=await readFile(join(directory,'mh.json'),'utf8'),audio=JSON.parse(authored).audio;
+ await f.until(async()=>rowOf((await state()).audioLayout,audio,2)===2,'first layout saved');
  // A failed atomic replacement must not publish unsaved layout in host state.
- const savedLayout=(await state()).standardAudioLayout,sidecar=join(directory,'.mh/standard-audio-layout.json');
+ const savedLayout=(await state()).audioLayout,sidecar=join(directory,'.mh/audio-layout.json');
  await rename(sidecar,sidecar+'.saved');await mkdir(sidecar);
  try{
-  const rejected=await fetch(`${session.sessionUrl}/api/studio/audio-layout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...savedLayout,rows:[0,1,1]})});
-  assert.equal(rejected.ok,false);assert.deepEqual((await state()).standardAudioLayout,savedLayout);
+  const rejected=await fetch(`${session.sessionUrl}/api/studio/audio-layout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...savedLayout,clips:savedLayout.clips.map(clip=>({...clip,row:0}))})});
+  assert.equal(rejected.ok,false);assert.deepEqual((await state()).audioLayout,savedLayout);
  }finally{await rm(sidecar,{recursive:true});await rename(sidecar+'.saved',sidecar);}
  // Multiple live pages must not require picking a client for CLI pack.
  const other=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});await other.goto(session.url);await ready(other);
@@ -69,8 +73,8 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  await drag(2,0,-1);await blockedRequest;
  assert.equal(await lane(2),'1');assert.equal(await readFile(join(directory,'mh.json'),'utf8'),authored,'row-only drag never writes author data');
  const output=join(f.root,'portable.vmg');await run('pack',output);
- const packed=await inspectCompositionPackage(await readFile(output)),saved=packed.manifest.editor?.standardAudioLayout;
- assert(saved);assert.equal(saved.rows[1],1);assert.equal(saved.rows[2],2,'CLI reads the saved sidecar without collecting unsaved page rows');
+ const packed=await inspectCompositionPackage(await readFile(output)),saved=packed.manifest.editor?.audioLayout;
+ assert(saved);assert.equal(rowOf(saved,audio,1),1);assert.equal(rowOf(saved,audio,2),2,'CLI reads the saved sidecar without collecting unsaved page rows');
  assert([...packed.files.keys()].every(path=>!path.includes('/.mh/')));
  await other.close();
  // GUI export waits for its writer; an explicit failure cannot request an
@@ -118,8 +122,8 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  await page.unroute('**/api/studio/audio-layout');
  const downloading=page.waitForEvent('download');void downloading.catch(()=>{});await exportProject('retry');
  const downloaded=await downloading,guiPackage=join(f.root,'gui.vmg');await downloaded.saveAs(guiPackage);
- const layout=(await inspectCompositionPackage(await readFile(guiPackage))).manifest.editor?.standardAudioLayout;
- assert(layout);assert.equal(layout.rows[1],1);assert.equal(layout.rows[2],1);
+ const layout=(await inspectCompositionPackage(await readFile(guiPackage))).manifest.editor?.audioLayout;
+ assert(layout);assert.equal(rowOf(layout,audio,1),1);assert.equal(rowOf(layout,audio,2),1);
  assert.equal(archiveRequests,1);assert.equal(downloads,1);await recordExport('download-complete');
  await page.screenshot({path:join(evidence,'before-pack.png')});
  const beforeAudio=join(f.root,'before.wav');await run('render',beforeAudio,'--json',JSON.stringify({start:1.1,duration:.1}));
@@ -135,11 +139,11 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  assert.equal(await readFile(join(directory,'src/scene.js'),'utf8'),scene);assert.deepEqual(errors,[]);
  await imported.screenshot({path:join(evidence,'after-unpack.png')});
  await imported.close();
- // Background packing remains available for unfinished source and ignores
- // old positional hints after an anonymous reference reorder.
+ // Background packing remains available for unfinished source. Rows follow
+ // each reference rather than its position, so an outside reorder keeps them.
  const changed=JSON.parse(authored);changed.audio.reverse();await writeFile(join(directory,'mh.json'),JSON.stringify(changed));
  await writeFile(join(directory,'src/scene.js'),'export default () => {');
  const unfinished=join(f.root,'unfinished.vmg');await run('pack',unfinished);
  const background=await inspectCompositionPackage(await readFile(unfinished));
- assert.equal(background.manifest.workState,'unverified');assert.equal(background.manifest.editor,undefined);
+ assert.equal(background.manifest.workState,'unverified');assert.equal(rowOf(background.manifest.editor?.audioLayout,changed.audio,0),rowOf(layout,audio,2));
 });

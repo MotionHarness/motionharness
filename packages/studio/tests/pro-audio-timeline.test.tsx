@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {compositionTimeRanges,createCompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {ProAudioTimeline} from '../src/components/timeline/ProAudioTimeline.js';
+import {createProAudioLayout} from '../src/studio/pro-audio-layout.js';
 
 const intervals=vi.hoisted(()=>new Map<string,{start:number;end:number}[]>());
 vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({ranges:({instanceId}:{instanceId:string})=>({
@@ -57,13 +58,22 @@ it('keeps the remaining clips on their rows after a sound is deleted',async()=>{
  });
  const props={schema,composition,geometry:{width:4000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),resources:{} as CompositionResources,grid:100,dragging:false,locked:false,time:0,selected:[],renderDetails:()=>null};
  const rowsOf=(container:HTMLElement)=>Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-audio-clip-id]')].map(clip=>[clip.dataset.audioClipId!,clip.closest<HTMLElement>('[data-audio-lane]')!.dataset.audioLane]));
- const ui=render(<ProAudioTimeline {...props} document={document} ranges={compositionTimeRanges(document,schema)}/>);
+ const audioLayout=createProAudioLayout();
+ const ui=render(<ProAudioTimeline {...props} audioLayout={audioLayout} document={document} ranges={compositionTimeRanges(document,schema)}/>);
  await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(8));
  const before=rowsOf(ui.container);
  const next=structuredClone(document);next.revision++;
  next.instances[next.rootInstanceId].sounds=next.instances[next.rootInstanceId].sounds!.filter(ref=>ref.$instance!=='musicA');delete next.instances.musicA;
- ui.rerender(<ProAudioTimeline {...props} document={next} ranges={compositionTimeRanges(next,schema)}/>);
+ ui.rerender(<ProAudioTimeline {...props} audioLayout={audioLayout} document={next} ranges={compositionTimeRanges(next,schema)}/>);
  await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(7));
  const {musicA:_removed,...expected}=before;
  expect(rowsOf(ui.container)).toEqual(expected);
+ // Arrange audio forgets remembered rows and lays the sounds out afresh.
+ act(()=>audioLayout.setRows(new Map([[`${next.rootInstanceId}/voice3`,6]])));
+ await waitFor(()=>expect(rowsOf(ui.container).voice3).toBe('6'));
+ fireEvent.click(ui.getByRole('button',{name:'整理音频'}));
+ await waitFor(()=>expect(rowsOf(ui.container).voice3).not.toBe('6'));
+ const fresh=render(<ProAudioTimeline {...props} document={next} ranges={compositionTimeRanges(next,schema)}/>);
+ await waitFor(()=>expect(fresh.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(7));
+ expect(rowsOf(ui.container)).toEqual(rowsOf(fresh.container));
 });

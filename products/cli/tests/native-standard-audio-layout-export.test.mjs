@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {inspectCompositionPackage} from '../../../packages/project-format/dist/index.js';
+import {standardAudioEntries} from '../../../packages/studio/dist/standard/audio-keys.js';
 import {nativeFixture} from './native-harness.mjs';
 
 async function exportFromPage(page, destination, requests) {
@@ -70,12 +71,11 @@ test('unchanged saved Standard rows export without rewriting the sidecar', {time
   config.duration=4;
   config.audio=[{src:'assets/tone.wav',start:0,duration:.5},{src:'assets/tone.wav',start:0,duration:.5}];
   await writeFile(join(directory,'mh.json'),JSON.stringify(config));
-  const session=await f.run('open',directory),before=await state(session);
-  assert.equal(typeof before.standardAudioFingerprint,'string');
-  const expected={version:1,audioFingerprint:before.standardAudioFingerprint,rows:[1,0]};
+  const session=await f.run('open',directory);
+  const expected={version:2,clips:standardAudioEntries(config.audio).map((entry,index)=>({key:entry.key,row:1-index,source:entry.source}))};
   const saved=await fetch(`${session.sessionUrl}/api/studio/audio-layout`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(expected)});
   assert(saved.ok,JSON.stringify(await saved.json()));
-  assert.deepEqual((await state(session)).standardAudioLayout,expected);
+  assert.deepEqual((await state(session)).audioLayout,expected);
   const requests={count:0},page=await pageWithFailingLayout(t,session,requests);
   const toggle=page.locator('.studio-timeline-toggle');
   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
@@ -83,6 +83,6 @@ test('unchanged saved Standard rows export without rewriting the sidecar', {time
   await f.until(async()=>await page.locator('[data-audio-clip="0"]').getAttribute('data-lane')==='1'
     && await page.locator('[data-audio-clip="1"]').getAttribute('data-lane')==='0','saved rows displayed');
   const packed=await exportFromPage(page,join(f.root,'unchanged.vmg'),requests);
-  assert.deepEqual(packed.manifest.editor?.standardAudioLayout,expected);
+  assert.deepEqual(packed.manifest.editor?.audioLayout,expected);
   assert.equal(requests.count,0,'already saved rows must not be rewritten without a local edit');
 });

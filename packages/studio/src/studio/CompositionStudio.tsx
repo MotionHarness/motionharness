@@ -164,6 +164,7 @@ import { CanvasStage } from "./CanvasStage.js";
 import { timelineWaveformShift, type TimelineRangeMove } from './timeline-range-preview.js';
 import { timelineKeyZoom } from './useTimelineNavigation.js';
 import { CompositionTimeline } from "./CompositionTimeline.js";
+import { createProAudioLayout } from "./pro-audio-layout.js";
 import type { DisplayedFrame } from "./CompositionPreview.js";
 import {
   createCompositionFrameScope,
@@ -274,6 +275,10 @@ function StudioView({
     request: transport.request.bind(transport),
   }), [transport]);
   const request = transportStore.request;
+  // Display rows for the audio timeline live as long as this workspace, so
+  // folding or remounting the timeline keeps them; the host saves them as
+  // editor metadata beside the project.
+  const audioLayout = useMemo(() => createProAudioLayout(layout => request('studio/audio-layout', layout)), [request]);
   const assetPreview = useMemo(
     () =>
       createAssetPreviewLoader((path, signal) =>
@@ -1225,6 +1230,7 @@ function StudioView({
     await prepareProjectArchive(()=>saveDetailsForArchive(openNotesDock),()=>markerNotes.flush(note=>{
       setPlaying(false);setTime(note.start);openNotesDock();
     }),()=>transport.flush());
+    await audioLayout.flush();
   };
   // Keep Pro's target binding, optimistic saves and conflict handling. The
   // existing marker detail editor now lives in Notes instead of a pinned popover.
@@ -1383,7 +1389,7 @@ function StudioView({
   const renderTimeline=(active:boolean)=>(<TimelineSessionView session={studioSession} centerPlayheadOnShow followPlayback rememberPosition positionKey={timelineReveal}>{timelineView=><CompositionTimeline seekTimeline={seekTimeline} selectMarquee={selectTimelineItems} selectedMarkers={studioView.selection.markers} beginMarquee={beginMarkerMarquee} retimeInstances={retimeInstances} previewDocument={timingPreview} previewMove={timingMove} openRetime={id=>void openRetime(id)} renderRetime={(id,view)=>retimeInstances.has(id)?<RetimeControls select={()=>studioSession.dispatch({type:"select",instances:[id]})} document={state.document} schema={schema} instanceId={id} view={view} time={time} contextKey={editEpoch} locked={editingLocked}
               commit={async(operations,expectedRevision)=>{setPlaying(false);await commands.batch(operations,{expectedRevision,expectedBuildId:buildId});}}
               preview={operations=>{if(!operations?.length){setTimingDraft(null);return;}try{setPlaying(false);setTimingDraft({document:applyCompositionBatch(state.document,schema,{operations,expectedRevision:state.document.revision}),epoch:editEpoch,revision:state.document.revision});}catch{setTimingDraft(null);}}}
-              openCurve={(keyId,at)=>openRetimeCurve(id,keyId,at)} close={()=>closeRetime(id)}/>:null} addMarkerAt={features.agent?at=>beginDraft({time:at}):undefined} addKeysAt={(at,id,parameter)=>void addKeysAt(at,id,parameter)} canAddKeysAt={(id,parameter)=>targetsAt(id,parameter).length>0} renderMarkers={renderProjectMarkers} renderInstanceMarkers={(id,view,visible,includeHidden)=>renderMarkerLane(view,id,visible,includeHidden)} renderAudio={renderAudio} audioResources={resources} composition={composition} soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={id=>{const mute=audioMuteState(state.document,schema,id,time);if(mute&&!mute.readOnly)void commands.mutate('edit',{instanceId:id,parameter:mute.parameter,value:!mute.muted,time}).catch(cause=>setError(String(cause)));}} active={active}
+              openCurve={(keyId,at)=>openRetimeCurve(id,keyId,at)} close={()=>closeRetime(id)}/>:null} addMarkerAt={features.agent?at=>beginDraft({time:at}):undefined} addKeysAt={(at,id,parameter)=>void addKeysAt(at,id,parameter)} canAddKeysAt={(id,parameter)=>targetsAt(id,parameter).length>0} renderMarkers={renderProjectMarkers} renderInstanceMarkers={(id,view,visible,includeHidden)=>renderMarkerLane(view,id,visible,includeHidden)} renderAudio={renderAudio} audioResources={resources} audioLayout={audioLayout} savedAudioLayout={state.audioLayout} composition={composition} soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={id=>{const mute=audioMuteState(state.document,schema,id,time);if(mute&&!mute.readOnly)void commands.mutate('edit',{instanceId:id,parameter:mute.parameter,value:!mute.muted,time}).catch(cause=>setError(String(cause)));}} active={active}
             onToggleCurveMode={()=>setCurveActivation(state=>({open:!state.open}))}
             previewTiming={(next,move)=>{if(next){setPlaying(false);setTimingSelectionSuspended(Boolean(move));}setTimingDraft(next?{document:next,move,epoch:editEpoch,revision:state.document.revision}:null);}}
             commitTiming={async(instanceId,timing,expectedRevision)=>{setPlaying(false);return (await commands.mutate('timing',{instanceId,timing,expectedRevision,expectedBuildId:buildId})).document.revision;}}

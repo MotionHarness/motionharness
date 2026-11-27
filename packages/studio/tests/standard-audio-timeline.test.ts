@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {standardAudioRange} from '../src/standard/audio-timeline.js';
 import {standardWaveformReader} from '../src/standard/audio-waveform.js';
-import {packAudioClips} from '../src/studio/audio-timeline-layout.js';
+import {arrangeAudioClips} from '../src/studio/audio-timeline-layout.js';
 
 it('uses the real media end, offset and trim instead of extending a sound to the project end',()=>{
  expect(standardAudioRange({src:'hit.wav',start:5},2,120)).toEqual({start:5,end:7});
@@ -26,17 +26,18 @@ it('draws the peak across a loop seam with the configured fades even when the cl
  expect(standardWaveformReader({...track,loop:false},data)(1.4,1.5,1)[1]).toBe(0);
 });
 
-it('packs successive effects together, giving simultaneous sounds separate rows without changing their times',()=>{
+it('lays out new sounds longest first, without changing their times or overlapping in a row',()=>{
  const input=[{index:0,label:'Music',start:0,end:20},{index:1,label:'A',start:1,end:2},{index:2,label:'B',start:2,end:3},{index:3,label:'Overlap',start:2.5,end:4},{index:4,label:'C',start:5,end:6}];
- const before=structuredClone(input),result=packAudioClips(input);
+ const before=structuredClone(input),result=arrangeAudioClips(input,()=>undefined);
  expect(result.lanes).toBe(3);expect(input).toEqual(before);
- expect(result.clips.find(item=>item.index===1)!.lane).toBe(result.clips.find(item=>item.index===2)!.lane);
+ expect(result.clips.find(item=>item.label==='Music')!.lane).toBe(0);
  for(const a of result.clips)for(const b of result.clips)if(a.index!==b.index&&a.lane===b.lane)expect(a.end<=b.start||b.end<=a.start).toBe(true);
  expect(result.clips.map(({lane,...clip})=>clip)).toEqual(input);
 });
 
 it('reuses a single row for a thousand non-overlapping sounds and is stable across declaration order',()=>{
  const input=Array.from({length:1000},(_,index)=>({index,label:String(index),start:index,end:index+.5}));
- expect(packAudioClips(input).lanes).toBe(1);
- expect(packAudioClips([...input].reverse())).toEqual(packAudioClips(input));
+ expect(arrangeAudioClips(input,()=>undefined).lanes).toBe(1);
+ const lanes=(clips:readonly {index:number;lane:number}[])=>[...clips].sort((a,b)=>a.index-b.index).map(clip=>clip.lane);
+ expect(lanes(arrangeAudioClips([...input].reverse(),()=>undefined).clips)).toEqual(lanes(arrangeAudioClips(input,()=>undefined).clips));
 });

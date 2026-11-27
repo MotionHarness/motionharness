@@ -1,5 +1,6 @@
-/** Host-issued identity for the complete ordered audio declaration. It is not
- * an author field, build identity, or logical track membership. */
+/** Legacy (version 1) Standard rows, read only to migrate older projects and
+ * packages to {@link AudioLayout}. Rows apply by index to the exact ordered
+ * audio declaration the host-issued fingerprint was computed for. */
 export interface StandardAudioLayout {
   version: 1;
   audioFingerprint: string;

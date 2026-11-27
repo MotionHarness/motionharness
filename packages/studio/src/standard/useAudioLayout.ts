@@ -1,6 +1,6 @@
 import {useLayoutEffect,useSyncExternalStore} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
-import {readStandardAudioLayout} from '@motionharness/project-format';
+import {readAudioLayout,readStandardAudioLayout} from '@motionharness/project-format';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import type {StandardTimelineAudio} from './useTimelineAudio.js';
 import type {StandardAudioLayoutStore} from './audio-layout.js';
@@ -15,7 +15,7 @@ export function useStandardAudioLayout(store:StandardAudioLayoutStore,state:Stan
       const duration=audio.durations.get(index);if(duration===undefined)return [];
       return [{index,label:track.src.split('/').at(-1)??track.src,...standardAudioRange(track,duration,state.document.settings.duration)}];
     }):[];
-    store.sync(tracks,state.standardAudioFingerprint,clips,readStandardAudioLayout(state.standardAudioLayout,tracks.length),ready&&audio.durations.size+audio.failed>=tracks.length);
-  },[store,state.document.audio,state.document.settings.duration,state.standardAudioFingerprint,state.standardAudioLayout,state.generation,audio]);
+    store.sync(tracks,clips,readAudioLayout(state.audioLayout),ready&&audio.durations.size+audio.failed>=tracks.length,readStandardAudioLayout(state.standardAudioLayout,tracks.length));
+  },[store,state.document.audio,state.document.settings.duration,state.audioLayout,state.standardAudioLayout,state.generation,audio]);
   return snapshot;
 }

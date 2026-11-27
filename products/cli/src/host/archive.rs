@@ -475,12 +475,13 @@ pub(crate) struct ProjectFiles {
     root: std::path::PathBuf,
     snapshot: Snapshot,
     saved_document: Option<Vec<u8>>,
-    saved_layout: Vec<u8>,
+    saved_layout: [Vec<u8>; 2],
     inputs: Vec<(String, Vec<u8>)>,
     config_path: &'static str,
     config: Value,
     project_type: String,
-    layout: Option<Value>,
+    /// Optional display rows and the manifest `editor` field that carries them.
+    layout: Option<(&'static str, Value)>,
     assets: Assets,
     references: serde_json::Map<String, Value>,
     original_paths: Vec<String>,
@@ -520,9 +521,11 @@ impl ProjectFiles {
         let config_bytes = snapshot.file(config_path)?;
         let mut config: Value = serde_json::from_slice(config_bytes)?;
         let project_type = domain::project::project_type(&config)?.to_owned();
-        let saved_layout = fs::read(root.join(super::audio_layout::FILE)).unwrap_or_default();
-        let layout = serde_json::from_slice(&saved_layout).ok()
-            .and_then(|layout| super::audio_layout::for_config(&layout, &config));
+        let saved_layout = saved_layouts(root);
+        let layout = serde_json::from_slice(&saved_layout[0]).ok().and_then(|layout| super::audio_layout::portable(&layout))
+            .map(|layout| ("audioLayout", layout))
+            .or_else(|| serde_json::from_slice(&saved_layout[1]).ok()
+                .and_then(|layout| super::audio_layout::for_config(&layout, &config)).map(|layout| ("standardAudioLayout", layout)));
         let needs_type = config.get("projectType").is_none();
         config["projectType"] = json!(project_type);
         for (path, bytes) in &mut inputs {
@@ -599,7 +602,7 @@ impl ProjectFiles {
         };
         anyhow::ensure!(
             self.snapshot.matches_workspace(&self.root)? && document == self.saved_document
-                && fs::read(self.root.join(super::audio_layout::FILE)).unwrap_or_default() == self.saved_layout,
+                && saved_layouts(&self.root) == self.saved_layout,
             "Current work changed while preparing the project; retry"
         );
         Ok(())
@@ -612,7 +615,7 @@ impl ProjectFiles {
         let document = self.inputs.iter().find(|(name, _)| name == "work/document.json")
             .map(|(_, bytes)| files::hash(bytes));
         Ok(files::hash(&serde_json::to_vec(&json!([
-            self.snapshot.hash, document, self.layout, self.original_paths,
+            self.snapshot.hash, document, self.layout.as_ref().map(|(_, layout)| layout), self.original_paths,
         ]))?))
     }
 
@@ -676,13 +679,18 @@ impl ProjectFiles {
         // Delivery notes are archive metadata, not extra authored source files.
         // Readers of older packages can derive the same reopen/dependency guidance.
         let mut manifest = json!({"format":"mh-project","version":2,"projectType":self.project_type,"workState":"unverified","files":declarations,"delivery":delivery});
-        if let Some(layout) = &self.layout { manifest["editor"]=json!({"standardAudioLayout":layout}); }
+        if let Some((field, layout)) = &self.layout { manifest["editor"]=json!({*field:layout}); }
         zip.start_file("manifest.json", deflated)?;
         zip.write_all(&serde_json::to_vec(&manifest)?)?;
         let writer = zip.finish()?;
         self.ensure_current()?;
         Ok(writer)
     }
+}
+
+/// Both layout files as saved, so packing can detect a change while it runs.
+fn saved_layouts(root: &Path) -> [Vec<u8>; 2] {
+    [super::audio_layout::LAYOUT_FILE, super::audio_layout::FILE].map(|file| fs::read(root.join(file)).unwrap_or_default())
 }
 
 pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
@@ -767,7 +775,9 @@ pub fn open_guarded(input:&Path,directory:&Path,commit:impl FnOnce(&Path,&dyn Fn
                 write(&staged.join(relative), &mut bytes.as_slice())?;
             }
         }
-        if let Some(layout) = super::audio_layout::for_config(&package.manifest["editor"]["standardAudioLayout"], &config) {
+        if let Some(layout) = super::audio_layout::portable(&package.manifest["editor"]["audioLayout"]) {
+            files::atomic_json(&staged.join(super::audio_layout::LAYOUT_FILE), &layout)?;
+        } else if let Some(layout) = super::audio_layout::for_config(&package.manifest["editor"]["standardAudioLayout"], &config) {
             files::atomic_json(&staged.join(super::audio_layout::FILE), &layout)?;
         }
         let mut assets = Assets::open(staged).context("Prepare original asset storage for project import")?;
@@ -873,6 +883,38 @@ mod tests {
         }
         config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
         assert!(inspect(&collect(&project)?)?.manifest.get("editor").is_none(),"stale cache is ignored during background packing");
+        Ok(())
+    }
+
+    #[test]
+    fn per_clip_audio_rows_roundtrip_and_supersede_legacy_rows() -> Result<()> {
+        let temporary=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/archive-tests");
+        fs::create_dir_all(&temporary)?;let root=tempfile::tempdir_in(temporary)?;
+        let project=root.path().join("project");super::super::workspace::initialize_standard(&project)?;
+        let mut config=files::json(&project.join("mh.json"))?;
+        config["audio"]=json!([{"src":"same.wav","start":0},{"src":"same.wav","start":1}]);
+        files::atomic_json(&project.join("mh.json"),&config)?;
+        let before=Snapshot::read(&project)?.hash;
+        let legacy=json!({"version":1,"audioFingerprint":super::super::audio_layout::fingerprint(&config["audio"]),"rows":[0,1]});
+        files::atomic_json(&project.join(super::super::audio_layout::FILE),&legacy)?;
+        // Rows stay valid for clips that still exist even after the audio changes.
+        let layout=json!({"version":2,"clips":[{"key":"c1#0","row":2,"source":"s"},{"key":"gone#0","row":0,"source":"s"}]});
+        files::atomic_json(&project.join(super::super::audio_layout::LAYOUT_FILE),&layout)?;
+        config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
+        let output=root.path().join("rows.vmg");save(&project,&output)?;
+        let package=inspect(&fs::read(&output)?)?;
+        assert_eq!(package.manifest["editor"],json!({"audioLayout":layout}),"the per-clip layout supersedes legacy rows");
+        assert!(package.files.keys().all(|path|!path.contains(".mh")));
+        let restored=root.path().join("restored");open(&output,&restored)?;
+        assert_eq!(super::super::audio_layout::read_layout(&restored),Some(layout.clone()));
+        assert!(super::super::audio_layout::read(&restored).is_none());
+        assert_eq!(files::json(&restored.join("mh.json"))?,config);
+        assert_ne!(Snapshot::read(&project)?.hash,before);
+        // An invalid layout is discarded; legacy rows still apply only to their own audio.
+        files::atomic_json(&project.join(super::super::audio_layout::LAYOUT_FILE),&json!({"version":2,"clips":[{"key":"","row":0}]}))?;
+        assert!(inspect(&collect(&project)?)?.manifest.get("editor").is_none());
+        config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
+        assert_eq!(inspect(&collect(&project)?)?.manifest["editor"],json!({"standardAudioLayout":legacy}));
         Ok(())
     }
 

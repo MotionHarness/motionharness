@@ -4,6 +4,7 @@ import { archiveCheck, assertUniqueArchivePaths, archivePathKey } from "./archiv
 import { readZipArchive, resolveArchiveLimits, type ArchiveLimits } from "./zip-archive.js";
 import { verifyArchiveFileIndex, type ArchiveFileDeclaration } from "./file-index.js";
 import {readStandardAudioLayout,type StandardAudioLayout} from './standard-audio-layout.js';
+import {readAudioLayout,type AudioLayout} from './audio-layout.js';
 
 export type CompositionPackageManifest = (
   | { format: "mh-project"; version: 2; projectType: ProjectType }
@@ -11,7 +12,9 @@ export type CompositionPackageManifest = (
 ) & {
   workState: "previewable" | "unverified";
   files: ArchiveFileDeclaration[];
-  editor?: {standardAudioLayout?:StandardAudioLayout};
+  /** Optional Studio display metadata. `audioLayout` is current for both
+   * project types; `standardAudioLayout` is read from older Standard packages. */
+  editor?: {audioLayout?:AudioLayout;standardAudioLayout?:StandardAudioLayout};
   /** Optional handoff notes. File integrity remains independently verified. */
   delivery?: {
     createdWithMh?: string;
@@ -61,6 +64,14 @@ function checkProject(files: ReadonlyMap<string, Uint8Array>, manifest?: Composi
 async function digest(bytes: Uint8Array) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
+/** Keep only valid display metadata. A current layout supersedes the legacy
+ * Standard row vector, which applies only to the exact audio it was saved for. */
+function editorMetadata(editor:CompositionPackageManifest['editor'],type:ProjectType,config:{audio?:unknown}):CompositionPackageManifest['editor'] {
+  const audioLayout=readAudioLayout(editor?.audioLayout);
+  if(audioLayout)return {audioLayout};
+  const standardAudioLayout=type==='standard'?readStandardAudioLayout(editor?.standardAudioLayout,Array.isArray(config.audio)?config.audio.length:0):undefined;
+  return standardAudioLayout?{standardAudioLayout}:undefined;
+}
 /** This format stores source materials only; no compile/discovery is needed. */
 export async function createCompositionPackage(input: readonly CompositionPackageFile[], workState: CompositionPackageManifest["workState"], options: Partial<ArchiveLimits> & {editor?:CompositionPackageManifest['editor']} = {}) {
   const {editor,...archiveOptions}=options;
@@ -94,8 +105,8 @@ export async function createCompositionPackage(input: readonly CompositionPackag
     payload[file.path] = [file.bytes, { level: text && file.bytes.length >= 256 ? 6 : 0 }];
   }
   const manifest: CompositionPackageManifest = { format: "mh-project", version: 2, projectType: type, workState, files: declarations };
-  const layout=type==='standard'?readStandardAudioLayout(editor?.standardAudioLayout,Array.isArray(config.audio)?config.audio.length:0):undefined;
-  if(layout)manifest.editor={standardAudioLayout:layout};
+  const metadata=editorMetadata(editor,type,config);
+  if(metadata)manifest.editor=metadata;
   payload["manifest.json"] = [encoder.encode(JSON.stringify(manifest)), { level: 6 }];
   const bytes = zipSync(payload, { level: 0, mtime: new Date("2000-01-01T00:00:00Z") });
   await inspectCompositionPackage(bytes, archiveOptions);
@@ -113,8 +124,8 @@ export async function inspectCompositionPackage(bytes: Uint8Array, options: Part
   checkPayload(manifest.files.map(file => file.path));
   checkProject(archive.files, manifest);
   const projectConfig=JSON.parse(decoder.decode(archive.files.get('work/mh.json')??archive.files.get('work/vmg.json')));
-  const layout=manifest.projectType==='standard'?readStandardAudioLayout(manifest.editor?.standardAudioLayout,Array.isArray(projectConfig.audio)?projectConfig.audio.length:0):undefined;
-  if(layout)manifest.editor={standardAudioLayout:layout};else delete manifest.editor;
+  const metadata=editorMetadata(manifest.editor,manifest.projectType??'pro',projectConfig);
+  if(metadata)manifest.editor=metadata;else delete manifest.editor;
   for (const file of manifest.files) archiveCheck(!file.path.startsWith("originals/") || file.path === `originals/${file.sha256}`, "original_integrity", "Original asset identity differs from its content");
   return { manifest, files: archive.files };
 }
