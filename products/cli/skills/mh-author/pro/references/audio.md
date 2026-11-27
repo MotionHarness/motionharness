@@ -18,7 +18,9 @@ those declared objects; it does not infer an editing hierarchy from arbitrary JS
 - Keep narration/music independent of the visual group by default. Preserve the
   supplied audio timing and pitch; prefer visual instance windows and ordinary keys
   to match cues using [Time editing](editing.md#time-editing).
-- Add sound with native `audio edit` by default so Studio and CLI can duplicate, trim, remove and reparent it. Use `defineAudioComponent` only when sound
+- Add sound with native `audio edit` by default so Studio and CLI can duplicate, trim, remove and reparent it.
+  Place complete originals and choose portions with the clip window rather than
+  pre-cut files; see [Placing music, narration and effects](#placing-music-narration-and-effects). Use `defineAudioComponent` only when sound
   belongs to the authored component contract (for example fixed template music).
   Authored sounds support ordinary parameter/timing edits, but native sound
   duplicate/reparent/remove operations do not apply; edit their component
@@ -83,6 +85,28 @@ preservation can exceed the host processing budget; increase the speed or explic
 choose resample mode when that error occurs. The host never changes pitch mode silently. A remapped
 reparent with preserve=project may not be representable; preserve=content keeps
 local values. Do not describe these operations as lossless project retiming.
+
+### Placing music, narration and effects
+
+Place the complete original and choose the portion with the clip window. Do not
+cut, stitch or pre-mix music, narration or effects into new files with external
+tools. A pre-cut file has nothing beyond its edges, so the user cannot extend
+the clip, choose a different entry point or rebalance a transition in Studio.
+
+- `timing.offset` is the clip's in-point: at normal speed, the source second heard
+  at the window start. Studio's head trim changes start and offset together, so
+  material before the in-point and after the window stays available. Keep the
+  media `startFrom` parameter at its default.
+- Add the sound, then set the window in one timing edit, for example entering a
+  track 42.5 s into the original at project second 20 for 18 s:
+  `mh instance timing SOUND_ID --start 20 --offset 42.5 --duration 18`.
+- Use several sections of one track by duplicating the sound and giving each copy
+  its own start, offset and duration. Copies reference the same original.
+- Make transitions with overlapping windows and `fadeIn`/`fadeOut` rather than a
+  baked crossfade, so the user can still move the cut.
+- Use a new derived file only when the user supplies an edited track or asks for
+  processing the project cannot express (for example noise reduction). Import it
+  as an ordinary original and say why.
 
 ## Markers and analysis
 

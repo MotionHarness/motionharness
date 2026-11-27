@@ -15,7 +15,7 @@ import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {TimelineGrid} from './TimelineAxis.js';
 import {WaveformActualAmplitude} from './WaveformCanvas.js';
-import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,packAudioClips} from '../../studio/audio-timeline-layout.js';
+import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,keepAudioLanes,type AudioLaneHint} from '../../studio/audio-timeline-layout.js';
 
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 
@@ -39,6 +39,9 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
   let frame=0;const update=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;setVersion(value=>value+1);});};
   const off=entries.map(({entry})=>entry.subscribe(update));update();return()=>{off.forEach(dispose=>dispose());cancelAnimationFrame(frame);};
  },[entries]);
+ // Rows are a session view: keep them across edits so deleting or moving one
+ // clip does not repack every later clip into a different row.
+ const rows=useRef(new Map<string,AudioLaneHint&{id:string}>());
  const model=useMemo(()=>{
   const groups=new Map<string,{id:string;label:string;ids:string[];clips:{id:string;occurrence:number;start:number;end:number;lane:number;index:number;label:string}[];lanes:number;loading:number}>();
   for(const {id,entry} of entries){const owner=owners.get(id)??stable.rootInstanceId;
@@ -49,14 +52,23 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
   }
   for(const group of groups.values()){
    const order=stable.layerOrder??[];group.clips.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
-   const packed=packAudioClips(group.clips.map((clip,index)=>({...clip,index})));
+   const packed=keepAudioLanes(group.clips.map((clip,index)=>({...clip,index})),group.clips.map(clip=>rows.current.get(`${clip.id}:${clip.occurrence}`)));
    group.clips=packed.clips.map(clip=>({...group.clips[clip.index],lane:clip.lane}));group.lanes=packed.lanes;
   }
   return [...groups.values()];
  },[entries,version,owners,names,stable]);
  const frozen=useRef<Map<string,number>|undefined>(undefined),settled=useRef(new Map<string,number>());
  if((dragging||drop)&&!frozen.current)frozen.current=settled.current;
- if(!dragging&&!drop){frozen.current=undefined;settled.current=new Map(model.flatMap(group=>group.clips.map(clip=>[`${clip.id}:${clip.occurrence}`,clip.lane] as const)));}
+ if(!dragging&&!drop){
+  frozen.current=undefined;settled.current=new Map(model.flatMap(group=>group.clips.map(clip=>[`${clip.id}:${clip.occurrence}`,clip.lane] as const)));
+  // Record rows only from complete groups: a partial first load would otherwise
+  // fix rows in waveform arrival order. A reloading group keeps its earlier rows.
+  const previous=rows.current;rows.current=new Map();
+  for(const group of model){
+   if(group.loading){const ids=new Set(group.ids);for(const [key,row] of previous)if(ids.has(row.id))rows.current.set(key,row);}
+   else for(const clip of group.clips)rows.current.set(`${clip.id}:${clip.occurrence}`,{id:clip.id,lane:clip.lane,start:clip.start,end:clip.end});
+  }
+ }
  const groups=model.map(group=>{const clips=group.clips.filter(clip=>!frozen.current||frozen.current.has(`${clip.id}:${clip.occurrence}`)).map(clip=>({...clip,lane:frozen.current?.get(`${clip.id}:${clip.occurrence}`)??clip.lane}));return {...group,clips,lanes:Math.max(frozen.current?0:group.lanes,...clips.map(clip=>clip.lane+1))};});
  // Only mount clips near the enclosing timeline's vertical viewport.
  useLayoutEffect(()=>{

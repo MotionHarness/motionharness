@@ -18,6 +18,15 @@ a longer interval needs an explicit duration. For matching video, import this
 same config in the scene to reuse its timing; the materials guide has the example:
 `mh skill --reference materials --section "Video timing"`.
 
+Reference complete originals and choose the portion with `start`, `offset` and
+`duration`. `offset` is the in-point: the source second heard at `start`. Do not
+cut, stitch or pre-mix music, narration or effects into new files with external
+tools. Studio can then extend a trimmed clip or move its entry point, which a
+pre-cut file cannot offer. Reuse one original for several sections with separate
+entries, and make transitions with overlapping entries and `fadeIn`/`fadeOut`.
+Create a derived file only when the user supplies one or asks for processing the
+configuration cannot express, and say why.
+
 Use local originals. `mh preview --file assets/music.wav` reads duration, audio
 format and levels without opening a project. It also accepts MP3 and video files;
 omit frame times for pure audio. To check the project mix, render only the affected

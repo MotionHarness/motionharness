@@ -57,7 +57,7 @@ mh time retime --json '{"instanceId":"INSTANCE","operation":"easing","keyframeId
 
 Agent 根据音频或用户给出的时间点安排画面，首次写源码时就声明需要独立选择、改内容、换素材或调时间的对象。普通 React/CSS 继续负责内部绘制和布局。Studio 读取已有编辑结构，不在打开时猜测任意 JSX 应当怎样拆层。
 
-默认保留原声音节奏，画面组和旁白各自独立。对语句或拍点的响应优先调整画面实例窗口、普通关键帧与开放的时间参数；时间重映射的适用场景见 [Agent 时间编辑指南](../../products/cli/skills/mh-author/pro/references/editing.md#time-editing)。共同变速只作用于用户选择的时间组；为调整一个画面事件而修改根时间曲线，会连带改变声音。
+默认保留原声音节奏，画面组和旁白各自独立。配乐、配音和音效引用完整原件，用片段的 start、offset（入点）与 duration 选取所用段落，不预先用外部工具裁剪、拼接或混成新文件，使用户在 Studio 中仍可延长片段或调整入点；过渡使用重叠片段与淡入淡出。对语句或拍点的响应优先调整画面实例窗口、普通关键帧与开放的时间参数；时间重映射的适用场景见 [Agent 时间编辑指南](../../products/cli/skills/mh-author/pro/references/editing.md#time-editing)。共同变速只作用于用户选择的时间组；为调整一个画面事件而修改根时间曲线，会连带改变声音。
 
 [随 CLI 分发的示例源码](../../products/cli/skills/mh-author/pro/assets/narrated-scene.tsx) 提供标题、两个语句实例、进度条和时间读数，各自有基础变换及相应内容参数。声音通过原生入口添加到根组，与画面组并列。完整创建步骤见 [创作指引](../../products/cli/skills/mh-author/pro/references/audio.md#audio-driven-creation)。示例的时长和分句点是输入值，不是内置分析结果。
 

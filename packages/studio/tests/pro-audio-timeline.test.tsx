@@ -6,9 +6,11 @@ import {compositionTimeRanges,createCompositionDocument} from '@motionharness/co
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {ProAudioTimeline} from '../src/components/timeline/ProAudioTimeline.js';
 
-vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({ranges:()=>({
- read:()=>({status:'ready',intervals:[{start:0,end:2}]}),subscribe:()=>()=>{},
+const intervals=vi.hoisted(()=>new Map<string,{start:number;end:number}[]>());
+vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({ranges:({instanceId}:{instanceId:string})=>({
+ read:()=>({status:'ready',intervals:intervals.get(instanceId)??[{start:0,end:2}]}),subscribe:()=>()=>{},
 })})}));
+afterEach(()=>intervals.clear());
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('mounts individual visible lanes within a large group, retains scroll extent and folds without editing',async()=>{
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
@@ -37,4 +39,31 @@ it('mounts individual visible lanes within a large group, retains scroll extent 
  fireEvent.click(ui.container.querySelector('[data-audio-owner]>button')!);
  expect(ui.container.querySelectorAll('.studio-pro-audio-row')).toHaveLength(0);
  expect(document).toEqual(before);expect(commit).not.toHaveBeenCalled();
+});
+
+it('keeps the remaining clips on their rows after a sound is deleted',async()=>{
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
+ vi.stubGlobal('cancelAnimationFrame',clearTimeout);
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:4000,width:4000,x:0,y:0,toJSON(){}}));
+ const sound=defineAudioComponent({id:'kept-sound',asset:{$asset:'b'.repeat(64),kind:'audio',name:'cue.wav'}});
+ const root=defineComponent({id:'kept-root',parameters:{sound:field.component({label:'Sound',component:sound})},component:()=>null});
+ const composition=defineComposition({id:'kept',component:root,width:100,height:100,fps:30,duration:30}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
+ const owner=document.instances[document.rootInstanceId],declared=(owner.values.sound as {$instance:string}).$instance,original=document.instances[declared];
+ intervals.set(declared,[]);
+ const clips={musicA:[0,10],voice1:[1,4],hit:[2,2.5],musicB:[10,20],voice2:[11,14],whoosh:[12,12.5],musicC:[20,30],voice3:[21,24]} as const;
+ owner.sounds=Object.entries(clips).map(([id,[start,end]])=>{
+  document.instances[id]={...structuredClone(original),timing:{start,duration:end-start}};intervals.set(id,[{start,end}]);return {$instance:id};
+ });
+ const props={schema,composition,geometry:{width:4000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),resources:{} as CompositionResources,grid:100,dragging:false,locked:false,time:0,selected:[],renderDetails:()=>null};
+ const rowsOf=(container:HTMLElement)=>Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-audio-clip-id]')].map(clip=>[clip.dataset.audioClipId!,clip.closest<HTMLElement>('[data-audio-lane]')!.dataset.audioLane]));
+ const ui=render(<ProAudioTimeline {...props} document={document} ranges={compositionTimeRanges(document,schema)}/>);
+ await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(8));
+ const before=rowsOf(ui.container);
+ const next=structuredClone(document);next.revision++;
+ next.instances[next.rootInstanceId].sounds=next.instances[next.rootInstanceId].sounds!.filter(ref=>ref.$instance!=='musicA');delete next.instances.musicA;
+ ui.rerender(<ProAudioTimeline {...props} document={next} ranges={compositionTimeRanges(next,schema)}/>);
+ await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(7));
+ const {musicA:_removed,...expected}=before;
+ expect(rowsOf(ui.container)).toEqual(expected);
 });
