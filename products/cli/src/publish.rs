@@ -636,24 +636,37 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
     }
 }
 
-fn prepare_local_archive(base: &Path, package: &Path, request: &mut Value) -> Result<()> {
-    let archive = base.join("local-upload.zip");
-    if let Some(cached_dir) = package.parent() {
-        let cached = cached_dir.join("local-upload.zip");
-        if cached.is_file() {
-            let staged = tempfile::NamedTempFile::new_in(base)?;
-            fs::copy(&cached, staged.path())?;
-            staged.as_file().sync_all()?;
-            staged.persist(&archive).map_err(|error| error.error)?;
-            let (bytes, sha256) = hub::file_digest(&archive)?;
-            request["buildMode"] = json!("local");
-            request["uploadBytes"] = json!(bytes);
-            request["uploadSha256"] = json!(sha256);
-            return Ok(());
+fn draft_cover_path(draft: &Draft) -> Option<PathBuf> {
+    let cover = &draft.value["cover"];
+    let digest = cover["sha256"].as_str()?;
+    let folder = match cover["key"].as_str() {
+        Some(key) if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+            Package::folder(&draft.base, key)
         }
+        _ => draft.base.clone(),
+    };
+    let path = frame_path(&folder, digest).ok()?;
+    path.is_file().then_some(path)
+}
+
+fn prepare_local_archive(
+    base: &Path,
+    package: &Path,
+    cover: Option<&Path>,
+    request: &mut Value,
+) -> Result<()> {
+    let archive = base.join("local-upload.zip");
+    let runtime = package
+        .parent()
+        .map(|dir| dir.join("local-runtime"))
+        .filter(|dir| dir.join("manifest.json").is_file() && dir.join("files").is_dir())
+        .unwrap_or_else(|| base.join("local-runtime"));
+    if !runtime.join("manifest.json").is_file() || !runtime.join("files").is_dir() {
+        hub::build_runtime(package, &runtime, None)?;
     }
-    let runtime = base.join("local-runtime");
-    hub::build_runtime(package, &runtime, None)?;
+    if let Some(cover_path) = cover {
+        hub::apply_cover_to_runtime(&runtime, cover_path)?;
+    }
     let temporary = hub::package_local(package, &runtime)?;
     let staged = tempfile::NamedTempFile::new_in(base)?;
     fs::copy(temporary.path(), staged.path())?;
@@ -688,9 +701,10 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
             request["sourceBytes"] = draft.value["frozen"]["packageBytes"].clone();
             request["sourceSha256"] = draft.value["frozen"]["sha256"].clone();
             let package = working_package(&draft, false)?.path(&draft.base);
+            let cover = draft_cover_path(&draft);
             let capabilities = hub.get("capabilities")?;
             if capabilities["buildMode"] == "local" {
-                prepare_local_archive(&draft.base, &package, &mut request)?;
+                prepare_local_archive(&draft.base, &package, cover.as_deref(), &mut request)?;
             } else {
                 request["buildMode"] = json!("cloud");
             }
@@ -713,7 +727,8 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
             let archive = draft.base.join("local-upload.zip");
             if !archive.is_file() {
                 let previous = request.clone();
-                prepare_local_archive(&draft.base, &package, &mut request)?;
+                let cover = draft_cover_path(&draft);
+                prepare_local_archive(&draft.base, &package, cover.as_deref(), &mut request)?;
                 if request != previous {
                     key = uid();
                     draft.value["attempt"]["key"] = json!(&key);
@@ -820,11 +835,22 @@ pub(crate) fn complete_verification(
     input: &Value,
     verification: &Verification,
     preview: &[u8],
+    default_cover: Option<(&[u8], f64)>,
 ) -> Result<Value> {
     let mut draft = Draft::input(input)?;
     check_snapshot(&draft, input, verification)?;
     let preview_name = format!("packages/{}/evidence.png", verification.key);
     files::atomic_write(&draft.base.join(&preview_name), preview)?;
+    if draft.value["cover"]["key"] != verification.key {
+        if let Some((bytes, time)) = default_cover {
+            let digest = files::hash(bytes);
+            let path = frame_path(&Package::folder(&draft.base, &verification.key), &digest)?;
+            if !path.exists() {
+                files::atomic_write(&path, bytes)?;
+            }
+            draft.value["cover"] = json!({"time":time,"sha256":digest,"key":verification.key});
+        }
+    }
     draft.value["verification"] = json!({"revision":draft.revision(),"key":verification.key,"packageBytes":verification.bytes,"sha256":verification.sha,"previewedAt":now(),"image":preview_name});
     draft.save()?;
     draft.receipt()

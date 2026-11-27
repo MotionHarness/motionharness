@@ -96,7 +96,11 @@ try {
   const page = html(result.styles);
   await writeFile(join(compiledRoot, 'experience.html'), page);
   await writeFile(join(compiledRoot, 'frame.html'), page);
-  await writeFile(join(compiledRoot, 'cover.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  if (typeof input.cover === 'string' && input.cover.length > 0) {
+    await writeFile(join(compiledRoot, 'cover.png'), await readFile(resolve(input.cover)));
+  } else {
+    await writeFile(join(compiledRoot, 'cover.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  }
   const toolchainDigest = input.toolchainDigest ?? 'sha256:' + hash(encoder.encode('motionharness-hub-local-builder-v1'));
   const entries = [];
   await inventory(compiledRoot, compiledRoot, entries, mimeOverrides);

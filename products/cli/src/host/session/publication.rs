@@ -195,20 +195,30 @@ impl Manager {
                     response["error"].as_str().unwrap_or("No rendered frames")
                 );
             }
-            base64::engine::general_purpose::STANDARD
+            let image = base64::engine::general_purpose::STANDARD
                 .decode(
                     response["contactSheet"]["base64"]
                         .as_str()
                         .context("Missing preview image")?,
                 )
-                .context("Decode verified preview image")
+                .context("Decode verified preview image")?;
+            let cover_time = duration * 0.5;
+            let default_cover = match session.capture_preview(&json!({"time":cover_time})).await {
+                Ok(receipt) => receipt["base64"]
+                    .as_str()
+                    .and_then(|encoded| base64::engine::general_purpose::STANDARD.decode(encoded).ok())
+                    .map(|bytes| (bytes, receipt["time"].as_f64().unwrap_or(cover_time))),
+                Err(_) => None,
+            };
+            Ok::<_, anyhow::Error>((image, default_cover))
         };
         let result = tokio::select! { result=capture=>result,_=self.cancel.cancelled()=>Err(anyhow::anyhow!("Publication preview cancelled")) };
         let work = async {
-            let image = result?;
+            let (image, default_cover) = result?;
             let draft_id = input["id"].as_str().context("Draft ID missing")?.to_owned();
             let mut receipt = tokio::task::spawn_blocking(move || {
-                crate::publish::complete_verification(&input, &verification, &image)
+                let cover_ref = default_cover.as_ref().map(|(bytes, time)| (bytes.as_slice(), *time));
+                crate::publish::complete_verification(&input, &verification, &image, cover_ref)
             })
             .await??;
             self.preview_receipt(&session, &draft_id, &mut receipt);

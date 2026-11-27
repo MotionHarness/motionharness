@@ -234,6 +234,37 @@ fn add_artifact_file(writer: &mut ZipWriter<&mut File>, path: &Path, name: &str)
     Ok(())
 }
 
+pub(crate) fn apply_cover_to_runtime(artifacts: &Path, cover_path: &Path) -> Result<()> {
+    let manifest_path = artifacts.join("manifest.json");
+    let target_cover = artifacts.join("cover.png");
+    ensure!(manifest_path.is_file(), "Artifacts must contain manifest.json");
+    ensure!(cover_path.is_file(), "Cover image does not exist: {}", cover_path.display());
+    let staged = tempfile::NamedTempFile::new_in(artifacts)?;
+    fs::copy(cover_path, staged.path())?;
+    staged.as_file().sync_all()?;
+    staged.persist(&target_cover).map_err(|error| error.error)?;
+    let (bytes, sha256) = file_digest(&target_cover)?;
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+    let files = manifest
+        .get_mut("files")
+        .and_then(Value::as_array_mut)
+        .context("Runtime manifest is missing files array")?;
+    let entry = json!({
+        "path": "cover.png",
+        "bytes": bytes,
+        "mime": "image/png",
+        "sha256": sha256,
+    });
+    if let Some(existing) = files.iter_mut().find(|item| item["path"] == "cover.png") {
+        *existing = entry;
+    } else {
+        files.push(entry);
+        files.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    }
+    crate::host::files::atomic_json(&manifest_path, &manifest)?;
+    Ok(())
+}
+
 pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<tempfile::NamedTempFile> {
     let metadata = fs::metadata(artifacts).with_context(|| format!("Cannot read {}", artifacts.display()))?;
     ensure!(metadata.is_dir(), "--artifacts must be a directory");
@@ -817,5 +848,26 @@ mod tests {
         }
         let retryable = json!({"id": "x", "state": "failed", "job": {"retryable": true}});
         assert!(next_step(&retryable).contains("mh hub retry x"));
+    }
+
+    #[test]
+    fn apply_cover_replaces_png_and_updates_manifest_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let artifacts = dir.path().join("artifacts");
+        fs::create_dir_all(&artifacts).unwrap();
+        fs::write(artifacts.join("cover.png"), b"old").unwrap();
+        fs::write(
+            artifacts.join("manifest.json"),
+            r#"{"format":"mh-template-runtime","files":[{"path":"cover.png","bytes":3,"mime":"image/png","sha256":"old"},{"path":"frame.html","bytes":1,"mime":"text/html","sha256":"abc"}]}"#,
+        ).unwrap();
+        let real_cover = dir.path().join("selected.png");
+        fs::write(&real_cover, b"real-cover-bytes").unwrap();
+        apply_cover_to_runtime(&artifacts, &real_cover).unwrap();
+        assert_eq!(fs::read(artifacts.join("cover.png")).unwrap(), b"real-cover-bytes");
+        let manifest: Value = serde_json::from_slice(&fs::read(artifacts.join("manifest.json")).unwrap()).unwrap();
+        let cover_entry = manifest["files"].as_array().unwrap().iter().find(|e| e["path"] == "cover.png").unwrap();
+        let (expected_bytes, expected_sha) = file_digest(&real_cover).unwrap();
+        assert_eq!(cover_entry["bytes"].as_u64(), Some(expected_bytes));
+        assert_eq!(cover_entry["sha256"].as_str(), Some(expected_sha.as_str()));
     }
 }
