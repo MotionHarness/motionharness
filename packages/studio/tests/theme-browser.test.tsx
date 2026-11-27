@@ -36,3 +36,20 @@ it('restores and saves an uncontrolled preference only when persistence is enabl
  expect(screen.getByRole('button').parentElement?.getAttribute('data-studio-theme')).toBe('light');
  expect(localStorage.getItem(studioThemeKey)).toBe('dark');
 });
+it('enables keyboard focus modality only on Tab and clears it on pointerdown',()=>{
+ const first=render(<StudioThemeProvider persist={false}><Switch/></StudioThemeProvider>);
+ const second=render(<StudioThemeProvider persist={false}><Switch/></StudioThemeProvider>);
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(false);
+ fireEvent.keyDown(document,{key:' ',code:'Space'});
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(false);
+ fireEvent.keyDown(document,{key:'Tab',code:'Tab'});
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(true);
+ fireEvent.pointerDown(document);
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(false);
+ fireEvent.keyDown(document,{key:'Tab',code:'Tab',shiftKey:true});
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(true);
+ first.unmount();
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(true);
+ second.unmount();
+ expect(document.documentElement.hasAttribute('data-studio-keyboard-nav')).toBe(false);
+});

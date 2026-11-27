@@ -1,5 +1,12 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
-  /* A fine edge marks keyboard focus while the surface shows its own state. */
+  /* Keep text-entry borders visible on pointer focus, too. */
+  :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea):focus-visible {
+    border-color: var(--studio-focus);
+  }
+}
+
+@scope (:root[data-studio-keyboard-nav] [data-studio-chrome]) to ([data-mh-scene]) {
+  /* A fine edge marks explicit Tab keyboard navigation while the surface shows its own state. */
   :focus-visible,
   :is([data-timeline-position], .studio-graph-plot):focus-visible {
     outline: 1px solid var(--studio-ink-2);
@@ -8,7 +15,7 @@
     --tw-ring-offset-shadow: 0 0 transparent !important;
   }
 
-  :is(input, textarea, select, [role="combobox"]):focus-visible {
+  :is(select, [role="combobox"]):focus-visible {
     border-color: var(--studio-focus);
   }
 
@@ -19,5 +26,40 @@
 
   [data-marker-anchor="canvas"]:focus-visible [data-slot="marker-card-body"] {
     box-shadow: inset 0 0 0 1.5px var(--mh-ui-focus);
+  }
+}
+
+@scope (:root:not([data-studio-keyboard-nav]) [data-studio-chrome]) to ([data-mh-scene]) {
+  /* Non-Tab shortcuts (such as Space playback) must not light up focus rings
+   * on controls that only hold residual pointer focus. */
+  :focus-visible {
+    outline: none !important;
+    --tw-ring-shadow: 0 0 transparent !important;
+    --tw-ring-offset-shadow: 0 0 transparent !important;
+  }
+
+  [data-slot="timeline-range"]:has(>[data-slot="timeline-range-move"]:focus-visible) > [data-slot="timeline-range-visible"],
+  [data-slot="audio-clip"]:has(>[data-slot="audio-clip-move"]:focus-visible) > [data-slot="audio-clip-frame"] {
+    outline: none !important;
+  }
+
+  [data-slot="timeline-ruler"]:focus-visible > [data-slot="timeline-playhead"] {
+    filter: none !important;
+  }
+
+  [data-marker-anchor="canvas"]:not([aria-pressed="true"]):not([data-pending]):focus-visible [data-slot="marker-card-body"] {
+    box-shadow: var(--marker-plate-shadow) !important;
+  }
+
+  [data-marker-anchor="canvas"]:is([aria-pressed="true"], [data-pending]):focus-visible [data-slot="marker-card-body"] {
+    box-shadow: 0 0 16px rgba(255,106,26,.3), var(--marker-plate-shadow) !important;
+  }
+
+  [data-marker-anchor="lane"]:not([aria-pressed="true"]):focus-visible [data-slot="marker-card-body"] {
+    box-shadow: none !important;
+  }
+
+  [data-marker-anchor="lane"][aria-pressed="true"]:focus-visible [data-slot="marker-card-body"] {
+    box-shadow: inset 0 0 0 1px var(--mh-ui-marker-accent) !important;
   }
 }

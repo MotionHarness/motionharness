@@ -57,6 +57,9 @@ test('native Studio keeps CSS 3D and surface selection separate from bound Layer
   await page.keyboard.press('Home');
   await ruler.click({position:{x:1,y:10}});
   assert.equal(await background(ruler),rulerBackground,'Scrubbing leaves the ruler background intact');
+  await page.keyboard.press('Space');
+  assert.equal(await ruler.evaluate(element=>getComputedStyle(element).outlineStyle),'none','Space after pointer click does not show a focus ring');
+  await page.keyboard.press('Space');
   const range=page.locator(`[data-timeline-instance="${ids[0]}"] [data-slot="timeline-range"]`);
   const move=range.locator('[data-slot="timeline-range-move"]');
   const face=range.locator('[data-slot="timeline-range-visible"]');
