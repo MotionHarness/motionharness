@@ -20,6 +20,8 @@ export type CreatorSubmission = {
   sourceSha256: string | null;
   createdAt: number;
   currentVersionId: string | null;
+  templateVisibility: 'listed' | 'unlisted' | 'withdrawn' | null;
+  withdrawnBy: 'author' | 'admin' | null;
   reviewReason: string | null;
   job: {phase: string; attempt: number; errorCode: string | null; retryable: boolean} | null;
 };
@@ -33,6 +35,9 @@ export type StudioCommunityClient = CommunityClient & {
   cancelSubmission(submissionId: string, options: MutationOptions): Promise<void>;
   retrySubmission(submissionId: string, options: MutationOptions): Promise<void>;
   withdrawTemplate(templateId: string, options: MutationOptions): Promise<void>;
+  republishTemplate(templateId: string, options: MutationOptions): Promise<void>;
+  deleteTemplate(templateId: string, options: MutationOptions): Promise<void>;
+  deleteSubmission(submissionId: string, options: MutationOptions): Promise<void>;
 };
 
 function invalid(): never { throw new HubError('invalid_response'); }
@@ -213,6 +218,8 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
           sourceSha256: entry.sourceSha256 == null ? null : digest(entry.sourceSha256),
           createdAt: count(entry.createdAt),
           currentVersionId: entry.currentVersionId == null ? null : publicId(entry.currentVersionId),
+          templateVisibility: entry.templateVisibility === 'listed' || entry.templateVisibility === 'unlisted' || entry.templateVisibility === 'withdrawn' ? entry.templateVisibility : null,
+          withdrawnBy: entry.withdrawnBy === 'author' || entry.withdrawnBy === 'admin' ? entry.withdrawnBy : null,
           reviewReason: entry.reviewReason == null ? null : text(entry.reviewReason, 4000),
           job,
         };
@@ -226,6 +233,15 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     },
     async withdrawTemplate(templateId, {signal, idempotencyKey}) {
       await get('hub/template-withdraw', {templateId, idempotencyKey}, signal, true);
+    },
+    async republishTemplate(templateId, {signal, idempotencyKey}) {
+      await get('hub/template-republish', {templateId, idempotencyKey}, signal, true);
+    },
+    async deleteTemplate(templateId, {signal, idempotencyKey}) {
+      await get('hub/template-delete', {templateId, idempotencyKey}, signal, true);
+    },
+    async deleteSubmission(submissionId, {signal, idempotencyKey}) {
+      await get('hub/submission-delete', {id: submissionId, idempotencyKey}, signal, true);
     },
   };
 }

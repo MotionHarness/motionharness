@@ -672,6 +672,18 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
             let path = format!("{}/withdraw", template_path(string("templateId")?, None)?);
             hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
         }
+        "hub/template-republish" => {
+            let path = format!("{}/republish", template_path(string("templateId")?, None)?);
+            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
+        }
+        "hub/template-delete" => {
+            let path = format!("{}/delete", template_path(string("templateId")?, None)?);
+            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
+        }
+        "hub/submission-delete" => {
+            let path = format!("{}/delete", submission_path(string("id")?)?);
+            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
+        }
         "hub/review-read" => {
             let account = account.as_deref().context("Sign in to MotionHarness first")?;
             let ids = review_read_ids(account, &hub.server_origin(), Some(string("id")?))?;
