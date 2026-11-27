@@ -376,6 +376,8 @@ export function LayerTree({
         </Button>
         </div>
       </header>
+      {/* Only the list scrolls, so the toolbar stays in view without painting over rows. */}
+      <div className="studio-layer-scroll">
       <p className="studio-layer-help">
         {text("勾选图层加入时间线，点击名称定位与调整。取消勾选组仍保留子图层。")}
       </p>
@@ -392,6 +394,7 @@ export function LayerTree({
       </ul>}
       <InstanceContextMenu target={contextMenu} close={()=>setContextMenu(undefined)} document={document} schema={schema} time={time} locked={locked||pending} select={select} commit={async(operations,revision)=>{if(revision!==document.revision)throw new Error('图层已变化，请重新打开菜单。');await commit(operations);}}/>
       <p className="studio-layer-footer">{text("Shift / ⌘ / Ctrl 点选可多选")}</p>
+      </div>
       {renaming && <LayerNameDialog key={renaming.node.id} name={renaming.node.label} locked={locked || pending} close={() => setRenaming(null)}
         rename={async name => {
           if (renaming.revision !== document.revision) throw new Error('图层已变化，请关闭后重新命名。');

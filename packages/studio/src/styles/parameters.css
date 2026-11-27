@@ -140,9 +140,13 @@
   .studio-audio-fade-curve{ width: 100%; height: 48px; color: var(--studio-primary); background: var(--studio-recess); border-radius: var(--studio-radius); }
 }
 @scope ([data-studio-chrome]){
- .studio-layer-tree{min-width:0;}
+ /* The tool panel is translucent, so the toolbar has no fill; only the list below it
+    scrolls, keeping search and the view switch in reach. */
+ .studio-tool-panel-body:has(>.studio-layer-tree){display:flex;flex-direction:column;overflow:hidden;padding:12.96px 0 0;}
+ .studio-layer-tree{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;}
  .studio-layer-tree ul{list-style:none;margin:0;padding:0;}
- .studio-layer-toolbar{position:sticky;top:-13px;z-index:3;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;border-bottom:1px solid var(--studio-border);background:var(--studio-panel);}
+ .studio-layer-toolbar{flex:none;display:flex;align-items:center;gap:10px;min-height:44px;margin:0 12.96px;padding:6px 0;border-bottom:1px solid var(--studio-border);}
+ .studio-layer-scroll{min-height:0;overflow:auto;scrollbar-width:thin;padding:0 12.96px 12.96px;}
  .studio-layer-toolbar h2{margin:0;flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--studio-muted);}
  .studio-layer-count{flex:none;font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--studio-muted);}
  .studio-layer-view-switch{display:flex;gap:3px;flex:none;}
@@ -164,7 +168,7 @@
  .studio-layer-actions{display:flex;gap:1px;flex:none;}
  .studio-layer-actions [data-slot=button]{width:24px;height:26px;padding:4px;}
  .studio-layer-actions svg{width:14px;height:14px;}
- .studio-layer-tree[data-view=list] .studio-layer-actions{position:absolute;right:3px;top:4px;visibility:hidden;background:var(--studio-panel);border-radius:var(--studio-radius-inner);box-shadow:-6px 0 8px var(--studio-panel);}
+ .studio-layer-tree[data-view=list] .studio-layer-actions{position:absolute;right:3px;top:4px;visibility:hidden;}
  .studio-layer-tree[data-view=list] .studio-layer-row:is(:hover,:focus-within) .studio-layer-actions{visibility:visible;}
  .studio-layer-tree[data-view=list] .studio-layer-row:has(.studio-layer-actions):is(:hover,:focus-within) .studio-layer-name{margin-right:100px;}
  .studio-layer-gallery-sections,.studio-layer-group-body{display:grid;gap:14px;min-width:0;}
@@ -199,7 +203,7 @@
  .studio-layer-thumbnail-empty small{font-size:10px;}
  @media(hover:none){
   .studio-layer-tree[data-view=list] .studio-layer-row:has(.studio-layer-actions){flex-wrap:wrap;}
-  .studio-layer-tree[data-view=list] .studio-layer-actions{position:static;visibility:visible;width:100%;justify-content:flex-end;box-shadow:none;background:transparent;}
+  .studio-layer-tree[data-view=list] .studio-layer-actions{position:static;visibility:visible;width:100%;justify-content:flex-end;}
   .studio-layer-tree[data-view=list] .studio-layer-row:has(.studio-layer-actions):is(:hover,:focus-within) .studio-layer-name{margin-right:0;}
  }
 }
