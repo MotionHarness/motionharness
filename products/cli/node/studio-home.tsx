@@ -1,7 +1,7 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, BookOpen, ChevronRight, FileInput, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload, UserRound } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronRight, ClipboardList, Cloud, FileInput, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload, UserRound } from 'lucide-react';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
@@ -20,6 +20,7 @@ import {
   type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState,
 } from './studio-home-client.js';
 import { Publishing } from './studio-home-publish.js';
+import { StudioSubmissionsPage } from './studio-home-submissions.js';
 
 function RecentProjectThumbnail({src}: {src?: string}) {
   const [failed, setFailed] = useState(false);
@@ -34,7 +35,7 @@ function existingProjectAgentPrompt(copy:Copy, link:string, requirements:string,
     `Please work in this existing MotionHarness project directory:\n${directory}\nTemplate version: ${link}\n\nMy requirements:\n${requirements.trim() || '[Describe your requested changes]'}`);
 }
 
-type Tab = 'home'|'community'|'favorites'|'publish';
+type Tab = 'home'|'community'|'favorites'|'publish'|'submissions';
 const signedOut:Auth = {status:'signed_out'};
 const handoffStorage = 'mh-studio-handoff-id';
 const handoffKey = (id:string) => 'mh-studio-handoff:'+id;
@@ -42,7 +43,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const nowQuery = () => new URLSearchParams(location.search);
 const selectedTab = (query: URLSearchParams) => {
   const requested = query.get('tab');
-  return requested==='community'||requested==='favorites'||requested==='publish' ? requested : 'home';
+  return requested==='community'||requested==='favorites'||requested==='publish'||requested==='submissions' ? requested : 'home';
 };
 const openLocal = (value:string) => location.assign(localUrl(value));
 
@@ -281,7 +282,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   };
   const enabled=state?.hubEnabled===true;
   const authUrl=webUrl(auth.verificationUriComplete??auth.verificationUri);
-  const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites');
+  const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites'||tab==='submissions');
   const localQuery=routeQuery;
   const seedIntent=!!localQuery.get('handoff')&&!localQuery.get('view');
   const templateId=tab==='community'?(localQuery.get('template')||(seedIntent?handoff.templateId:'')):'';
@@ -309,7 +310,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         <StudioWordmark className="home-brand-lettering"/>
       </button>
       <CommunityNavigation className="home-nav" label={motionHub ? 'Motion Hub' : copy('Studio 导航','Studio navigation')} current={tab}
-        items={([['home',FolderOpen,copy('最近工程','Recent projects')],['community',LayoutGrid,copy('模板社区','Template community')],['favorites',Heart,copy('我的收藏','Saved templates')],['publish',Upload,copy('投稿工作台','Publishing workspace')]] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
+        items={([['home',FolderOpen,copy('最近工程','Recent projects')],['community',LayoutGrid,copy('模板社区','Template community')],['favorites',Heart,copy('我的收藏','Saved templates')],['publish',Upload,copy('投稿工作台','Publishing workspace')],['submissions',ClipboardList,copy('我的投稿','My submissions')]] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
           id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/>{label}</>,
           select:()=>switchTab(item,item==='publish'?draftId:''),
         }))}/>
@@ -375,8 +376,20 @@ export function StudioHome({request}: {request:HomeRequest}) {
             <><PageHeading title={copy('我的收藏','Saved templates')}/><Empty title={copy('登录后查看收藏','Sign in to view your saved templates')}>
               <Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
             </Empty></>)
+          : tab==='submissions' ? (!authLoaded?<Loading/>:scope.accountId?
+            <StudioSubmissionsPage key={scope.generation} client={client} copy={copy} openPublish={()=>switchTab('publish')}/>:
+            <><PageHeading title={copy('我的投稿','My submissions')}/><Empty title={copy('登录后查看我的投稿','Sign in to view your submissions')}>
+              <Button data-telemetry-id="studio.home.submissions.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
+            </Empty></>)
           : !handoffLoaded&&(seedIntent||templateId)?<Loading/>
-          : templateId?<DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}/>
+          : templateId?<DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
+            renderPrimary={template => template.studioAvailable ? <div className="hub-studio-entry">
+              <Button variant="secondary" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
+                href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
+                <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
+              </a></Button>
+              <p className="hub-local-note">{copy('在浏览器里直接修改参数和画面，修改保存在本浏览器。','Edit parameters and the scene right in your browser. Changes are saved in this browser.')}</p>
+            </div> : null}/>
           : <CatalogPage client={client}/>}
         </div></div>
       </CommunityProvider>}

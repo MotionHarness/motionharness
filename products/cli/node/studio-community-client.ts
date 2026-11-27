@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, isTemplateId, matchesVersion, type CommunityClient, type ProjectType, type RequestOptions, type RuntimePreview, type TemplateCard} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplateId, matchesVersion, type CommunityClient, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type ReviewReceipt = {
@@ -7,11 +7,32 @@ export type ReviewReceipt = {
   reason: string; isPublic: boolean; draftId?: string; read: boolean;
 };
 
+export type CreatorSubmission = {
+  id: string;
+  templateId: string;
+  versionNumber: number;
+  title: string;
+  projectType: ProjectType | null;
+  state: SubmissionState;
+  license: string;
+  attribution: string;
+  authorName: string | null;
+  sourceSha256: string | null;
+  createdAt: number;
+  currentVersionId: string | null;
+  reviewReason: string | null;
+  job: {phase: string; attempt: number; errorCode: string | null; retryable: boolean} | null;
+};
+
 export type StudioCommunityClient = CommunityClient & {
   publicAuthorName(options: RequestOptions): Promise<string | null | undefined>;
   reviewReceipts(options: RequestOptions): Promise<ReviewReceipt[]>;
   markReviewRead(id: string): Promise<void>;
   submissions(options: RequestOptions): Promise<{templateId: string; title: string; versionNumber: number}[]>;
+  mySubmissions(options: RequestOptions): Promise<CreatorSubmission[]>;
+  cancelSubmission(submissionId: string, options: MutationOptions): Promise<void>;
+  retrySubmission(submissionId: string, options: MutationOptions): Promise<void>;
+  withdrawTemplate(templateId: string, options: MutationOptions): Promise<void>;
 };
 
 function invalid(): never { throw new HubError('invalid_response'); }
@@ -95,12 +116,13 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     async template({templateId, versionId, signal}) {
       const row = await get('hub/template', {templateId}, signal), latest = card(row);
       if (latest.id !== templateId) return invalid();
+      const studioAvailable = row.studioAvailable === true;
       if (!versionId || matchesVersion(versionId, latest)) {
-        return {...latest, ...details(record(row.version)), latestVersionId:latest.versionId};
+        return {...latest, ...details(record(row.version)), latestVersionId:latest.versionId, studioAvailable};
       }
       const historical = await get('hub/template-version', {templateId,versionId}, signal), selected = version(historical);
       if (!matchesVersion(versionId, {versionId:selected.id, versionNumber:selected.versionNumber}) || selected.templateId !== templateId) return invalid();
-      return {...latest, ...details(historical), latestVersionId:latest.versionId,
+      return {...latest, ...details(historical), latestVersionId:latest.versionId, studioAvailable,
         author:historical.authorName == null ? '' : text(historical.authorName,200),
         versionId:selected.id, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
         coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl)};
@@ -162,6 +184,48 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
         const entry = record(value);
         return {templateId:publicId(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version)};
       });
+    },
+    async mySubmissions({signal}) {
+      const states = new Set<SubmissionState>(['uploading', 'processing', 'pending_review', 'published', 'rejected', 'failed', 'cancelled']);
+      const row = await get('hub/submissions', {}, signal, true);
+      return list(row.items, (value): CreatorSubmission => {
+        const entry = record(value);
+        const state = text(entry.state, 32) as SubmissionState;
+        if (!states.has(state)) return invalid();
+        const projectType = entry.projectType == null ? null : entry.projectType === 'standard' || entry.projectType === 'pro' ? entry.projectType : invalid();
+        const rawJob = entry.job == null ? null : record(entry.job);
+        const job = rawJob ? {
+          phase: text(rawJob.phase, 64),
+          attempt: count(rawJob.attempt),
+          errorCode: rawJob.errorCode == null ? null : text(rawJob.errorCode, 128),
+          retryable: rawJob.retryable === true,
+        } : null;
+        return {
+          id: publicId(entry.id),
+          templateId: publicId(entry.templateId),
+          versionNumber: count(entry.version),
+          title: text(entry.title, 200),
+          projectType,
+          state,
+          license: text(entry.license, 1000),
+          attribution: entry.attribution == null ? '' : text(entry.attribution, 2000),
+          authorName: entry.authorName == null ? null : text(entry.authorName, 200),
+          sourceSha256: entry.sourceSha256 == null ? null : digest(entry.sourceSha256),
+          createdAt: count(entry.createdAt),
+          currentVersionId: entry.currentVersionId == null ? null : publicId(entry.currentVersionId),
+          reviewReason: entry.reviewReason == null ? null : text(entry.reviewReason, 4000),
+          job,
+        };
+      });
+    },
+    async cancelSubmission(submissionId, {signal, idempotencyKey}) {
+      await get('hub/submission-cancel', {id: submissionId, idempotencyKey}, signal, true);
+    },
+    async retrySubmission(submissionId, {signal, idempotencyKey}) {
+      await get('hub/submission-retry', {id: submissionId, idempotencyKey}, signal, true);
+    },
+    async withdrawTemplate(templateId, {signal, idempotencyKey}) {
+      await get('hub/template-withdraw', {templateId, idempotencyKey}, signal, true);
     },
   };
 }

@@ -189,6 +189,27 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .publish-progress p { margin: 0; }
 .publish-review { padding-top: 12px; border-top: 1px solid var(--hub-line); }
 .publish-review > [data-telemetry-id="studio.home.publish.submit"] { width: 100%; }
+.hub-submissions { display: grid; gap: 20px; max-width: 960px; }
+.hub-submission { padding: 26px 28px; scroll-margin-top: 100px; }
+.hub-submission-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.hub-submission-heading > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.hub-submission h2 { font-size: 16px; font-weight: 600; line-height: 1.7; margin: 0; overflow-wrap: anywhere; }
+.hub-job { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--hub-quiet); font-size: 12px; margin-top: 20px; }
+.hub-job > span + span { font-size: 10px; }
+.hub-phase-code { font: 9px var(--studio-mono); opacity: .55; margin-left: 5px; }
+.hub-submission-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.hub-submission-details { margin-top: 20px; font-size: 11px; color: var(--hub-quiet); }
+.hub-submission-details summary { cursor: pointer; }
+.hub-submission-details .hub-facts { margin-bottom: 0; }
+.hub-review-reason { border-inline-start: 2px solid var(--hub-warn, #f59e0b); padding-left: 14px; margin: 20px 0; font-size: 12px; line-height: 1.9; color: var(--hub-quiet); }
+.hub-review-reason strong { font-weight: 500; }
+.hub-review-reason p { white-space: pre-wrap; margin: 4px 0 0; }
+.hub-withdraw-confirm { padding: 18px 20px; border: 1px solid var(--hub-line); background: var(--hub-well); margin-top: 18px; }
+.hub-withdraw-confirm p { font-size: 12px; line-height: 1.9; margin: 0 0 14px; color: var(--hub-quiet); }
+.hub-withdraw-confirm .hub-button + .hub-button { margin-left: 10px; }
+.hub-withdrawn { font-size: 12px; line-height: 1.9; margin-top: 20px; color: var(--hub-quiet); }
+.hub-withdrawal { margin-top: 18px; }
+.hub-poll-note { font-size: 10px; color: var(--hub-quiet); margin-top: 24px; }
 
 @media (max-width: 1120px) {
   .mh-home { --home-top-height: 97px; }
