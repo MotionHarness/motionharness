@@ -3,6 +3,7 @@ use super::*;
 use std::{sync::Mutex as SyncMutex, time::Instant};
 
 pub(super) const SESSION_IDLE: Duration = super::super::studio::SESSION_RETENTION;
+pub(super) const BACKGROUND_SESSION_IDLE: Duration = Duration::from_secs(5 * 60);
 pub(super) const DAEMON_IDLE: Duration = Duration::from_secs(10 * 60);
 
 pub(super) struct Activity {
@@ -209,7 +210,9 @@ impl Manager {
         for session in sessions {
             session.release_preview_page(false).await;
             let failed = session.browser_failed().await;
-            if failed || session.claim_close(Some(session_timeout)).await.is_ok() {
+            let retained = session.studios.lock().await.retained(super::super::studio::now());
+            let timeout = if retained { session_timeout } else { BACKGROUND_SESSION_IDLE.min(session_timeout) };
+            if failed || session.claim_close(Some(timeout)).await.is_ok() {
                 if failed { session.activity.state.lock().unwrap().closing = true; }
                 session.close().await;
                 let mut sessions = self.sessions.lock().await;

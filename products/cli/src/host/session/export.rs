@@ -465,6 +465,7 @@ impl Session {
         let mut error_stage = "initialization";
         let mut pacing = FramePacing::Configured(false);
         let mut workers_used = 0;
+        let mut capture_slots: Option<tokio::sync::OwnedSemaphorePermit> = None;
         let outcome: Result<Value> = async {
             let request = self.exports.lock().await.read(id)?["request"].clone();
             let audio_only = request["format"] == "wav";
@@ -484,6 +485,13 @@ impl Session {
             let concurrency = capture_workers(request["format"].as_str(), count, width, height, cores,
                 std::env::var("MH_EXPORT_WORKERS").ok().and_then(|v| v.parse().ok()), unlimited);
             workers_used = concurrency;
+            let manager = self.manager.upgrade().context("Daemon is stopping")?;
+            capture_slots = Some(manager
+                .capture_slots
+                .clone()
+                .acquire_many_owned(concurrency as u32)
+                .await
+                .context("Export capture admission was cancelled")?);
             let launch_started = Instant::now();
             // One browser per worker: windows of one browser share its compositor,
             // which stops scaling with more workers and cannot run uncapped.

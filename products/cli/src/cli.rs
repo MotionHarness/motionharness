@@ -929,7 +929,7 @@ pub fn describe_group(path: &str) -> Option<Value> {
 pub fn grammar() -> Command { grammar_for(true) }
 
 fn grammar_for(standard: bool) -> Command {
-    let help = "Project commands use the current directory by default; sessions start on demand.\nEditing commands open the project's Studio once; preview and render stay in the background.\nGuide: mh skill. Pro authoring and editing: mh skill --reference pro.";
+    let help = "Project commands use the current directory by default; sessions start on demand.\nEditing commands open the project's Studio once; preview and render stay in the background. Background command sessions close after five idle minutes, while Studio sessions keep a 30-minute reconnect grace.\nGuide: mh skill. Pro authoring and editing: mh skill --reference pro.";
     let help = if standard { help.to_owned() } else { format!("This is a Pro project; its type and saved editable work are preserved.\n{help}") };
     #[cfg(not(mh_embedded))]
     let help = format!("{help}\nDevelopment build: mh doctor reports the executable and runtime source.");

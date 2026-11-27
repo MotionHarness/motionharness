@@ -88,7 +88,7 @@ failure does not fail project preparation. If local network permission is
 denied, `mh open` reports a command to open the same project from your terminal.
 `mh status` and `mh close` inspect or release the current project; `mh daemon
 status` lists all projects and `mh daemon stop` explicitly stops everything.
-A session closes after 30 idle minutes without connected Studios or running work.
+A background command session closes after five idle minutes without connected Studios or running work. An interactive Studio session keeps its 30-minute reconnect grace.
 An empty daemon exits after 10 minutes. Busy projects and failed saves prevent
 normal close/reclamation. Node runs only for transient build/dependency tasks;
 Chrome automation uses Rust chromiumoxide.
