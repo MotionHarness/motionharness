@@ -7,6 +7,7 @@ export interface StudioExportCapabilities {
   proRes422?: boolean;
   hevc?: boolean;
   mp4?: boolean;
+  mp4Issue?: string;
   formats?: readonly NativeExportFormat[];
   motionBlur?: boolean;
 }

@@ -79,7 +79,14 @@ pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken
     if usable.is_empty() && crate::sandbox::detect().confined == Some(true) {
         anyhow::bail!("FFmpeg has no working {label} encoder {SANDBOX_BLOCKED}; run `mh doctor` to see what to ask the user");
     }
-    if usable.is_empty() { anyhow::bail!("FFmpeg has no working {label} encoder; check system media support, the installed MotionHarness build or MH_FFMPEG"); }
+    if usable.is_empty() {
+        let hint = if !hevc && cfg!(target_os = "windows") {
+            "on Windows N/LTSC or stripped editions install the Windows Media Feature Pack, or set MH_FFMPEG to an external FFmpeg with an H.264 encoder"
+        } else {
+            "check system media support, the installed MotionHarness build or MH_FFMPEG"
+        };
+        anyhow::bail!("FFmpeg has no working {label} encoder; {hint}");
+    }
     *cache = Some((key, usable.clone()));
     Ok(usable)
 }

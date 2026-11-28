@@ -86,7 +86,7 @@ export async function encodeCanvasVideo(options: {
       try {
         options.signal.throwIfAborted();
         if (options.prefetch) fill();
-        await measure('submitMs', () => source.add(timestamp, frameDuration, { keyFrame: index % (options.fps * 2) === 0 }, sample ?? undefined), index);
+        await measure('submitMs', () => source.add(timestamp, frameDuration, { keyFrame: index % Math.max(1, Math.round(options.fps * 2)) === 0 }, sample ?? undefined), index);
       } finally { sample?.close(); }
       await measure('audioMs', () => addAudioUntil(timestamp + frameDuration, index), index);
       if (begin !== undefined) perf!.frame(index, { totalMs: perf!.now() - begin });

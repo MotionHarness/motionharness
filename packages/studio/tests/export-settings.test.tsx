@@ -232,3 +232,25 @@ it('keeps image, audio and video output settings separate when switching formats
  expect(select('运动模糊').textContent).toBe('标准');
  await chooseFormat('MP4 · 视频');expect(select('视频编码')).toBeTruthy();
 });
+it('offers common non-integer frame rate presets by default and submits the selected rate',async()=>{
+ const start=vi.fn(async(_options:ExportOptions)=>{});
+ mount({start});
+ openSelect('输出 FPS');
+ expect(await option('23.976')).toBeTruthy();
+ expect(await option('25')).toBeTruthy();
+ expect(await option('29.97')).toBeTruthy();
+ expect(await option('50')).toBeTruthy();
+ expect(await option('59.94')).toBeTruthy();
+ fireEvent.keyDown(await option('23.976'),{key:'Enter'});
+ fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
+ await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'mp4',fps:23.976}),undefined));
+});
+it('explains why MP4 fell back to H.265 when H.264 is unavailable on the host',async()=>{
+ const start=vi.fn(async(_options:ExportOptions)=>{});
+ mount({start,capabilities:{formats:['mp4','png'],mp4:false,hevc:true,mp4Issue:'FFmpeg has no working H.264 encoder'}});
+ expect(select('视频编码').textContent).toContain('H.265 / HEVC');
+ const note=screen.getByText(/当前环境缺少可用的 H\.264 编码器/);
+ expect(note.getAttribute('title')).toContain('FFmpeg has no working H.264 encoder');
+ fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
+ await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'mp4',codec:'hevc'}),undefined));
+});

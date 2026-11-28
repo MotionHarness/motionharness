@@ -322,6 +322,8 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
         // a missing FFmpeg is an installation matter and MP4 stays optional.
         if issue.contains(super::encoders::mp4::SANDBOX_BLOCKED) {
             blocked.push(("export.mp4".into(), format!("No working H.264 encoder {}", super::encoders::mp4::SANDBOX_BLOCKED)));
+        } else if value["exportCapabilities"]["hevc"] == true {
+            warnings.push(json!({"id":"export.mp4","message":format!("H.264 MP4 export is unavailable (MP4 falls back to H.265/HEVC): {issue}")}));
         } else {
             warnings.push(json!({"id":"export.mp4","message":format!("MP4 export is unavailable: {issue}")}));
         }
@@ -589,5 +591,10 @@ mod tests {
         assert!(assessment.install.is_empty() && assessment.blocked.is_empty());
         let ids = assessment.warnings.iter().map(|warning| warning["id"].as_str().unwrap()).collect::<Vec<_>>();
         assert_eq!(ids, ["state.auth", "export.mp4", "network.online"]);
+        assert!(assessment.warnings[1]["message"].as_str().unwrap().starts_with("MP4 export is unavailable:"));
+        value["exportCapabilities"] = json!({"mp4":false,"hevc":true,"mp4Issue":"FFmpeg has no working H.264 encoder"});
+        let fallback = assess(&value, &crate::sandbox::Detection::default());
+        let mp4_warning = fallback.warnings.iter().find(|warning| warning["id"] == "export.mp4").unwrap();
+        assert!(mp4_warning["message"].as_str().unwrap().contains("H.264 MP4 export is unavailable (MP4 falls back to H.265/HEVC)"));
     }
 }

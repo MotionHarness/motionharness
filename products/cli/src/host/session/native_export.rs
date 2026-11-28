@@ -21,6 +21,27 @@ fn encoder_failure(log: &Path, error: impl std::fmt::Display) -> anyhow::Error {
     EncoderFailure(format!("{error}: {}", String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(8192)..]))).into()
 }
 
+fn ffmpeg_framerate(format: &str, fps: f64) -> String {
+    if matches!(format, "mp4" | "mov") {
+        // Map common NTSC fractional presets (both short decimals like 23.976 /
+        // 29.97 / 59.94 and exact quotients) to exact rational rates so NLEs
+        // recognize standard NTSC timebases without drift warnings.
+        for (num, den, approx) in [
+            (24000, 1001, 23.976),
+            (30000, 1001, 29.97),
+            (48000, 1001, 47.952),
+            (60000, 1001, 59.94),
+            (120000, 1001, 119.88),
+        ] {
+            let exact = num as f64 / den as f64;
+            if (fps - exact).abs() < 1e-6 || (fps - approx).abs() < 1e-6 {
+                return format!("{num}/{den}");
+            }
+        }
+    }
+    fps.to_string()
+}
+
 // Preserve MP4's existing sRGB transfer function, BT.709 YUV matrix and limited
 // range. These are independent properties: tagging sRGB pixels as a BT.709
 // transfer would change their appearance in color-managed playback.
@@ -208,7 +229,7 @@ impl Session {
                         // avoiding a second PNG encode/decode between blur and codec.
                         command.args(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"]).arg(format!("{width}x{height}"));
                     } else { command.args(["-f", "image2pipe", "-vcodec", "png"]); }
-                    command.arg("-framerate").arg(fps.to_string()).args(["-i", "pipe:0"]);
+                    command.arg("-framerate").arg(ffmpeg_framerate(format, fps)).args(["-i", "pipe:0"]);
                     if matches!(format,"gif"|"webp") {
                         if format=="gif" {
                             // GIF's final delay defaults to the previous one. Round the
@@ -447,5 +468,23 @@ impl Session {
         let mut exports = self.exports.lock().await;
         if exports.job(id)?.uploading { exports.end_upload(id, None)?; }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ffmpeg_framerate;
+
+    #[test]
+    fn maps_ntsc_presets_to_exact_rational_framerates_for_video_containers() {
+        assert_eq!(ffmpeg_framerate("mp4", 23.976), "24000/1001");
+        assert_eq!(ffmpeg_framerate("mp4", 24000.0 / 1001.0), "24000/1001");
+        assert_eq!(ffmpeg_framerate("mov", 29.97), "30000/1001");
+        assert_eq!(ffmpeg_framerate("mov", 30000.0 / 1001.0), "30000/1001");
+        assert_eq!(ffmpeg_framerate("mp4", 59.94), "60000/1001");
+        assert_eq!(ffmpeg_framerate("mp4", 60000.0 / 1001.0), "60000/1001");
+        assert_eq!(ffmpeg_framerate("mp4", 30.0), "30");
+        assert_eq!(ffmpeg_framerate("mp4", 25.5), "25.5");
+        assert_eq!(ffmpeg_framerate("gif", 23.976), "23.976");
     }
 }

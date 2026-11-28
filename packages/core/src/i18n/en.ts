@@ -44,6 +44,7 @@ export default {
   "试听选区内的最终混音。": "Preview the final mix in the selected range.",
   "音频规格": "Audio settings",
   "视频编码": "Video codec",
+  "当前环境缺少可用的 H.264 编码器，已自动切换为 H.265 / HEVC。如需导出 H.264，请在 Windows 安装 Media Feature Pack，或通过 MH_FFMPEG 指定外部 FFmpeg。": "No working H.264 encoder was found on this host, so MP4 switched to H.265 / HEVC. To export H.264, install the Windows Media Feature Pack or set MH_FFMPEG to an external FFmpeg.",
   "选区混音 · 48 kHz · 24 位立体声 PCM": "Selection mix \u00b7 48 kHz \u00b7 24-bit stereo PCM",
   "循环动图，无声音；GIF 仅保留全透明或不透明像素。": "Silent loop; GIF pixels are fully transparent or opaque.",
   "无损循环动图，可保留半透明，无声音。": "Lossless silent loop with partial transparency.",
