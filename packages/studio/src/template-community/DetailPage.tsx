@@ -92,13 +92,8 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     <div className="hub-detail-layout">
       <div className="hub-detail-stage">
         <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
-        <ol className="hub-detail-steps" aria-label={t('使用步骤')}>
-          <li><span>1</span>{t('复制风格提示词')}</li>
-          <li><span>2</span>{t('粘贴到 Claude Code / Codex')}</li>
-          <li><span>3</span>{t('说出你想创作的内容')}</li>
-          {!createLocal && <li className="hub-detail-steps-guide"><a className="hub-text-link" href={href('/guide/#install')}>{t('安装指南')}</a></li>}
-        </ol>
       </div>
+      <div className="hub-detail-sidebar">
       <CornerFrame asChild tone="neutral" surface><aside className="hub-detail-info">
         <div className="hub-detail-header">
           <div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
@@ -168,6 +163,13 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         {operation.error != null && <ErrorNotice error={operation.error}/>}
         {renderExtra?.(template, refresh, loginHook)}
       </aside></CornerFrame>
+      <CornerFrame asChild tone="neutral" surface><ol className="hub-detail-steps" aria-label={t('使用步骤')}>
+        <li><span>1</span>{t('复制风格提示词')}</li>
+        <li><span>2</span>{t('粘贴到 Claude Code / Codex')}</li>
+        <li><span>3</span>{t('说出你想创作的内容')}</li>
+        {!createLocal && <li className="hub-detail-steps-guide"><a className="hub-text-link" href={href('/guide/#install')}>{t('安装指南')}</a></li>}
+      </ol></CornerFrame>
+      </div>
     </div>
     {renderFooter?.(template, refresh, loginHook)}
     {renderLogin && <Dialog open={loginOpen} onOpenChange={open => { if (!open) setLoginReturnTo(null); }}>
