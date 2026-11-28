@@ -5,7 +5,7 @@ import messages from './messages.en.js';
 export type CommunityMessage = keyof typeof messages;
 export type TranslationValues = readonly (string | number)[];
 export type CommunityTranslation = (message: CommunityMessage, args?: TranslationValues) => string;
-export type LocalTemplateIntent = {link: string; versionId?: string; requirements: string};
+export type LocalTemplateIntent = {link: string; versionId?: string};
 
 export function translateCommunity(message: CommunityMessage, args: TranslationValues = [], locale: Locale = getLocale()): string {
   const template = locale === 'en' ? messages[message] : message;
@@ -20,8 +20,6 @@ export interface CommunityOptions {
   renderLogin?: (returnTo: string) => ReactNode;
   requestLogin?: () => void;
   createLocal?: (intent: LocalTemplateIntent) => void;
-  readRequirements?: (link: string, versionId: string) => string | undefined;
-  saveRequirements?: (link: string, requirements: string, versionId: string) => void;
 }
 
 const context = createContext<CommunityOptions | null>(null);

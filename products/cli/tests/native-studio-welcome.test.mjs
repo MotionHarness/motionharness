@@ -82,7 +82,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await page.route('**/api/hub/catalog*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
  await page.route('**/api/hub/template?*',route=>route.fulfill({json:{id:templateId,currentVersionId:versionId,ownerUserId:'creator',
   coverUrl:'https://static.example.org/cover.png',version}}));
- const pinned=await fixture.run('studio','home','--no-browser','--template','https://motionharness.top/templates/t/'+templateId+'/?version='+versionId,'--requirements','保留这次需求');
+ const pinned=await fixture.run('studio','home','--no-browser','--template','https://motionharness.top/templates/t/'+templateId+'/?version='+versionId);
  const pinnedUrl=new URL(pinned.url);pinnedUrl.searchParams.set('lang','zh-CN');
  await page.goto(pinnedUrl.href);
  await ready(page);
@@ -121,7 +121,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  assert.equal(await zh.locator('p').innerText(),'工程结束后，点击导出即可存储视频文件。');
  await zh.getByRole('button',{name:'完成',exact:true}).click();
  await page.getByRole('heading',{name:version.title,exact:true}).waitFor();
- assert.equal(await page.getByRole('textbox',{name:'你想怎么改？'}).inputValue(),'保留这次需求');
+ assert.equal(await page.getByRole('textbox',{name:'你想怎么改？'}).count(),0);
  await fixture.until(async()=>{try{return JSON.parse(await readFile(record,'utf8')).acknowledged;}catch{return false;}},'tutorial completion saved');
  assert.equal((await fetch(demo)).status,404,'the tutorial capability is revoked');
  assert.deepEqual(await readdir(join(fixture.env.MH_DAEMON_DIR,'tutorial')),[],'tutorial files released');

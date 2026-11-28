@@ -92,14 +92,9 @@ impl Manager {
             let (template, version) = crate::hub::fixed_template(link)?;
             let id = uuid::Uuid::new_v4().to_string();
             let path = handoff_path(Some(&id))?;
-            let requirements = input["requirements"].as_str().unwrap_or("");
-            anyhow::ensure!(
-                requirements.len() <= 16_384,
-                "Template requirements are too long"
-            );
             files::atomic_json(
                 &path,
-                &json!({"templateId":template,"versionId":version,"requirements":requirements,"directory":""}),
+                &json!({"templateId":template,"versionId":version,"directory":""}),
             )?;
             url.push_str(&format!("?tab=community&handoff={id}"));
         }

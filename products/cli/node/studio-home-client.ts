@@ -13,8 +13,8 @@ export function updateAccountScope(scope: AccountScope, previous: Auth | undefin
   return {accountId, credentialId, generation: scope.generation + 1};
 }
 
-export type Handoff = {templateId: string; versionId: string; requirements: string; directory: string};
-export const emptyHandoff: Handoff = {templateId:'',versionId:'',requirements:'',directory:''};
+export type Handoff = {templateId: string; versionId: string; directory: string};
+export const emptyHandoff: Handoff = {templateId:'',versionId:'',directory:''};
 
 export type HomeState = {
   tutorialPending: boolean; hubUrl: string; hubApiOrigin?:string|null; version: string; hubEnabled?:boolean; handoff?:Handoff;

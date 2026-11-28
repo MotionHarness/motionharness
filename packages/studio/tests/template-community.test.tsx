@@ -24,7 +24,7 @@ it('shows the account author as read-only and preserves attribution on older dra
   expect(normalizeSubmissionMetadata({...value,title:'New title'}).attribution).toBe('Existing source credit');
 });
 
-it('retains the requirements for a fixed template and ignores a VMG grant from a retired login', async () => {
+it('ignores a VMG grant from a retired login and exposes download without folding', async () => {
   let resolveGrant!: (value: Awaited<ReturnType<CommunityClient['download']>>) => void;
   let signal: AbortSignal | undefined;
   const grant: CommunityClient['download'] = (_, options) => {
@@ -37,16 +37,11 @@ it('retains the requirements for a fixed template and ignores a VMG grant from a
     download: grant,
   } as unknown as CommunityClient;
   const clickAnchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  const requirements = new Map<string, string>();
-  const view = (identityKey: string) => <CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN"
-    readRequirements={link => requirements.get(link)} saveRequirements={(link, text) => requirements.set(link, text)}>
+  const view = (identityKey: string) => <CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} versionId={detail.versionId} account={{userId: 'same', identityKey}}/>
   </CommunityProvider>;
   const {rerender} = render(view('old-login'));
-  const input = await screen.findByRole('textbox', {name: '你想怎么改？'});
-  fireEvent.change(input, {target: {value: '改成蓝色'}});
-  fireEvent.click(screen.getByText('更多操作'));
-  fireEvent.click(screen.getByRole('button', {name: '下载原始模板 .vmg'}));
+  fireEvent.click(await screen.findByRole('button', {name: '下载原始模板 .vmg'}));
   expect(resolveGrant).toBeTypeOf('function');
 
   rerender(view('new-login'));
@@ -54,22 +49,25 @@ it('retains the requirements for a fixed template and ignores a VMG grant from a
   await act(async () => resolveGrant({url: 'https://example.com/retired.vmg'}));
   expect(clickAnchor).not.toHaveBeenCalled();
   expect(screen.queryByText('重新打开下载')).toBeNull();
-  expect((screen.getByRole('textbox', {name: '你想怎么改？'}) as HTMLTextAreaElement).value).toBe('改成蓝色');
+  expect(screen.queryByRole('textbox', {name: '你想怎么改？'})).toBeNull();
 });
 
-it('places host primary actions before the requirements and host extras after the built-in actions', async () => {
+it('places copy for Agent first, host secondary action next, and host extras last', async () => {
   const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
   render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={null}
-      renderPrimary={template => <a href={`/edit/${template.id}`}>primary action</a>}
+      renderSecondary={template => <a href={`/edit/${template.id}`}>secondary action</a>}
       renderExtra={() => <button>extra action</button>}/>
   </CommunityProvider>);
-  const primary = await screen.findByRole('link', {name: 'primary action'});
-  const requirements = screen.getByRole('textbox', {name: '你想怎么改？'});
+  const copyAgent = await screen.findByRole('button', {name: '复制给 Agent'});
+  const secondary = screen.getByRole('link', {name: 'secondary action'});
+  const download = screen.getByRole('button', {name: '登录后下载 .vmg'});
   const extra = screen.getByRole('button', {name: 'extra action'});
-  expect(primary.getAttribute('href')).toBe('/edit/qXD96Wq4');
-  expect(primary.compareDocumentPosition(requirements) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(requirements.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(secondary.getAttribute('href')).toBe('/edit/qXD96Wq4');
+  expect(copyAgent.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(secondary.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(download.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('button', {name: '创建本地工程并打开…'})).toBeNull();
 });
 
 it('links fixed versions by number and accepts only short template and version IDs', async () => {

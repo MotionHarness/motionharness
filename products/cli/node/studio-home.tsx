@@ -29,10 +29,10 @@ function RecentProjectThumbnail({src}: {src?: string}) {
   </span>;
 }
 
-function existingProjectAgentPrompt(copy:Copy, link:string, requirements:string, directory:string) {
+function existingProjectAgentPrompt(copy:Copy, link:string, directory:string) {
   return copy(
-    `请在已创建的 MotionHarness 工程目录中继续创作：\n${directory}\n模板版本：${link}\n\n我的需求：\n${requirements.trim() || '[填写你要做的修改]'}`,
-    `Please work in this existing MotionHarness project directory:\n${directory}\nTemplate version: ${link}\n\nMy requirements:\n${requirements.trim() || '[Describe your requested changes]'}`);
+    `请在已创建的 MotionHarness 工程目录中继续创作：\n${directory}\n模板版本：${link}`,
+    `Please work in this existing MotionHarness project directory:\n${directory}\nTemplate version: ${link}`);
 }
 
 type Tab = 'home'|'community'|'favorites'|'publish'|'submissions';
@@ -220,22 +220,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     }
     return local.href;
   };
-  const byLink=(link:string)=>parseTemplateDetail(new URL(link));
-  const requirementsKey=(link:string)=>'mh-studio-requirements:'+handoffId+':'+link;
-  const persistRequirements=(link:string,requirements:string,actualVersionId?:string)=>{
-    writeStored(requirementsKey(link),requirements);
-    const route=byLink(link);
-    if(route?.versionId)saveHandoff({templateId:route.templateId,versionId:route.versionId,requirements,
-      directory:handoff.templateId===route.templateId&&[route.versionId,actualVersionId].includes(handoff.versionId)?handoff.directory:''});
-  };
-  const getRequirements=(link:string,actualVersionId:string)=>{
-    const route=byLink(link);
-    if(route?.templateId===handoff.templateId&&[route.versionId,actualVersionId].includes(handoff.versionId))return handoff.requirements;
-    if(!route)return '';
-    return readStored(requirementsKey(link),'');
-  };
   const beginTemplateImport=(intent:LocalTemplateIntent)=>{
-    persistRequirements(intent.link,intent.requirements,intent.versionId);
     launchOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     setImportRecovery(undefined);
     if(!scopeNow().accountId||!scopeNow().credentialId){setPendingTemplateImport(intent);accountClick();return;}
@@ -249,7 +234,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       link:templateImport.link,directory,accountId:original.accountId,credentialId:original.credentialId,
     });
     if(scopeNow().generation!==original.generation)throw new Error(copy('授权已改变，请重新检查当前账号。','Authorization changed. Check the active account.'));
-    const instructions=existingProjectAgentPrompt(copy,templateImport.link,templateImport.requirements,result.directory);
+    const instructions=existingProjectAgentPrompt(copy,templateImport.link,result.directory);
     if(!result.studioUrl){
       const reason=result.openError??copy('工程已创建，但无法自动打开。','The project was created but could not be opened automatically.');
       setImportRecovery({directory:result.directory,instructions,reason});
@@ -369,7 +354,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         })}</ul></TooltipProvider>}
       </section>}
       {showingCommunity && <CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}
-        requestLogin={accountClick} createLocal={beginTemplateImport} readRequirements={getRequirements} saveRequirements={persistRequirements}>
+        requestLogin={accountClick} createLocal={beginTemplateImport}>
         <div className="mh-hub-studio"><div className="hub-main wrap">
           {tab==='favorites' ? (!authLoaded?<Loading/>:scope.accountId?
             <FavoritesPage key={scope.generation} client={client} userId={scope.accountId}/>:
@@ -383,13 +368,10 @@ export function StudioHome({request}: {request:HomeRequest}) {
             </Empty></>)
           : !handoffLoaded&&(seedIntent||templateId)?<Loading/>
           : templateId?<DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
-            renderPrimary={template => template.studioAvailable ? <div className="hub-studio-entry">
-              <Button variant="secondary" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
-                href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
-                <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
-              </a></Button>
-              <p className="hub-local-note">{copy('在浏览器里直接修改参数和画面，修改保存在本浏览器。','Edit parameters and the scene right in your browser. Changes are saved in this browser.')}</p>
-            </div> : null}/>
+            renderSecondary={template => template.studioAvailable ? <Button variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
+              href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
+              <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
+            </a></Button> : null}/>
           : <CatalogPage client={client}/>}
         </div></div>
       </CommunityProvider>}

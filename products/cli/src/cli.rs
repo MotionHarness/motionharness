@@ -647,7 +647,7 @@ const SPECS: &[Spec] = &[
         path: "studio home",
         command: "studio-home",
         prefix: "",
-        fields: &["--no-browser?", "--first-install?", "--template?", "--requirements?"],
+        fields: &["--no-browser?", "--first-install?", "--template?"],
         about: "Open the local Studio home without an existing project",
     },
     Spec {
@@ -1088,7 +1088,7 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         let daemon = crate::host::daemon::ensure()?;
         return output(&crate::host::daemon::request(&daemon, "POST", "/daemon/home", Some(json!({
             "browser":!matches.get_flag("no-browser"),"firstInstall":matches.get_flag("first-install"),
-            "template":matches.get_one::<String>("template"),"requirements":matches.get_one::<String>("requirements")
+            "template":matches.get_one::<String>("template")
         })))?);
     }
     #[cfg(feature = "auth")]
