@@ -132,9 +132,23 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           <Button data-telemetry-id="studio.community.detail.copy-style" className="hub-button hub-detail-primary" onClick={() => void copy('style', stylePrompt)}>
             {copied === 'style' ? <Check size={16}/> : <Sparkles size={16}/>}{t(copied === 'style' ? '已复制风格提示词' : '以该风格继续创作')}
           </Button>
-          <Button variant="secondary" data-telemetry-id="studio.community.detail.copy-agent" className="hub-button" onClick={() => void copy('agent', agentPrompt)}>
-            {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制建工程提示词' : '使用该模板建立工程')}
-          </Button>
+          <div className="hub-detail-secondary-row">
+            {renderSecondary?.(template, refresh, loginHook)}
+            <div className="hub-detail-import-menu">
+              <Button variant="outline" data-telemetry-id="studio.community.detail.copy-agent" className="hub-button" onClick={() => void copy('agent', agentPrompt)}>
+                {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制建工程提示词' : '使用该模板建立工程')}
+              </Button>
+              <div className="hub-detail-import-popover-bridge">
+                <CornerFrame asChild tone="neutral" surface>
+                  <div className="hub-detail-import-popover">
+                    <Button variant="ghost" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
+                      <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
+                    </Button>
+                  </div>
+                </CornerFrame>
+              </div>
+            </div>
+          </div>
           {!createLocal && (copied === 'style' || copied === 'agent' || copied === 'install') && <p className="hub-detail-install-hint" role="status">
             <span>{t('已复制，粘贴到 Claude Code / Codex 即可开始。尚未安装 MotionHarness？')}</span>
             <span className="hub-detail-install-links">
@@ -144,13 +158,9 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
               <a href={href('/guide/#install')}>{t('安装指南')}</a>
             </span>
           </p>}
-          {renderSecondary?.(template, refresh, loginHook)}
           {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
             <FolderPlus size={16}/>{t('创建本地工程并打开…')}
           </Button>}
-          <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
-            <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
-          </Button>
         </div>
         {clipboardFallback && <label className="hub-clipboard-fallback">{t('浏览器未能复制，请手动复制以下内容。')}<Textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
         {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
