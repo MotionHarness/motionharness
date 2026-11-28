@@ -100,14 +100,14 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         <div className="hub-detail-header">
           <div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
           <div className="hub-detail-header-actions">
-            <Button variant="outline" size={favoriteCount ? 'sm' : 'icon'} data-telemetry-id="studio.community.detail.toggle-favorite"
+            <Button variant="outline" size={favoriteCount ? 'lg' : 'icon-lg'} data-telemetry-id="studio.community.detail.toggle-favorite"
               className={favoriteCount ? 'hub-detail-icon-btn hub-detail-favorite-count' : 'hub-detail-icon-btn'}
               aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={saved}
               disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')}
-              onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/>{favoriteCount ? <span>{favoriteCount}</span> : null}</Button>
-            <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
+              onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={16} fill={saved ? 'currentColor' : 'none'}/>{favoriteCount ? <span>{favoriteCount}</span> : null}</Button>
+            <Button variant="outline" size="icon-lg" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
               aria-label={shareLabel} title={shareLabel}
-              onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={18}/> : <Share2 size={18}/>}</Button>
+              onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={16}/> : <Share2 size={16}/>}</Button>
           </div>
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>

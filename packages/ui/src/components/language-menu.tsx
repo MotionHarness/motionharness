@@ -3,6 +3,7 @@
 import { ChevronDown, Globe } from "lucide-react";
 import type { ComponentProps } from "react";
 import { UiSurface } from "../provider.js";
+import { CornerFrame } from "./decoration.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,11 +26,13 @@ export function LanguageMenu({ label, value, onValueChange, ...triggerProps }: L
   return <UiSurface data-mh-ui-language-switcher="">
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button {...triggerProps} type="button" data-mh-ui-language-trigger="" aria-label={`${label}, ${language}`}>
-          <Globe size={15} aria-hidden="true"/>
-          <span lang={value}>{language}</span>
-          <ChevronDown data-mh-ui-language-chevron="" size={12} aria-hidden="true"/>
-        </button>
+        <CornerFrame asChild tone="neutral">
+          <button {...triggerProps} type="button" data-mh-ui-language-trigger="" aria-label={`${label}, ${language}`}>
+            <Globe size={15} aria-hidden="true"/>
+            <span lang={value}>{language}</span>
+            <ChevronDown data-mh-ui-language-chevron="" size={12} aria-hidden="true"/>
+          </button>
+        </CornerFrame>
       </DropdownMenuTrigger>
       <DropdownMenuContent data-mh-ui-language-menu="" align="end" sideOffset={8} collisionPadding={8}>
         <DropdownMenuRadioGroup value={value} onValueChange={next => onValueChange(next as Language)}>

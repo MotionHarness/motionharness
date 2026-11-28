@@ -105,10 +105,10 @@
 .hub-template-card { display: flex; flex-direction: column; flex: 1; min-width: 0; border-radius: inherit; outline-offset: 3px; }
 .hub-cover {
   position: relative; flex: none; aspect-ratio: 16 / 9; display: grid; place-items: center;
-  min-width: 0; overflow: hidden; background: var(--hub-preview); border-bottom: 1px solid var(--hub-line);
+  min-width: 0; overflow: hidden; background: var(--hub-preview);
 }
 .hub-cover img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
-.hub-card-body { display: flex; flex: 1; flex-direction: column; gap: 9px; min-width: 0; padding: 13px 14px 15px; }
+.hub-card-body { display: flex; flex: 1; flex-direction: column; gap: 9px; min-width: 0; padding: 13px 14px 15px; border-top: 1px solid var(--hub-line); }
 .hub-card-title { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .hub-card-title > :is(h2, strong) { min-width: 0; font-size: clamp(13px, 1.25vw, 16px); font-weight: 580; line-height: 1.45; overflow-wrap: anywhere; }
 .hub-card-title svg { flex: none; margin-top: 3px; color: var(--hub-quiet); }
@@ -179,8 +179,8 @@
 .hub-detail-info { grid-area: tools; display: grid; gap: 12px; min-width: 0; padding: clamp(16px, 1.8vw, 22px); }
 .hub-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hub-detail-header-actions { display: flex; align-items: center; gap: 8px; }
-.hub-detail-icon-btn { width: 38px; height: 38px; color: var(--hub-quiet); }
-.hub-detail-favorite-count { width: auto; min-width: 38px; padding-inline: 10px; gap: 6px; font: 12px/1 var(--hub-mono); }
+.hub-detail-icon-btn { color: var(--hub-quiet); }
+.hub-detail-favorite-count { padding-inline: 12px; gap: 6px; font: 12px/1 var(--hub-mono); }
 .hub-detail-icon-btn:hover { color: var(--hub-ink); }
 .hub-detail-icon-btn[aria-pressed="true"] { color: var(--hub-accent-hot); border-color: #ff6a1a66; background: var(--hub-accent-soft); }
 .hub-login-dialog { width: min(440px, calc(100vw - 32px)); padding: 24px; }
