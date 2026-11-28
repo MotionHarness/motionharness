@@ -167,7 +167,6 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         <li><span>1</span>{t('复制风格提示词')}</li>
         <li><span>2</span>{t('粘贴到 Claude Code / Codex')}</li>
         <li><span>3</span>{t('说出你想创作的内容')}</li>
-        {!createLocal && <li className="hub-detail-steps-guide"><a className="hub-text-link" href={href('/guide/#install')}>{t('安装指南')}</a></li>}
       </ol></CornerFrame>
       </div>
     </div>

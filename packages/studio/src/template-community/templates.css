@@ -165,18 +165,17 @@
 .hub-detail-preview[data-mh-ui-corners]::after { inset: 0; }
 .hub-detail-sidebar { grid-area: tools; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .hub-detail-steps {
-  display: grid; gap: 8px;
-  list-style: none; margin: 0; padding: 13px 16px;
+  display: grid; gap: 5px;
+  list-style: none; margin: 0; padding: 10px 13px;
   border: 1px solid var(--hub-line); border-radius: var(--mh-ui-frame-radius); background: var(--hub-panel);
-  color: var(--hub-quiet); font-size: 12px; line-height: 1.5;
+  color: var(--hub-quiet); font-size: 11.5px; line-height: 1.45;
 }
-.hub-detail-steps li { display: flex; align-items: center; gap: 8px; }
+.hub-detail-steps li { display: flex; align-items: center; gap: 7px; }
 .hub-detail-steps li > span {
-  display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none;
+  display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none;
   border: 1px solid var(--hub-edge); border-radius: 999px; background: var(--hub-well);
-  color: var(--hub-ink); font: 10px/1 var(--hub-mono);
+  color: var(--hub-ink); font: 9.5px/1 var(--hub-mono);
 }
-.hub-detail-steps-guide { padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--hub-line); justify-content: flex-end; }
 .hub-detail-info { display: grid; gap: 12px; min-width: 0; padding: clamp(16px, 1.8vw, 22px); }
 .hub-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hub-detail-header-actions { display: flex; align-items: center; gap: 8px; }
