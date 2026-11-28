@@ -99,26 +99,65 @@ fn section(content: &str, query: &str) -> Result<String> {
     Ok(content.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n") + "\n")
 }
 
-/// Builds without the account module cannot publish, so the guide omits the hub entry.
+/// Builds without the account module cannot access hub/style guides, so omit those hints.
 fn without_hub(guide: &str) -> String {
-    guide.lines().filter(|line| !line.contains("--reference hub")).map(|line| format!("{line}\n")).collect()
+    guide
+        .lines()
+        .filter(|line| !line.contains("--reference hub") && !line.contains("mh-style"))
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 pub fn text(value: &Value) -> Option<String> {
-    if value.get("name")?.as_str()? != "mh-author" { return None; }
+    if !matches!(value.get("name")?.as_str()?, "mh-author" | "mh-style") { return None; }
     let content = value.get("content")?.as_str()?;
     let source = Path::new(value.get("root")?.as_str()?).join(value.get("file")?.as_str()?);
     Some(format!("Source: {}\nRelative links resolve from this file's directory.\n\n{content}", source.display()))
 }
 
-pub fn read(project: &Path, reference: Option<Reference>, selected_section: Option<&str>, list: bool, deadline: Instant) -> Result<Value> {
+pub fn read(project: &Path, name: Option<&str>, reference: Option<Reference>, selected_section: Option<&str>, list: bool, deadline: Instant) -> Result<Value> {
     crate::check_cancel(deadline)?;
     let bridge = crate::bridge_path(deadline)?;
-    let root = bridge
+    let skills_root = bridge
         .parent()
         .and_then(|path| path.parent())
         .context("Cannot locate the installed authoring guide")?
-        .join("skills/mh-author");
+        .join("skills");
+    let skill_name = name.unwrap_or("mh-author");
+    if skill_name == "mh-style" {
+        if !cfg!(feature = "auth") {
+            bail!("Template style selection is not available in this build.");
+        }
+        if reference.is_some() {
+            bail!("mh-style has no sub-references. Read mh skill --name mh-style or pass --section / --list.");
+        }
+        let root = skills_root.join("mh-style");
+        let guide = read_file(&root, "SKILL.md")?;
+        let mut index = Vec::new();
+        let content = if list {
+            let sections: Vec<_> = headings(&guide).into_iter().map(|(_, _, title)| title).collect();
+            let mut out = String::from("# MotionHarness style guide index\n\nRead the guide: mh skill --name mh-style\n\n");
+            for title in &sections {
+                out.push_str(&format!("  mh skill --name mh-style --section {:?}\n", title));
+            }
+            index.push(json!({"name":"mh-style","file":"SKILL.md","sections":sections}));
+            out
+        } else if let Some(query) = selected_section {
+            section(&guide, query)?
+        } else {
+            guide
+        };
+        crate::check_cancel(deadline)?;
+        return Ok(json!({
+            "ok": true, "name": "mh-style", "diagnostic": Value::Null, "projectType": Value::Null,
+            "root": root, "file": if list { Value::Null } else { json!("SKILL.md") },
+            "content": content, "references": [], "section": selected_section, "index": index
+        }));
+    }
+    if skill_name != "mh-author" {
+        bail!("Unknown skill {skill_name:?}. Available skills: mh-author{}.", if cfg!(feature = "auth") { ", mh-style" } else { "" });
+    }
+    let root = skills_root.join("mh-author");
     let (kind, diagnostic) = crate::host::capabilities::discovery_project_type(project);
     let pro = kind == "pro";
     let topics = [Reference::Materials, Reference::Audio, Reference::Rendering];
@@ -213,6 +252,18 @@ mod tests {
     fn hub_guide_sections_resolve() {
         let guide = include_str!("../skills/mh-author/hub.md");
         for title in ["Before submitting", "Prepare the original project and submit a verified package", "Errors", "Other commands"] {
+            assert!(section(guide, title).unwrap().starts_with(&format!("## {title}\n")));
+        }
+    }
+    #[test]
+    fn style_guide_sections_resolve() {
+        let guide = include_str!("../skills/mh-style/SKILL.md");
+        for title in [
+            "When to use and when to skip",
+            "1. Browse and shortlist (cover 3-to-1)",
+            "2. Capture style frames from the online runtime",
+            "3. Optional deep inspection (complex motion or text-only fallback)",
+        ] {
             assert!(section(guide, title).unwrap().starts_with(&format!("## {title}\n")));
         }
     }

@@ -4,6 +4,8 @@ mod auth;
 #[cfg(feature = "auth")]
 mod hub;
 #[cfg(feature = "auth")]
+mod hub_preview;
+#[cfg(feature = "auth")]
 mod publish;
 mod cli;
 mod bridge;

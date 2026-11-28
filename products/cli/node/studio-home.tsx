@@ -285,7 +285,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     }
   },[pendingTemplateImport,scope.accountId,scope.credentialId,tab,templateId,versionId]);
 
-  const accountLabel = auth.user?.displayName || auth.user?.id || copy('账号','Account');
+  const accountLabel = auth.user?.displayName || auth.user?.id || copy('登录 / 注册','Sign in / Sign up');
   const motionHub = enabled && tab !== 'home';
   useEffect(() => { document.title = motionHub ? 'Motion Hub' : 'MotionHarness Studio'; }, [motionHub]);
   return <StudioChrome className="mh-home">
