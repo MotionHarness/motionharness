@@ -69,7 +69,7 @@ it('places style handoff first, project import second, host secondary action nex
   expect(copyAgent.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(secondary.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(download.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByText(/需先在本地安装 MotionHarness/)).toBeTruthy();
+  expect(screen.queryByText(/尚未安装 MotionHarness/)).toBeNull();
   expect(screen.queryByRole('button', {name: '创建本地工程并打开…'})).toBeNull();
 });
 
@@ -108,7 +108,7 @@ it('builds clean style and template-import handoffs without embedding install in
   expect(writeText.mock.lastCall?.[0]).toContain('mh hub import "https://motionharness.com/templates/t/qXD96Wq4/?version=2"');
   expect(writeText.mock.lastCall?.[0]).not.toContain('npm install');
 
-  fireEvent.click(screen.getByRole('button', {name: '复制安装指令'}));
+  fireEvent.click(await screen.findByRole('button', {name: '复制安装指令'}));
   await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
   expect(writeText.mock.lastCall?.[0]).toContain('npm install -g @motionharness/cli');
 });
