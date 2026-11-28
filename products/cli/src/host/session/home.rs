@@ -357,9 +357,19 @@ impl Manager {
             "handoff/get" | "handoff/set" => {
                 let path = handoff_path(input["id"].as_str())?;
                 if action.ends_with("/set") {
-                    files::atomic_json(&path, &input)?;
+                    let clean = json!({
+                        "templateId": input["templateId"].as_str().unwrap_or(""),
+                        "versionId": input["versionId"].as_str().unwrap_or(""),
+                        "directory": input["directory"].as_str().unwrap_or(""),
+                    });
+                    files::atomic_json(&path, &clean)?;
                 }
-                files::json(&path).unwrap_or_else(|_| json!({}))
+                let stored = files::json(&path).unwrap_or_else(|_| json!({}));
+                json!({
+                    "templateId": stored["templateId"].as_str().unwrap_or(""),
+                    "versionId": stored["versionId"].as_str().unwrap_or(""),
+                    "directory": stored["directory"].as_str().unwrap_or(""),
+                })
             }
             #[cfg(feature = "auth")]
             action if action.starts_with("account/") || action.starts_with("hub/") => {

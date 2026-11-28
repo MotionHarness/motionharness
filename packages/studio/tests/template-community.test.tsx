@@ -112,3 +112,21 @@ it('builds clean style and template-import handoffs without embedding install in
   await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
   expect(writeText.mock.lastCall?.[0]).toContain('npm install -g @motionharness/cli');
 });
+
+it('displays favoriteCount in accessible label and updates count optimistically on toggle', async () => {
+  const favorite = vi.fn(async (_id: string, next: boolean) => next);
+  const client = {
+    template: async () => ({...detail, favoriteCount: 2}),
+    favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []}),
+    favorite,
+  } as unknown as CommunityClient;
+  render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>
+  </CommunityProvider>);
+  const btn = await screen.findByRole('button', {name: '收藏模板 (2)'});
+  await vi.waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(btn);
+  await screen.findByRole('button', {name: '取消收藏 (3)'});
+  fireEvent.click(screen.getByRole('button', {name: '取消收藏 (3)'}));
+  await screen.findByRole('button', {name: '收藏模板 (2)'});
+});

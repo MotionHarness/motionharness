@@ -149,8 +149,8 @@
 .hub-detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.78fr) minmax(310px, 1fr);
-  grid-template-areas: "preview intro" "preview tools" "specs tools";
-  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "preview tools";
+  grid-template-rows: auto;
   gap: 18px clamp(18px, 2.5vw, 33px);
   align-items: start;
 }
@@ -303,7 +303,7 @@
 
 @media (max-width: 1080px) { .hub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 830px) {
-  .hub-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "preview" "tools" "specs"; grid-template-rows: auto; }
+  .hub-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "preview" "tools"; grid-template-rows: auto; }
 }
 @media (max-width: 660px) {
   .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
