@@ -27,9 +27,9 @@ async function run(program,args,{cwd,env,log}={}) {
   });
 }
 
-export function assertLgplConfiguration(text) {
-  if (!/configuration:/.test(text) || /--enable-(?:gpl|nonfree|version3|libx264|libx265|libfdk-aac)(?:[=\s"']|$)/.test(text)) throw new Error('Bundled FFmpeg configuration is not the audited LGPL configuration');
-  for(const flag of ['--disable-gpl','--disable-nonfree','--disable-autodetect','--enable-libwebp','--enable-libkvazaar','--enable-libdav1d'])if(!text.includes(flag))throw new Error(`Missing bundled FFmpeg configuration: ${flag}`);
+export function assertAuditedConfiguration(text) {
+  if (!/configuration:/.test(text) || /--enable-(?:nonfree|version3|libfdk-aac)(?:[=\s"']|$)/.test(text)) throw new Error('Bundled FFmpeg configuration is not the audited GPL configuration');
+  for(const flag of ['--enable-gpl','--disable-nonfree','--disable-version3','--disable-autodetect','--enable-libwebp','--enable-libx264','--enable-libx265','--enable-libdav1d'])if(!text.includes(flag))throw new Error(`Missing bundled FFmpeg configuration: ${flag}`);
 }
 
 export function assertWindowsLibraries(libraries) {
@@ -65,8 +65,8 @@ export async function auditMedia(directory,{platform=`${process.platform}-${proc
       for(const file of files)if(sha256(await readFile(join(directory,'licenses/media/notices/toolchain',name,file.name)))!==file.sha256)throw new Error(`Windows runtime notice digest differs: ${name}`);
     }
   }
-  assertLgplConfiguration(manifest.configuration);
-  if(!manifest.license.includes('Lesser General Public License'))throw new Error('FFmpeg does not report the LGPL');
+  assertAuditedConfiguration(manifest.configuration);
+  if(!manifest.license.includes('GNU General Public License')||manifest.license.includes('Lesser General Public License'))throw new Error('FFmpeg does not report the GPL');
   return manifest;
 }
 
@@ -129,9 +129,9 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     const suffix=process.platform==='win32'?'.exe':'';
     await cp(join(prefix,`bin/pkgconf${suffix}`),join(prefix,`bin/pkg-config${suffix}`));
   }
-  async function cmake(name,options){
+  async function cmake(name,options,sourceDir=source(name)){
     console.log(`Building ${name}`);
-    await execute('cmake',['-S',source(name),'-B',join(build,name),'-G','Ninja',`-DCMAKE_INSTALL_PREFIX=${prefix}`,`-DCMAKE_PREFIX_PATH=${prefix}`,'-DCMAKE_INSTALL_LIBDIR=lib','-DCMAKE_BUILD_TYPE=Release','-DBUILD_SHARED_LIBS=OFF','-DCMAKE_POSITION_INDEPENDENT_CODE=ON',...(process.platform==='darwin'?['-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0']:[]),...options],name);
+    await execute('cmake',['-S',sourceDir,'-B',join(build,name),'-G','Ninja',`-DCMAKE_INSTALL_PREFIX=${prefix}`,`-DCMAKE_PREFIX_PATH=${prefix}`,'-DCMAKE_INSTALL_LIBDIR=lib','-DCMAKE_BUILD_TYPE=Release','-DBUILD_SHARED_LIBS=OFF','-DCMAKE_POSITION_INDEPENDENT_CODE=ON',...(process.platform==='darwin'?['-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0']:[]),...options],name);
     await execute('cmake',['--build',join(build,name),'--parallel',String(jobs)],name);
     await execute('cmake',['--install',join(build,name)],name);
   }
@@ -140,7 +140,11 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   for(const dir of ['bin','lib'])for(const file of await readdir(join(prefix,dir)))if(/\.(?:dylib|dll)(?:\.|$)|\.dll\.a$/.test(file))await rm(join(prefix,dir,file));
   if(process.platform==='win32'&&await exists(join(prefix,'lib/libzlibstatic.a')))await cp(join(prefix,'lib/libzlibstatic.a'),join(prefix,'lib/libz.a'));
   await cmake('webp',['-DWEBP_LINK_STATIC=ON',...['ANIM_UTILS','CWEBP','DWEBP','GIF2WEBP','IMG2WEBP','VWEBP','WEBPINFO','WEBPMUX','EXTRAS'].map(x=>`-DWEBP_BUILD_${x}=OFF`)]);
-  await cmake('kvazaar',['-DBUILD_TESTS=OFF','-DBUILD_KVAZAAR_BINARY=OFF','-DUSE_CRYPTO=OFF']);
+  console.log('Building x264');
+  const x264build=join(build,'x264');await mkdir(x264build,{recursive:true});
+  await execute('bash',[shellPath(join(source('x264'),'configure')),`--prefix=${shellPath(prefix)}`,'--enable-static','--disable-cli','--disable-opencl','--disable-avs','--disable-swscale','--disable-lavf','--disable-ffms','--disable-gpac','--disable-lsmash','--enable-pic','--bit-depth=8'],'x264-configure',x264build);
+  await execute('make',['-j',String(jobs),'install-lib-static'],'x264-build',x264build);
+  await cmake('x265',['-DENABLE_SHARED=OFF','-DENABLE_CLI=OFF','-DENABLE_LIBNUMA=OFF','-DENABLE_SVT_HEVC=OFF','-DENABLE_ALPHA=OFF','-DENABLE_MULTIVIEW=OFF','-DENABLE_SCC_EXT=OFF'],join(source('x265'),'source'));
   await cmake('freetype',['-DFT_DISABLE_ZLIB=ON','-DFT_DISABLE_BZIP2=ON','-DFT_DISABLE_PNG=ON','-DFT_DISABLE_HARFBUZZ=ON','-DFT_DISABLE_BROTLI=ON']);
   await cmake('harfbuzz',['-DHB_BUILD_SUBSET=OFF','-DHB_BUILD_UTILS=OFF','-DHB_HAVE_FREETYPE=ON','-DHB_HAVE_GLIB=OFF','-DHB_HAVE_ICU=OFF','-DHB_HAVE_CAIRO=OFF','-DHB_HAVE_GRAPHITE2=OFF']);
   console.log('Building dav1d');
@@ -152,23 +156,22 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   // relative include/library paths, also keeping workspace paths out of output.
   const ffpc=join(ffbuild,'pkgconfig');await mkdir(ffpc,{recursive:true});
   for(const directory of ['lib/pkgconfig','share/pkgconfig'])for(const name of await readdir(join(prefix,directory)).catch(()=>[])){
-    if(name.endsWith('.pc'))await writeFile(join(ffpc,name),(await readFile(join(prefix,directory,name),'utf8')).replaceAll(slash(prefix),'../../prefix').replaceAll(prefix,'../../prefix'));
+    if(name.endsWith('.pc'))await writeFile(join(ffpc,name),(await readFile(join(prefix,directory,name),'utf8')).replaceAll(shellPath(prefix),'../../prefix').replaceAll(slash(prefix),'../../prefix').replaceAll(prefix,'../../prefix'));
   }
   env.PKG_CONFIG_LIBDIR=ffpc;
   // Native Windows pkgconf relocates .pc prefixes by default. These deliberately
   // relative paths belong to the build directory, not pkgconf's guessed prefix.
   env.PKG_CONFIG_DONT_DEFINE_PREFIX='1';
-  await execute(join(prefix,'bin',process.platform==='win32'?'pkg-config.exe':'pkg-config'),['--static','--cflags','--libs','freetype2','harfbuzz','kvazaar','dav1d','libwebp'],'pkg-config-flags',ffbuild);
+  await execute(join(prefix,'bin',process.platform==='win32'?'pkg-config.exe':'pkg-config'),['--static','--cflags','--libs','freetype2','harfbuzz','x264','x265','dav1d','libwebp'],'pkg-config-flags',ffbuild);
   await writeFile(join(source('ffmpeg'),'VERSION'),'9.0.2\n');
   env.CFLAGS+=` -I${slash(join(prefix,'include'))}`;
-  if(process.platform==='win32')env.CFLAGS+=' -DKVZ_STATIC_LIB';
   env.CXXFLAGS=env.CFLAGS;
   env.LDFLAGS+=` -L${slash(join(prefix,'lib'))}`;
-  const configure=['--prefix=/motionharness-media','--disable-autodetect','--disable-gpl','--disable-nonfree','--disable-version3','--disable-debug','--disable-doc','--disable-ffplay','--disable-network','--disable-shared','--enable-static','--pkg-config-flags=--static','--enable-zlib','--enable-libwebp','--enable-libkvazaar','--enable-libdav1d','--enable-libfreetype','--enable-libharfbuzz',
+  const configure=['--prefix=/motionharness-media','--disable-autodetect','--enable-gpl','--disable-nonfree','--disable-version3','--disable-debug','--disable-doc','--disable-ffplay','--disable-network','--disable-shared','--enable-static','--pkg-config-flags=--static','--enable-zlib','--enable-libwebp','--enable-libx264','--enable-libx265','--enable-libdav1d','--enable-libfreetype','--enable-libharfbuzz',
     // FFmpeg 9's Media Foundation encoder uses D3D11 types even for its CPU
     // input path; explicitly enable that system API with autodetection off.
     ...(process.platform==='darwin'?['--enable-videotoolbox','--enable-audiotoolbox','--extra-libs=-lc++']:['--target-os=mingw32','--enable-mediafoundation','--enable-d3d11va','--extra-libs=-lstdc++ -lwinpthread'])];
-  console.log('Building LGPL FFmpeg and ffprobe');
+  console.log('Building GPL FFmpeg and ffprobe');
   try { await execute('bash',[shellPath(join(source('ffmpeg'),'configure')),...configure],'ffmpeg-configure',ffbuild); }
   catch(error){
     const details=join(ffbuild,'ffbuild/config.log');
@@ -189,8 +192,8 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   }
   const configuration=await execute(join(staging,`media/ffmpeg${suffix}`),['-version'],'ffmpeg-version');
   const license=await execute(join(staging,`media/ffmpeg${suffix}`),['-L'],'ffmpeg-license');
-  assertLgplConfiguration(configuration);
-  if(!license.includes('Lesser General Public License'))throw new Error('Compiled FFmpeg is not LGPL');
+  assertAuditedConfiguration(configuration);
+  if(!license.includes('GNU General Public License')||license.includes('Lesser General Public License'))throw new Error('Compiled FFmpeg is not GPL');
   const libraries={};
   for(const name of ['ffmpeg','ffprobe']){
     const file=join(staging,`media/${name}${suffix}`);

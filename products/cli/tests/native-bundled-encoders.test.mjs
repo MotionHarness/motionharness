@@ -23,24 +23,24 @@ test('bundled media tools decode AV1 in software and inspect a saved file withou
   assert([...frame.data.subarray(0,3)].every(v=>Math.abs(v-128)<=3));
 });
 
-test('LGPL native MP4 retries actual failures without x264/x265 and preserves even dimensions',{
+test('bundled GPL native MP4 retries hardware failures with libx264/libx265 and preserves even dimensions',{
   timeout:180000,
-  skip:process.platform!=='darwin'||!ffmpeg||!ffprobe?'Requires the built macOS LGPL tools in MH_BUNDLED_FFMPEG / MH_BUNDLED_FFPROBE':false,
+  skip:process.platform!=='darwin'||!ffmpeg||!ffprobe?'Requires the built macOS bundled tools in MH_BUNDLED_FFMPEG / MH_BUNDLED_FFPROBE':false,
 },async t=>{
   const version=await execute(ffmpeg,['-version'],process.env);
-  assert(version.includes('--disable-gpl'));assert(!version.includes('--enable-gpl'));
-  const f=await nativeFixture(t,'lgpl-fallback'),shim=join(f.root,'ffmpeg-shim'),calls=join(f.root,'calls.jsonl');
+  assert(version.includes('--enable-gpl'));assert(version.includes('--enable-libx264'));assert(version.includes('--enable-libx265'));
+  const f=await nativeFixture(t,'gpl-fallback'),shim=join(f.root,'ffmpeg-shim'),calls=join(f.root,'calls.jsonl');
   await writeFile(shim,`#!/usr/bin/env node
 import {spawnSync} from 'node:child_process';
 import {appendFileSync} from 'node:fs';
-const args=process.argv.slice(2),encoder=args[args.indexOf('-c:v')+1],software=args[args.indexOf('-require_sw')+1]==='1'||encoder==='libkvazaar';
-if(args.includes('-encoders')){console.log(' V..... h264_videotoolbox Apple\\n V..... hevc_videotoolbox Apple\\n V..... libkvazaar software');process.exit(0);}
-if(args.includes('color=size=640x360:rate=30'))process.exit(encoder==='hevc_videotoolbox'&&software?1:0);
+const args=process.argv.slice(2),encoder=args[args.indexOf('-c:v')+1],software=args[args.indexOf('-require_sw')+1]==='1'||encoder==='libx264'||encoder==='libx265';
+if(args.includes('-encoders')){console.log(' V..... h264_videotoolbox Apple\\n V..... hevc_videotoolbox Apple\\n V..... libx264 software\\n V..... libx265 software');process.exit(0);}
+if(args.includes('color=size=640x360:rate=30'))process.exit(0);
 if(args.includes('pipe:0')){appendFileSync(${JSON.stringify(calls)},JSON.stringify({encoder,software})+'\\n');if(!software){console.error('hardware session exhausted');process.exit(1);}}
 const result=spawnSync(${JSON.stringify(ffmpeg)},args,{stdio:'inherit'});process.exit(result.status??1);
 `);await chmod(shim,0o755);f.env.MH_FFMPEG=shim;f.env.MH_FFPROBE=ffprobe;
   const p=await f.project('project',source);
-  for(const [codec,software] of [['h264','h264_videotoolbox'],['hevc','libkvazaar']]){
+  for(const [codec,software] of [['h264','libx264'],['hevc','libx265']]){
     const output=join(f.root,`${codec}.mp4`);
     await f.run('render',output,'--project',p.directory,'--json',JSON.stringify({codec,duration:.1,motionBlur:{shutterAngle:180,samples:2}}));
     const info=JSON.parse(await execute(ffprobe,['-v','error','-show_streams','-of','json',output],f.env));
@@ -59,12 +59,12 @@ const result=spawnSync(${JSON.stringify(ffmpeg)},args,{stdio:'inherit'});process
 });
 
 test('Windows bundled H.264 and HEVC software encoders work without a hardware device',{
-  timeout:60000,skip:process.platform!=='win32'||!ffmpeg||!ffprobe?'Requires the built Windows LGPL tools':false,
+  timeout:60000,skip:process.platform!=='win32'||!ffmpeg||!ffprobe?'Requires the built Windows bundled tools':false,
 },async t=>{
   const f=await nativeFixture(t,'windows-software-media');
   for(const [codec,options] of [
-    ['h264',['-c:v','h264_mf','-hw_encoding','0','-pix_fmt','nv12']],
-    ['hevc',['-c:v','libkvazaar','-kvazaar-params','preset=fast','-pix_fmt','yuv420p']],
+    ['h264',['-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p']],
+    ['hevc',['-c:v','libx265','-preset','fast','-crf','22','-pix_fmt','yuv420p']],
   ]){
     const output=join(f.root,`${codec}.mp4`),pixels=join(f.root,`${codec}.rgb`);
     await execute(ffmpeg,['-v','error','-f','lavfi','-i','color=c=0x808080:size=322x182:rate=30','-frames:v','3',...options,'-b:v','2400000',output],f.env);

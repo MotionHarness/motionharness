@@ -8,9 +8,11 @@ MotionHarness application is licensed under GPL-3.0-only.
 This recipe builds FFmpeg and ffprobe as separate executables for macOS arm64,
 macOS Intel x64, or Windows x64. MotionHarness starts them with ordinary CLI arguments and media
 streams; it does not link their libraries into the Rust host. Only the explicitly
-listed external libraries are enabled. GPL, nonfree, version3, networking and
-automatic dependency discovery are disabled. dav1d supplies software AV1 input
-decoding, so media inspection does not depend on an AV1-capable GPU. FreeType is used under the FTL.
+listed external libraries are enabled. GPLv2+ (`--enable-gpl`) is enabled for
+`libx264` and `libx265` software H.264/HEVC encoding; nonfree, version3,
+networking and automatic dependency discovery are disabled. dav1d supplies
+software AV1 input decoding, so media inspection does not depend on an
+AV1-capable GPU. FreeType is used under the FTL.
 Parts of this software are copyright © The FreeType Project (www.freetype.org).
 All rights reserved.
 
@@ -27,11 +29,9 @@ All source archives are pinned by URL and SHA-256 in sources.json. Supply
 `--source-cache <directory>` to rebuild offline from the archives supplied with
 MotionHarness. The recipe builds its own pkgconf and static libraries without
 using Homebrew/MSYS2 media libraries. The upstream FFmpeg tag archive's VERSION
-file is generated as `9.0.2`. The included, hash-checked patch lets FFmpeg's
-Kvazaar wrapper accept even output dimensions. It aligns the internal input
-buffers to Kvazaar's 8-pixel blocks and replicates edge pixels, matching the
-upstream CLI. The HEVC conformance window preserves the authored output size;
-the composition is not resized. Both the original sources and the patch accompany every binary.
+file is generated as `9.0.2`. Both `libx264` and `libx265` are compiled as
+8-bit static libraries so software H.264 and HEVC encoding work on every
+supported platform without relying on system Media Foundation or GPL-free fallbacks.
 
 The result includes `media/ffmpeg[.exe]`, `media/ffprobe[.exe]`, the binary hashes,
 configure line and compiler versions in media-build.json, and complete upstream
@@ -46,7 +46,8 @@ runtime notices (including the GCC Runtime Library Exception) under
 are recorded in build.json. The media library sources remain the pinned archives;
 the compiler is an unmodified external build prerequisite.
 
-FFmpeg and its LGPL components remain under their respective licenses. Users
+FFmpeg, x264, x265 and their bundled dependencies remain under their respective
+licenses (GPL-2.0-or-later for the resulting FFmpeg/ffprobe binaries). Users
 can rebuild the standalone tools and select them with MH_FFMPEG and MH_FFPROBE;
 these overrides do not require changing the immutable host cache or a vendor
 signature. No restriction in MotionHarness's license removes the rights granted

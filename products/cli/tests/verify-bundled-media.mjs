@@ -21,7 +21,7 @@ const doctor = JSON.parse(await run(executable, ['doctor', '--output-format', 'j
 if (doctor.resources?.source !== 'embedded' || doctor.cli?.identityError) throw new Error('Media validation requires a healthy embedded native package');
 const resources = doctor.resources.root;
 const metadata = JSON.parse(await readFile(join(resources, 'licenses/media/build.json'), 'utf8'));
-if (!metadata.license.includes('Lesser General Public License')) throw new Error('Unexpected media license');
+if (!metadata.license.includes('GNU General Public License') || metadata.license.includes('Lesser General Public License')) throw new Error('Unexpected media license');
 Object.assign(env, {
   MH_NATIVE_TEST_BINARY: executable,
   MH_NATIVE_TEST_DIAGNOSTICS_DIR: join(root,'diagnostics'),

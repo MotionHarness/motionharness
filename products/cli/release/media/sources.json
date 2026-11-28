@@ -5,12 +5,13 @@
     {
       "name": "ffmpeg",
       "version": "9.0.2",
-      "license": "LGPL-2.1-or-later",
+      "license": "GPL-2.0-or-later",
       "archive": "ffmpeg-n9.0.2.tar.gz",
       "root": "FFmpeg-n9.0.2",
       "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n9.0.2",
       "sha256": "6e374ed621e48faa40639307dff48ba6fe574a509977956d2cce9669b7cc27e9",
       "notices": [
+        "COPYING.GPLv2",
         "COPYING.LGPLv2.1",
         "LICENSE.md"
       ]
@@ -42,16 +43,28 @@
       ]
     },
     {
-      "name": "kvazaar",
-      "version": "2.3.2",
-      "license": "BSD-3-Clause",
-      "archive": "kvazaar-2.3.2.tar.gz",
-      "root": "kvazaar-2.3.2",
-      "url": "https://codeload.github.com/ultravideo/kvazaar/tar.gz/refs/tags/v2.3.2",
-      "sha256": "ddd0038696631ca5368d8e40efee36d2bbb805854b9b1dda8b12ea9b397ea951",
+      "name": "x264",
+      "version": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "license": "GPL-2.0-or-later",
+      "archive": "x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz",
+      "root": "x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "url": "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz",
+      "sha256": "cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9",
       "notices": [
-        "LICENSE",
-        "CREDITS"
+        "COPYING",
+        "AUTHORS"
+      ]
+    },
+    {
+      "name": "x265",
+      "version": "4.1",
+      "license": "GPL-2.0-or-later",
+      "archive": "x265_4.1.tar.gz",
+      "root": "x265_4.1",
+      "url": "https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.1.tar.gz",
+      "sha256": "a31699c6a89806b74b0151e5e6a7df65de4b49050482fe5ebf8a4379d7af8f29",
+      "notices": [
+        "COPYING"
       ]
     },
     {
@@ -105,14 +118,5 @@
       "buildOnly": true
     }
   ],
-  "patches": [
-    {
-      "source": "ffmpeg",
-      "file": "patches/ffmpeg-kvazaar-even-dimensions.patch",
-      "sha256": "c79d51fa6543712584f3011e285fba7aaa17ff10f70055555e771f68e64f32e8",
-      "target": "libavcodec/libkvazaar.c",
-      "before": "094d56fb85f1d1eb26074432fd5f6594db327defe839bbb8276f209deae43815",
-      "after": "dd1d015c4671cf57f0283f4728d10403cf32eb0da5d955429bceddbae6f6f08f"
-    }
-  ]
+  "patches": []
 }

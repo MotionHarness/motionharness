@@ -33,8 +33,8 @@ fn candidates(hevc: bool, os: &str, listing: &str) -> Vec<Mp4Encoder> {
         _ => &["nvenc"],
     };
     let mut options: Vec<_> = hardware.iter().map(|suffix| Mp4Encoder::new(&format!("{codec}_{suffix}"), false)).collect();
-    // These GPL codecs are supported only when provided by an external FFmpeg.
-    // The bundled build and its audit never include either library.
+    // Bundled GPL builds include libx264 and libx265 as software fallbacks;
+    // keep system software encoders and libkvazaar for external FFmpeg builds.
     options.push(Mp4Encoder::new(if hevc { "libx265" } else { "libx264" }, true));
     if os == "macos" { options.push(Mp4Encoder::new(&format!("{codec}_videotoolbox"), true)); }
     if os == "windows" { options.push(Mp4Encoder::new(&format!("{codec}_mf"), true)); }
