@@ -52,7 +52,7 @@ it('ignores a VMG grant from a retired login and exposes download without foldin
   expect(screen.queryByRole('textbox', {name: '你想怎么改？'})).toBeNull();
 });
 
-it('places style handoff first, project import second, host secondary action next, and host extras last', async () => {
+it('places style handoff first, host secondary and project import in one row, and host extras last', async () => {
   const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
   render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={null}
@@ -60,14 +60,14 @@ it('places style handoff first, project import second, host secondary action nex
       renderExtra={() => <button>extra action</button>}/>
   </CommunityProvider>);
   const copyStyle = await screen.findByRole('button', {name: '以该风格继续创作'});
-  const copyAgent = screen.getByRole('button', {name: '使用该模板建立工程'});
   const secondary = screen.getByRole('link', {name: 'secondary action'});
+  const copyAgent = screen.getByRole('button', {name: '使用该模板建立工程'});
   const download = screen.getByRole('button', {name: '下载原始模板 .vmg'});
   const extra = screen.getByRole('button', {name: 'extra action'});
   expect(secondary.getAttribute('href')).toBe('/edit/qXD96Wq4');
-  expect(copyStyle.compareDocumentPosition(copyAgent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(copyAgent.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(secondary.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(copyStyle.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(secondary.compareDocumentPosition(copyAgent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(copyAgent.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(download.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText(/尚未安装 MotionHarness/)).toBeNull();
   expect(screen.queryByRole('button', {name: '创建本地工程并打开…'})).toBeNull();

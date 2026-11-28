@@ -163,20 +163,20 @@
 .hub-detail-stage { grid-area: preview; display: grid; gap: 12px; min-width: 0; }
 .hub-detail-preview { min-width: 0; }
 .hub-detail-preview[data-mh-ui-corners]::after { inset: 0; }
+.hub-detail-sidebar { grid-area: tools; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .hub-detail-steps {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
-  list-style: none; margin: 0; padding: 11px 14px;
+  display: grid; gap: 5px;
+  list-style: none; margin: 0; padding: 10px 13px;
   border: 1px solid var(--hub-line); border-radius: var(--mh-ui-frame-radius); background: var(--hub-panel);
-  color: var(--hub-quiet); font-size: 12px; line-height: 1.5;
+  color: var(--hub-quiet); font-size: 11.5px; line-height: 1.45;
 }
-.hub-detail-steps li { display: inline-flex; align-items: center; gap: 7px; }
+.hub-detail-steps li { display: flex; align-items: center; gap: 7px; }
 .hub-detail-steps li > span {
-  display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none;
+  display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none;
   border: 1px solid var(--hub-edge); border-radius: 999px; background: var(--hub-well);
-  color: var(--hub-ink); font: 10px/1 var(--hub-mono);
+  color: var(--hub-ink); font: 9.5px/1 var(--hub-mono);
 }
-.hub-detail-steps-guide { margin-inline-start: auto; }
-.hub-detail-info { grid-area: tools; display: grid; gap: 12px; min-width: 0; padding: clamp(16px, 1.8vw, 22px); }
+.hub-detail-info { display: grid; gap: 12px; min-width: 0; padding: clamp(16px, 1.8vw, 22px); }
 .hub-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hub-detail-header-actions { display: flex; align-items: center; gap: 8px; }
 .hub-detail-icon-btn { color: var(--hub-quiet); }
@@ -192,6 +192,41 @@
 .hub-detail-credits { display: grid; gap: 4px; }
 .hub-detail-actions { display: grid; gap: 8px; padding-top: 4px; }
 .hub-detail-actions .hub-button { width: 100%; min-height: 39px; }
+.hub-detail-secondary-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.hub-detail-import-menu { position: relative; min-width: 0; }
+.hub-detail-import-popover-bridge {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  padding-top: 6px;
+  z-index: 20;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
+}
+.hub-detail-import-menu:is(:hover, :focus-within) .hub-detail-import-popover-bridge {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.hub-detail-import-popover {
+  padding: 4px;
+  border: 1px solid var(--hub-edge);
+  background: var(--hub-panel);
+  box-shadow: 0 12px 28px #0008;
+}
+.hub-detail-import-popover .hub-download {
+  min-height: 34px;
+  justify-content: center;
+  font-size: 12px;
+}
 .hub-detail-install-hint {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
   margin: 0; padding: 8px 10px;
