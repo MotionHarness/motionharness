@@ -45,7 +45,7 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .home-brand-lettering { width: 76px; height: 34px; }
 .home-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .home-top-actions { flex-wrap: nowrap; justify-self: end; }
-.home-top-actions [data-slot="button"] { min-width: 0; min-height: 34px; }
+.home-top-actions [data-slot="button"] { min-width: 0; }
 .home-top-actions [data-slot="button"] span { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-main {
   width: min(var(--home-width), 100%);

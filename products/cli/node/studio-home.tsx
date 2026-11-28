@@ -301,7 +301,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         }))}/>
       <div className="home-actions home-top-actions">
         <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
-        {enabled&&<CornerFrame asChild active><Button data-telemetry-id="studio.home.account" variant="ghost"
+        {enabled&&<CornerFrame asChild active><Button data-telemetry-id="studio.home.account" variant="ghost" size="lg"
           onClick={accountClick} aria-label={accountLabel}><UserRound size={16} aria-hidden="true"/><span>{accountLabel}</span></Button></CornerFrame>}
       </div>
     </div></header>

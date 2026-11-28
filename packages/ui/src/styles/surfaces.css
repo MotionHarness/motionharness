@@ -100,8 +100,9 @@
  /* Language menu shared by the website and Studio navigation. */
  :where(:scope[data-mh-ui-language-switcher],[data-mh-ui-language-switcher]){display:inline-flex;flex:none}
  [data-mh-ui-language-trigger]{
+  box-sizing:border-box;
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
-  min-width:108px;height:34px;padding:0 11px;
+  min-width:108px;height:var(--mh-ui-control-height-lg);padding:0 11px;
   border:1px solid light-dark(#1414191f,var(--mh-ui-line-strong));border-radius:0;
   background:light-dark(#ffffff80,var(--mh-ui-raised));color:light-dark(#555a61,var(--mh-ui-foreground));
   font:500 12px/1 var(--mh-ui-sans);letter-spacing:0;white-space:nowrap;cursor:pointer
