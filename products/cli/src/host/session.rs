@@ -53,7 +53,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{watch, Mutex, OnceCell, RwLock};
+use tokio::sync::{watch, Mutex, OnceCell, RwLock, Semaphore};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 pub struct Manager {
@@ -67,6 +67,7 @@ pub struct Manager {
     runtime: PathBuf,
     origin: String,
     operations: TaskTracker,
+    pub(super) capture_slots: Arc<Semaphore>,
     pub(super) cancel: CancellationToken,
 }
 impl Manager {
@@ -82,6 +83,7 @@ impl Manager {
             runtime,
             origin,
             operations: TaskTracker::new(),
+            capture_slots: Arc::new(Semaphore::new(super::exports::MAX_CAPTURE_CONCURRENCY)),
             cancel: CancellationToken::new(),
         }
     }

@@ -352,6 +352,8 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         // consume the session's later one-time normal Studio opening.
         open_project(&root, false, false, !matches!(command, "preview" | "render" | "render-plan"), None)?
     };
+    let _background_close = matches!(command, "inspect" | "preview" | "render" | "render-plan")
+        .then(|| BackgroundSessionClose::new(session.clone()));
     let args = &args[1..];
     if command == "render" {
         // exports/prepare returns the authoritative snapshot for this render.
@@ -699,6 +701,20 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         _ => bail!("Unknown native project command"),
     };
     mutate(&session, &state, &route, input, json!({}))
+}
+
+struct BackgroundSessionClose {
+    session: Value,
+}
+impl BackgroundSessionClose {
+    fn new(session: Value) -> Self { Self { session } }
+}
+impl Drop for BackgroundSessionClose {
+    fn drop(&mut self) {
+        let Some(session_id) = self.session["sessionId"].as_str() else { return; };
+        let Ok(Some(descriptor)) = daemon::discover() else { return; };
+        let _ = daemon::request(&descriptor, "POST", "/daemon/sessions/close", Some(json!({"sessionId":session_id})));
+    }
 }
 
 fn mutate(
