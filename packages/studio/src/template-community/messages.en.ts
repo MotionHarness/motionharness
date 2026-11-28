@@ -17,7 +17,6 @@ export default {
   "复制风格提示词": "Copy style prompt",
   "粘贴到 Claude Code / Codex": "Paste into Claude Code / Codex",
   "说出你想创作的内容": "Describe what you want to create",
-  "需先在本地安装 MotionHarness，Agent 才能使用上述提示词。": "MotionHarness must be installed locally before your agent can use these prompts.",
   "已复制，粘贴到 Claude Code / Codex 即可开始。尚未安装 MotionHarness？": "Copied. Paste into Claude Code / Codex to begin. MotionHarness not installed yet?",
   "复制安装指令": "Copy install prompt",
   "已复制安装指令": "Install prompt copied",
