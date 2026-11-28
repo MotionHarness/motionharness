@@ -104,15 +104,13 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
           <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-detail-primary" onClick={() => void copy('agent', agentPrompt)}>
             {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}
           </Button>
-          <div className="hub-detail-secondary-actions">
-            {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
-            {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
-              <FolderPlus size={16}/>{t('创建本地工程并打开…')}
-            </Button>}
-            <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
-              <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
-            </Button>
-          </div>
+          {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
+          {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
+            <FolderPlus size={16}/>{t('创建本地工程并打开…')}
+          </Button>}
+          <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
+            <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
+          </Button>
         </div>
         {clipboardFallback && <label className="hub-clipboard-fallback">{t('浏览器未能复制，请手动复制以下内容。')}<Textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
         {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
