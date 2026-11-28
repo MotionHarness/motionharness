@@ -177,6 +177,7 @@
 .hub-detail-credits { display: grid; gap: 4px; }
 .hub-detail-actions { display: grid; gap: 8px; padding-top: 4px; }
 .hub-detail-actions .hub-button { width: 100%; min-height: 39px; }
+.hub-detail-secondary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
 .hub-detail-specs { grid-area: specs; padding: 14px 17px; }
 .hub-detail-specs h2 { color: var(--hub-ink); font-size: 14px; font-weight: 600; }
 .hub-facts { display: grid; gap: 9px; margin: 12px 0; padding: 12px 0; border-block: 1px solid var(--hub-line); font-size: 13px; line-height: 1.55; }
@@ -186,7 +187,7 @@
 .hub-facts dd { margin: 0; overflow-wrap: anywhere; }
 .hub-facts dd a { text-decoration: underline; text-underline-offset: 3px; }
 .hub-facts code { font: 11px/1.65 var(--hub-mono); }
-.hub-download span { font: 11px var(--hub-mono); opacity: .7; margin-inline-start: auto; }
+.hub-download span { font: 11px var(--hub-mono); opacity: .7; }
 .hub-studio-entry { display: grid; gap: 6px; }
 .hub-local-note, .hub-muted { color: var(--hub-quiet); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .hub-muted a { color: var(--hub-accent-hot); text-decoration: underline; text-underline-offset: 3px; }

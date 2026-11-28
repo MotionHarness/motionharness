@@ -1,5 +1,5 @@
 import {useCallback, useState} from 'react';
-import {ArrowLeft, Bookmark, Check, Copy, Download, FolderPlus, Share2} from 'lucide-react';
+import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
@@ -80,7 +80,7 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
             <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-detail-icon-btn"
               aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={saved}
               disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')}
-              onClick={requireLogin ?? (() => void toggleFavorite())}><Bookmark size={18} fill={saved ? 'currentColor' : 'none'}/></Button>
+              onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/></Button>
             <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
               aria-label={shareLabel} title={shareLabel}
               onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={18}/> : <Share2 size={18}/>}</Button>
@@ -104,13 +104,15 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
           <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-detail-primary" onClick={() => void copy('agent', agentPrompt)}>
             {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}
           </Button>
-          {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
-          {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
-            <FolderPlus size={16}/>{t('创建本地工程并打开…')}
-          </Button>}
-          <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
-            <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
-          </Button>
+          <div className="hub-detail-secondary-actions">
+            {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
+            {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
+              <FolderPlus size={16}/>{t('创建本地工程并打开…')}
+            </Button>}
+            <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
+              <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
+            </Button>
+          </div>
         </div>
         {clipboardFallback && <label className="hub-clipboard-fallback">{t('浏览器未能复制，请手动复制以下内容。')}<Textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
         {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
