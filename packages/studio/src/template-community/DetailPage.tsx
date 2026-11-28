@@ -81,6 +81,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   const agentPrompt = templateAgentPrompt(fixedUrl, t);
   const distinctAttribution = template.attribution && template.attribution !== template.author ? template.attribution : '';
   const favoriteLabel = t(saved ? '取消收藏' : '收藏模板');
+  const favoriteAriaLabel = favoriteCount ? `${favoriteLabel} (${favoriteCount})` : favoriteLabel;
   const shareLabel = t(copied === 'share' ? '公开链接已复制' : '分享此版本');
   const loginOpen = Boolean(loginReturnTo && account === null && renderLogin);
   const loginHook = account === null ? openLogin : undefined;
@@ -102,7 +103,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           <div className="hub-detail-header-actions">
             <Button variant="outline" size={favoriteCount ? 'lg' : 'icon-lg'} data-telemetry-id="studio.community.detail.toggle-favorite"
               className={favoriteCount ? 'hub-detail-icon-btn hub-detail-favorite-count' : 'hub-detail-icon-btn'}
-              aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={saved}
+              aria-label={favoriteAriaLabel} title={favoriteLabel} aria-pressed={saved}
               disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')}
               onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={16} fill={saved ? 'currentColor' : 'none'}/>{favoriteCount ? <span>{favoriteCount}</span> : null}</Button>
             <Button variant="outline" size="icon-lg" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"

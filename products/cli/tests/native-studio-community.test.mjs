@@ -124,15 +124,13 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  const versionRoute=home.url+'?tab=community&template='+templateId+'&version=';
  await page.goto(versionRoute+version.version+'&lang=en');
  await page.getByRole('heading',{name:version.title}).waitFor();
- await page.getByRole('textbox',{name:'What would you like to change?'}).fill('Make the snow quieter.');
+ assert.equal(await page.getByRole('textbox',{name:'What would you like to change?'}).count(),0);
  await page.getByRole('button',{name:'Copy for Agent',exact:true}).click();
  assert.match(await page.evaluate(()=>window.copied),new RegExp('https://motionharness\\.top/templates/t/'+template.id+'/?\\?version='+version.version+'\\b'));
  assert.match(await page.evaluate(()=>window.copied),/mh hub import/);
- assert.match(await page.evaluate(()=>window.copied),/Make the snow quieter/);
  assert.equal(imports+downloads,0);
  await page.goto(versionRoute+version.id+'&lang=en');
  await page.getByRole('heading',{name:version.title}).waitFor();
- assert.equal(await page.getByRole('textbox',{name:'What would you like to change?'}).inputValue(),'Make the snow quieter.');
  await page.getByRole('button',{name:'Create and open a local project…'}).click();
  await page.keyboard.press('Escape');
  await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -146,7 +144,6 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Save template',exact:true}).click();
  await page.getByRole('button',{name:'Remove from favorites',exact:true}).waitFor();
- await page.getByText('More actions',{exact:true}).click();
  await page.getByRole('button',{name:'Download original template .vmg'}).click();
  await entered;
  await page.getByRole('button',{name:'Alice',exact:true}).click();
@@ -163,7 +160,6 @@ test('Studio handoff is pinned and copy-only; a switched credential cannot launc
  await page.getByText('Simulated Studio launch failure',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Copy Agent instructions for this project'}).click();
  assert.match(await page.evaluate(()=>window.copied),/\/independent\/new-project/);
- assert.match(await page.evaluate(()=>window.copied),/Make the snow quieter/);
  assert.equal(downloads,1);assert.equal(imports,1);assert.equal(browser.contexts()[0].pages().length,1);
  assert.deepEqual([...new Set(latestFavorites.map(value=>value.credentialId))],['credential-a','credential-b']);
  assert.deepEqual(errors,[]);

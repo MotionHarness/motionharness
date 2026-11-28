@@ -37,6 +37,11 @@ function existingProjectAgentPrompt(copy:Copy, link:string, directory:string) {
 
 type Tab = 'home'|'community'|'favorites'|'publish'|'submissions';
 const signedOut:Auth = {status:'signed_out'};
+const normalizeHandoff = (value?: Partial<Handoff> | null): Handoff => ({
+  templateId: typeof value?.templateId === 'string' ? value.templateId : '',
+  versionId: typeof value?.versionId === 'string' ? value.versionId : '',
+  directory: typeof value?.directory === 'string' ? value.directory : '',
+});
 const handoffStorage = 'mh-studio-handoff-id';
 const handoffKey = (id:string) => 'mh-studio-handoff:'+id;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -66,7 +71,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const fromTab=readStored(handoffStorage,'');
     return uuid.test(fromTab) ? fromTab : randomUuid();
   });
-  const [handoff,setHandoff] = useState(() => readStored<Handoff>(handoffKey(handoffId),emptyHandoff));
+  const [handoff,setHandoff] = useState(() => normalizeHandoff(readStored<Partial<Handoff>>(handoffKey(handoffId),emptyHandoff)));
   const [handoffLoaded,setHandoffLoaded] = useState(false);
   const handoffChanged = useRef(false);
   const handoffWrite = useRef<Promise<unknown>>(Promise.resolve());
@@ -114,8 +119,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const controller=new AbortController();
     writeStored(handoffStorage,handoffId);
     rememberTutorialHandoff();
-    void request<Handoff|null>('handoff/get',{id:handoffId},controller.signal).then(value=> {
-      if (!controller.signal.aborted&&!handoffChanged.current&&typeof value?.templateId==='string') {setHandoff(value);writeStored(handoffKey(handoffId),value);}
+    void request<Partial<Handoff>|null>('handoff/get',{id:handoffId},controller.signal).then(value=> {
+      if (!controller.signal.aborted&&!handoffChanged.current&&typeof value?.templateId==='string') {const clean=normalizeHandoff(value);setHandoff(clean);writeStored(handoffKey(handoffId),clean);}
     }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setHandoffLoaded(true);});
     const pulse = () => {void request('page',{},controller.signal).catch(()=>{});};
     const timer=window.setInterval(pulse,20000);pulse();
@@ -199,9 +204,10 @@ export function StudioHome({request}: {request:HomeRequest}) {
     window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
   },[]);
   const saveHandoff=(value:Handoff)=>{
-    handoffChanged.current=true;setHandoff(value);writeStored(handoffKey(handoffId),value);
+    const clean=normalizeHandoff(value);
+    handoffChanged.current=true;setHandoff(clean);writeStored(handoffKey(handoffId),clean);
     // Serialize writes; an earlier selection cannot arrive after the latest.
-    handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...value})).catch(()=>{});
+    handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...clean})).catch(()=>{});
   };
   const accountClick=()=>{setAccountOpen(true);};
   const communityHref=(path:string)=>{
