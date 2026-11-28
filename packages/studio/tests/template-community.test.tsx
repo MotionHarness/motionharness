@@ -52,21 +52,24 @@ it('ignores a VMG grant from a retired login and exposes download without foldin
   expect(screen.queryByRole('textbox', {name: '你想怎么改？'})).toBeNull();
 });
 
-it('places copy for Agent first, host secondary action next, and host extras last', async () => {
+it('places style handoff first, project import second, host secondary action next, and host extras last', async () => {
   const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
   render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={null}
       renderSecondary={template => <a href={`/edit/${template.id}`}>secondary action</a>}
       renderExtra={() => <button>extra action</button>}/>
   </CommunityProvider>);
-  const copyAgent = await screen.findByRole('button', {name: '复制给 Agent'});
+  const copyStyle = await screen.findByRole('button', {name: '以该风格继续创作'});
+  const copyAgent = screen.getByRole('button', {name: '使用该模板建立工程'});
   const secondary = screen.getByRole('link', {name: 'secondary action'});
   const download = screen.getByRole('button', {name: '下载原始模板 .vmg'});
   const extra = screen.getByRole('button', {name: 'extra action'});
   expect(secondary.getAttribute('href')).toBe('/edit/qXD96Wq4');
+  expect(copyStyle.compareDocumentPosition(copyAgent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(copyAgent.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(secondary.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(download.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(/需先在本地安装 MotionHarness/)).toBeTruthy();
   expect(screen.queryByRole('button', {name: '创建本地工程并打开…'})).toBeNull();
 });
 
@@ -86,15 +89,26 @@ it('links fixed versions by number and accepts only short template and version I
   expect(parseTemplateDetail(new URL('https://motionharness.top/templates/t/qXD96Wq4/?version=R9ipT3mn'))).toEqual({templateId:'qXD96Wq4',versionId:'R9ipT3mn'});
 });
 
-it('builds the Agent handoff and detail links from the version number', async () => {
+it('builds clean style and template-import handoffs without embedding install instructions', async () => {
   const client = {template: async () => detail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
   const writeText = vi.fn<Clipboard['writeText']>(async () => {});
   Object.assign(navigator, {clipboard: {writeText}});
   render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={null}/>
   </CommunityProvider>);
-  fireEvent.click(await screen.findByRole('button', {name: '复制给 Agent'}));
-  await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
-  expect(writeText.mock.lastCall?.[0]).toContain('https://motionharness.com/templates/t/qXD96Wq4/?version=2');
+  fireEvent.click(await screen.findByRole('button', {name: '以该风格继续创作'}));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  expect(writeText.mock.lastCall?.[0]).toContain('mh hub preview "https://motionharness.com/templates/t/qXD96Wq4/?version=2" --contact-sheet');
+  expect(writeText.mock.lastCall?.[0]).toContain('mh-style');
+  expect(writeText.mock.lastCall?.[0]).not.toContain('npm install');
   expect(writeText.mock.lastCall?.[0]).not.toContain(detail.versionId);
+
+  fireEvent.click(screen.getByRole('button', {name: '使用该模板建立工程'}));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+  expect(writeText.mock.lastCall?.[0]).toContain('mh hub import "https://motionharness.com/templates/t/qXD96Wq4/?version=2"');
+  expect(writeText.mock.lastCall?.[0]).not.toContain('npm install');
+
+  fireEvent.click(screen.getByRole('button', {name: '复制安装指令'}));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
+  expect(writeText.mock.lastCall?.[0]).toContain('npm install -g @motionharness/cli');
 });

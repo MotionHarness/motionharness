@@ -1,5 +1,5 @@
 import {useCallback, useState} from 'react';
-import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2} from 'lucide-react';
+import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
@@ -9,7 +9,7 @@ import {Experience} from './Experience.js';
 import {useOperation, useResource} from './hooks.js';
 import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail} from './model.js';
 import {templateLink} from './routes.js';
-import {fixedTemplateUrl, templateAgentPrompt} from './handoff.js';
+import {fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
 import type {ReactNode} from 'react';
 
@@ -31,7 +31,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
   const detailPath = templateLink(template.id, template.versionNumber);
-  const [copied, setCopied] = useState<'agent' | 'share' | null>(null);
+  const [copied, setCopied] = useState<'style' | 'agent' | 'install' | 'share' | null>(null);
   const [clipboardFallback, setClipboardFallback] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [loginReturnTo, setLoginReturnTo] = useState<string | null>(() => new URLSearchParams(location.search).has('error') ? detailPath : null);
@@ -72,13 +72,15 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     const next = await operation.run(`favorite:${template.id}:${!saved}`, (signal, idempotencyKey) => client.favorite(template.id, !saved, {idempotencyKey, signal}));
     if (next !== undefined) setFavorite(next);
   }
-  async function copy(kind: 'agent' | 'share', content: string) {
+  async function copy(kind: 'style' | 'agent' | 'install' | 'share', content: string) {
     setCopied(null); setClipboardFallback(null);
     try { await navigator.clipboard.writeText(content); setCopied(kind); }
     catch { setClipboardFallback(content); }
   }
   const coverUrl = template.coverUrl || (runtime ? new URL(runtime.context.cover, runtime.runtimeBase).href : undefined);
+  const stylePrompt = styleAgentPrompt(fixedUrl, t);
   const agentPrompt = templateAgentPrompt(fixedUrl, t);
+  const installPrompt = installAgentPrompt(t);
   const distinctAttribution = template.attribution && template.attribution !== template.author ? template.attribution : '';
   const favoriteLabel = t(saved ? '取消收藏' : '收藏模板');
   const shareLabel = t(copied === 'share' ? '公开链接已复制' : '分享此版本');
@@ -90,9 +92,9 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
       <div className="hub-detail-stage">
         <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
         <ol className="hub-detail-steps" aria-label={t('使用步骤')}>
-          <li><span>1</span>{t('复制给 Agent')}</li>
-          <li><span>2</span>{t('粘贴到 Claude Code / Codex 自动导入')}</li>
-          <li><span>3</span>{t('直接说你想怎么改')}</li>
+          <li><span>1</span>{t('复制风格提示词')}</li>
+          <li><span>2</span>{t('粘贴到 Claude Code / Codex')}</li>
+          <li><span>3</span>{t('说出你想创作的内容')}</li>
           {!createLocal && <li className="hub-detail-steps-guide"><a className="hub-text-link" href={href('/guide/#install')}>{t('安装指南')}</a></li>}
         </ol>
       </div>
@@ -126,9 +128,23 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         </div>}
         {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
         <div className="hub-detail-actions">
-          <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-detail-primary" onClick={() => void copy('agent', agentPrompt)}>
-            {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}
+          <Button data-telemetry-id="studio.community.detail.copy-style" className="hub-button hub-detail-primary" onClick={() => void copy('style', stylePrompt)}>
+            {copied === 'style' ? <Check size={16}/> : <Sparkles size={16}/>}{t(copied === 'style' ? '已复制风格提示词' : '以该风格继续创作')}
           </Button>
+          <Button variant="secondary" data-telemetry-id="studio.community.detail.copy-agent" className="hub-button" onClick={() => void copy('agent', agentPrompt)}>
+            {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制建工程提示词' : '使用该模板建立工程')}
+          </Button>
+          {!createLocal && <p className="hub-detail-install-hint" role={copied === 'style' || copied === 'agent' || copied === 'install' ? 'status' : undefined}>
+            <span>{t(copied === 'style' || copied === 'agent'
+              ? '已复制，粘贴到 Claude Code / Codex 即可开始。尚未安装 MotionHarness？'
+              : '需先在本地安装 MotionHarness，Agent 才能使用上述提示词。')}</span>
+            <span className="hub-detail-install-links">
+              <button type="button" className="hub-detail-inline-action" onClick={() => void copy('install', installPrompt)}>
+                {t(copied === 'install' ? '已复制安装指令' : '复制安装指令')}
+              </button>
+              <a href={href('/guide/#install')}>{t('安装指南')}</a>
+            </span>
+          </p>}
           {renderSecondary?.(template, refresh, loginHook)}
           {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
             <FolderPlus size={16}/>{t('创建本地工程并打开…')}
