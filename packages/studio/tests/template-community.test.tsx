@@ -61,7 +61,7 @@ it('places copy for Agent first, host secondary action next, and host extras las
   </CommunityProvider>);
   const copyAgent = await screen.findByRole('button', {name: '复制给 Agent'});
   const secondary = screen.getByRole('link', {name: 'secondary action'});
-  const download = screen.getByRole('button', {name: '登录后下载 .vmg'});
+  const download = screen.getByRole('button', {name: '下载原始模板 .vmg'});
   const extra = screen.getByRole('button', {name: 'extra action'});
   expect(secondary.getAttribute('href')).toBe('/edit/qXD96Wq4');
   expect(copyAgent.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

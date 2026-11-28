@@ -90,6 +90,6 @@ export function Experience<Preview extends RuntimePreview>({coverUrl, title, loa
   return <section className="hub-experience" aria-label={t('模板在线体验')}>
     {active ? <ActiveExperience load={load} onRuntime={onRuntime} stop={() => setActive(false)}/>
       : <div className="hub-experience-cover">{coverUrl && <img src={coverUrl} alt={title} referrerPolicy="no-referrer"/>}
-        <Button variant="framed" size="lg" data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t(login ? '登录后体验' : '开始体验')}</Button></div>}
+        <Button variant="framed" size="lg" data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t('开始体验')}</Button></div>}
   </section>;
 }

@@ -1,7 +1,8 @@
 import {useCallback, useState} from 'react';
-import {ArrowLeft, Bookmark, Check, Copy, Download, FolderPlus, LogIn, Share2} from 'lucide-react';
+import {ArrowLeft, Bookmark, Check, Copy, Download, FolderPlus, Share2} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
+import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
 import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {Experience} from './Experience.js';
@@ -12,7 +13,7 @@ import {fixedTemplateUrl, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
 import type {ReactNode} from 'react';
 
-type DetailExtension = (template: TemplateDetail, refresh: () => void) => ReactNode;
+type DetailExtension = (template: TemplateDetail, refresh: () => void, openLogin?: (returnTo?: string) => void) => ReactNode;
 
 /** undefined while the session loads; null when signed out. */
 export type DetailAccount = {userId?: string; identityKey?: string | number} | null | undefined;
@@ -20,10 +21,11 @@ export type DetailAccount = {userId?: string; identityKey?: string | number} | n
 function Detail({client, template, account, renderSecondary, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderSecondary?: DetailExtension; renderExtra?: DetailExtension; refresh: () => void}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
+  const detailPath = templateLink(template.id, template.versionNumber);
   const [copied, setCopied] = useState<'agent' | 'share' | null>(null);
   const [clipboardFallback, setClipboardFallback] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [login, setLogin] = useState(() => new URLSearchParams(location.search).has('error'));
+  const [loginReturnTo, setLoginReturnTo] = useState<string | null>(() => new URLSearchParams(location.search).has('error') ? detailPath : null);
   const [favorite, setFavorite] = useState<boolean | null>(null);
   const [runtime, setRuntime] = useState<RuntimePreview | null>(null);
   const operation = useOperation();
@@ -35,11 +37,12 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
   }, [account, client, template.id]));
   const load = useCallback((signal: AbortSignal) => client.experienceRuntime({templateId: template.id, versionId: template.versionId,
     sourceSha256: template.sourceSha256, manifestSha256: template.runtimeManifestSha256, signal}), [client, template]);
-  const requireLogin = account === null ? requestLogin ?? (() => setLogin(true)) : undefined;
-  if (login && account === null && renderLogin) {
-    return <><Button variant="link" data-telemetry-id="studio.community.detail.back-from-login" className="hub-text-link hub-back" onClick={() => setLogin(false)}><ArrowLeft size={14}/>{t('返回模板详情')}</Button>
-      {renderLogin(templateLink(template.id, template.versionNumber))}</>;
-  }
+  const openLogin = useCallback((returnTo = detailPath) => {
+    if (requestLogin) requestLogin();
+    else if (renderLogin) setLoginReturnTo(returnTo);
+  }, [detailPath, renderLogin, requestLogin]);
+  const requireLogin = account === null ? () => openLogin(detailPath) : undefined;
+
   async function download() {
     if (!account) return;
     setDownloadUrl(null);
@@ -66,6 +69,7 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
   const distinctAttribution = template.attribution && template.attribution !== template.author ? template.attribution : '';
   const favoriteLabel = t(saved ? '取消收藏' : '收藏模板');
   const shareLabel = t(copied === 'share' ? '公开链接已复制' : '分享此版本');
+  const loginOpen = Boolean(loginReturnTo && account === null && renderLogin);
 
   return <><a className="hub-text-link hub-back" href={href('/templates/')}><ArrowLeft size={14}/>{t('全部模板')}</a>
     <div className="hub-detail-layout"><CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
@@ -73,13 +77,13 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
         <div className="hub-detail-header">
           <div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
           <div className="hub-detail-header-actions">
-            <Button variant="ghost" size="icon-sm" data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-detail-icon-btn"
+            <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-detail-icon-btn"
               aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={saved}
               disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')}
-              onClick={requireLogin ?? (() => void toggleFavorite())}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'}/></Button>
-            <Button variant="ghost" size="icon-sm" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
+              onClick={requireLogin ?? (() => void toggleFavorite())}><Bookmark size={18} fill={saved ? 'currentColor' : 'none'}/></Button>
+            <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
               aria-label={shareLabel} title={shareLabel}
-              onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={15}/> : <Share2 size={15}/>}</Button>
+              onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={18}/> : <Share2 size={18}/>}</Button>
           </div>
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
@@ -100,21 +104,28 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
           <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-detail-primary" onClick={() => void copy('agent', agentPrompt)}>
             {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}
           </Button>
-          {renderSecondary?.(template, refresh)}
+          {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
           {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
             <FolderPlus size={16}/>{t('创建本地工程并打开…')}
           </Button>}
           <Button variant="outline" data-telemetry-id="studio.community.detail.download" className="hub-button hub-download" disabled={operation.pending || account === undefined} onClick={requireLogin ?? (() => void download())}>
-            {requireLogin ? <LogIn size={15}/> : <Download size={15}/>}{t(requireLogin ? '登录后下载' : '下载原始模板')} <span>.vmg</span>
+            <Download size={15}/>{t('下载原始模板')} <span>.vmg</span>
           </Button>
         </div>
         {clipboardFallback && <label className="hub-clipboard-fallback">{t('浏览器未能复制，请手动复制以下内容。')}<Textarea data-telemetry-id="studio.community.detail.clipboard-fallback" readOnly value={clipboardFallback} onFocus={event => event.target.select()}/></label>}
         {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
         {account && favorites.resource.kind === 'error' && <ErrorNotice error={favorites.resource.error} retry={favorites.reload}/>}
         {operation.error != null && <ErrorNotice error={operation.error}/>}
-        {renderExtra?.(template, refresh)}
+        {renderExtra?.(template, refresh, account === null ? openLogin : undefined)}
       </aside></CornerFrame>
-    </div></>;
+    </div>
+    {renderLogin && <Dialog open={loginOpen} onOpenChange={open => { if (!open) setLoginReturnTo(null); }}>
+      <CornerFrame asChild tone="neutral" surface><DialogContent className="hub-login-dialog" closeLabel={t('关闭')}>
+        <DialogTitle className="sr-only">{t('登录后继续')}</DialogTitle>
+        <DialogDescription className="sr-only">{t('登录你的 MotionHarness 账户以继续操作。')}</DialogDescription>
+        {loginReturnTo && renderLogin(loginReturnTo)}
+      </DialogContent></CornerFrame>
+    </Dialog>}</>;
 }
 
 /** `renderSecondary` places a host action right below the primary Agent handoff; `renderExtra` appends host tools at the bottom. */
