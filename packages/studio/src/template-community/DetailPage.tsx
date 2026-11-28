@@ -18,7 +18,16 @@ type DetailExtension = (template: TemplateDetail, refresh: () => void, openLogin
 /** undefined while the session loads; null when signed out. */
 export type DetailAccount = {userId?: string; identityKey?: string | number} | null | undefined;
 
-function Detail({client, template, account, renderSecondary, renderExtra, refresh}: {client: CommunityClient; template: TemplateDetail; account: DetailAccount; renderSecondary?: DetailExtension; renderExtra?: DetailExtension; refresh: () => void}) {
+function Detail({client, template, account, renderMeta, renderSecondary, renderExtra, renderFooter, refresh}: {
+  client: CommunityClient;
+  template: TemplateDetail;
+  account: DetailAccount;
+  renderMeta?: DetailExtension;
+  renderSecondary?: DetailExtension;
+  renderExtra?: DetailExtension;
+  renderFooter?: DetailExtension;
+  refresh: () => void;
+}) {
   const {t, siteOrigin, href, renderLogin, requestLogin, createLocal} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
   const detailPath = templateLink(template.id, template.versionNumber);
@@ -53,7 +62,11 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
       saveDownload(grant.url, template.versionId);
     }
   }
-  const saved = favorite ?? (favorites.resource.kind === 'ready' && favorites.resource.value);
+  const initialSaved = favorites.resource.kind === 'ready' && favorites.resource.value;
+  const saved = favorite ?? initialSaved;
+  const baseFavoriteCount = typeof template.favoriteCount === 'number' ? template.favoriteCount : undefined;
+  const favoriteDelta = favorite === null ? 0 : (favorite ? 1 : 0) - (initialSaved ? 1 : 0);
+  const favoriteCount = baseFavoriteCount !== undefined ? Math.max(0, baseFavoriteCount + favoriteDelta) : undefined;
   async function toggleFavorite() {
     if (!account) return;
     const next = await operation.run(`favorite:${template.id}:${!saved}`, (signal, idempotencyKey) => client.favorite(template.id, !saved, {idempotencyKey, signal}));
@@ -70,17 +83,28 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
   const favoriteLabel = t(saved ? '取消收藏' : '收藏模板');
   const shareLabel = t(copied === 'share' ? '公开链接已复制' : '分享此版本');
   const loginOpen = Boolean(loginReturnTo && account === null && renderLogin);
+  const loginHook = account === null ? openLogin : undefined;
 
   return <><a className="hub-text-link hub-back" href={href('/templates/')}><ArrowLeft size={14}/>{t('全部模板')}</a>
-    <div className="hub-detail-layout"><CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
+    <div className="hub-detail-layout">
+      <div className="hub-detail-stage">
+        <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
+        <ol className="hub-detail-steps" aria-label={t('使用步骤')}>
+          <li><span>1</span>{t('复制给 Agent')}</li>
+          <li><span>2</span>{t('粘贴到 Claude Code / Codex 自动导入')}</li>
+          <li><span>3</span>{t('直接说你想怎么改')}</li>
+          {!createLocal && <li className="hub-detail-steps-guide"><a className="hub-text-link" href={href('/guide/#install')}>{t('安装指南')}</a></li>}
+        </ol>
+      </div>
       <CornerFrame asChild tone="neutral" surface><aside className="hub-detail-info">
         <div className="hub-detail-header">
           <div className="hub-detail-version"><TypeBadge type={template.projectType}/><span>v{template.versionNumber}</span></div>
           <div className="hub-detail-header-actions">
-            <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.toggle-favorite" className="hub-detail-icon-btn"
+            <Button variant="outline" size={favoriteCount ? 'sm' : 'icon'} data-telemetry-id="studio.community.detail.toggle-favorite"
+              className={favoriteCount ? 'hub-detail-icon-btn hub-detail-favorite-count' : 'hub-detail-icon-btn'}
               aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={saved}
               disabled={operation.pending || account === undefined || (!!account && favorite === null && favorites.resource.kind !== 'ready')}
-              onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/></Button>
+              onClick={requireLogin ?? (() => void toggleFavorite())}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/>{favoriteCount ? <span>{favoriteCount}</span> : null}</Button>
             <Button variant="outline" size="icon" data-telemetry-id="studio.community.detail.copy-link" className="hub-detail-icon-btn"
               aria-label={shareLabel} title={shareLabel}
               onClick={() => void copy('share', fixedUrl)}>{copied === 'share' ? <Check size={18}/> : <Share2 size={18}/>}</Button>
@@ -88,6 +112,7 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
         <div className="hub-detail-meta">
+          {renderMeta?.(template, refresh, loginHook)}
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
           <code>{template.versionId}</code>
@@ -104,7 +129,7 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
           <Button data-telemetry-id="studio.community.detail.copy-agent" className="hub-button hub-detail-primary" onClick={() => void copy('agent', agentPrompt)}>
             {copied === 'agent' ? <Check size={16}/> : <Copy size={16}/>}{t(copied === 'agent' ? '已复制给 Agent' : '复制给 Agent')}
           </Button>
-          {renderSecondary?.(template, refresh, account === null ? openLogin : undefined)}
+          {renderSecondary?.(template, refresh, loginHook)}
           {createLocal && <Button variant="outline" data-telemetry-id="studio.community.detail.create-local" className="hub-button" onClick={() => createLocal({link: fixedUrl, versionId: template.versionId})}>
             <FolderPlus size={16}/>{t('创建本地工程并打开…')}
           </Button>}
@@ -116,9 +141,10 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
         {downloadUrl && <p className="hub-muted" role="status">{t('下载链接已准备好。')} <a href={downloadUrl} rel="noreferrer" referrerPolicy="no-referrer">{t('重新打开下载')}</a></p>}
         {account && favorites.resource.kind === 'error' && <ErrorNotice error={favorites.resource.error} retry={favorites.reload}/>}
         {operation.error != null && <ErrorNotice error={operation.error}/>}
-        {renderExtra?.(template, refresh, account === null ? openLogin : undefined)}
+        {renderExtra?.(template, refresh, loginHook)}
       </aside></CornerFrame>
     </div>
+    {renderFooter?.(template, refresh, loginHook)}
     {renderLogin && <Dialog open={loginOpen} onOpenChange={open => { if (!open) setLoginReturnTo(null); }}>
       <CornerFrame asChild tone="neutral" surface><DialogContent className="hub-login-dialog" closeLabel={t('关闭')}>
         <DialogTitle className="sr-only">{t('登录后继续')}</DialogTitle>
@@ -129,9 +155,18 @@ function Detail({client, template, account, renderSecondary, renderExtra, refres
 }
 
 /** `renderSecondary` places a host action right below the primary Agent handoff; `renderExtra` appends host tools at the bottom. */
-export function DetailPage({client, templateId, versionId, account, renderSecondary, renderExtra}: {client: CommunityClient; templateId: string; versionId?: string; account: DetailAccount; renderSecondary?: DetailExtension; renderExtra?: DetailExtension}) {
+export function DetailPage({client, templateId, versionId, account, renderMeta, renderSecondary, renderExtra, renderFooter}: {
+  client: CommunityClient;
+  templateId: string;
+  versionId?: string;
+  account: DetailAccount;
+  renderMeta?: DetailExtension;
+  renderSecondary?: DetailExtension;
+  renderExtra?: DetailExtension;
+  renderFooter?: DetailExtension;
+}) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
   if (resource.kind === 'loading') return <Loading/>;
   if (resource.kind === 'error') return <ErrorNotice error={resource.error} retry={reload}/>;
-  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderSecondary={renderSecondary} renderExtra={renderExtra} refresh={reload}/>;
+  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderMeta={renderMeta} renderSecondary={renderSecondary} renderExtra={renderExtra} renderFooter={renderFooter} refresh={reload}/>;
 }

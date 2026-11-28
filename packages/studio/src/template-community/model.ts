@@ -25,6 +25,7 @@ export interface TemplateDetail extends TemplateCard {
   runtimeManifestSha256: string;
   latestVersionId?: string;
   studioAvailable?: boolean;
+  favoriteCount?: number;
 }
 
 export interface RuntimePreview {
