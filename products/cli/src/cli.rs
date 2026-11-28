@@ -47,7 +47,7 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
-    if matches!(name, "no-browser" | "first-install" | "new-attempt") { return true; }
+    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
@@ -110,7 +110,11 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--artifacts?", "--title", "--license?", "--description?", "--attribution?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a local Hub build archive for human review. Use --artifacts with the runtime output directory. Requires mh auth login" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
+    Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--no-open?", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub browse", command:"hub", prefix:"browse", fields:&["--query?", "--category?", "--featured?", "--project-type?", "--sort?", "--limit?", "--covers-dir?", "--server?"], about:"Browse published Motion Hub templates with concise summaries and optional cover downloads" },
+    #[cfg(feature = "auth")]
+    Spec { path:"hub preview", command:"hub", prefix:"preview", fields:&["input", "--times?", "--contact-sheet?", "--columns?", "--output-dir", "--server?"], about:"Capture reference frames directly from a template's prebuilt online preview runtime" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft create", command:"publish", prefix:"create", fields:&["@"], about:"Create a resumable draft linked to an editable project directory" },
     #[cfg(feature = "auth")]
@@ -717,8 +721,8 @@ const SPECS: &[Spec] = &[
         path: "skill",
         command: "skill",
         prefix: "",
-        fields: &["--reference?", "--section?", "--symbol?", "--list?"],
-        about: "Read the bundled Agent guide",
+        fields: &["--name?", "--reference?", "--section?", "--symbol?", "--list?"],
+        about: "Read a bundled Agent guide",
     },
     Spec {
         path: "doctor",
@@ -816,10 +820,21 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
             command = command.mut_arg("seconds", |arg| arg.allow_hyphen_values(true).help("Finite, non-negative project time in seconds"));
         }
     }
+    if spec.path == "hub preview" {
+        command = command
+            .mut_arg("columns", |arg| arg.requires("contact-sheet").help("Contact sheet columns (1–8, default 3)"))
+            .mut_arg("times", |arg| arg.help("JSON array of project seconds; omit to sample 5 interior frames automatically"));
+    }
     if spec.path == "skill" {
-        command = command.mut_arg("reference", |arg| arg.value_parser(crate::skill::ReferenceParser).help("Canonical guide name; use --list for names and sections"))
+        let name_help = if cfg!(feature = "auth") {
+            "Skill name (default: mh-author; use mh-style for template style selection)"
+        } else {
+            "Skill name (default: mh-author)"
+        };
+        command = command.mut_arg("name", |arg| arg.conflicts_with("symbol").help(name_help))
+            .mut_arg("reference", |arg| arg.value_parser(crate::skill::ReferenceParser).help("Canonical guide name; use --list for names and sections"))
             .mut_arg("section", |arg| arg.help("Read one heading and its subsections; use --list for available headings"))
-            .mut_arg("symbol", |arg| arg.conflicts_with_all(["reference", "section", "list"]).help("Read an installed SDK symbol, e.g. TrimPath or field.table; * lists public symbols"))
+            .mut_arg("symbol", |arg| arg.conflicts_with_all(["name", "reference", "section", "list"]).help("Read an installed SDK symbol, e.g. TrimPath or field.table; * lists public symbols"))
             .mut_arg("list", |arg| arg.conflicts_with_all(["reference", "section", "symbol"]).help("List guide names, headings and executable commands"));
     }
     if standard {
@@ -844,7 +859,7 @@ fn group_description(path: &str) -> &'static str {
         #[cfg(feature = "auth")]
         "auth" => "Authorize, inspect and revoke this CLI's MotionHarness account access",
         #[cfg(feature = "auth")]
-        "hub" => "Submit templates to the MotionHarness template community and track their review",
+        "hub" => "Browse, preview, import and submit templates in the MotionHarness template community",
         "asset" => "Import, bind, inspect and organize original assets",
         "audio" => "Pro sound instances; Standard declares audio in mh.json",
         "camera" => "Edit the output camera",
@@ -1225,7 +1240,9 @@ pub fn run(raw: &[OsString]) -> Result<()> {
                 }
                 let reference = matches.get_one::<crate::skill::Reference>("reference").copied();
                 return output(&crate::skill::read(
-                    std::path::Path::new(project), reference,
+                    std::path::Path::new(project),
+                    matches.get_one::<String>("name").map(String::as_str),
+                    reference,
                     matches.get_one::<String>("section").map(String::as_str), matches.get_flag("list"), deadline,
                 )?);
             }

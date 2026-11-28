@@ -740,6 +740,246 @@ fn build(matches: &ArgMatches) -> Result<()> {
     crate::cli::output(&result)
 }
 
+fn summarize_text(raw: &str, max_chars: usize) -> String {
+    let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let prefix: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
+}
+
+fn fixed_link(site: &Url, template_id: &str, version_id: &str) -> String {
+    format!(
+        "{}/templates/t/{template_id}?version={version_id}",
+        site.as_str().trim_end_matches('/')
+    )
+}
+
+fn resolve_template_target(hub: &Hub, input: &str) -> Result<(String, String)> {
+    if input.starts_with("http://") || input.starts_with("https://") {
+        return fixed_template(input);
+    }
+    let path = template_path(input, None)?;
+    let detail = hub.get(&path)?;
+    let id = detail["id"]
+        .as_str()
+        .filter(|s| valid_public_id(s))
+        .context("Template ID missing from catalog detail")?;
+    let version = detail["currentVersionId"]
+        .as_str()
+        .filter(|s| valid_public_id(s))
+        .context("Template currentVersionId missing from catalog detail")?;
+    Ok((id.to_owned(), version.to_owned()))
+}
+
+fn cover_extension(content_type: Option<&str>) -> &'static str {
+    let mime = content_type
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    match mime.as_str() {
+        "image/webp" => "webp",
+        "image/jpeg" | "image/jpg" => "jpg",
+        _ => "png",
+    }
+}
+
+fn download_cover(url: &str, dir: &Path, stem: &str) -> Result<PathBuf> {
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(15))
+        .timeout_connect(Duration::from_secs(5))
+        .build();
+    let mut current = upload_url(url)?;
+    let mut hops = 0u8;
+    let response = loop {
+        let res = agent.get(current.as_str()).call().context("Download template cover")?;
+        if matches!(res.status(), 301 | 302 | 307 | 308) {
+            ensure!(hops < 2, "Cover download exceeded redirect limit");
+            let location = res.header("location").context("Cover redirect missing Location header")?;
+            let next = current.join(location).context("Invalid cover redirect URL")?;
+            current = upload_url(next.as_str())?;
+            hops += 1;
+            continue;
+        }
+        break res;
+    };
+    ensure!(response.status() == 200, "Cover download returned HTTP {}", response.status());
+    let ext = cover_extension(response.header("content-type"));
+    const MAX_COVER: u64 = 10 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(MAX_COVER + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= MAX_COVER, "Cover image exceeds 10 MB limit");
+    let destination = dir.join(format!("{stem}.{ext}"));
+    crate::host::files::atomic_write(&destination, &bytes)?;
+    Ok(destination)
+}
+
+fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
+    let limit = match matches.get_one::<String>("limit") {
+        Some(raw) => {
+            let n: u32 = raw.parse().context("--limit must be an integer from 1 to 32")?;
+            ensure!((1..=32).contains(&n), "--limit must be between 1 and 32");
+            n
+        }
+        None => 8,
+    };
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("limit", &limit.to_string());
+    if let Some(q) = matches.get_one::<String>("query").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("q", q.trim());
+    }
+    if let Some(category) = matches.get_one::<String>("category").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("category", category.trim());
+    }
+    if matches.get_flag("featured") {
+        query.append_pair("featured", "true");
+    }
+    if let Some(kind) = matches.get_one::<String>("project-type").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("projectType", kind.trim());
+    }
+    if let Some(sort) = matches.get_one::<String>("sort").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("sort", sort.trim());
+    }
+    let catalog = hub.get(&format!("templates?{}", query.finish()))?;
+    let categories: Vec<String> = hub
+        .get("capabilities")
+        .ok()
+        .and_then(|caps| caps["categories"].as_array().cloned())
+        .map(|arr| {
+            arr.into_iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let site_origin = site()?;
+    let covers_dir = matches.get_one::<String>("covers-dir").map(|raw| {
+        let p = PathBuf::from(raw);
+        if p.is_absolute() { p } else { std::env::current_dir().unwrap_or_default().join(p) }
+    });
+    if let Some(dir) = &covers_dir {
+        fs::create_dir_all(dir)
+            .with_context(|| format!("Create covers directory {}", dir.display()))?;
+    }
+
+    let raw_items = catalog["items"].as_array().cloned().unwrap_or_default();
+    let mut items = Vec::with_capacity(raw_items.len());
+    for (index, item) in raw_items.iter().enumerate() {
+        let Some(id) = item["id"].as_str().filter(|s| valid_public_id(s)) else { continue; };
+        let Some(version_id) = item["currentVersionId"].as_str().filter(|s| valid_public_id(s)) else { continue; };
+        let version = &item["version"];
+        let title = version["title"].as_str().unwrap_or_default();
+        let description = version["description"].as_str().unwrap_or_default();
+        let category = item["category"]
+            .as_str()
+            .or_else(|| version["category"].as_str())
+            .unwrap_or("other");
+        let project_type = version["projectType"].as_str();
+        let featured = item["featured"].as_bool().unwrap_or(false);
+        let cover_url = item["coverUrl"].as_str().unwrap_or_default();
+        let link = fixed_link(&site_origin, id, version_id);
+        let mut entry = json!({
+            "id": id,
+            "versionId": version_id,
+            "title": title,
+            "summary": summarize_text(description, 160),
+            "category": category,
+            "projectType": project_type,
+            "featured": featured,
+            "coverUrl": cover_url,
+            "fixedLink": link,
+        });
+        if let (Some(dir), false) = (&covers_dir, cover_url.is_empty()) {
+            let stem = format!("{:02}-{id}", index + 1);
+            match download_cover(cover_url, dir, &stem) {
+                Ok(target) => entry["coverFile"] = json!(crate::host::files::display_path(&target)),
+                Err(error) => entry["coverError"] = json!(format!("{error:#}")),
+            }
+        }
+        items.push(entry);
+    }
+
+    let mut response = json!({
+        "categories": categories,
+        "items": items,
+        "nextCursor": catalog["nextCursor"],
+    });
+    if let Some(dir) = &covers_dir {
+        response["coversDir"] = json!(crate::host::files::display_path(dir));
+    }
+    crate::cli::output(&response)
+}
+
+fn preview_template(hub: &Hub, matches: &ArgMatches) -> Result<()> {
+    let input = matches.get_one::<String>("input").unwrap();
+    let (template_id, version_id) = resolve_template_target(hub, input)?;
+    let site_origin = site()?;
+    let link = fixed_link(&site_origin, &template_id, &version_id);
+    let route = template_path(&template_id, Some(&version_id))?;
+    let columns = match matches.get_one::<String>("columns") {
+        Some(raw) => raw.parse::<u64>().context("--columns must be an integer from 1 to 8")?,
+        None => 3,
+    };
+    let output_dir = PathBuf::from(matches.get_one::<String>("output-dir").unwrap());
+    let output_dir = if output_dir.is_absolute() {
+        output_dir
+    } else {
+        std::env::current_dir()?.join(output_dir)
+    };
+    let receipt = crate::hub_preview::run(
+        crate::hub_preview::CaptureRequest {
+            template_id: &template_id,
+            version_id: &version_id,
+            fixed_link: &link,
+            raw_times: matches.get_one::<String>("times").map(String::as_str),
+            contact_sheet: matches.get_flag("contact-sheet"),
+            columns,
+            output_dir: &output_dir,
+        },
+        |studio_origin| {
+            let result = hub.call_with_studio_origin(
+                "GET",
+                &format!("{route}/runtime"),
+                None,
+                None,
+                Some(studio_origin),
+            )?;
+            let entry = upload_url(
+                result["entryUrl"]
+                    .as_str()
+                    .context("Preview entry address missing")?,
+            )?;
+            let base = upload_url(
+                result["baseUrl"]
+                    .as_str()
+                    .context("Preview base address missing")?,
+            )?;
+            let local_origin = Url::parse(studio_origin)?;
+            let site_url = site()?;
+            ensure!(
+                base.origin() == entry.origin()
+                    && entry.origin() != hub.server.origin()
+                    && entry.origin() != site_url.origin()
+                    && entry.origin() != local_origin.origin(),
+                "Preview must run on its isolated origin"
+            );
+            hub.check_credential()?;
+            Ok(result)
+        },
+    )?;
+    crate::cli::output(&receipt)
+}
+
 pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
     if command == "build" {
         return build(matches);
@@ -747,14 +987,18 @@ pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
     let hub = Hub::open(matches)?;
     let id = || submission_path(matches.get_one::<String>("submission").unwrap());
     match command {
+        "browse" => browse(&hub, matches),
+        "preview" => preview_template(&hub, matches),
         "import" => {
             let destination = PathBuf::from(matches.get_one::<String>("directory").unwrap());
             let destination = if destination.is_absolute() { destination } else { std::env::current_dir()?.join(destination) };
             let mut receipt = import_files(&hub, matches.get_one::<String>("input").unwrap(), &destination)?;
-            let open = crate::host::daemon::ensure().and_then(|daemon| crate::host::daemon::request(&daemon, "POST", "/daemon/sessions/open", Some(json!({"directory":receipt["directory"],"autoBrowser":std::env::var("MH_NO_BROWSER").as_deref()!=Ok("1")}))));
-            match open {
-                Ok(open) => { receipt["studioUrl"] = open["url"].clone(); receipt["browser"] = open["browser"].clone(); }
-                Err(error) => { receipt["openError"] = json!(format!("{error:#}")); receipt["next"] = json!("Open the imported project with mh open --project <directory>."); }
+            if !matches.get_flag("no-open") {
+                let open = crate::host::daemon::ensure().and_then(|daemon| crate::host::daemon::request(&daemon, "POST", "/daemon/sessions/open", Some(json!({"directory":receipt["directory"],"autoBrowser":std::env::var("MH_NO_BROWSER").as_deref()!=Ok("1")}))));
+                match open {
+                    Ok(open) => { receipt["studioUrl"] = open["url"].clone(); receipt["browser"] = open["browser"].clone(); }
+                    Err(error) => { receipt["openError"] = json!(format!("{error:#}")); receipt["next"] = json!("Open the imported project with mh open --project <directory>."); }
+                }
             }
             crate::cli::output(&receipt)
         }
@@ -805,6 +1049,18 @@ mod tests {
         assert!(template_path(old, None).is_err());
         assert!(template_path("qXD96Wq4", Some(old)).is_err());
         assert!(template_path("qXD96Wq4", Some("0")).is_err());
+    }
+    #[test]
+    fn summarize_text_collapses_whitespace_and_truncates() {
+        assert_eq!(summarize_text("  hello \n  world  ", 20), "hello world");
+        assert_eq!(summarize_text("abcdef", 4), "abcd…");
+    }
+    #[test]
+    fn fixed_link_builds_canonical_version_url() {
+        let origin = Url::parse("https://motionharness.top/").unwrap();
+        let link = fixed_link(&origin, "qXD96Wq4", "R9ipT3mn");
+        assert_eq!(link, "https://motionharness.top/templates/t/qXD96Wq4?version=R9ipT3mn");
+        assert_eq!(fixed_path(&link, &origin).unwrap(), "templates/qXD96Wq4/versions/R9ipT3mn");
     }
     #[test]
     fn only_vmg_files_are_submitted() {

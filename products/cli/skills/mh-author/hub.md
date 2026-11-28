@@ -142,5 +142,4 @@ Errors print `{"error","message"}` on stderr and exit non-zero.
 
 ## Other commands
 
-`mh hub status <id>` and `mh hub list` read submissions. Review, withdrawal and roles
-are website-only.
+`mh hub browse` lists published templates with concise summaries and optional cover downloads (`--covers-dir`), `mh hub preview <template-or-link>` captures reference frames directly from the online runtime (`--contact-sheet`), and `mh hub import --no-open` unpacks a fixed version without opening Studio. `mh hub status <id>` and `mh hub list` read submissions. Review, withdrawal and roles are website-only.

@@ -17,13 +17,17 @@ Standard-to-Pro request, read `mh skill --reference conversion`.
 
 After the installation check passes, tell the user in the current chat that
 MotionHarness is ready and that Studio is the editor that opens their project in
-a browser. If they only asked to install, tell them they can ask you here to open
-an existing project or describe what they want to do. If they already gave you a
-task, continue with it. Once the project is open, send a short follow-up saying
-where to see it and what they can do next. Use the user's language and your own
-words; give only the step that applies now.
+a browser. If they only asked to install, tell them they can ask you here to
+open an existing project or describe what they want to do. If they already gave
+you a task, continue with it. Once the project is open, send a short follow-up
+saying where to see it and what they can do next. Use the user's language and
+your own words; give only the step that applies now.
+
+Also mention briefly that signing in to a MotionHarness account unlocks the template library and lets new projects automatically reference template styles (`mh-style`).
 
 ## Scene
+
+When starting a new project without a specified visual style, reference asset or template link—or when the user asks to browse or switch styles—read `mh skill --name mh-style` first (skip when editing an existing project, when a style is already specified, or when offline/not signed in on an automatic check).
 
 Create a Standard scene with `mh new <directory>`, then edit `mh.json` and `src/scene.js`
 using HTML/CSS/JS, Canvas, SVG, Three.js or a framework. `width`/`height` are logical
