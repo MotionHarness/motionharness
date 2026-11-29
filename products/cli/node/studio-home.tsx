@@ -1,7 +1,7 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, BookOpen, ChevronRight, ClipboardList, Cloud, FileInput, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload, UserRound } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronRight, ClipboardList, Cloud, FileInput, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload } from 'lucide-react';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
@@ -21,6 +21,8 @@ import {
 } from './studio-home-client.js';
 import { Publishing } from './studio-home-publish.js';
 import { StudioSubmissionsPage } from './studio-home-submissions.js';
+import { CloudReview } from './studio-home-cloud.js';
+import { StudioHubAccount } from './studio-hub-account.js';
 
 function RecentProjectThumbnail({src}: {src?: string}) {
   const [failed, setFailed] = useState(false);
@@ -35,7 +37,7 @@ function existingProjectAgentPrompt(copy:Copy, link:string, directory:string) {
     `Please work in this existing MotionHarness project directory:\n${directory}\nTemplate version: ${link}`);
 }
 
-type Tab = 'home'|'community'|'favorites'|'publish'|'submissions';
+type Tab = 'home'|'community'|'favorites'|'publish'|'submissions'|'cloud';
 const signedOut:Auth = {status:'signed_out'};
 const normalizeHandoff = (value?: Partial<Handoff> | null): Handoff => ({
   templateId: typeof value?.templateId === 'string' ? value.templateId : '',
@@ -48,7 +50,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const nowQuery = () => new URLSearchParams(location.search);
 const selectedTab = (query: URLSearchParams) => {
   const requested = query.get('tab');
-  return requested==='community'||requested==='favorites'||requested==='publish'||requested==='submissions' ? requested : 'home';
+  return requested==='community'||requested==='favorites'||requested==='publish'||requested==='submissions'||requested==='cloud' ? requested : 'home';
 };
 const openLocal = (value:string) => location.assign(localUrl(value));
 
@@ -291,7 +293,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
     }
   },[pendingTemplateImport,scope.accountId,scope.credentialId,tab,templateId,versionId]);
 
-  const accountLabel = auth.user?.displayName || auth.user?.id || copy('登录 / 注册','Sign in / Sign up');
   const motionHub = enabled && tab !== 'home';
   useEffect(() => { document.title = motionHub ? 'Motion Hub' : 'MotionHarness Studio'; }, [motionHub]);
   return <StudioChrome className="mh-home">
@@ -307,8 +308,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         }))}/>
       <div className="home-actions home-top-actions">
         <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
-        {enabled&&<CornerFrame asChild active><Button data-telemetry-id="studio.home.account" variant="ghost" size="lg"
-          onClick={accountClick} aria-label={accountLabel}><UserRound size={16} aria-hidden="true"/><span>{accountLabel}</span></Button></CornerFrame>}
+        {enabled&&<StudioHubAccount home={location.href}/>}
       </div>
     </div></header>
     <main className={showingCommunity?'home-main home-main--community':'home-main'}>
@@ -316,6 +316,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       {loadError && <p role="alert">{loadError} <Button data-telemetry-id="studio.home.retry-state" onClick={()=>setLoading(loading+1)}>{copy('重试','Retry')}</Button></p>}
       {tutorialBusy && <p role="status">{copy('正在准备独立的教程工程…','Preparing a separate tutorial project…')}</p>}
       {tutorialError && <p className="home-band home-error" role="alert">{tutorialError} <Button data-telemetry-id="studio.home.retry-tutorial" onClick={()=>void runTutorial()}>{copy('重试打开教程','Retry opening the tutorial')}</Button></p>}
+      {state&&enabled&&tab==='cloud'&&<CloudReview request={request} draftId={draftId} copy={copy} site={site} back={()=>switchTab('home')}/>}
       {state && (tab==='home'||!enabled) && <section className="home-stack home-recent">
         <header className="home-heading"><div><h1>{copy('最近工程','Recent projects')}</h1>
         <p>{enabled?copy('打开本机工程，或从社区模板开始。','Open a local project or start with a community template.'):copy('打开本机工程。','Open a local project.')}</p></div>

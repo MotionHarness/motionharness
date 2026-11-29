@@ -47,6 +47,9 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .home-top-actions { flex-wrap: nowrap; justify-self: end; }
 .home-top-actions [data-slot="button"] { min-width: 0; }
 .home-top-actions [data-slot="button"] span { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-top-actions .studio-hub-account { position: relative; width: var(--mh-ui-control-height); min-width: var(--mh-ui-control-height); padding: 0; color: var(--hub-ink); }
+.home-top-actions .studio-hub-account-avatar { width: 17px; height: 17px; border-radius: 50%; object-fit: cover; }
+.home-top-actions .studio-hub-account-menu[data-slot="dropdown-menu-content"] { width: min(294px, calc(100vw - 16px)); max-height: min(420px, 75dvh, var(--radix-dropdown-menu-content-available-height, 75dvh)); overflow-y: auto; }
 .home-main {
   width: min(var(--home-width), 100%);
   margin-inline: auto;
@@ -117,6 +120,19 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 }
 .home-project-thumbnail { color: var(--hub-quiet); }
 .home-path { overflow-wrap: anywhere; font: 12px/1.55 var(--hub-mono); }
+.cloud-review-grid { align-items: start; }
+.cloud-review-facts { display: grid; gap: 8px; margin: 0; padding-top: 4px; border-top: 1px solid var(--hub-line); }
+.cloud-review-facts div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--hub-quiet); font-size: 12px; }
+.cloud-review-facts dt { display: flex; align-items: center; gap: 6px; }
+.cloud-review-facts dd { margin: 0; color: var(--hub-ink); font-family: var(--hub-mono); }
+.cloud-review-share { display: flex; align-items: center; gap: 8px; }
+.cloud-review-share input { min-width: 0; flex: 1; height: 34px; padding: 0 10px; border: 1px solid var(--hub-line); border-radius: var(--mh-ui-control-radius); background: var(--hub-well); color: var(--hub-ink); font: 11px/1 var(--hub-mono); }
+.cloud-review-markers { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.cloud-review-markers li { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px; border: 1px solid var(--hub-line); border-radius: var(--mh-ui-frame-radius); background: var(--hub-well); font-size: 12px; }
+.cloud-review-markers strong { color: var(--hub-accent-hot); font-family: var(--hub-mono); }
+.cloud-review-markers span { min-width: 0; overflow-wrap: anywhere; }
+.cloud-review-empty { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; border: 1px dashed var(--hub-edge); border-radius: var(--mh-ui-frame-radius); color: var(--hub-quiet); text-align: center; }
+.cloud-review-empty svg { color: var(--hub-accent-hot); }
 
 .publish-index-grid, .publish-grid { display: grid; gap: 16px; align-items: start; }
 .publish-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }

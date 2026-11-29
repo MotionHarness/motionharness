@@ -411,6 +411,28 @@ impl Manager {
                 }
                 receipt
             }
+            #[cfg(feature = "auth")]
+            action if action.starts_with("cloud/") => {
+                let operation = action.trim_start_matches("cloud/").to_owned();
+                let request = input.clone();
+                let result = self.operations.spawn_blocking(move || {
+                    let draft = crate::publish::simple("get", &json!({"id":request["id"]}))?;
+                    let directory = PathBuf::from(domain::string(&draft["directory"])?);
+                    let result = match operation.as_str() {
+                        "status" => crate::cloud::studio_status(&directory)?,
+                        "push" => crate::cloud::studio_push(&directory, request["server"].as_str().map(str::to_owned))?,
+                        "pull" => crate::cloud::studio_pull(&directory)?,
+                        "share" => {
+                            let action = request["action"].as_str().unwrap_or("create");
+                            let comments = request["comments"].as_str();
+                            crate::cloud::studio_share(&directory, action, comments)?
+                        }
+                        _ => bail!("Unknown cloud action"),
+                    };
+                    Ok::<_, anyhow::Error>(result)
+                }).await??;
+                result
+            }
             _ => bail!("Unknown Studio homepage action"),
         };
         StudioAddress::receipt(&mut output, &self.origin, &origin);

@@ -823,7 +823,7 @@ impl Session {
         if self.cancel.is_cancelled() {
             bail!("Session is closing");
         }
-        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/project/pick-path" | "/api/studio/publish/create") {
+        if self.tutorial_directory.is_some() && matches!(path, "/api/agent-sync" | "/api/project/launch" | "/api/project/pick-path" | "/api/studio/publish/create" | "/api/studio/cloud/create") {
             bail!("Practice actions stay in the tutorial");
         }
         if self.is_publication_preview() && request.method() == "POST" &&
@@ -1143,6 +1143,14 @@ impl Session {
                 let _guard = self.mutation.lock().await;
                 let result = tokio::task::spawn_blocking(move || crate::publish::create(&root, true)).await??;
                 return Ok(Json(json!({"homeUrl":format!("{}?tab=publish&draft={}",manager.home_url_at(origin),result["id"].as_str().unwrap())})).into_response());
+            }
+            #[cfg(feature = "auth")]
+            if path == "/api/studio/cloud/create" {
+                let manager = self.manager.upgrade().context("Daemon is stopping")?;
+                let root = self.root.clone();
+                let _guard = self.mutation.lock().await;
+                let result = tokio::task::spawn_blocking(move || crate::publish::create(&root, false)).await??;
+                return Ok(Json(json!({"homeUrl":format!("{}?tab=cloud&draft={}",manager.home_url_at(origin),result["id"].as_str().unwrap())})).into_response());
             }
             if path == "/api/project/launch" {
                 let manager = self.manager.upgrade().context("Daemon is stopping")?;

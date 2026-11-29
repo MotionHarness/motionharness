@@ -56,15 +56,16 @@ export interface StandardStudioOptions {
 
 type Local={
   api:string;base:string;stableEntry?:string;telemetry?:StudioTelemetryController;stopTelemetry():void;
-  renderTopbarActions?(context:{busy:boolean;publishProject?():Promise<void>}):ReactNode;
+  renderTopbarActions?(context:{busy:boolean;publishProject?():Promise<void>;cloudReviewProject?():Promise<void>}):ReactNode;
   renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void;prepare():Promise<void>})=>ReactNode;
   createPublisher?:(request:StudioRequest,navigate:(url:string)=>void)=>((prepare:()=>Promise<void>)=>Promise<void>)|undefined;
+  createCloudReviewer?:(request:StudioRequest,navigate:(url:string)=>void)=>((prepare:()=>Promise<void>)=>Promise<void>)|undefined;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
 
 /** Local CLI entry: the page's project host, direct runtime and full feature set. */
-export async function mountStandardStudio(options:{config:StandardConfig;buildId:string;topbarActions?:Local['renderTopbarActions']}&Pick<StandardStudioOptions,'features'|'notice'>,renderHostActions?:Local['renderHostActions'],createPublisher?:Local['createPublisher']){
+export async function mountStandardStudio(options:{config:StandardConfig;buildId:string;topbarActions?:Local['renderTopbarActions']}&Pick<StandardStudioOptions,'features'|'notice'>,renderHostActions?:Local['renderHostActions'],createPublisher?:Local['createPublisher'],createCloudReviewer?:Local['createCloudReviewer']){
   initializeBrowserI18n();
   const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
   const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
@@ -88,7 +89,7 @@ export async function mountStandardStudio(options:{config:StandardConfig;buildId
   const previewOrigin=document.querySelector<HTMLMetaElement>('meta[name="mh-standard-preview-origin"]')?.content;
   const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base,previewOrigin}),clientId:client,
     urls:{storageKey:base,asset:reference=>`${api}/assets/${reference.$asset}`,exportArtifact:id=>`${api}/exports/${id}/artifact`},
-    features:options.features,notice:options.notice},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions,renderTopbarActions:options.topbarActions,createPublisher});
+    features:options.features,notice:options.notice},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions,renderTopbarActions:options.topbarActions,createPublisher,createCloudReviewer});
   addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   addEventListener('pagehide',()=>studio.dispose(),{once:true});
 }
@@ -387,13 +388,14 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const openHome=async(url:URL)=>{pause();await workspace?.prepareProjectReopen();location.assign(url);};
   const navigate=(url:string)=>{recovery?.dispose();location.assign(url);};
   const publisher=features.projectFiles&&!managedTutorial?local?.createPublisher?.(call,navigate):undefined;
+  const cloudReviewer=features.projectFiles&&!managedTutorial?local?.createCloudReviewer?.(call,navigate):undefined;
   const publishProject=publisher?()=>publisher(async()=>{pause();await workspace?.prepareArchive();}):undefined;
   const renderTopbarActions=local?.renderTopbarActions;
   workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
     request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
     opening:features.agent&&!managedTutorial&&!restored&&(!local||new URLSearchParams(location.search).get('telemetry')!=='preview'),
     hostActions:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},navigate}):host.hostActions,
-    topbarActions:renderTopbarActions?({busy})=>renderTopbarActions({busy,publishProject}):host.topbarActions,notice:host.notice,managedTutorial,
+    topbarActions:renderTopbarActions?({busy})=>renderTopbarActions({busy,publishProject,cloudReviewProject:cloudReviewer?()=>cloudReviewer(async()=>{pause();await workspace?.prepareArchive();}):undefined}):host.topbarActions,notice:host.notice,managedTutorial,
     onStartQuickStart:features.projectFiles&&!managedTutorial&&tutorialUrl?()=>void openHome(tutorialUrl).catch(failure):undefined,
     publishProject,
     acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{

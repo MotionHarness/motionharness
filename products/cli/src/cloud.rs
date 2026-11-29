@@ -408,10 +408,10 @@ fn clear_cloud_markers(root: &Path) -> Value {
     }
 }
 
-fn push(root: &Path, matches: &ArgMatches) -> Result<()> {
+pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> {
     let _lock = lock(root)?;
     let saved = Link::read(root)?;
-    let hub = connect(saved.as_ref(), matches.get_one::<String>("server").cloned())?;
+    let hub = connect(saved.as_ref(), server)?;
     let site = hub::site()?;
     let mut link = saved.unwrap_or_else(|| Link { server: hub.server_origin().trim_end_matches('/').to_owned(), ..Link::default() });
     eprintln!("{}", json!({"status":"packing"}));
@@ -425,6 +425,11 @@ fn push(root: &Path, matches: &ArgMatches) -> Result<()> {
     if result["status"] == "succeeded" {
         result["localMarkers"] = clear_cloud_markers(root);
     }
+    Ok(result)
+}
+
+fn push(root: &Path, matches: &ArgMatches) -> Result<()> {
+    let result = studio_push(root, matches.get_one::<String>("server").cloned())?;
     crate::cli::output(&result)
 }
 
@@ -647,7 +652,7 @@ fn pull_next(open: usize, builds: &[u64], removed: usize) -> String {
     format!("Address the {open} cloud comment marker(s) like Studio marker requests: read them with mh marker list, make the edits, then mh marker complete each with a summary of what changed (pushed back as the reply). They were written on cloud build {builds}; compare with local changes made since. Ask the user before running mh cloud push: a successful push closes every open comment, including ones written after this pull.")
 }
 
-fn pull(root: &Path) -> Result<()> {
+pub(crate) fn studio_pull(root: &Path) -> Result<Value> {
     let _lock = lock(root)?;
     let link = Link::read(root)?.context("This project has no cloud copy yet. Run mh cloud push first")?;
     let id = link.project()?.to_owned();
@@ -680,7 +685,11 @@ fn pull(root: &Path) -> Result<()> {
         "screenshots":screenshots,"commentsEnabled":listed["commentsEnabled"],"markers":pulled_markers(&document),
         "next":pull_next(comments.len(), &builds, result.removals.len())});
     if !result.skipped.is_empty() { output["skipped"] = json!(result.skipped); }
-    crate::cli::output(&output)
+    Ok(output)
+}
+
+fn pull(root: &Path) -> Result<()> {
+    crate::cli::output(&studio_pull(root)?)
 }
 
 fn linked(root: &Path) -> Result<(Link, String, Hub, Url)> {
@@ -690,17 +699,16 @@ fn linked(root: &Path) -> Result<(Link, String, Hub, Url)> {
     Ok((link, id, hub, hub::site()?))
 }
 
-fn share(root: &Path, matches: &ArgMatches) -> Result<()> {
+pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>) -> Result<Value> {
     let (_, id, hub, site) = linked(root)?;
     let page = project_link(&site, &id);
     let result = (|| -> Result<Value> {
-        if let Some(mode) = matches.get_one::<String>("comments") {
+        if let Some(mode) = comments {
             let enabled = mode == "on";
             let project = hub.call("PATCH", &format!("projects/{id}"), Some(&json!({"commentsEnabled":enabled})), None)?;
             return Ok(json!({"status":if enabled {"comments_on"} else {"comments_off"},"project":page,"commentsEnabled":project["commentsEnabled"],
                 "next":if enabled { "Reviewers with the link can comment again." } else { "Reviewers can still view the project and existing comments but cannot add new ones. Run mh cloud share --comments on to reopen." }}));
         }
-        let action = if matches.get_flag("revoke") { "revoke" } else if matches.get_flag("reset") { "reset" } else { "create" };
         match hub.call("POST", &format!("projects/{id}/share"), Some(&json!({"action":action})), None) {
             Ok(shared) if action == "revoke" => Ok(json!({"status":"revoked","project":page,"share":shared["share"],
                 "next":"The link no longer opens the project. Run mh cloud share to create a new one."})),
@@ -717,6 +725,12 @@ fn share(root: &Path, matches: &ArgMatches) -> Result<()> {
             Err(error) => Err(error),
         }
     })().map_err(|error| hinted(error, &site))?;
+    Ok(result)
+}
+
+fn share(root: &Path, matches: &ArgMatches) -> Result<()> {
+    let action = if matches.get_flag("revoke") { "revoke" } else if matches.get_flag("reset") { "reset" } else { "create" };
+    let result = studio_share(root, action, matches.get_one::<String>("comments").map(String::as_str))?;
     crate::cli::output(&result)
 }
 
@@ -744,9 +758,9 @@ fn status_next(project: &Value, changed: Option<bool>) -> String {
     if parts.is_empty() { "The cloud version is up to date.".into() } else { parts.join(" ") }
 }
 
-fn status(root: &Path) -> Result<()> {
+pub(crate) fn studio_status(root: &Path) -> Result<Value> {
     if Link::read(root)?.is_none_or(|link| link.project_id.is_none()) {
-        return crate::cli::output(&json!({"status":"not_linked","next":"Run mh cloud push to create this project's private cloud copy (requires mh auth login)."}));
+        return Ok(json!({"status":"not_linked","next":"Run mh cloud push to create this project's private cloud copy (requires mh auth login)."}));
     }
     let (link, id, hub, site) = linked(root)?;
     let project = hub.call("GET", &format!("projects/{id}"), None, None).map_err(|error| hinted(error, &site))?;
@@ -764,9 +778,13 @@ fn status(root: &Path) -> Result<()> {
             None
         }
     };
-    crate::cli::output(&json!({"status":"linked","project":{"id":id,"title":project["title"],"projectType":project["projectType"],"url":project_link(&site, &id)["url"]},
+    Ok(json!({"status":"linked","project":{"id":id,"title":project["title"],"projectType":project["projectType"],"url":project_link(&site, &id)["url"]},
         "share":project["share"],"commentsEnabled":project["commentsEnabled"],"currentBuild":project["currentBuild"],"latestBuild":project["latestBuild"],
         "openComments":project["openComments"],"closedComments":project["closedComments"],"local":local,"next":status_next(&project, changed)}))
+}
+
+fn status(root: &Path) -> Result<()> {
+    crate::cli::output(&studio_status(root)?)
 }
 
 pub fn command(command: &str, project: &Path, matches: &ArgMatches) -> Result<()> {

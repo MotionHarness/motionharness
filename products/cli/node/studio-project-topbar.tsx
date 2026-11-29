@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { LayoutGrid, Upload } from 'lucide-react';
+import { Cloud, LayoutGrid, Upload } from 'lucide-react';
 import { getLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { Button } from '@motionharness/ui/button';
 import { ButtonGroup } from '@motionharness/ui/button-group';
@@ -13,10 +13,11 @@ import topbarStyle from './studio-project-topbar.css?inline';
 declare const __MH_COMMUNITY_CONFIG_URL__: string | undefined;
 
 /** Product actions, shared by the two CLI editors. The editor provides only the slot. */
-export function StudioProjectTopbar({ busy, templates = true, publishProject }: {
+export function StudioProjectTopbar({ busy, templates = true, publishProject, cloudReview }: {
   busy: boolean;
   templates?: boolean;
   publishProject?(): Promise<void>;
+  cloudReview?(): Promise<void>;
 }) {
   const en = useSyncExternalStore(subscribeLocale, getLocale, getLocale) === 'en';
   const home = templates && hubEnabled() ? localHome() : undefined;
@@ -26,6 +27,8 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
   const openingCommunityTab = useRef(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const label = en ? 'Join beta community' : '加入内测群';
   const templateLabel = en ? 'Template community' : '模板社区';
 
@@ -41,6 +44,14 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
       setPublishing(false);
     }
   }
+  async function review() {
+    if (busy || reviewing || !cloudReview) return;
+    setReviewing(true);
+    setReviewError('');
+    try { await cloudReview(); }
+    catch (error) { setReviewError(error instanceof Error ? error.message : String(error)); }
+    finally { setReviewing(false); }
+  }
   return <div className="studio-hub-actions">
     <style>{inviteStyle + topbarStyle}</style>
     <Button ref={trigger} data-telemetry-id="topbar.community" className="studio-community-pill" variant="outline"
@@ -50,7 +61,7 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
     <CommunityDialog open={open} close={() => setOpen(false)} returnFocus={trigger}
       configUrl={typeof __MH_COMMUNITY_CONFIG_URL__ === 'string' ? __MH_COMMUNITY_CONFIG_URL__ : ''}/>
     {home && community && <ButtonGroup className="studio-template-group" size="default" aria-label={en ? 'Template community and account' : '模板社区与账号'}>
-      <div className="studio-account-slot"><StudioHubAccount home={home}/></div>
+      <div className="studio-account-slot"><StudioHubAccount home={home} cloudReview={cloudReview ? review : undefined}/></div>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button data-telemetry-id="project.templates" className="studio-template-community" variant="ghost" disabled={busy || publishing}
@@ -69,13 +80,16 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject }: 
               <LayoutGrid aria-hidden="true"/>{en ? 'Open template community' : '进入模板社区'}
             </a>
           </DropdownMenuItem>
+          {cloudReview && <DropdownMenuItem data-telemetry-id="project.cloud-review" onSelect={() => void review()}>
+            <Cloud aria-hidden="true"/>{en ? 'Cloud review' : '云端审阅'}
+          </DropdownMenuItem>}
           {publishProject && <DropdownMenuItem data-telemetry-id="project.templates.publish" onSelect={() => void publish()}>
             <Upload aria-hidden="true"/>{en ? 'Submit template' : '投稿模板'}
           </DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
     </ButtonGroup>}
-    {publishError && <span className="studio-product-notice" role="alert">{publishError}</span>}
+    {(publishError || reviewError) && <span className="studio-product-notice" role="alert">{publishError || reviewError}</span>}
   </div>;
 }
 

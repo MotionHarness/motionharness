@@ -35,6 +35,26 @@ export function createProjectPublisher(request: StudioRequest, navigate: (url: s
   };
 }
 
+export function createCloudReviewer(request: StudioRequest, navigate: (url: string) => void) {
+  const home = localHome();
+  if (!home || !hubEnabled() || isDemo()) return undefined;
+  let pending = false;
+  return async (prepare: () => Promise<void>) => {
+    if (pending) return;
+    pending = true;
+    try {
+      await prepare();
+      const { homeUrl } = await request<{ homeUrl: string }>('studio/cloud/create', {});
+      const url = new URL(homeUrl, location.href);
+      if (url.origin !== location.origin || url.username || url.password || url.pathname !== new URL(home).pathname)
+        throw new Error(getLocale() === 'en' ? 'Invalid cloud review workspace address.' : '云端审阅工作区地址无效。');
+      navigate(url.href);
+    } finally {
+      pending = false;
+    }
+  };
+}
+
 export function ProjectHomeActions({prepare,navigate}:{
   prepare():Promise<void>;navigate(url:string):void;
 }) {

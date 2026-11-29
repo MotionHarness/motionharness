@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Check, CircleAlert, UserRound} from 'lucide-react';
+import {Check, CircleAlert, Cloud, FolderOpen, UserRound} from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger} from '@motionharness/ui/dropdown-menu';
@@ -7,7 +7,7 @@ import {openTemplateCommunity} from './open-template-community.js';
 import {createStudioCommunityClient, type ReviewReceipt} from './studio-community-client.js';
 import {createHomeRequest, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
 
-export function StudioHubAccount({home}: {home: string}) {
+export function StudioHubAccount({home, cloudReview}: {home: string; cloudReview?: () => Promise<void>}) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const en = locale === 'en';
   const request = useMemo(() => createHomeRequest(new URL('api', home).href), [home]);
@@ -89,6 +89,17 @@ export function StudioHubAccount({home}: {home: string}) {
     url.searchParams.set('account', '1');
     openTemplateCommunity(url);
   }
+  function openCloud(path = '/projects/') {
+    openTemplateCommunity(new URL(path, site));
+  }
+  function openCloudReview() {
+    if (cloudReview) void cloudReview();
+    else {
+      const url = new URL(home);
+      url.searchParams.set('tab', 'cloud');
+      openTemplateCommunity(url);
+    }
+  }
   function openReceipt(item: ReviewReceipt) {
     const url = new URL(home);
     if (item.isPublic) {
@@ -133,6 +144,13 @@ export function StudioHubAccount({home}: {home: string}) {
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="studio-hub-account-menu">
+      <DropdownMenuItem data-telemetry-id="studio.home.cloud-review" onSelect={openCloudReview}>
+        <Cloud aria-hidden="true"/>{en ? 'Cloud review' : '云端审阅'}
+      </DropdownMenuItem>
+      <DropdownMenuItem data-telemetry-id="studio.home.my-projects" onSelect={() => openCloud()}>
+        <FolderOpen aria-hidden="true"/>{en ? 'My projects' : '我的项目'}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator/>
       {user ? <>
         <DropdownMenuLabel>{user.displayName || user.username || (en ? 'Signed in' : '已登录')}<small className="studio-hub-account-id">ID {user.id}</small></DropdownMenuLabel>
         <DropdownMenuSeparator/>

@@ -7,7 +7,7 @@ import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, 
 import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
-import { ProjectHomeActions, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
+import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
 import { StudioProjectTopbar, publicationPreviewFeatures } from './studio-project-topbar.js';
 import type { StudioContext } from '@motionharness/studio';
 
@@ -80,6 +80,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
   const telemetry = !demo&&!publication ? createStudioTelemetryController(api) : undefined;
   const navigate = (url: string) => { recovery?.dispose(); location.assign(url); };
   const publishProject = publication ? undefined : createProjectPublisher(project.request, navigate);
+  const cloudReviewer = publication ? undefined : createCloudReviewer(project.request, navigate);
   function LocalStudio() {
     const exportCapabilities = useLocalExportCapabilities(publication ? undefined : project.request);
     const studio = useRef<StudioHandle>(null);
@@ -106,7 +107,8 @@ export async function mountCompositionHost(options: { composition: Composition<a
     return <>
       <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
         acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} openingAnimation={openingAnimation} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
-        topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}/>}
+        topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}
+          cloudReview={cloudReviewer ? () => cloudReviewer(async()=>{await studio.current?.prepareProjectArchive();}) : undefined}/>}
         hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
