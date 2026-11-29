@@ -53,7 +53,10 @@ export function CloudReview({request, draftId, copy, site, back}: {request: Home
         setMarkers(pulled);
         setNotice(copy(`已拉取 ${pulled.length} 条云端评论。`,`Pulled ${pulled.length} cloud comments.`));
       } else {
-        setNotice(copy('本地构建并上传完成。现在可以创建分享链接。','The local build was uploaded. You can create a share link now.'));
+        const closed = typeof result.closedComments === 'number' ? result.closedComments : 0;
+        setNotice(closed
+          ? copy(`本地构建并上传完成，已关闭 ${closed} 条待处理评论。`,`The local build was uploaded and ${closed} open comment(s) were closed.`)
+          : copy('本地构建并上传完成。现在可以创建分享链接。','The local build was uploaded. You can create a share link now.'));
       }
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
