@@ -9,7 +9,7 @@ import {Checkbox} from '@motionharness/ui/checkbox';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Input} from '@motionharness/ui/input';
 import {TypeBadge} from '@motionharness/studio/template-community';
-import {localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
+import {HomeRequestError, localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
 type CloudStatus = {
@@ -39,6 +39,43 @@ type CloudProjectItem = {
   closedComments?: number;
   updatedAt?: number;
 };
+
+function cloudErrorText(cause: unknown, copy: CopyText) {
+  const code = cause instanceof HomeRequestError ? cause.code : undefined;
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const detected = code || /^([a-z][a-z0-9_]+):/.exec(raw)?.[1];
+  switch (detected) {
+    case 'not_found':
+      return copy('云端项目不存在或已被删除，请刷新状态后重试。', 'Cloud project was not found or has been deleted. Refresh and try again.');
+    case 'project_limit':
+      return copy('已达到当前账号的云端工程数量上限，请先删除旧的云端项目后再上传。', 'Cloud project limit reached. Delete an existing cloud project first, then upload again.');
+    case 'upload_too_large':
+      return copy('构建产物超过单次上传体积上限，请压缩工程中的大体积素材后重新构建。', 'The build archive exceeds the maximum upload size. Compress large assets and rebuild.');
+    case 'daily_upload_limit':
+      return copy('今日云端上传流量已达上限，请稍后再试。', 'Daily cloud upload limit reached. Please try again later.');
+    case 'build_limit':
+      return copy('当前有其他云端构建正在处理中，请稍候再试。', 'Another cloud build is still processing. Please wait a moment and try again.');
+    case 'build_conflict':
+      return copy('检测到更新的云端构建版本，请刷新状态后重试。', 'A newer cloud build replaced this one. Refresh status and try again.');
+    case 'share_exists':
+      return copy('该项目已存在有效分享链接，请重新生成或刷新状态。', 'An active share link already exists. Regenerate or refresh status.');
+    case 'invalid_share_password':
+      return copy('访问密码格式无效，请使用 4~64 位不含控制字符的密码。', 'Invalid share password. Use 4–64 characters without control characters.');
+    case 'login_required':
+    case 'invalid_token':
+    case 'cli_session_required':
+    case 'unauthorized':
+      return copy('当前登录状态已失效，请重新登录 MotionHarness 账号。', 'Your sign-in session has expired. Please sign in again.');
+    case 'rate_limited':
+      return copy('请求过于频繁，请稍等一分钟后再试。', 'Too many requests. Please wait a minute and try again.');
+    case 'network_error':
+      return copy('网络连接异常，请检查网络后重试。', 'Network error. Check your connection and try again.');
+    case 'studio_unavailable':
+      return copy('该构建暂不支持在线 Studio，请重新本地构建并上传。', 'This build does not support online Studio yet. Rebuild locally and upload again.');
+    default:
+      return raw;
+  }
+}
 
 function formatBytes(value: number) {
   if (value < 1024) return `${value} B`;
@@ -104,7 +141,7 @@ export function CloudReview({
         setShareProtected(nextStatus.share.passwordProtected);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     }
   }, [draftId, request]);
 
@@ -126,7 +163,7 @@ export function CloudReview({
       }
     } catch (cause) {
       if (!signal?.aborted) {
-        setCloudListError(cause instanceof Error ? cause.message : String(cause));
+        setCloudListError(cloudErrorText(cause, copy));
       }
     } finally {
       if (!signal?.aborted) setCloudListLoading(false);
@@ -166,7 +203,7 @@ export function CloudReview({
       const created = await request<{id: string}>('publish/create', {directory});
       openDraft(created.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     } finally {
       setBusy('');
     }
@@ -182,7 +219,7 @@ export function CloudReview({
       });
       if (!picked.cancelled && picked.path) setSource(picked.path);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     }
   };
 
@@ -195,7 +232,7 @@ export function CloudReview({
       setConfirmDeleteId('');
       setCloudProjects(previous => previous ? previous.filter(item => item.id !== projectId) : previous);
     } catch (cause) {
-      setCloudListError(cause instanceof Error ? cause.message : String(cause));
+      setCloudListError(cloudErrorText(cause, copy));
     } finally {
       setDeletingProjectId('');
     }
@@ -217,7 +254,7 @@ export function CloudReview({
         setNotice(copy('本地构建完成。请确认体积与分享设置后上传并创建链接。', 'Local build ready. Review size and share settings, then upload and create the link.'));
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     } finally {
       setBusy('');
     }
@@ -253,7 +290,7 @@ export function CloudReview({
         : copy('上传并创建分享链接成功，现在可以复制链接发送给审阅者。', 'Uploaded and created share link. Copy and send it to reviewers.'));
       await Promise.all([load(), loadCloudProjects()]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     } finally {
       setBusy('');
     }
@@ -279,7 +316,7 @@ export function CloudReview({
       }
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     } finally {
       setBusy('');
     }
@@ -299,7 +336,7 @@ export function CloudReview({
       if (!result.studioUrl) throw new Error(copy('无法打开原工程。', 'Could not open the original project.'));
       window.open(localUrl(result.studioUrl), '_blank', 'noopener,noreferrer');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(cloudErrorText(cause, copy));
     } finally {
       setBusy('');
     }
@@ -405,12 +442,14 @@ export function CloudReview({
                     </dl>
                     {confirming && <div className="hub-withdraw-confirm cloud-project-delete-confirm">
                       <p>{copy('删除云端项目将使分享链接失效并移除云端评论，不会删除你本机的工程文件。', 'Deleting the cloud project invalidates its share link and removes cloud comments. Local project files are not affected.')}</p>
-                      <Button variant="destructive" size="sm" disabled={deleting} onClick={() => void deleteCloudProject(item.id)}>
-                        {deleting ? copy('正在删除…', 'Deleting…') : copy('确认删除云端项目', 'Confirm delete')}
-                      </Button>
-                      <Button variant="outline" size="sm" disabled={deleting} onClick={() => setConfirmDeleteId('')}>
-                        {copy('取消', 'Cancel')}
-                      </Button>
+                      <div className="home-actions">
+                        <Button variant="destructive" size="sm" disabled={deleting} onClick={() => void deleteCloudProject(item.id)}>
+                          {deleting ? copy('正在删除…', 'Deleting…') : copy('确认删除云端项目', 'Confirm delete')}
+                        </Button>
+                        <Button variant="outline" size="sm" disabled={deleting} onClick={() => setConfirmDeleteId('')}>
+                          {copy('取消', 'Cancel')}
+                        </Button>
+                      </div>
                     </div>}
                   </article>
                 </CornerFrame>;

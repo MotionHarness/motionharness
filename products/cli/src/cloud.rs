@@ -289,6 +289,16 @@ fn failure_next(build: &Value, diagnostics: &Value) -> String {
     }
 }
 
+fn is_not_found(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<hub::Failure>()
+        .is_some_and(|failure| failure.code == "not_found" || failure.status == 404)
+}
+
+fn clear_stale_link(root: &Path) {
+    let _ = fs::remove_file(root.join(".mh/cloud.json"));
+}
+
 /// Creates the project on first use, builds the runtime locally, uploads the
 /// source and runtime archive, then waits for server-side validation and storage.
 fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, build_archive: impl FnOnce(&Path) -> Result<tempfile::NamedTempFile>) -> Result<Value> {
@@ -464,12 +474,28 @@ pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> 
         }
         None
     });
-    let mut result = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, move |source| {
-        if let Some(temp) = cached_archive {
+    let had_link = link.project_id.is_some();
+    let cached_cell = std::cell::RefCell::new(cached_archive);
+    let first_attempt = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, |source| {
+        if let Some(temp) = cached_cell.borrow_mut().take() {
             return Ok(temp);
         }
         local_archive(source)
-    }).map_err(|error| hinted(error, &site))?;
+    });
+    let mut result = match first_attempt {
+        Ok(value) => value,
+        Err(error) if had_link && is_not_found(&error) => {
+            clear_stale_link(root);
+            link = Link { server: hub.server_origin().trim_end_matches('/').to_owned(), ..Link::default() };
+            push_with(&hub, &project, &mut link, &packed, &notes, WAIT, |source| {
+                if let Some(temp) = cached_cell.borrow_mut().take() {
+                    return Ok(temp);
+                }
+                local_archive(source)
+            }).map_err(|err| hinted(err, &site))?
+        }
+        Err(error) => return Err(hinted(error, &site)),
+    };
     if result["status"] == "succeeded" {
         result["localMarkers"] = clear_cloud_markers(root);
         let _ = fs::remove_file(&meta_path);
@@ -846,7 +872,14 @@ pub(crate) fn studio_status(root: &Path) -> Result<Value> {
         return Ok(json!({"status":"not_linked","next":"Run mh cloud push to create this project's private cloud copy (requires mh auth login)."}));
     }
     let (link, id, hub, site) = linked(root)?;
-    let project = hub.call("GET", &format!("projects/{id}"), None, None).map_err(|error| hinted(error, &site))?;
+    let project = match hub.call("GET", &format!("projects/{id}"), None, None) {
+        Ok(project) => project,
+        Err(error) if is_not_found(&error) => {
+            clear_stale_link(root);
+            return Ok(json!({"status":"not_linked","next":"Previous cloud project was deleted. Build and upload to create a fresh cloud copy."}));
+        }
+        Err(error) => return Err(hinted(error, &site)),
+    };
     let mut local = json!({"lastBuildNumber":link.last_build_number,"lastSourceSha256":link.last_source_sha256});
     let changed = match pack(root) {
         Ok(packed) => {
