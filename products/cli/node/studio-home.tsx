@@ -308,7 +308,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           ['publish',Upload,copy('我的投稿','My submissions')],
           ['cloud',Cloud,copy('分享审阅','Share & review')],
         ] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
-          id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/>{label}</>,
+          id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/><span className="home-nav-label">{label}</span></>,
           select:()=>switchTab(item,item==='publish'&&tab==='publish'?draftId:item==='cloud'&&tab==='cloud'?draftId:''),
         }))}/>
       <div className="home-actions home-top-actions">
