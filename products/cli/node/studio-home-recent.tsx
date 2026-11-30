@@ -306,8 +306,8 @@ export function RecentProjectsSection({
       </div>
       <div className="home-actions">
         <Button data-telemetry-id="studio.home.new-project" onClick={event => onLaunch('create', event.currentTarget)}><Plus/>{copy('新建工程', 'New project')}</Button>
-        <Button data-telemetry-id="studio.home.open-project" variant="secondary" onClick={event => onLaunch('open', event.currentTarget)}><FolderOpen/>{copy('打开工程', 'Open project')}</Button>
-        <Button data-telemetry-id="studio.home.import-package" variant="secondary" onClick={event => onLaunch('import', event.currentTarget)}><FileInput/>{copy('导入 .vmg', 'Import .vmg')}</Button>
+        <Button data-telemetry-id="studio.home.open-project" variant="outline" onClick={event => onLaunch('open', event.currentTarget)}><FolderOpen/>{copy('打开工程', 'Open project')}</Button>
+        <Button data-telemetry-id="studio.home.import-package" variant="outline" onClick={event => onLaunch('import', event.currentTarget)}><FileInput/>{copy('导入 .vmg', 'Import .vmg')}</Button>
         <Button data-telemetry-id="studio.home.start-tutorial" variant="ghost" onClick={onStartTutorial} disabled={tutorialBusy}><BookOpen/>{copy('快速上手', 'Quick start')}</Button>
       </div>
     </header>

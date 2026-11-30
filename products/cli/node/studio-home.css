@@ -176,13 +176,29 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   font-weight: 500;
 }
 .home-sort-select {
+  position: relative;
   display: inline-flex;
   align-items: center;
 }
+.home-sort-select::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -4px;
+  border-right: 1.5px solid var(--hub-quiet);
+  border-bottom: 1.5px solid var(--hub-quiet);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
 .home-sort-select select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 34px;
   box-sizing: border-box;
-  padding: 0 28px 0 11px;
+  padding: 0 30px 0 12px;
   border: 1px solid var(--hub-line);
   border-radius: 6px;
   background: var(--hub-panel);
