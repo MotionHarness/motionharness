@@ -97,6 +97,16 @@
   border-bottom: 1px solid var(--studio-line-1, var(--hub-line, #ffffff14));
   background: rgba(255, 255, 255, .02);
 }
+.studio-hub-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.studio-hub-logout-btn:hover:not(:disabled) {
+  color: var(--studio-danger, #f87171);
+  border-color: color-mix(in srgb, var(--studio-danger, #f87171) 45%, transparent);
+}
 .studio-hub-identity {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
-  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Upload, UserRound, X,
+  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Trash2, Upload, UserRound, X,
 } from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
@@ -23,6 +23,7 @@ export function StudioHubAccount({
   onOpenPublish,
   onOpenCloud,
   onOpenAccount,
+  onAuthChange,
 }: {
   home: string;
   variant?: 'compact' | 'topbar';
@@ -33,6 +34,7 @@ export function StudioHubAccount({
   onOpenPublish?: () => void;
   onOpenCloud?: () => void;
   onOpenAccount?: () => void;
+  onAuthChange?: (auth: Auth) => void;
 }) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const en = locale === 'en';
@@ -168,14 +170,21 @@ export function StudioHubAccount({
     if (loginBusy) return;
     setLoginBusy(true);
     setLoginError('');
+    setActionError('');
     try {
       const next = await request<Auth>('account/' + action);
       const updated = updateAccountScope(scope.current, liveAuth.current, next);
-      if (updated !== scope.current) scope.current = updated;
+      if (updated !== scope.current) {
+        scope.current = updated;
+        if (action === 'logout') setReceipts([]);
+      }
       liveAuth.current = next;
       setAuth(next);
+      onAuthChange?.(next);
     } catch (cause) {
-      setLoginError(errorText(cause));
+      const message = errorText(cause);
+      if (loginOpen) setLoginError(message);
+      else setActionError(message);
     } finally {
       setLoginBusy(false);
     }
@@ -187,13 +196,7 @@ export function StudioHubAccount({
       return;
     }
     setOpen(false);
-    if (onOpenAccount) {
-      onOpenAccount();
-      return;
-    }
-    const url = new URL(home);
-    url.searchParams.set('account', '1');
-    openTemplateCommunity(url);
+    openTemplateCommunity(new URL('/account/', site));
   }
 
   function openCloudProjects() {
@@ -387,14 +390,28 @@ export function StudioHubAccount({
             </small>
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          data-telemetry-id="studio.home.account.manage"
-          onClick={manageAccount}
-        >
-          {manageLabel}
-        </Button>
+        <div className="studio-hub-head-actions">
+          <Button
+            size="sm"
+            variant="outline"
+            data-telemetry-id="studio.home.account.manage"
+            onClick={manageAccount}
+          >
+            {manageLabel}
+          </Button>
+          {user && <Button
+            size="icon-sm"
+            variant="outline"
+            className="studio-hub-logout-btn"
+            data-telemetry-id="studio.home.sign-out"
+            aria-label={en ? 'Sign out' : '退出登录'}
+            title={en ? 'Sign out' : '退出登录'}
+            disabled={busy || loginBusy}
+            onClick={() => void changeAccount('logout')}
+          >
+            <Trash2 size={14} aria-hidden="true"/>
+          </Button>}
+        </div>
       </div>
 
       <div className="studio-hub-panel-grid">

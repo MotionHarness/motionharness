@@ -86,7 +86,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const scopeNow = useCallback(() => liveScope.current,[]);
   const site = state?.hubUrl ?? 'https://motionharness.top/';
   const client = useMemo(() => createStudioCommunityClient({request,scopeNow,site,apiOrigin:state?.hubApiOrigin??undefined}), [request,scopeNow,site,state?.hubApiOrigin]);
-  const [accountOpen,setAccountOpen] = useState(() => nowQuery().get('account') === '1');
+  const [accountOpen,setAccountOpen] = useState(false);
   const [accountError,setAccountError] = useState('');
   const [accountAction,setAccountAction] = useState(false);
   const authRequest = useRef(0), changingAccount = useRef(false);
@@ -96,6 +96,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const updated = updateAccountScope(liveScope.current, authLive.current, next);
     if (updated !== liveScope.current) {liveScope.current=updated;setScope(updated);}
     authLive.current=next;setAuth(next);setAuthLoaded(true);
+    if (next.status==='signed_in') setAccountOpen(false);
   },[]);
   const refreshAuth = useCallback(async (signal?:AbortSignal) => {
     if(changingAccount.current||authLive.current.status==='authorization_pending')return;
@@ -312,7 +313,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         }))}/>
       <div className="home-actions home-top-actions">
         <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
-        {enabled&&<StudioHubAccount home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick}/>}
+        {enabled&&<StudioHubAccount home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick} onAuthChange={publishAuth}/>}
       </div>
     </div></header>
     <main className={showingCommunity?'home-main home-main--community':'home-main'}>
@@ -421,19 +422,11 @@ export function StudioHome({request}: {request:HomeRequest}) {
         />
       </CommunityProvider>}
     </main>
-    <Dialog open={enabled && accountOpen} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
+    <Dialog open={enabled && accountOpen && auth.status!=='signed_in'} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
       <DialogContent className="home-account">
         <DialogTitle>{copy('MotionHarness 账号','MotionHarness account')}</DialogTitle>
         <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
-        {auth.status==='signed_in' ? <>
-          <p>{auth.user?.displayName || auth.user?.id}</p>
-          <div className="home-actions">
-            <Button asChild data-telemetry-id="studio.home.account.settings" variant="outline">
-              <a href={new URL('/account/',site).href} target="_blank" rel="noopener noreferrer">{copy('账户设置','Account settings')}<ArrowUpRight aria-hidden="true" size={14}/></a>
-            </Button>
-            <Button data-telemetry-id="studio.home.sign-out" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('退出登录','Sign out')}</Button>
-          </div>
-        </> : auth.status==='authorization_pending' ? <>
+        {auth.status==='authorization_pending' ? <>
           <p role="status">{copy('等待在浏览器确认授权…','Waiting for authorization in the browser…')}</p>
           {auth.userCode && <p>{copy('设备代码','Device code')}: <code>{auth.userCode}</code></p>}
           {authUrl && <a href={authUrl} target="_blank" rel="noopener noreferrer">{copy('打开授权页','Open authorization page')} <ArrowUpRight size={13}/></a>}
