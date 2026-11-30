@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
-  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Upload, UserRound,
+  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Upload, UserRound, X,
 } from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
@@ -48,6 +48,7 @@ export function StudioHubAccount({
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [pendingIntent, setPendingIntent] = useState<PendingIntent>(null);
   const scope = useRef<AccountScope>({generation: 0});
   const liveAuth = useRef<Auth>(undefined);
@@ -275,6 +276,23 @@ export function StudioHubAccount({
     openTemplateCommunity(url);
   }
 
+  async function markAllRead() {
+    if (markingAllRead) return;
+    const unreadItems = receipts.filter(item => !item.read);
+    if (!unreadItems.length) return;
+    setMarkingAllRead(true);
+    const generation = scope.current.generation;
+    const ids = new Set(unreadItems.map(item => item.id));
+    setReceipts(previous => previous.map(item => ids.has(item.id) ? {...item, read: true} : item));
+    try {
+      await Promise.allSettled(unreadItems.map(item => client.markReviewRead(item.id)));
+    } catch {
+      if (scope.current.generation === generation) setError('receipts');
+    } finally {
+      if (scope.current.generation === generation) setMarkingAllRead(false);
+    }
+  }
+
   function openReceipt(item: ReviewReceipt) {
     setOpen(false);
     const url = new URL(home);
@@ -460,7 +478,17 @@ export function StudioHubAccount({
             <Bell size={13} aria-hidden="true"/>
             <span>{en ? 'Notifications' : '消息通知'}</span>
           </span>
-          {unread > 0 && <span className="studio-hub-unread-pill">{en ? `${unread} unread` : `${unread} 条未读`}</span>}
+          {unread > 0 && <button
+            type="button"
+            className="studio-hub-unread-pill studio-hub-mark-all-read"
+            data-telemetry-id="studio.home.review.mark-all-read"
+            disabled={markingAllRead}
+            aria-label={en ? `Mark all ${unread} notifications as read` : `一键已读全部 ${unread} 条未读消息`}
+            title={en ? 'Mark all as read' : '一键已读全部'}
+            onClick={() => void markAllRead()}
+          >
+            <X size={12} aria-hidden="true"/>
+          </button>}
         </div>
         {!user ? (
           <p className="studio-hub-notifications-empty">{en ? 'Sign in to view notifications.' : '登录后查看消息通知。'}</p>

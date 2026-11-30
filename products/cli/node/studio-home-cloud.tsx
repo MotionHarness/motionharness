@@ -526,14 +526,7 @@ export function CloudReview({
         </Button>
       </div>
       <div className="home-heading publish-title-heading">
-        <div className="publish-title-row">
-          <h1>{title}</h1>
-          {linked && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
-            <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
-            </a>
-          </Button>}
-        </div>
+        <h1>{title}</h1>
         {draft?.directory && <div className="home-project-path-bar" title={draft.directory}>
           <FolderOpen size={13} aria-hidden="true"/>
           <code>{draft.directory}</code>
@@ -552,6 +545,33 @@ export function CloudReview({
         </div>}
       </div>
     </header>
+
+    {linked && <CornerFrame asChild tone="neutral" surface>
+      <div className="home-panel cloud-existing-banner" role="status">
+        <div className="cloud-existing-banner-body">
+          <Cloud size={18} aria-hidden="true"/>
+          <div>
+            <strong>
+              {copy(
+                `该项目此前已上传至云端（当前版本 V${status?.currentBuild?.number ?? 1}）`,
+                `This project is already in the cloud (current build V${status?.currentBuild?.number ?? 1})`,
+              )}
+            </strong>
+            <p>
+              {copy(
+                '当前流程将更新这个已构建的云端工程，上传完成后会自动同步最新在线版本。',
+                'Continuing will update this existing cloud project with your latest local build.',
+              )}
+            </p>
+          </div>
+        </div>
+        <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+          <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
+          </a>
+        </Button>
+      </div>
+    </CornerFrame>}
 
     {notice && <p className="home-band" role="status">{notice}</p>}
     {error && <p className="home-band home-error" role="alert">{error}</p>}

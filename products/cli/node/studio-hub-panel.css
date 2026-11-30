@@ -232,6 +232,25 @@
   background: rgba(255, 106, 26, .18);
   color: var(--studio-orange, var(--hub-accent-hot, #ff8547));
 }
+.studio-hub-mark-all-read {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 106, 26, .32);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.studio-hub-mark-all-read:hover:not(:disabled) {
+  background: rgba(255, 106, 26, .3);
+  border-color: rgba(255, 106, 26, .55);
+  color: #fff;
+}
+.studio-hub-mark-all-read:disabled {
+  opacity: .5;
+  cursor: wait;
+}
 .studio-hub-notifications-empty {
   margin: 0;
   padding: 8px 0 2px;

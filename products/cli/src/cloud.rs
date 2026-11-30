@@ -458,6 +458,7 @@ pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> 
                 let mut temp = tempfile::NamedTempFile::new().ok()?;
                 let mut src = fs::File::open(&archive_path).ok()?;
                 std::io::copy(&mut src, &mut temp).ok()?;
+                std::io::Write::flush(&mut temp).ok()?;
                 return Some(temp);
             }
         }
@@ -774,6 +775,9 @@ pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, pa
                 let project = hub.call("GET", &format!("projects/{id}"), None, None)?;
                 Ok(json!({"status":"exists","project":page,"share":project["share"],
                     "next":"A review link already exists, but MotionHarness shows a link only once. Use the link shared earlier, or run mh cloud share --reset to issue a new one (the old link stops working)."}))
+            }
+            Err(error) if password.map(str::trim).is_some_and(|v| !v.is_empty()) && format!("{error:#}").contains("unknown field") => {
+                Err(anyhow::anyhow!("当前云端服务器暂未部署分享密码功能，请先取消密码勾选后再创建链接，或等待后端升级。"))
             }
             Err(error) => Err(error),
         }
