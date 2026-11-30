@@ -401,7 +401,20 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         </Button>
         {workbenchButton}
       </div>
-      <div className="home-heading"><h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1></div>
+      <div className="home-heading publish-title-heading">
+        <h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1>
+        {draft.directory && <div className="home-project-path-bar" title={draft.directory}>
+          <FolderOpen size={13} aria-hidden="true"/>
+          <code>{draft.directory}</code>
+          <button
+            type="button"
+            className="home-path-copy"
+            aria-label={copy('复制工程路径','Copy project path')}
+            title={copy('复制工程路径','Copy project path')}
+            onClick={() => void navigator.clipboard?.writeText(draft.directory).catch(() => {})}
+          ><CopyIcon size={12}/></button>
+        </div>}
+      </div>
     </header>
     {pending && <p className="home-band" role="status">{pending}</p>}{notice && <p role="status">{notice}</p>}
     {error && <p className="home-band home-error" role="alert">{error}</p>}

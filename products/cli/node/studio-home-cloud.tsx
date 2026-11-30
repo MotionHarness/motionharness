@@ -1,20 +1,31 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
-  ArrowLeft, Check, Cloud, Copy, ExternalLink, FileBox, FolderOpen, LayoutGrid, Link2, MessageSquare, RefreshCw, Trash2, Upload,
+  AlertTriangle, ArrowLeft, Check, Cloud, Copy, ExternalLink, FileBox, FolderOpen, Hammer,
+  LayoutGrid, Link2, Lock, MessageSquare, RefreshCw, Trash2, Upload,
 } from 'lucide-react';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
+import {Checkbox} from '@motionharness/ui/checkbox';
 import {CornerFrame} from '@motionharness/ui/decoration';
+import {Input} from '@motionharness/ui/input';
 import {TypeBadge} from '@motionharness/studio/template-community';
 import {localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
 type CloudStatus = {
   status: 'not_linked' | 'linked';
-  project?: {title?: string; projectType?: 'standard' | 'pro'; url?: string};
-  share?: {active?: boolean}; commentsEnabled?: boolean;
+  project?: {id?: string; title?: string; projectType?: 'standard' | 'pro'; url?: string};
+  share?: {active?: boolean; passwordProtected?: boolean}; commentsEnabled?: boolean;
   currentBuild?: {number?: number; state?: string}; latestBuild?: {number?: number; state?: string};
   openComments?: number; closedComments?: number; local?: {changed?: boolean}; next?: string;
+};
+type LocalBuildReceipt = {
+  sourceBytes: number;
+  uploadBytes: number;
+  limitBytes: number;
+  overLimit: boolean;
+  sourceSha256: string;
+  uploadSha256: string;
 };
 type CloudMarker = {id?: string; number?: number; notes?: string; label?: string; start?: number};
 type CloudProjectItem = {
@@ -22,12 +33,18 @@ type CloudProjectItem = {
   title: string;
   projectType?: 'standard' | 'pro';
   url?: string;
-  share?: {active?: boolean};
+  share?: {active?: boolean; passwordProtected?: boolean};
   currentBuild?: {number?: number; state?: string} | null;
   openComments?: number;
   closedComments?: number;
   updatedAt?: number;
 };
+
+function formatBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
+}
 
 function promptFor(markers: CloudMarker[]) {
   const open = markers.filter(marker => marker.notes || marker.label);
@@ -52,15 +69,23 @@ export function CloudReview({
 }) {
   const [draft, setDraft] = useState<CloudDraft>();
   const [status, setStatus] = useState<CloudStatus>();
+  const [localBuild, setLocalBuild] = useState<LocalBuildReceipt | null>(null);
+  const [forceStep, setForceStep] = useState<0 | 1 | null>(null);
   const [markers, setMarkers] = useState<CloudMarker[]>([]);
   const [shareUrl, setShareUrl] = useState('');
+  const [shareProtected, setShareProtected] = useState(false);
+  const [usePassword, setUsePassword] = useState(false);
+  const [password, setPassword] = useState('');
   const [source, setSource] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [pathCopied, setPathCopied] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>();
+  const [maxProjects, setMaxProjects] = useState(1);
   const [cloudListLoading, setCloudListLoading] = useState(false);
   const [cloudListError, setCloudListError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
@@ -75,6 +100,9 @@ export function CloudReview({
       const nextStatus = await request<CloudStatus>('cloud/status', {id: draftId});
       setDraft(nextDraft);
       setStatus(nextStatus);
+      if (typeof nextStatus.share?.passwordProtected === 'boolean') {
+        setShareProtected(nextStatus.share.passwordProtected);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -89,9 +117,12 @@ export function CloudReview({
     setCloudListLoading(true);
     setCloudListError('');
     try {
-      const result = await request<{items?: CloudProjectItem[]}>('cloud/list', {}, signal);
+      const result = await request<{items?: CloudProjectItem[]; maxProjects?: number}>('cloud/list', {}, signal);
       if (!signal?.aborted) {
         setCloudProjects(Array.isArray(result.items) ? result.items : []);
+        if (typeof result.maxProjects === 'number' && result.maxProjects > 0) {
+          setMaxProjects(result.maxProjects);
+        }
       }
     } catch (cause) {
       if (!signal?.aborted) {
@@ -105,15 +136,19 @@ export function CloudReview({
   useEffect(() => {
     setDraft(undefined);
     setStatus(undefined);
+    setLocalBuild(null);
+    setForceStep(null);
     setMarkers([]);
     setShareUrl('');
+    setUsePassword(false);
+    setPassword('');
     setNotice('');
     setError('');
     if (draftId) void load();
   }, [draftId, load]);
 
   useEffect(() => {
-    if (draftId || !authLoaded) return;
+    if (!authLoaded) return;
     const controller = new AbortController();
     void loadCloudProjects(controller.signal);
     return () => controller.abort();
@@ -166,7 +201,65 @@ export function CloudReview({
     }
   };
 
-  const run = async (action: 'push' | 'pull' | 'share', extra: Record<string, unknown> = {}) => {
+  const runBuild = async () => {
+    if (busy) return;
+    setBusy('build'); setError(''); setNotice('');
+    try {
+      const receipt = await request<LocalBuildReceipt>('cloud/build', {id: draftId});
+      setLocalBuild(receipt);
+      setForceStep(1);
+      if (receipt.overLimit) {
+        setError(copy(
+          `构建产物（${formatBytes(receipt.uploadBytes)}）超过上限（${formatBytes(receipt.limitBytes)}），请压缩素材后重新构建。`,
+          `Build archive (${formatBytes(receipt.uploadBytes)}) exceeds the ${formatBytes(receipt.limitBytes)} limit. Compress assets and rebuild.`,
+        ));
+      } else {
+        setNotice(copy('本地构建完成。请确认体积与分享设置后上传并创建链接。', 'Local build ready. Review size and share settings, then upload and create the link.'));
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const runUploadAndShare = async () => {
+    if (busy) return;
+    if (!signedIn) {
+      requireAccount();
+      return;
+    }
+    const cleanPassword = usePassword ? password.trim() : '';
+    if (usePassword && (cleanPassword.length < 4 || cleanPassword.length > 64)) {
+      setError(copy('访问密码长度需在 4 到 64 个字符之间。', 'Access password must be between 4 and 64 characters.'));
+      return;
+    }
+    setBusy('upload-share'); setError(''); setNotice('');
+    try {
+      const pushResult = await request<Record<string, unknown>>('cloud/push', {id: draftId});
+      const alreadyHasShare = Boolean(status?.share?.active);
+      const shareAction = alreadyHasShare ? 'reset' : 'create';
+      const shareBody: Record<string, unknown> = {id: draftId, action: shareAction};
+      if (cleanPassword) shareBody.password = cleanPassword;
+      const shareResult = await request<Record<string, unknown>>('cloud/share', shareBody);
+      if (typeof shareResult.url === 'string') {
+        setShareUrl(shareResult.url);
+      }
+      setShareProtected(Boolean(cleanPassword));
+      setForceStep(null);
+      const closed = typeof pushResult.closedComments === 'number' ? pushResult.closedComments : 0;
+      setNotice(closed
+        ? copy(`上传并创建分享链接成功（已关闭 ${closed} 条待处理评论）。`, `Uploaded and created share link (${closed} open comment(s) closed).`)
+        : copy('上传并创建分享链接成功，现在可以复制链接发送给审阅者。', 'Uploaded and created share link. Copy and send it to reviewers.'));
+      await Promise.all([load(), loadCloudProjects()]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const run = async (action: 'pull' | 'share', extra: Record<string, unknown> = {}) => {
     if (busy) return;
     if (!signedIn) {
       requireAccount();
@@ -177,16 +270,12 @@ export function CloudReview({
       const result = await request<Record<string, unknown>>(`cloud/${action}`, {id: draftId, ...extra});
       if (action === 'share' && typeof result.url === 'string') {
         setShareUrl(result.url);
-        setNotice(copy('分享链接已创建，请复制并发送给审阅者。', 'The share link is ready. Copy it and send it to reviewers.'));
+        setShareProtected(Boolean(extra.password));
+        setNotice(copy('分享链接已更新，请复制并发送给审阅者。', 'The share link is updated. Copy it and send it to reviewers.'));
       } else if (action === 'pull') {
         const pulled = Array.isArray(result.markers) ? result.markers as CloudMarker[] : [];
         setMarkers(pulled);
         setNotice(copy(`已拉取 ${pulled.length} 条云端评论。`, `Pulled ${pulled.length} cloud comments.`));
-      } else {
-        const closed = typeof result.closedComments === 'number' ? result.closedComments : 0;
-        setNotice(closed
-          ? copy(`本地构建并上传完成，已关闭 ${closed} 条待处理评论。`, `The local build was uploaded and ${closed} open comment(s) were closed.`)
-          : copy('本地构建并上传完成。现在可以创建分享链接。', 'The local build was uploaded. You can create a share link now.'));
       }
       await load();
     } catch (cause) {
@@ -233,15 +322,20 @@ export function CloudReview({
           <h2>{copy('云端项目', 'Cloud projects')}</h2>
           <p>{copy('已上传到云端的工程，可在线观看审阅、查看批注进度或删除云端副本（不影响本地文件）。', 'Projects uploaded to the cloud. Open online review, track comments, or delete the cloud copy without affecting local files.')}</p>
         </div>
-        {signedIn && <Button
-          data-telemetry-id="studio.home.cloud.refresh-projects"
-          variant="outline"
-          size="sm"
-          disabled={cloudListLoading}
-          onClick={() => void loadCloudProjects()}
-        >
-          <RefreshCw size={14}/>{copy('刷新列表', 'Refresh')}
-        </Button>}
+        {signedIn && <div className="home-actions">
+          {cloudProjects && <span className="cloud-quota-pill">
+            {copy(`配额 ${cloudProjects.length} / ${maxProjects}`, `Quota ${cloudProjects.length} / ${maxProjects}`)}
+          </span>}
+          <Button
+            data-telemetry-id="studio.home.cloud.refresh-projects"
+            variant="outline"
+            size="sm"
+            disabled={cloudListLoading}
+            onClick={() => void loadCloudProjects()}
+          >
+            <RefreshCw size={14}/>{copy('刷新列表', 'Refresh')}
+          </Button>
+        </div>}
       </div>
 
       {!authLoaded ? (
@@ -276,6 +370,7 @@ export function CloudReview({
                       <div className="cloud-project-card-title">
                         <h3>{item.title}</h3>
                         {item.projectType && <TypeBadge type={item.projectType}/>}
+                        {item.share?.passwordProtected && <span className="cloud-lock-badge"><Lock size={11}/>{copy('需密码', 'Password')}</span>}
                       </div>
                       <div className="home-actions">
                         <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
@@ -391,25 +486,28 @@ export function CloudReview({
 
   const linked = status?.status === 'linked' && Boolean(status.currentBuild);
   const shareActive = Boolean(linked && status?.share?.active);
-  const currentStep = !linked ? 0 : !shareActive ? 1 : 2;
+  const currentStep = forceStep !== null ? forceStep : shareActive ? 2 : localBuild ? 1 : 0;
+  const usedProjects = cloudProjects?.length ?? 0;
+  const isAlreadyCounted = Boolean(status?.status === 'linked' && status.project?.id && cloudProjects?.some(item => item.id === status.project?.id));
+  const quotaExceeded = Boolean(cloudProjects && !isAlreadyCounted && usedProjects >= maxProjects);
+  const sizeRatio = localBuild ? Math.min(100, Math.round((localBuild.uploadBytes / Math.max(1, localBuild.limitBytes)) * 100)) : 0;
+
   const steps = [
-    copy('构建并上传', 'Build & upload'),
-    copy('创建分享链接', 'Share link'),
-    copy('收集与拉取批注', 'Collect feedback'),
+    copy('本地构建', 'Local build'),
+    copy('上传并分享', 'Upload & share'),
+    copy('审阅与批注', 'Review & feedback'),
   ];
-  const stepMessage = busy === 'push'
-    ? copy('正在本机打包并编译可播放版本，完成后将自动上传到云端…', 'Packaging and building the playable runtime locally before uploading…')
-    : busy === 'share'
-      ? copy('正在创建分享审阅链接…', 'Creating a share link for review…')
+  const stepMessage = busy === 'build'
+    ? copy('正在本机打包并编译可播放产物，请稍候…', 'Packaging and compiling the playable runtime locally…')
+    : busy === 'upload-share'
+      ? copy('正在上传构建产物并生成分享链接…', 'Uploading build archive and creating share link…')
       : busy === 'pull'
         ? copy('正在拉取云端审阅批注…', 'Pulling cloud review comments…')
-        : !linked
-          ? copy('第一步：先将当前工程在本地构建并上传到云端。', 'Step 1: Build and upload this project to the cloud.')
-          : !shareActive
-            ? copy('已上传到云端。下一步：创建分享链接发给审阅者。', 'Uploaded to the cloud. Next: create a share link for reviewers.')
-            : status?.local?.changed
-              ? copy('分享链接已开启；检测到本地有新改动，可随时重新构建并上传更新版本。', 'Share link is active. Local changes detected — rebuild and upload anytime to update.')
-              : copy('分享链接已开启，随时可以拉取审阅者的批注并同步回本地编辑器。', 'Share link is active. Pull reviewer comments back into the local editor anytime.');
+        : currentStep === 0
+          ? copy('第一步：先在本地构建可播放产物并核对构建体积，不占用云端配额。', 'Step 1: Build the playable bundle locally and verify its size before uploading.')
+          : currentStep === 1
+            ? copy('第二步：确认构建体积、云端配额与可选访问密码，一键上传并生成分享链接。', 'Step 2: Review build size, cloud quota, and optional password, then upload and create the link.')
+            : copy('分享链接已就绪，随时可以复制链接发给协作者或拉取最新批注。', 'Your share link is ready. Send it to reviewers or pull comments anytime.');
 
   return <section className="home-stack publish-workspace cloud-review-detail">
     <header className="publish-heading">
@@ -427,17 +525,30 @@ export function CloudReview({
           <LayoutGrid size={15}/>{copy('返回分享审阅', 'Back to share & review')}
         </Button>
       </div>
-      <div className="home-heading">
-        <div>
+      <div className="home-heading publish-title-heading">
+        <div className="publish-title-row">
           <h1>{title}</h1>
-          {draft?.directory && <p className="home-path">{draft.directory}</p>}
-        </div>
-        {linked && <div className="home-actions">
-          <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+          {linked && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
             <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
             </a>
-          </Button>
+          </Button>}
+        </div>
+        {draft?.directory && <div className="home-project-path-bar" title={draft.directory}>
+          <FolderOpen size={13} aria-hidden="true"/>
+          <code>{draft.directory}</code>
+          <button
+            type="button"
+            className="home-path-copy"
+            aria-label={copy('复制工程路径', 'Copy project path')}
+            title={copy('复制工程路径', 'Copy project path')}
+            onClick={() => {
+              void navigator.clipboard?.writeText(draft.directory).then(() => {
+                setPathCopied(true);
+                window.setTimeout(() => setPathCopied(false), 1800);
+              }).catch(() => {});
+            }}
+          >{pathCopied ? <Check size={12}/> : <Copy size={12}/>}</button>
         </div>}
       </div>
     </header>
@@ -462,58 +573,120 @@ export function CloudReview({
           <p role="status">{stepMessage}</p>
         </div>
 
-        {linked && <div className="cloud-status-bar">
-          <dl className="cloud-review-facts">
-            <div><dt>{copy('当前版本', 'Current build')}</dt><dd>{status?.currentBuild?.number ? `V${status.currentBuild.number}` : copy('未构建', 'Not built')}</dd></div>
-            <div><dt><MessageSquare size={13}/>{copy('待处理评论', 'Open comments')}</dt><dd>{status?.openComments ?? 0}</dd></div>
-            <div><dt><Link2 size={13}/>{copy('分享链接', 'Share link')}</dt><dd>{shareActive ? copy('已开启', 'Active') : copy('未创建', 'Not created')}</dd></div>
-          </dl>
-          <div className="home-actions">
-            <Button data-telemetry-id="studio.home.cloud.push" variant={status?.local?.changed ? 'default' : 'outline'} size="sm" disabled={Boolean(busy)} onClick={() => void run('push')}>
-              <Upload size={14}/>{busy === 'push' ? copy('正在构建上传…', 'Uploading…') : copy('重新构建并上传', 'Rebuild & upload')}
-            </Button>
-            <Button data-telemetry-id="studio.home.cloud.refresh" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void load()}>
-              <RefreshCw size={14}/>{copy('刷新状态', 'Refresh')}
-            </Button>
-          </div>
-        </div>}
-
         {currentStep === 0 && <div className="home-stack cloud-step-panel">
           <div>
-            <h2>{copy('构建并上传到云端', 'Build and upload to cloud')}</h2>
-            <p>{copy('MotionHarness 在本机完成打包和运行产物构建，再上传可在线播放的版本。', 'MotionHarness packages the project and builds its runtime locally before uploading the playable version.')}</p>
+            <h2>{copy('本地构建', 'Build locally')}</h2>
+            <p>{copy('MotionHarness 会在本机打包源码并编译可在线播放的运行产物，构建完成后可检查体积再上传。', 'MotionHarness packages the source and compiles the playable runtime locally so you can verify its size before uploading.')}</p>
           </div>
           <div className="home-actions">
-            <Button data-telemetry-id="studio.home.cloud.push" disabled={Boolean(busy)} onClick={() => void run('push')}>
-              <Upload size={15}/>{busy === 'push' ? copy('正在本地构建…', 'Building locally…') : copy('构建并上传', 'Build and upload')}
-            </Button>
-            <Button data-telemetry-id="studio.home.cloud.refresh" variant="outline" disabled={Boolean(busy)} onClick={() => void load()}>
-              <RefreshCw size={15}/>{copy('刷新状态', 'Refresh status')}
+            <Button data-telemetry-id="studio.home.cloud.build" disabled={Boolean(busy)} onClick={() => void runBuild()}>
+              <Hammer size={15}/>{busy === 'build' ? copy('正在本地构建…', 'Building locally…') : copy('开始本地构建', 'Start local build')}
             </Button>
           </div>
         </div>}
 
         {currentStep === 1 && <div className="home-stack cloud-step-panel">
           <div>
-            <h2>{copy('创建分享链接', 'Create a share link')}</h2>
-            <p>{copy('创建专属审阅链接并发送给协作者，对方可在浏览器中直接观看并在画面与时间轴上批注。', 'Create a review link for collaborators to watch in the browser and leave time-stamped annotations.')}</p>
+            <h2>{copy('上传并创建分享链接', 'Upload and create share link')}</h2>
+            <p>{copy('确认下方构建体积、云端配额与可选访问密码后，点击按钮一次性完成上传并生成审阅链接。', 'Check the build size, cloud quota, and optional password below, then upload and generate the review link in one step.')}</p>
           </div>
+
+          {localBuild && <div className={localBuild.overLimit ? 'cloud-metric-card is-over' : 'cloud-metric-card'}>
+            <div className="cloud-metric-row">
+              <span>{copy('构建产物大小', 'Build archive size')}</span>
+              <strong>{formatBytes(localBuild.uploadBytes)} / {formatBytes(localBuild.limitBytes)}</strong>
+            </div>
+            <div className="cloud-meter" aria-hidden="true">
+              <span style={{width: `${sizeRatio}%`}}/>
+            </div>
+            <p className="cloud-metric-hint">
+              {localBuild.overLimit
+                ? copy('构建产物已超过单次上传上限，请压缩视频/音频素材后重新构建。', 'Build exceeds the upload size limit. Compress large media assets and rebuild.')
+                : copy(`源码包 ${formatBytes(localBuild.sourceBytes)}，大小符合上传要求。`, `Source archive ${formatBytes(localBuild.sourceBytes)} — ready to upload.`)}
+            </p>
+          </div>}
+
+          <div className={quotaExceeded ? 'cloud-metric-card is-over' : 'cloud-metric-card'}>
+            <div className="cloud-metric-row">
+              <span>{copy('云端分享工程配额（内测）', 'Cloud project quota (beta)')}</span>
+              <strong>{cloudProjects ? `${usedProjects} / ${maxProjects}` : copy('读取中…', 'Loading…')}</strong>
+            </div>
+            <p className="cloud-metric-hint">
+              {quotaExceeded
+                ? copy(`内测期间每位用户最多保留 ${maxProjects} 个云端分享工程。请先返回「分享审阅」列表删除旧工程后再上传。`, `During beta, each account can keep up to ${maxProjects} cloud project. Delete an existing cloud project from the Share & review list first.`)
+                : isAlreadyCounted
+                  ? copy('当前工程已在云端，本次上传将直接更新现有版本，不额外占用配额。', 'This project is already in the cloud. Uploading will update it in place without using extra quota.')
+                  : copy(`当前还可上传 ${Math.max(0, maxProjects - usedProjects)} 个云端工程。`, `You can upload ${Math.max(0, maxProjects - usedProjects)} more cloud project(s).`)}
+            </p>
+            {quotaExceeded && <div className="home-actions">
+              <Button variant="outline" size="sm" onClick={() => openDraft('')}>{copy('前往云端项目管理', 'Manage cloud projects')}</Button>
+            </div>}
+          </div>
+
+          <div className="cloud-password-box">
+            <label className="cloud-password-toggle">
+              <Checkbox
+                checked={usePassword}
+                disabled={Boolean(busy)}
+                onCheckedChange={checked => { setUsePassword(Boolean(checked)); if (!checked) setPassword(''); }}
+              />
+              <Lock size={14} aria-hidden="true"/>
+              <span>{copy('为分享链接设置访问密码（可选）', 'Protect share link with a password (optional)')}</span>
+            </label>
+            {usePassword && <div className="cloud-password-input-wrap">
+              <Input
+                data-telemetry-id="studio.home.cloud.password"
+                type="password"
+                value={password}
+                disabled={Boolean(busy)}
+                maxLength={64}
+                placeholder={copy('输入 4~64 位访问密码', 'Enter a 4–64 character password')}
+                aria-label={copy('访问密码', 'Access password')}
+                onChange={event => setPassword(event.target.value)}
+              />
+              <small>{copy('协作者打开分享链接时需输入此密码后才能观看和批注。', 'Reviewers will be asked for this password before opening the shared project.')}</small>
+            </div>}
+          </div>
+
           <div className="home-actions">
-            <Button data-telemetry-id="studio.home.cloud.create-share" disabled={Boolean(busy)} onClick={() => void run('share')}>
-              <Link2 size={15}/>{busy === 'share' ? copy('正在创建…', 'Creating…') : copy('创建分享链接', 'Create share link')}
+            <Button
+              data-telemetry-id="studio.home.cloud.upload-and-share"
+              disabled={Boolean(busy) || Boolean(localBuild?.overLimit) || quotaExceeded}
+              onClick={() => void runUploadAndShare()}
+            >
+              <Upload size={15}/>
+              {busy === 'upload-share'
+                ? copy('正在上传并创建链接…', 'Uploading & creating link…')
+                : copy('上传并创建链接', 'Upload & create link')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.rebuild" variant="outline" disabled={Boolean(busy)} onClick={() => void runBuild()}>
+              <RefreshCw size={14}/>{copy('重新构建', 'Rebuild')}
             </Button>
           </div>
         </div>}
 
         {currentStep === 2 && <div className="home-stack cloud-step-panel">
-          <div>
-            <h2>{copy('分享链接与云端批注', 'Share link & cloud comments')}</h2>
-            <p>{copy('将审阅者的批注拉回本地后，编辑器会把它们转为可定位的评论标记，也可以一键导出提示词交给 Agent 处理。', 'Pull reviewer comments into the local project as positioned markers, or export them as a prompt for your Agent.')}</p>
+          <div className="cloud-step-head-row">
+            <div>
+              <h2>{copy('分享链接与云端批注', 'Share link & cloud comments')}</h2>
+              <p>{copy('将链接发给审阅者，对方批注后可一键拉回本地编辑器转为可定位标记。', 'Send the link to reviewers, then pull their comments back into the local editor as markers.')}</p>
+            </div>
+            {shareProtected && <span className="cloud-lock-badge"><Lock size={12}/>{copy('已设访问密码', 'Password protected')}</span>}
           </div>
+
           {shareUrl && <div className="cloud-review-share">
             <input readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/>
-            <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(shareUrl)}><Copy size={14}/>{copy('复制链接', 'Copy link')}</Button>
+            <Button size="sm" variant="outline" onClick={() => {
+              void navigator.clipboard.writeText(shareUrl).then(() => {
+                setShareCopied(true);
+                window.setTimeout(() => setShareCopied(false), 1800);
+              });
+            }}>
+              {shareCopied ? <Check size={14}/> : <Copy size={14}/>}
+              {shareCopied ? copy('已复制', 'Copied') : copy('复制链接', 'Copy link')}
+            </Button>
           </div>}
+
           <div className="home-actions">
             <Button data-telemetry-id="studio.home.cloud.pull" disabled={Boolean(busy)} onClick={() => void run('pull')}>
               <MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}
@@ -521,10 +694,16 @@ export function CloudReview({
             <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}>
               <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('意见导出', 'Export feedback')}
             </Button>
-            <Button data-telemetry-id="studio.home.cloud.create-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share')}>
-              <Link2 size={14}/>{copy('重新生成分享链接', 'Regenerate share link')}
+            <Button data-telemetry-id="studio.home.cloud.update-version" variant="outline" disabled={Boolean(busy)} onClick={() => { setLocalBuild(null); setForceStep(0); }}>
+              <Hammer size={14}/>{copy('重新构建并更新', 'Rebuild & update')}
             </Button>
           </div>
+
+          {status?.local?.changed && <p className="cloud-changed-note">
+            <AlertTriangle size={14} aria-hidden="true"/>
+            <span>{copy('检测到本地工程有新修改，点击「重新构建并更新」即可同步新版本到云端。', 'Local changes detected. Click "Rebuild & update" to publish a new version.')}</span>
+          </p>}
+
           {markers.length > 0 ? (
             <ul className="cloud-review-markers">
               {markers.map(marker => <li key={marker.id || marker.number}><strong>#{marker.number ?? '—'}</strong><span>{marker.notes || marker.label || copy('没有文字内容', 'No text')}</span></li>)}

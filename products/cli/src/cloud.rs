@@ -238,7 +238,6 @@ struct Project<'a> {
 
 /// Builds the upload archive of a packed source; unit tests substitute one
 /// that skips the local runtime build.
-type Archiver = fn(&Path) -> Result<tempfile::NamedTempFile>;
 
 fn local_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
     let artifacts = tempfile::tempdir()?;
@@ -292,7 +291,7 @@ fn failure_next(build: &Value, diagnostics: &Value) -> String {
 
 /// Creates the project on first use, builds the runtime locally, uploads the
 /// source and runtime archive, then waits for server-side validation and storage.
-fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, build_archive: Archiver) -> Result<Value> {
+fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, build_archive: impl FnOnce(&Path) -> Result<tempfile::NamedTempFile>) -> Result<Value> {
     if link.project_id.is_none() {
         let key = link.create_key.get_or_insert_with(|| uuid::Uuid::new_v4().to_string()).clone();
         link.save(project.root)?;
@@ -408,6 +407,35 @@ fn clear_cloud_markers(root: &Path) -> Value {
     }
 }
 
+const MAX_CLOUD_BUILD_BYTES: u64 = 200 * 1024 * 1024;
+
+fn cached_build_paths(root: &Path) -> (PathBuf, PathBuf) {
+    let dir = root.join(".mh");
+    (dir.join("cloud-build.json"), dir.join("cloud-build.tar.gz"))
+}
+
+pub(crate) fn studio_build(root: &Path) -> Result<Value> {
+    let _lock = lock(root)?;
+    let packed = pack(root)?;
+    let archive = local_archive(&packed.file)?;
+    let (upload_bytes, upload_sha256) = hub::file_digest(archive.path())?;
+    let over_limit = packed.bytes > MAX_CLOUD_BUILD_BYTES || upload_bytes > MAX_CLOUD_BUILD_BYTES;
+    let (meta_path, archive_path) = cached_build_paths(root);
+    let _ = fs::create_dir_all(root.join(".mh"));
+    let _ = fs::copy(archive.path(), &archive_path);
+    let receipt = json!({
+        "sourceBytes": packed.bytes,
+        "sourceSha256": packed.sha256,
+        "uploadBytes": upload_bytes,
+        "uploadSha256": upload_sha256,
+        "limitBytes": MAX_CLOUD_BUILD_BYTES,
+        "overLimit": over_limit,
+        "builtAt": crate::host::studio::now(),
+    });
+    let _ = files::atomic_json(&meta_path, &receipt);
+    Ok(receipt)
+}
+
 pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> {
     let _lock = lock(root)?;
     let saved = Link::read(root)?;
@@ -421,9 +449,30 @@ pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> 
     let project_type = crate::host::capabilities::project_type(root)?;
     let title = title(root, &document);
     let project = Project { root, title: &title, project_type, site: &site };
-    let mut result = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, local_archive).map_err(|error| hinted(error, &site))?;
+    let (meta_path, archive_path) = cached_build_paths(root);
+    let cached_archive = files::json(&meta_path).ok().and_then(|meta| {
+        if meta["sourceSha256"].as_str() == Some(packed.sha256.as_str()) && archive_path.is_file() {
+            let expected = meta["uploadSha256"].as_str()?;
+            let (_, actual) = hub::file_digest(&archive_path).ok()?;
+            if actual == expected {
+                let mut temp = tempfile::NamedTempFile::new().ok()?;
+                let mut src = fs::File::open(&archive_path).ok()?;
+                std::io::copy(&mut src, &mut temp).ok()?;
+                return Some(temp);
+            }
+        }
+        None
+    });
+    let mut result = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, move |source| {
+        if let Some(temp) = cached_archive {
+            return Ok(temp);
+        }
+        local_archive(source)
+    }).map_err(|error| hinted(error, &site))?;
     if result["status"] == "succeeded" {
         result["localMarkers"] = clear_cloud_markers(root);
+        let _ = fs::remove_file(&meta_path);
+        let _ = fs::remove_file(&archive_path);
     }
     Ok(result)
 }
@@ -699,7 +748,7 @@ fn linked(root: &Path) -> Result<(Link, String, Hub, Url)> {
     Ok((link, id, hub, hub::site()?))
 }
 
-pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>) -> Result<Value> {
+pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, password: Option<&str>) -> Result<Value> {
     let (_, id, hub, site) = linked(root)?;
     let page = project_link(&site, &id);
     let result = (|| -> Result<Value> {
@@ -709,7 +758,11 @@ pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>) ->
             return Ok(json!({"status":if enabled {"comments_on"} else {"comments_off"},"project":page,"commentsEnabled":project["commentsEnabled"],
                 "next":if enabled { "Reviewers with the link can comment again." } else { "Reviewers can still view the project and existing comments but cannot add new ones. Run mh cloud share --comments on to reopen." }}));
         }
-        match hub.call("POST", &format!("projects/{id}/share"), Some(&json!({"action":action})), None) {
+        let mut payload = json!({"action":action});
+        if let Some(password) = password.map(str::trim).filter(|value| !value.is_empty()) {
+            payload["password"] = json!(password);
+        }
+        match hub.call("POST", &format!("projects/{id}/share"), Some(&payload), None) {
             Ok(shared) if action == "revoke" => Ok(json!({"status":"revoked","project":page,"share":shared["share"],
                 "next":"The link no longer opens the project. Run mh cloud share to create a new one."})),
             Ok(shared) => {
@@ -730,7 +783,7 @@ pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>) ->
 
 fn share(root: &Path, matches: &ArgMatches) -> Result<()> {
     let action = if matches.get_flag("revoke") { "revoke" } else if matches.get_flag("reset") { "reset" } else { "create" };
-    let result = studio_share(root, action, matches.get_one::<String>("comments").map(String::as_str))?;
+    let result = studio_share(root, action, matches.get_one::<String>("comments").map(String::as_str), None)?;
     crate::cli::output(&result)
 }
 
@@ -768,6 +821,9 @@ pub(crate) fn studio_list() -> Result<Value> {
                 item["url"] = project_link(&site, &id)["url"].clone();
             }
         }
+    }
+    if listed.get("maxProjects").is_none() {
+        listed["maxProjects"] = json!(1);
     }
     Ok(listed)
 }

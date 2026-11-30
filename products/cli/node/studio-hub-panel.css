@@ -52,7 +52,9 @@
   flex: none;
   height: 13px;
   aspect-ratio: 458 / 75;
-  background: currentColor;
+  background:
+    linear-gradient(var(--studio-orange, var(--hub-accent-hot, #ff6a1a)) 0 0) 36.1% 0 / 3.8% 24% no-repeat,
+    currentColor;
   mask: var(--hub-wordmark-mask) center / contain no-repeat;
   -webkit-mask: var(--hub-wordmark-mask) center / contain no-repeat;
   font-size: 0;

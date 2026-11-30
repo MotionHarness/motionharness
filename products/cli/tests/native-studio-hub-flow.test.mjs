@@ -25,7 +25,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   let origin = '';
   const view = () => ({
     ...state.project,
-    share: state.share ? { active: true, createdAt: now() } : { active: false, createdAt: null },
+    share: state.share ? { active: true, createdAt: now(), passwordProtected: Boolean(state.passwordProtected) } : { active: false, createdAt: null, passwordProtected: false },
     currentBuild: [...state.builds].reverse().find(b => b.state === 'succeeded') ?? null,
     latestBuild: state.builds.at(-1) ?? null,
     openComments: state.comments.filter(c => c.state === 'open').length,
@@ -77,7 +77,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
       return reply({});
     }
     if (path === '/v1/hub/projects' && req.method === 'GET') {
-      return reply({ items: state.project ? [view()] : [] });
+      return reply({ items: state.project ? [view()] : [], maxProjects: 1 });
     }
     if (path === '/v1/hub/projects' && req.method === 'POST') {
       state.project ??= {
@@ -139,9 +139,11 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
       return reply({ ...item, diagnostics: [] });
     }
     if (path === `/v1/hub/projects/${projectId}/share` && req.method === 'POST') {
+      const payload = JSON.parse(body);
       state.share = 'share-token-001';
+      state.passwordProtected = Boolean(payload.password);
       return reply({
-        share: { active: true, createdAt: now() },
+        share: { active: true, createdAt: now(), passwordProtected: state.passwordProtected },
         token: state.share,
         url: origin + '/s/' + state.share + '/',
       });
@@ -197,17 +199,21 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   ]);
   reviewPage.on('pageerror', error => errors.push(error.message));
   await reviewPage.waitForURL(/[?&]tab=cloud&draft=/);
-  await reviewPage.getByRole('heading', { name: '构建并上传到云端', exact: true }).waitFor();
+  await reviewPage.getByRole('heading', { name: '本地构建', exact: true }).waitFor();
   assert.equal(page.url().includes('/projects/'), true, 'original editor tab stays open');
 
-  // 4. Walk through the 3-step guided workflow: Build & upload -> Create share link -> Collect feedback.
-  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.push"]').click();
-  await reviewPage.getByRole('heading', { name: '创建分享链接', exact: true }).waitFor({ timeout: 60000 });
+  // 4. Walk through the 3-step guided workflow: Local build -> Upload & share (with quota & password) -> Review.
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.build"]').click();
+  await reviewPage.getByRole('heading', { name: '上传并创建分享链接', exact: true }).waitFor({ timeout: 60000 });
+  await reviewPage.getByText('0 / 1', { exact: true }).waitFor();
+  await reviewPage.getByText('为分享链接设置访问密码（可选）', { exact: true }).click();
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password"]').fill('secret123');
 
-  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.create-share"]').click();
-  await reviewPage.getByRole('heading', { name: '分享链接与云端批注', exact: true }).waitFor();
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.upload-and-share"]').click();
+  await reviewPage.getByRole('heading', { name: '分享链接与云端批注', exact: true }).waitFor({ timeout: 60000 });
   const shareInput = reviewPage.getByRole('textbox', { name: '分享链接', exact: true });
   assert.match(await shareInput.inputValue(), /\/s\/share-token-001\/$/);
+  await reviewPage.getByText('已设访问密码', { exact: true }).waitFor();
 
   // 5. Return to Share & review overview -> cloud projects appear first -> delete cloud project.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.back"]').click();

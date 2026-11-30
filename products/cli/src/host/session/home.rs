@@ -483,13 +483,15 @@ impl Manager {
                     let draft = crate::publish::simple("get", &json!({"id":request["id"]}))?;
                     let directory = PathBuf::from(domain::string(&draft["directory"])?);
                     let result = match operation.as_str() {
+                        "build" => crate::cloud::studio_build(&directory)?,
                         "status" => crate::cloud::studio_status(&directory)?,
                         "push" => crate::cloud::studio_push(&directory, request["server"].as_str().map(str::to_owned))?,
                         "pull" => crate::cloud::studio_pull(&directory)?,
                         "share" => {
                             let action = request["action"].as_str().unwrap_or("create");
                             let comments = request["comments"].as_str();
-                            crate::cloud::studio_share(&directory, action, comments)?
+                            let password = request["password"].as_str();
+                            crate::cloud::studio_share(&directory, action, comments, password)?
                         }
                         _ => bail!("Unknown cloud action"),
                     };

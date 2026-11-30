@@ -44,7 +44,9 @@
   flex: none;
   height: clamp(24px, 3vw, 38px);
   aspect-ratio: 458 / 75;
-  background: var(--hub-ink);
+  background:
+    linear-gradient(var(--studio-orange, var(--hub-accent-hot, #ff6a1a)) 0 0) 36.1% 0 / 3.8% 24% no-repeat,
+    var(--hub-ink);
   mask: var(--hub-wordmark-mask) center / contain no-repeat;
   font-size: 0;
 }
