@@ -72,14 +72,15 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-save-indicator > span, .studio-save-indicator > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .studio-save-indicator small { font-size: 11px; color: var(--studio-warn); }
 .studio-top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* Standalone actions use the shared skin. Keep icon shortcuts quiet. */
-.studio-top-actions > [data-slot="button"] { height: var(--mh-ui-control-height); }
-.studio-top-actions > [data-slot="button"]:not([data-variant="default"]) { width: var(--mh-ui-control-height); padding: 0; }
-.studio-top-actions > [data-slot="button"][data-variant="ghost"] { border-color: var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
-.studio-top-actions > [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
-.studio-top-actions > [data-slot="button"][data-variant="ghost"]:disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
+/* Standalone actions use the shared skin. Keep icon shortcuts quiet, let labeled actions size naturally. */
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]) { height: var(--mh-ui-control-height); white-space: nowrap; flex: none; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-size="icon"] { width: var(--mh-ui-control-height); padding: 0; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]):not([data-size="icon"]):not([data-variant="default"]):not([data-variant="solid"]) { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"] { border-color: var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"]:hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"]:disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
 .studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; }
-.studio-top-actions > [data-slot="button"][data-variant="default"] { padding: 0 14px; gap: 6px; font-size: 12.5px; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]):is([data-variant="default"], [data-variant="solid"]) { width: auto; padding: 0 12px; gap: 6px; font-size: 12px; }
 .studio-top-actions .studio-action-label { display: none; }
 .studio-top-actions > [data-slot="button"][data-variant="default"] .studio-action-label { display: inline; }
 @container studio-workspace (max-width: 760px) {
