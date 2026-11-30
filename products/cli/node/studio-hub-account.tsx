@@ -348,7 +348,7 @@ export function StudioHubAccount({
               onClick={() => void triggerCloudUpload()}
             >
               <CloudUpload size={16} aria-hidden="true"/>
-              <span>{actionBusy === 'cloud' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Upload to cloud' : '上传至云端')}</span>
+              <span>{actionBusy === 'cloud' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Share & review' : '分享审阅')}</span>
             </Button>
             <p className="studio-hub-action-hint">
               {cloudReview

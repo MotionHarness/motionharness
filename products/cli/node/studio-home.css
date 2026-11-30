@@ -477,6 +477,114 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .cloud-project-delete-confirm {
   margin-top: 2px;
 }
+.cloud-review-detail {
+  width: min(740px, 100%);
+  margin-inline: auto;
+}
+.cloud-review-detail .publish-heading h1 {
+  font-size: clamp(22px, 2.4vw, 30px);
+}
+.cloud-progress ol {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@container publish-progress (min-width: 690px) {
+  .cloud-progress ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.cloud-workflow-card {
+  gap: 18px;
+}
+.cloud-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--hub-line);
+  border-radius: var(--mh-ui-frame-radius);
+  background: var(--hub-well);
+}
+.cloud-status-bar .cloud-review-facts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  font-size: 12px;
+}
+.cloud-status-bar .cloud-review-facts > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cloud-status-bar .cloud-review-facts dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hub-quiet);
+}
+.cloud-status-bar .cloud-review-facts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--hub-ink);
+}
+.cloud-step-panel {
+  gap: 14px;
+}
+.cloud-step-panel h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.cloud-review-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cloud-review-share input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--hub-line);
+  border-radius: var(--mh-ui-frame-radius);
+  background: var(--hub-well);
+  color: var(--hub-ink);
+  font: 12px/1.4 var(--hub-mono);
+}
+.cloud-review-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--hub-line);
+  border-radius: var(--mh-ui-frame-radius);
+  color: var(--hub-quiet);
+  font-size: 13px;
+}
+.cloud-review-markers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.cloud-review-markers li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--hub-line);
+  border-radius: var(--mh-ui-frame-radius);
+  background: var(--hub-well);
+  font-size: 13px;
+}
+.cloud-review-markers strong {
+  color: var(--hub-accent-hot);
+  font-family: var(--hub-mono);
+  flex: none;
+}
 .home-project-open {
   width: 100%; border: 0; padding: 0; background: transparent; color: inherit;
   font: inherit; text-align: start; cursor: pointer;

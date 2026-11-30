@@ -1,11 +1,11 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
-  ArrowLeft, Cloud, Copy, ExternalLink, FileBox, FolderOpen, Link2, MessageSquare, RefreshCw, Trash2, Upload,
+  ArrowLeft, Check, Cloud, Copy, ExternalLink, FileBox, FolderOpen, LayoutGrid, Link2, MessageSquare, RefreshCw, Trash2, Upload,
 } from 'lucide-react';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {PageHeading, TypeBadge} from '@motionharness/studio/template-community';
+import {TypeBadge} from '@motionharness/studio/template-community';
 import {localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
@@ -381,11 +381,42 @@ export function CloudReview({
     </section>
   </section>;
 
-  return <section className="home-stack cloud-review-workspace">
+  const linked = status?.status === 'linked' && Boolean(status.currentBuild);
+  const shareActive = Boolean(linked && status?.share?.active);
+  const currentStep = !linked ? 0 : !shareActive ? 1 : 2;
+  const steps = [
+    copy('构建并上传', 'Build & upload'),
+    copy('创建分享链接', 'Share link'),
+    copy('收集与拉取批注', 'Collect feedback'),
+  ];
+  const stepMessage = busy === 'push'
+    ? copy('正在本机打包并编译可播放版本，完成后将自动上传到云端…', 'Packaging and building the playable runtime locally before uploading…')
+    : busy === 'share'
+      ? copy('正在创建分享审阅链接…', 'Creating a share link for review…')
+      : busy === 'pull'
+        ? copy('正在拉取云端审阅批注…', 'Pulling cloud review comments…')
+        : !linked
+          ? copy('第一步：先将当前工程在本地构建并上传到云端。', 'Step 1: Build and upload this project to the cloud.')
+          : !shareActive
+            ? copy('已上传到云端。下一步：创建分享链接发给审阅者。', 'Uploaded to the cloud. Next: create a share link for reviewers.')
+            : status?.local?.changed
+              ? copy('分享链接已开启；检测到本地有新改动，可随时重新构建并上传更新版本。', 'Share link is active. Local changes detected — rebuild and upload anytime to update.')
+              : copy('分享链接已开启，随时可以拉取审阅者的批注并同步回本地编辑器。', 'Share link is active. Pull reviewer comments back into the local editor anytime.');
+
+  return <section className="home-stack publish-workspace cloud-review-detail">
     <header className="publish-heading">
       <div className="home-actions">
+        <Button
+          data-telemetry-id="studio.home.cloud.back-to-project"
+          variant="ghost"
+          size="sm"
+          disabled={Boolean(busy) || !draft?.directory}
+          onClick={() => void openOriginalProject()}
+        >
+          <ArrowLeft size={15}/>{busy === 'open-project' ? copy('正在打开…', 'Opening…') : copy('回到工程', 'Back to project')}
+        </Button>
         <Button data-telemetry-id="studio.home.cloud.back" variant="ghost" size="sm" onClick={() => openDraft('')}>
-          <ArrowLeft size={15}/>{copy('返回分享审阅', 'Back to share & review')}
+          <LayoutGrid size={15}/>{copy('返回分享审阅', 'Back to share & review')}
         </Button>
       </div>
       <div className="home-heading">
@@ -393,57 +424,111 @@ export function CloudReview({
           <h1>{title}</h1>
           {draft?.directory && <p className="home-path">{draft.directory}</p>}
         </div>
-        <div className="home-actions">
-          {draft?.directory && <Button
-            data-telemetry-id="studio.home.cloud.open-local-project"
-            variant="outline"
-            size="sm"
-            disabled={Boolean(busy)}
-            onClick={() => void openOriginalProject()}
-          >
-            <FolderOpen size={14}/>{busy === 'open-project' ? copy('正在打开…', 'Opening…') : copy('打开原工程', 'Open project')}
-          </Button>}
-          {status?.status === 'linked' && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
-            <a href={status.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
+        {linked && <div className="home-actions">
+          <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+            <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
             </a>
-          </Button>}
-        </div>
+          </Button>
+        </div>}
       </div>
     </header>
+
     {notice && <p className="home-band" role="status">{notice}</p>}
     {error && <p className="home-band home-error" role="alert">{error}</p>}
-    <div className="publish-grid cloud-review-grid">
-      <div className="publish-edit home-stack">
-        <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack">
-          <PageHeading title={copy('上传到云端', 'Upload to cloud')} description={copy('MotionHarness 在本机完成打包和运行产物构建，再上传可播放版本。', 'MotionHarness packages the project and builds its runtime locally before uploading the playable version.')}/>
-          <div className="home-actions">
-            <Button data-telemetry-id="studio.home.cloud.push" disabled={Boolean(busy)} onClick={() => void run('push')}><Upload size={15}/>{busy === 'push' ? copy('正在本地构建…', 'Building locally…') : copy('构建并上传', 'Build and upload')}</Button>
-            <Button data-telemetry-id="studio.home.cloud.refresh" variant="outline" disabled={Boolean(busy)} onClick={() => void load()}><RefreshCw size={15}/>{copy('刷新状态', 'Refresh status')}</Button>
-          </div>
-          {status?.status === 'linked' && <dl className="cloud-review-facts">
-            <div><dt>{copy('当前版本', 'Current build')}</dt><dd>{status.currentBuild?.number ? `V${status.currentBuild.number}` : copy('未构建', 'Not built')}</dd></div>
-            <div><dt><MessageSquare size={13}/>{copy('待处理评论', 'Open comments')}</dt><dd>{status.openComments ?? 0}</dd></div>
-            <div><dt><Link2 size={13}/>{copy('分享链接', 'Share link')}</dt><dd>{status.share?.active ? copy('已开启', 'Active') : copy('未创建', 'Not created')}</dd></div>
-          </dl>}
-        </section></CornerFrame>
-        <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack">
-          <PageHeading title={copy('分享审阅', 'Share for review')} description={copy('先完成上传，再单独创建分享链接。创建成功后会在这里提示并提供复制入口。', 'Upload first, then create a separate review link. The link and its copy action appear here after creation.')}/>
-          <div className="home-actions">
-            <Button data-telemetry-id="studio.home.cloud.create-share" variant="secondary" disabled={Boolean(busy) || status?.status !== 'linked' || !status.currentBuild} onClick={() => void run('share')}><Link2 size={15}/>{copy('创建分享链接', 'Create share link')}</Button>
-            {status?.share?.active && <Button data-telemetry-id="studio.home.cloud.open-project" variant="outline" asChild><a href={status.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={15}/>{copy('在线审阅页', 'Open online review')}</a></Button>}
-          </div>
-          {shareUrl && <div className="cloud-review-share"><input readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(shareUrl)}><Copy size={14}/>{copy('复制', 'Copy')}</Button></div>}
-        </section></CornerFrame>
-      </div>
-      <aside className="home-panel home-stack cloud-review-rail">
-        <PageHeading title={copy('云端评论', 'Cloud comments')} description={copy('将评论拉回本地后，编辑器会把它们作为可定位的评论标记。', 'Pull comments into the local project as markers with time and canvas positions.')}/>
-        <div className="home-actions">
-          <Button data-telemetry-id="studio.home.cloud.pull" variant="outline" disabled={Boolean(busy) || status?.status !== 'linked'} onClick={() => void run('pull')}><MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}</Button>
-          <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}><Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('意见导出', 'Export feedback')}</Button>
+
+    <CornerFrame asChild tone="neutral" surface>
+      <section className="home-panel home-stack cloud-workflow-card">
+        <div className="publish-progress cloud-progress">
+          <ol aria-label={copy('分享审阅流程', 'Share and review progress')}>
+            {steps.map((label, index) => {
+              const done = index < currentStep;
+              return <li key={label} aria-current={index === currentStep ? 'step' : undefined}
+                data-stage={done ? 'done' : index === currentStep ? 'current' : 'pending'}>
+                <span className="publish-step-icon" aria-hidden="true">{done ? <Check size={13}/> : index + 1}</span>
+                <span>{label}</span>
+                {done && <span className="sr-only">{copy('已完成', 'Completed')}</span>}
+              </li>;
+            })}
+          </ol>
+          <p role="status">{stepMessage}</p>
         </div>
-        {markers.length ? <ul className="cloud-review-markers">{markers.map(marker => <li key={marker.id || marker.number}><strong>#{marker.number ?? '—'}</strong><span>{marker.notes || marker.label || copy('没有文字内容', 'No text')}</span></li>)}</ul> : <div className="cloud-review-empty"><Cloud size={24}/><p>{copy('拉取评论后会显示在这里。', 'Pulled comments will appear here.')}</p></div>}
-      </aside>
-    </div>
+
+        {linked && <div className="cloud-status-bar">
+          <dl className="cloud-review-facts">
+            <div><dt>{copy('当前版本', 'Current build')}</dt><dd>{status?.currentBuild?.number ? `V${status.currentBuild.number}` : copy('未构建', 'Not built')}</dd></div>
+            <div><dt><MessageSquare size={13}/>{copy('待处理评论', 'Open comments')}</dt><dd>{status?.openComments ?? 0}</dd></div>
+            <div><dt><Link2 size={13}/>{copy('分享链接', 'Share link')}</dt><dd>{shareActive ? copy('已开启', 'Active') : copy('未创建', 'Not created')}</dd></div>
+          </dl>
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.cloud.push" variant={status?.local?.changed ? 'default' : 'outline'} size="sm" disabled={Boolean(busy)} onClick={() => void run('push')}>
+              <Upload size={14}/>{busy === 'push' ? copy('正在构建上传…', 'Uploading…') : copy('重新构建并上传', 'Rebuild & upload')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.refresh" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void load()}>
+              <RefreshCw size={14}/>{copy('刷新状态', 'Refresh')}
+            </Button>
+          </div>
+        </div>}
+
+        {currentStep === 0 && <div className="home-stack cloud-step-panel">
+          <div>
+            <h2>{copy('构建并上传到云端', 'Build and upload to cloud')}</h2>
+            <p>{copy('MotionHarness 在本机完成打包和运行产物构建，再上传可在线播放的版本。', 'MotionHarness packages the project and builds its runtime locally before uploading the playable version.')}</p>
+          </div>
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.cloud.push" disabled={Boolean(busy)} onClick={() => void run('push')}>
+              <Upload size={15}/>{busy === 'push' ? copy('正在本地构建…', 'Building locally…') : copy('构建并上传', 'Build and upload')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.refresh" variant="outline" disabled={Boolean(busy)} onClick={() => void load()}>
+              <RefreshCw size={15}/>{copy('刷新状态', 'Refresh status')}
+            </Button>
+          </div>
+        </div>}
+
+        {currentStep === 1 && <div className="home-stack cloud-step-panel">
+          <div>
+            <h2>{copy('创建分享链接', 'Create a share link')}</h2>
+            <p>{copy('创建专属审阅链接并发送给协作者，对方可在浏览器中直接观看并在画面与时间轴上批注。', 'Create a review link for collaborators to watch in the browser and leave time-stamped annotations.')}</p>
+          </div>
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.cloud.create-share" disabled={Boolean(busy)} onClick={() => void run('share')}>
+              <Link2 size={15}/>{busy === 'share' ? copy('正在创建…', 'Creating…') : copy('创建分享链接', 'Create share link')}
+            </Button>
+          </div>
+        </div>}
+
+        {currentStep === 2 && <div className="home-stack cloud-step-panel">
+          <div>
+            <h2>{copy('分享链接与云端批注', 'Share link & cloud comments')}</h2>
+            <p>{copy('将审阅者的批注拉回本地后，编辑器会把它们转为可定位的评论标记，也可以一键导出提示词交给 Agent 处理。', 'Pull reviewer comments into the local project as positioned markers, or export them as a prompt for your Agent.')}</p>
+          </div>
+          {shareUrl && <div className="cloud-review-share">
+            <input readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/>
+            <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(shareUrl)}><Copy size={14}/>{copy('复制链接', 'Copy link')}</Button>
+          </div>}
+          <div className="home-actions">
+            <Button data-telemetry-id="studio.home.cloud.pull" disabled={Boolean(busy)} onClick={() => void run('pull')}>
+              <MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}>
+              <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('意见导出', 'Export feedback')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.create-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share')}>
+              <Link2 size={14}/>{copy('重新生成分享链接', 'Regenerate share link')}
+            </Button>
+          </div>
+          {markers.length > 0 ? (
+            <ul className="cloud-review-markers">
+              {markers.map(marker => <li key={marker.id || marker.number}><strong>#{marker.number ?? '—'}</strong><span>{marker.notes || marker.label || copy('没有文字内容', 'No text')}</span></li>)}
+            </ul>
+          ) : (
+            <div className="cloud-review-empty">
+              <Cloud size={22}/>
+              <p>{copy('拉取评论后会显示在这里。', 'Pulled comments will appear here.')}</p>
+            </div>
+          )}
+        </div>}
+      </section>
+    </CornerFrame>
   </section>;
 }
