@@ -592,6 +592,44 @@ pub fn open_url(url: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn reveal_directory(path: &Path) -> Result<()> {
+    let argument = format!("/select,{}", path.display());
+    let status = std::process::Command::new("explorer.exe")
+        .arg(argument)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?;
+    // explorer.exe often returns exit code 1 even when it succeeds.
+    let _ = status;
+    Ok(())
+}
+
+pub fn trash_directory(path: &Path) -> Result<()> {
+    use windows_sys::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FO_DELETE, SHFILEOPSTRUCTW,
+    };
+    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+    from.push(0);
+    from.push(0);
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    if code != 0 || operation.fAnyOperationsAborted != 0 {
+        bail!("Could not move project directory to Recycle Bin (code {code})");
+    }
+    Ok(())
+}
+
 pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
     unsafe {
         checked(MoveFileExW(

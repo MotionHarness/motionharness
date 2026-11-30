@@ -204,28 +204,40 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
   </article></CornerFrame>;
 }
 
-export function StudioSubmissionsPage({client, copy, openPublish}: {
+export function StudioSubmissionsPage({client, copy, openPublish, embedded = false}: {
   client: StudioCommunityClient;
   copy: Copy;
   openPublish: () => void;
+  embedded?: boolean;
 }) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.mySubmissions({signal}), [client]), true);
   const groups = useMemo(() => resource.kind === 'ready' ? groupSubmissionsByTemplate(resource.value) : [], [resource]);
-  return <>
-    <PageHeading
-      title={copy('我的投稿', 'My submissions')}
-      description={copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}
-      action={<Button variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
-    />
+  return <section className={embedded ? 'home-stack publish-submissions-section' : undefined}>
+    {embedded ? (
+      <div className="publish-submissions-head">
+        <div>
+          <h2>{copy('已提交的模板', 'Submitted templates')}</h2>
+          <p>{copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}</p>
+        </div>
+        <Button variant="outline" size="sm" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>
+      </div>
+    ) : (
+      <PageHeading
+        title={copy('我的投稿', 'My submissions')}
+        description={copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}
+        action={<Button variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
+      />
+    )}
     {resource.kind === 'loading' && <Loading/>}
     {resource.kind === 'error' && <ErrorNotice error={resource.error} retry={reload}/>}
     {resource.kind === 'ready' && <>
       {resource.pollError != null && <ErrorNotice error={resource.pollError} retry={reload}/>}
       {groups.length === 0
-        ? <Empty title={copy('你还没有投稿', 'No submissions yet')}>
-          <Button variant="outline" className="hub-button" onClick={openPublish}>{copy('前往投稿工作台', 'Open publishing workspace')}</Button>
-        </Empty>
+        ? <div className="home-panel home-empty publish-submissions-empty">
+          <h2>{copy('你还没有已提交的模板', 'No submitted templates yet')}</h2>
+          <p>{copy('在上方选择本地工程或继续草稿，完成编译和预览后即可投稿。', 'Select a local project or resume a draft above to submit your first template.')}</p>
+        </div>
         : <div className="hub-submissions">{groups.map(group => <TemplateGroupCard key={group.templateId} group={group} client={client} copy={copy} openPublish={openPublish} refresh={reload}/>)}</div>}
     </>}
-  </>;
+  </section>;
 }

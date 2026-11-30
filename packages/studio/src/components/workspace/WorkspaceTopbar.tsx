@@ -101,10 +101,10 @@ export function WorkspaceTopbar({
   const en=locale==="en";
   const brand=useMemo(()=>{
     const entries:Record<ProjectMenuSection,ReactNode[]>={navigation:[],project:[],settings:[]};
-    for(const [id,{label,icon:Icon,section,disabled,dialog,select}] of Object.entries(menuItems)){
+    for(const [id,{label,badge,icon:Icon,section,disabled,dialog,select}] of Object.entries(menuItems)){
       entries[section??"settings"].push(<DropdownMenuItem key={id} data-telemetry-id={id} disabled={disabled}
         aria-haspopup={dialog?"dialog":undefined} onSelect={()=>dialog?afterClose(()=>select(projectMenuButton.current)):select(projectMenuButton.current)}>
-        <Icon/>{label}
+        <Icon/>{label}{badge&&<span className="studio-menu-badge">{badge}</span>}
       </DropdownMenuItem>);
     }
     return <div className="studio-brand">
@@ -121,6 +121,7 @@ export function WorkspaceTopbar({
           <StudioMark width={34} height={21}/>
           <span><b>MotionHarness</b>{hostVersion&&<small>v{hostVersion}</small>}</span>
         </div>
+        {entries.navigation}
         {hasLaunch&&<>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger data-telemetry-id="project.group.new" data-project-menu-group="new" disabled={projectBusy}><FilePlus2/>{text("新建工程")}</DropdownMenuSubTrigger>
@@ -143,7 +144,6 @@ export function WorkspaceTopbar({
             <ProjectImportInfo/>
           </div>
         </>}
-        {entries.navigation}
         <DropdownMenuItem data-telemetry-id="project.history" onSelect={() => callbacks.current.onDock("history")}><History />{text("版本与历史")}</DropdownMenuItem>
         <DropdownMenuSeparator/>
         <DropdownMenuItem data-telemetry-id="topbar.theme" onSelect={()=>void (onThemeChange??setTheme)(theme==="dark"?"light":"dark")}>

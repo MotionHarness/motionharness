@@ -307,6 +307,7 @@ impl Manager {
                     | "publish/list"
                     | "publish/get"
                     | "publish/status"
+                    | "cloud/list"
             )
         {
             json!(
@@ -327,24 +328,80 @@ impl Manager {
                 let api = crate::auth::configured_server(None).ok().map(|url|url.origin().ascii_serialization());
                 #[cfg(not(feature = "auth"))]
                 let api:Option<String> = None;
-                json!({"hubApiOrigin":api,"recent":self.entries.lock().await.recent(&origin),"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
+                json!({"hubApiOrigin":api,"recent":self.recent_projects(&origin).await,"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
             }
             "page" => json!({"ok":true}),
             "recent/open" => {
                 let directory = PathBuf::from(domain::string(&input["directory"])?);
-                if !self
-                    .entries
-                    .lock()
-                    .await
-                    .recent(&self.origin)
-                    .iter()
-                    .any(|item| item["directory"] == json!(directory))
-                {
+                if !self.entries.lock().await.is_recent(&directory) {
                     bail!("Project is no longer in recent projects");
                 }
                 let mut result = self.open(&directory).await?;
                 result["studioUrl"] = result["url"].clone();
                 result
+            }
+            "recent/remove" => {
+                let directories = parse_directories(&input)?;
+                let removed = self.entries.lock().await.remove_recent(&directories)?;
+                remove_preview_caches(&removed);
+                json!({"removed":removed.len(),"recent":self.recent_projects(&origin).await})
+            }
+            "recent/pin" => {
+                let directory = PathBuf::from(domain::string(&input["directory"])?);
+                let pinned = input["pinned"]
+                    .as_bool()
+                    .context("Pinned flag must be a boolean")?;
+                let pinned = self.entries.lock().await.set_pinned(&directory, pinned)?;
+                json!({"pinned":pinned,"recent":self.recent_projects(&origin).await})
+            }
+            "project/reveal" => {
+                let directory = PathBuf::from(domain::string(&input["directory"])?);
+                let (_, registered) = self
+                    .entries
+                    .lock()
+                    .await
+                    .registered_directory(&directory)
+                    .context("Project is not registered in Studio")?;
+                let target = fs::canonicalize(&registered)
+                    .with_context(|| format!("Project directory not found: {}", registered.display()))?;
+                tokio::task::spawn_blocking(move || crate::platform::reveal_directory(&target))
+                    .await??;
+                json!({"revealed":true})
+            }
+            "project/rename" => {
+                let directory = PathBuf::from(domain::string(&input["directory"])?);
+                let title = domain::string(&input["title"])?.trim().to_owned();
+                if !domain::document::valid_title(&json!(title)) {
+                    bail!("Project name must be non-empty, at most 200 characters, and contain no control characters");
+                }
+                let (_, registered) = self
+                    .entries
+                    .lock()
+                    .await
+                    .registered_directory(&directory)
+                    .context("Project is not registered in Studio")?;
+                let canonical = fs::canonicalize(&registered)
+                    .with_context(|| format!("Project directory not found: {}", registered.display()))?;
+                if !canonical.join("mh.json").is_file() && !canonical.join("vmg.json").is_file() {
+                    bail!("Selected directory is not a MotionHarness project");
+                }
+                let active_session = self.sessions.lock().await.get(&canonical).cloned();
+                if let Some(session) = active_session {
+                    session.rename_project(&title).await?;
+                } else {
+                    let rename_root = canonical.clone();
+                    let rename_title = title.clone();
+                    tokio::task::spawn_blocking(move || {
+                        rename_project_on_disk(&rename_root, &rename_title)
+                    })
+                    .await??;
+                }
+                json!({"title":title,"recent":self.recent_projects(&origin).await})
+            }
+            "project/delete" => {
+                let directories = parse_directories(&input)?;
+                let deleted = self.delete_projects(&directories).await?;
+                json!({"deleted":deleted,"recent":self.recent_projects(&origin).await})
             }
             "project/launch" => {
                 let mut result = self.launch(input).await?;
@@ -416,6 +473,13 @@ impl Manager {
                 let operation = action.trim_start_matches("cloud/").to_owned();
                 let request = input.clone();
                 let result = self.operations.spawn_blocking(move || {
+                    if operation == "list" {
+                        return crate::cloud::studio_list();
+                    }
+                    if operation == "delete" {
+                        let id = domain::string(&request["projectId"])?;
+                        return crate::cloud::studio_delete(id);
+                    }
                     let draft = crate::publish::simple("get", &json!({"id":request["id"]}))?;
                     let directory = PathBuf::from(domain::string(&draft["directory"])?);
                     let result = match operation.as_str() {
@@ -438,6 +502,142 @@ impl Manager {
         StudioAddress::receipt(&mut output, &self.origin, &origin);
         Ok(Json(output).into_response())
     }
+
+    async fn recent_projects(&self, origin: &str) -> Vec<Value> {
+        let open_sessions = self
+            .sessions
+            .lock()
+            .await
+            .keys()
+            .cloned()
+            .collect::<HashSet<_>>();
+        self.entries.lock().await.recent(origin, &open_sessions)
+    }
+
+    async fn delete_projects(&self, directories: &[PathBuf]) -> Result<usize> {
+        let mut targets = Vec::with_capacity(directories.len());
+        let mut seen = HashSet::new();
+        {
+            let entries = self.entries.lock().await;
+            for directory in directories {
+                let (token, registered) = entries
+                    .registered_directory(directory)
+                    .with_context(|| format!("Project is not registered in Studio: {}", directory.display()))?;
+                let canonical = fs::canonicalize(&registered)
+                    .with_context(|| format!("Project directory not found: {}", registered.display()))?;
+                validate_deletable_project(&canonical)?;
+                if seen.insert(canonical.clone()) {
+                    targets.push((token, registered, canonical));
+                }
+            }
+        }
+        let mut deleted = 0usize;
+        for (token, registered, canonical) in targets {
+            let active = self.sessions.lock().await.get(&canonical).cloned();
+            if let Some(session) = active {
+                session.claim_close(None).await.with_context(|| {
+                    format!(
+                        "Cannot delete {} while it is busy; finish or cancel active operations first",
+                        canonical.display()
+                    )
+                })?;
+                session.close().await;
+                let mut sessions = self.sessions.lock().await;
+                if sessions
+                    .get(&session.root)
+                    .is_some_and(|current| Arc::ptr_eq(current, &session))
+                {
+                    sessions.remove(&session.root);
+                }
+                if sessions.is_empty() {
+                    *self.empty_since.lock().unwrap() = Instant::now();
+                }
+            }
+            let trash_target = canonical.clone();
+            tokio::task::spawn_blocking(move || crate::platform::trash_directory(&trash_target))
+                .await??;
+            let removed = self
+                .entries
+                .lock()
+                .await
+                .forget(&[registered, canonical])?;
+            remove_preview_caches(&removed);
+            remove_preview_caches(std::slice::from_ref(&token));
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+}
+
+fn parse_directories(input: &Value) -> Result<Vec<PathBuf>> {
+    if let Some(items) = input["directories"].as_array() {
+        let mut directories = Vec::with_capacity(items.len());
+        for item in items {
+            directories.push(PathBuf::from(domain::string(item)?));
+        }
+        if directories.is_empty() {
+            bail!("Select at least one project");
+        }
+        return Ok(directories);
+    }
+    Ok(vec![PathBuf::from(domain::string(&input["directory"])?)])
+}
+
+fn remove_preview_caches(tokens: &[String]) {
+    let Ok(base) = super::super::daemon::directory() else {
+        return;
+    };
+    let previews = base.join("recent-previews");
+    for token in tokens {
+        let _ = fs::remove_file(previews.join(format!("{token}.png")));
+    }
+}
+
+fn validate_deletable_project(canonical: &Path) -> Result<()> {
+    if !canonical.is_dir() {
+        bail!("Project directory not found: {}", canonical.display());
+    }
+    if canonical.parent().is_none() {
+        bail!("Refusing to delete a filesystem root directory");
+    }
+    if !canonical.join("mh.json").is_file() && !canonical.join("vmg.json").is_file() {
+        bail!(
+            "Refusing to delete {}: directory does not contain mh.json or vmg.json",
+            canonical.display()
+        );
+    }
+    let protected = [
+        crate::platform::home().ok(),
+        crate::platform::settings_directory().ok(),
+        super::super::daemon::directory().ok(),
+        std::env::current_dir().ok(),
+    ];
+    for candidate in protected.into_iter().flatten() {
+        let candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
+        if candidate.starts_with(canonical) {
+            bail!(
+                "Refusing to delete protected directory: {}",
+                canonical.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn rename_project_on_disk(canonical: &Path, title: &str) -> Result<()> {
+    let document_path = canonical.join("document.json");
+    let mut document = files::json(&document_path).with_context(|| {
+        format!(
+            "Could not read document.json in {}",
+            canonical.display()
+        )
+    })?;
+    let object = document
+        .as_object_mut()
+        .context("Project document.json must be a JSON object")?;
+    object.insert("title".to_owned(), json!(title));
+    files::atomic_json(&document_path, &document)?;
+    Ok(())
 }
 
 fn handoff_path(id: Option<&str>) -> Result<PathBuf> {

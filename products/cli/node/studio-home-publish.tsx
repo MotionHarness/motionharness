@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
 import { ActionBar } from '@motionharness/ui/action-bar';
 import { Button } from '@motionharness/ui/button';
@@ -87,9 +87,9 @@ function PublicationProgress({copy, preparing, compiling, compileFailed, uploadi
   </div>;
 }
 
-export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, requireAccount}: {
+export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, requireAccount, submissions}: {
   draftId:string;openDraft(id:string):void;request:HomeRequest;client:StudioCommunityClient;copy:Copy;scope:AccountScope;scopeNow():AccountScope;
-  requireAccount():void;
+  requireAccount():void;submissions?:ReactNode;
 }) {
   const {t,locale} = useCommunity();
   const [draft,setDraft] = useState<Draft>();
@@ -311,7 +311,12 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     return()=>window.clearTimeout(timer);
   },[metadata,draft,modified,pending,error]);
   if (!draftId) return <section className="home-stack publish-index">
-    <header className="home-heading"><h1>{copy('投稿工作台','Publishing workspace')}</h1></header>
+    <header className="home-heading">
+      <div>
+        <h1>{copy('我的投稿','My submissions')}</h1>
+        <p>{copy('选择本地工程发起投稿、继续草稿，或管理已提交的模板。','Submit a local project, resume a draft, or manage your submitted templates.')}</p>
+      </div>
+    </header>
     <div className="publish-index-grid">
     <CornerFrame asChild tone="neutral" surface><form className="home-panel home-stack publish-source" onSubmit={event => {event.preventDefault();if(source)void create();}}>
       <h2>{copy('选择投稿工程','Select a project to submit')}</h2>
@@ -332,9 +337,10 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     </li>)}</ul>
     </section></CornerFrame>
     </div>
+    {submissions}
   </section>;
   const workbenchButton = <Button data-telemetry-id="studio.home.publish.back" variant="ghost" size="sm" onClick={() => openDraft('')}>
-    <LayoutGrid size={15}/>{copy('回到工作台','Back to publishing workspace')}
+    <LayoutGrid size={15}/>{copy('返回我的投稿','Back to my submissions')}
   </Button>;
   if (!draft || !metadata) return <section className="home-stack">{workbenchButton}
     {error ? <p role="alert">{error} <Button data-telemetry-id="studio.home.publish.retry-draft" onClick={() => setRetry(retry+1)}>{copy('重试','Retry')}</Button></p> : <p role="status">{copy('正在读取草稿…','Loading draft…')}</p>}</section>;

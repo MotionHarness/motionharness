@@ -3,13 +3,14 @@ use super::files;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use base64::Engine;
-use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet, HashSet}, fs, path::{Path, PathBuf}, time::Instant};
 
 #[derive(Default)]
 pub struct ProjectEntries {
     file: Option<PathBuf>,
     projects: BTreeMap<String, PathBuf>,
     recent: BTreeMap<String, u64>,
+    pinned: BTreeSet<String>,
     pages: BTreeMap<(String, String), Instant>,
     released_pages: BTreeMap<(String, String), Instant>,
 }
@@ -19,48 +20,156 @@ struct StoredEntries {
     projects: BTreeMap<String, PathBuf>,
     #[serde(default)]
     recent: BTreeMap<String, u64>,
+    #[serde(default)]
+    pinned: BTreeSet<String>,
 }
 impl ProjectEntries {
     pub fn load(file: PathBuf) -> Result<Self> {
-        let (projects, recent) = match fs::read(&file) {
+        let (projects, recent, pinned) = match fs::read(&file) {
             Ok(bytes) => {
                 let stored: StoredEntries = serde_json::from_slice(&bytes).context("Invalid project entry registry")?;
                 ensure!(stored.version == 1, "Unsupported project entry registry version");
                 ensure!(stored.projects.iter().all(|(token, path)| valid_token(token) && path.is_absolute()), "Invalid project entry registry");
-                (stored.projects, stored.recent)
+                let recent = if stored.recent.is_empty() && !stored.projects.is_empty() {
+                    stored.projects.keys().map(|token| (token.clone(), 0)).collect()
+                } else {
+                    stored.recent
+                };
+                let pinned = stored.pinned.into_iter().filter(|token| stored.projects.contains_key(token) && recent.contains_key(token)).collect();
+                (stored.projects, recent, pinned)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), BTreeMap::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), BTreeMap::new(), BTreeSet::new()),
             Err(error) => return Err(error.into()),
         };
-        Ok(Self { file: Some(file), projects, recent, pages: BTreeMap::new(), released_pages: BTreeMap::new() })
+        Ok(Self { file: Some(file), projects, recent, pinned, pages: BTreeMap::new(), released_pages: BTreeMap::new() })
+    }
+    fn persist(&self, projects: &BTreeMap<String, PathBuf>, recent: &BTreeMap<String, u64>, pinned: &BTreeSet<String>) -> Result<()> {
+        if let Some(file) = &self.file {
+            files::atomic_json(file, &StoredEntries { version: 1, projects: projects.clone(), recent: recent.clone(), pinned: pinned.clone() })?;
+        }
+        Ok(())
+    }
+    fn match_token(&self, directory: &Path) -> Option<String> {
+        if let Some((token, _)) = self.projects.iter().find(|(_, path)| path.as_path() == directory) {
+            return Some(token.clone());
+        }
+        let canonical = fs::canonicalize(directory).ok()?;
+        self.projects.iter().find(|(_, path)| {
+            path.as_path() == canonical || fs::canonicalize(path).ok().as_deref() == Some(canonical.as_path())
+        }).map(|(token, _)| token.clone())
     }
     pub fn register(&mut self, directory: &Path) -> Result<String> {
         let title = files::json(&directory.join("document.json")).ok().and_then(|value| value["title"].as_str().map(str::to_owned));
-        let token = self.projects.iter().find(|(_, path)| path.as_path() == directory).map(|(token,_)| token.clone())
+        let token = self.match_token(directory)
             .unwrap_or_else(|| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes()));
         let mut projects = self.projects.clone();
         let mut recent = self.recent.clone();
         projects.insert(token.clone(), directory.to_owned());
         recent.insert(token.clone(), super::studio::now());
-        if let Some(file) = &self.file {
-            files::atomic_json(file, &StoredEntries { version: 1, projects: projects.clone(), recent:recent.clone() })?;
-        }
+        self.persist(&projects, &recent, &self.pinned)?;
         self.projects = projects;
         self.recent = recent;
         Ok(entry_path(directory, &token, title.as_deref()))
     }
-    pub fn recent(&self, origin: &str) -> Vec<serde_json::Value> {
-        let mut projects = self.projects.iter().filter(|(_,path)| path.join("mh.json").is_file() || path.join("vmg.json").is_file()).collect::<Vec<_>>();
-        projects.sort_by_key(|(token,_)| std::cmp::Reverse(self.recent.get(*token).copied().unwrap_or(0)));
-        projects.into_iter().take(30).map(|(token,directory)| {
+    pub fn recent(&self, origin: &str, open_sessions: &HashSet<PathBuf>) -> Vec<serde_json::Value> {
+        let mut projects = self.projects.iter()
+            .filter(|(token, path)| self.recent.contains_key(*token) && (path.join("mh.json").is_file() || path.join("vmg.json").is_file()))
+            .collect::<Vec<_>>();
+        projects.sort_by_key(|(token, _)| (
+            !self.pinned.contains(*token),
+            std::cmp::Reverse(self.recent.get(*token).copied().unwrap_or(0)),
+        ));
+        projects.into_iter().take(100).map(|(token, directory)| {
             let title = files::json(&directory.join("document.json")).ok().and_then(|v| v["title"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());
             let project_type = super::capabilities::project_type(directory).ok();
             let template = files::json(&directory.join(".mh/template-origin.json")).unwrap_or_default();
             let entry = entry_path(directory, token, Some(&title));
-            serde_json::json!({"title":title,"directory":directory,"url":format!("{origin}{entry}"),"projectType":project_type,"previewUrl":format!("{entry}/thumbnail"),
-                "template":if template.is_object(){serde_json::json!({"templateId":template["templateId"],"versionId":template["versionId"],"link":template["link"]})}else{serde_json::Value::Null}})
+            let last_opened_at = self.recent.get(token).copied().unwrap_or(0);
+            let pinned = self.pinned.contains(token);
+            let is_open = open_sessions.contains(directory)
+                || fs::canonicalize(directory).ok().is_some_and(|canonical| open_sessions.contains(&canonical));
+            let has_git = directory.join(".git").exists();
+            serde_json::json!({
+                "title": title,
+                "directory": directory,
+                "url": format!("{origin}{entry}"),
+                "projectType": project_type,
+                "previewUrl": format!("{entry}/thumbnail"),
+                "lastOpenedAt": last_opened_at,
+                "pinned": pinned,
+                "isOpen": is_open,
+                "hasGit": has_git,
+                "template": if template.is_object() {
+                    serde_json::json!({"templateId": template["templateId"], "versionId": template["versionId"], "link": template["link"]})
+                } else {
+                    serde_json::Value::Null
+                }
+            })
         }).collect()
+    }
+    pub fn registered_directory(&self, directory: &Path) -> Option<(String, PathBuf)> {
+        let token = self.match_token(directory)?;
+        let stored = self.projects.get(&token)?.clone();
+        Some((token, stored))
+    }
+    pub fn is_recent(&self, directory: &Path) -> bool {
+        self.match_token(directory).is_some_and(|token| self.recent.contains_key(&token))
+    }
+    pub fn set_pinned(&mut self, directory: &Path, pinned: bool) -> Result<bool> {
+        let token = self.match_token(directory).filter(|token| self.recent.contains_key(token))
+            .context("Project is not in recent projects")?;
+        let mut next_pinned = self.pinned.clone();
+        if pinned {
+            next_pinned.insert(token);
+        } else {
+            next_pinned.remove(&token);
+        }
+        self.persist(&self.projects, &self.recent, &next_pinned)?;
+        self.pinned = next_pinned;
+        Ok(pinned)
+    }
+    pub fn remove_recent(&mut self, directories: &[PathBuf]) -> Result<Vec<String>> {
+        let mut recent = self.recent.clone();
+        let mut pinned = self.pinned.clone();
+        let mut removed = Vec::new();
+        for directory in directories {
+            if let Some(token) = self.match_token(directory) {
+                if recent.remove(&token).is_some() {
+                    pinned.remove(&token);
+                    removed.push(token);
+                }
+            }
+        }
+        if !removed.is_empty() {
+            self.persist(&self.projects, &recent, &pinned)?;
+            self.recent = recent;
+            self.pinned = pinned;
+        }
+        Ok(removed)
+    }
+    pub fn forget(&mut self, directories: &[PathBuf]) -> Result<Vec<String>> {
+        let mut projects = self.projects.clone();
+        let mut recent = self.recent.clone();
+        let mut pinned = self.pinned.clone();
+        let mut removed = Vec::new();
+        for directory in directories {
+            if let Some(token) = self.match_token(directory) {
+                let existed = projects.remove(&token).is_some()
+                    | recent.remove(&token).is_some()
+                    | pinned.remove(&token);
+                if existed {
+                    removed.push(token);
+                }
+            }
+        }
+        if !removed.is_empty() {
+            self.persist(&projects, &recent, &pinned)?;
+            self.projects = projects;
+            self.recent = recent;
+            self.pinned = pinned;
+        }
+        Ok(removed)
     }
     pub fn directory(&self, token: &str) -> Option<PathBuf> {
         self.projects.get(token).cloned()
@@ -161,6 +270,53 @@ mod tests {
         assert!(entries.retain_page("project", "returned-tab")?);
         assert!(entries.release_page("project", "returned-tab"));
         assert!(!entries.retain_page("project", "returned-tab")?);
+        Ok(())
+    }
+    #[test]
+    fn recent_supports_pinning_removal_and_forgetting_with_persistence() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("projects.json");
+        let first = root.path().join("alpha");
+        let second = root.path().join("beta");
+        for (dir, title) in [(&first, "Alpha"), (&second, "Beta")] {
+            fs::create_dir(dir)?;
+            fs::write(dir.join("mh.json"), "{}")?;
+            files::atomic_json(&dir.join("document.json"), &serde_json::json!({"title": title}))?;
+        }
+        fs::create_dir(first.join(".git"))?;
+
+        let mut entries = ProjectEntries::load(file.clone())?;
+        entries.register(&first)?;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        entries.register(&second)?;
+
+        let open = HashSet::from([second.clone()]);
+        let list = entries.recent("http://127.0.0.1:1", &open);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["title"], "Beta");
+        assert_eq!(list[0]["isOpen"], true);
+        assert_eq!(list[0]["hasGit"], false);
+        assert_eq!(list[1]["title"], "Alpha");
+        assert_eq!(list[1]["hasGit"], true);
+        assert!(list[0]["lastOpenedAt"].as_u64().unwrap_or(0) > 0);
+
+        assert!(entries.set_pinned(&first, true)?);
+        let reloaded = ProjectEntries::load(file.clone())?;
+        let pinned_list = reloaded.recent("http://127.0.0.1:1", &open);
+        assert_eq!(pinned_list[0]["title"], "Alpha");
+        assert_eq!(pinned_list[0]["pinned"], true);
+        assert_eq!(pinned_list[1]["title"], "Beta");
+
+        let removed = entries.remove_recent(std::slice::from_ref(&first))?;
+        assert_eq!(removed.len(), 1);
+        assert!(!entries.is_recent(&first));
+        assert!(entries.registered_directory(&first).is_some(), "removing from recent preserves capability");
+        assert_eq!(entries.recent("http://127.0.0.1:1", &open).len(), 1);
+
+        let forgotten = entries.forget(std::slice::from_ref(&second))?;
+        assert_eq!(forgotten.len(), 1);
+        assert!(entries.registered_directory(&second).is_none());
+        assert!(entries.recent("http://127.0.0.1:1", &open).is_empty());
         Ok(())
     }
 }

@@ -33,7 +33,7 @@ export async function nativeFixture(t,name,options){
     fixtureSdk=join(root,directory?'sdk':'sdk.tgz');await cp(sdk,fixtureSdk,{recursive:directory});
   }
   const dependencies=await nativeEnvironment(root,options);
-  const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_DEVICE_LIBRARY_PATH:join(root,'device-assets'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
+  const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_DEVICE_LIBRARY_PATH:join(root,'device-assets'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:'',MH_TRASH_DIR:join(root,'trash')};
   const runCli=async(...args)=>JSON.parse(await execute(binary,args,env));
   // Most tests exercise a local project session interchangeably with the
   // browser's session APIs, not the public CLI open receipt.

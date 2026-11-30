@@ -3,29 +3,13 @@
  .studio-community-pill[data-slot="button"][data-variant="outline"]{width:auto;padding:0 12px 0 10px;gap:7px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);background:rgb(var(--studio-neutral) / .025);color:var(--studio-ink);font:500 12px/1 var(--studio-sans)}
  .studio-community-pill[data-slot="button"][data-variant="outline"]:hover:not(:disabled){border-color:var(--studio-line-3);background:rgb(var(--studio-neutral) / .07);color:var(--studio-highlight)}
  .studio-community-pill:hover>.studio-sun-dot{box-shadow:0 0 1px rgba(0,0,0,.35),0 0 12px rgba(255,106,26,.85)}
- .studio-template-group[data-slot="button-group"][data-variant="joined"]{--mh-ui-group-edge:var(--studio-line-2);background:rgb(var(--studio-neutral) / .025)}
- .studio-template-group[data-slot="button-group"]:is(:hover,:focus-within){--mh-ui-group-edge:var(--studio-line-3)}
- .studio-template-menu[data-state="closed"]{animation:none;pointer-events:none}
- .studio-account-slot{display:flex;align-items:center}
- .studio-account-slot:empty{display:none}
- .studio-template-group :is(.studio-hub-account,.studio-template-community)[data-mh-button]{height:100%;min-height:0;color:var(--studio-ink);font:500 12px/1 var(--studio-sans)}
- .studio-template-group :is(.studio-hub-account,.studio-template-community)[data-mh-button]:is(:hover,[data-state="open"]):not(:disabled){background:rgb(var(--studio-neutral) / .07);color:var(--studio-highlight)}
- .studio-template-group [data-mh-button]:focus-visible{outline-offset:-2px;z-index:1}
- .studio-template-group .studio-hub-account[data-mh-button]{position:relative;width:var(--mh-ui-control-height);padding:0;border:0;border-radius:var(--studio-radius-control) 0 0 var(--studio-radius-control)}
- .studio-template-group .studio-template-community[data-mh-button]{padding:0 9px;gap:6px}
- .studio-account-slot:empty+.studio-template-community[data-mh-button]{border-inline-start:0;border-radius:var(--studio-radius-control)}
- .studio-hub-account-avatar{width:17px;height:17px;border-radius:50%;object-fit:cover;flex:none}
- .studio-hub-unread{width:6px;height:6px;border-radius:50%;background:var(--studio-orange);flex:none}
- .studio-hub-account>.studio-hub-unread{position:absolute;top:4px;inset-inline-end:4px;box-shadow:0 0 0 1px var(--studio-plane)}
- .studio-hub-account-menu[data-slot="dropdown-menu-content"]{width:min(294px,calc(100vw - 16px));max-height:min(420px,75dvh,var(--radix-dropdown-menu-content-available-height,75dvh));overflow-y:auto}
- .studio-hub-account-id{display:block;margin-top:3px;font:10px/1.4 var(--studio-mono);letter-spacing:normal;text-transform:none;color:var(--studio-ink-2);overflow-wrap:anywhere}
- .studio-review-receipt[data-slot="dropdown-menu-item"]{align-items:flex-start}
- .studio-review-receipt>svg{flex:none;margin-top:2px}
- .studio-review-receipt strong,.studio-review-receipt small{display:block;overflow-wrap:anywhere}
- .studio-review-receipt small{margin-top:4px;color:var(--studio-ink-2);white-space:normal}
+ .studio-hub-trigger--pill[data-mh-button][data-variant="outline"]{width:auto;min-width:0;padding:0 11px 0 9px;gap:8px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);background:rgb(var(--studio-neutral) / .025);color:var(--studio-ink);font:500 12px/1 var(--studio-sans)}
+ .studio-hub-trigger--pill[data-mh-button][data-variant="outline"]:is(:hover,[data-state="open"]):not(:disabled){border-color:var(--studio-line-3);background:rgb(var(--studio-neutral) / .07);color:var(--studio-highlight)}
  @container studio-workspace (max-width: 760px){
   .studio-hub-actions .studio-community-pill[data-slot="button"][data-variant],
-  .studio-template-group .studio-template-community[data-mh-button]{min-width:var(--mh-ui-control-height);padding:0 6px;justify-content:center}
-  .studio-hub-actions :is(.studio-community-pill,.studio-template-community)>span{display:none}
+  .studio-hub-actions .studio-hub-trigger--pill[data-mh-button]{min-width:var(--mh-ui-control-height);padding:0 7px;justify-content:center}
+  .studio-hub-actions .studio-community-pill>span,
+  .studio-hub-actions .studio-hub-trigger-divider,
+  .studio-hub-actions .studio-hub-trigger-wordmark{display:none}
  }
 }

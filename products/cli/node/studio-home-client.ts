@@ -16,9 +16,22 @@ export function updateAccountScope(scope: AccountScope, previous: Auth | undefin
 export type Handoff = {templateId: string; versionId: string; directory: string};
 export const emptyHandoff: Handoff = {templateId:'',versionId:'',directory:''};
 
+export type RecentProject = {
+  directory: string;
+  url: string;
+  title?: string;
+  projectType?: ProjectType | null;
+  previewUrl?: string;
+  lastOpenedAt?: number;
+  pinned?: boolean;
+  isOpen?: boolean;
+  hasGit?: boolean;
+  template?: { templateId: string; versionId: string; link: string } | null;
+};
+
 export type HomeState = {
   tutorialPending: boolean; hubUrl: string; hubApiOrigin?:string|null; version: string; hubEnabled?:boolean; handoff?:Handoff;
-  recent: {directory: string; url: string; title?: string; projectType?: ProjectType | null; previewUrl?: string; template?:{templateId:string;versionId:string;link:string}}[];
+  recent: RecentProject[];
 };
 export type HomeRequest = <T>(action: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
@@ -29,7 +42,7 @@ export class HomeRequestError extends Error {
 export function createHomeRequest(base: string, fetcher = fetch): HomeRequest {
   const url = new URL(base, location.href);
   if (url.origin !== location.origin || !/^\/home\/[\w-]+\/api\/?$/.test(url.pathname)) throw new Error('Invalid Studio homepage endpoint');
-  const reads = new Set(['state','account/status','hub/catalog','hub/template','hub/template-version','hub/favorites','hub/me','hub/submissions','publish/list','publish/get','publish/status','handoff/get']);
+  const reads = new Set(['state','account/status','hub/catalog','hub/template','hub/template-version','hub/favorites','hub/me','hub/submissions','publish/list','publish/get','publish/status','cloud/list','handoff/get']);
   return async (action, body = {}, signal) => {
     if (!/^[a-z/-]+$/.test(action) || action.includes('//')) throw new Error('Invalid Studio action');
     const resource = new URL(url.pathname.replace(/\/$/, '')+'/'+action, url);

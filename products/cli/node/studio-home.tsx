@@ -1,35 +1,28 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, BookOpen, ChevronRight, ClipboardList, Cloud, FileInput, FolderOpen, Heart, LayoutGrid, MonitorPlay, Plus, Upload } from 'lucide-react';
+import { ArrowUpRight, Cloud, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
-import { CornerFrame } from '@motionharness/ui/decoration';
+import { ButtonGroup } from '@motionharness/ui/button-group';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import { LanguageMenu } from '@motionharness/ui/language-menu';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityNavigation, CommunityProvider, DetailPage, Empty, FavoritesPage, Loading, PageHeading, TypeBadge, fixedTemplateUrl, matchesVersion, parseTemplateDetail, templateLink, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityNavigation, CommunityProvider, DetailPage, Empty, FavoritesPage, Loading, PageHeading, fixedTemplateUrl, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
   createHomeRequest, emptyHandoff, errorText, localUrl, readStored, updateAccountScope, webUrl, writeStored,
-  type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState,
+  type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState, type RecentProject,
 } from './studio-home-client.js';
 import { Publishing } from './studio-home-publish.js';
+import { RecentProjectsSection } from './studio-home-recent.js';
 import { StudioSubmissionsPage } from './studio-home-submissions.js';
 import { CloudReview } from './studio-home-cloud.js';
 import { StudioHubAccount } from './studio-hub-account.js';
-
-function RecentProjectThumbnail({src}: {src?: string}) {
-  const [failed, setFailed] = useState(false);
-  return <span className="hub-cover home-project-thumbnail" aria-hidden="true">
-    {src && !failed ? <img src={src} alt="" loading="lazy" decoding="async" onError={()=>setFailed(true)}/> : <FolderOpen size={28}/>}
-  </span>;
-}
 
 function existingProjectAgentPrompt(copy:Copy, link:string, directory:string) {
   return copy(
@@ -192,7 +185,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   },[state,runTutorial]);
 
   const switchTab=(next:Tab,nextDraft='')=>{
-    if(next!=='publish')nextDraft='';
+    if(next!=='publish'&&next!=='cloud')nextDraft='';
     const url=new URL(location.href);
     if(next==='home') url.searchParams.delete('tab'); else url.searchParams.set('tab',next);
     for(const key of ['view','template','version'])url.searchParams.delete(key);
@@ -275,7 +268,13 @@ export function StudioHome({request}: {request:HomeRequest}) {
   };
   const enabled=state?.hubEnabled===true;
   const authUrl=webUrl(auth.verificationUriComplete??auth.verificationUri);
-  const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites'||tab==='submissions');
+  const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites');
+  const showingPublish=!!state&&enabled&&(tab==='publish'||tab==='submissions');
+  const activeNav: 'home'|'community'|'publish'|'cloud' =
+    tab==='community'||tab==='favorites' ? 'community'
+    : tab==='publish'||tab==='submissions' ? 'publish'
+    : tab==='cloud' ? 'cloud'
+    : 'home';
   const localQuery=routeQuery;
   const seedIntent=!!localQuery.get('handoff')&&!localQuery.get('view');
   const templateId=tab==='community'?(localQuery.get('template')||(seedIntent?handoff.templateId:'')):'';
@@ -301,14 +300,19 @@ export function StudioHome({request}: {request:HomeRequest}) {
         <StudioMark className="home-brand-mark"/>
         <StudioWordmark className="home-brand-lettering"/>
       </button>
-      <CommunityNavigation className="home-nav" label={motionHub ? 'Motion Hub' : copy('Studio 导航','Studio navigation')} current={tab}
-        items={([['home',FolderOpen,copy('最近工程','Recent projects')],['community',LayoutGrid,copy('模板社区','Template community')],['favorites',Heart,copy('我的收藏','Saved templates')],['publish',Upload,copy('投稿工作台','Publishing workspace')],['submissions',ClipboardList,copy('我的投稿','My submissions')]] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
+      <CommunityNavigation className="home-nav" label={motionHub ? 'Motion Hub' : copy('Studio 导航','Studio navigation')} current={activeNav}
+        items={([
+          ['home',FolderOpen,copy('最近工程','Recent projects')],
+          ['community',LayoutGrid,copy('模板社区','Template community')],
+          ['publish',Upload,copy('我的投稿','My submissions')],
+          ['cloud',Cloud,copy('分享审阅','Share & review')],
+        ] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
           id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/>{label}</>,
-          select:()=>switchTab(item,item==='publish'?draftId:''),
+          select:()=>switchTab(item,item==='publish'&&tab==='publish'?draftId:item==='cloud'&&tab==='cloud'?draftId:''),
         }))}/>
       <div className="home-actions home-top-actions">
         <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
-        {enabled&&<StudioHubAccount home={location.href}/>}
+        {enabled&&<StudioHubAccount home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick}/>}
       </div>
     </div></header>
     <main className={showingCommunity?'home-main home-main--community':'home-main'}>
@@ -316,73 +320,106 @@ export function StudioHome({request}: {request:HomeRequest}) {
       {loadError && <p role="alert">{loadError} <Button data-telemetry-id="studio.home.retry-state" onClick={()=>setLoading(loading+1)}>{copy('重试','Retry')}</Button></p>}
       {tutorialBusy && <p role="status">{copy('正在准备独立的教程工程…','Preparing a separate tutorial project…')}</p>}
       {tutorialError && <p className="home-band home-error" role="alert">{tutorialError} <Button data-telemetry-id="studio.home.retry-tutorial" onClick={()=>void runTutorial()}>{copy('重试打开教程','Retry opening the tutorial')}</Button></p>}
-      {state&&enabled&&tab==='cloud'&&<CloudReview request={request} draftId={draftId} copy={copy} site={site} back={()=>switchTab('home')}/>}
-      {state && (tab==='home'||!enabled) && <section className="home-stack home-recent">
-        <header className="home-heading"><div><h1>{copy('最近工程','Recent projects')}</h1>
-        <p>{enabled?copy('打开本机工程，或从社区模板开始。','Open a local project or start with a community template.'):copy('打开本机工程。','Open a local project.')}</p></div>
-        <div className="home-actions">
-          <Button data-telemetry-id="studio.home.new-project" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('create');}}><Plus/>{copy('新建工程','New project')}</Button>
-          <Button data-telemetry-id="studio.home.open-project" variant="secondary" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('open');}}><FolderOpen/>{copy('打开工程','Open project')}</Button>
-          <Button data-telemetry-id="studio.home.import-package" variant="secondary" onClick={event=>{launchOpener.current=event.currentTarget;setLaunch('import');}}><FileInput/>{copy('导入 .vmg','Import .vmg')}</Button>
-          <Button data-telemetry-id="studio.home.start-tutorial" variant="ghost" onClick={()=>void runTutorial()} disabled={tutorialBusy}><BookOpen/>{copy('快速上手','Quick start')}</Button>
-        </div></header>
-        {state.recent.length===0 && <div className="home-panel home-empty"><MonitorPlay size={36}/><h2>{copy('这里还没有最近工程','No recent projects yet')}</h2>{enabled&&<Button data-telemetry-id="studio.home.browse-community" variant="outline" onClick={()=>switchTab('community')}>{copy('浏览社区模板','Browse community templates')}</Button>}</div>}
-        {openError && <p role="alert">{openError}</p>}
-        {!!state.recent.length&&<TooltipProvider delayDuration={300}><ul className="hub-grid home-project-grid">{state.recent.map(project=>{
-          const pinned=project.template, latest=pinned&&latestVersions[pinned.templateId];
-          const title=project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || copy('未命名工程','Untitled project');
-          const isOpening=opening===project.directory;
-          return <CornerFrame key={project.directory} asChild tone="neutral"><li className="hub-template-tile">
-            <button type="button" className="hub-template-card home-project-open" data-telemetry-id="studio.home.open-recent"
-              aria-label={copy('打开工程 '+title,'Open '+title)} aria-description={project.directory} aria-busy={isOpening||undefined}
-              disabled={Boolean(opening)} onClick={()=>void openRecent(project.directory)}>
-              <RecentProjectThumbnail key={project.previewUrl} src={project.previewUrl}/>
-              <span className="hub-card-body">
-                <span className="hub-card-title">
-                  <strong title={title}>{isOpening ? copy('正在打开…','Opening…') : title}</strong><ChevronRight size={16} aria-hidden="true"/>
-                </span>
-                <span className="hub-card-meta">
-                  {project.projectType && <TypeBadge type={project.projectType}/>}
-                  <Tooltip>
-                    <TooltipTrigger asChild><span className="home-project-path">{project.directory}</span></TooltipTrigger>
-                    <TooltipContent className="home-project-path-tooltip" side="bottom" align="start" sideOffset={6} collisionPadding={12} showArrow={false}>
-                      {project.directory}
-                    </TooltipContent>
-                  </Tooltip>
-                </span>
-              </span>
-            </button>
-            {pinned&&latest&&!matchesVersion(pinned.versionId,latest)&&<div className="hub-card-actions">
-              <Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" className="hub-button" onClick={()=>{
-                location.assign(communityHref(templateLink(pinned.templateId,latest.versionNumber)));
-              }}>{copy('有新版模板','New template version')}</Button>
-            </div>}
-          </li></CornerFrame>;
-        })}</ul></TooltipProvider>}
-      </section>}
+      {state&&enabled&&tab==='cloud'&&<CloudReview
+        request={request}
+        draftId={draftId}
+        recent={state.recent}
+        copy={copy}
+        site={site}
+        openDraft={id=>switchTab('cloud',id)}
+        back={()=>switchTab('home')}
+        authLoaded={authLoaded}
+        signedIn={Boolean(scope.accountId)}
+        accountGeneration={scope.generation}
+        requireAccount={accountClick}
+      />}
+      {state && (tab==='home'||!enabled) && <RecentProjectsSection
+        recent={state.recent}
+        enabled={enabled}
+        copy={copy}
+        request={request}
+        opening={opening}
+        openError={openError}
+        tutorialBusy={tutorialBusy}
+        latestVersions={latestVersions}
+        communityHref={communityHref}
+        onOpenRecent={openRecent}
+        onUpdateRecent={(next: RecentProject[]) => setState(previous => previous ? { ...previous, recent: next } : previous)}
+        onLaunch={(mode, opener) => { launchOpener.current = opener; setLaunch(mode); }}
+        onStartTutorial={() => void runTutorial()}
+        onBrowseCommunity={() => switchTab('community')}
+      />}
       {showingCommunity && <CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}
         requestLogin={accountClick} createLocal={beginTemplateImport}>
         <div className="mh-hub-studio"><div className="hub-main wrap">
-          {tab==='favorites' ? (!authLoaded?<Loading/>:scope.accountId?
-            <FavoritesPage key={scope.generation} client={client} userId={scope.accountId}/>:
-            <><PageHeading title={copy('我的收藏','Saved templates')}/><Empty title={copy('登录后查看收藏','Sign in to view your saved templates')}>
-              <Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
-            </Empty></>)
-          : tab==='submissions' ? (!authLoaded?<Loading/>:scope.accountId?
-            <StudioSubmissionsPage key={scope.generation} client={client} copy={copy} openPublish={()=>switchTab('publish')}/>:
-            <><PageHeading title={copy('我的投稿','My submissions')}/><Empty title={copy('登录后查看我的投稿','Sign in to view your submissions')}>
-              <Button data-telemetry-id="studio.home.submissions.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
-            </Empty></>)
-          : !handoffLoaded&&(seedIntent||templateId)?<Loading/>
-          : templateId?<DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
-            renderSecondary={template => template.studioAvailable ? <Button variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
-              href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
-              <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
-            </a></Button> : null}/>
-          : <CatalogPage client={client}/>}
+          {(() => {
+            const communitySubnav = <div className="home-community-subnav-wrap">
+              <ButtonGroup className="hub-filters" variant="segmented" aria-label={copy('模板社区视图','Template community views')}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-telemetry-id="studio.home.community.view-catalog"
+                  aria-pressed={tab==='community'}
+                  onClick={()=>switchTab('community')}
+                ><LayoutGrid size={14} aria-hidden="true"/>{copy('全部模板','All templates')}</Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-telemetry-id="studio.home.tab.favorites"
+                  aria-pressed={tab==='favorites'}
+                  onClick={()=>switchTab('favorites')}
+                ><Heart size={14} aria-hidden="true"/>{copy('我的收藏','Saved templates')}</Button>
+              </ButtonGroup>
+            </div>;
+            const hubHeading = <PageHeading
+              title={<span className="hub-wordmark">Motion Hub</span>}
+              description={copy('在线查看动效，挑一个模板交给 Agent，在本地继续创作。','Preview motion templates online, then hand one to your Agent to customize locally.')}
+            />;
+            if (tab==='favorites') {
+              if (!authLoaded) return <>{hubHeading}{communitySubnav}<Loading/></>;
+              if (scope.accountId) return <FavoritesPage key={scope.generation} client={client} userId={scope.accountId} heading={hubHeading} afterHeading={communitySubnav}/>;
+              return <>{hubHeading}{communitySubnav}<Empty title={copy('登录后查看收藏','Sign in to view your saved templates')}>
+                <Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
+              </Empty></>;
+            }
+            if (!handoffLoaded&&(seedIntent||templateId)) return <Loading/>;
+            if (templateId) return <DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
+              renderSecondary={template => template.studioAvailable ? <Button variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
+                href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
+                <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
+              </a></Button> : null}/>;
+            return <CatalogPage client={client} afterHeading={communitySubnav}/>;
+          })()}
         </div></div>
       </CommunityProvider>}
-      {state&&enabled&&tab==='publish'&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale}><Publishing request={request} client={client} copy={copy} draftId={draftId} openDraft={id=>switchTab('publish',id)} scope={scope} scopeNow={scopeNow} requireAccount={accountClick}/></CommunityProvider>}
+      {showingPublish&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}>
+        <Publishing
+          request={request}
+          client={client}
+          copy={copy}
+          draftId={tab==='publish'?draftId:''}
+          openDraft={id=>switchTab('publish',id)}
+          scope={scope}
+          scopeNow={scopeNow}
+          requireAccount={accountClick}
+          submissions={
+            !authLoaded ? <Loading/>
+            : scope.accountId ? <StudioSubmissionsPage key={scope.generation} embedded client={client} copy={copy} openPublish={()=>switchTab('publish')}/>
+            : <section className="home-stack publish-submissions-section">
+                <div className="publish-submissions-head">
+                  <div>
+                    <h2>{copy('已提交的模板','Submitted templates')}</h2>
+                    <p>{copy('按模板管理已发布、审核中或已下架的版本。','Manage your published, pending, and withdrawn versions grouped by template.')}</p>
+                  </div>
+                </div>
+                <div className="home-panel home-empty publish-submissions-empty">
+                  <h2>{copy('登录后查看已提交的模板','Sign in to view your submitted templates')}</h2>
+                  <Button data-telemetry-id="studio.home.submissions.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
+                </div>
+              </section>
+          }
+        />
+      </CommunityProvider>}
     </main>
     <Dialog open={enabled && accountOpen} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
       <DialogContent className="home-account">

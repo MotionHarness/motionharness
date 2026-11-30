@@ -5,6 +5,7 @@ export type ProjectMenuSection = 'navigation' | 'project' | 'settings';
 
 export interface ProjectMenuItem {
   label: string;
+  badge?: string;
   icon: LucideIcon;
   section?: ProjectMenuSection;
   disabled?: boolean;
@@ -19,11 +20,11 @@ export function useProjectMenuItem(id: string, item?: ProjectMenuItem): boolean 
   const setItem = useContext(ProjectMenu);
   const select = useRef(item?.select);
   useLayoutEffect(() => { select.current = item?.select; });
-  const { label, icon, section, disabled, dialog } = item ?? {};
+  const { label, badge, icon, section, disabled, dialog } = item ?? {};
   useLayoutEffect(() => {
     if (!setItem || !label || !icon) return;
-    setItem(id, { label, icon, section, disabled, dialog, select: opener => select.current?.(opener) });
+    setItem(id, { label, badge, icon, section, disabled, dialog, select: opener => select.current?.(opener) });
     return () => setItem(id);
-  }, [setItem, id, label, icon, section, disabled, dialog]);
+  }, [setItem, id, label, badge, icon, section, disabled, dialog]);
   return setItem !== null;
 }

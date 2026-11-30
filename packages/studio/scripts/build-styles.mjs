@@ -18,8 +18,14 @@ const read=name=>readFile(resolve(root,`src/styles/${name}.css`),'utf8');
 const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','project-type-info'];
 const surfaces=['shell','constructs','agent','notes','markers','timestrip','moments','export','recovery','pro-workflow','agent-hooks','detail'];
 const workspace=(await read('workspace')).replaceAll('.studio-workspace-shell',':scope');
+const [hubStyles,hubWordmark]=await Promise.all([
+ readFile(resolve(root,'src/template-community/templates.css'),'utf8'),
+ readFile(resolve(root,'branding/motion-hub-wordmark.svg')),
+]);
+const hubWordmarkMask=`url("data:image/svg+xml;base64,${hubWordmark.toString('base64')}")`;
 const output=[
  `@scope ([data-studio-chrome]) to ([data-mh-scene]) {\n${css.replaceAll(':root,:host',':scope')}\n}`,
+ `[data-studio-chrome] { --hub-wordmark-mask: ${hubWordmarkMask}; }`,
  await read('tokens'),
  await read('textures'),
  ...await Promise.all(panels.map(read)),
@@ -32,10 +38,6 @@ const uiStyles=await readFile(new URL(import.meta.resolve('@motionharness/ui/sty
 await writeFile(resolve(root,'dist/view.css'),uiStyles+'\n'+await read('view'));
 await rm(temporary);
 
-const [hubStyles,hubWordmark]=await Promise.all([
- readFile(resolve(root,'src/template-community/templates.css'),'utf8'),
- readFile(resolve(root,'branding/motion-hub-wordmark.svg')),
-]);
 // The CLI and the website load the same stylesheet, including the local wordmark.
 await writeFile(resolve(root,'dist/template-community.css'),
- `${hubStyles}\n.hub-wordmark { --hub-wordmark-mask: url("data:image/svg+xml;base64,${hubWordmark.toString('base64')}"); }\n`);
+ `${hubStyles}\n.hub-wordmark { --hub-wordmark-mask: ${hubWordmarkMask}; }\n`);

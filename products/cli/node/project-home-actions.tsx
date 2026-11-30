@@ -79,7 +79,7 @@ export function ProjectHomeActions({prepare,navigate}:{
   };
   const available=Boolean(home)&&!isDemo();
   useProjectMenuItem('project.studio-home',available&&home?{
-    label:en?'Recent projects':'最近工程',icon:History,section:'navigation',disabled:busy,
+    label:en?'Recent projects':'最近工程',badge:en?'Home':'产品首页',icon:History,section:'navigation',disabled:busy,
     select:()=>void run(async()=>{await prepare();navigate(home);}),
   }:undefined);
   useProjectMenuItem('project.copy-template-agent-instructions',available&&created?{

@@ -338,6 +338,131 @@ pub fn open_url(url: &str) -> Result<()> {
     }
 }
 
+pub fn reveal_directory(path: &Path) -> Result<()> {
+    if !path.is_dir() {
+        bail!("Project directory does not exist: {}", path.display());
+    }
+    #[cfg(windows)]
+    {
+        windows::reveal_directory(path)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        if !status.success() {
+            bail!("Could not reveal project directory in Finder");
+        }
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let status = std::process::Command::new("xdg-open")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        if !status.success() {
+            bail!("Could not open project directory in file manager");
+        }
+        Ok(())
+    }
+}
+
+fn move_to_directory(source: &Path, trash_root: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(trash_root)?;
+    let base_name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("project");
+    let mut target = trash_root.join(base_name);
+    if target.exists() {
+        target = trash_root.join(format!("{base_name}-{}", uuid::Uuid::new_v4().simple()));
+    }
+    match fs::rename(source, &target) {
+        Ok(()) => Ok(target),
+        Err(error) => Err(error).with_context(|| {
+            format!(
+                "Could not move {} into {}",
+                source.display(),
+                trash_root.display()
+            )
+        }),
+    }
+}
+
+pub fn trash_directory(path: &Path) -> Result<()> {
+    if !path.is_dir() {
+        bail!("Project directory does not exist: {}", path.display());
+    }
+    if let Some(override_dir) = std::env::var_os("MH_TRASH_DIR") {
+        let override_dir = PathBuf::from(override_dir);
+        if !override_dir.is_absolute() {
+            bail!("MH_TRASH_DIR must be an absolute path");
+        }
+        move_to_directory(path, &override_dir)?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSFileManager, NSString, NSURL};
+        let path_str = path
+            .to_str()
+            .context("Project directory path is not valid UTF-8")?;
+        let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path_str), true);
+        let manager = NSFileManager::defaultManager();
+        manager
+            .trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|error| anyhow::anyhow!("Could not move project to Trash: {error}"))?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        windows::trash_directory(path)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(status) = std::process::Command::new("gio")
+            .arg("trash")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| home().unwrap_or_else(|_| PathBuf::from("/tmp")).join(".local/share"));
+        let trash = data_home.join("Trash");
+        let files_dir = trash.join("files");
+        let info_dir = trash.join("info");
+        fs::create_dir_all(&files_dir)?;
+        fs::create_dir_all(&info_dir)?;
+        let moved = move_to_directory(path, &files_dir)?;
+        if let Some(name) = moved.file_name().and_then(|name| name.to_str()) {
+            let encoded = percent_encoding::utf8_percent_encode(
+                &path.to_string_lossy(),
+                percent_encoding::CONTROLS,
+            );
+            let info = format!("[Trash Info]\nPath={encoded}\n");
+            let _ = fs::write(info_dir.join(format!("{name}.trashinfo")), info);
+        }
+        Ok(())
+    }
+}
+
 pub fn link_directory(source: &Path, target: &Path) -> Result<()> {
     #[cfg(windows)]
     if source.exists() {

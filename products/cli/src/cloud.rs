@@ -758,6 +758,29 @@ fn status_next(project: &Value, changed: Option<bool>) -> String {
     if parts.is_empty() { "The cloud version is up to date.".into() } else { parts.join(" ") }
 }
 
+pub(crate) fn studio_list() -> Result<Value> {
+    let site = hub::site()?;
+    let hub = connect(None, None)?;
+    let mut listed = hub.call("GET", "projects", None, None).map_err(|error| hinted(error, &site))?;
+    if let Some(items) = listed["items"].as_array_mut() {
+        for item in items {
+            if let Some(id) = item["id"].as_str().map(str::to_owned) {
+                item["url"] = project_link(&site, &id)["url"].clone();
+            }
+        }
+    }
+    Ok(listed)
+}
+
+pub(crate) fn studio_delete(project_id: &str) -> Result<Value> {
+    let site = hub::site()?;
+    let value = json!(project_id);
+    let id = public_id(&value)?;
+    let hub = connect(None, None)?;
+    hub.call("DELETE", &format!("projects/{id}"), None, None).map_err(|error| hinted(error, &site))?;
+    Ok(json!({"deleted":true,"id":id}))
+}
+
 pub(crate) fn studio_status(root: &Path) -> Result<Value> {
     if Link::read(root)?.is_none_or(|link| link.project_id.is_none()) {
         return Ok(json!({"status":"not_linked","next":"Run mh cloud push to create this project's private cloud copy (requires mh auth login)."}));

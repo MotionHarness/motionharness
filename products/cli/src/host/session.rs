@@ -1543,6 +1543,55 @@ impl Session {
         }
         Ok((StatusCode::NOT_FOUND, Json(json!({"error":"Not found"}))).into_response())
     }
+    pub(super) async fn rename_project(&self, title: &str) -> Result<()> {
+        let _lease = self.activity.enter(true)?;
+        let _guard = self.mutation.lock().await;
+        self.assert_writer().await?;
+        let active = self
+            .active
+            .read()
+            .await
+            .clone()
+            .context("Composition is preparing")?;
+        if recovery::document_hash(&self.root)?.as_deref() != Some(&active.document_hash) {
+            bail!("Document changed outside this session; reload explicitly before renaming");
+        }
+        let next = domain::commands::apply(
+            &active.state["document"],
+            &active.state["schema"],
+            "rename",
+            &json!({
+                "title": title,
+                "expectedRevision": active.state["document"]["revision"],
+            }),
+        )?;
+        if next["revision"] == active.state["document"]["revision"] {
+            return Ok(());
+        }
+        let mut history = self.undo.lock().await.clone();
+        history.record(&active.state["document"], &next, &active.state["schema"], false)?;
+        let hash = self.saved(self.recovery.commit_with_handoff(
+            &active.snapshot,
+            &active.state["schema"],
+            &next,
+            Some(&active.document_hash),
+            false,
+            None,
+        ))?;
+        let mut active = active;
+        active.state["document"] = next;
+        active.document_hash = hash;
+        *self.undo.lock().await = history;
+        if let Some(base) = self.studio_base.lock().unwrap().as_mut() {
+            *base = super::project_entries::entry_path(
+                &self.root,
+                base.rsplit('/').next().unwrap_or(""),
+                active.state["document"]["title"].as_str(),
+            );
+        }
+        *self.active.write().await = Some(active);
+        Ok(())
+    }
 }
 fn content(mime: &str, bytes: Vec<u8>) -> Response {
     (

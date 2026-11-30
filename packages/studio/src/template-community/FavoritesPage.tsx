@@ -1,4 +1,4 @@
-import {useCallback} from 'react';
+import {useCallback, type ReactNode} from 'react';
 import {Bookmark} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {useCommunity} from './context.js';
@@ -6,7 +6,7 @@ import {useOperation, useResource} from './hooks.js';
 import {HubError, type CommunityClient} from './model.js';
 import {CatalogLink, Empty, ErrorNotice, Loading, PageHeading, TemplateTile} from './shared.js';
 
-export function FavoritesPage({client, userId}: {client: CommunityClient; userId: string}) {
+export function FavoritesPage({client, userId, heading, afterHeading}: {client: CommunityClient; userId: string; heading?: ReactNode; afterHeading?: ReactNode}) {
   const {t} = useCommunity();
   const {resource, reload} = useResource(useCallback(async (signal: AbortSignal) => {
     const rows = await client.favorites({signal});
@@ -18,7 +18,8 @@ export function FavoritesPage({client, userId}: {client: CommunityClient; userId
     const found = await operation.run(`favorite:${id}:false`, (signal, idempotencyKey) => client.favorite(id, false, {idempotencyKey, signal}));
     if (found === false) reload();
   }
-  return <><PageHeading title={t('我的收藏')} description={t('收藏随账号同步，打开的是模板当前版本。已创建的本地工程不会自动更新。')}/>
+  return <>{heading ?? <PageHeading title={t('我的收藏')} description={t('收藏随账号同步，打开的是模板当前版本。已创建的本地工程不会自动更新。')}/>}
+    {afterHeading}
     {resource.kind === 'loading' && <Loading/>}
     {resource.kind === 'error' && <ErrorNotice error={resource.error} retry={reload}/>}
     {resource.kind === 'ready' && <>

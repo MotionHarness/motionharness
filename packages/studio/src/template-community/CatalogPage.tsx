@@ -1,4 +1,4 @@
-import {useCallback, useState} from 'react';
+import {useCallback, useState, type ReactNode} from 'react';
 import {ArrowLeft, ArrowRight, Search} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
@@ -8,7 +8,7 @@ import {useResource} from './hooks.js';
 import type {CommunityClient, ProjectType} from './model.js';
 import {CoreCreatorApplicationLink, Empty, ErrorNotice, Loading, PageHeading, TemplateTile} from './shared.js';
 
-export function CatalogPage({client}: {client: CommunityClient}) {
+export function CatalogPage({client, afterHeading}: {client: CommunityClient; afterHeading?: ReactNode}) {
   const {t} = useCommunity();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState<{q: string; projectType?: ProjectType; cursor?: string}>({q: ''});
@@ -17,6 +17,7 @@ export function CatalogPage({client}: {client: CommunityClient}) {
   function filter(projectType?: ProjectType) { setPrevious([]); setQuery({q: query.q, projectType}); }
   return <>
     <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={<CoreCreatorApplicationLink/>}/>
+    {afterHeading}
     <div className="hub-catalog-tools"><ButtonGroup className="hub-filters" variant="segmented" aria-label={t('模板类型')}>
       <Button size="sm" variant="ghost" data-telemetry-id="studio.community.catalog.filter-all" aria-pressed={!query.projectType} onClick={() => filter()}>{t('全部模板')}</Button>
       <Button size="sm" variant="ghost" data-telemetry-id="studio.community.catalog.filter-standard" aria-pressed={query.projectType === 'standard'} onClick={() => filter('standard')}>Standard</Button>
