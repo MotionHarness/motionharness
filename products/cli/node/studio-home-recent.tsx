@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BookOpen, CheckSquare, Copy, EyeOff, FileInput, FolderOpen,
+  AlertTriangle, BookOpen, CheckSquare, ChevronDown, Copy, EyeOff, FileInput, FolderOpen,
   FolderSearch, GitBranch, ListChecks, MonitorPlay, Pencil, Pin, PinOff,
   Plus, Search, Settings, Trash2, X,
 } from 'lucide-react';
@@ -305,10 +305,28 @@ export function RecentProjectsSection({
         <p>{enabled ? copy('打开本机工程，或从社区模板开始。', 'Open a local project or start with a community template.') : copy('打开本机工程。', 'Open a local project.')}</p>
       </div>
       <div className="home-actions">
-        <Button data-telemetry-id="studio.home.new-project" onClick={event => onLaunch('create', event.currentTarget)}><Plus/>{copy('新建工程', 'New project')}</Button>
-        <Button data-telemetry-id="studio.home.open-project" variant="outline" onClick={event => onLaunch('open', event.currentTarget)}><FolderOpen/>{copy('打开工程', 'Open project')}</Button>
-        <Button data-telemetry-id="studio.home.import-package" variant="outline" onClick={event => onLaunch('import', event.currentTarget)}><FileInput/>{copy('导入 .vmg', 'Import .vmg')}</Button>
-        <Button data-telemetry-id="studio.home.start-tutorial" variant="ghost" onClick={onStartTutorial} disabled={tutorialBusy}><BookOpen/>{copy('快速上手', 'Quick start')}</Button>
+        <Button data-telemetry-id="studio.home.new-project" onClick={event => onLaunch('create', event.currentTarget)}>
+          <Plus/>{copy('新建工程', 'New project')}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button data-telemetry-id="studio.home.open-menu" variant="outline">
+              <FolderOpen/>{copy('打开 / 导入', 'Open / Import')}<ChevronDown size={13} aria-hidden="true"/>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={6}>
+            <DropdownMenuItem data-telemetry-id="studio.home.open-project" onSelect={() => onLaunch('open', null)}>
+              <FolderOpen size={14}/>{copy('打开本机工程文件夹…', 'Open local project…')}
+            </DropdownMenuItem>
+            <DropdownMenuItem data-telemetry-id="studio.home.import-package" onSelect={() => onLaunch('import', null)}>
+              <FileInput size={14}/>{copy('导入 .vmg 工程包…', 'Import .vmg package…')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator/>
+            <DropdownMenuItem data-telemetry-id="studio.home.start-tutorial" disabled={tutorialBusy} onSelect={onStartTutorial}>
+              <BookOpen size={14}/>{copy('快速上手教程', 'Quick start tutorial')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
 

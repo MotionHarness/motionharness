@@ -9,6 +9,7 @@ export const runtimeFiles = new Map([
   ['studio-home.tsx', 'studio-home.js'],
   ['studio-home-client.ts', 'studio-home-client.js'],
   ['studio-home-recent.tsx', 'studio-home-recent.js'],
+  ['studio-home-backdrop.tsx', 'studio-home-backdrop.js'],
   ['studio-home-cloud.tsx', 'studio-home-cloud.js'],
   ['studio-community-client.ts', 'studio-community-client.js'],
   ['studio-home-publish.tsx', 'studio-home-publish.js'],
