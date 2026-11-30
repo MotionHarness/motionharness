@@ -438,7 +438,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           {auth.userCode && <p>{copy('设备代码','Device code')}: <code>{auth.userCode}</code></p>}
           {authUrl && <a href={authUrl} target="_blank" rel="noopener noreferrer">{copy('打开授权页','Open authorization page')} <ArrowUpRight size={13}/></a>}
           <Button data-telemetry-id="studio.home.cancel-authorization" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('取消授权','Cancel authorization')}</Button>
-        </> : <Button data-telemetry-id="studio.home.start-authorization" disabled={accountAction} onClick={()=>void changeAccount('login')}>{copy('在浏览器中登录并授权','Sign in and authorize in browser')}</Button>}
+        </> : <Button data-telemetry-id="studio.home.start-authorization" disabled={accountAction} onClick={()=>void changeAccount('login')}>{copy('在浏览器中登录 / 注册','Sign in or register in browser')}</Button>}
         {accountError && <p role="alert">{accountError}</p>}
       </DialogContent>
     </Dialog>

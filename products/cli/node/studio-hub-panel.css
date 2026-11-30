@@ -294,6 +294,36 @@
   color: var(--hub-error, #ff8262);
   border-top: 1px solid var(--studio-line-1, var(--hub-line, #ffffff14));
 }
+.studio-hub-login-dialog[data-slot="dialog-content"] {
+  display: grid;
+  gap: 14px;
+  max-width: min(446px, calc(100vw - 28px));
+}
+.studio-hub-login-actions {
+  display: grid;
+  gap: 10px;
+}
+.studio-hub-login-status,
+.studio-hub-login-code {
+  margin: 0;
+  font-size: 13px;
+  color: var(--studio-ink-2, var(--hub-quiet, #9ca3af));
+}
+.studio-hub-login-code code {
+  color: var(--studio-orange, var(--hub-accent-hot, #ff8547));
+  font-family: var(--studio-mono, var(--hub-mono, ui-monospace, monospace));
+}
+.studio-hub-login-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.studio-hub-login-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--hub-error, #ff8262);
+}
 
 @media (max-width: 480px) {
   .studio-hub-panel-grid {

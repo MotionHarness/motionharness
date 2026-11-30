@@ -4,11 +4,14 @@ import {
 } from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
+import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
 import {Popover, PopoverContent, PopoverTrigger} from '@motionharness/ui/popover';
 import {openTemplateCommunity} from './open-template-community.js';
 import {createStudioCommunityClient, type ReviewReceipt} from './studio-community-client.js';
-import {createHomeRequest, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
+import {createHomeRequest, errorText, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
 import panelStyle from './studio-hub-panel.css?inline';
+
+type PendingIntent = 'publish' | 'cloud' | null;
 
 export function StudioHubAccount({
   home,
@@ -42,6 +45,10 @@ export function StudioHubAccount({
   const [failedAvatar, setFailedAvatar] = useState<string>();
   const [actionBusy, setActionBusy] = useState<'cloud' | 'publish' | null>(null);
   const [actionError, setActionError] = useState('');
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [pendingIntent, setPendingIntent] = useState<PendingIntent>(null);
   const scope = useRef<AccountScope>({generation: 0});
   const liveAuth = useRef<Auth>(undefined);
   const scopeNow = useCallback(() => scope.current, []);
@@ -110,7 +117,74 @@ export function StudioHubAccount({
     };
   }, [client, request]);
 
+  useEffect(() => {
+    if (!loginOpen || auth?.status !== 'authorization_pending') return;
+    const controller = new AbortController();
+    let timeout: number | undefined;
+    const wait = async () => {
+      try {
+        const next = await request<Auth>('account/wait', {}, controller.signal);
+        if (controller.signal.aborted) return;
+        const updated = updateAccountScope(scope.current, liveAuth.current, next);
+        if (updated !== scope.current) scope.current = updated;
+        liveAuth.current = next;
+        setAuth(next);
+        setLoginError('');
+        if (next.status !== 'authorization_pending') return;
+        schedule();
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setLoginError(errorText(cause));
+          if (liveAuth.current?.expiresAt && Date.now() >= liveAuth.current.expiresAt * (liveAuth.current.expiresAt < 1e12 ? 1000 : 1)) {
+            const signedOut: Auth = {status: 'signed_out'};
+            liveAuth.current = signedOut;
+            setAuth(signedOut);
+            return;
+          }
+          schedule();
+        }
+      }
+    };
+    const schedule = () => {
+      timeout = window.setTimeout(() => void wait(), Math.max(1000, (liveAuth.current?.interval ?? 5) * 1000));
+    };
+    schedule();
+    return () => { controller.abort(); window.clearTimeout(timeout); };
+  }, [loginOpen, auth?.status, request]);
+
+  function openLoginPrompt(intent: PendingIntent = null) {
+    setOpen(false);
+    if (onOpenAccount) {
+      onOpenAccount();
+      return;
+    }
+    setPendingIntent(intent);
+    setLoginError('');
+    setLoginOpen(true);
+  }
+
+  async function changeAccount(action: 'login' | 'logout') {
+    if (loginBusy) return;
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      const next = await request<Auth>('account/' + action);
+      const updated = updateAccountScope(scope.current, liveAuth.current, next);
+      if (updated !== scope.current) scope.current = updated;
+      liveAuth.current = next;
+      setAuth(next);
+    } catch (cause) {
+      setLoginError(errorText(cause));
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
   function manageAccount() {
+    if (auth?.status !== 'signed_in' || !auth.user?.id) {
+      openLoginPrompt(null);
+      return;
+    }
     setOpen(false);
     if (onOpenAccount) {
       onOpenAccount();
@@ -134,6 +208,10 @@ export function StudioHubAccount({
 
   async function triggerCloudUpload() {
     if (busy || actionBusy) return;
+    if (auth?.status !== 'signed_in' || !auth.user?.id) {
+      openLoginPrompt('cloud');
+      return;
+    }
     if (!cloudReview) {
       setOpen(false);
       if (onOpenCloud) {
@@ -159,6 +237,10 @@ export function StudioHubAccount({
 
   async function triggerPublishTemplate() {
     if (busy || actionBusy) return;
+    if (auth?.status !== 'signed_in' || !auth.user?.id) {
+      openLoginPrompt('publish');
+      return;
+    }
     if (publishProject) {
       setActionBusy('publish');
       setActionError('');
@@ -411,5 +493,55 @@ export function StudioHubAccount({
 
       {actionError && <p className="studio-hub-panel-error" role="alert">{actionError}</p>}
     </PopoverContent>
+    {!onOpenAccount && <Dialog open={loginOpen} onOpenChange={next => { setLoginOpen(next); if (!next) { setPendingIntent(null); setLoginError(''); } }}>
+      <DialogContent className="studio-hub-login-dialog">
+        <DialogTitle>
+          {pendingIntent === 'publish'
+            ? (en ? 'Sign in to submit a template' : '登录以投稿模板')
+            : pendingIntent === 'cloud'
+              ? (en ? 'Sign in to share & review' : '登录以使用分享审阅')
+              : (en ? 'Sign in to MotionHarness' : '登录 MotionHarness 账号')}
+        </DialogTitle>
+        <DialogDescription>
+          {pendingIntent === 'publish'
+            ? (en ? 'Sign in or register your MotionHarness account first to compile and submit this project to the template community.' : '请先登录或注册 MotionHarness 账号，再将当前工程投稿至模板社区。')
+            : pendingIntent === 'cloud'
+              ? (en ? 'Sign in or register your MotionHarness account first to upload this project to the cloud and share it for review.' : '请先登录或注册 MotionHarness 账号，再将工程上传至云端并分享审阅。')
+              : (en ? 'Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.' : 'Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。')}
+        </DialogDescription>
+        {user ? (
+          <div className="studio-hub-login-actions">
+            <p className="studio-hub-login-status">{en ? `Signed in as ${user.displayName || user.username || user.id}` : `已登录：${user.displayName || user.username || user.id}`}</p>
+            <div className="studio-hub-login-buttons">
+              {pendingIntent === 'publish' && <Button onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
+              {pendingIntent === 'cloud' && <Button onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to share & review' : '继续分享审阅'}</Button>}
+              {!pendingIntent && <Button variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
+            </div>
+          </div>
+        ) : authorizing ? (
+          <div className="studio-hub-login-actions">
+            <p className="studio-hub-login-status" role="status">{en ? 'Waiting for authorization in the browser…' : '等待在浏览器确认授权…'}</p>
+            {auth?.userCode && <p className="studio-hub-login-code">{en ? 'Device code' : '设备代码'}: <code>{auth.userCode}</code></p>}
+            <div className="studio-hub-login-buttons">
+              {webUrl(auth?.verificationUriComplete ?? auth?.verificationUri) && (
+                <Button asChild variant="outline">
+                  <a href={webUrl(auth?.verificationUriComplete ?? auth?.verificationUri)} target="_blank" rel="noopener noreferrer">
+                    {en ? 'Open authorization page' : '打开授权页'}<ArrowUpRight size={14} aria-hidden="true"/>
+                  </a>
+                </Button>
+              )}
+              <Button variant="ghost" disabled={loginBusy} onClick={() => void changeAccount('logout')}>{en ? 'Cancel' : '取消授权'}</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="studio-hub-login-buttons">
+            <Button data-telemetry-id="studio.hub.login.start" disabled={loginBusy} onClick={() => void changeAccount('login')}>
+              {loginBusy ? (en ? 'Opening browser…' : '正在打开浏览器…') : (en ? 'Sign in or register in browser' : '在浏览器中登录 / 注册')}
+            </Button>
+          </div>
+        )}
+        {loginError && <p className="studio-hub-login-error" role="alert">{loginError}</p>}
+      </DialogContent>
+    </Dialog>}
   </Popover>;
 }

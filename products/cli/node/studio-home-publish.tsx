@@ -221,10 +221,16 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     try {await handler(valid,captured);} catch (cause) {if (valid()) setError(errorText(cause));}
     finally {busy.current = false;if(active.current)setPending('');}
   };
-  const create = () => run(copy('正在创建投稿草稿…','Creating a submission draft…'),async valid => {
-    const result = await request<Draft>('publish/create',{source,guided:true});
-    if (valid()) openDraft(result.id);
-  });
+  const create = () => {
+    if (!scopeNow().accountId) {
+      requireAccount();
+      return;
+    }
+    return run(copy('正在创建投稿草稿…','Creating a submission draft…'),async valid => {
+      const result = await request<Draft>('publish/create',{source,guided:true});
+      if (valid()) openDraft(result.id);
+    });
+  };
   const chooseProject = () =>
     run(copy('请在系统窗口中完成选择…','Complete your selection in the system dialog…'),async valid => {
       const {path} = await request<{path:string|null}>('project/pick-path',{kind:'directory',english:locale==='en'});
@@ -341,7 +347,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       {drafts?.length === 0 && <p>{copy('没有发布草稿。','There are no publishing drafts yet.')}</p>}
       <ul className="home-list">{drafts?.map(item => <li key={item.id}>
         <div className="home-project-identity"><span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span><span><b>{item.metadata.title || copy('未命名草稿','Untitled draft')}</b><small title={item.source}>{item.source}</small></span></div>
-        <Button data-telemetry-id="studio.home.publish.resume-draft" variant="outline" onClick={() => openDraft(item.id)}>{copy('继续','Resume')}</Button>
+        <Button data-telemetry-id="studio.home.publish.resume-draft" variant="outline" onClick={() => { if (!scopeNow().accountId) { requireAccount(); return; } openDraft(item.id); }}>{copy('继续','Resume')}</Button>
       </li>)}</ul>
       </section></CornerFrame>
       </div>

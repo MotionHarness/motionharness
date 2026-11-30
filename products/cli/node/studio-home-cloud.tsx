@@ -121,6 +121,10 @@ export function CloudReview({
 
   const attachDirectory = async (directory: string) => {
     if (busy || !directory) return;
+    if (!signedIn) {
+      requireAccount();
+      return;
+    }
     setBusy('attach:' + directory);
     setError('');
     try {
@@ -164,6 +168,10 @@ export function CloudReview({
 
   const run = async (action: 'push' | 'pull' | 'share', extra: Record<string, unknown> = {}) => {
     if (busy) return;
+    if (!signedIn) {
+      requireAccount();
+      return;
+    }
     setBusy(action); setError(''); setNotice('');
     try {
       const result = await request<Record<string, unknown>>(`cloud/${action}`, {id: draftId, ...extra});
