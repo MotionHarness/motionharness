@@ -387,7 +387,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
             }
             if (!handoffLoaded&&(seedIntent||templateId)) return <Loading/>;
             if (templateId) return <DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
-              renderSecondary={template => template.studioAvailable ? <Button variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
+              renderSecondary={template => template.studioAvailable ? <Button data-telemetry-id="studio.community.detail.open-cloud-studio" variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
                 href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
                 <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
               </a></Button> : null}/>;

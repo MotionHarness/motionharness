@@ -119,9 +119,9 @@ function VersionBlock({item, client, copy, refresh, compact = false}: {
       </dl>
     </details>
     {(canCancel || canRetry || canDeleteRecord) && <div className="hub-submission-actions">
-      {canCancel && <Button variant="outline" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('cancel')}><X size={14}/>{copy('取消投稿', 'Cancel submission')}</Button>}
-      {canRetry && <Button variant="outline" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('retry')}><RefreshCw size={14}/>{copy('重试处理', 'Retry processing')}</Button>}
-      {canDeleteRecord && <Button variant="ghost" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('delete')}><Trash2 size={14}/>{copy('删除记录', 'Delete record')}</Button>}
+      {canCancel && <Button data-telemetry-id="studio.community.submission.cancel" variant="outline" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('cancel')}><X size={14}/>{copy('取消投稿', 'Cancel submission')}</Button>}
+      {canRetry && <Button data-telemetry-id="studio.community.submission.retry" variant="outline" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('retry')}><RefreshCw size={14}/>{copy('重试处理', 'Retry processing')}</Button>}
+      {canDeleteRecord && <Button data-telemetry-id="studio.community.submission.delete" variant="ghost" size="sm" className="hub-button" disabled={operation.pending} onClick={() => void change('delete')}><Trash2 size={14}/>{copy('删除记录', 'Delete record')}</Button>}
     </div>}
     {operation.error != null && <SubmissionErrorNotice error={operation.error} copy={copy}/>}
   </div>;
@@ -171,10 +171,10 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
 
     <div className="hub-submission-actions">
       {activePublished && publishedVersion && <a className="hub-text-link" href={href(templateLink(group.templateId, publishedVersion.versionNumber))}>{copy('查看公开版本', 'View published version')}<ArrowUpRight size={14}/></a>}
-      {!withdrawn && <Button variant="outline" className="hub-button" onClick={openPublish}><Plus size={14}/>{copy('提交新版本', 'Submit a new version')}</Button>}
+      {!withdrawn && <Button data-telemetry-id="studio.community.submission.new-version" variant="outline" className="hub-button" onClick={openPublish}><Plus size={14}/>{copy('提交新版本', 'Submit a new version')}</Button>}
       {activePublished && <Button variant="outline" data-telemetry-id="studio.community.withdrawal.confirm-withdrawal" className="hub-button" disabled={operation.pending} onClick={() => setConfirm(confirm === 'withdraw' ? 'none' : 'withdraw')}>{copy('下架模板', 'Withdraw template')}</Button>}
-      {withdrawn && !withdrawnByAdmin && publishedVersion && <Button variant="secondary" className="hub-button" disabled={operation.pending} onClick={() => void runTemplateAction('republish')}><RotateCcw size={14}/>{copy('重新上架', 'Republish')}</Button>}
-      <Button variant="destructive" className="hub-button" disabled={operation.pending} onClick={() => setConfirm(confirm === 'delete' ? 'none' : 'delete')}><Trash2 size={14}/>{copy('删除模板', 'Delete template')}</Button>
+      {withdrawn && !withdrawnByAdmin && publishedVersion && <Button data-telemetry-id="studio.community.submission.republish" variant="secondary" className="hub-button" disabled={operation.pending} onClick={() => void runTemplateAction('republish')}><RotateCcw size={14}/>{copy('重新上架', 'Republish')}</Button>}
+      <Button data-telemetry-id="studio.community.submission.delete-template" variant="destructive" className="hub-button" disabled={operation.pending} onClick={() => setConfirm(confirm === 'delete' ? 'none' : 'delete')}><Trash2 size={14}/>{copy('删除模板', 'Delete template')}</Button>
     </div>
 
     {withdrawnByAdmin && <p className="hub-withdrawn" role="status">{copy('此模板已由平台下架，无法自行重新上架。', 'This template was withdrawn by the platform and cannot be republished.')}</p>}
@@ -187,8 +187,8 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
 
     {confirm === 'delete' && <div className="hub-withdraw-confirm">
       <p>{copy('删除后将从社区和「我的投稿」中彻底移除该模板及其全部版本，且无法恢复。', 'Deleting permanently removes this template and all its versions from the community and My submissions.')}</p>
-      <Button variant="destructive" className="hub-button" disabled={operation.pending} onClick={() => void runTemplateAction('delete')}>{copy('确认彻底删除', 'Confirm permanent delete')}</Button>
-      <Button variant="outline" className="hub-button" disabled={operation.pending} onClick={() => setConfirm('none')}>{copy('取消', 'Cancel')}</Button>
+      <Button data-telemetry-id="studio.community.submission.confirm-delete" variant="destructive" className="hub-button" disabled={operation.pending} onClick={() => void runTemplateAction('delete')}>{copy('确认彻底删除', 'Confirm permanent delete')}</Button>
+      <Button data-telemetry-id="studio.community.submission.cancel-delete" variant="outline" className="hub-button" disabled={operation.pending} onClick={() => setConfirm('none')}>{copy('取消', 'Cancel')}</Button>
     </div>}
 
     {operation.error != null && <SubmissionErrorNotice error={operation.error} copy={copy}/>}
@@ -219,13 +219,13 @@ export function StudioSubmissionsPage({client, copy, openPublish, embedded = fal
           <h2>{copy('已提交的模板', 'Submitted templates')}</h2>
           <p>{copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}</p>
         </div>
-        <Button variant="outline" size="sm" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>
+        <Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" size="sm" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>
       </div>
     ) : (
       <PageHeading
         title={copy('我的投稿', 'My submissions')}
         description={copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}
-        action={<Button variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
+        action={<Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
       />
     )}
     {resource.kind === 'loading' && <Loading/>}

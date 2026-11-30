@@ -408,6 +408,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           <code>{draft.directory}</code>
           <button
             type="button"
+            data-telemetry-id="studio.home.publish.copy-path"
             className="home-path-copy"
             aria-label={copy('复制工程路径','Copy project path')}
             title={copy('复制工程路径','Copy project path')}

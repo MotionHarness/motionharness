@@ -565,10 +565,10 @@ export function CloudReview({
                     {confirming && <div className="hub-withdraw-confirm cloud-project-delete-confirm">
                       <p>{copy('删除云端项目将使分享链接失效并移除云端评论，不会删除你本机的工程文件。', 'Deleting the cloud project invalidates its share link and removes cloud comments. Local project files are not affected.')}</p>
                       <div className="home-actions">
-                        <Button variant="destructive" size="sm" disabled={deleting} onClick={() => void deleteCloudProject(item.id)}>
+                        <Button data-telemetry-id="studio.home.cloud.delete-confirm" variant="destructive" size="sm" disabled={deleting} onClick={() => void deleteCloudProject(item.id)}>
                           {deleting ? copy('正在删除…', 'Deleting…') : copy('确认删除云端项目', 'Confirm delete')}
                         </Button>
-                        <Button variant="outline" size="sm" disabled={deleting} onClick={() => setConfirmDeleteId('')}>
+                        <Button data-telemetry-id="studio.home.cloud.delete-cancel" variant="outline" size="sm" disabled={deleting} onClick={() => setConfirmDeleteId('')}>
                           {copy('取消', 'Cancel')}
                         </Button>
                       </div>
@@ -612,7 +612,7 @@ export function CloudReview({
               <div className="home-empty cloud-review-empty-recent">
                 <Cloud size={26}/>
                 <p>{copy('这里还没有最近工程，可先在左侧选择本地工程文件夹。', 'No recent projects yet. Choose a local folder on the left.')}</p>
-                <Button variant="outline" size="sm" onClick={back}>{copy('前往最近工程', 'Go to recent projects')}</Button>
+                <Button data-telemetry-id="studio.home.cloud.back-to-recent" variant="outline" size="sm" onClick={back}>{copy('前往最近工程', 'Go to recent projects')}</Button>
               </div>
             ) : (
               <ul className="home-list">
@@ -693,6 +693,7 @@ export function CloudReview({
           <code>{draft.directory}</code>
           <button
             type="button"
+            data-telemetry-id="studio.home.cloud.copy-path"
             className="home-path-copy"
             aria-label={copy('复制工程路径', 'Copy project path')}
             title={copy('复制工程路径', 'Copy project path')}
@@ -800,13 +801,14 @@ export function CloudReview({
                   : copy(`当前还可上传 ${Math.max(0, maxProjects - usedProjects)} 个云端工程。`, `You can upload ${Math.max(0, maxProjects - usedProjects)} more cloud project(s).`)}
             </p>
             {quotaExceeded && <div className="home-actions">
-              <Button variant="outline" size="sm" onClick={() => openDraft('')}>{copy('前往云端项目管理', 'Manage cloud projects')}</Button>
+              <Button data-telemetry-id="studio.home.cloud.manage-projects" variant="outline" size="sm" onClick={() => openDraft('')}>{copy('前往云端项目管理', 'Manage cloud projects')}</Button>
             </div>}
           </div>
 
           <div className="cloud-password-box">
             <label className="cloud-password-toggle">
               <Checkbox
+                data-telemetry-id="studio.home.cloud.password-toggle"
                 checked={usePassword}
                 disabled={Boolean(busy)}
                 onCheckedChange={checked => { setUsePassword(Boolean(checked)); if (!checked) setPassword(''); }}
@@ -856,8 +858,8 @@ export function CloudReview({
           </div>
 
           {shareUrl && <div className="cloud-review-share">
-            <input readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/>
-            <Button size="sm" variant="outline" onClick={() => {
+            <input data-telemetry-id="studio.home.cloud.share-link" readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/>
+            <Button data-telemetry-id="studio.home.cloud.copy-share-link" size="sm" variant="outline" onClick={() => {
               void navigator.clipboard.writeText(shareUrl).then(() => {
                 setShareCopied(true);
                 window.setTimeout(() => setShareCopied(false), 1800);

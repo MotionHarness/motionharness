@@ -342,7 +342,7 @@ export function RecentProjectsSection({
           placeholder={copy('搜索工程名称或路径…', 'Search project name or path…')}
           aria-label={copy('搜索最近工程', 'Search recent projects')}
         />
-        {query && <button type="button" className="home-search-clear" aria-label={copy('清除搜索', 'Clear search')} onClick={() => setQuery('')}><X size={14}/></button>}
+        {query && <button data-telemetry-id="studio.home.recent.search-clear" type="button" className="home-search-clear" aria-label={copy('清除搜索', 'Clear search')} onClick={() => setQuery('')}><X size={14}/></button>}
       </div>
 
       <div className="home-toolbar-controls">
@@ -429,7 +429,7 @@ export function RecentProjectsSection({
 
     {notice && <div className="home-band home-notice" role="status">
       <span>{notice}</span>
-      <button type="button" className="home-notice-dismiss" aria-label={copy('关闭提示', 'Dismiss notice')} onClick={() => setNotice('')}><X size={14}/></button>
+      <button data-telemetry-id="studio.home.recent.notice-dismiss" type="button" className="home-notice-dismiss" aria-label={copy('关闭提示', 'Dismiss notice')} onClick={() => setNotice('')}><X size={14}/></button>
     </div>}
     {openError && <p role="alert">{openError}</p>}
     {actionError && <p role="alert">{actionError}</p>}
@@ -497,6 +497,7 @@ export function RecentProjectsSection({
                 {managing ? (
                   <div className="home-project-select-control">
                     <Checkbox
+                      data-telemetry-id="studio.home.recent.project-select"
                       checked={isSelected}
                       aria-label={copy('勾选工程 ' + title, 'Select ' + title)}
                       onCheckedChange={() => toggleSelect(project.directory)}
@@ -520,27 +521,27 @@ export function RecentProjectsSection({
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" sideOffset={6} className="home-project-menu">
-                        <DropdownMenuItem onSelect={() => void onOpenRecent(project.directory)}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-open" onSelect={() => void onOpenRecent(project.directory)}>
                           <FolderOpen size={14}/>{copy('打开工程', 'Open project')}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void togglePin(project)}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-pin" onSelect={() => void togglePin(project)}>
                           {project.pinned ? <PinOff size={14}/> : <Pin size={14}/>}
                           {project.pinned ? copy('取消置顶', 'Unpin') : copy('置顶工程', 'Pin to top')}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => beginRename(project)}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-rename" onSelect={() => beginRename(project)}>
                           <Pencil size={14}/>{copy('重命名…', 'Rename…')}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void revealProject(project)}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-reveal" onSelect={() => void revealProject(project)}>
                           <FolderSearch size={14}/>{revealText}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void copyPath(project)}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-copy-path" onSelect={() => void copyPath(project)}>
                           <Copy size={14}/>{copy('复制工程路径', 'Copy path')}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator/>
-                        <DropdownMenuItem onSelect={() => void removeFromRecent([project])}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-remove" onSelect={() => void removeFromRecent([project])}>
                           <EyeOff size={14}/>{copy('从最近列表移除', 'Remove from recent')}
                         </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onSelect={() => beginDelete([project])}>
+                        <DropdownMenuItem data-telemetry-id="studio.home.recent.menu-delete" variant="destructive" onSelect={() => beginDelete([project])}>
                           <Trash2 size={14}/>{copy('移至废纸篓…', 'Move to Trash…')}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -580,7 +581,7 @@ export function RecentProjectsSection({
           {renaming && <p className="home-manage-path">{renaming.directory}</p>}
           {renameError && <p role="alert">{renameError}</p>}
           <div className="home-dialog-actions">
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setRenaming(null)}>{copy('取消', 'Cancel')}</Button>
+            <Button data-telemetry-id="studio.home.recent.rename-cancel" type="button" variant="outline" disabled={busy} onClick={() => setRenaming(null)}>{copy('取消', 'Cancel')}</Button>
             <Button type="submit" data-telemetry-id="studio.home.recent.rename-confirm" disabled={busy || !renameValue.trim()}>
               {busy ? copy('保存中…', 'Saving…') : copy('保存名称', 'Save name')}
             </Button>
@@ -620,7 +621,7 @@ export function RecentProjectsSection({
         </p>}
         {deleteError && <p role="alert">{deleteError}</p>}
         <div className="home-dialog-actions">
-          <Button type="button" variant="outline" disabled={busy} onClick={() => setDeleting([])}>{copy('取消', 'Cancel')}</Button>
+          <Button data-telemetry-id="studio.home.recent.delete-cancel" type="button" variant="outline" disabled={busy} onClick={() => setDeleting([])}>{copy('取消', 'Cancel')}</Button>
           <Button
             type="button"
             variant="destructive"

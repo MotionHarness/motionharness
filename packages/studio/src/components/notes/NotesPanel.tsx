@@ -235,8 +235,8 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
         else if(event.key==='Escape'){event.preventDefault();setEditingCommentId(undefined);}
        }}/>
       <div className="studio-comment-inline-actions">
-       <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={()=>setEditingCommentId(undefined)}>{text('取消')}</Button>
-       <Button type="button" size="xs" variant="default" disabled={locked||busy||!editingCommentText.trim()} onClick={()=>void saveEditComment(marker)}>{text('保存')}</Button>
+       <Button data-telemetry-id="studio.notes.comment.edit-cancel" type="button" size="xs" variant="ghost" disabled={busy} onClick={()=>setEditingCommentId(undefined)}>{text('取消')}</Button>
+       <Button data-telemetry-id="studio.notes.comment.edit-save" type="button" size="xs" variant="default" disabled={locked||busy||!editingCommentText.trim()} onClick={()=>void saveEditComment(marker)}>{text('保存')}</Button>
       </div>
      </div>:isOpen&&!comments?<FieldGroup className="studio-note-editor" variant="inset">
       <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked}

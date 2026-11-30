@@ -147,7 +147,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           {!createLocal && (copied === 'style' || copied === 'agent' || copied === 'install') && <p className="hub-detail-install-hint" role="status">
             <span>{t('已复制，粘贴到 Claude Code / Codex 即可开始。尚未安装 MotionHarness？')}</span>
             <span className="hub-detail-install-links">
-              <button type="button" className="hub-detail-inline-action" onClick={() => void copy('install', installPrompt)}>
+              <button type="button" data-telemetry-id="studio.community.detail.copy-install" className="hub-detail-inline-action" onClick={() => void copy('install', installPrompt)}>
                 {t(copied === 'install' ? '已复制安装指令' : '复制安装指令')}
               </button>
               <a href={href('/guide/#install')}>{t('安装指南')}</a>

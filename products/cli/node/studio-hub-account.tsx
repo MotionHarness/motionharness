@@ -561,9 +561,9 @@ export function StudioHubAccount({
           <div className="studio-hub-login-actions">
             <p className="studio-hub-login-status">{en ? `Signed in as ${user.displayName || user.username || user.id}` : `已登录：${user.displayName || user.username || user.id}`}</p>
             <div className="studio-hub-login-buttons">
-              {pendingIntent === 'publish' && <Button onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
-              {pendingIntent === 'cloud' && <Button onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to share & review' : '继续分享审阅'}</Button>}
-              {!pendingIntent && <Button variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
+              {pendingIntent === 'publish' && <Button data-telemetry-id="studio.hub.login.continue-publish" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
+              {pendingIntent === 'cloud' && <Button data-telemetry-id="studio.hub.login.continue-cloud" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to share & review' : '继续分享审阅'}</Button>}
+              {!pendingIntent && <Button data-telemetry-id="studio.hub.login.done" variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
             </div>
           </div>
         ) : authorizing ? (
@@ -572,13 +572,13 @@ export function StudioHubAccount({
             {auth?.userCode && <p className="studio-hub-login-code">{en ? 'Device code' : '设备代码'}: <code>{auth.userCode}</code></p>}
             <div className="studio-hub-login-buttons">
               {webUrl(auth?.verificationUriComplete ?? auth?.verificationUri) && (
-                <Button asChild variant="outline">
+                <Button data-telemetry-id="studio.hub.login.open-authorization" asChild variant="outline">
                   <a href={webUrl(auth?.verificationUriComplete ?? auth?.verificationUri)} target="_blank" rel="noopener noreferrer">
                     {en ? 'Open authorization page' : '打开授权页'}<ArrowUpRight size={14} aria-hidden="true"/>
                   </a>
                 </Button>
               )}
-              <Button variant="ghost" disabled={loginBusy} onClick={() => void changeAccount('logout')}>{en ? 'Cancel' : '取消授权'}</Button>
+              <Button data-telemetry-id="studio.hub.login.cancel-authorization" variant="ghost" disabled={loginBusy} onClick={() => void changeAccount('logout')}>{en ? 'Cancel' : '取消授权'}</Button>
             </div>
           </div>
         ) : (
