@@ -867,6 +867,15 @@ pub(crate) fn studio_delete(project_id: &str) -> Result<Value> {
     Ok(json!({"deleted":true,"id":id}))
 }
 
+pub(crate) fn studio_comments(project_id: &str) -> Result<Value> {
+    let site = hub::site()?;
+    let value = json!(project_id);
+    let id = public_id(&value)?;
+    let hub = connect(None, None)?;
+    hub.call("GET", &format!("projects/{id}/comments?state=open"), None, None)
+        .map_err(|error| hinted(error, &site))
+}
+
 pub(crate) fn studio_status(root: &Path) -> Result<Value> {
     if Link::read(root)?.is_none_or(|link| link.project_id.is_none()) {
         return Ok(json!({"status":"not_linked","next":"Run mh cloud push to create this project's private cloud copy (requires mh auth login)."}));

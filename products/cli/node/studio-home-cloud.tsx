@@ -28,6 +28,12 @@ type LocalBuildReceipt = {
   uploadSha256: string;
 };
 type CloudMarker = {id?: string; number?: number; notes?: string; label?: string; start?: number};
+type CloudCommentPreviewItem = {
+  id: string;
+  number: number;
+  author?: {name?: string | null};
+  marker?: {notes?: string; label?: string; start?: number};
+};
 type CloudProjectItem = {
   id: string;
   title: string;
@@ -89,6 +95,17 @@ function promptFor(markers: CloudMarker[]) {
   return `请读取并逐条处理这些云端审阅评论，完成后说明每条评论的处理结果：${open.map(marker => `#${marker.number ?? '?'} ${marker.start == null ? '' : `${marker.start.toFixed(2)} 秒 `}${marker.notes || marker.label || ''}`.trim()).join('；')}`;
 }
 
+function promptForProjectComments(title: string, items: CloudCommentPreviewItem[]) {
+  if (!items.length) return `请检查云端审阅项目「${title}」，目前没有待处理评论。`;
+  const details = items.map(item => {
+    const notes = String(item.marker?.notes ?? item.marker?.label ?? '').replace(/[\r\n]+/g, ' ').trim();
+    const time = typeof item.marker?.start === 'number' ? ` ${item.marker.start.toFixed(2)} 秒` : '';
+    const who = item.author?.name || '评论者';
+    return `#${item.number} ${who}${time} ${notes}`.trim();
+  }).join('；');
+  return `请读取并逐条处理云端审阅项目「${title}」的待处理评论，完成后说明每条评论的处理结果：${details}`;
+}
+
 export function CloudReview({
   request, draftId, recent, copy, site, openDraft, back, authLoaded, signedIn, accountGeneration, requireAccount,
 }: {
@@ -127,6 +144,8 @@ export function CloudReview({
   const [cloudListError, setCloudListError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [deletingProjectId, setDeletingProjectId] = useState('');
+  const [projectComments, setProjectComments] = useState<Record<string, {loading: boolean; items: CloudCommentPreviewItem[]; error?: string}>>({});
+  const [exportedProjectId, setExportedProjectId] = useState('');
 
   const title = draft?.metadata?.title || copy('分享审阅', 'Share & review');
 
@@ -156,9 +175,32 @@ export function CloudReview({
     try {
       const result = await request<{items?: CloudProjectItem[]; maxProjects?: number}>('cloud/list', {}, signal);
       if (!signal?.aborted) {
-        setCloudProjects(Array.isArray(result.items) ? result.items : []);
+        const items = Array.isArray(result.items) ? result.items : [];
+        setCloudProjects(items);
         if (typeof result.maxProjects === 'number' && result.maxProjects > 0) {
           setMaxProjects(result.maxProjects);
+        }
+        const withComments = items.filter(item => (item.openComments ?? 0) > 0);
+        if (withComments.length === 0) {
+          setProjectComments({});
+        } else {
+          setProjectComments(previous => {
+            const next = {...previous};
+            for (const item of withComments) next[item.id] = {loading: true, items: previous[item.id]?.items ?? []};
+            return next;
+          });
+          await Promise.all(withComments.map(async item => {
+            try {
+              const res = await request<{items?: CloudCommentPreviewItem[]}>('cloud/comments', {projectId: item.id}, signal);
+              if (!signal?.aborted) {
+                setProjectComments(previous => ({...previous, [item.id]: {loading: false, items: Array.isArray(res.items) ? res.items : []}}));
+              }
+            } catch (cause) {
+              if (!signal?.aborted) {
+                setProjectComments(previous => ({...previous, [item.id]: {loading: false, items: [], error: cloudErrorText(cause, copy)}}));
+              }
+            }
+          }));
         }
       }
     } catch (cause) {
@@ -440,6 +482,55 @@ export function CloudReview({
                         <dd>{item.share?.active ? copy('已开启', 'Active') : copy('未创建', 'Not created')}</dd>
                       </div>
                     </dl>
+                    {(item.openComments ?? 0) > 0 && (() => {
+                      const entry = projectComments[item.id];
+                      const list = entry?.items ?? [];
+                      const preview = list.slice(0, 4);
+                      const remaining = Math.max(0, (item.openComments ?? list.length) - preview.length);
+                      const isExported = exportedProjectId === item.id;
+                      return <div className="cloud-project-comments-box">
+                        <div className="cloud-project-comments-head">
+                          <span className="cloud-project-comments-title">
+                            <MessageSquare size={13} aria-hidden="true"/>
+                            {copy(`待处理评论（${item.openComments ?? list.length}）`, `Open comments (${item.openComments ?? list.length})`)}
+                          </span>
+                          <Button
+                            data-telemetry-id="studio.home.cloud.card-export-comments"
+                            variant="outline"
+                            size="xs"
+                            disabled={!list.length}
+                            onClick={() => {
+                              void navigator.clipboard.writeText(promptForProjectComments(item.title, list)).then(() => {
+                                setExportedProjectId(item.id);
+                                window.setTimeout(() => setExportedProjectId(current => current === item.id ? '' : current), 2200);
+                              }).catch(() => {});
+                            }}
+                          >
+                            {isExported ? <Check size={12}/> : <Copy size={12}/>}
+                            {isExported ? copy('已复制评论', 'Copied') : copy('导出评论', 'Export comments')}
+                          </Button>
+                        </div>
+                        {entry?.loading && !list.length ? (
+                          <p className="cloud-project-comments-empty" role="status">{copy('正在读取待处理评论…', 'Loading open comments…')}</p>
+                        ) : entry?.error ? (
+                          <p className="cloud-project-comments-empty">{entry.error}</p>
+                        ) : preview.length > 0 ? (
+                          <>
+                            <ul className="cloud-project-comments-list">
+                              {preview.map(comment => (
+                                <li key={comment.id}>
+                                  <span className="cloud-comment-num">#{comment.number}</span>
+                                  {typeof comment.marker?.start === 'number' && <span className="cloud-comment-time">{comment.marker.start.toFixed(1)}s</span>}
+                                  {comment.author?.name && <span className="cloud-comment-author">{comment.author.name}</span>}
+                                  <span className="cloud-comment-body">{comment.marker?.notes || comment.marker?.label || copy('（无文字内容）', '(No text)')}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            {remaining > 0 && <p className="cloud-project-comments-more">{copy(`还有 ${remaining} 条待处理评论，导出评论将包含全部内容。`, `+${remaining} more open comment(s) included on export.`)}</p>}
+                          </>
+                        ) : null}
+                      </div>;
+                    })()}
                     {confirming && <div className="hub-withdraw-confirm cloud-project-delete-confirm">
                       <p>{copy('删除云端项目将使分享链接失效并移除云端评论，不会删除你本机的工程文件。', 'Deleting the cloud project invalidates its share link and removes cloud comments. Local project files are not affected.')}</p>
                       <div className="home-actions">
@@ -751,7 +842,10 @@ export function CloudReview({
               <MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}
             </Button>
             <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}>
-              <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('意见导出', 'Export feedback')}
+              <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('导出评论', 'Export comments')}
+            </Button>
+            <Button data-telemetry-id="studio.home.cloud.reset-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share', {action: 'reset'})}>
+              <Link2 size={14}/>{busy === 'share' ? copy('正在重置…', 'Resetting…') : copy('重置分享链接', 'Reset share link')}
             </Button>
             <Button data-telemetry-id="studio.home.cloud.update-version" variant="outline" disabled={Boolean(busy)} onClick={() => { setLocalBuild(null); setForceStep(0); }}>
               <Hammer size={14}/>{copy('重新构建并更新', 'Rebuild & update')}

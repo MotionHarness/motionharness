@@ -308,6 +308,7 @@ impl Manager {
                     | "publish/get"
                     | "publish/status"
                     | "cloud/list"
+                    | "cloud/comments"
             )
         {
             json!(
@@ -475,6 +476,10 @@ impl Manager {
                 let result = self.operations.spawn_blocking(move || {
                     if operation == "list" {
                         return crate::cloud::studio_list();
+                    }
+                    if operation == "comments" {
+                        let id = domain::string(&request["projectId"])?;
+                        return crate::cloud::studio_comments(id);
                     }
                     if operation == "delete" {
                         let id = domain::string(&request["projectId"])?;

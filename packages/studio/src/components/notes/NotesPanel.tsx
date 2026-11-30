@@ -8,7 +8,7 @@ import {Button} from '@motionharness/ui/button';
 import {FieldGroup} from '@motionharness/ui/field';
 import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
 import {Tooltip,TooltipContent,TooltipProvider,TooltipTrigger} from '@motionharness/ui/tooltip';
-import {Settings2,Trash2,X,Paperclip,ArrowDownWideNarrow,Plus} from 'lucide-react';
+import {Settings2,Trash2,X,Paperclip,ArrowDownWideNarrow,Plus,Check,RotateCcw,Pencil} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {representativeTime} from '../../studio/project-time-interval.js';
 import type {MarkerSelection} from '../../studio/session.js';
@@ -69,6 +69,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  const [draft,setDraft]=useState<ListedTimeMarker>();
  const adding=useRef(false);
  const [settingsOpen,setSettingsOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [editingCommentId,setEditingCommentId]=useState<string>(),[editingCommentText,setEditingCommentText]=useState('');
  const [promptHintDismissed,setPromptHintDismissed]=useState(()=>{
   try{return localStorage.getItem(markerPromptHintPreference)==='true';}catch{return false;}
  });
@@ -131,6 +132,31 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
    setDraft({id:randomUuid(),label:text('AI 标记'),timeSpace:'none',color:creationColor,origin:'user',onResolve:'delete',occurrences:[],stale:false});
   }finally{adding.current=false;}
  };
+ const startEditComment=(marker:ListedTimeMarker)=>{
+  if(!comments?.canEdit(marker.id)||locked||busy)return;
+  select(marker.id,firstTime(marker));
+  setEditingCommentId(marker.id);
+  setEditingCommentText(marker.notes??'');
+ };
+ const saveEditComment=async(marker:ListedTimeMarker)=>{
+  const next=editingCommentText.trim();
+  if(!next||locked||busy)return;
+  setBusy(true);setError('');
+  try{
+   await command('markers',{operation:'upsert',markers:[{id:marker.id,notes:next}],expectedRevision:details.current?.revision?.()??revision});
+   setEditingCommentId(undefined);
+  }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
+  finally{setBusy(false);}
+ };
+ const toggleResolveComment=async(marker:ListedTimeMarker,done:boolean)=>{
+  if(!comments?.setResolved||locked||busy)return;
+  setBusy(true);setError('');
+  try{
+   await comments.setResolved(marker.id,done);
+   if(editingCommentId===marker.id)setEditingCommentId(undefined);
+  }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
+  finally{setBusy(false);}
+ };
  // A comment's own delete key acts without a selection.
  const batch=async(body:Record<string,unknown>,single=false)=>{
   if(locked||busy||!single&&!selectedIds.length)return;
@@ -189,13 +215,38 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
       <span className="studio-note-where">{noteWhere(marker,text)}</span>
       <span className="studio-note-state" data-tone={done?'done':agent?'agent':undefined}>{state}</span>
      </button>
-     {comments&&<div className="studio-comment-byline"><CommentAuthor author={comments.author(marker.id)}/>{comments.canDelete(marker.id)&&<Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="comments.delete" aria-label={text('删除评论')} title={text('删除评论')} disabled={locked||busy} onClick={()=>void batch({operation:'remove',ids:[marker.id]},true)}><Trash2/></Button>}</div>}
-     {isOpen&&!comments?<FieldGroup className="studio-note-editor" variant="inset">
+     {comments&&<div className="studio-comment-byline">
+      <CommentAuthor author={comments.author(marker.id)}/>
+      <div className="studio-comment-actions">
+       {comments.canResolve?.(marker.id)&&comments.setResolved&&<Button type="button" size="icon-xs" variant="ghost" data-telemetry-id={done?'comments.reopen':'comments.resolve'}
+        aria-label={text(done?'重新打开评论':'标记为已完成')} title={text(done?'重新打开评论':'标记为已完成')} disabled={locked||busy}
+        onClick={()=>void toggleResolveComment(marker,!done)}>{done?<RotateCcw/>:<Check/>}</Button>}
+       {comments.canEdit(marker.id)&&<Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="comments.edit"
+        aria-label={text('编辑评论')} title={text('编辑评论')} disabled={locked||busy}
+        onClick={()=>editingCommentId===marker.id?setEditingCommentId(undefined):startEditComment(marker)}><Pencil/></Button>}
+       {comments.canDelete(marker.id)&&<Button type="button" size="icon-xs" variant="ghost" data-telemetry-id="comments.delete" aria-label={text('删除评论')} title={text('删除评论')} disabled={locked||busy} onClick={()=>void batch({operation:'remove',ids:[marker.id]},true)}><Trash2/></Button>}
+      </div>
+     </div>}
+     {comments&&editingCommentId===marker.id?<div className="studio-comment-inline-editor">
+      <textarea rows={3} autoFocus disabled={locked||busy} aria-label={text('编辑评论内容')} value={editingCommentText}
+       onChange={event=>setEditingCommentText(event.target.value)}
+       onKeyDown={event=>{
+        if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();void saveEditComment(marker);}
+        else if(event.key==='Escape'){event.preventDefault();setEditingCommentId(undefined);}
+       }}/>
+      <div className="studio-comment-inline-actions">
+       <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={()=>setEditingCommentId(undefined)}>{text('取消')}</Button>
+       <Button type="button" size="xs" variant="default" disabled={locked||busy||!editingCommentText.trim()} onClick={()=>void saveEditComment(marker)}>{text('保存')}</Button>
+      </div>
+     </div>:isOpen&&!comments?<FieldGroup className="studio-note-editor" variant="inset">
       <MarkerDetails ref={details} key={marker.id} marker={marker} types={types} revision={revision} locked={locked}
        creation={creation?.marker.id===marker.id?creation:undefined} candidateTarget={editorTarget?.candidateTarget} focusNotes={editorTarget?.focusNotes}
        document={document} schema={schema} assetUrl={access?.assetUrl} preview={access?.preview} captureFrame={access?.captureFrame} selectedMarkerIds={selectedIds}
        select={at=>select(marker.id,at)} close={()=>setExpanded(undefined)} command={command}/>
-     </FieldGroup>:<button type="button" data-telemetry-id="notes.card.body" className="studio-note-body" tabIndex={-1} aria-hidden="true" onClick={event=>void open(marker,event.shiftKey||event.metaKey||event.ctrlKey)}>
+     </FieldGroup>:<button type="button" data-telemetry-id="notes.card.body" className="studio-note-body" tabIndex={-1} aria-hidden="true" onClick={event=>{
+      if(comments&&!event.shiftKey&&!event.metaKey&&!event.ctrlKey&&comments.canEdit(marker.id)){startEditComment(marker);return;}
+      void open(marker,event.shiftKey||event.metaKey||event.ctrlKey);
+     }}>
       <p>{marker.notes||<span className="studio-note-empty">{text('没有备注')}</span>}</p>
       <span className="studio-note-meta">
        {comments&&marker.completion?.summary?<span className="studio-comment-result">{text('处理说明：{0}',[marker.completion.summary])}</span>:<MarkerAgentComment marker={marker}/>}

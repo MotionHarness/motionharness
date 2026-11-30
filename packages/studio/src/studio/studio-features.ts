@@ -17,6 +17,10 @@ export interface StudioComments {
   canEdit(markerId: string): boolean;
   /** The viewer may delete this comment. */
   canDelete(markerId: string): boolean;
+  /** The viewer may mark this comment complete/closed or reopen it. */
+  canResolve?(markerId: string): boolean;
+  /** Toggle this comment's completed/closed state. */
+  setResolved?(markerId: string, done: boolean): Promise<void>;
 }
 
 /** Optional authoring capabilities supplied by the embedding product. */
