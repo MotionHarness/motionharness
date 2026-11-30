@@ -225,7 +225,10 @@
   color: var(--studio-ink-2, var(--hub-quiet, #a1a1aa));
 }
 .studio-hub-unread-pill {
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 7px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
@@ -235,20 +238,24 @@
 .studio-hub-mark-all-read {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 14px;
+  height: 14px;
   padding: 0;
-  border: 1px solid rgba(255, 106, 26, .32);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  opacity: .75;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 .studio-hub-mark-all-read:hover:not(:disabled) {
-  background: rgba(255, 106, 26, .3);
-  border-color: rgba(255, 106, 26, .55);
+  background: rgba(255, 106, 26, .28);
   color: #fff;
+  opacity: 1;
 }
 .studio-hub-mark-all-read:disabled {
-  opacity: .5;
+  opacity: .4;
   cursor: wait;
 }
 .studio-hub-notifications-empty {

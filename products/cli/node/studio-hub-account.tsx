@@ -478,17 +478,20 @@ export function StudioHubAccount({
             <Bell size={13} aria-hidden="true"/>
             <span>{en ? 'Notifications' : '消息通知'}</span>
           </span>
-          {unread > 0 && <button
-            type="button"
-            className="studio-hub-unread-pill studio-hub-mark-all-read"
-            data-telemetry-id="studio.home.review.mark-all-read"
-            disabled={markingAllRead}
-            aria-label={en ? `Mark all ${unread} notifications as read` : `一键已读全部 ${unread} 条未读消息`}
-            title={en ? 'Mark all as read' : '一键已读全部'}
-            onClick={() => void markAllRead()}
-          >
-            <X size={12} aria-hidden="true"/>
-          </button>}
+          {unread > 0 && <span className="studio-hub-unread-pill">
+            <span>{en ? `${unread} unread` : `${unread} 条未读`}</span>
+            <button
+              type="button"
+              className="studio-hub-mark-all-read"
+              data-telemetry-id="studio.home.review.mark-all-read"
+              disabled={markingAllRead}
+              aria-label={en ? `Mark all ${unread} notifications as read` : `一键已读全部 ${unread} 条未读消息`}
+              title={en ? 'Mark all as read' : '一键已读全部'}
+              onClick={() => void markAllRead()}
+            >
+              <X size={10} aria-hidden="true"/>
+            </button>
+          </span>}
         </div>
         {!user ? (
           <p className="studio-hub-notifications-empty">{en ? 'Sign in to view notifications.' : '登录后查看消息通知。'}</p>

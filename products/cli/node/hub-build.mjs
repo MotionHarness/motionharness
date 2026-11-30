@@ -42,10 +42,19 @@ try {
       projectRoot,
       directory: compiledRoot,
       config,
-      hostEntries: {frame: await hostEntry('standard/frame')},
-      sceneEntries: ['frame'],
+      hostEntries: {
+        frame: await hostEntry('standard/frame'),
+        'studio/runtime': await hostEntry('hub/standard-studio'),
+      },
+      sceneEntries: ['frame', 'studio/runtime'],
       performance: false,
     });
+    await mkdir(join(compiledRoot, 'studio'), {recursive: true});
+    const studioLinks = (result.styles ?? []).map(path => `<link rel="stylesheet" href="../${path}">`).join('');
+    await writeFile(
+      join(compiledRoot, 'studio/runtime.html'),
+      `<!doctype html><html><head><meta charset="utf-8">${studioLinks}<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body><div id="root"></div><script type="module" src="runtime.js"></script></body></html>`,
+    );
     runtimeFields = {
       projectType,
       config,
