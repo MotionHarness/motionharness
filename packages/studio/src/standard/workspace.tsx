@@ -282,7 +282,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       quickStartReady={monitor.phase==='normal'}
       locked={locked} projectBusy={locked} onExportProject={canExportProject?()=>invoke(async()=>{await saveProject();}):undefined}
       onLaunchProject={actions.features.projectFiles&&!actions.managedTutorial?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
-      onReopenProject={actions.features.projectFiles&&!actions.managedTutorial?()=>invoke(actions.reopen):undefined} reopenBusy={locked||view.recovery?.pending} onRename={editingLocked?undefined:title=>actions.rename(title)}
+      onRename={editingLocked?undefined:title=>actions.rename(title)}
       saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={savePhase} tone={tone}/>}
       exportStatus={features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}
       actions={<>

@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectTypeInfo, type StudioProjectType } from "./ProjectTypeInfo.js";
 import { AgentHookStatus } from "./agent-hooks.js";
 import type { ReactNode } from "react";
-import { BookOpen, ChevronDown, CircleHelp, Download, FileInput, FilePlus2, FolderCog, FolderOpen, History, Info, Keyboard, Languages, Moon, PanelRightClose, PanelRightOpen, RotateCw, Settings2, Sun } from "lucide-react";
+import { BookOpen, ChevronDown, CircleHelp, Download, FileInput, FilePlus2, FolderCog, FolderOpen, History, Info, Keyboard, Languages, Moon, PanelRightClose, PanelRightOpen, Settings2, Sun } from "lucide-react";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
 import {
@@ -49,8 +49,6 @@ export function WorkspaceTopbar({
   onExportProject,
   projectBusy,
   onLaunchProject,
-  onReopenProject,
-  reopenBusy,
   onRename,
 }: {
   title: string;
@@ -71,8 +69,6 @@ export function WorkspaceTopbar({
   onExportProject?():void;
   projectBusy?:boolean;
   onLaunchProject?(mode:"open"|"create"|"import", opener:HTMLButtonElement|null, type?:StudioProjectType):void;
-  onReopenProject?():void;
-  reopenBusy?:boolean;
   onRename?(title:string):Promise<void>|void;
 }) {
   const projectMenuButton=useRef<HTMLButtonElement>(null);
@@ -92,10 +88,10 @@ export function WorkspaceTopbar({
   const [writing]=useState(()=>{const first=!markWritten;markWritten=true;return first;});
   // Callback identity changes with parent renders; events must still use the
   // latest committed handlers without invalidating static chrome subtrees.
-  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart});
+  const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onRename,onQuickStart});
   const {afterClose,onCloseAutoFocus}=useMenuSelection();
-  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onReopenProject,onRename,onQuickStart};});
-  const hasReopen=Boolean(onReopenProject),hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
+  useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onRename,onQuickStart};});
+  const hasLaunch=Boolean(onLaunchProject),hasExport=Boolean(onExportProject),hasDockToggle=Boolean(onToggleDock);
   const hasQuickStart=Boolean(onQuickStart);
   const {theme,setTheme}=useStudioTheme();
   const en=locale==="en";
@@ -168,9 +164,6 @@ export function WorkspaceTopbar({
             {hasExport&&<DropdownMenuItem data-telemetry-id="project.export-editable" disabled={projectBusy} onSelect={()=>afterClose(()=>callbacks.current.onExportProject?.(),true)}>
               <Download/>{text("导出工程（.vmg）")}
             </DropdownMenuItem>}
-            {hasReopen&&<DropdownMenuItem data-telemetry-id="project.reopen-menu" disabled={reopenBusy} onSelect={()=>callbacks.current.onReopenProject?.()}>
-              <RotateCw/>{text("重新打开当前工程")}
-            </DropdownMenuItem>}
             {entries.project}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
@@ -196,7 +189,7 @@ export function WorkspaceTopbar({
     </DropdownMenu>
     {hostActions}
   </div>;
-  },[locale,text,en,projectBusy,reopenBusy,hasLaunch,hasExport,hasReopen,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,afterClose,onCloseAutoFocus,menuItems]);
+  },[locale,text,en,projectBusy,hasLaunch,hasExport,hasQuickStart,quickStartDisabled,hostVersion,hostActions,projectType,writing,theme,setTheme,onThemeChange,performanceMenu,afterClose,onCloseAutoFocus,menuItems]);
   return (
     <PerformanceMenuSlot.Provider value={setPerformanceControls}>
     <ProjectMenu.Provider value={setMenuItem}>

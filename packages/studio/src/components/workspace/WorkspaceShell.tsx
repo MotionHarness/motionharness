@@ -73,8 +73,6 @@ export function WorkspaceShell({
   onExportProject,
   projectBusy,
   onLaunchProject,
-  onReopenProject,
-  reopenBusy,
   onRename,
   canvas,
   canvasToolbar,
@@ -138,8 +136,6 @@ export function WorkspaceShell({
   onExportProject?():void;
   projectBusy?:boolean;
   onLaunchProject?(mode:"open"|"create"|"import", opener:HTMLButtonElement|null, type?:StudioProjectType):void;
-  onReopenProject?():void;
-  reopenBusy?:boolean;
   onRename?(title:string):Promise<void>|void;
   canvasToolbar?: ReactNode;
   canvasOverlay?: ReactNode;
@@ -415,8 +411,6 @@ export function WorkspaceShell({
         onExportProject={onExportProject}
         projectBusy={projectBusy}
         onLaunchProject={onLaunchProject}
-        onReopenProject={onReopenProject}
-        reopenBusy={reopenBusy}
         onRename={onRename}
         onThemeChange={onThemeChange}
         onQuickStart={managedTutorial || review ? undefined : onStartQuickStart ?? (agentInput && notes ? startQuickStart : undefined)}

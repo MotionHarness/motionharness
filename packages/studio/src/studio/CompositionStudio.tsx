@@ -1855,8 +1855,6 @@ function StudioView({
       onExportProject={features.projectFiles&&!props.managedTutorial?()=>void exportProject():undefined}
       onLaunchProject={features.projectFiles && props.onProjectAction ? (mode, _opener, projectType) => { void launchProject(mode, projectType ? { projectType } : undefined); } : undefined}
       onThemeChange={changeTheme}
-      onReopenProject={props.projectRecovery ? () => { void props.projectRecovery!.reopen().catch(cause => setError(String(cause))); } : undefined}
-      reopenBusy={projectPacking||props.projectRecovery?.pending}
       projectBusy={projectPacking||editingLocked||props.projectRecovery?.pending}
       locked={editingLocked}
       onCanvasSize={setCanvasSize}

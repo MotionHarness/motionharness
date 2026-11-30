@@ -66,13 +66,13 @@ it('centers a missing-original error and opens the available asset center on the
  expect(screen.getByRole('alert').querySelector('details')?.open).toBe(false);
 });
 
-it('has a locally themed reopen action for ambiguous failures and serializes retries',async()=>{
+it('checks local connection, switches to stopped state when host is unreachable, and serializes checks',async()=>{
  let reject!:(error:Error)=>void;const retry=vi.fn(()=>new Promise<void>((_,r)=>reject=r));
  const state=monitorState({hasFrame:true,connection:{error:'TypeError: Failed to fetch'}});
  render(<MonitorStatus state={state} retry={retry}/>,{wrapper:StudioThemeProvider});
  const alert=screen.getByRole('alert');
  expect(alert.querySelector('strong')?.textContent).toBe('Studio 连不上本机工程');
- expect(alert.querySelector('p')?.textContent).toBe('如果重新打开仍失败，请尝试以下操作：');
+ expect(alert.querySelector('p')?.textContent).toBe('点击「再次检测」确认连接；如果仍连不上，请尝试以下操作：');
  const steps=within(alert).getAllByRole('listitem');
  expect(steps).toHaveLength(2);
  expect(steps[0].textContent).toContain('请启动该工程，并打开 Studio');
@@ -80,14 +80,20 @@ it('has a locally themed reopen action for ambiguous failures and serializes ret
  expect(steps[1].textContent).toContain('如果找不到 mh，请检查并修复 MotionHarness CLI 的本机全局安装');
  expect(steps[1].textContent).toContain('修复后请启动该工程并打开 Studio');
  expect(alert.querySelector('details')?.open).toBe(false);
- const button=screen.getByRole('button',{name:'重新打开工程'});
+ const button=screen.getByRole('button',{name:'再次检测'});
  expect(button.closest('[data-mh-ui]')).toBeTruthy();
  fireEvent.click(button);fireEvent.click(button);
  await act(async()=>{});expect(retry).toHaveBeenCalledOnce();expect((button as HTMLButtonElement).disabled).toBe(true);
+ expect(button.textContent).toBe('正在检测…');
  await act(async()=>reject(new Error('Host unavailable')));
- expect(screen.getByRole('button',{name:'重新打开工程'})).toBeTruthy();
+ expect(alert.querySelector('strong')?.textContent).toBe('本机服务已停止');
+ expect(alert.querySelector('p')?.textContent).toContain('当前无法连接到本机 MotionHarness 服务');
+ expect(alert.querySelector('p')?.textContent).toMatch(/上次检测 \d{2}:\d{2}:\d{2}，仍未连接到本机服务。/);
+ expect(screen.getByRole('button',{name:'再次检测'})).toBeTruthy();
  expect(alert.querySelector('pre')?.textContent).toContain('Host unavailable');
  act(()=>setLocale('en'));
+ expect(alert.querySelector('strong')?.textContent).toBe('Local service stopped');
+ expect(screen.getByRole('button',{name:'Check again'})).toBeTruthy();
  expect(within(alert).getAllByRole('listitem')[1].textContent).toContain('Run mh doctor in the project folder and fix the issues it reports.');
 });
 
