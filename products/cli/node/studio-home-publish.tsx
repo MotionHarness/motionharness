@@ -314,30 +314,38 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <header className="home-heading">
       <div>
         <h1>{copy('我的投稿','My submissions')}</h1>
-        <p>{copy('选择本地工程发起投稿、继续草稿，或管理已提交的模板。','Submit a local project, resume a draft, or manage your submitted templates.')}</p>
+        <p>{copy('管理已提交的模板与审核进度，或在下方选择本地工程发起/继续投稿。','Manage your submitted templates and review progress, or select a local project below to start or resume a submission.')}</p>
       </div>
     </header>
-    <div className="publish-index-grid">
-    <CornerFrame asChild tone="neutral" surface><form className="home-panel home-stack publish-source" onSubmit={event => {event.preventDefault();if(source)void create();}}>
-      <h2>{copy('选择投稿工程','Select a project to submit')}</h2>
-      <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要发布的本地工程文件夹。','Choose the local project folder to publish.')}</p>
-      {pending && <p role="status">{pending}</p>}
-      {error && <p role="alert">{error} {!drafts&&<Button data-telemetry-id="studio.home.publish.retry-list" type="button" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button>}</p>}
-      <ActionBar>
-        <Button data-telemetry-id="studio.home.publish.choose-folder" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseProject()}><FolderOpen size={16}/>{copy('选择工程文件夹…','Choose project folder…')}</Button>
-        <Button data-telemetry-id="studio.home.publish.create-draft" type="submit" disabled={Boolean(pending)||!source}>{copy('准备投稿','Prepare submission')}</Button>
-      </ActionBar>
-    </form></CornerFrame>
-    <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack">
-    <h2>{copy('继续投稿','Resume a draft')}</h2>
-    {drafts?.length === 0 && <p>{copy('没有发布草稿。','There are no publishing drafts yet.')}</p>}
-    <ul className="home-list">{drafts?.map(item => <li key={item.id}>
-      <div className="home-project-identity"><span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span><span><b>{item.metadata.title || copy('未命名草稿','Untitled draft')}</b><small title={item.source}>{item.source}</small></span></div>
-      <Button data-telemetry-id="studio.home.publish.resume-draft" variant="outline" onClick={() => openDraft(item.id)}>{copy('继续','Resume')}</Button>
-    </li>)}</ul>
-    </section></CornerFrame>
-    </div>
     {submissions}
+    <section className="home-stack home-secondary-section" aria-label={copy('从本地工程投稿','Submit from a local project')}>
+      <div className="publish-submissions-head">
+        <div>
+          <h2>{copy('新建或继续投稿','Start or resume a submission')}</h2>
+          <p>{copy('也可以直接从本地工程目录发起新投稿，或继续未完成的草稿。','You can also start a submission from a local project folder or resume an existing draft.')}</p>
+        </div>
+      </div>
+      <div className="publish-index-grid">
+      <CornerFrame asChild tone="neutral" surface><form className="home-panel home-stack publish-source" onSubmit={event => {event.preventDefault();if(source)void create();}}>
+        <h2>{copy('选择投稿工程','Select a project to submit')}</h2>
+        <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要发布的本地工程文件夹。','Choose the local project folder to publish.')}</p>
+        {pending && <p role="status">{pending}</p>}
+        {error && <p role="alert">{error} {!drafts&&<Button data-telemetry-id="studio.home.publish.retry-list" type="button" size="sm" variant="outline" onClick={() => setRetry(retry+1)}>{copy('重试读取草稿','Retry loading drafts')}</Button>}</p>}
+        <ActionBar>
+          <Button data-telemetry-id="studio.home.publish.choose-folder" type="button" variant="outline" disabled={Boolean(pending)} onClick={()=>void chooseProject()}><FolderOpen size={16}/>{copy('选择工程文件夹…','Choose project folder…')}</Button>
+          <Button data-telemetry-id="studio.home.publish.create-draft" type="submit" disabled={Boolean(pending)||!source}>{copy('准备投稿','Prepare submission')}</Button>
+        </ActionBar>
+      </form></CornerFrame>
+      <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack">
+      <h2>{copy('继续投稿','Resume a draft')}</h2>
+      {drafts?.length === 0 && <p>{copy('没有发布草稿。','There are no publishing drafts yet.')}</p>}
+      <ul className="home-list">{drafts?.map(item => <li key={item.id}>
+        <div className="home-project-identity"><span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span><span><b>{item.metadata.title || copy('未命名草稿','Untitled draft')}</b><small title={item.source}>{item.source}</small></span></div>
+        <Button data-telemetry-id="studio.home.publish.resume-draft" variant="outline" onClick={() => openDraft(item.id)}>{copy('继续','Resume')}</Button>
+      </li>)}</ul>
+      </section></CornerFrame>
+      </div>
+    </section>
   </section>;
   const workbenchButton = <Button data-telemetry-id="studio.home.publish.back" variant="ghost" size="sm" onClick={() => openDraft('')}>
     <LayoutGrid size={15}/>{copy('返回我的投稿','Back to my submissions')}

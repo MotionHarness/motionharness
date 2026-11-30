@@ -399,7 +399,10 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   margin-bottom: 14px;
 }
 .publish-submissions-section {
-  margin-top: 12px;
+  margin-top: 2px;
+}
+.home-secondary-section {
+  margin-top: 14px;
   padding-top: 20px;
   border-top: 1px solid var(--hub-line);
 }

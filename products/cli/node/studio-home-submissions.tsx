@@ -235,7 +235,7 @@ export function StudioSubmissionsPage({client, copy, openPublish, embedded = fal
       {groups.length === 0
         ? <div className="home-panel home-empty publish-submissions-empty">
           <h2>{copy('你还没有已提交的模板', 'No submitted templates yet')}</h2>
-          <p>{copy('在上方选择本地工程或继续草稿，完成编译和预览后即可投稿。', 'Select a local project or resume a draft above to submit your first template.')}</p>
+          <p>{copy('在下方选择本地工程或继续草稿，完成编译和预览后即可投稿。', 'Select a local project or resume a draft below to submit your first template.')}</p>
         </div>
         : <div className="hub-submissions">{groups.map(group => <TemplateGroupCard key={group.templateId} group={group} client={client} copy={copy} openPublish={openPublish} refresh={reload}/>)}</div>}
     </>}

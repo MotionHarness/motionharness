@@ -283,7 +283,7 @@ export function StudioHubAccount({
             <small className="studio-hub-account-id">
               {user
                 ? `ID ${user.id}`
-                : (en ? 'Sign in to sync cloud reviews and publish templates' : '登录后可使用云端审阅与模板社区')}
+                : (en ? 'Sign in to publish templates and sync cloud reviews' : '登录后可使用模板社区与云端审阅')}
             </small>
           </div>
         </div>
@@ -298,6 +298,42 @@ export function StudioHubAccount({
       </div>
 
       <div className="studio-hub-panel-grid">
+        <section className="studio-hub-section" aria-label={en ? 'Template community' : '模板社区'}>
+          <div className="studio-hub-section-title">
+            <LayoutGrid size={14} aria-hidden="true"/>
+            <span>{en ? 'Template community' : '模板社区'}</span>
+          </div>
+          <div className="studio-hub-section-body">
+            <Button
+              className="studio-hub-primary-action studio-hub-publish-action"
+              data-telemetry-id="project.templates.publish"
+              disabled={busy || Boolean(actionBusy)}
+              onClick={() => void triggerPublishTemplate()}
+            >
+              <Upload size={16} aria-hidden="true"/>
+              <span>{actionBusy === 'publish' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Submit template' : '投稿模板')}</span>
+            </Button>
+            <p className="studio-hub-action-hint">
+              {publishProject
+                ? (en ? 'Publish this project to the template community for others to reuse and remix.' : '将当前工程发布到模板社区，供他人复用与二创。')
+                : (en ? 'Open the publishing workspace to submit projects as community templates.' : '前往投稿工作台，将你的工程发布为社区模板。')}
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="studio-hub-secondary-action"
+              data-telemetry-id="project.templates.browse"
+              onClick={openCommunity}
+            >
+              <span className="studio-hub-secondary-action-left">
+                <LayoutGrid size={14} aria-hidden="true"/>
+                <span>{en ? 'Open template community' : '进入模板社区'}</span>
+              </span>
+              <ArrowUpRight size={13} aria-hidden="true"/>
+            </Button>
+          </div>
+        </section>
+
         <section className="studio-hub-section" aria-label={en ? 'Cloud review' : '云端审阅'}>
           <div className="studio-hub-section-title">
             <Cloud size={14} aria-hidden="true"/>
@@ -329,42 +365,6 @@ export function StudioHubAccount({
               <span className="studio-hub-secondary-action-left">
                 <FolderOpen size={14} aria-hidden="true"/>
                 <span>{en ? 'Manage cloud projects' : '云端项目管理'}</span>
-              </span>
-              <ArrowUpRight size={13} aria-hidden="true"/>
-            </Button>
-          </div>
-        </section>
-
-        <section className="studio-hub-section" aria-label={en ? 'Template community' : '模板社区'}>
-          <div className="studio-hub-section-title">
-            <LayoutGrid size={14} aria-hidden="true"/>
-            <span>{en ? 'Template community' : '模板社区'}</span>
-          </div>
-          <div className="studio-hub-section-body">
-            <Button
-              className="studio-hub-primary-action studio-hub-publish-action"
-              data-telemetry-id="project.templates.publish"
-              disabled={busy || Boolean(actionBusy)}
-              onClick={() => void triggerPublishTemplate()}
-            >
-              <Upload size={16} aria-hidden="true"/>
-              <span>{actionBusy === 'publish' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Submit template' : '投稿模板')}</span>
-            </Button>
-            <p className="studio-hub-action-hint">
-              {publishProject
-                ? (en ? 'Publish this project to the template community for others to reuse and remix.' : '将当前工程发布到模板社区，供他人复用与二创。')
-                : (en ? 'Open the publishing workspace to submit projects as community templates.' : '前往投稿工作台，将你的工程发布为社区模板。')}
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="studio-hub-secondary-action"
-              data-telemetry-id="project.templates.browse"
-              onClick={openCommunity}
-            >
-              <span className="studio-hub-secondary-action-left">
-                <LayoutGrid size={14} aria-hidden="true"/>
-                <span>{en ? 'Open template community' : '进入模板社区'}</span>
               </span>
               <ArrowUpRight size={13} aria-hidden="true"/>
             </Button>

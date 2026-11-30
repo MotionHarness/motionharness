@@ -6,7 +6,7 @@ import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {PageHeading, TypeBadge} from '@motionharness/studio/template-community';
-import type {Copy as CopyText, HomeRequest, RecentProject} from './studio-home-client.js';
+import {localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
 type CloudStatus = {
@@ -194,69 +194,30 @@ export function CloudReview({
     catch { setError(copy('复制失败，请手动选择文字复制。', 'Copy failed. Select the text and copy it manually.')); }
   };
 
+  const openOriginalProject = async () => {
+    if (busy || !draft?.directory) return;
+    setBusy('open-project'); setError('');
+    try {
+      const result = await request<{studioUrl?: string}>('project/launch', {operation: 'open', directory: draft.directory});
+      if (!result.studioUrl) throw new Error(copy('无法打开原工程。', 'Could not open the original project.'));
+      window.open(localUrl(result.studioUrl), '_blank', 'noopener,noreferrer');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy('');
+    }
+  };
+
   const cloudProjectsUrl = new URL('/projects/', site).href;
 
   if (!draftId) return <section className="home-stack cloud-review-workspace">
     <header className="home-heading">
       <div>
         <h1>{copy('分享审阅', 'Share & review')}</h1>
-        <p>{copy('上传本地工程到云端，创建分享链接供他人观看和批注，并在下方管理所有云端项目。', 'Upload a local project to the cloud, share a review link for annotations, and manage your cloud projects below.')}</p>
+        <p>{copy('查看并管理已上传的云端项目与审阅进度，或在下方选择本地工程上传并分享。', 'Manage your uploaded cloud projects and review progress, or select a local project below to upload and share.')}</p>
       </div>
     </header>
     {error && <p className="home-band home-error" role="alert">{error}</p>}
-    <div className="publish-index-grid">
-      <CornerFrame asChild tone="neutral" surface>
-        <form className="home-panel home-stack publish-source" onSubmit={event => { event.preventDefault(); if (source) void attachDirectory(source); }}>
-          <h2>{copy('选择本地工程', 'Select a local project')}</h2>
-          <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要上传并进行分享审阅的本地工程文件夹。', 'Choose a local project folder to upload and share for review.')}</p>
-          <ActionBar>
-            <Button data-telemetry-id="studio.home.cloud.choose-folder" type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void chooseFolder()}>
-              <FolderOpen size={16}/>{copy('选择工程文件夹…', 'Choose project folder…')}
-            </Button>
-            <Button data-telemetry-id="studio.home.cloud.start" type="submit" disabled={Boolean(busy) || !source}>
-              {busy.startsWith('attach:') ? copy('正在准备…', 'Preparing…') : copy('进入分享审阅', 'Open review')}
-            </Button>
-          </ActionBar>
-        </form>
-      </CornerFrame>
-
-      <CornerFrame asChild tone="neutral" surface>
-        <section className="home-panel home-stack">
-          <h2>{copy('从最近工程开始', 'Start from recent projects')}</h2>
-          {recent.length === 0 ? (
-            <div className="home-empty cloud-review-empty-recent">
-              <Cloud size={26}/>
-              <p>{copy('这里还没有最近工程，可先在左侧选择本地工程文件夹。', 'No recent projects yet. Choose a local folder on the left.')}</p>
-              <Button variant="outline" size="sm" onClick={back}>{copy('前往最近工程', 'Go to recent projects')}</Button>
-            </div>
-          ) : (
-            <ul className="home-list">
-              {recent.slice(0, 8).map(project => {
-                const name = project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || copy('未命名工程', 'Untitled project');
-                const attaching = busy === 'attach:' + project.directory;
-                return <li key={project.directory}>
-                  <div className="home-project-identity">
-                    <span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span>
-                    <span>
-                      <b>{name}</b>
-                      <small title={project.directory}>{project.directory}</small>
-                    </span>
-                  </div>
-                  <Button
-                    data-telemetry-id="studio.home.cloud.select-recent"
-                    variant="outline"
-                    disabled={Boolean(busy)}
-                    onClick={() => void attachDirectory(project.directory)}
-                  >
-                    {attaching ? copy('准备中…', 'Opening…') : copy('进入审阅', 'Open review')}
-                  </Button>
-                </li>;
-              })}
-            </ul>
-          )}
-        </section>
-      </CornerFrame>
-    </div>
 
     <section className="home-stack publish-submissions-section" aria-label={copy('云端项目管理', 'Cloud projects')}>
       <div className="publish-submissions-head">
@@ -293,7 +254,7 @@ export function CloudReview({
             <div className="home-panel home-empty publish-submissions-empty">
               <Cloud size={30}/>
               <h2>{copy('还没有云端项目', 'No cloud projects yet')}</h2>
-              <p>{copy('在上方选择一个本地工程进入审阅并上传，即可生成分享链接并在此管理。', 'Select a local project above and upload it to create a review link and manage it here.')}</p>
+              <p>{copy('在下方选择一个本地工程进入审阅并上传，即可生成分享链接并在此管理。', 'Select a local project below and upload it to create a review link and manage it here.')}</p>
             </div>
           ) : (
             <div className="cloud-projects-grid">
@@ -356,6 +317,68 @@ export function CloudReview({
         </>
       )}
     </section>
+
+    <section className="home-stack home-secondary-section" aria-label={copy('从本地工程发起分享审阅', 'Start share & review from a local project')}>
+      <div className="publish-submissions-head">
+        <div>
+          <h2>{copy('上传本地工程', 'Upload a local project')}</h2>
+          <p>{copy('也可以直接从本机目录或最近工程进入上传与分享流程。', 'Start uploading and sharing from a local folder or one of your recent projects.')}</p>
+        </div>
+      </div>
+      <div className="publish-index-grid">
+        <CornerFrame asChild tone="neutral" surface>
+          <form className="home-panel home-stack publish-source" onSubmit={event => { event.preventDefault(); if (source) void attachDirectory(source); }}>
+            <h2>{copy('选择本地工程', 'Select a local project')}</h2>
+            <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要上传并进行分享审阅的本地工程文件夹。', 'Choose a local project folder to upload and share for review.')}</p>
+            <ActionBar>
+              <Button data-telemetry-id="studio.home.cloud.choose-folder" type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void chooseFolder()}>
+                <FolderOpen size={16}/>{copy('选择工程文件夹…', 'Choose project folder…')}
+              </Button>
+              <Button data-telemetry-id="studio.home.cloud.start" type="submit" disabled={Boolean(busy) || !source}>
+                {busy.startsWith('attach:') ? copy('正在准备…', 'Preparing…') : copy('进入分享审阅', 'Open review')}
+              </Button>
+            </ActionBar>
+          </form>
+        </CornerFrame>
+
+        <CornerFrame asChild tone="neutral" surface>
+          <section className="home-panel home-stack">
+            <h2>{copy('从最近工程开始', 'Start from recent projects')}</h2>
+            {recent.length === 0 ? (
+              <div className="home-empty cloud-review-empty-recent">
+                <Cloud size={26}/>
+                <p>{copy('这里还没有最近工程，可先在左侧选择本地工程文件夹。', 'No recent projects yet. Choose a local folder on the left.')}</p>
+                <Button variant="outline" size="sm" onClick={back}>{copy('前往最近工程', 'Go to recent projects')}</Button>
+              </div>
+            ) : (
+              <ul className="home-list">
+                {recent.slice(0, 8).map(project => {
+                  const name = project.title || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || copy('未命名工程', 'Untitled project');
+                  const attaching = busy === 'attach:' + project.directory;
+                  return <li key={project.directory}>
+                    <div className="home-project-identity">
+                      <span className="home-file-icon"><FileBox size={17} aria-hidden="true"/></span>
+                      <span>
+                        <b>{name}</b>
+                        <small title={project.directory}>{project.directory}</small>
+                      </span>
+                    </div>
+                    <Button
+                      data-telemetry-id="studio.home.cloud.select-recent"
+                      variant="outline"
+                      disabled={Boolean(busy)}
+                      onClick={() => void attachDirectory(project.directory)}
+                    >
+                      {attaching ? copy('准备中…', 'Opening…') : copy('进入审阅', 'Open review')}
+                    </Button>
+                  </li>;
+                })}
+              </ul>
+            )}
+          </section>
+        </CornerFrame>
+      </div>
+    </section>
   </section>;
 
   return <section className="home-stack cloud-review-workspace">
@@ -370,13 +393,22 @@ export function CloudReview({
           <h1>{title}</h1>
           {draft?.directory && <p className="home-path">{draft.directory}</p>}
         </div>
-        {status?.status === 'linked' && <div className="home-actions">
-          <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+        <div className="home-actions">
+          {draft?.directory && <Button
+            data-telemetry-id="studio.home.cloud.open-local-project"
+            variant="outline"
+            size="sm"
+            disabled={Boolean(busy)}
+            onClick={() => void openOriginalProject()}
+          >
+            <FolderOpen size={14}/>{busy === 'open-project' ? copy('正在打开…', 'Opening…') : copy('打开原工程', 'Open project')}
+          </Button>}
+          {status?.status === 'linked' && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
             <a href={status.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
             </a>
-          </Button>
-        </div>}
+          </Button>}
+        </div>
       </div>
     </header>
     {notice && <p className="home-band" role="status">{notice}</p>}
