@@ -83,3 +83,73 @@ export function writeStored(key: string, value: unknown) {
   try {sessionStorage.setItem(key, JSON.stringify(value));} catch {/* Storage is optional. */}
 }
 export function errorText(error: unknown) {return error instanceof Error ? error.message : String(error);}
+
+/** Messages for coded service and CLI errors shown while preparing, previewing and submitting templates. */
+const codedErrors: Record<string, [string, string]> = {
+  login_required: ['登录已失效，请重新登录后继续。', 'Your sign-in expired. Sign in again to continue.'],
+  invalid_token: ['登录已失效，请重新登录后继续。', 'Your sign-in expired. Sign in again to continue.'],
+  expired_token: ['登录已失效，请重新登录后继续。', 'Your sign-in expired. Sign in again to continue.'],
+  account_changed: ['当前登录的账户已变化，请刷新页面后重试。', 'The signed-in account changed. Reload the page and try again.'],
+  account_mismatch: ['这份投稿属于另一个账户。请切回原账户继续。', 'This submission belongs to another account. Switch back to that account to continue.'],
+  auth_not_configured: ['登录服务暂未开放，请稍后再试。', 'Sign-in is not available yet. Try again later.'],
+  public_name_required: ['请先在账户页设置公开作者名，再继续投稿。', 'Set your public author name on the account page, then continue.'],
+  hub_disabled: ['模板社区暂未开放，请稍后再试。', 'The template community is not open yet. Try again later.'],
+  hub_not_configured: ['模板服务尚未配置，请稍后再试。', 'The template service is not configured. Try again later.'],
+  submissions_disabled: ['投稿暂时关闭，请稍后再试。', 'Submissions are closed for now. Try again later.'],
+  network_error: ['无法连接模板服务，请检查网络后重试。', 'Cannot reach the template service. Check your connection and retry.'],
+  invalid_response: ['服务返回的数据无法读取，请稍后重试。', 'The service returned data that could not be read. Try again later.'],
+  service_unavailable: ['模板服务暂时不可用，请稍后重试。', 'The template service is temporarily unavailable. Try again later.'],
+  storage_unavailable: ['模板服务暂时不可用，请稍后重试。', 'The template service is temporarily unavailable. Try again later.'],
+  rate_limited: ['操作过于频繁，请稍后再试。', 'Too many requests. Try again later.'],
+  submission_limit: ['进行中的投稿已达上限。请等待已有投稿处理完成后再试。', 'You reached the limit of active submissions. Wait for one to finish, then try again.'],
+  daily_upload_limit: ['今日上传量已达上限，请明天再试。', 'You reached today’s upload limit. Try again tomorrow.'],
+  external_source_links_disabled: ['外部链接由运营在投稿后设置，请清空该项后重试。', 'External links are set by the operators after submission. Clear the field and retry.'],
+  invalid_external_source_url: ['请输入不含登录凭据的公开 HTTPS 链接，或留空。', 'Enter a public HTTPS link without credentials, or leave it blank.'],
+  invalid_category: ['请选择支持的模板类型。', 'Choose a supported template category.'],
+  invalid_title: ['模板标题无效，请修改后重试。', 'The template title is invalid. Edit it and retry.'],
+  invalid_description: ['模板描述无效，请修改后重试。', 'The template description is invalid. Edit it and retry.'],
+  invalid_license: ['许可无效，请修改后重试。', 'The license is invalid. Edit it and retry.'],
+  invalid_attribution: ['署名信息无效，请修改后重试。', 'The attribution is invalid. Edit it and retry.'],
+  invalid_metadata: ['投稿资料无效，请检查后重试。', 'The submission details are invalid. Check them and retry.'],
+  template_withdrawn: ['所选模板已下架，不能再提交新版本。请将投稿方式改为「创建新模板」后重新投稿。', 'The selected template was withdrawn and cannot take new versions. Choose “Create a new template” and submit again.'],
+  template_not_found: ['所选模板已不存在或不属于当前账户。请改选其他投稿方式后重新投稿。', 'The selected template no longer exists or belongs to another account. Choose another target and submit again.'],
+  admin_withdrawn: ['此模板已由平台下架，无法自行重新上架。', 'This template was withdrawn by the platform and cannot be republished.'],
+  not_found: ['内容不存在或已被删除，请刷新后重试。', 'The item no longer exists. Reload and try again.'],
+  upload_too_large: ['投稿包超过上传上限，请缩小后重新投稿。', 'The package exceeds the upload limit. Reduce it and submit again.'],
+  package_too_large: ['投稿包超过上传上限，请缩小后重新投稿。', 'The package exceeds the upload limit. Reduce it and submit again.'],
+  archive_too_large: ['投稿包或解包后的运行文件超过大小上限，请缩小后重新投稿。', 'The package or its runtime files exceed the size limit. Reduce them and submit again.'],
+  source_too_large: ['投稿包或解包后的运行文件超过大小上限，请缩小后重新投稿。', 'The package or its runtime files exceed the size limit. Reduce them and submit again.'],
+  upload_expired: ['上传授权已过期，请重新提交。', 'The upload grant expired. Submit again.'],
+  upload_digest_mismatch: ['上传期间投稿包发生了变化，请重新编译后再提交。', 'The package changed during upload. Compile it again and resubmit.'],
+  source_digest_mismatch: ['上传期间投稿包发生了变化，请重新编译后再提交。', 'The package changed during upload. Compile it again and resubmit.'],
+  archive_invalid: ['投稿包结构不完整，请重新编译后再提交。', 'The package is incomplete. Compile it again and resubmit.'],
+  source_invalid: ['工程包无效或与工程类型不符，请重新编译后再提交。', 'The project package is invalid or does not match its type. Compile it again and resubmit.'],
+  cover_invalid: ['封面图片无效，请重新截取封面。', 'The cover image is invalid. Capture the cover again.'],
+  invalid_build_manifest: ['本地编译信息不完整，请重新编译后再提交。', 'The local build details are incomplete. Compile again and resubmit.'],
+  invalid_build_mode: ['本地编译信息不完整，请重新编译后再提交。', 'The local build details are incomplete. Compile again and resubmit.'],
+  local_build_required: ['服务需要本地编译后的投稿包，请更新 MotionHarness 后重试。', 'The service needs a locally built package. Update MotionHarness and retry.'],
+  local_build_disabled: ['服务暂不接受本地编译的投稿包，请稍后再试。', 'The service does not accept locally built packages right now. Try again later.'],
+  version_conflict: ['投稿状态已更新，请刷新后核对再继续。', 'The submission changed. Reload and review it before continuing.'],
+  candidate_conflict: ['投稿状态已更新，请刷新后核对再继续。', 'The submission changed. Reload and review it before continuing.'],
+  idempotency_conflict: ['这次提交与之前的请求冲突，请刷新后重试。', 'This request conflicts with an earlier one. Reload and retry.'],
+  object_changed: ['上传的文件已变化，请重新提交。', 'The uploaded file changed. Submit again.'],
+  retry_unavailable: ['这次投稿当前不能重试，请刷新查看最新状态。', 'This submission cannot be retried now. Reload to see its latest state.'],
+  reclaim_pending: ['上一次处理环境仍在清理，请稍后重试。', 'The previous processing environment is still being cleaned up. Try again later.'],
+  draft_changed: ['投稿草稿已更新，请刷新后继续。', 'The submission draft changed. Reload to continue.'],
+  draft_locked: ['这个版本已提交或正在等待回执，请恢复同一投稿或另建草稿。', 'This version was submitted or is awaiting a receipt. Resume it or create a separate draft.'],
+  preparation_incomplete: ['请先完成当前工程的整理，再预览或投稿。', 'Finish preparing the project before previewing or submitting it.'],
+  preparation_running: ['请等待 Agent 完成当前整理。', 'Wait for the agent to finish the current preparation.'],
+  project_changed: ['工程有新改动，请打开最新预览重新确认。', 'The project changed. Open the current preview and confirm it again.'],
+  project_unavailable: ['找不到这份草稿的工程目录，恢复后可以继续。', 'The project directory is unavailable. Restore it to continue.'],
+  preview_required: ['请先完成预览核对，再锁定投稿包。', 'Preview and verify this version before locking the package.'],
+  package_not_frozen: ['请先确认预览并锁定当前投稿包。', 'Confirm the preview and lock the current package first.'],
+  review_result_required: ['上一版本有审核结果后才能准备新版本。', 'The previous version needs a review result before you prepare a new one.'],
+};
+
+/** A coded error in the page language; uncoded errors keep their own text. */
+export function localizedError(error: unknown, copy: Copy) {
+  const code = typeof error === 'string' ? error : error instanceof HomeRequestError ? error.code : undefined;
+  if (code && Object.hasOwn(codedErrors, code)) return copy(...codedErrors[code]);
+  if (code && typeof error !== 'string') return copy(`操作未完成（错误代码 ${code}）。请刷新后重试；如果仍然出现，请把错误代码提供给 MotionHarness。`, errorText(error));
+  return typeof error === 'string' ? error : errorText(error);
+}

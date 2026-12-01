@@ -30,7 +30,7 @@ export type StudioCommunityClient = CommunityClient & {
   publicAuthorName(options: RequestOptions): Promise<string | null | undefined>;
   reviewReceipts(options: RequestOptions): Promise<ReviewReceipt[]>;
   markReviewRead(id: string): Promise<void>;
-  submissions(options: RequestOptions): Promise<{templateId: string; title: string; versionNumber: number}[]>;
+  submissions(options: RequestOptions): Promise<{templateId: string; title: string; versionNumber: number; templateVisibility: CreatorSubmission['templateVisibility']}[]>;
   mySubmissions(options: RequestOptions): Promise<CreatorSubmission[]>;
   cancelSubmission(submissionId: string, options: MutationOptions): Promise<void>;
   retrySubmission(submissionId: string, options: MutationOptions): Promise<void>;
@@ -41,6 +41,8 @@ export type StudioCommunityClient = CommunityClient & {
 };
 
 function invalid(): never { throw new HubError('invalid_response'); }
+const visibility = (value: unknown): CreatorSubmission['templateVisibility'] =>
+  value === 'listed' || value === 'unlisted' || value === 'withdrawn' ? value : null;
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : invalid();
 }
@@ -200,7 +202,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       const row = await get('hub/submissions', {}, signal, true);
       return list(row.items, value => {
         const entry = record(value);
-        return {templateId:publicId(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version)};
+        return {templateId:publicId(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version), templateVisibility:visibility(entry.templateVisibility)};
       });
     },
     async mySubmissions({signal}) {
@@ -231,7 +233,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
           sourceSha256: entry.sourceSha256 == null ? null : digest(entry.sourceSha256),
           createdAt: count(entry.createdAt),
           currentVersionId: entry.currentVersionId == null ? null : publicId(entry.currentVersionId),
-          templateVisibility: entry.templateVisibility === 'listed' || entry.templateVisibility === 'unlisted' || entry.templateVisibility === 'withdrawn' ? entry.templateVisibility : null,
+          templateVisibility: visibility(entry.templateVisibility),
           withdrawnBy: entry.withdrawnBy === 'author' || entry.withdrawnBy === 'admin' ? entry.withdrawnBy : null,
           reviewReason: entry.reviewReason == null ? null : text(entry.reviewReason, 4000),
           job,

@@ -134,16 +134,16 @@ impl Hub {
     }
     pub(crate) fn server_origin(&self) -> &str { self.server.as_str() }
     pub(crate) fn owner(&self, expected: Option<&str>, credential: Option<&str>) -> Result<String> {
-        let token = self.token.as_deref().context("Sign in to MotionHarness first")?;
+        let token = self.token.as_deref().ok_or_else(|| failure("login_required", "Sign in to MotionHarness first.", 401))?;
         let (owner, current_credential) = crate::auth::token_identity(&self.server, token)?;
-        ensure!(credential.is_none_or(|expected| expected == current_credential), "The displayed MotionHarness authorization changed; reload your account");
-        ensure!(expected.is_none_or(|expected| expected == owner), "The active MotionHarness account changed");
+        ensure!(credential.is_none_or(|expected| expected == current_credential), failure("account_changed", "The displayed MotionHarness authorization changed; reload your account.", 0));
+        ensure!(expected.is_none_or(|expected| expected == owner), failure("account_changed", "The active MotionHarness account changed.", 0));
         self.check_credential()?;
         Ok(owner)
     }
     pub(crate) fn check_credential(&self) -> Result<()> {
         if let Some(token) = self.token.as_deref() {
-            ensure!(crate::auth::saved_token(&self.server).is_ok_and(|current| current == token), "MotionHarness authorization changed; retry under the current account");
+            ensure!(crate::auth::saved_token(&self.server).is_ok_and(|current| current == token), failure("account_changed", "MotionHarness authorization changed; retry under the current account.", 0));
         }
         Ok(())
     }
@@ -516,7 +516,17 @@ pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str)
     let actual = file_digest(path)?;
     ensure!(actual.0 == bytes && expected == actual.1, "The local upload archive changed");
     hub.check_credential()?;
-    let created = hub.call("POST", "submissions", Some(request), Some(key))?;
+    let created = hub.call("POST", "submissions", Some(request), Some(key)).map_err(|error| {
+        // Creation only reports not_found for a target template that is gone or owned by someone else.
+        match error.downcast_ref::<Failure>() {
+            Some(rejected) if rejected.code == "not_found" && request["templateId"].is_string() => failure(
+                "template_not_found",
+                "The selected template no longer exists or belongs to another account. Choose another target.",
+                rejected.status,
+            ),
+            _ => error,
+        }
+    })?;
     let base = submission_path(created["id"].as_str().unwrap_or_default())?;
     // An earlier attempt may have completed even when its response was lost.
     let current = hub.get(&base)?;

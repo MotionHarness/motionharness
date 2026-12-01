@@ -740,7 +740,7 @@ pub(crate) fn studio_account(action: &str) -> Result<serde_json::Value> {
 
 pub(crate) fn while_token_current<T>(server:&Url, token:&str, operation:impl FnOnce()->Result<T>)->Result<T>{
     let files=Files::open(server)?;
-    ensure!(files.saved()?.is_some_and(|saved|saved.access_token==token),"MotionHarness authorization changed; retry under the current account");
+    ensure!(files.saved()?.is_some_and(|saved|saved.access_token==token),crate::hub::failure("account_changed", "MotionHarness authorization changed; retry under the current account.", 0));
     operation()
 }
 

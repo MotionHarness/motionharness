@@ -125,7 +125,7 @@ impl Manager {
             .context("The publishing preview expired. Open it again.")?;
         let verification = session.publication_preview.as_ref().context("No publication snapshot")?;
         ensure!(input["id"] == verification.id,
-            "Publication draft changed; reopen the publishing preview");
+            crate::hub::failure("draft_changed", "Publication draft changed; reopen the publishing preview.", 0));
         Ok(session)
     }
 

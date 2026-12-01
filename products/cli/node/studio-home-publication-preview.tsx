@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, LockKeyhole, RefreshCw } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
-import { errorText, localUrl, type Copy, type HomeRequest } from './studio-home-client.js';
+import { localizedError, localUrl, type Copy, type HomeRequest } from './studio-home-client.js';
 import type { Draft } from './studio-home-publish.js';
 import './studio-home-publication-preview.css';
 
@@ -59,7 +59,7 @@ export function PublicationPreview({ draft, allowed, disabled, freezeAllowed, up
       retain = window.setInterval(() => { if (!document.hidden) void request('publish/retain-preview', payload()).catch(() => {}); }, 20000);
     }).catch(async cause => {
       if (controller.signal.aborted) return;
-      setError(errorText(cause));
+      setError(localizedError(cause, copy));
       const latest = await request<Draft>('publish/get',{id},controller.signal).catch(() => undefined);
       if (latest && !controller.signal.aborted) updateRef.current(latest);
     })

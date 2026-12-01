@@ -111,12 +111,12 @@ impl Draft {
     fn check(&self, input: &Value) -> Result<()> {
         ensure!(
             revision(input)? == self.revision(),
-            "Publication draft changed; reload before continuing"
+            hub::failure("draft_changed", "Publication draft changed; reload before continuing.", 0)
         );
         Ok(())
     }
     fn editable(&self) -> Result<()> {
-        ensure!(self.value["attempt"].is_null() || self.value["attempt"]["state"] == "invalid", "This version was already submitted or is awaiting a receipt. Resume it or create a separate draft.");
+        ensure!(self.value["attempt"].is_null() || self.value["attempt"]["state"] == "invalid", hub::failure("draft_locked", "This version was already submitted or is awaiting a receipt. Resume it or create a separate draft.", 0));
         Ok(())
     }
     fn invalidate_media(&mut self) {
@@ -162,7 +162,7 @@ impl Draft {
     }
     fn require_prepared(&self, key: &str) -> Result<()> {
         ensure!(self.value["guided"] != true || self.value["preparation"]["completedKey"] == key,
-            "Finish preparing the current project before previewing or submitting it");
+            hub::failure("preparation_incomplete", "Finish preparing the current project before previewing or submitting it.", 0));
         Ok(())
     }
     fn can_abandon_preparation(&self, input: &Value) -> Result<bool> {
@@ -329,7 +329,7 @@ fn working_package(draft: &Draft, build: bool) -> Result<Package> {
         }
         return Ok(package);
     }
-    ensure!(build, "Project changed; open the current preview and confirm it again");
+    ensure!(build, hub::failure("project_changed", "Project changed; open the current preview and confirm it again.", 0));
     let parent = directory.parent().unwrap();
     fs::create_dir_all(parent)?;
     let staging = tempfile::tempdir_in(parent)?;
@@ -424,7 +424,7 @@ pub(crate) fn reserve_preparation(input: &Value) -> Result<(PathBuf, Value)> {
         "Invalid preparation marker text");
     let state = draft.preparation_status()?;
     let project = draft.project()?;
-    ensure!(project.is_dir(), "The project directory is unavailable");
+    ensure!(project.is_dir(), hub::failure("project_unavailable", "The project directory is unavailable.", 0));
     if matches!(state["state"].as_str(), Some("creating" | "waiting" | "working")) {
         return Ok((project, draft.value["preparation"].clone()));
     }
@@ -537,14 +537,14 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
             draft.check(input)?;
             ensure!(
                 matches!(draft.value["submission"]["state"].as_str(), Some("published" | "rejected")),
-                "The previous submission must have a review result"
+                hub::failure("review_result_required", "The previous submission must have a review result.", 0)
             );
             let hub = Hub::connect(crate::auth::configured_server(None)?, true)?;
             let account = hub.owner(Some(text(input, "accountId")?), Some(text(input, "credentialId")?))?;
             ensure!(
                 draft.value["attempt"]["owner"] == account
                     && draft.value["attempt"]["server"] == hub.server_origin(),
-                "This publication belongs to another account"
+                hub::failure("account_mismatch", "This publication belongs to another account.", 0)
             );
             let mut metadata = draft.value["metadata"].clone();
             metadata["templateId"] = json!(text(&draft.value["submission"], "templateId")?);
@@ -558,7 +558,7 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
             draft.editable()?;
             let status = draft.preparation_status()?;
             ensure!(!matches!(status["state"].as_str(), Some("waiting" | "working")),
-                "Wait for the Agent to complete the current preparation");
+                hub::failure("preparation_running", "Wait for the Agent to complete the current preparation.", 0));
             draft.invalidate_media();
             let content = archive::ProjectFiles::publication(&draft.project()?)?;
             content.ensure_current()?;
@@ -616,11 +616,11 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
             let package = working_package(&draft, false)?;
             ensure!(
                 draft.value["verification"]["key"] == package.key && draft.value["verification"]["sha256"] == package.sha256,
-                "Preview and verify this draft version before freezing it"
+                hub::failure("preview_required", "Preview and verify this draft version before freezing it.", 0)
             );
             let limit = hub::upload_limit(input["server"].as_str().map(str::to_owned));
             if let Some(limit) = limit {
-                ensure!(package.bytes <= limit, "Package exceeds the community upload size limit ({limit} bytes)");
+                ensure!(package.bytes <= limit, hub::failure("package_too_large", &format!("Package exceeds the community upload size limit ({limit} bytes)."), 0));
             }
             draft.value["quotaBytes"] = json!(limit);
             package.set_inspection(&mut draft);
@@ -689,12 +689,12 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
         draft.check(input)?;
         if draft.value["attempt"].is_null() {
             let Some(revision) = draft.value["frozen"]["revision"].as_u64() else {
-                bail!("Freeze the verified package before submission");
+                return Err(hub::failure("package_not_frozen", "Freeze the verified package before submission.", 0));
             };
-            ensure!(revision == draft.revision(), "Freeze the current revision before submission");
+            ensure!(revision == draft.revision(), hub::failure("package_not_frozen", "Freeze the current revision before submission.", 0));
             let current = working_package(&draft, false)?;
             ensure!(draft.value["frozen"]["key"] == current.key,
-                "Project changed; open the current preview and confirm it again");
+                hub::failure("project_changed", "Project changed; open the current preview and confirm it again.", 0));
             let path = draft.value["frozen"]["path"].clone();
             let mut request = draft.value["metadata"].clone();
             request["license"] = json!(hub::submission_license(request["license"].as_str()));
@@ -714,7 +714,7 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
         let attempt = &draft.value["attempt"];
         ensure!(
             attempt["owner"] == owner && attempt["server"] == hub.server_origin(),
-            "This submission attempt is bound to another MotionHarness account/server"
+            hub::failure("account_mismatch", "This submission attempt is bound to another MotionHarness account/server.", 0)
         );
         let package = draft.base.join(
             attempt["path"].as_str().or(draft.value["frozen"]["path"].as_str())
@@ -746,7 +746,7 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
         draft = Draft::open(base)?;
         ensure!(
             draft.value["attempt"]["key"] == key,
-            "Submission attempt changed"
+            hub::failure("draft_changed", "Submission attempt changed; reload before continuing.", 0)
         );
         match result {
             Ok(item) => {
@@ -765,6 +765,9 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
                             | "invalid_license"
                             | "invalid_attribution"
                             | "invalid_metadata"
+                            // The chosen template can no longer take versions; pick another target.
+                            | "template_withdrawn"
+                            | "template_not_found"
                     )
                 }) {
                     draft.value["attempt"]["state"] = json!("invalid");
@@ -777,7 +780,7 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
         ensure!(
             draft.value["attempt"]["owner"] == owner
                 && draft.value["attempt"]["server"] == hub.server_origin(),
-            "This submission is bound to another MotionHarness account/server"
+            hub::failure("account_mismatch", "This submission is bound to another MotionHarness account/server.", 0)
         );
         let path = hub::submission_path(text(&draft.value["submission"], "id")?)?;
         let mut item = if action == "retry" {
@@ -891,17 +894,17 @@ pub(crate) fn saved_frame(id: &str) -> Result<PathBuf> {
 
 fn check_snapshot(draft: &Draft, input: &Value, verification: &Verification) -> Result<()> {
     draft.editable()?;
-    ensure!(id(input)? == verification.id, "Verification snapshot changed");
+    ensure!(id(input)? == verification.id, hub::failure("draft_changed", "Verification snapshot changed; reload before continuing.", 0));
     let current = working_package(draft, false)?;
     ensure!(current.key == verification.key && current.sha256 == verification.sha,
-        "Project changed; open the current preview and confirm it again");
+        hub::failure("project_changed", "Project changed; open the current preview and confirm it again.", 0));
     Ok(())
 }
 
 pub(crate) fn verified_receipt(input: &Value, verification: &Verification) -> Result<Value> {
     let draft = Draft::input(input)?;
     check_snapshot(&draft, input, verification)?;
-    ensure!(draft.value["verification"]["key"] == verification.key, "Preview verification is incomplete");
+    ensure!(draft.value["verification"]["key"] == verification.key, hub::failure("preview_required", "Preview verification is incomplete.", 0));
     draft.receipt()
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
+import {CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionTargets, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
 
 const detail: TemplateDetail = {
   id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 2, title: 'Motion sample', author: '', description: '',
@@ -10,6 +10,19 @@ const detail: TemplateDetail = {
 };
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('offers each template once at its newest title and leaves withdrawn templates out', () => {
+  expect(submissionTargets([
+    {templateId:'qXD96Wq4', title:'Old title', versionNumber:1, templateVisibility:'listed'},
+    {templateId:'qXD96Wq4', title:'New title', versionNumber:2, templateVisibility:'listed'},
+    {templateId:'R9ipT3mn', title:'Withdrawn', versionNumber:3, templateVisibility:'withdrawn'},
+    {templateId:'R9ipT3mn', title:'Withdrawn', versionNumber:1},
+    {templateId:'Lm4kP2qa', title:'Pending', versionNumber:1},
+  ])).toEqual([
+    {templateId:'qXD96Wq4', title:'New title', version:2},
+    {templateId:'Lm4kP2qa', title:'Pending', version:1},
+  ]);
+});
 
 it('shows the account author as read-only and preserves attribution on older drafts', () => {
   const value = {title:'Older draft',description:'',license:'MIT',attribution:'Existing source credit'};

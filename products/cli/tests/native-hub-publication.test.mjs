@@ -25,7 +25,7 @@ const request = async (home, action, value) => {
 };
 
 async function hubFixture(t,f) {
-  const state={generation:0,owner:'author-a',receipts:new Map(),calls:[],loseCreate:false,loseComplete:false,rejectMetadata:false,uploaded:null,content:null,dropCounts:0,downloads:0,limit:300*1024*1024};
+  const state={generation:0,owner:'author-a',receipts:new Map(),calls:[],loseCreate:false,loseComplete:false,rejectMetadata:false,rejectTarget:null,uploaded:null,content:null,dropCounts:0,downloads:0,limit:300*1024*1024};
   const server=createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     const body=Buffer.concat(await Array.fromAsync(req));
@@ -56,6 +56,7 @@ async function hubFixture(t,f) {
       const input=JSON.parse(body);
       state.calls.push({key,owner:state.owner,input});
       if(state.rejectMetadata){state.rejectMetadata=false;return reply({error:'invalid_metadata',hint:'Check license metadata'},400);}
+      if(state.rejectTarget&&input.templateId){const {error,status}=state.rejectTarget;state.rejectTarget=null;return reply({error,hint:'Choose another target'},status);}
       const identity=state.owner+':'+key;
       if(!state.receipts.has(identity)){
         const id=publicId();
@@ -413,6 +414,30 @@ test('publication preserves source media and survives policy rejection, reopenin
   assert.equal(next.data.metadata.templateId,received.submission.templateId);
   assert.deepEqual(await readFile(join(next.data.directory,'src/scene.js')),await readFile(scene));
   assert.equal((await draft(f,'get',{id:received.id})).frozen.sha256,sha(hub.state.uploaded));
+});
+
+test('a withdrawn or missing target releases the submission so another target can be chosen', {timeout:120000},async t=>{
+  const f=await nativeFixture(t,'hub-target');
+  const hub=await hubFixture(t,f);
+  await hub.login();
+  const source=join(f.root,'source');
+  await f.run('new',source);
+  const item=await draft(f,'create',{source});
+  const verified=await draft(f,'preview',ref(await draft(f,'inspect',ref(item))));
+  let current=await draft(f,'freeze',ref(verified));
+  for(const [error,status,code] of [['template_withdrawn',409,/template_withdrawn/],['not_found',404,/template_not_found/]]){
+    const targeted=await draft(f,'freeze',ref(await draft(f,'metadata',{...ref(current),metadata:{title:'Target',templateId:'Target'+status}})));
+    hub.state.rejectTarget={error,status};
+    await assert.rejects(draft(f,'submit',ref(targeted)),code);
+    assert.equal((await draft(f,'get',{id:item.id})).submissionAttempt.state,'invalid');
+    current=await draft(f,'metadata',{...ref(targeted),metadata:{templateId:null}});
+    assert.equal(current.submissionAttempt,undefined);
+    assert.equal(current.metadata.templateId,null);
+  }
+  assert.equal(hub.state.receipts.size,0);
+  const submitted=await draft(f,'submit',ref(await draft(f,'freeze',ref(current))));
+  assert.equal(submitted.submission.state,'pending_review');
+  assert.equal(hub.state.calls.at(-1).input.templateId,null);
 });
 
 test('original MP4 supports frame seeking and export on the reopened publishing package', {

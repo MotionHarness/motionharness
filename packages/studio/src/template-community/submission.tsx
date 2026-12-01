@@ -156,9 +156,12 @@ export function SubmissionFields({value, onChange, disabled, authorName, showAut
 }
 
 export type SubmissionTargetOption = {templateId: string; title: string; version?: number};
-export function submissionTargets(items: readonly {templateId: string; title: string; versionNumber: number}[]): Required<SubmissionTargetOption>[] {
+/** Templates that can take a new version: the newest title per template, without withdrawn templates. */
+export function submissionTargets(items: readonly {templateId: string; title: string; versionNumber: number; templateVisibility?: string | null}[]): Required<SubmissionTargetOption>[] {
   const newest = new Map<string, Required<SubmissionTargetOption>>();
+  const withdrawn = new Set(items.filter(item => item.templateVisibility === 'withdrawn').map(item => item.templateId));
   for (const {templateId, title, versionNumber} of items) {
+    if (withdrawn.has(templateId)) continue;
     if ((newest.get(templateId)?.version ?? -Infinity) < versionNumber) newest.set(templateId, {templateId, title, version: versionNumber});
   }
   return [...newest.values()];

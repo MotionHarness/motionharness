@@ -9,11 +9,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motio
 import { MarkerCard } from '@motionharness/studio/local';
 import { SubmissionFields, SubmissionPreparation, SubmissionTarget, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import type {StudioCommunityClient} from './studio-community-client.js';
-import { errorText, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
+import { localizedError, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
 import { PublicationPreview } from './studio-home-publication-preview.js';
 
 export type Metadata = SubmissionMetadata & {templateId?:string|null};
-type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; error?:string};
+type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; withdrawn?:string[]; error?:string};
 type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;license?:string;authorName?:string|null;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
 type Preparation = {
   state:'idle'|'creating'|'waiting'|'working'|'ready'|'changed'|'removed'|'interrupted'|'unavailable';
@@ -126,11 +126,11 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           const {title, description, license, attribution, templateId} = saved;
           setMetadata({title,description,license,attribution,templateId});
         }
-      },cause => {if (!controller.signal.aborted) setError(errorText(cause));});
+      },cause => {if (!controller.signal.aborted) setError(localizedError(cause,copy));});
     } else {
       void request<{items:Draft[]}>('publish/list',{},controller.signal).then(value => {
         if (!controller.signal.aborted) setDrafts(value.items);
-      },cause => {if (!controller.signal.aborted) setError(errorText(cause));});
+      },cause => {if (!controller.signal.aborted) setError(localizedError(cause,copy));});
     }
     return () => controller.abort();
   },[draftId,request,retry]);
@@ -151,7 +151,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           if (preparationStatus.state === 'ready') window.scrollTo(0,0);
         }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(errorText(cause));
+        if (!controller.signal.aborted) setError(localizedError(cause,copy));
       } finally {
         checking = false;
       }
@@ -168,7 +168,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     setTemplateChoices({generation});
     void client.submissions({signal:controller.signal}).then(result => {
       if (!current()) return;
-      setTemplateChoices({generation,items:submissionTargets(result).sort((a,b)=>a.title.localeCompare(b.title))});
+      setTemplateChoices({generation,items:submissionTargets(result).sort((a,b)=>a.title.localeCompare(b.title)),
+        withdrawn:result.filter(item=>item.templateVisibility==='withdrawn').map(item=>item.templateId)});
     }).catch(cause => {if(current())setTemplateChoices({generation,error:t(hubErrorMessage(cause))});});
     return () => controller.abort();
   },[draftId,client,retryTemplates,scope.accountId,scope.credentialId,scope.generation,scopeNow,t]);
@@ -220,7 +221,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     const id = currentId.current, captured = scopeNow();
     const valid = () => active.current && id===currentId.current && (!accountSensitive || captured.generation===scopeNow().generation && captured.accountId===scopeNow().accountId);
     busy.current = true;setPending(label);setError('');
-    try {await handler(valid,captured);} catch (cause) {if (valid()) setError(errorText(cause));}
+    try {await handler(valid,captured);} catch (cause) {if (valid()) setError(localizedError(cause,copy));}
     finally {busy.current = false;if(active.current)setPending('');}
   };
   const create = () => {
@@ -285,7 +286,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       // Keep edits typed while the request was in flight; they are saved on the next round.
       const next = latestMetadata.current===sent ? item.metadata : latestMetadata.current ?? item.metadata;
       updateDraft(item);setMetadata(next);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:next});
-    },cause => {if (valid()) setError(errorText(cause));})
+    },cause => {if (valid()) setError(localizedError(cause,copy));})
       .finally(() => {busy.current = false;if (active.current) setSavingMetadata(false);});
   };
   const compiledReady = Boolean(draft?.compiled?.key && (!draft.inspection?.key || draft.compiled.key === draft.inspection.key));
@@ -307,7 +308,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           setCompileError('');
         }
       }, cause => {
-        if (!controller.signal.aborted) setCompileError(errorText(cause));
+        if (!controller.signal.aborted) setCompileError(localizedError(cause,copy));
       })
       .finally(() => {
         if (!controller.signal.aborted) setCompilingBusy(false);
@@ -398,6 +399,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const availableTemplates = templateChoices?.generation === scope.generation ? templateChoices : undefined;
   const selectedTemplate = availableTemplates?.items?.find(item=>item.templateId===target);
   const unconfirmedTarget = Boolean(target && !selectedTemplate);
+  const withdrawnTarget = Boolean(target && availableTemplates?.withdrawn?.includes(target));
   const blockedTarget = unconfirmedTarget && !resuming;
   const submittedLicense = submission?.license ?? (resuming ? draft.submissionAttempt?.license : undefined);
   const progress = <PublicationProgress copy={copy} preparing={preparing} compiling={needsCompile} compileFailed={Boolean(compileError)} uploading={uploading} resuming={resuming}
@@ -534,7 +536,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           {scope.accountId&&!availableTemplates?.items&&!availableTemplates?.error&&<p role="status">{copy('正在读取我的模板…','Loading your templates…')}</p>}
           {availableTemplates?.error&&<p role="alert">{availableTemplates.error} <Button type="button" size="sm" variant="outline"
             data-telemetry-id="studio.home.publish.retry-template-targets" onClick={()=>setRetryTemplates(value=>value+1)}>{copy('重试读取我的模板','Retry loading your templates')}</Button></p>}
-          {unconfirmedTarget&&availableTemplates?.items&&<p role="status">{copy('当前账户无法更新草稿所选模板。请切回原账户，或另选投稿目标。','This account can’t update the draft’s selected template. Switch to the original account or choose another target.')}</p>}
+          {withdrawnTarget&&<p role="alert">{copy('所选模板已下架，不能再提交新版本。请将投稿方式改为「创建新模板」或其他模板。','The selected template was withdrawn and cannot take new versions. Choose “Create a new template” or another template.')}</p>}
+          {unconfirmedTarget&&!withdrawnTarget&&availableTemplates?.items&&<p role="status">{copy('当前账户无法更新草稿所选模板。请切回原账户，或另选投稿目标。','This account can’t update the draft’s selected template. Switch to the original account or choose another target.')}</p>}
         </>}
         {target&&<p>{copy('更新模板会提交新版本审核。','Updating a template submits a new version for review.')}</p>}
         <ActionBar className="publish-details-actions">
@@ -554,7 +557,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
       {blockedByOwner && <p>{copy('此投稿属于另一账户。切回原账户后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
-        {submission.job?.errorCode && <p role="alert">{submission.job.errorCode}</p>}
+        {submission.job?.errorCode && <p role="alert">{localizedError(submission.job.errorCode,copy)}</p>}
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
         {!!submission.diagnostics?.length&&<details><summary>{copy('构建诊断','Build diagnostics')}</summary><ul>{submission.diagnostics.map((item,index)=><li key={index}>{item.phase} · {item.code}{item.message?' · '+item.message:''}</li>)}</ul></details>}
         {submission.version&&<p>{copy('模板版本','Template version')} V{submission.version}</p>}
