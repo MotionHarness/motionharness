@@ -55,9 +55,11 @@ import {
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { CompositionSchema } from "@motionharness/sdk";
 import {
+  compositionInstanceNames,
   compositionInstanceOwners,
   type CompositionDocument,
 } from "@motionharness/core/composition";
+import {LinkedVideoBand,useLinkedVideo} from './linked-video.js';
 import type { KeyframeReference } from "@motionharness/core/composition-keyframes";
 import {
   createTimelineState,
@@ -319,6 +321,8 @@ export function CompositionTimeline({
     : !hiddenInstances.includes(key.instanceId)), (selectedInstances.length ? [] : selectedReferences ?? allKeys.filter(key => selectedKeys?.includes(key.keyframeId))), selectedInstances, current.duration);
   const canToggleMuted=Boolean(toggleMuted);
   const virtualRows=useVirtualTimelineRows(structuralRows,retimeInstances,labelsOnly);
+  const linked=useLinkedVideo({document:shownAnimation,owners,rows:virtualRows.element});
+  const linkedRange=linked.video?shownRanges.get(linked.video):undefined;
   const [curveReveal,setCurveReveal]=useState<{contextKey?:string;target:NonNullable<typeof revealTarget>}>();
   useEffect(()=>{if(!curveMode)setCurveReveal(undefined);},[curveMode]);
   const target=curveMode&&curveReveal&&curveReveal.contextKey===contextKey?curveReveal.target:revealTarget;
@@ -632,6 +636,8 @@ export function CompositionTimeline({
           <TimelineRulerTicks {...axis} scroll={current.scroll} duration={current.duration}/>
           <TimelinePlayhead variant="cap" data-timeline-playhead="" x={timelineTimeToPixel(current,time)}/>
         </TimelineRuler>
+        {!labelsOnly&&linked.video&&linkedRange&&!linked.rowShown&&<LinkedVideoBand range={linkedRange} view={current} pressed={linked.pressed}
+          label={compositionInstanceNames(shownAnimation,schema).get(linked.video)??linked.video}/>}
         {!labelsOnly&&renderMarkers?.(geometry,visibleMarkerInstances)}
         </div>
       </div>
@@ -651,7 +657,7 @@ export function CompositionTimeline({
           locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           layerDrag={layerDrag} dropLineRow={dropLineRow} dropAfter={dropAfter} ranges={shownRanges} rangeMove={rangeMove}
           rangeDisabled={curveMode||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={curveMode||commitPending||timing.pending}
-          draggingRange={timing.draggingId} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
+          draggingRange={timing.draggingId} linkedRange={linked.video} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
         {!rows.length && (
           <p className="studio-field-description">
             {text(searching ? "没有匹配的图层，试试其他关键词或清除筛选。" : "在图层面板勾选要显示的对象。")}
@@ -666,7 +672,7 @@ export function CompositionTimeline({
       </div>
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
-        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} savedLayout={savedAudioLayout}
+        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} savedLayout={savedAudioLayout}
         renderDetails={id=><TimelineRowsView rows={timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id)}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}

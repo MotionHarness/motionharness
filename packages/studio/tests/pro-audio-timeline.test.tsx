@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
-import {compositionTimeRanges,createCompositionDocument} from '@motionharness/core/composition';
+import {defineAudioComponent,defineComponent,defineComposition,defineMediaComponent,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
+import {compositionTimeRanges,createCompositionDocument,editCompositionAudio} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {ProAudioTimeline} from '../src/components/timeline/ProAudioTimeline.js';
 import {createProAudioLayout} from '../src/studio/pro-audio-layout.js';
@@ -76,4 +76,49 @@ it('keeps the remaining clips on their rows after a sound is deleted',async()=>{
  const fresh=render(<ProAudioTimeline {...props} document={next} ranges={compositionTimeRanges(next,schema)}/>);
  await waitFor(()=>expect(fresh.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(7));
  expect(rowsOf(ui.container)).toEqual(rowsOf(fresh.container));
+});
+
+function linkedVideo(editableTiming=true){
+ const Video=defineMediaComponent({id:'bound-video',asset:{$asset:'d'.repeat(64),kind:'video',name:'founder.mp4'}});
+ const Scene=defineComponent({id:'bound-scene',parameters:{clip:field.component({label:'Founder',component:Video,timing:{start:1,duration:4},editableTiming})},component:()=>null});
+ const composition=defineComposition({id:'bound',component:Scene,width:100,height:100,fps:30,duration:10}),schema=discoverComposition(composition);
+ let document=createCompositionDocument(schema);const video=(document.instances[document.rootInstanceId].values.clip as InstanceReference).$instance;
+ document=editCompositionAudio(document,schema,{operation:'link-video',instanceId:video,stream:1,expectedRevision:document.revision});
+ const sound=document.instances[video].sounds![0].$instance;intervals.set(sound,[{start:1,end:4}]);
+ return {composition,schema,document,video,sound};
+}
+function renderLinked(editableTiming:boolean){
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;pointerType='mouse';});
+ vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
+ vi.stubGlobal('cancelAnimationFrame',clearTimeout);
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+ const fixture=linkedVideo(editableTiming),handlers=vi.fn((_id:string,_mode:string,_range?:unknown,_select?:string)=>({onPointerDown(){},onClick(){},onKeyDown(){}})),linkVideo=vi.fn(),select=vi.fn();
+ const ui=render(<ProAudioTimeline document={fixture.document} schema={fixture.schema} composition={fixture.composition} geometry={{width:1000,scroll:0,pixelsPerSecond:100}} handlers={handlers} linkVideo={linkVideo} select={select}
+  resources={{} as CompositionResources} grid={100} ranges={compositionTimeRanges(fixture.document,fixture.schema)} dragging={false} locked={false} time={0} selected={[]} renderDetails={()=>null}/>);
+ return {...fixture,ui,handlers,linkVideo};
+}
+
+it('drags a sound bound to a video by editing that video, and says so',async()=>{
+ const {ui,handlers,linkVideo,video,sound}=renderLinked(true);
+ await waitFor(()=>expect(ui.container.querySelector(`[data-audio-clip-id="${sound}"]`)).toBeTruthy());
+ // The video is edited from its own edges; the pressed sound stays selected.
+ for(const mode of ['move','start','end'])expect(handlers).toHaveBeenCalledWith(video,mode,undefined,sound);
+ expect(handlers.mock.calls.some(call=>call[0]===sound)).toBe(false);
+ const clip=ui.container.querySelector<HTMLElement>(`[data-audio-clip-id="${sound}"]`)!;
+ expect(clip.dataset.linkedVideo).toBe(video);
+ expect(clip.querySelector('[title]')?.getAttribute('title')).toContain('拖动会同步调整这段视频的时间');
+ expect((ui.getByRole('button',{name:'调整视频Founder结束时间'}) as HTMLButtonElement).disabled).toBe(false);
+ fireEvent.pointerOver(clip);expect(linkVideo).toHaveBeenLastCalledWith(sound);
+ fireEvent.pointerDown(clip,{button:0});expect(linkVideo).toHaveBeenLastCalledWith(sound,true);
+ fireEvent.pointerOut(clip);expect(linkVideo).toHaveBeenLastCalledWith(undefined);
+});
+
+it('explains a bound sound whose video timing is fixed by code instead of silently ignoring drags',async()=>{
+ const {ui,linkVideo,sound}=renderLinked(false);
+ await waitFor(()=>expect(ui.container.querySelector(`[data-audio-clip-id="${sound}"]`)).toBeTruthy());
+ const clip=ui.container.querySelector<HTMLElement>(`[data-audio-clip-id="${sound}"]`)!;
+ expect(clip.querySelector('[title]')?.getAttribute('title')).toContain('这段视频的时间由创作代码固定');
+ expect((ui.getByRole('button',{name:'调整视频Founder结束时间'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.pointerOver(clip);expect(linkVideo).not.toHaveBeenCalled();
 });

@@ -93,10 +93,12 @@ export function useTimelineRanges(options: Options) {
       if (changed) void save(active.id, timing, active.base); else clear();
     },
   });
-  const handlers = (id: string, mode: Mode,occurrence?:InstanceTimeRange) => ({
+  /** `selectId` is the layer the user pressed; it differs from `id` when a
+   * sound bound to a video edits that video's time range. */
+  const handlers = (id: string, mode: Mode,occurrence?:InstanceTimeRange,selectId=id) => ({
     onPointerDown(event: PointerEvent<HTMLButtonElement>) {
       if (event.button !== 0 || options.locked || gesture.current || commit.isPending()) return;
-      event.preventDefault(); event.stopPropagation(); setError(''); options.select?.(id);
+      event.preventDefault(); event.stopPropagation(); setError(''); options.select?.(selectId);
       event.currentTarget.focus({preventScroll:true});
       if (!options.commit || !ranges.get(id)?.editable) return;
       const lane = event.currentTarget.closest('.studio-timeline-lane') as HTMLElement;
@@ -108,7 +110,7 @@ export function useTimelineRanges(options: Options) {
     },
     onClick(event: React.MouseEvent<HTMLButtonElement>) {
       event.stopPropagation();
-      if (event.detail === 0 && !options.locked) options.select?.(id);
+      if (event.detail === 0 && !options.locked) options.select?.(selectId);
     },
     onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
       if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || commit.isPending() || options.locked || !options.commit || !ranges.get(id)?.editable) return;
@@ -122,12 +124,14 @@ export function useTimelineRanges(options: Options) {
   });
   return { shown, ranges, move: currentDraft?.move, pending:commit.pending, active: Boolean(currentDraft), draggingId: currentDraft ? gesture.current?.id : undefined, error, handlers };
 }
-export function TimelineRangeBar({id, label, range, group, depth, selected, disabled, selectionDisabled, dragging, view, handlers}: {
-  id: string; label: string; range: InstanceTimeRange; group: boolean; depth: number; selected: boolean; disabled: boolean; selectionDisabled?: boolean; dragging?: boolean; view: TimelineGeometry;
+export function TimelineRangeBar({id, label, range, group, depth, selected, disabled, selectionDisabled, dragging, linked, view, handlers}: {
+  id: string; label: string; range: InstanceTimeRange; group: boolean; depth: number; selected: boolean; disabled: boolean; selectionDisabled?: boolean; dragging?: boolean;
+  /** A bound sound is being pointed at or dragged; this video follows it. */
+  linked?: boolean; view: TimelineGeometry;
   handlers: ReturnType<typeof useTimelineRanges>['handlers'];
 }) {
   const {text} = useStudioI18n();
-  if(range.intervals)return <>{range.intervals.map((interval,index)=><TimelineRangeBar key={index} {...{id,label,group,depth,selected,selectionDisabled,dragging,view,handlers}} disabled={disabled} range={{...range,intervals:undefined,start:interval.start,end:interval.end,visibleStart:interval.start,visibleEnd:interval.end}}/>)}</>;
+  if(range.intervals)return <>{range.intervals.map((interval,index)=><TimelineRangeBar key={index} {...{id,label,group,depth,selected,selectionDisabled,dragging,linked,view,handlers}} disabled={disabled} range={{...range,intervals:undefined,start:interval.start,end:interval.end,visibleStart:interval.start,visibleEnd:interval.end}}/>)}</>;
   const start = timelineTimeToPixel(view, range.start), end = timelineTimeToPixel(view, range.end);
   if (end <= 0 || start >= view.width || end <= start) return null;
   const left = Math.max(0,start), right = Math.min(view.width,end), width = right-left;
@@ -136,7 +140,7 @@ export function TimelineRangeBar({id, label, range, group, depth, selected, disa
   const clipped = range.visibleStart > range.start || range.visibleEnd < range.end;
   const detail = `${label} · ${range.start.toFixed(2)}–${range.end.toFixed(2)} s${clipped ? ' · '+text('超出组或工程时间范围的部分已淡化，关键帧仍保留') : ''}`;
   return <TimelineRange className="studio-time-range" data-group={group||undefined} data-selected={selected||undefined}
-    data-locked={disabled||undefined} data-dragging={dragging||undefined} title={detail}
+    data-locked={disabled||undefined} data-dragging={dragging||undefined} data-linked={linked||undefined} title={detail}
     position={{left,width}} visible={{left:visibleStart-left,width:visibleEnd-visibleStart}} depth={depth}
     move={{'data-telemetry-id':'components.timeline.timeline-ranges.button.001','aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[label]),'aria-pressed':selected,disabled:selectionDisabled,...handlers(id,'move',range)}}
     start={start>=0?{'data-telemetry-id':'components.timeline.timeline-ranges.button.002','aria-label':text('调整{0}开始时间',[label]),disabled,...handlers(id,'start',range)}:undefined}

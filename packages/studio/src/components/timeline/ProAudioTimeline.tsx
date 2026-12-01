@@ -22,7 +22,7 @@ import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type P
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 
 function AudioPlayhead(){const left=useContext(PlayheadPosition);return <TimelinePlayhead className="studio-playhead-line" x={left}/>;}
-export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout}:{
+export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
  selected:readonly string[];select?(id:string):void;renderAudio?(id:string,view:TimelineGeometry):ReactNode;renderDetails(id:string):ReactNode;
@@ -30,6 +30,9 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  commit?(operations:CompositionOperation[],revision:number):Promise<unknown>;revealId?:string;hiddenInstances?:readonly string[];included?:ReadonlySet<string>;
  /** Workspace-owned display rows; without one the timeline keeps rows for this mount only. */
  audioLayout?:ProAudioLayoutStore;savedLayout?:AudioLayout|null;
+ /** Reports the sound bound to a video that is pointed at (or pressed), so the
+  * timeline can show which video a drag will edit. */
+ linkVideo?(audio:string|undefined,pressed?:boolean):void;
 }){
  const {text}=useStudioI18n(),[folded,setFolded]=useState(new Set<string>()),[details,setDetails]=useState<string>(),[version,setVersion]=useState(0),[error,setError]=useState(''),[pending,setPending]=useState(false);
  const [actualAmplitude,setActualAmplitude]=useState(()=>{try{return localStorage.getItem(amplitudePreference)==='true';}catch{return false;}});
@@ -120,8 +123,8 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
   const key=(next:KeyboardEvent)=>{if(next.key==='Escape')cancel();};
   const windowEvent=globalThis.window;dragCleanup.current=cancel;windowEvent.addEventListener('pointermove',move);windowEvent.addEventListener('pointerup',up);windowEvent.addEventListener('pointercancel',cancel);windowEvent.addEventListener('keydown',key);windowEvent.addEventListener('blur',cancel);
  };
- const moveHandlers=(clip:{id:string;key:string;occurrence:number;lane:number},rows:number,range:InstanceTimeRange)=>{
-  const base=handlers(clip.id,'move',range);
+ const moveHandlers=(clip:{id:string;key:string;occurrence:number;lane:number},rows:number,target:string,range:InstanceTimeRange|undefined)=>{
+  const base=handlers(target,'move',range,clip.id);
   return {...base,onPointerDown(event:ReactPointerEvent<HTMLButtonElement>){base.onPointerDown(event);beginRow(event,clip,rows);}};
  };
  const beginName=(event:ReactPointerEvent,id:string)=>{
@@ -163,13 +166,21 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
       <TimelineTrack className="studio-timeline-lane">
        <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
        {group.clips.filter(clip=>clip.lane===lane&&clip.end*geometry.pixelsPerSecond>geometry.scroll&&clip.start*geometry.pixelsPerSecond<geometry.scroll+geometry.width).map(clip=>{
-        const range=ranges.get(clip.id);if(!range)return null;const mute=audioMuteState(document,schema,clip.id,time),chosen=selected.includes(clip.id),disabled=locked||pending||!range.editable;
-        const occurrence={...range,intervals:undefined,start:clip.start,end:clip.end,visibleStart:clip.start,visibleEnd:clip.end};
-        return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence}>
-         <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-pro-audio-clip-content"
-          move={{'aria-label':text(disabled?'选择图层：{0}':'整体移动{0}',[clip.label]),'aria-pressed':chosen,disabled:locked||pending,...moveHandlers(clip,group.ids.length,occurrence)}}
-          start={{'aria-label':text('调整{0}开始时间',[clip.label]),disabled,...handlers(clip.id,'start',occurrence)}}
-          end={{'aria-label':text('调整{0}结束时间',[clip.label]),disabled,...handlers(clip.id,'end',occurrence)}}>
+        const range=ranges.get(clip.id);if(!range)return null;const mute=audioMuteState(document,schema,clip.id,time),chosen=selected.includes(clip.id);
+        // A sound bound to a video plays on that video's clock: dragging it
+        // edits the video, by the pointer's travel from the video's own edges.
+        const video=stable.instances[clip.id]?.linkedVideo?owners.get(clip.id):undefined,videoRange=video?ranges.get(video):undefined,videoName=video?names.get(video)??video:'';
+        const target=video??clip.id,editable=video?Boolean(videoRange?.editable):range.editable,disabled=locked||pending||!editable;
+        const occurrence=video?undefined:{...range,intervals:undefined,start:clip.start,end:clip.end,visibleStart:clip.start,visibleEnd:clip.end};
+        const binding=!video?'':editable?text('与视频「{0}」绑定：拖动会同步调整这段视频的时间。只想调整声音？右键选择“分离视频原声”。',[videoName])
+         :video===stable.rootInstanceId?text('与视频「{0}」绑定。这段视频是工程根图层，时间跟随整个工程，不能在时间线上拖动。',[videoName])
+         :text('与视频「{0}」绑定。这段视频的时间由创作代码固定，不能在时间线上拖动；可修改创作代码中的时间设置，或右键选择“分离视频原声”后单独调整声音。',[videoName]);
+        const link=video&&editable&&!locked&&linkVideo?{onPointerEnter:()=>linkVideo(clip.id),onPointerLeave:()=>linkVideo(undefined),onPointerDownCapture:(event:ReactPointerEvent)=>{if(event.button===0)linkVideo(clip.id,true);}}:undefined;
+        return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence} data-linked-video={video} {...link}>
+         <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s${binding?`\n${binding}`:''}`} contentClassName="studio-pro-audio-clip-content"
+          move={{'aria-label':text(disabled?'选择图层：{0}':video?'整体移动视频{0}，声音跟随':'整体移动{0}',[video&&!disabled?videoName:clip.label]),'aria-pressed':chosen,disabled:locked||pending,...moveHandlers(clip,group.ids.length,target,occurrence)}}
+          start={{'aria-label':video?text('调整视频{0}开始时间',[videoName]):text('调整{0}开始时间',[clip.label]),disabled,...handlers(target,'start',occurrence,clip.id)}}
+          end={{'aria-label':video?text('调整视频{0}结束时间',[videoName]):text('调整{0}结束时间',[clip.label]),disabled,...handlers(target,'end',occurrence,clip.id)}}>
           <div className="studio-pro-audio-wave" style={{width:geometry.width}}>{renderAudio?.(clip.id,geometry)}</div>
           <div className="studio-pro-audio-clip-tools">
            <button data-telemetry-id="timeline.audio.select" className="studio-pro-audio-name" data-audio-name={clip.id} data-sort-target={drop?.target===clip.id||undefined} disabled={locked||pending} title={text('拖动名称可排序；拖到其他组标题可更改所属组')} onPointerDown={event=>beginName(event,clip.id)} onClick={()=>select?.(clip.id)}>{clip.label}</button>

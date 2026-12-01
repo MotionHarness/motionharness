@@ -3349,4 +3349,12 @@ export default {
   "保存前请先核对本机工程和界面里的修改，避免覆盖较新的版本。": "Before saving, compare the local project with your edits in Studio to avoid overwriting a newer version.",
   "请检查工程目录是否可写，并确认上一次修改是否保存成功，再继续编辑。": "Check that the project folder is writable and confirm whether your last change was saved before continuing.",
   "请确认预览正常，检查导出设置后再试；仍失败时复制诊断以便排查。": "Check that the preview works and review your export settings before retrying. If it still fails, copy the diagnostics.",
+  "与视频「{0}」绑定：拖动会同步调整这段视频的时间。只想调整声音？右键选择“分离视频原声”。": "Bound to the video “{0}”: dragging also changes that video’s timing. To adjust only the sound, right-click and choose “Detach video audio”.",
+  "与视频「{0}」绑定。这段视频是工程根图层，时间跟随整个工程，不能在时间线上拖动。": "Bound to the video “{0}”. That video is the project root and follows the whole project’s time, so it cannot be dragged on the timeline.",
+  "与视频「{0}」绑定。这段视频的时间由创作代码固定，不能在时间线上拖动；可修改创作代码中的时间设置，或右键选择“分离视频原声”后单独调整声音。": "Bound to the video “{0}”. That video’s timing is fixed by the authoring code, so it cannot be dragged on the timeline. Change its timing in the code, or right-click and choose “Detach video audio” to adjust the sound on its own.",
+  "整体移动视频{0}，声音跟随": "Move the video {0} in time; its sound follows",
+  "调整视频{0}开始时间": "Adjust the start of the video {0}",
+  "调整视频{0}结束时间": "Adjust the end of the video {0}",
+  "正在同步调整视频：{0}": "Also changing the video: {0}",
+  "拖动会同步调整视频：{0}": "Dragging also changes the video: {0}",
 } as const;
