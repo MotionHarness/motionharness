@@ -204,3 +204,21 @@ it('selects, mutes and solos a whole group from its heading',async()=>{
  expect(ui.container.querySelector(`[data-audio-owner="${document.rootInstanceId}"]`)?.hasAttribute('data-selected')).toBe(true);
  expect(ui.getByRole('button',{name:'临时独奏整组：工程音频'}).getAttribute('aria-pressed')).toBe('true');
 });
+
+it('shows each sound’s keyframes on its own clips, collapsed or expanded, like layer bars',async()=>{
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+ const fixture=linkedVideo(true),renderKeys=vi.fn((id:string,within?:readonly {start:number;end:number}[])=><i data-keys={id} data-within={JSON.stringify(within?.map(span=>[span.start,span.end])??null)}/>);
+ const props={document:fixture.document,schema:fixture.schema,composition:fixture.composition,geometry:{width:1000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),
+  resources:{} as CompositionResources,grid:100,ranges:compositionTimeRanges(fixture.document,fixture.schema),dragging:false,locked:false,time:0,selected:[],keyframed:new Set([fixture.sound]),renderKeys,renderDetails:()=><div/>};
+ const ui=render(<ProAudioTimeline {...props}/>);
+ await waitFor(()=>expect(ui.container.querySelector(`[data-keys="${fixture.sound}"]`)).toBeTruthy());
+ // Collapsed: on the shared lane, limited to this sound's clip.
+ const keys=()=>ui.container.querySelector<HTMLElement>(`[data-keys="${fixture.sound}"]`);
+ expect(keys()!.closest('[data-audio-lane]')).toBeTruthy();expect(keys()!.dataset.within).toBe('[[1,4]]');
+ // Expanded: on the sound's own row; hidden while its tracks are open, as on a layer.
+ fireEvent.click(ui.container.querySelector(`[data-audio-owner="${fixture.video}"] .studio-pro-audio-toggle`)!);
+ expect(keys()!.closest(`[data-audio-sound="${fixture.sound}"]`)).toBeTruthy();expect(keys()!.dataset.within).toBe('null');
+ fireEvent.click(ui.container.querySelector(`[data-audio-sound="${fixture.sound}"] button.studio-pro-audio-toggle`)!);
+ expect(keys()).toBeNull();
+});

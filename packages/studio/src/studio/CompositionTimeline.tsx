@@ -24,7 +24,7 @@ import {PointerMenu} from '../components/common/PointerMenu.js';
 import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown-menu';
 import {InstanceContextMenu,type InstanceMenuTarget} from '../components/layers/InstanceContextMenu.js';
 import {keyframeTrackIdentity,sameKeyframe} from './keyframe-index.js';
-import { TimelineRowsView, PlayheadPosition, TimelinePlayheadLayer, type TimelineRowActions } from '../components/timeline/TimelineRow.js';
+import { TimelineRowsView, TimelineKeyMarkers, PlayheadPosition, TimelinePlayheadLayer, type TimelineRowActions } from '../components/timeline/TimelineRow.js';
 import { useTimelineNavigation } from "./useTimelineNavigation.js";
 import { useTimelineGestures } from './useTimelineGestures.js';
 import { useTimelineRanges, type TimelineGeometry } from '../components/timeline/TimelineRanges.js';
@@ -559,6 +559,10 @@ export function CompositionTimeline({
   });
   const displayedInstances=marquee.preview?.instances??selectedInstances;
   const displayedKeys=marquee.preview?new Set(marquee.preview.keys.map(key=>key.keyframeId)):selectedKeyIds;
+  // Sounds show their keyframes on their own clips, as layers show theirs on their bars.
+  const audioKeyRows=useMemo(()=>new Map(audioResources&&!labelsOnly?timelineRows(shownAnimation,schema,new Set(),[],shownAnimation.layerOrder).filter(row=>row.audio&&!row.property&&row.markers.length).map(row=>[row.instanceId,row]):[]),[shownAnimation,schema,audioResources,labelsOnly]);
+  const renderAudioKeys=(id:string,within?:readonly {start:number;end:number}[])=>{const row=audioKeyRows.get(id);return row?<TimelineKeyMarkers row={row} ports={rowPorts} geometry={geometry} ghost={ghost} selectedKeys={displayedKeys} within={within}
+    disabled={locked||curveMode||timing.pending||timing.active||Boolean(previewDocument)} range={shownRanges.get(id)}/>:null;};
   return (
     <TimelineSelectionPreview.Provider value={marquee.preview}><PlayheadPosition.Provider value={timelineTimeToPixel(current,time)}><section
       ref={root}
@@ -678,7 +682,7 @@ export function CompositionTimeline({
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} savedLayout={savedAudioLayout}
-        selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed}
+        selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed} renderKeys={renderAudioKeys}
         renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}

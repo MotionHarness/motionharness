@@ -18,10 +18,10 @@ import { createCompositionDocument } from "@motionharness/core/composition";
 import * as keyframeQueries from '@motionharness/core/composition-keyframes';
 import { timelineRows } from "../src/studio/timeline-rows.js";
 import { CompositionTimeline } from "../src/studio/CompositionTimeline.js";
-import { TimelineRowsView, type TimelineRowActions } from "../src/components/timeline/TimelineRow.js";
+import { TimelineRowsView, TimelineKeyMarkers, type TimelineRowActions } from "../src/components/timeline/TimelineRow.js";
 import { createTimelineState } from "../src/studio/timeline.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-import { Activity, Suspense, startTransition, useRef, useState, type ReactNode } from "react";
+import { Activity, Suspense, startTransition, useRef, useState, type ReactNode, type RefObject } from "react";
 const render = (ui: ReactNode) => renderWithoutTheme(ui, { wrapper: StudioThemeProvider });
 const schema = discoverComposition(
   defineComposition({
@@ -727,4 +727,15 @@ it('explains why a range whose timing the code fixes stays put when pressed',()=
  // Clicking the notice dismisses it.
  fireEvent.click(screen.getByRole('status'));
  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('limits keyframe markers to the given clip spans on a shared audio lane',()=>{
+ const document=createCompositionDocument(schema),row=timelineRows(document,schema,new Set(),[]).find(item=>!item.property&&item.markers.length>0)!;
+ const ports={current:{markerStart:vi.fn(),markerKey:vi.fn(),markerMenu:vi.fn()}} as unknown as RefObject<TimelineRowActions>;
+ const geometry={width:1000,scroll:0,pixelsPerSecond:100},first=Math.min(...row.markers.map(marker=>marker.time)),last=Math.max(...row.markers.map(marker=>marker.time));
+ const markers=(within?:{start:number;end:number}[])=>{const view=render(<TimelineKeyMarkers row={row} ports={ports} geometry={geometry} selectedKeys={new Set()} disabled={false} within={within}/>);
+  const count=view.container.querySelectorAll('[data-keyframe-id]').length;view.unmount();return count;};
+ const all=markers();expect(all).toBe(row.markers.length);
+ expect(markers([{start:first,end:last}])).toBe(all);
+ expect(markers([{start:last+1,end:last+2}])).toBe(0);
 });

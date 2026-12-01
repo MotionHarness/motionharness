@@ -118,6 +118,47 @@ export const TimelineRowsView = memo(function TimelineRowsView({rows, indexes, o
   return <>{visibleRows}{trailing>0&&<div aria-hidden="true" style={{height:trailing,flexShrink:0}}/>}</>;
 });
 
+/** An instance's keyframes on its own lane: layer rows, and audio clips, which
+ * pass `within` so a lane shared by several sounds shows each sound's keys on its own clip. */
+export const TimelineKeyMarkers = memo(function TimelineKeyMarkers({ row, ports, geometry, ghost, selectedKeys, disabled, range, timeShift = 0, within }: {
+  row: TimelineRow; ports: RefObject<TimelineRowActions>; geometry: TimelineGeometry; ghost?: { ids: readonly string[]; delta: number };
+  selectedKeys: ReadonlySet<string>; disabled: boolean; range?: InstanceTimeRange; timeShift?: number; within?: readonly { start: number; end: number }[];
+}) {
+  const { text } = useStudioI18n(), { instanceId } = row;
+  const keyGeometry = timeShift ? {...geometry,scroll:geometry.scroll-timeShift*geometry.pixelsPerSecond} : geometry;
+  return <>{visibleTimelineKeys(row.markers,keyGeometry,ghost).map((marker) => {
+          const reference = marker.members[0], frame = { id: reference.keyframeId };
+          const holdBoundary = row.holds?.some(hold => Math.abs(marker.time - hold.start) < 1e-9 || Math.abs(marker.time - hold.end) < 1e-9);
+          const holdKey = marker.members.every(key => key.easing === 'step-end' && !key.curveSlice);
+          const position =
+            marker.time + timeShift +
+            (ghost?.ids.includes(frame.id) ? ghost.delta : 0);
+          const pixel = timelineTimeToPixel(geometry, position);
+          if (pixel < 0 || pixel > geometry.width || within && !within.some(span => position >= span.start - 1e-9 && position <= span.end + 1e-9)) return null;
+          return (
+            <button data-telemetry-id="studio.composition-timeline.button.004"
+              key={reference.occurrenceId}
+              className="studio-timeline-key"
+              data-hold-boundary={holdBoundary || undefined}
+              data-keyframe-hold={holdKey || undefined}
+              onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); ports.current.toggleCurve?.(); }}
+              onContextMenu={event => ports.current.markerMenu(event, marker)}
+              data-time-clipped={range && (position < range.visibleStart || position >= range.visibleEnd) || undefined}
+              data-keyframe-id={frame.id}
+              data-keyframe-members={JSON.stringify(marker.members.map(key => key.keyframeId))}
+              data-keyframe-occurrences={JSON.stringify(marker.members.map(({instanceId,parameter,channel,effectId,name,keyframeId,occurrenceTime})=>({instanceId,parameter,channel,effectId,name,keyframeId,occurrenceTime})))}
+              disabled={disabled}
+              aria-pressed={marker.members.every(key => selectedKeys.has(key.keyframeId)) ? true : marker.members.some(key => selectedKeys.has(key.keyframeId)) ? "mixed" : false}
+              aria-label={`Timeline keyframe ${frame.id}`}
+              title={`${position.toFixed(3)} s${holdKey ? ` · ${text('冻结帧')}` : ''}${holdBoundary ? ` · ${text('定格区间端点')}` : ''}`}
+              style={{ left: pixel }}
+              onKeyDown={event => ports.current.markerKey(event, marker, position)}
+              onPointerDown={event => ports.current.markerStart(event, instanceId, marker, position)}
+            ><i />{marker.members.length > 1 && <b>{marker.members.length}</b>}</button>
+          );
+  })}</>;
+});
+
 /** Display props are independent of playback time. The single command port is
  * refreshed at commit, so cached rows never retain an old command or seek time. */
 export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,markers,solo,temporary,canAddToTimeline,row, ports, geometry, grid, selectedKeys, ghost,
@@ -198,37 +239,7 @@ export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,m
             role="img" aria-label={`${text('定格')} · ${start.toFixed(3)}–${end.toFixed(3)} s`}
             title={`${text('定格')} · ${start.toFixed(3)}–${end.toFixed(3)} s`} style={{ left, width: right - left }} />;
         })}
-        {(!property && expanded ? [] : visibleTimelineKeys(row.markers,keyGeometry,ghost)).map((marker) => {
-          const reference = marker.members[0], frame = { id: reference.keyframeId };
-          const holdBoundary = row.holds?.some(hold => Math.abs(marker.time - hold.start) < 1e-9 || Math.abs(marker.time - hold.end) < 1e-9);
-          const holdKey = marker.members.every(key => key.easing === 'step-end' && !key.curveSlice);
-          const position =
-            marker.time + timeShift +
-            (ghost?.ids.includes(frame.id) ? ghost.delta : 0);
-          const pixel = timelineTimeToPixel(geometry, position);
-          if (pixel < 0 || pixel > width) return null;
-          return (
-            <button data-telemetry-id="studio.composition-timeline.button.004"
-              key={reference.occurrenceId}
-              className="studio-timeline-key"
-              data-hold-boundary={holdBoundary || undefined}
-              data-keyframe-hold={holdKey || undefined}
-              onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); ports.current.toggleCurve?.(); }}
-              onContextMenu={event => ports.current.markerMenu(event, marker)}
-              data-time-clipped={range && (position < range.visibleStart || position >= range.visibleEnd) || undefined}
-              data-keyframe-id={frame.id}
-              data-keyframe-members={JSON.stringify(marker.members.map(key => key.keyframeId))}
-              data-keyframe-occurrences={JSON.stringify(marker.members.map(({instanceId,parameter,channel,effectId,name,keyframeId,occurrenceTime})=>({instanceId,parameter,channel,effectId,name,keyframeId,occurrenceTime})))}
-              disabled={locked || keysDisabled}
-              aria-pressed={marker.members.every(key => selectedKeys.has(key.keyframeId)) ? true : marker.members.some(key => selectedKeys.has(key.keyframeId)) ? "mixed" : false}
-              aria-label={`Timeline keyframe ${frame.id}`}
-              title={`${position.toFixed(3)} s${holdKey ? ` · ${text('冻结帧')}` : ''}${holdBoundary ? ` · ${text('定格区间端点')}` : ''}`}
-              style={{ left: pixel }}
-              onKeyDown={event => ports.current.markerKey(event, marker, position)}
-              onPointerDown={event => ports.current.markerStart(event, instanceId, marker, position)}
-            ><i />{marker.members.length > 1 && <b>{marker.members.length}</b>}</button>
-          );
-        })}
+        {!(!property && expanded) && <TimelineKeyMarkers row={row} ports={ports} geometry={geometry} ghost={ghost} selectedKeys={selectedKeys} disabled={locked || keysDisabled} range={range} timeShift={timeShift}/>}
       </TimelineTrack>
       {retime&&<div className="studio-timeline-retime">{retime}</div>}
     </div></PendingDeletionHint>

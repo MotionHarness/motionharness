@@ -141,7 +141,10 @@
  .studio-pro-audio-group-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:content-box;border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-group-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 4px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
  .studio-pro-audio-group-heading[data-selected]{background:var(--studio-selected-row)}
- .studio-pro-audio-toggle{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--studio-muted);cursor:pointer;font-size:10px}
+ /* The layer rows' own triangle and spacer, unchanged, so both timelines disclose alike. */
+ .studio-timeline-expand.studio-pro-audio-toggle{cursor:pointer}
+ /* A sound's keyframes sit above its clip, as on a layer bar. */
+ :is(.studio-pro-audio-row,.studio-pro-audio-sound-row) .studio-timeline-key{top:50%;z-index:4}
  /* Clicking a name selects the whole group or the one sound; the button fills the free heading. */
  :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name){flex:1;display:grid;align-content:center;min-width:0;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;line-height:1.25}
  :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name):disabled{cursor:default}
