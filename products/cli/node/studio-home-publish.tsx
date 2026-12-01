@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
 import { ActionBar } from '@motionharness/ui/action-bar';
+import { Badge } from '@motionharness/ui/badge';
 import { Button } from '@motionharness/ui/button';
 import { CornerFrame } from '@motionharness/ui/decoration';
 import { FieldGroup } from '@motionharness/ui/field';
@@ -102,19 +103,20 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const [compileError,setCompileError] = useState('');
   const [compileAttempt,setCompileAttempt] = useState(0);
   const [error,setError] = useState('');
-  const [notice,setNotice] = useState('');
+  const [savingMetadata,setSavingMetadata] = useState(false);
   const [retry,setRetry] = useState(0);
   const [retryTemplates,setRetryTemplates] = useState(0);
   const [templateChoices,setTemplateChoices] = useState<TemplateChoices>();
   const [author,setAuthor] = useState<{generation:number; name?:string|null}>();
   const publicName = author?.generation === scope.generation ? author.name : undefined;
   const [handoffCopied,setHandoffCopied] = useState(false);
-  const active = useRef(true), busy = useRef(false), currentId = useRef(draftId);
+  const active = useRef(true), busy = useRef(false), currentId = useRef(draftId), latestMetadata = useRef(metadata);
   currentId.current = draftId;
+  latestMetadata.current = metadata;
   useEffect(() => {active.current = true;return () => {active.current = false;};},[]);
   useEffect(() => {
     const controller = new AbortController();
-    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setNotice('');setHandoffCopied(false);setCompileError('');setCompilingBusy(false);
+    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setSavingMetadata(false);setHandoffCopied(false);setCompileError('');setCompilingBusy(false);
     if (draftId) {
       void request<Draft>('publish/get',{id:draftId},controller.signal).then(item => {
         if (!controller.signal.aborted) {
@@ -217,7 +219,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     if (busy.current) return;
     const id = currentId.current, captured = scopeNow();
     const valid = () => active.current && id===currentId.current && (!accountSensitive || captured.generation===scopeNow().generation && captured.accountId===scopeNow().accountId);
-    busy.current = true;setPending(label);setError('');setNotice('');
+    busy.current = true;setPending(label);setError('');
     try {await handler(valid,captured);} catch (cause) {if (valid()) setError(errorText(cause));}
     finally {busy.current = false;if(active.current)setPending('');}
   };
@@ -271,12 +273,20 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       }
     });
   };
+  // Saving details runs in place: the form stays editable and the heading tag reports progress,
+  // so autosave never shifts the page or interrupts typing.
   const saveMetadata = () => {
-    if (!draft || !metadata) return;
-    void run(copy('正在保存投稿资料…','Saving submission details…'),async valid => {
-      const item = await request<Draft>('publish/metadata',{id:draft.id,revision:draft.revision,metadata});
-      if (valid()) {updateDraft(item);setMetadata(item.metadata);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:item.metadata});setNotice(copy('投稿资料已保存。','Submission details saved.'));}
-    });
+    if (!draft || !metadata || busy.current) return;
+    const id = currentId.current, sent = metadata;
+    const valid = () => active.current && id===currentId.current;
+    busy.current = true;setSavingMetadata(true);setError('');
+    void request<Draft>('publish/metadata',{id:draft.id,revision:draft.revision,metadata:sent}).then(item => {
+      if (!valid()) return;
+      // Keep edits typed while the request was in flight; they are saved on the next round.
+      const next = latestMetadata.current===sent ? item.metadata : latestMetadata.current ?? item.metadata;
+      updateDraft(item);setMetadata(next);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:next});
+    },cause => {if (valid()) setError(errorText(cause));})
+      .finally(() => {busy.current = false;if (active.current) setSavingMetadata(false);});
   };
   const compiledReady = Boolean(draft?.compiled?.key && (!draft.inspection?.key || draft.compiled.key === draft.inspection.key));
   const needsCompile = Boolean(
@@ -315,7 +325,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
        (draft.preparationStatus && draft.preparationStatus.state !== 'ready'))return;
     const timer=window.setTimeout(saveMetadata,1100);
     return()=>window.clearTimeout(timer);
-  },[metadata,draft,modified,pending,error]);
+  },[metadata,draft,modified,pending,error,savingMetadata]);
   if (!draftId) return <section className="home-stack publish-index">
     <header className="hub-heading">
       <div>
@@ -417,7 +427,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         </div>}
       </div>
     </header>
-    {pending && <p className="home-band" role="status">{pending}</p>}{notice && <p role="status">{notice}</p>}
+    {pending && <p className="home-band" role="status">{pending}</p>}
     {error && <p className="home-band home-error" role="alert">{error}</p>}
     {legacyDraft && <p className="home-band">{copy('这份旧草稿使用此前保存的整理版本。','This older draft uses its saved project.')}</p>}
     {missingProject && <div className="home-band home-actions" role="alert">
@@ -507,7 +517,13 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       </div>
     </CornerFrame>}
     <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-details">
-      <h2>{copy('投稿资料','Submission details')}</h2>
+      <div className="publish-details-head">
+        <h2>{copy('投稿资料','Submission details')}</h2>
+        {!submission && <Badge className="publish-save-state" size="sm" variant="outline" tone={modified&&!savingMetadata ? 'accent' : 'neutral'}
+          role="status" data-state={savingMetadata ? 'saving' : modified ? 'unsaved' : 'saved'}>
+          {savingMetadata ? copy('保存中','Saving') : modified ? copy('未保存','Unsaved') : copy('已保存','Saved')}
+        </Badge>}
+      </div>
       <FieldGroup asChild variant="inset"><form className="home-stack hub-form" onSubmit={event=>{event.preventDefault();saveMetadata();}}>
         <SubmissionFields value={{...metadata, license: submittedLicense ?? metadata.license}} onChange={edit} disabled={locked}
           authorName={submission ? submission.authorName : publicName} showAuthorNameHint={!submission && Boolean(scope.accountId)}/>
@@ -522,7 +538,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         </>}
         {target&&<p>{copy('更新模板会提交新版本审核。','Updating a template submits a new version for review.')}</p>}
         <ActionBar className="publish-details-actions">
-          <Button data-telemetry-id="studio.home.publish.save-metadata" type="submit" variant="secondary" disabled={locked||!modified}><Save size={15} aria-hidden="true"/>{copy('保存投稿资料','Save submission details')}</Button>
+          <Button data-telemetry-id="studio.home.publish.save-metadata" type="submit" variant="secondary" disabled={locked||!modified||savingMetadata}><Save size={15} aria-hidden="true"/>{copy('保存投稿资料','Save submission details')}</Button>
         </ActionBar>
       </form></FieldGroup>
     </section></CornerFrame>

@@ -943,6 +943,9 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .home-stack.hub-form { padding: 0; }
 .home-stack.hub-form > button { justify-self: start; }
 .publish-details-actions { padding-block-start: 12px; border-block-start: 1px solid var(--mh-ui-line); }
+.publish-details-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.publish-save-state { min-width: 4.5em; }
+.publish-save-state[data-state="saved"] { color: var(--mh-ui-ok); }
 .publish-rail .home-actions { align-items: center; }
 .publish-rail .home-actions [data-slot="button"] { white-space: normal; text-align: start; }
 .publish-rail [data-slot="button"][data-variant="default"]:disabled { color: var(--hub-quiet); background: var(--hub-well); border-color: var(--hub-line); box-shadow: none; }
