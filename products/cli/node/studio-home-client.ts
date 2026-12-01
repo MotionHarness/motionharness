@@ -42,7 +42,7 @@ export class HomeRequestError extends Error {
 export function createHomeRequest(base: string, fetcher = fetch): HomeRequest {
   const url = new URL(base, location.href);
   if (url.origin !== location.origin || !/^\/home\/[\w-]+\/api\/?$/.test(url.pathname)) throw new Error('Invalid Studio homepage endpoint');
-  const reads = new Set(['state','account/status','hub/catalog','hub/template','hub/template-version','hub/favorites','hub/me','hub/submissions','publish/list','publish/get','publish/status','cloud/list','handoff/get']);
+  const reads = new Set(['state','account/status','hub/catalog','hub/home','hub/template','hub/template-version','hub/favorites','hub/me','hub/submissions','publish/list','publish/get','publish/status','cloud/list','handoff/get']);
   return async (action, body = {}, signal) => {
     if (!/^[a-z/-]+$/.test(action) || action.includes('//')) throw new Error('Invalid Studio action');
     const resource = new URL(url.pathname.replace(/\/$/, '')+'/'+action, url);

@@ -299,6 +299,7 @@ impl Manager {
                     | "handoff/get"
                     | "account/status"
                     | "hub/catalog"
+                    | "hub/home"
                     | "hub/template"
                     | "hub/template-version"
                     | "hub/me"

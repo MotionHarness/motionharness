@@ -7,7 +7,7 @@ import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Input} from '@motionharness/ui/input';
-import {TypeBadge} from '@motionharness/studio/template-community';
+import {Empty, Loading, TypeBadge} from '@motionharness/studio/template-community';
 import {HomeRequestError, localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
@@ -51,6 +51,7 @@ type CloudProjectItem = {
   currentBuild?: {number?: number; state?: string} | null;
   openComments?: number;
   closedComments?: number;
+  commentsEnabled?: boolean;
   updatedAt?: number;
 };
 
@@ -62,7 +63,7 @@ function cloudErrorText(cause: unknown, copy: CopyText) {
     case 'not_found':
       return copy('云端项目不存在或已被删除，请刷新状态后重试。', 'Cloud project was not found or has been deleted. Refresh and try again.');
     case 'project_limit':
-      return copy('已达到当前账号的云端工程数量上限，请先删除旧的云端项目后再上传。', 'Cloud project limit reached. Delete an existing cloud project first, then upload again.');
+      return copy('已达到当前账户的云端工程数量上限，请先删除旧的云端项目后再上传。', 'Cloud project limit reached. Delete an existing cloud project first, then upload again.');
     case 'upload_too_large':
       return copy('构建产物超过单次上传体积上限，请压缩工程中的大体积素材后重新构建。', 'The build archive exceeds the maximum upload size. Compress large assets and rebuild.');
     case 'daily_upload_limit':
@@ -79,7 +80,7 @@ function cloudErrorText(cause: unknown, copy: CopyText) {
     case 'invalid_token':
     case 'cli_session_required':
     case 'unauthorized':
-      return copy('当前登录状态已失效，请重新登录 MotionHarness 账号。', 'Your sign-in session has expired. Please sign in again.');
+      return copy('当前登录状态已失效，请重新登录 MotionHarness 账户。', 'Your sign-in session has expired. Please sign in again.');
     case 'rate_limited':
       return copy('请求过于频繁，请稍等一分钟后再试。', 'Too many requests. Please wait a minute and try again.');
     case 'network_error':
@@ -118,7 +119,7 @@ function formatCloudMarkerLocation(marker?: CloudMarker) {
 
 function promptFor(markers: CloudMarker[]) {
   const open = markers.filter(marker => marker.notes || marker.label);
-  if (!open.length) return '请检查当前分享审阅项目，没有待处理评论。';
+  if (!open.length) return '请检查当前云端审阅项目，没有待处理评论。';
   return `请读取并逐条处理这些云端审阅评论，完成后说明每条评论的处理结果：${open.map(marker => {
     const loc = formatCloudMarkerLocation(marker);
     return `#${marker.number ?? '?'}${loc ? ` ${loc}` : ''} ${marker.notes || marker.label || ''}`.trim();
@@ -180,7 +181,7 @@ export function CloudReview({
   const [projectComments, setProjectComments] = useState<Record<string, {loading: boolean; items: CloudCommentPreviewItem[]; error?: string}>>({});
   const [exportedProjectId, setExportedProjectId] = useState('');
 
-  const title = draft?.metadata?.title || copy('分享审阅', 'Share & review');
+  const title = draft?.metadata?.title || copy('云端审阅', 'Cloud review');
 
   const load = useCallback(async () => {
     setError('');
@@ -468,15 +469,15 @@ export function CloudReview({
   const cloudProjectsUrl = new URL('/projects/', site).href;
 
   if (!draftId) return <section className="home-stack cloud-review-workspace">
-    <header className="home-heading">
+    <header className="hub-heading">
       <div>
-        <h1>{copy('分享审阅', 'Share & review')}</h1>
+        <h1>{copy('云端审阅', 'Cloud review')}</h1>
         <p>{copy('查看并管理已上传的云端项目与审阅进度，或在下方选择本地工程上传并分享。', 'Manage your uploaded cloud projects and review progress, or select a local project below to upload and share.')}</p>
       </div>
     </header>
     {error && <p className="home-band home-error" role="alert">{error}</p>}
 
-    <section className="home-stack publish-submissions-section" aria-label={copy('云端项目管理', 'Cloud projects')}>
+    <section className="home-stack publish-submissions-section" aria-label={copy('云端项目', 'Cloud projects')}>
       <div className="publish-submissions-head">
         <div>
           <h2>{copy('云端项目', 'Cloud projects')}</h2>
@@ -493,31 +494,27 @@ export function CloudReview({
             disabled={cloudListLoading}
             onClick={() => void loadCloudProjects()}
           >
-            <RefreshCw size={14}/>{copy('刷新列表', 'Refresh')}
+            <RefreshCw size={14}/>{copy('刷新', 'Refresh')}
           </Button>
         </div>}
       </div>
 
       {!authLoaded ? (
-        <p role="status">{copy('正在检查登录状态…', 'Checking sign-in status…')}</p>
+        <Loading label={copy('正在检查登录状态…', 'Checking sign-in status…')}/>
       ) : !signedIn ? (
-        <div className="home-panel home-empty publish-submissions-empty">
-          <Cloud size={30}/>
-          <h2>{copy('登录后查看云端项目', 'Sign in to view cloud projects')}</h2>
-          <p>{copy('登录 MotionHarness 账号后，可以在这里管理所有已上传的云端工程与分享审阅。', 'Sign in to manage all uploaded cloud projects and review shares here.')}</p>
+        <Empty icon={<Cloud size={22}/>} title={copy('登录后查看云端项目', 'Sign in to view cloud projects')}>
+          <p>{copy('登录 MotionHarness 账户后，可以在这里管理所有已上传的云端工程与云端审阅。', 'Sign in to manage all uploaded cloud projects and review shares here.')}</p>
           <Button data-telemetry-id="studio.home.cloud.sign-in" onClick={requireAccount}>{copy('登录', 'Sign in')}</Button>
-        </div>
+        </Empty>
       ) : (
         <>
           {cloudListError && <p className="home-band home-error" role="alert">{cloudListError}</p>}
           {cloudListLoading && !cloudProjects ? (
-            <p role="status">{copy('正在读取云端项目…', 'Loading cloud projects…')}</p>
+            <Loading label={copy('正在加载云端项目…', 'Loading cloud projects…')}/>
           ) : !cloudProjects?.length ? (
-            <div className="home-panel home-empty publish-submissions-empty">
-              <Cloud size={30}/>
-              <h2>{copy('还没有云端项目', 'No cloud projects yet')}</h2>
+            <Empty icon={<Cloud size={22}/>} title={copy('还没有云端项目', 'No cloud projects yet')}>
               <p>{copy('在下方选择一个本地工程进入审阅并上传，即可生成分享链接并在此管理。', 'Select a local project below and upload it to create a review link and manage it here.')}</p>
-            </div>
+            </Empty>
           ) : (
             <div className="cloud-projects-grid">
               {cloudProjects.map(item => {
@@ -554,13 +551,17 @@ export function CloudReview({
                         <dt>{copy('当前版本', 'Current build')}</dt>
                         <dd>{item.currentBuild?.number ? `V${item.currentBuild.number}` : copy('未构建', 'Not built')}</dd>
                       </div>
+                      {item.updatedAt && <div>
+                        <dt>{copy('更新于', 'Updated')}</dt>
+                        <dd>{new Date(item.updatedAt * 1000).toLocaleString(copy('zh-CN', 'en'))}</dd>
+                      </div>}
                       <div>
                         <dt><MessageSquare size={12}/>{copy('待处理评论', 'Open comments')}</dt>
                         <dd>{item.openComments ?? 0}</dd>
                       </div>
                       <div>
                         <dt><Link2 size={12}/>{copy('分享链接', 'Share link')}</dt>
-                        <dd>{item.share?.active ? copy('已开启', 'Active') : copy('未创建', 'Not created')}</dd>
+                        <dd>{item.share?.active ? copy('已开启', 'On') : copy('未开启', 'Off')}{item.share?.active && item.commentsEnabled === false ? ` · ${copy('评论已关闭', 'Comments off')}` : ''}</dd>
                       </div>
                     </dl>
                     {(item.openComments ?? 0) > 0 && (() => {
@@ -632,7 +633,7 @@ export function CloudReview({
       )}
     </section>
 
-    <section className="home-stack home-secondary-section" aria-label={copy('从本地工程发起分享审阅', 'Start share & review from a local project')}>
+    <section className="home-stack home-secondary-section" aria-label={copy('从本地工程发起云端审阅', 'Start cloud review from a local project')}>
       <div className="publish-submissions-head">
         <div>
           <h2>{copy('上传本地工程', 'Upload a local project')}</h2>
@@ -643,13 +644,13 @@ export function CloudReview({
         <CornerFrame asChild tone="neutral" surface>
           <form className="home-panel home-stack publish-source" onSubmit={event => { event.preventDefault(); if (source) void attachDirectory(source); }}>
             <h2>{copy('选择本地工程', 'Select a local project')}</h2>
-            <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要上传并进行分享审阅的本地工程文件夹。', 'Choose a local project folder to upload and share for review.')}</p>
+            <p className={source ? 'home-path' : 'hub-muted'}>{source || copy('选择要上传并进行云端审阅的本地工程文件夹。', 'Choose a local project folder to upload and share for review.')}</p>
             <ActionBar>
               <Button data-telemetry-id="studio.home.cloud.choose-folder" type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void chooseFolder()}>
                 <FolderOpen size={16}/>{copy('选择工程文件夹…', 'Choose project folder…')}
               </Button>
               <Button data-telemetry-id="studio.home.cloud.start" type="submit" disabled={Boolean(busy) || !source}>
-                {busy.startsWith('attach:') ? copy('正在准备…', 'Preparing…') : copy('进入分享审阅', 'Open review')}
+                {busy.startsWith('attach:') ? copy('正在准备…', 'Preparing…') : copy('进入云端审阅', 'Open review')}
               </Button>
             </ActionBar>
           </form>
@@ -733,7 +734,7 @@ export function CloudReview({
           <ArrowLeft size={15}/>{busy === 'open-project' ? copy('正在打开…', 'Opening…') : copy('回到工程', 'Back to project')}
         </Button>
         <Button data-telemetry-id="studio.home.cloud.back" variant="ghost" size="sm" onClick={() => openDraft('')}>
-          <LayoutGrid size={15}/>{copy('返回分享审阅', 'Back to share & review')}
+          <LayoutGrid size={15}/>{copy('返回云端审阅', 'Back to cloud review')}
         </Button>
       </div>
       <div className="home-heading publish-title-heading">
@@ -783,7 +784,7 @@ export function CloudReview({
     <CornerFrame asChild tone="neutral" surface>
       <section className="home-panel home-stack cloud-workflow-card">
         <div className="publish-progress cloud-progress">
-          <ol aria-label={copy('分享审阅流程', 'Share and review progress')}>
+          <ol aria-label={copy('云端审阅流程', 'Cloud review progress')}>
             {steps.map((label, index) => {
               const done = index < currentStep;
               return <li key={label} aria-current={index === currentStep ? 'step' : undefined}
@@ -837,7 +838,7 @@ export function CloudReview({
             </div>
             <p className="cloud-metric-hint">
               {quotaExceeded
-                ? copy(`内测期间每位用户最多保留 ${maxProjects} 个云端分享工程。请先返回「分享审阅」列表删除旧工程后再上传。`, `During beta, each account can keep up to ${maxProjects} cloud project. Delete an existing cloud project from the Share & review list first.`)
+                ? copy(`内测期间每位用户最多保留 ${maxProjects} 个云端分享工程。请先返回「云端审阅」列表删除旧工程后再上传。`, `During beta, each account can keep up to ${maxProjects} cloud project. Delete an existing cloud project from the Cloud review list first.`)
                 : isAlreadyCounted
                   ? copy('当前工程已在云端，本次上传将直接更新现有版本，不额外占用配额。', 'This project is already in the cloud. Uploading will update it in place without using extra quota.')
                   : copy(`当前还可上传 ${Math.max(0, maxProjects - usedProjects)} 个云端工程。`, `You can upload ${Math.max(0, maxProjects - usedProjects)} more cloud project(s).`)}
@@ -899,7 +900,7 @@ export function CloudReview({
                   onChange={event => setPasswordDraft(event.target.value)}
                 />
                 <div className="cloud-password-actions">
-                  <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => { setEditingPassword(false); setPasswordDraft(''); setError(''); }}>
+                  <Button data-telemetry-id="studio.home.cloud.password-cancel" type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => { setEditingPassword(false); setPasswordDraft(''); setError(''); }}>
                     {copy('取消', 'Cancel')}
                   </Button>
                   <Button data-telemetry-id="studio.home.cloud.password-save" type="submit" size="sm" disabled={Boolean(busy) || passwordDraft.trim().length < 4}>
@@ -917,6 +918,7 @@ export function CloudReview({
                       <code data-telemetry-id="studio.home.cloud.password-value">{showPassword ? sharePassword : '••••••••'}</code>
                       <button
                         type="button"
+                        data-telemetry-id="studio.home.cloud.password-reveal"
                         className="cloud-icon-btn"
                         aria-label={copy(showPassword ? '隐藏密码' : '显示密码', showPassword ? 'Hide password' : 'Show password')}
                         onClick={() => setShowPassword(value => !value)}

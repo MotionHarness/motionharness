@@ -1,5 +1,5 @@
 import {useCallback, useMemo, useState} from 'react';
-import {ArrowUpRight, Plus, RefreshCw, RotateCcw, Trash2, X} from 'lucide-react';
+import {ArrowUpRight, Plus, RefreshCw, RotateCcw, Trash2, Upload, X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {
@@ -228,15 +228,14 @@ export function StudioSubmissionsPage({client, copy, openPublish, embedded = fal
         action={<Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
       />
     )}
-    {resource.kind === 'loading' && <Loading/>}
+    {resource.kind === 'loading' && <Loading label={copy('正在加载投稿…', 'Loading submissions…')}/>}
     {resource.kind === 'error' && <ErrorNotice error={resource.error} retry={reload}/>}
     {resource.kind === 'ready' && <>
       {resource.pollError != null && <ErrorNotice error={resource.pollError} retry={reload}/>}
       {groups.length === 0
-        ? <div className="home-panel home-empty publish-submissions-empty">
-          <h2>{copy('你还没有已提交的模板', 'No submitted templates yet')}</h2>
+        ? <Empty icon={<Upload size={22}/>} title={copy('你还没有投稿', 'No submissions yet')}>
           <p>{copy('在下方选择本地工程或继续草稿，完成编译和预览后即可投稿。', 'Select a local project or resume a draft below to submit your first template.')}</p>
-        </div>
+        </Empty>
         : <div className="hub-submissions">{groups.map(group => <TemplateGroupCard key={group.templateId} group={group} client={client} copy={copy} openPublish={openPublish} refresh={reload}/>)}</div>}
     </>}
   </section>;

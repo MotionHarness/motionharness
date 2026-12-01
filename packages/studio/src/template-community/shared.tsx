@@ -1,10 +1,12 @@
-import {ArrowRight, ArrowUpRight, ChevronRight, LayoutGrid, RefreshCw} from 'lucide-react';
+import {ArrowRight, ArrowUpRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
+import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import type {ReactNode} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
 import {templateLink} from './routes.js';
+import {categoryLabel} from './categories.js';
 
 const errors: Record<string, CommunityMessage> = {
   hub_not_configured: '模板服务尚未配置。请稍后再来。',
@@ -51,12 +53,14 @@ export function ErrorNotice({error, retry}: {error: unknown; retry?: () => void}
     {code && <code>{code}</code>}{retry && <Button variant="outline" data-telemetry-id="studio.community.shared.retry" className="hub-button" onClick={retry}><RefreshCw size={14}/>{t('重新加载')}</Button>}</div>;
 }
 
-export function Loading() {
+/** A loading line with a spinner; pass what is loading when it is not templates. */
+export function Loading({label}: {label?: string}) {
   const {t} = useCommunity();
-  return <div className="hub-loading" role="status"><RefreshCw size={18}/>{t('正在加载模板…')}</div>;
+  return <div className="hub-loading" role="status"><RefreshCw size={18}/>{label ?? t('正在加载模板…')}</div>;
 }
-export function Empty({title, children}: {title: string; children?: ReactNode}) {
-  return <div className="hub-empty"><span className="hub-empty-mark" aria-hidden="true"><LayoutGrid size={22}/></span><h2>{title}</h2>{children}</div>;
+/** The empty state of every hub page: a framed mark, a title, then any hint or action. */
+export function Empty({title, icon, children}: {title: string; icon?: ReactNode; children?: ReactNode}) {
+  return <div className="hub-empty"><span className="hub-empty-mark" aria-hidden="true">{icon ?? <LayoutGrid size={22}/>}</span><h2>{title}</h2>{children}</div>;
 }
 export function TypeBadge({type}: {type: ProjectType | null}) {
   const {t} = useCommunity();
@@ -78,20 +82,50 @@ export function CoreCreatorApplicationLink() {
 }
 
 export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
-  const {href} = useCommunity();
+  const {t, href} = useCommunity();
   return <CornerFrame asChild tone="neutral">
     <article className="hub-template-tile">
       <a className="hub-template-card" href={href(templateLink(template.id, template.versionNumber))}>
-        <div className="hub-cover"><img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/></div>
+        <div className="hub-cover">
+          <img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/>
+          {template.featured && <span className="hub-featured-badge"><Sparkles size={11} aria-hidden="true"/>{t('精选')}</span>}
+        </div>
         <div className="hub-card-body">
-          <div className="hub-card-title"><h2 title={template.title}>{template.title}</h2><ChevronRight size={16} aria-hidden="true"/></div>
-          <div className="hub-card-meta"><TypeBadge type={template.projectType}/>{template.author&&<span className="hub-card-author" title={template.author}>{template.author}</span>}</div>
+          <div className="hub-card-title"><h3 title={template.title}>{template.title}</h3><ChevronRight size={16} aria-hidden="true"/></div>
+          <div className="hub-card-meta">
+            <TypeBadge type={template.projectType}/>
+            {template.category && <span className="hub-card-category">{t(categoryLabel(template.category))}</span>}
+            {!!template.favoriteCount && <span className="hub-card-favorites" aria-label={t('收藏数 {0}', [template.favoriteCount])}><Heart size={12} aria-hidden="true"/>{template.favoriteCount}</span>}
+            {template.author && <span className="hub-card-author" title={template.author}>{template.author}</span>}
+          </div>
         </div>
       </a>
       {action&&<div className="hub-card-actions">{action}</div>}
     </article>
   </CornerFrame>;
 }
+/** The Motion Hub heading shared by the catalog and the favourites. */
+export function CommunityHeading() {
+  const {t} = useCommunity();
+  return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={<CoreCreatorApplicationLink/>}/>;
+}
+
+type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};
+/** Switches the community between all templates and the signed-in account's favourites. */
+export function CommunityViews({current, catalog, favorites}: {current: 'catalog' | 'favorites'; catalog: ViewTarget; favorites: ViewTarget}) {
+  const {t} = useCommunity();
+  const item = (id: 'catalog' | 'favorites', target: ViewTarget, content: ReactNode) => {
+    const telemetry = `studio.community.view-${id}`;
+    return target.href === undefined
+      ? <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} onClick={target.select}>{content}</Button>
+      : <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} asChild><a href={target.href} aria-current={current === id ? 'page' : undefined}>{content}</a></Button>;
+  };
+  return <ButtonGroup className="hub-filters hub-community-views" variant="segmented" aria-label={t('模板社区视图')}>
+    {item('catalog', catalog, <><LayoutGrid size={14} aria-hidden="true"/>{t('全部模板')}</>)}
+    {item('favorites', favorites, <><Heart size={14} aria-hidden="true"/>{t('我的收藏')}</>)}
+  </ButtonGroup>;
+}
+
 export function CatalogLink() {
   const {t, href} = useCommunity();
   return <a href={href('/templates/')} className="hub-text-link">{t('浏览模板')}<ArrowRight size={14}/></a>;

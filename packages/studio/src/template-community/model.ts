@@ -1,5 +1,6 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import type {TemplateRenderContext} from '@motionharness/project-format';
+import type {CatalogSort, TemplateCategory} from './categories.js';
 
 export type ProjectType = 'standard' | 'pro';
 export type SubmissionState = 'uploading' | 'processing' | 'pending_review' | 'published' | 'rejected' | 'failed' | 'cancelled';
@@ -14,6 +15,17 @@ export interface TemplateCard {
   author: string;
   projectType: ProjectType;
   coverUrl: string;
+  /** Curation the host's catalog may report; tiles and the detail page show what is present. */
+  category?: TemplateCategory;
+  featured?: boolean;
+  favoriteCount?: number;
+}
+
+/** The catalog's front page: this week's most used templates and the editors' picks. */
+export interface HomeCatalog {
+  weeklyHot: TemplateCard[];
+  featured: TemplateCard[];
+  hasMoreFeatured: boolean;
 }
 
 export interface TemplateDetail extends TemplateCard {
@@ -25,7 +37,6 @@ export interface TemplateDetail extends TemplateCard {
   runtimeManifestSha256: string;
   latestVersionId?: string;
   studioAvailable?: boolean;
-  favoriteCount?: number;
 }
 
 export interface RuntimePreview {
@@ -37,7 +48,8 @@ export interface RuntimePreview {
 
 /** Operations required by the shared community views. Credentials belong to each host. */
 export interface CommunityClient {
-  catalog(input: RequestOptions & {projectType?: ProjectType; q?: string; cursor?: string}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
+  catalog(input: RequestOptions & {projectType?: ProjectType; category?: TemplateCategory; sort?: CatalogSort; featured?: boolean; q?: string; cursor?: string; limit?: number}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
+  home(options: RequestOptions): Promise<HomeCatalog>;
   template(input: RequestOptions & {templateId: string; versionId?: string}): Promise<TemplateDetail>;
   /** Requires a signed-in account. */
   experienceRuntime(input: RequestOptions & {templateId: string; versionId: string; sourceSha256: string; manifestSha256: string}): Promise<RuntimePreview>;

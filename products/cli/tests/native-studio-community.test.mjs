@@ -218,9 +218,9 @@ test('both Studio editors share one control for account information and the comm
   const topbar=page.getByRole('banner');
   const cluster=topbar.locator('.studio-hub-actions');
   const joinBeta=cluster.getByRole('button',{name:/Join.*beta|加入内测群/i});
-  const group=cluster.getByRole('group',{name:/Template community and account|模板社区与账号/});
+  const group=cluster.getByRole('group',{name:/Template community and account|模板社区与账户/});
   const community=group.getByRole('button',{name:/^Template community$|^模板社区$/});
-  const account=group.getByRole('button',{name:/^Account information|^账号信息/});
+  const account=group.getByRole('button',{name:/^Account information|^账户信息/});
   await joinBeta.waitFor();
   await account.waitFor();
   const [betaBounds,groupBounds,avatarBounds,communityBounds]=await Promise.all([
@@ -277,7 +277,7 @@ test('both Studio editors share one control for account information and the comm
   await page.bringToFront();
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await account.locator('img').waitFor();
-  await group.getByRole('button',{name:editor===standard?/^(Account information|账号信息).*2/:/^(Account information|账号信息).*1/}).waitFor();
+  await group.getByRole('button',{name:editor===standard?/^(Account information|账户信息).*2/:/^(Account information|账户信息).*1/}).waitFor();
   assert.equal(await account.textContent(),'');
   assert(!String(await account.getAttribute('title')).includes(user.id));
   await account.click();

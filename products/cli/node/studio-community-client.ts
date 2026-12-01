@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, isTemplateId, matchesVersion, type CommunityClient, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplateCategory, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type ReviewReceipt = {
@@ -98,7 +98,16 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     const selected = version(row.version), templateId = publicId(row.id), versionId = publicId(row.currentVersionId);
     if (templateId !== selected.templateId || versionId !== selected.id) return invalid();
     return {id:templateId, versionId, versionNumber:selected.versionNumber, title:selected.title,
-      author:row.authorName == null ? '' : text(row.authorName,200), projectType:selected.projectType, coverUrl:url(row.coverUrl)};
+      author:row.authorName == null ? '' : text(row.authorName,200), projectType:selected.projectType, coverUrl:url(row.coverUrl),
+      ...curation(row)};
+  }
+  // Curation is optional: an older service simply leaves it out.
+  function curation(row: Record<string, unknown>): Pick<TemplateCard, 'category' | 'featured' | 'favoriteCount'> {
+    return {
+      ...(row.category == null ? {} : isTemplateCategory(row.category) ? {category:row.category} : invalid()),
+      ...(row.featured == null ? {} : {featured:bool(row.featured)}),
+      ...(row.favoriteCount == null ? {} : {favoriteCount:count(row.favoriteCount)}),
+    };
   }
   async function get(action: string, body: Record<string, unknown>, signal?: AbortSignal, authenticated = false) {
     const scope = scopeNow();
@@ -114,9 +123,13 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     }
   }
   return {
-    async catalog({q, projectType, cursor, signal}) {
-      const row = await get('hub/catalog', {query:q, projectType, cursor}, signal);
+    async catalog({q, projectType, category, sort, featured, cursor, limit, signal}) {
+      const row = await get('hub/catalog', {query:q, projectType, category, sort, featured:featured ? 'true' : undefined, cursor, limit:limit === undefined ? undefined : String(limit)}, signal);
       return {items:list(row.items,value=>card(record(value))), nextCursor:row.nextCursor == null ? null : text(row.nextCursor)};
+    },
+    async home({signal}): Promise<HomeCatalog> {
+      const row = await get('hub/home', {}, signal);
+      return {weeklyHot:list(row.weeklyHot,value=>card(record(value))), featured:list(row.featured,value=>card(record(value))), hasMoreFeatured:bool(row.hasMoreFeatured)};
     },
     async template({templateId, versionId, signal}) {
       const row = await get('hub/template', {templateId}, signal), latest = card(row);

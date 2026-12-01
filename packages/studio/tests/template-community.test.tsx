@@ -15,9 +15,9 @@ it('shows the account author as read-only and preserves attribution on older dra
   const value = {title:'Older draft',description:'',license:'MIT',attribution:'Existing source credit'};
   const change = vi.fn();
   render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
-    <SubmissionFields value={value} authorName="发布账号" onChange={change}/>
+    <SubmissionFields value={value} authorName="发布账户" onChange={change}/>
   </CommunityProvider>);
-  expect(screen.getByText('发布账号').tagName).toBe('STRONG');
+  expect(screen.getByText('发布账户').tagName).toBe('STRONG');
   expect(screen.queryByRole('textbox', {name:/署名/})).toBeNull();
   fireEvent.change(screen.getByRole('textbox', {name:'模板标题'}), {target:{value:'New title'}});
   expect(change).toHaveBeenCalledWith('title','New title');

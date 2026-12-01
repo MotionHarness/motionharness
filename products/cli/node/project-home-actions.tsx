@@ -83,7 +83,7 @@ export function createCloudReviewer(request: StudioRequest, navigate: (url: stri
     navigate,
     'studio/cloud/create',
     ['云端审阅工作区地址无效。', 'Invalid cloud review workspace address.'],
-    ['正在打开分享审阅…', 'Opening share & review…'],
+    ['正在打开云端审阅…', 'Opening cloud review…'],
   );
 }
 

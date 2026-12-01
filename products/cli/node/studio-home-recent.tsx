@@ -13,7 +13,7 @@ import {
 } from '@motionharness/ui/dropdown-menu';
 import { Input } from '@motionharness/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
-import { TypeBadge, matchesVersion, templateLink } from '@motionharness/studio/template-community';
+import { Empty, TypeBadge, matchesVersion, templateLink } from '@motionharness/studio/template-community';
 import { errorText, type Copy as CopyFn, type HomeRequest, type RecentProject } from './studio-home-client.js';
 
 type ProjectFilter = 'all' | 'standard' | 'pro';
@@ -299,7 +299,7 @@ export function RecentProjectsSection({
   const deleteHasOpen = deleting.some(item => item.isOpen);
 
   return <section className="home-stack home-recent">
-    <header className="home-heading">
+    <header className="hub-heading">
       <div>
         <h1>{copy('最近工程', 'Recent projects')}</h1>
         <p>{enabled ? copy('打开本机工程，或从社区模板开始。', 'Open a local project or start with a community template.') : copy('打开本机工程。', 'Open a local project.')}</p>
@@ -434,18 +434,14 @@ export function RecentProjectsSection({
     {openError && <p role="alert">{openError}</p>}
     {actionError && <p role="alert">{actionError}</p>}
 
-    {recent.length === 0 && <div className="home-panel home-empty">
-      <MonitorPlay size={36}/>
-      <h2>{copy('这里还没有最近工程', 'No recent projects yet')}</h2>
+    {recent.length === 0 && <Empty icon={<MonitorPlay size={22}/>} title={copy('这里还没有最近工程', 'No recent projects yet')}>
       {enabled && <Button data-telemetry-id="studio.home.browse-community" variant="outline" onClick={onBrowseCommunity}>{copy('浏览社区模板', 'Browse community templates')}</Button>}
-    </div>}
+    </Empty>}
 
-    {recent.length > 0 && filtered.length === 0 && <div className="home-panel home-empty">
-      <Search size={30}/>
-      <h2>{copy('没有匹配的工程', 'No matching projects')}</h2>
+    {recent.length > 0 && filtered.length === 0 && <Empty icon={<Search size={22}/>} title={copy('没有匹配的工程', 'No matching projects')}>
       <p>{copy('试试换个关键词，或切换工程类型筛选。', 'Try a different search keyword or project type filter.')}</p>
       {hasFilters && <Button data-telemetry-id="studio.home.recent.clear-filters" variant="outline" onClick={() => { setQuery(''); setFilter('all'); }}>{copy('清除筛选', 'Clear filters')}</Button>}
-    </div>}
+    </Empty>}
 
     {!!filtered.length && <TooltipProvider delayDuration={300}>
       <ul className="hub-grid home-project-grid">

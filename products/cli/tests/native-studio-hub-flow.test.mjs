@@ -12,7 +12,7 @@ const projectId = 'R9ipT3mn';
 const buildIds = ['qXD96Wq4', 'qXD96Wq5'];
 const now = () => Math.floor(Date.now() / 1000);
 
-test('Motion Hub panel gates unauthenticated users, completes login, opens share & review in new tab, and manages cloud projects', { timeout: 240000 }, async t => {
+test('Motion Hub panel gates unauthenticated users, completes login, opens cloud review in new tab, and manages cloud projects', { timeout: 240000 }, async t => {
   const fixture = await nativeFixture(t, 'studio-hub-flow');
   const state = {
     authorized: false,
@@ -187,7 +187,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  // 1. Open editor while signed out -> click Motion Hub -> Share & review -> inline login dialog appears.
+  // 1. Open editor while signed out -> click Motion Hub -> Cloud review -> inline login dialog appears.
   const editorUrl = new URL(opened.url);
   editorUrl.searchParams.set('lang', 'zh-CN');
   await page.goto(editorUrl.href);
@@ -195,19 +195,19 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   await page.locator('[data-telemetry-id="topbar.hub-account"]').click();
   await page.locator('[data-telemetry-id="project.cloud-review"]').click();
 
-  await page.getByRole('heading', { name: '登录以使用分享审阅', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '登录以使用云端审阅', exact: true }).waitFor();
   assert.equal(context.pages().length, 1, 'unauthenticated click must not open a new tab');
 
   // 2. Start device login, approve on mock server, verify dialog transitions to signed-in state.
   await page.locator('[data-telemetry-id="studio.hub.login.start"]').click();
   await page.getByText('WXYZ-1234', { exact: true }).waitFor();
   state.authorized = true;
-  await page.getByRole('button', { name: '继续分享审阅', exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: '继续云端审阅', exact: true }).waitFor({ timeout: 15000 });
 
-  // 3. Click "继续分享审阅" -> opens in a new tab while preserving the editor tab.
+  // 3. Click "继续云端审阅" -> opens in a new tab while preserving the editor tab.
   const [reviewPage] = await Promise.all([
     context.waitForEvent('page'),
-    page.getByRole('button', { name: '继续分享审阅', exact: true }).click(),
+    page.getByRole('button', { name: '继续云端审阅', exact: true }).click(),
   ]);
   reviewPage.on('pageerror', error => errors.push(error.message));
   await reviewPage.waitForURL(/[?&]tab=cloud&draft=/);
@@ -230,7 +230,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   await reviewPage.getByText('已设访问密码', { exact: true }).waitFor();
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password-value"]').waitFor();
 
-  // 5. Return to Share & review overview -> cloud projects appear first -> delete cloud project.
+  // 5. Return to Cloud review overview -> cloud projects appear first -> delete cloud project.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.back"]').click();
   await reviewPage.getByRole('heading', { name: '云端项目', exact: true }).waitFor();
   await reviewPage.locator('.cloud-project-card').getByText('demo-project', { exact: false }).waitFor();

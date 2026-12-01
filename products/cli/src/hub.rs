@@ -643,7 +643,7 @@ fn review_read_ids(account: &str, server: &str, mark: Option<&str>) -> Result<Ve
 pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result<Value> {
     if let Some(action) = action.strip_prefix("account/") { return crate::auth::studio_account(action); }
     let server = crate::auth::configured_server(None)?;
-    let authenticated = !matches!(action, "hub/catalog" | "hub/template" | "hub/template-version");
+    let authenticated = !matches!(action, "hub/catalog" | "hub/home" | "hub/template" | "hub/template-version");
     let hub = Hub::connect(server, authenticated)?;
     let account = if authenticated {
         let credential=input["credentialId"].as_str().context("Refresh your MotionHarness authorization before continuing")?;
@@ -656,11 +656,12 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
     let result = match action {
         "hub/catalog" => {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
-            for (key,field) in [("q","query"),("projectType","projectType"),("cursor","cursor"),("limit","limit")] {
+            for (key,field) in [("q","query"),("projectType","projectType"),("category","category"),("sort","sort"),("featured","featured"),("cursor","cursor"),("limit","limit")] {
                 if let Some(value) = input[field].as_str().filter(|s| !s.is_empty()) { query.append_pair(key, value); }
             }
             hub.get(&format!("templates?{}", query.finish()))?
         }
+        "hub/home" => hub.get("home")?,
         "hub/template" => hub.get(&template_path(string("templateId")?,None)?)?,
         "hub/template-version" => hub.get(&template_path(string("templateId")?,Some(string("versionId")?))?)?,
         "hub/me" => hub.get("me")?,

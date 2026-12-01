@@ -1,9 +1,10 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
-  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Trash2, Upload, UserRound, X,
+  ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Upload, UserRound, X, LogIn, LogOut
 } from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
+import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
 import {Popover, PopoverContent, PopoverTrigger} from '@motionharness/ui/popover';
 import {openTemplateCommunity} from './open-template-community.js';
@@ -26,7 +27,8 @@ export function StudioHubAccount({
   onAuthChange,
 }: {
   home: string;
-  variant?: 'compact' | 'topbar';
+  /** `home` is the Studio Home top bar: the account name in the accent frame, as on the website. */
+  variant?: 'compact' | 'topbar' | 'home';
   busy?: boolean;
   cloudReview?: () => Promise<void>;
   publishProject?: () => Promise<void>;
@@ -323,14 +325,14 @@ export function StudioHubAccount({
   const authorizing = auth?.status === 'authorization_pending';
   const avatarUrl = webUrl(user?.avatarUrl);
   const unread = receipts.filter(item => !item.read).length;
-  const account = en ? 'Account, cloud review, and template community' : '账号、云端审阅与模板社区';
+  const account = en ? 'Account, cloud review, and template community' : '账户、云端审阅与模板社区';
   const accountLabel = unread
     ? (en ? `${account}, ${unread} unread notifications` : `${account}，${unread} 条未读通知`)
     : account;
-  const signedOutLabel = error === 'account' ? (en ? 'Account unavailable' : '账号暂不可用') :
+  const signedOutLabel = error === 'account' ? (en ? 'Account unavailable' : '账户暂不可用') :
     authorizing ? (en ? 'Waiting for authorization' : '等待授权') :
-    auth?.status === 'signed_out' ? (en ? 'Signed out' : '尚未登录') : (en ? 'MotionHarness account' : 'MotionHarness 账号');
-  const manageLabel = user ? (en ? 'Manage account' : '管理账号') :
+    auth?.status === 'signed_out' ? (en ? 'Signed out' : '尚未登录') : (en ? 'MotionHarness account' : 'MotionHarness 账户');
+  const manageLabel = user ? (en ? 'Manage account' : '管理账户') :
     authorizing ? (en ? 'Continue authorization' : '继续授权') : (en ? 'Sign in' : '登录');
   const sortedReceipts = useMemo(() => [...receipts].sort((a, b) => Number(a.read) - Number(b.read)), [receipts]);
   const hasAvatar = Boolean(avatarUrl && failedAvatar !== avatarUrl);
@@ -357,6 +359,21 @@ export function StudioHubAccount({
           <span className="studio-hub-trigger-divider" aria-hidden="true"/>
           <span className="studio-hub-trigger-wordmark">Motion Hub</span>
         </Button>
+      ) : variant === 'home' ? (
+        <CornerFrame asChild tone="accent" active>
+          <Button
+            className="studio-hub-account studio-hub-trigger studio-hub-trigger--home"
+            variant="ghost"
+            size="lg"
+            disabled={busy}
+            data-telemetry-id="topbar.hub-account"
+            title={accountLabel}
+          >
+            {user ? avatarNode : <LogIn size={15} aria-hidden="true"/>}
+            <span>{user ? (user.displayName || user.username || user.id) : (en ? 'Sign in' : '登录')}</span>
+            {unread > 0 && <span className="studio-hub-unread" aria-hidden="true"/>}
+          </Button>
+        </CornerFrame>
       ) : (
         <Button
           className="studio-hub-account studio-hub-trigger studio-hub-trigger--compact"
@@ -404,12 +421,12 @@ export function StudioHubAccount({
             variant="outline"
             className="studio-hub-logout-btn"
             data-telemetry-id="studio.home.sign-out"
-            aria-label={en ? 'Sign out' : '退出登录'}
-            title={en ? 'Sign out' : '退出登录'}
+            aria-label={en ? 'Sign out' : '退出当前登录'}
+            title={en ? 'Sign out' : '退出当前登录'}
             disabled={busy || loginBusy}
             onClick={() => void changeAccount('logout')}
           >
-            <Trash2 size={14} aria-hidden="true"/>
+            <LogOut size={14} aria-hidden="true"/>
           </Button>}
         </div>
       </div>
@@ -465,7 +482,7 @@ export function StudioHubAccount({
               onClick={() => void triggerCloudUpload()}
             >
               <CloudUpload size={16} aria-hidden="true"/>
-              <span>{actionBusy === 'cloud' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Share & review' : '分享审阅')}</span>
+              <span>{actionBusy === 'cloud' ? (en ? 'Preparing…' : '正在准备…') : (en ? 'Cloud review' : '云端审阅')}</span>
             </Button>
             <p className="studio-hub-action-hint">
               {cloudReview
@@ -547,14 +564,14 @@ export function StudioHubAccount({
           {pendingIntent === 'publish'
             ? (en ? 'Sign in to submit a template' : '登录以投稿模板')
             : pendingIntent === 'cloud'
-              ? (en ? 'Sign in to share & review' : '登录以使用分享审阅')
-              : (en ? 'Sign in to MotionHarness' : '登录 MotionHarness 账号')}
+              ? (en ? 'Sign in to use cloud review' : '登录以使用云端审阅')
+              : (en ? 'Sign in to MotionHarness' : '登录 MotionHarness 账户')}
         </DialogTitle>
         <DialogDescription>
           {pendingIntent === 'publish'
-            ? (en ? 'Sign in or register your MotionHarness account first to compile and submit this project to the template community.' : '请先登录或注册 MotionHarness 账号，再将当前工程投稿至模板社区。')
+            ? (en ? 'Sign in or register your MotionHarness account first to compile and submit this project to the template community.' : '请先登录或注册 MotionHarness 账户，再将当前工程投稿至模板社区。')
             : pendingIntent === 'cloud'
-              ? (en ? 'Sign in or register your MotionHarness account first to upload this project to the cloud and share it for review.' : '请先登录或注册 MotionHarness 账号，再将工程上传至云端并分享审阅。')
+              ? (en ? 'Sign in or register your MotionHarness account first to upload this project to the cloud and share it for review.' : '请先登录或注册 MotionHarness 账户，再将工程上传至云端并云端审阅。')
               : (en ? 'Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.' : 'Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。')}
         </DialogDescription>
         {user ? (
@@ -562,7 +579,7 @@ export function StudioHubAccount({
             <p className="studio-hub-login-status">{en ? `Signed in as ${user.displayName || user.username || user.id}` : `已登录：${user.displayName || user.username || user.id}`}</p>
             <div className="studio-hub-login-buttons">
               {pendingIntent === 'publish' && <Button data-telemetry-id="studio.hub.login.continue-publish" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
-              {pendingIntent === 'cloud' && <Button data-telemetry-id="studio.hub.login.continue-cloud" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to share & review' : '继续分享审阅'}</Button>}
+              {pendingIntent === 'cloud' && <Button data-telemetry-id="studio.hub.login.continue-cloud" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to cloud review' : '继续云端审阅'}</Button>}
               {!pendingIntent && <Button data-telemetry-id="studio.hub.login.done" variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
             </div>
           </div>

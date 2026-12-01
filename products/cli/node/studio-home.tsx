@@ -5,14 +5,13 @@ import { ArrowUpRight, Cloud, FolderOpen, Heart, LayoutGrid, Upload } from 'luci
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
-import { ButtonGroup } from '@motionharness/ui/button-group';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import { LanguageMenu } from '@motionharness/ui/language-menu';
 import { PageBackground } from '@motionharness/ui/page-background';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityNavigation, CommunityProvider, DetailPage, Empty, FavoritesPage, Loading, PageHeading, fixedTemplateUrl, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, CommunityViews, DetailPage, Empty, FavoritesPage, Loading, fixedTemplateUrl, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
@@ -220,9 +219,13 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(detail){
       local.searchParams.set('template',detail.templateId);
       if(detail.versionId)local.searchParams.set('version',detail.versionId);
+    }else for(const key of ['category','projectType','sort','featured','q']){
+      // catalog filters, as on the website's /templates/?category=…
+      const value=url.searchParams.get(key);if(value)local.searchParams.set(key,value);
     }
     return local.href;
   };
+  const byLink=(link:string)=>parseTemplateDetail(new URL(link));
   const beginTemplateImport=(intent:LocalTemplateIntent)=>{
     launchOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     setImportRecovery(undefined);
@@ -236,7 +239,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const result=await request<{studioUrl?:string;directory:string;openError?:string}>('hub/import',{
       link:templateImport.link,directory,accountId:original.accountId,credentialId:original.credentialId,
     });
-    if(scopeNow().generation!==original.generation)throw new Error(copy('授权已改变，请重新检查当前账号。','Authorization changed. Check the active account.'));
+    if(scopeNow().generation!==original.generation)throw new Error(copy('授权已改变，请重新检查当前账户。','Authorization changed. Check the active account.'));
     const instructions=existingProjectAgentPrompt(copy,templateImport.link,result.directory);
     if(!result.studioUrl){
       const reason=result.openError??copy('工程已创建，但无法自动打开。','The project was created but could not be opened automatically.');
@@ -294,29 +297,33 @@ export function StudioHome({request}: {request:HomeRequest}) {
     }
   },[pendingTemplateImport,scope.accountId,scope.credentialId,tab,templateId,versionId]);
 
-  const motionHub = enabled && tab !== 'home';
-  useEffect(() => { document.title = motionHub ? 'Motion Hub' : 'MotionHarness Studio'; }, [motionHub]);
+  // Same pattern as the website: "<page> · MotionHarness".
+  const pageTitle = activeNav === 'community' ? copy('模板社区','Template community')
+    : activeNav === 'publish' ? copy('我的投稿','My submissions')
+    : activeNav === 'cloud' ? copy('云端审阅','Cloud review')
+    : copy('最近工程','Recent projects');
+  useEffect(() => { document.title = `${pageTitle} · MotionHarness`; }, [pageTitle]);
   return <StudioChrome className="mh-home">
-    {/* Template pages draw the threads; share & review is a workbench, on the grid. */}
+    {/* Template pages draw the threads; cloud review is a workbench, on the grid. */}
     <PageBackground pattern={tab === 'cloud' ? 'grid' : 'threads'}/>
     <header className="home-top"><div className="home-top-inner">
       <button data-telemetry-id="studio.home.wordmark" type="button" className="home-wordmark" aria-label="MotionHarness Studio" onClick={()=>switchTab('home')}>
         <StudioMark className="home-brand-mark"/>
         <StudioWordmark className="home-brand-lettering"/>
       </button>
-      <CommunityNavigation className="home-nav" label={motionHub ? 'Motion Hub' : copy('Studio 导航','Studio navigation')} current={activeNav}
+      <CommunityNavigation className="home-nav" label={copy('主导航','Main navigation')} current={activeNav}
         items={([
           ['home',FolderOpen,copy('最近工程','Recent projects')],
           ['community',LayoutGrid,copy('模板社区','Template community')],
           ['publish',Upload,copy('我的投稿','My submissions')],
-          ['cloud',Cloud,copy('分享审阅','Share & review')],
+          ['cloud',Cloud,copy('云端审阅','Cloud review')],
         ] as const).filter(([item])=>enabled||item==='home').map(([item,Icon,label])=>({
-          id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/><span className="home-nav-label">{label}</span></>,
+          id:item, telemetryId:`studio.home.tab.${item}`, content:<><Icon aria-hidden="true"/><span className="hub-nav-label">{label}</span></>,
           select:()=>switchTab(item,item==='publish'&&tab==='publish'?draftId:item==='cloud'&&tab==='cloud'?draftId:''),
         }))}/>
       <div className="home-actions home-top-actions">
         <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
-        {enabled&&<StudioHubAccount home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick} onAuthChange={publishAuth}/>}
+        {enabled&&<StudioHubAccount variant="home" home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick} onAuthChange={publishAuth}/>}
       </div>
     </div></header>
     <main className={showingCommunity?'home-main home-main--community':'home-main'}>
@@ -357,32 +364,12 @@ export function StudioHome({request}: {request:HomeRequest}) {
         requestLogin={accountClick} createLocal={beginTemplateImport}>
         <div className="mh-hub-studio"><div className="hub-main wrap">
           {(() => {
-            const communitySubnav = <div className="home-community-subnav-wrap">
-              <ButtonGroup className="hub-filters" variant="segmented" aria-label={copy('模板社区视图','Template community views')}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-telemetry-id="studio.home.community.view-catalog"
-                  aria-pressed={tab==='community'}
-                  onClick={()=>switchTab('community')}
-                ><LayoutGrid size={14} aria-hidden="true"/>{copy('全部模板','All templates')}</Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-telemetry-id="studio.home.tab.favorites"
-                  aria-pressed={tab==='favorites'}
-                  onClick={()=>switchTab('favorites')}
-                ><Heart size={14} aria-hidden="true"/>{copy('我的收藏','Saved templates')}</Button>
-              </ButtonGroup>
-            </div>;
-            const hubHeading = <PageHeading
-              title={<span className="hub-wordmark">Motion Hub</span>}
-              description={copy('在线查看动效，挑一个模板交给 Agent，在本地继续创作。','Preview motion templates online, then hand one to your Agent to customize locally.')}
-            />;
+            const communityViews = <CommunityViews current={tab==='favorites'?'favorites':'catalog'}
+              catalog={{select:()=>switchTab('community')}} favorites={{select:()=>switchTab('favorites')}}/>;
             if (tab==='favorites') {
-              if (!authLoaded) return <>{hubHeading}{communitySubnav}<Loading/></>;
-              if (scope.accountId) return <FavoritesPage key={scope.generation} client={client} userId={scope.accountId} heading={hubHeading} afterHeading={communitySubnav}/>;
-              return <>{hubHeading}{communitySubnav}<Empty title={copy('登录后查看收藏','Sign in to view your saved templates')}>
+              if (!authLoaded) return <><CommunityHeading/>{communityViews}<Loading label={copy('正在检查登录状态…','Checking sign-in status…')}/></>;
+              if (scope.accountId) return <FavoritesPage key={scope.generation} client={client} userId={scope.accountId} afterHeading={communityViews}/>;
+              return <><CommunityHeading/>{communityViews}<Empty icon={<Heart size={22}/>} title={copy('登录后查看收藏','Sign in to view your favorites')}>
                 <Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
               </Empty></>;
             }
@@ -392,7 +379,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
                 href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
                 <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
               </a></Button> : null}/>;
-            return <CatalogPage client={client} afterHeading={communitySubnav}/>;
+            return <CatalogPage client={client} afterHeading={communityViews}/>;
           })()}
         </div></div>
       </CommunityProvider>}
@@ -407,7 +394,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           scopeNow={scopeNow}
           requireAccount={accountClick}
           submissions={
-            !authLoaded ? <Loading/>
+            !authLoaded ? <Loading label={copy('正在检查登录状态…','Checking sign-in status…')}/>
             : scope.accountId ? <StudioSubmissionsPage key={scope.generation} embedded client={client} copy={copy} openPublish={()=>switchTab('publish')}/>
             : <section className="home-stack publish-submissions-section">
                 <div className="publish-submissions-head">
@@ -416,10 +403,9 @@ export function StudioHome({request}: {request:HomeRequest}) {
                     <p>{copy('按模板管理已发布、审核中或已下架的版本。','Manage your published, pending, and withdrawn versions grouped by template.')}</p>
                   </div>
                 </div>
-                <div className="home-panel home-empty publish-submissions-empty">
-                  <h2>{copy('登录后查看已提交的模板','Sign in to view your submitted templates')}</h2>
+                <Empty icon={<Upload size={22}/>} title={copy('登录后查看投稿','Sign in to view your submissions')}>
                   <Button data-telemetry-id="studio.home.submissions.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
-                </div>
+                </Empty>
               </section>
           }
         />
@@ -427,7 +413,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     </main>
     <Dialog open={enabled && accountOpen && auth.status!=='signed_in'} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
       <DialogContent className="home-account">
-        <DialogTitle>{copy('MotionHarness 账号','MotionHarness account')}</DialogTitle>
+        <DialogTitle>{copy('MotionHarness 账户','MotionHarness account')}</DialogTitle>
         <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
         {auth.status==='authorization_pending' ? <>
           <p role="status">{copy('等待在浏览器确认授权…','Waiting for authorization in the browser…')}</p>

@@ -317,7 +317,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     return()=>window.clearTimeout(timer);
   },[metadata,draft,modified,pending,error]);
   if (!draftId) return <section className="home-stack publish-index">
-    <header className="home-heading">
+    <header className="hub-heading">
       <div>
         <h1>{copy('我的投稿','My submissions')}</h1>
         <p>{copy('管理已提交的模板与审核进度，或在下方选择本地工程发起/继续投稿。','Manage your submitted templates and review progress, or select a local project below to start or resume a submission.')}</p>
@@ -518,7 +518,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           {scope.accountId&&!availableTemplates?.items&&!availableTemplates?.error&&<p role="status">{copy('正在读取我的模板…','Loading your templates…')}</p>}
           {availableTemplates?.error&&<p role="alert">{availableTemplates.error} <Button type="button" size="sm" variant="outline"
             data-telemetry-id="studio.home.publish.retry-template-targets" onClick={()=>setRetryTemplates(value=>value+1)}>{copy('重试读取我的模板','Retry loading your templates')}</Button></p>}
-          {unconfirmedTarget&&availableTemplates?.items&&<p role="status">{copy('当前账号无法更新草稿所选模板。请切回原账号，或另选投稿目标。','This account can’t update the draft’s selected template. Switch to the original account or choose another target.')}</p>}
+          {unconfirmedTarget&&availableTemplates?.items&&<p role="status">{copy('当前账户无法更新草稿所选模板。请切回原账户，或另选投稿目标。','This account can’t update the draft’s selected template. Switch to the original account or choose another target.')}</p>}
         </>}
         {target&&<p>{copy('更新模板会提交新版本审核。','Updating a template submits a new version for review.')}</p>}
         <ActionBar className="publish-details-actions">
@@ -536,7 +536,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <section className="home-stack publish-review">
       {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {bytes(frozen.packageBytes)}</p>}
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
-      {blockedByOwner && <p>{copy('此投稿属于另一账号。切回原账号后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
+      {blockedByOwner && <p>{copy('此投稿属于另一账户。切回原账户后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>
         {submission.job?.errorCode && <p role="alert">{submission.job.errorCode}</p>}
         {submission.reviewReason && <p>{submission.reviewReason}</p>}
