@@ -3373,4 +3373,6 @@ export default {
   "只在预览中独奏整组，不影响导出": "Solo the whole group in preview only; export is unaffected",
   "选中整组：{0}": "Select group: {0}",
   "展开{0}的关键帧轨道": "Show keyframe tracks of {0}",
+  "拖动会同步移动声音：{0}": "Dragging also moves the sound: {0}",
+  "正在同步移动声音：{0}": "Also moving the sound: {0}",
 } as const;

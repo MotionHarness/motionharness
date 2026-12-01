@@ -34,6 +34,7 @@ import type {DockTab} from '../components/workspace/WorkspaceShell.js';
 import {RetimeToolbar} from '../components/timeline/TimeEditingToolbar.js';
 import {VideoSoundPanel} from '../components/timeline/VideoSoundPanel.js';
 import {AudioWaveform} from '../components/timeline/AudioWaveform.js';
+import {canReadAudioSourceWaveform} from '@motionharness/core/composition-audio';
 import {disposeAudioWaveforms} from './audio-waveform-cache.js';
 import {useAudioWaveforms} from './useAudioWaveforms.js';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
@@ -484,7 +485,8 @@ function StudioView({
     if (curveDraft && curveDraft.context !== keyframeEditContext)
       setCurveDraft(null);
   }, [keyframeEditContext, curveDraft]);
-  const [timingDraft,setTimingDraft]=useState<{document:CompositionDocument;epoch:string;revision:number;move?:TimelineRangeMove}|null>(null);
+  // `range` marks a clip move or trim, as opposed to a retime preview that changes the clock.
+  const [timingDraft,setTimingDraft]=useState<{document:CompositionDocument;epoch:string;revision:number;move?:TimelineRangeMove;range?:boolean}|null>(null);
   const timingPreview=timingDraft?.epoch===editEpoch&&timingDraft.revision===state.document.revision?timingDraft.document:undefined;
   const timingMove=timingPreview?timingDraft?.move:undefined;
   // Suspend measurements for whole-clip translations. Trims and mapped
@@ -1389,7 +1391,11 @@ function StudioView({
           />) : <p className="studio-curve-empty">{text("选择关键帧以调整运动曲线")}</p>;
   const renderAudio=(instanceId:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry)=>{
     const shift=timingMove?timelineWaveformShift(timingMove,instanceId):undefined;
-    return <AudioWaveform document={shift!==undefined?timingMove!.document:timingPreview ?? parameterPreview ?? curvePreview ?? state.document} schema={schema} instanceId={instanceId} resources={resources} composition={composition}
+    // A timing gesture never recomputes a mapped envelope: a move translates the
+    // prepared one, and a trim keeps it under the changing clip edges until saved.
+    // Waveforms read straight from the source stay live; they are cheap to redraw.
+    const held=shift===undefined&&timingPreview&&timingDraft?.range&&!canReadAudioSourceWaveform(timingPreview,schema,instanceId);
+    return <AudioWaveform document={shift!==undefined?timingMove!.document:held?state.document:timingPreview ?? parameterPreview ?? curvePreview ?? state.document} schema={schema} instanceId={instanceId} resources={resources} composition={composition}
       view={shift?{...view,scroll:view.scroll-shift*view.pixelsPerSecond}:view} priority={timingPreview||parameterPreview||curvePreview?'interaction':'visible'}/>;
   };
 
@@ -1400,7 +1406,7 @@ function StudioView({
               preview={operations=>{if(!operations?.length){setTimingDraft(null);return;}try{setPlaying(false);setTimingDraft({document:applyCompositionBatch(state.document,schema,{operations,expectedRevision:state.document.revision}),epoch:editEpoch,revision:state.document.revision});}catch{setTimingDraft(null);}}}
               openCurve={(keyId,at)=>openRetimeCurve(id,keyId,at)} close={()=>closeRetime(id)}/>:null} addMarkerAt={features.agent?at=>beginDraft({time:at}):undefined} addKeysAt={(at,id,parameter)=>void addKeysAt(at,id,parameter)} canAddKeysAt={(id,parameter)=>targetsAt(id,parameter).length>0} renderMarkers={renderProjectMarkers} renderInstanceMarkers={(id,view,visible,includeHidden)=>renderMarkerLane(view,id,visible,includeHidden)} renderAudio={renderAudio} audioResources={resources} audioLayout={audioLayout} savedAudioLayout={state.audioLayout} composition={composition} soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={id=>{const mute=audioMuteState(state.document,schema,id,time);if(mute&&!mute.readOnly)void commands.mutate('edit',{instanceId:id,parameter:mute.parameter,value:!mute.muted,time}).catch(cause=>setError(String(cause)));}} active={active}
             onToggleCurveMode={()=>setCurveActivation(state=>({open:!state.open}))}
-            previewTiming={(next,move)=>{if(next){setPlaying(false);setTimingSelectionSuspended(Boolean(move));}setTimingDraft(next?{document:next,move,epoch:editEpoch,revision:state.document.revision}:null);}}
+            previewTiming={(next,move)=>{if(next){setPlaying(false);setTimingSelectionSuspended(Boolean(move));}setTimingDraft(next?{document:next,move,range:true,epoch:editEpoch,revision:state.document.revision}:null);}}
             commitTiming={async(instanceId,timing,expectedRevision)=>{setPlaying(false);return (await commands.mutate('timing',{instanceId,timing,expectedRevision,expectedBuildId:buildId})).document.revision;}}
             dropEffect={dropEffect}
             contextKey={editEpoch}

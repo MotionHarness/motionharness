@@ -25,7 +25,7 @@ const amplitudePreference='mh.studio.audio.actualAmplitude';
 function ExpandIcon(){return <svg viewBox="0 0 12 12" aria-hidden="true"><path transform="translate(1.035 11.66) scale(1 -1)" d="M2.189 3.2V8.12Q2.189 8.242 2.275 8.323Q2.361 8.404 2.478 8.429Q2.594 8.454 2.695 8.404L7.586 5.984Q7.707 5.923 7.743 5.792Q7.778 5.66 7.743 5.528Q7.707 5.397 7.596 5.336L2.705 2.916Q2.604 2.865 2.483 2.886Q2.361 2.906 2.275 2.992Q2.189 3.078 2.189 3.2Z"/></svg>;}
 function including(set:ReadonlySet<string>,id:string,on=!set.has(id)){const next=new Set(set);if(on)next.add(id);else next.delete(id);return next;}
 
-export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,keyframed,renderKeys,selectMany,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo}:{
+export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,keyframed,renderKeys,selectMany,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo,linkedSounds}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
  selected:readonly string[];select?(id:string):void;
@@ -45,6 +45,8 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  /** Reports the sound bound to a video that is pointed at (or pressed), so the
   * timeline can show which video a drag will edit. */
  linkVideo?(audio:string|undefined,pressed?:boolean):void;
+ /** Sounds whose video bar is pointed at or dragged: they move with it. */
+ linkedSounds?:readonly string[];
 }){
  // Expanded groups give each sound its own row; `details` lists sounds whose
  // property rows are open beneath that row. Both are view state for this mount.
@@ -200,7 +202,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
   const binding=lock?text(lock.message,lock.values):video?text('与视频「{0}」绑定：拖动会同步调整这段视频的时间。只想调整声音？右键选择“分离视频原声”。',[videoName]):'';
   const link=video&&editable&&!locked&&linkVideo?{onPointerEnter:()=>linkVideo(clip.id),onPointerLeave:()=>linkVideo(undefined),onPointerDownCapture:(event:ReactPointerEvent)=>{if(event.button===0)linkVideo(clip.id,true);}}:undefined;
   return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence} data-linked-video={video} {...link}>
-   <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s${binding?`\n${binding}`:''}`} contentClassName="studio-pro-audio-clip-content"
+   <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-linked={linkedSounds?.includes(clip.id)||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s${binding?`\n${binding}`:''}`} contentClassName="studio-pro-audio-clip-content"
     move={{'aria-label':text(disabled?'选择图层：{0}':video?'整体移动视频{0}，声音跟随':'整体移动{0}',[video&&!disabled?videoName:clip.label]),'aria-pressed':chosen,disabled:locked||pending,...moveHandlers(clip,rows,target,occurrence)}}
     start={{'aria-label':video?text('调整视频{0}开始时间',[videoName]):text('调整{0}开始时间',[clip.label]),disabled,...handlers(target,'start',occurrence,clip.id)}}
     end={{'aria-label':video?text('调整视频{0}结束时间',[videoName]):text('调整{0}结束时间',[clip.label]),disabled,...handlers(target,'end',occurrence,clip.id)}}>

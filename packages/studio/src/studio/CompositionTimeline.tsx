@@ -425,6 +425,7 @@ export function CompositionTimeline({
     },
   });
   const actions: TimelineRowActions = {
+    linkMedia: linked.linkVideo,
     effectOver(event) { if (!locked && dropEffect && event.dataTransfer.types.includes(effectDragType)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } },
     effectDrop(event, instanceId) { if (!event.dataTransfer.types.includes(effectDragType)) return; event.preventDefault(); event.stopPropagation(); if (!locked) dropEffect?.(instanceId, event.dataTransfer.getData(effectDragType)); },
     reorderKey(event, instanceId) { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); event.stopPropagation(); const items = rows.filter(item => !item.property && owners.get(item.instanceId) === owners.get(instanceId)), index = items.findIndex(item => item.instanceId === instanceId), target = items[index + (event.key === 'ArrowUp' ? -1 : 1)]; if (target) commitOrder(instanceId, target.instanceId, document.revision); },
@@ -562,7 +563,9 @@ export function CompositionTimeline({
   // Sounds show their keyframes on their own clips, as layers show theirs on their bars.
   const audioKeyRows=useMemo(()=>new Map(audioResources&&!labelsOnly?timelineRows(shownAnimation,schema,new Set(),[],shownAnimation.layerOrder).filter(row=>row.audio&&!row.property&&row.markers.length).map(row=>[row.instanceId,row]):[]),[shownAnimation,schema,audioResources,labelsOnly]);
   const renderAudioKeys=(id:string,within?:readonly {start:number;end:number}[])=>{const row=audioKeyRows.get(id);return row?<TimelineKeyMarkers row={row} ports={rowPorts} geometry={geometry} ghost={ghost} selectedKeys={displayedKeys} within={within}
-    disabled={locked||curveMode||timing.pending||timing.active||Boolean(previewDocument)} range={shownRanges.get(id)}/>:null;};
+    disabled={locked||curveMode||timing.pending||timing.active||Boolean(previewDocument)} range={shownRanges.get(id)}
+    // A clip move previews against the original keys; shift them with it, as layer bars do.
+    timeShift={rangeMove?.instances.has(id)?rangeMove.delta:0}/>:null;};
   return (
     <TimelineSelectionPreview.Provider value={marquee.preview}><PlayheadPosition.Provider value={timelineTimeToPixel(current,time)}><section
       ref={root}
@@ -644,8 +647,9 @@ export function CompositionTimeline({
           <TimelineRulerTicks {...axis} scroll={current.scroll} duration={current.duration}/>
           <TimelinePlayhead variant="cap" data-timeline-playhead="" x={timelineTimeToPixel(current,time)}/>
         </TimelineRuler>
-        {!labelsOnly&&linked.video&&linkedRange&&!linked.rowShown&&<LinkedVideoBand range={linkedRange} view={current} pressed={linked.pressed}
-          label={compositionInstanceNames(shownAnimation,schema).get(linked.video)??linked.video}/>}
+        {!labelsOnly&&linked.video&&linkedRange&&!linked.rowShown&&(()=>{const names=compositionInstanceNames(shownAnimation,schema);
+          return <LinkedVideoBand range={linkedRange} view={current} pressed={linked.pressed} direction={linked.direction}
+            label={linked.direction==='video'?names.get(linked.video)??linked.video:linked.sounds.map(id=>names.get(id)??id).join('、')}/>;})()}
         {!labelsOnly&&renderMarkers?.(geometry,visibleMarkerInstances)}
         </div>
       </div>
@@ -666,7 +670,7 @@ export function CompositionTimeline({
           locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           layerDrag={layerDrag} dropLineRow={dropLineRow} dropAfter={dropAfter} ranges={shownRanges} rangeMove={rangeMove}
           rangeDisabled={curveMode||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={curveMode||commitPending||timing.pending}
-          draggingRange={timing.draggingId} linkedRange={linked.video} timingLock={timingLock} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
+          draggingRange={timing.draggingId} linkedRange={linked.direction==='video'?linked.video:undefined} linkSources={linked.sources} timingLock={timingLock} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
         {!rows.length && (
           <p className="studio-field-description">
             {text(searching ? "没有匹配的图层，试试其他关键词或清除筛选。" : "在图层面板勾选要显示的对象。")}
@@ -681,7 +685,7 @@ export function CompositionTimeline({
       </div>
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
-        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} savedLayout={savedAudioLayout}
+        soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} linkedSounds={linked.sounds} savedLayout={savedAudioLayout}
         selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed} renderKeys={renderAudioKeys}
         renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}

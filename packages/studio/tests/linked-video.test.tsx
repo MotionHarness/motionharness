@@ -18,7 +18,7 @@ function Harness({rowTop}:{rowTop:number}){
  return <div data-scroller="" style={{overflowY:'auto'}}>
   <div className="studio-timeline-ruler-row"/>
   <div ref={rows}><div className="studio-timeline-row" data-timeline-instance="video" data-top={rowTop}/></div>
-  {api.video&&!api.rowShown&&<LinkedVideoBand range={range} label="Founder" view={view} pressed={api.pressed}/>}
+  {api.video&&!api.rowShown&&<LinkedVideoBand range={range} label="Founder" view={view} pressed={api.pressed} direction={api.direction}/>}
  </div>;
 }
 function layout(){
@@ -60,4 +60,19 @@ it('cuts the band off at the timeline edge instead of drawing an end it cannot s
  expect(ui.container.querySelector<HTMLElement>('.studio-linked-video-label')!.style.left).toBe('8px');
  const outside=render(<LinkedVideoBand range={{...range,visibleStart:8,visibleEnd:9}} label="Founder" view={view} pressed={false}/>);
  expect(outside.container.querySelector('.studio-linked-video-band')).toBeNull();
+});
+
+it('reports the sounds bound to a video bar, and shows the band only while none of them is on screen',()=>{
+ layout();
+ const ui=render(<Harness rowTop={100}/>);
+ act(()=>api.linkVideo('video'));
+ expect(api.direction).toBe('sounds');expect(api.video).toBe('video');expect(api.sounds).toEqual(['sound']);
+ // No clip of the sound is mounted here, so the band stands in for it.
+ expect(api.rowShown).toBe(false);
+ expect(ui.container.querySelector('.studio-linked-video-label')!.textContent).toBe('拖动会同步移动声音：Founder');
+ act(()=>api.linkVideo('video',true));
+ expect(ui.container.querySelector('.studio-linked-video-label')!.textContent).toBe('正在同步移动声音：Founder');
+ act(()=>{fireEvent.pointerUp(globalThis.window);});act(()=>api.linkVideo(undefined));
+ // A video with no bound sound reports nothing.
+ act(()=>api.linkVideo('music'));expect(api.video).toBeUndefined();
 });

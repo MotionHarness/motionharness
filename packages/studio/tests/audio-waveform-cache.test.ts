@@ -198,3 +198,20 @@ it('places an edited clip synchronously once its source length is known, and kee
  expect(pending.status).toBe('pending');expect(pending.intervals).toEqual(placed.intervals);
  cache.dispose();
 });
+it('moves a mapped waveform with its clip instead of computing it again',async()=>{
+ const input=fixture();input.document.instances[input.instanceId].values.fadeIn=.2;input.document.instances[input.instanceId].timing.duration=2;
+ const data=await audioWaveformLevels(new Float32Array([-.3,.4,-.5,.6]),0,2),compute=vi.fn(async()=>data);
+ const cache=createAudioWaveformCache({} as CompositionResources,{compute});
+ const initial=cache.get(input,window);initial.subscribe(()=>{});await settle();
+ expect(initial.read()).toMatchObject({status:'ready',waveform:data});
+ // Pure translation: the visible window moves with the clip, so the envelope is reused, shifted.
+ const moved=structuredClone(input.document);moved.instances[input.instanceId].timing.start=1;
+ const entry=cache.get({...input,document:moved},window);
+ expect(entry.read()).toMatchObject({status:'ready',waveform:data,offset:1,range:{start:1,end:3}});
+ // A trim changes the window, so it is computed again.
+ const trimmed=structuredClone(moved);trimmed.instances[input.instanceId].timing.duration=1;
+ const recomputed=cache.get({...input,document:trimmed},window);recomputed.subscribe(()=>{});
+ expect(recomputed.read().status).toBe('pending');await settle();
+ expect(compute).toHaveBeenCalledTimes(2);
+ cache.dispose();
+});

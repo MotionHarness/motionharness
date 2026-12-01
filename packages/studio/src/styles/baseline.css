@@ -694,6 +694,7 @@
 .studio-linked-video-span::after{right:0}
 .studio-linked-video-label{position:absolute;top:2px;padding:0 4px;border-radius:3px;background:color-mix(in srgb,var(--studio-panel) 82%,transparent);color:var(--studio-orange-hot);font-size:10px;font-weight:600;line-height:14px;white-space:nowrap}
 .studio-time-range[data-linked]>[data-slot="timeline-range-visible"]{box-shadow:inset 0 0 0 2px var(--studio-orange),0 0 8px rgba(255,106,26,.45)}
+.studio-audio-clip[data-linked]>[data-slot="audio-clip-frame"]{border-width:2px;border-color:var(--studio-orange);box-shadow:0 0 8px rgba(255,106,26,.45)}
 @media(prefers-reduced-motion:reduce){.studio-linked-video-band{transition:none}}
 /* One playhead crosses the layer rows, the audio section and its headings, as in Standard. */
 .studio-timeline-track-area{position:relative}

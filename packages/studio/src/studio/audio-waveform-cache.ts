@@ -8,9 +8,14 @@ import {computeAudioWaveform,type WaveformWork,type WaveformWindow} from './audi
 import {createWaveformTaskQueue,type WaveformPriority,type WaveformTask} from './waveform-task-queue.js';
 
 type Input={document:CompositionDocument;schema:CompositionSchema;instanceId:string;composition:AuthorComputed|undefined};
-interface Dependency {key:string;neutralKey:string;gain:number;worker:boolean;reference:AssetReference;stream:number;start:number;end:number}
+interface Dependency {key:string;neutralKey:string;
+ /** The key without where the clip sits in project time, and that position. Equal
+  * placement keys with shifted origins describe the same sound moved in time. */
+ placementKey:string;origin:number|null;gain:number;worker:boolean;reference:AssetReference;stream:number;start:number;end:number}
 type SourceData={waveform:AudioSourceWaveform;buffer:AudioBuffer;mediaDuration:number;backend:'worker'|'cooperative'};
-export interface WaveformSnapshot {intervals?:AudioPlaybackInterval[];status:'pending'|'ready'|'error';source?:SourceData;range?:{start:number;end:number};waveform?:MappedAudioWaveform;preview?:MappedAudioWaveform;gain:number;error?:string;backend?:'worker'|'cooperative'}
+export interface WaveformSnapshot {intervals?:AudioPlaybackInterval[];status:'pending'|'ready'|'error';source?:SourceData;range?:{start:number;end:number};waveform?:MappedAudioWaveform;preview?:MappedAudioWaveform;gain:number;error?:string;backend?:'worker'|'cooperative';
+ /** Seconds to add to `waveform` times: a moved clip reuses its mapped result. */
+ offset?:number}
 export interface WaveformEntry {read():WaveformSnapshot;subscribe(listener:()=>void,priority?:WaveformPriority,view?:WaveformWindow):()=>void}
 export type AudioRangeSnapshot=Pick<WaveformSnapshot,'intervals'|'status'|'error'>;
 export interface AudioRangeEntry {read():AudioRangeSnapshot;subscribe(listener:()=>void):()=>void}
@@ -32,8 +37,8 @@ function dependency({document,schema,instanceId}:Input):Dependency{
   const names=Object.entries(roles).filter(([role,field])=>field&&(!omitVolume||role!=='volume')&&!['pan','pitchMode'].includes(role)).map(([,field])=>field!);
   return Object.fromEntries(names.map(field=>[field,[instance.values[field],instance.tracks[field],instance.drivers?.[field]]]));
  };
- const chain=[];
- for(let id:string|undefined=instanceId;id;id=context.owners.get(id)){const item=document.instances[id];chain.push([id,item.timing,item.timeRemap,item.fadeWindow,item.linkedVideo]);}
+ const chain=[],placement=[];
+ for(let id:string|undefined=instanceId;id;id=context.owners.get(id)){const item=document.instances[id];chain.push([id,item.timing,item.timeRemap,item.fadeWindow,item.linkedVideo]);placement.push([id,{...item.timing,start:null},item.timeRemap,item.fadeWindow,item.linkedVideo]);}
  const computed=[...Object.values(binding).map(field=>[instanceId,field]),...Object.values(mediaBinding).map(field=>[mediaId,field])].some(([id,field])=>field&&isComputedParameter(document.instances[id!],schema,field));
  const neutral=Boolean(binding.volume&&!instance.tracks[binding.volume]&&!isComputedParameter(instance,schema,binding.volume)&&!computed);
  const content={duration:document.settings.duration,chain,definition,mediaDefinition};
@@ -41,7 +46,8 @@ function dependency({document,schema,instanceId}:Input):Dependency{
  // A constant dB edit is exactly a scalar gain. It can reuse completed sample
  // data immediately, even when fades or the source clock are animated.
  const neutralKey=neutral?JSON.stringify({...content,audio:fields(instanceId,binding,true),media:fields(mediaId,mediaBinding,mediaId===instanceId)}):key;
- const range=context.ranges.get(mediaId)!,result={key,neutralKey,gain:neutral?10**(Number(instance.values[binding.volume!])/20):1,worker:!computed,reference:media.values[mediaBinding.asset] as AssetReference,stream:binding.stream?Number(instance.values[binding.stream]):0,start:Math.max(0,range.visibleStart),end:Math.min(document.settings.duration,range.visibleEnd)};
+ const placementKey=JSON.stringify({...content,chain:placement,audio:fields(instanceId,binding),media:fields(mediaId,mediaBinding)}),origin=context.ranges.get(instanceId)?.origin??null;
+ const range=context.ranges.get(mediaId)!,result={key,neutralKey,placementKey,origin,gain:neutral?10**(Number(instance.values[binding.volume!])/20):1,worker:!computed,reference:media.values[mediaBinding.asset] as AssetReference,stream:binding.stream?Number(instance.values[binding.stream]):0,start:Math.max(0,range.visibleStart),end:Math.min(document.settings.duration,range.visibleEnd)};
  context.items.set(instanceId,result);return result;
 }
 
@@ -247,8 +253,13 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
    const source=sources.get(sourceKey(dep))?.data;
    const direct=!options.compute&&canReadAudioSourceWaveform(input.document,input.schema,input.instanceId);
    const reusable=!direct&&previous!==undefined&&previous.input.composition===input.composition&&previous.neutralKey===dep.neutralKey&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.sourceGain>0&&Number.isFinite(previous.sourceGain)&&Number.isFinite(dep.gain);
+   // Moving a clip only translates its mapped result: reuse it, shifted, instead
+   // of computing the same envelope again. The visible window must move with it.
+   const shift=!direct&&previous&&previous.input.composition===input.composition&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.dep.placementKey===dep.placementKey&&previous.dep.origin!==null&&dep.origin!==null?dep.origin-previous.dep.origin:undefined;
+   const translated=shift!==undefined&&shift!==0&&Math.abs(previous!.dep.start+shift-dep.start)<1e-9&&Math.abs(previous!.dep.end+shift-dep.end)<1e-9;
    if(direct&&source){const intervals=staticAudioPlaybackIntervals(input.document,input.schema,input.instanceId,{mediaDuration:source.mediaDuration,audioDuration:source.buffer.duration},input.composition);if(intervals)entry.snapshot={status:'ready',source,intervals,range:{start:dep.start,end:dep.end},gain:1,backend:source.backend};}
-   else if(reusable){entry.snapshot={status:'ready',waveform:previous.snapshot.waveform,intervals:previous.snapshot.intervals,gain:previous.snapshot.gain*dep.gain/previous.sourceGain,backend:previous.snapshot.backend};entries.delete(previous!.key);entry.bytes=previous!.bytes;}
+   else if(translated){const before=previous!.snapshot;entry.snapshot={status:'ready',waveform:before.waveform,offset:(before.offset??0)+shift!,range:{start:dep.start,end:dep.end},intervals:before.intervals?.map(item=>({...item,start:item.start+shift!,end:item.end+shift!})),gain:before.gain,backend:before.backend};entry.bytes=previous!.bytes;}
+   else if(reusable){entry.snapshot={status:'ready',waveform:previous.snapshot.waveform,offset:previous.snapshot.offset,range:previous.snapshot.range,intervals:previous.snapshot.intervals,gain:previous.snapshot.gain*dep.gain/previous.sourceGain,backend:previous.snapshot.backend};entries.delete(previous!.key);entry.bytes=previous!.bytes;}
    entries.set(cacheKey,entry);
    trim();return entry;
   },
