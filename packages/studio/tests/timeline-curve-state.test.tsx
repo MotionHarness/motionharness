@@ -104,18 +104,20 @@ it('keeps the same ordered picture tracks and independent audio section across c
   const picture = timeline.querySelector('.studio-timeline-surfaces')!;
   const audio = timeline.querySelector('[data-pro-audio]')!;
   const pictureRows = [...picture.querySelectorAll('[data-timeline-instance]')].map(row => row.getAttribute('data-timeline-instance'));
+  // Groups start collapsed; the expanded state survives curve mode in both directions.
   const group = audio.querySelector<HTMLButtonElement>('[data-audio-owner] > button')!;
-  fireEvent.click(group);
   expect(group.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(group);
+  expect(group.getAttribute('aria-expanded')).toBe('true');
   toggleCurve(view.container);
   expect(timeline.hasAttribute('data-curve-mode')).toBe(true);
   expect(timeline.querySelector('[data-pro-audio]')).toBe(audio);
   expect(picture.nextElementSibling).toBe(audio);
   expect([...picture.querySelectorAll('[data-timeline-instance]')].map(row => row.getAttribute('data-timeline-instance'))).toEqual(pictureRows);
-  expect(group.getAttribute('aria-expanded')).toBe('false');
+  expect(group.getAttribute('aria-expanded')).toBe('true');
   toggleCurve(view.container);
   expect(timeline.querySelector('[data-pro-audio]')).toBe(audio);
-  expect(group.getAttribute('aria-expanded')).toBe('false');
+  expect(group.getAttribute('aria-expanded')).toBe('true');
 });
 
 it('keeps temporary search results and their curve controls in the shared list', async () => {

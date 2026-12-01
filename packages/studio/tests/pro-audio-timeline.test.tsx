@@ -13,7 +13,7 @@ vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({r
 })})}));
 afterEach(()=>intervals.clear());
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
-it('mounts individual visible lanes within a large group, retains scroll extent and folds without editing',async()=>{
+it('mounts individual visible lanes within a large group, retains scroll extent and expands without editing',async()=>{
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
  vi.stubGlobal('cancelAnimationFrame',clearTimeout);
@@ -151,8 +151,53 @@ it('heads each audio group with one heading spanning its lanes, marked while one
  ui.rerender(<ProAudioTimeline {...props} selected={[fixture.sound]}/>);
  expect(heading.hasAttribute('data-selected')).toBe(true);
  expect(ui.container.querySelector(`[data-audio-clip-id="${fixture.sound}"] [data-slot="audio-clip"]`)?.hasAttribute('data-selected')).toBe(true);
- // Folding keeps a single row for the group.
- fireEvent.click(heading.querySelector('button')!);
- expect(ui.container.querySelector('.studio-pro-audio-folded')?.textContent).toBe('已收起 · 1 段声音');
- expect((heading.closest('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('47px');
+ // Expanding never hides sounds: the group becomes an overview strip and each
+ // sound gets its own row, with its clip beside its name.
+ fireEvent.click(heading.querySelector('.studio-pro-audio-toggle')!);
+ expect((heading.closest('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('30px');
+ expect(ui.container.querySelector('.studio-pro-audio-summary>span')).toBeTruthy();
+ const row=ui.container.querySelector<HTMLElement>(`[data-audio-sound="${fixture.sound}"]`)!;
+ expect(row.querySelector(`[data-audio-clip-id="${fixture.sound}"]`)).toBeTruthy();
+ expect(row.querySelector('.studio-pro-audio-sound-name')?.textContent).toContain('founder.mp4');
+ expect(row.querySelector('.studio-pro-audio-sound-heading')?.hasAttribute('data-selected')).toBe(true);
+ // Its properties open beneath it; without keyframe tracks it says how to add them.
+ fireEvent.click(row.querySelector('.studio-pro-audio-toggle')!);
+ expect(ui.container.querySelector(`[data-audio-details="${fixture.sound}"]`)?.textContent).toContain('还没有关键帧轨道');
+});
+
+it('selects, mutes and solos a whole group from its heading',async()=>{
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+ const sound=defineAudioComponent({id:'group-sound',asset:{$asset:'e'.repeat(64),kind:'audio',name:'cue.wav'}});
+ const root=defineComponent({id:'group-root',parameters:{sound:field.component({label:'Sound',component:sound})},component:()=>null});
+ const composition=defineComposition({id:'group',component:root,width:100,height:100,fps:30,duration:10}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
+ const owner=document.instances[document.rootInstanceId],declared=(owner.values.sound as {$instance:string}).$instance;
+ owner.sounds=['a','b','c'].map((id,index)=>{document.instances[id]={...structuredClone(document.instances[declared]),timing:{start:index*3,duration:2}};intervals.set(id,[{start:index*3,end:index*3+2}]);return {$instance:id};});
+ intervals.set(declared,[{start:9,end:10}]);
+ document.instances.b.values.muted=true;
+ const selectMany=vi.fn(),commit=vi.fn(async()=>{}),toggleSolo=vi.fn();
+ const props={schema,composition,geometry:{width:1000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),resources:{} as CompositionResources,grid:100,dragging:false,locked:false,time:0,renderDetails:()=>null,selectMany,commit,toggleSolo,toggleMuted:vi.fn()};
+ const ui=render(<ProAudioTimeline {...props} document={document} ranges={compositionTimeRanges(document,schema)} selected={[]} soloIds={new Set(['a'])}/>);
+ await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(4));
+ const ids=[declared,'a','b','c'].sort();
+ fireEvent.click(ui.getByRole('button',{name:'选中整组：工程音频'}));
+ expect([...selectMany.mock.calls[0][0]].sort()).toEqual(ids);
+ // One muted of four: partial. Pressing mutes the rest in one saved edit.
+ const mute=ui.getByRole('button',{name:'作品静音整组：工程音频'});
+ expect(mute.getAttribute('aria-pressed')).toBe('mixed');
+ fireEvent.click(mute);
+ await waitFor(()=>expect(commit).toHaveBeenCalledOnce());
+ const [operations,revision]=commit.mock.calls[0] as unknown as [{type:string;instanceId:string;parameter:string;value:unknown}[],number];
+ expect(revision).toBe(document.revision);
+ expect(operations.map(item=>item.instanceId).sort()).toEqual(ids.filter(id=>id!=='b'));
+ expect(operations.every(item=>item.type==='edit'&&item.parameter==='muted'&&item.value===true)).toBe(true);
+ // Solo adds the sounds not yet soloed; it stays a preview-only session change.
+ const solo=ui.getByRole('button',{name:'临时独奏整组：工程音频'});
+ expect(solo.getAttribute('aria-pressed')).toBe('mixed');
+ fireEvent.click(solo);
+ expect(toggleSolo.mock.calls.map(call=>call[0]).sort()).toEqual(ids.filter(id=>id!=='a'));
+ // With every sound selected the heading carries the selection marks.
+ ui.rerender(<ProAudioTimeline {...props} document={document} ranges={compositionTimeRanges(document,schema)} selected={ids} soloIds={new Set(ids)}/>);
+ expect(ui.container.querySelector(`[data-audio-owner="${document.rootInstanceId}"]`)?.hasAttribute('data-selected')).toBe(true);
+ expect(ui.getByRole('button',{name:'临时独奏整组：工程音频'}).getAttribute('aria-pressed')).toBe('true');
 });

@@ -141,18 +141,28 @@
  .studio-pro-audio-group-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:content-box;border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-group-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 4px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
  .studio-pro-audio-group-heading[data-selected]{background:var(--studio-selected-row)}
- .studio-pro-audio-group-heading>button{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--studio-muted);cursor:pointer;font-size:10px}
- .studio-pro-audio-group-name{display:grid;min-width:0;line-height:1.25}
- .studio-pro-audio-group-name>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-title);font-size:12px;font-weight:600}
- .studio-pro-audio-group-name>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-muted);font-size:10px}
- .studio-pro-audio-group-name>small:first-child{font:9px var(--studio-mono);letter-spacing:.08em}
+ .studio-pro-audio-toggle{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--studio-muted);cursor:pointer;font-size:10px}
+ /* Clicking a name selects the whole group or the one sound; the button fills the free heading. */
+ :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name){flex:1;display:grid;align-content:center;min-width:0;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;line-height:1.25}
+ :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name):disabled{cursor:default}
+ .studio-pro-audio-sound-name{cursor:grab;touch-action:none}
+ :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name)>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-title);font-size:12px;font-weight:600}
+ :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name)>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-muted);font-size:10px}
+ :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name)>small:first-child{font:9px var(--studio-mono);letter-spacing:.08em}
  .studio-pro-audio-group-heading[data-drop-target]{background:rgb(255 106 26 / .13);outline:1px solid var(--studio-orange);outline-offset:-1px}
  .studio-pro-audio-group-heading[data-blocked]{opacity:.65;outline-style:dashed}
  .studio-pro-audio-lanes{position:relative;min-width:0}
  .studio-pro-audio-row{box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-row:last-child{border-bottom:0}
- .studio-pro-audio-row>.studio-timeline-lane,.studio-pro-audio-folded{height:100%;min-height:0}
- .studio-pro-audio-folded>small{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--studio-muted);font-size:10px;pointer-events:none}
+ .studio-pro-audio-row>.studio-timeline-lane,.studio-pro-audio-sound-row>.studio-timeline-lane,.studio-pro-audio-summary{height:100%;min-height:0}
+ /* Expanded: the group row is an overview strip; each sound has its own row below it. */
+ .studio-pro-audio-group-row[data-expanded] .studio-pro-audio-group-name>small:first-child{display:none}
+ .studio-pro-audio-summary>span{position:absolute;top:50%;height:8px;transform:translateY(-50%);border-radius:2px;background:rgb(var(--studio-neutral) / .26);pointer-events:none}
+ .studio-pro-audio-summary>span[data-selected]{background:var(--studio-orange)}
+ .studio-pro-audio-sound-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
+ .studio-pro-audio-sound-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 18px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
+ .studio-pro-audio-sound-heading[data-selected]{background:var(--studio-selected-row)}
+ .studio-pro-audio-row-note{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--studio-muted);font-size:10px;pointer-events:none}
  .studio-pro-audio-wave{position:absolute;left:calc(-1 * var(--audio-clip-left));top:0;height:100%;pointer-events:none}
  .studio-pro-audio-clip-tools{display:flex;gap:3px;align-items:flex-start;position:relative;height:18px;max-width:100%;padding:3px 7px 0;pointer-events:none}
  .studio-pro-audio-clip-tools>button{flex:none;pointer-events:auto;border:0;background:var(--studio-panel);color:var(--studio-muted);font:10px/12px var(--studio-mono);border-radius:2px;padding:0 3px;height:14px;cursor:pointer}
