@@ -517,6 +517,8 @@ it('advances only playhead visuals when time changes and dispatches marker event
  // One playhead crosses every row and section heading instead of a segment per row.
  expect(view.container.querySelectorAll('.studio-playhead-line')).toHaveLength(1);
  expect(view.container.querySelector('.studio-timeline-track-area>.studio-timeline-playhead-layer>.studio-playhead-line')).toBeTruthy();
+ // The ruler sticks within the whole track area, so it stays on top over the audio section too.
+ expect(view.container.querySelector('.studio-timeline-track-area>.studio-timeline-ruler-row:first-child')).toBeTruthy();
  expect(operation).not.toHaveBeenCalled();
  fireEvent.pointerDown(key,{button:0,clientX:130});
  expect(seek).toHaveBeenLastCalledWith(3);
@@ -706,4 +708,23 @@ it('clears layer selection on track whitespace without selecting its row, and di
  fireEvent.pointerDown(screen.getByRole('button',{name:`Timeline keyframe ${key.id}`}),{button:0,clientX:70});fireEvent.pointerUp(lane,{clientX:70});
  expect(seek).toHaveBeenLastCalledWith(1);expect(seekTimeline).not.toHaveBeenCalled();
  fireEvent.click(ui.container.querySelector('.studio-timeline-track-heading')!);expect(selectMarquee).toHaveBeenLastCalledWith({instances:[],markers:[],keys:[]});
+});
+
+it('explains why a range whose timing the code fixes stays put when pressed',()=>{
+ const Child=defineComponent({id:'fixed-child',parameters:{},component:()=>null});
+ const Root=defineComponent({id:'fixed-root',parameters:{child:field.component({label:'片头',component:Child,editableTiming:false,timing:{start:.5,duration:1}})},component:()=>null});
+ const contract=discoverComposition(defineComposition({id:'fixed-ranges',component:Root,width:200,height:100,duration:5,fps:30})),document=createCompositionDocument(contract);
+ const commitTiming=vi.fn(async()=>{}),selectInstance=vi.fn();
+ render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200})} seek={vi.fn()} move={async()=>{}} selectInstance={selectInstance} commitTiming={commitTiming}/>);
+ const bar=screen.getByRole('button',{name:'选择图层：片头'});
+ // The tooltip says why before any attempt; pressing selects it and explains.
+ expect(bar.closest('[data-slot="timeline-range"]')?.getAttribute('title')).toContain('「片头」的时间由创作代码固定');
+ fireEvent.pointerDown(bar,{button:0,clientX:60});
+ expect(selectInstance).toHaveBeenCalledOnce();
+ expect(screen.getByRole('status').textContent).toBe('「片头」的时间由创作代码固定，不能在时间线上拖动；可修改创作代码中的时间设置。');
+ fireEvent.pointerMove(window,{clientX:120});fireEvent.pointerUp(window,{clientX:120});
+ expect(commitTiming).not.toHaveBeenCalled();
+ // Clicking the notice dismisses it.
+ fireEvent.click(screen.getByRole('status'));
+ expect(screen.queryByRole('status')).toBeNull();
 });

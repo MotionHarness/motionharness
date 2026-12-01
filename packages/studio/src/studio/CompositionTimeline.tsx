@@ -60,6 +60,7 @@ import {
   type CompositionDocument,
 } from "@motionharness/core/composition";
 import {LinkedVideoBand,useLinkedVideo} from './linked-video.js';
+import {timingLockReason} from './timing-lock.js';
 import type { KeyframeReference } from "@motionharness/core/composition-keyframes";
 import {
   createTimelineState,
@@ -323,6 +324,7 @@ export function CompositionTimeline({
   const virtualRows=useVirtualTimelineRows(structuralRows,retimeInstances,labelsOnly);
   const linked=useLinkedVideo({document:shownAnimation,owners,rows:virtualRows.element});
   const linkedRange=linked.video?shownRanges.get(linked.video):undefined;
+  const timingLock=useMemo(()=>(id:string)=>timingLockReason(document,schema,id),[document,schema]);
   const [curveReveal,setCurveReveal]=useState<{contextKey?:string;target:NonNullable<typeof revealTarget>}>();
   useEffect(()=>{if(!curveMode)setCurveReveal(undefined);},[curveMode]);
   const target=curveMode&&curveReveal&&curveReveal.contextKey===contextKey?curveReveal.target:revealTarget;
@@ -606,8 +608,9 @@ export function CompositionTimeline({
     >
       {layerDrag && <p className="studio-layer-drag-status" role="status" data-blocked={layerDrag.blocked||undefined}>{text(layerDrag.blocked?layerError||"只能拖到同组图层，不能改变所属组":"拖到高亮图层调整前后顺序；Esc 取消")}</p>}
       {timing.error&&<p role="alert" className="studio-field-error">{text(timing.error)}</p>}
+      {timing.notice&&document.instances[timing.notice]&&(()=>{const lock=timingLockReason(document,schema,timing.notice);return <p role="status" className="studio-layer-drag-status studio-timing-lock-notice" data-telemetry-id="timeline.timing-lock.dismiss" onClick={timing.dismissNotice}>{text(lock.message,lock.values)}</p>;})()}
       {layerError&&<p role="alert" className="studio-field-error">{text(layerError)}</p>}
-      <div className="studio-timeline-track-area"><div className="studio-timeline-surfaces"><div className="studio-timeline-tracks">
+      <div className="studio-timeline-track-area">
       <div className="studio-timeline-ruler-row">
         <div className="studio-timeline-heading studio-timeline-label-resizer">
           <span>{text(curveMode||labelsOnly?"图层 / 曲线":audioResources?"画面 / 素材":"图层 / 关键帧")}</span>
@@ -642,6 +645,7 @@ export function CompositionTimeline({
         </div>
       </div>
 
+      <div className="studio-timeline-surfaces"><div className="studio-timeline-tracks">
       <div
         ref={virtualRows.element}
         className="studio-timeline-rows" data-keyframe-interaction=""
@@ -657,7 +661,7 @@ export function CompositionTimeline({
           locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           layerDrag={layerDrag} dropLineRow={dropLineRow} dropAfter={dropAfter} ranges={shownRanges} rangeMove={rangeMove}
           rangeDisabled={curveMode||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={curveMode||commitPending||timing.pending}
-          draggingRange={timing.draggingId} linkedRange={linked.video} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
+          draggingRange={timing.draggingId} linkedRange={linked.video} timingLock={timingLock} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
         {!rows.length && (
           <p className="studio-field-description">
             {text(searching ? "没有匹配的图层，试试其他关键词或清除筛选。" : "在图层面板勾选要显示的对象。")}

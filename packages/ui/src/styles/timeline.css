@@ -60,7 +60,10 @@
  [data-slot="audio-clip"][data-clipped-start]>[data-slot="audio-clip-frame"]{border-left-width:0}
  [data-slot="audio-clip"][data-clipped-end]>[data-slot="audio-clip-frame"]{border-right-width:0}
  [data-slot="audio-clip"]:hover>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-hover)}
- [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-edge);background:color-mix(in srgb,var(--mh-ui-timeline-prominent) 18%,var(--mh-ui-background))}
+ /* Selected clips share the layer range outline: a 2px accent frame, no corner marks. */
+ [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]{border-width:2px;border-color:var(--mh-ui-timeline-accent);background:color-mix(in srgb,var(--mh-ui-timeline-prominent) 18%,var(--mh-ui-background));box-shadow:0 0 0 1px #00000026}
+ [data-slot="audio-clip"][data-selected][data-clipped-start]>[data-slot="audio-clip-frame"]{border-left-width:0}
+ [data-slot="audio-clip"][data-selected][data-clipped-end]>[data-slot="audio-clip-frame"]{border-right-width:0}
  [data-slot="audio-clip"][data-dragging]>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-accent)}
  [data-slot="audio-clip-content"]{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
  [data-slot="audio-clip"]>[data-slot="audio-clip-move"],[data-slot="audio-clip"]>[data-slot="audio-clip-edge"]{position:absolute;top:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;transform:none}
@@ -81,18 +84,4 @@
  [data-slot="timeline-range"]:has(>[data-slot="timeline-range-move"]:focus-visible)>[data-slot="timeline-range-visible"],
  [data-slot="audio-clip"]:has(>[data-slot="audio-clip-move"]:focus-visible)>[data-slot="audio-clip-frame"]{outline:1px solid var(--mh-ui-foreground);outline-offset:1px}
 
- /* The corner sizes are zero where an audio endpoint is offscreen. */
- :is([data-slot="audio-clip-frame"],[data-slot="timeline-range-visible"])::after{
-  --corner:linear-gradient(var(--corner-ink,rgb(var(--mh-ui-neutral) / .75)),var(--corner-ink,rgb(var(--mh-ui-neutral) / .75)));
-  --start-size:var(--audio-start-bracket-size,6px);--end-size:var(--audio-end-bracket-size,6px);
-  content:"";position:absolute;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .2s var(--mh-ui-ease);
-  background:var(--corner) 0 0/var(--start-size) 1px no-repeat,var(--corner) 0 0/1px var(--start-size) no-repeat,
-   var(--corner) 100% 100%/var(--end-size) 1px no-repeat,var(--corner) 100% 100%/1px var(--end-size) no-repeat;
- }
- [data-clipped-start]>[data-slot="audio-clip-frame"]{--audio-start-bracket-size:0px}
- [data-clipped-end]>[data-slot="audio-clip-frame"]{--audio-end-bracket-size:0px}
- [data-slot="audio-clip"]:hover>[data-slot="audio-clip-frame"]::after,[data-slot="timeline-range"]:hover>[data-slot="timeline-range-visible"]::after{opacity:.5}
- [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]::after,
- [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-visible"]::after{--corner-ink:var(--mh-ui-timeline-accent);opacity:1}
- @media(prefers-reduced-motion:reduce){:is([data-slot="audio-clip-frame"],[data-slot="timeline-range-visible"])::after{transition:none}}
 }

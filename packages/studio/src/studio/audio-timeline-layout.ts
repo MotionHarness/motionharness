@@ -5,7 +5,6 @@ export const audioLaneHeight=46;
 export const audioClipInset=(audioLaneHeight-audioClipHeight)/2;
 export const audioRowHeight=audioLaneHeight+1;
 export const audioSectionHeight=32;
-export const audioGroupHeight=28;
 
 /** Local row indexes; callers retain a full-height spacer for unmounted rows. */
 export function visibleAudioLanes(count:number,offset:number,top:number,bottom:number,rowHeight=audioLaneHeight):number[]{

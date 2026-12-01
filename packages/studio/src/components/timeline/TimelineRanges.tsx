@@ -1,5 +1,5 @@
 import {TimelineRange} from '@motionharness/ui/timeline';
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { CompositionSchema, InstanceTiming } from '@motionharness/sdk';
 import { changeCompositionTimeRange, type CompositionDocument, type InstanceTimeRange } from '@motionharness/core/composition';
 import { timelineClientToPixel, timelinePixelDeltaToSeconds, timelineTimeToPixel, type TimelineState } from '../../studio/timeline.js';
@@ -15,6 +15,10 @@ type Options = { document: CompositionDocument; schema: CompositionSchema; view:
   commit?(id: string, timing: InstanceTiming, revision: number): Promise<TimelineCommitResult> };
 export function useTimelineRanges(options: Options) {
   const [draft, setDraft] = useState<{document: CompositionDocument; context?: string; move?: TimelineRangeMove}>(), [error, setError] = useState('');
+  // The layer pressed whose time is fixed. Pressing it again restarts the notice.
+  const [notice, setNotice] = useState<{id: string; serial: number}>();
+  useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(undefined), 5000); return () => clearTimeout(timer); }, [notice]);
+  const explain = (id?: string) => setNotice(previous => id === undefined ? undefined : {id, serial: (previous?.serial ?? 0) + 1});
   const gesture = useRef<{id: string; mode: Mode; x: number; clientX: number; moved: boolean; width: number; view: TimelineState; origin: number;
     base: CompositionDocument; schema: CompositionSchema; range: InstanceTimeRange; occurrence?: InstanceTimeRange; context?: string;
     timing?: InstanceTiming; move?: ReturnType<typeof prepareTimelineRangeMove>} | null>(null);
@@ -100,7 +104,9 @@ export function useTimelineRanges(options: Options) {
       if (event.button !== 0 || options.locked || gesture.current || commit.isPending()) return;
       event.preventDefault(); event.stopPropagation(); setError(''); options.select?.(selectId);
       event.currentTarget.focus({preventScroll:true});
-      if (!options.commit || !ranges.get(id)?.editable) return;
+      if (!options.commit) return;
+      if (!ranges.get(id)?.editable) { explain(selectId); return; }
+      explain();
       const lane = event.currentTarget.closest('.studio-timeline-lane') as HTMLElement;
       const range = occurrence??ranges.get(id)!;
       gesture.current = {id, mode, x: event.clientX, clientX: event.clientX, moved: false, width: lane.getBoundingClientRect().width || options.view.width,
@@ -113,7 +119,8 @@ export function useTimelineRanges(options: Options) {
       if (event.detail === 0 && !options.locked) options.select?.(selectId);
     },
     onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || commit.isPending() || options.locked || !options.commit || !ranges.get(id)?.editable) return;
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || commit.isPending() || options.locked || !options.commit) return;
+      if (!ranges.get(id)?.editable) { explain(selectId); return; }
       event.preventDefault(); event.stopPropagation();
       const range = occurrence??ranges.get(id)!, frame = 1 / options.document.settings.fps;
       let next = (mode === 'end' ? range.end : range.start) + (event.key === 'ArrowRight' ? frame : -frame);
@@ -122,23 +129,27 @@ export function useTimelineRanges(options: Options) {
       void change(id, mode, next,occurrence).catch(cause => setError(String(cause)));
     },
   });
-  return { shown, ranges, move: currentDraft?.move, pending:commit.pending, active: Boolean(currentDraft), draggingId: currentDraft ? gesture.current?.id : undefined, error, handlers };
+  return { shown, ranges, move: currentDraft?.move, pending:commit.pending, active: Boolean(currentDraft), draggingId: currentDraft ? gesture.current?.id : undefined, error, handlers,
+    /** The pressed layer whose time cannot be dragged, while its explanation shows. */
+    notice: options.locked ? undefined : notice?.id, dismissNotice: () => explain() };
 }
-export function TimelineRangeBar({id, label, range, group, depth, selected, disabled, selectionDisabled, dragging, linked, view, handlers}: {
+export function TimelineRangeBar({id, label, range, group, depth, selected, disabled, selectionDisabled, dragging, linked, lockReason, view, handlers}: {
   id: string; label: string; range: InstanceTimeRange; group: boolean; depth: number; selected: boolean; disabled: boolean; selectionDisabled?: boolean; dragging?: boolean;
   /** A bound sound is being pointed at or dragged; this video follows it. */
-  linked?: boolean; view: TimelineGeometry;
+  linked?: boolean;
+  /** Why this range cannot be dragged, shown in its tooltip. */
+  lockReason?: string; view: TimelineGeometry;
   handlers: ReturnType<typeof useTimelineRanges>['handlers'];
 }) {
   const {text} = useStudioI18n();
-  if(range.intervals)return <>{range.intervals.map((interval,index)=><TimelineRangeBar key={index} {...{id,label,group,depth,selected,selectionDisabled,dragging,linked,view,handlers}} disabled={disabled} range={{...range,intervals:undefined,start:interval.start,end:interval.end,visibleStart:interval.start,visibleEnd:interval.end}}/>)}</>;
+  if(range.intervals)return <>{range.intervals.map((interval,index)=><TimelineRangeBar key={index} {...{id,label,group,depth,selected,selectionDisabled,dragging,linked,lockReason,view,handlers}} disabled={disabled} range={{...range,intervals:undefined,start:interval.start,end:interval.end,visibleStart:interval.start,visibleEnd:interval.end}}/>)}</>;
   const start = timelineTimeToPixel(view, range.start), end = timelineTimeToPixel(view, range.end);
   if (end <= 0 || start >= view.width || end <= start) return null;
   const left = Math.max(0,start), right = Math.min(view.width,end), width = right-left;
   const visibleStart = Math.max(left,Math.min(right,timelineTimeToPixel(view,range.visibleStart)));
   const visibleEnd = Math.max(visibleStart,Math.min(right,timelineTimeToPixel(view,range.visibleEnd)));
   const clipped = range.visibleStart > range.start || range.visibleEnd < range.end;
-  const detail = `${label} · ${range.start.toFixed(2)}–${range.end.toFixed(2)} s${clipped ? ' · '+text('超出组或工程时间范围的部分已淡化，关键帧仍保留') : ''}`;
+  const detail = `${label} · ${range.start.toFixed(2)}–${range.end.toFixed(2)} s${clipped ? ' · '+text('超出组或工程时间范围的部分已淡化，关键帧仍保留') : ''}${lockReason ? `\n${lockReason}` : ''}`;
   return <TimelineRange className="studio-time-range" data-group={group||undefined} data-selected={selected||undefined}
     data-locked={disabled||undefined} data-dragging={dragging||undefined} data-linked={linked||undefined} title={detail}
     position={{left,width}} visible={{left:visibleStart-left,width:visibleEnd-visibleStart}} depth={depth}

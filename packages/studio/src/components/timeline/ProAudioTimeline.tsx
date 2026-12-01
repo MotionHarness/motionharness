@@ -15,7 +15,8 @@ import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {TimelineGrid} from './TimelineAxis.js';
 import {WaveformActualAmplitude} from './WaveformCanvas.js';
-import {audioRowHeight,audioSectionHeight,audioGroupHeight,visibleAudioLanes,arrangeAudioClips} from '../../studio/audio-timeline-layout.js';
+import {audioRowHeight,audioSectionHeight,visibleAudioLanes,arrangeAudioClips} from '../../studio/audio-timeline-layout.js';
+import {timingLockReason} from '../../studio/timing-lock.js';
 import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type ProAudioLayoutStore} from '../../studio/pro-audio-layout.js';
 
 const amplitudePreference='mh.studio.audio.actualAmplitude';
@@ -144,23 +145,25 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
   const windowEvent=globalThis.window;dragCleanup.current=cancel;windowEvent.addEventListener('pointermove',move);windowEvent.addEventListener('pointerup',up);windowEvent.addEventListener('pointercancel',cancel);windowEvent.addEventListener('keydown',key);windowEvent.addEventListener('blur',cancel);
  };
  let top=audioSectionHeight;
- return <WaveformActualAmplitude.Provider value={actualAmplitude}><div className="studio-pro-audio" ref={area} data-pro-audio="" style={{'--audio-section-height':`${audioSectionHeight}px`,'--audio-group-height':`${audioGroupHeight}px`} as CSSProperties}>
+ return <WaveformActualAmplitude.Provider value={actualAmplitude}><div className="studio-pro-audio" ref={area} data-pro-audio="" style={{'--audio-section-height':`${audioSectionHeight}px`} as CSSProperties}>
   <div className="studio-pro-audio-title"><b>{text('音频')}</b><span>{text('按实际所属组收纳')} · {ids.length}</span>
    <button data-telemetry-id="timeline.audio.compact" type="button" disabled={locked||gesturing||!ids.length} title={text('重新排列全部声音片段，长片段放在上方。只改变显示，不影响声音。')} onClick={()=>store.compact()}>{text('整理音频')}</button>
    <label className="studio-audio-amplitude-option" title={text('按原始电平显示波形；关闭时放大轻声音，便于查看。不改变音量。')}><input data-telemetry-id="timeline.audio.actual-amplitude" type="checkbox" checked={actualAmplitude} onChange={event=>{const value=event.target.checked;setActualAmplitude(value);try{localStorage.setItem(amplitudePreference,String(value));}catch{/* The session setting still applies. */}}}/>{text('实际振幅')}</label>
   </div>
-  {drop&&<p role="status" className="studio-pro-audio-drag-status">{text(drop.reason??(drop.owner?'松开以更改所属组，保留工程时间位置':drop.target?'松开以调整同组顺序':'拖到同组声音名称以排序，拖到其他组标题以移组'))}</p>}
+  {drop&&<p role="status" className="studio-pro-audio-drag-status">{text(drop.reason??(drop.owner?'松开以更改所属组，保留工程时间位置':drop.target?'松开以调整同组顺序':'拖到同组声音名称以排序，拖到左侧其他组名以移组'))}</p>}
   {error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
-  {groups.map(group=>{const closed=folded.has(group.id),unavailable=group.ids.filter(id=>!group.clips.some(clip=>clip.id===id)),laneCount=Math.max(1,group.lanes+Number(unavailable.length>0)),height=audioGroupHeight+(closed?0:laneCount*audioRowHeight),offset=top;top+=height+(!closed&&details&&group.ids.includes(details)?window.detailHeight:0);
-   const visible=closed?[]:visibleAudioLanes(laneCount,offset+audioGroupHeight,window.top,window.bottom,audioRowHeight);
-   return <section key={group.id} data-audio-group={group.id}>
-    <div className="studio-pro-audio-group-title" data-audio-owner={group.id} data-drop-target={drop?.owner===group.id||undefined} data-blocked={drop?.owner===group.id&&Boolean(drop.reason)||undefined}>
-     <button data-telemetry-id="timeline.audio.toggle-group" aria-expanded={!closed} onClick={()=>setFolded(previous=>{const next=new Set(previous);if(closed)next.delete(group.id);else next.add(group.id);return next;})}><span>{closed?'▸':'▾'}</span><strong>{text(group.label)}</strong><small>{group.ids.length}</small></button>
-     <span>{group.loading?text('正在读取音频范围…'):text('拖片段调时间或换行 · 拖名称排序 / 移组')}</span>
-    </div>
-    {!closed&&<div className="studio-pro-audio-lanes" style={{height:laneCount*audioRowHeight}}>
-     {visible.filter(lane=>lane<Math.max(1,group.lanes)).map(lane=><div key={lane} className="studio-timeline-row studio-pro-audio-row" data-audio-lane={lane} style={{position:'absolute',top:lane*audioRowHeight,left:0,right:0,height:audioRowHeight}}>
-      <div className="studio-timeline-heading"><small>{lane===0?text('声音片段'):''}</small></div>
+  {groups.map(group=>{const closed=folded.has(group.id),unavailable=group.ids.filter(id=>!group.clips.some(clip=>clip.id===id)),laneCount=closed?1:Math.max(1,group.lanes+Number(unavailable.length>0)),height=laneCount*audioRowHeight,offset=top;top+=height+(!closed&&details&&group.ids.includes(details)?window.detailHeight:0);
+   const visible=closed?[]:visibleAudioLanes(laneCount,offset,window.top,window.bottom,audioRowHeight),chosen=group.ids.some(id=>selected.includes(id));
+   // One block per owning group: its name heads every lane it needs, like a layer row.
+   return <section key={group.id} className="studio-pro-audio-group" data-audio-group={group.id}>
+    <div className="studio-pro-audio-group-row" style={{height}}>
+     <div className="studio-pro-audio-group-heading" data-audio-owner={group.id} data-selected={chosen||undefined} data-drop-target={drop?.owner===group.id||undefined} data-blocked={drop?.owner===group.id&&Boolean(drop.reason)||undefined} title={text('拖片段调时间或换行 · 拖名称排序 / 移组')}>
+      <button data-telemetry-id="timeline.audio.toggle-group" type="button" aria-expanded={!closed} aria-label={text(closed?'展开{0}':'收起{0}',[text(group.label)])} onClick={()=>setFolded(previous=>{const next=new Set(previous);if(closed)next.delete(group.id);else next.add(group.id);return next;})}>{closed?'▸':'▾'}</button>
+      <span className="studio-pro-audio-group-name"><small>AUDIO</small><b>{text(group.label)}</b><small>{group.loading?text('正在读取音频范围…'):text('{0} 段声音',[group.ids.length])}</small></span>
+     </div>
+     <div className="studio-pro-audio-lanes">
+      {closed?<TimelineTrack className="studio-timeline-lane studio-pro-audio-folded"><TimelineGrid spacing={grid} scroll={geometry.scroll}/><small>{text('已收起 · {0} 段声音',[group.ids.length])}</small></TimelineTrack>
+      :visible.filter(lane=>lane<Math.max(1,group.lanes)).map(lane=><div key={lane} className="studio-pro-audio-row" data-audio-lane={lane} style={{position:'absolute',top:lane*audioRowHeight,left:0,right:0,height:audioRowHeight}}>
       <TimelineTrack className="studio-timeline-lane">
        <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
        {group.clips.filter(clip=>clip.lane===lane&&clip.end*geometry.pixelsPerSecond>geometry.scroll&&clip.start*geometry.pixelsPerSecond<geometry.scroll+geometry.width).map(clip=>{
@@ -170,9 +173,8 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
         const video=stable.instances[clip.id]?.linkedVideo?owners.get(clip.id):undefined,videoRange=video?ranges.get(video):undefined,videoName=video?names.get(video)??video:'';
         const target=video??clip.id,editable=video?Boolean(videoRange?.editable):range.editable,disabled=locked||pending||!editable;
         const occurrence=video?undefined:{...range,intervals:undefined,start:clip.start,end:clip.end,visibleStart:clip.start,visibleEnd:clip.end};
-        const binding=!video?'':editable?text('与视频「{0}」绑定：拖动会同步调整这段视频的时间。只想调整声音？右键选择“分离视频原声”。',[videoName])
-         :video===stable.rootInstanceId?text('与视频「{0}」绑定。这段视频是工程根图层，时间跟随整个工程，不能在时间线上拖动。',[videoName])
-         :text('与视频「{0}」绑定。这段视频的时间由创作代码固定，不能在时间线上拖动；可修改创作代码中的时间设置，或右键选择“分离视频原声”后单独调整声音。',[videoName]);
+        const lock=editable?undefined:timingLockReason(stable,schema,clip.id);
+        const binding=lock?text(lock.message,lock.values):video?text('与视频「{0}」绑定：拖动会同步调整这段视频的时间。只想调整声音？右键选择“分离视频原声”。',[videoName]):'';
         const link=video&&editable&&!locked&&linkVideo?{onPointerEnter:()=>linkVideo(clip.id),onPointerLeave:()=>linkVideo(undefined),onPointerDownCapture:(event:ReactPointerEvent)=>{if(event.button===0)linkVideo(clip.id,true);}}:undefined;
         return <div key={`${clip.id}:${clip.occurrence}`} data-timeline-instance={clip.id} data-audio-clip-id={clip.id} data-audio-occurrence={clip.occurrence} data-linked-video={video} {...link}>
          <AudioClip view={geometry} startTime={clip.start} endTime={clip.end} data-selected={chosen||undefined} data-locked={disabled||undefined} data-dragging={dragging&&chosen||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s${binding?`\n${binding}`:''}`} contentClassName="studio-pro-audio-clip-content"
@@ -181,7 +183,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
           end={{'aria-label':video?text('调整视频{0}结束时间',[videoName]):text('调整{0}结束时间',[clip.label]),disabled,...handlers(target,'end',occurrence,clip.id)}}>
           <div className="studio-pro-audio-wave" style={{width:geometry.width}}>{renderAudio?.(clip.id,geometry)}</div>
           <div className="studio-pro-audio-clip-tools">
-           <button data-telemetry-id="timeline.audio.select" className="studio-pro-audio-name" data-audio-name={clip.id} data-sort-target={drop?.target===clip.id||undefined} disabled={locked||pending} title={text('拖动名称可排序；拖到其他组标题可更改所属组')} onPointerDown={event=>beginName(event,clip.id)} onClick={()=>select?.(clip.id)}>{clip.label}</button>
+           <button data-telemetry-id="timeline.audio.select" className="studio-pro-audio-name" data-audio-name={clip.id} data-sort-target={drop?.target===clip.id||undefined} disabled={locked||pending} title={text('拖动名称可排序；拖到左侧其他组名可更改所属组')} onPointerDown={event=>beginName(event,clip.id)} onClick={()=>select?.(clip.id)}>{clip.label}</button>
            <button data-telemetry-id="timeline.audio.mute" aria-label={text('静音{0}',[clip.label])} aria-pressed={mute?.muted??false} title={!mute?text('这段声音未开放静音控制'):mute.readOnly?text('静音由创作代码控制'):undefined} disabled={locked||!toggleMuted||!mute||mute.readOnly} onClick={()=>toggleMuted?.(clip.id)}>M</button>
            <button data-telemetry-id="timeline.audio.solo" aria-label={text('独奏{0}',[clip.label])} aria-pressed={soloIds?.has(clip.id)??false} disabled={locked||!toggleSolo} onClick={()=>toggleSolo?.(clip.id)}>S</button>
            <button data-telemetry-id="timeline.audio.details" aria-label={text('查看{0}的属性和关键帧',[clip.label])} aria-expanded={details===clip.id} onClick={()=>{select?.(clip.id);setDetails(details===clip.id?undefined:clip.id);}}>◇</button>
@@ -191,10 +193,11 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
        })}
       </TimelineTrack>
      </div>)}
-     {visible.includes(group.lanes)&&unavailable.length>0&&<div className="studio-pro-audio-unavailable" style={{top:group.lanes*audioRowHeight}}>
+     {!closed&&visible.includes(group.lanes)&&unavailable.length>0&&<div className="studio-pro-audio-unavailable" style={{top:group.lanes*audioRowHeight}}>
       {unavailable.map(id=><button data-telemetry-id="timeline.audio.unavailable-details" key={id} type="button" title={text('查看声音属性和关键帧')} onClick={()=>{select?.(id);setDetails(id);}}>{names.get(id)??id}<small>{model.errors.has(id)?text('读取失败：{0}',[model.errors.get(id)!]):text(group.loading?'读取播放范围…':'当前没有可播放范围，或素材信息暂不可用')}</small></button>)}
      </div>}
-    </div>}
+     </div>
+    </div>
     {!closed&&details&&group.ids.includes(details)&&<div className="studio-pro-audio-details">{renderDetails(details)}</div>}
    </section>;
   })}

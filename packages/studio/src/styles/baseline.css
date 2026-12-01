@@ -74,7 +74,7 @@
  .studio-timeline-label-resizer{position:relative;overflow:visible}
  .studio-layer-drag-handle{display:grid;place-items:center;flex:none;width:21.6px;height:32.4px;padding:0;border:0;border-radius:0;background:transparent;color:var(--studio-muted);cursor:grab;touch-action:none;font-size:15.552px}
  .studio-layer-drag-handle:active{cursor:grabbing;transform:none}
- .studio-timeline-row[data-selected]{background:var(--studio-selected-row);box-shadow:inset 2px 0 var(--studio-primary)}
+ .studio-timeline-row[data-selected]{background:var(--studio-selected-row)}
  .studio-timeline-lane{min-height:46px}
  .studio-timeline-key{top:14px;color:var(--studio-key-color);font-size:11px}
  .studio-timeline-tick{color:var(--studio-muted);border-color:var(--studio-track-edge);font-size:9.072px}
@@ -333,7 +333,7 @@
  .studio-timeline-track-area{display:flex;flex-direction:column;min-height:calc(var(--timeline-viewport-height,220px) - 13px)}
  .studio-timeline-surfaces{flex:1 0 auto;display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);align-items:start}
  .studio-timeline-tracks{grid-column:1/-1;grid-row:1;min-width:0}
- .studio-timeline-curve-surface{grid-column:2;grid-row:1;position:sticky;align-self:stretch;top:32px;margin-top:32px;contain:size;max-height:calc(var(--timeline-viewport-height,220px) - 45px);min-height:80px;min-width:0;z-index:2}
+ .studio-timeline-curve-surface{grid-column:2;grid-row:1;position:sticky;align-self:stretch;top:32px;margin-top:0;contain:size;max-height:calc(var(--timeline-viewport-height,220px) - 45px);min-height:80px;min-width:0;z-index:2}
  .studio-timeline[data-curve-mode] .studio-timeline-surfaces :is(.studio-timeline-lane,.studio-timeline-retime){visibility:hidden;pointer-events:none}
  .studio-timeline[data-curve-mode] .studio-timeline-surfaces .studio-timeline-track-heading{grid-template-columns:12px 21.6px minmax(0,1fr) 23.76px}
  .studio-timeline[data-curve-mode] .studio-timeline-surfaces .studio-timeline-row[data-property-row]>.studio-timeline-track-heading{grid-template-columns:12px minmax(0,1fr);gap:8px}

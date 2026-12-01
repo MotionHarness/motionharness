@@ -32,7 +32,8 @@ it('mounts individual visible lanes within a large group, retains scroll extent 
  await waitFor(()=>expect(ui.container.querySelectorAll('.studio-pro-audio-row').length).toBeLessThan(8));
  expect(ui.container.querySelectorAll('[data-audio-clip-id]').length).toBeGreaterThan(0);
  expect(new Set(renderAudio.mock.calls.map(call=>call[0])).size).toBeLessThan(8);
- expect((ui.container.querySelector('.studio-pro-audio-lanes') as HTMLElement).style.height).toBe('4700px');
+ // The group's heading spans every lane, so the group row carries the full extent.
+ expect((ui.container.querySelector('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('4700px');
  scroll=2400;fireEvent.scroll(ui.container.querySelector('[data-scroll-host]')!);
  await waitFor(()=>expect(ui.container.querySelector('[data-audio-lane="0"]')).toBeNull());
  expect(ui.container.querySelector('[data-audio-lane="50"]')).toBeTruthy();
@@ -132,4 +133,26 @@ it('shows why a sound could not be read, instead of a generic notice',async()=>{
   return {ui,sound:fixture.sound};})();
  await waitFor(()=>expect(ui.container.textContent).toContain('读取失败：Audio stream 1 is unavailable'));
  expect(ui.container.querySelector(`[data-audio-clip-id="${sound}"]`)).toBeNull();
+});
+
+it('heads each audio group with one heading spanning its lanes, marked while one of its sounds is selected',async()=>{
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+ const fixture=linkedVideo(true),props={document:fixture.document,schema:fixture.schema,composition:fixture.composition,geometry:{width:1000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),
+  resources:{} as CompositionResources,grid:100,ranges:compositionTimeRanges(fixture.document,fixture.schema),dragging:false,locked:false,time:0,renderDetails:()=>null};
+ const ui=render(<ProAudioTimeline {...props} selected={[]}/>);
+ await waitFor(()=>expect(ui.container.querySelector(`[data-audio-clip-id="${fixture.sound}"]`)).toBeTruthy());
+ const heading=ui.container.querySelector<HTMLElement>(`[data-audio-owner="${fixture.video}"]`)!;
+ // No separate title bar: the group's name sits in the heading column beside its lane.
+ expect(heading.closest('.studio-pro-audio-group-row')?.querySelector('[data-audio-lane="0"]')).toBeTruthy();
+ expect(heading.textContent).toContain('Founder');expect(heading.textContent).toContain('1 段声音');
+ expect(ui.container.querySelectorAll('.studio-pro-audio-row .studio-timeline-heading')).toHaveLength(0);
+ expect(heading.hasAttribute('data-selected')).toBe(false);
+ ui.rerender(<ProAudioTimeline {...props} selected={[fixture.sound]}/>);
+ expect(heading.hasAttribute('data-selected')).toBe(true);
+ expect(ui.container.querySelector(`[data-audio-clip-id="${fixture.sound}"] [data-slot="audio-clip"]`)?.hasAttribute('data-selected')).toBe(true);
+ // Folding keeps a single row for the group.
+ fireEvent.click(heading.querySelector('button')!);
+ expect(ui.container.querySelector('.studio-pro-audio-folded')?.textContent).toBe('已收起 · 1 段声音');
+ expect((heading.closest('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('47px');
 });

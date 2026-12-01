@@ -231,7 +231,7 @@
  .studio-timeline-heading>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
  .studio-timeline-heading>small{color:var(--studio-muted);font-size:10px;}
  .studio-timeline-row{border-bottom:1px solid var(--studio-border);}
- .studio-timeline-row[data-selected]{background:var(--studio-segment);box-shadow:inset 3px 0 var(--studio-primary);}
+ .studio-timeline-row[data-selected]{background:var(--studio-segment);}
  .studio-timeline-lane{position:relative;min-height:32px;overflow:hidden;touch-action:none;}
  /* The sticky ruler owns the head. Its top 11px stay above the marker lane,
     including when a marker and the playhead share a frame. */

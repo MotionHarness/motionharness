@@ -137,17 +137,22 @@
  .studio-pro-audio-title{height:var(--audio-section-height);display:flex;align-items:center;gap:16px;padding:0 12px;border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-title>b{font-size:11px;color:var(--studio-orange);font-weight:500;letter-spacing:.12em}
  .studio-pro-audio-title>span{font-size:10px;color:var(--studio-muted)}
- .studio-pro-audio-group-title{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);height:var(--audio-group-height);border-bottom:1px solid var(--audio-row-edge);background:var(--studio-panel)}
- .studio-pro-audio-group-title>button{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-right:1px solid var(--studio-border);background:transparent;color:var(--studio-ink);cursor:pointer;overflow:hidden}
- .studio-pro-audio-group-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:500}
- .studio-pro-audio-group-title small{margin-left:auto;font:10px var(--studio-mono);color:var(--studio-muted)}
- .studio-pro-audio-group-title>span{align-self:center;padding-left:10px;font-size:9px;color:var(--studio-muted)}
- .studio-pro-audio-group-title[data-drop-target]{background:rgb(255 106 26 / .13);outline:1px solid var(--studio-orange);outline-offset:-1px}
- .studio-pro-audio-group-title[data-blocked]{opacity:.65;outline-style:dashed}
+ /* One block per owning group: its heading spans every lane the group needs. */
+ .studio-pro-audio-group-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:content-box;border-bottom:1px solid var(--studio-border)}
+ .studio-pro-audio-group-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 4px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
+ .studio-pro-audio-group-heading[data-selected]{background:var(--studio-selected-row)}
+ .studio-pro-audio-group-heading>button{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--studio-muted);cursor:pointer;font-size:10px}
+ .studio-pro-audio-group-name{display:grid;min-width:0;line-height:1.25}
+ .studio-pro-audio-group-name>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-title);font-size:12px;font-weight:600}
+ .studio-pro-audio-group-name>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--studio-muted);font-size:10px}
+ .studio-pro-audio-group-name>small:first-child{font:9px var(--studio-mono);letter-spacing:.08em}
+ .studio-pro-audio-group-heading[data-drop-target]{background:rgb(255 106 26 / .13);outline:1px solid var(--studio-orange);outline-offset:-1px}
+ .studio-pro-audio-group-heading[data-blocked]{opacity:.65;outline-style:dashed}
  .studio-pro-audio-lanes{position:relative;min-width:0}
- .studio-pro-audio .studio-pro-audio-row{box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
- .studio-pro-audio .studio-pro-audio-row::after{display:none}
- .studio-pro-audio-row>.studio-timeline-heading,.studio-pro-audio-row>.studio-timeline-lane{height:100%;min-height:0}
+ .studio-pro-audio-row{box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
+ .studio-pro-audio-row:last-child{border-bottom:0}
+ .studio-pro-audio-row>.studio-timeline-lane,.studio-pro-audio-folded{height:100%;min-height:0}
+ .studio-pro-audio-folded>small{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--studio-muted);font-size:10px;pointer-events:none}
  .studio-pro-audio-wave{position:absolute;left:calc(-1 * var(--audio-clip-left));top:0;height:100%;pointer-events:none}
  .studio-pro-audio-clip-tools{display:flex;gap:3px;align-items:flex-start;position:relative;height:18px;max-width:100%;padding:3px 7px 0;pointer-events:none}
  .studio-pro-audio-clip-tools>button{flex:none;pointer-events:auto;border:0;background:var(--studio-panel);color:var(--studio-muted);font:10px/12px var(--studio-mono);border-radius:2px;padding:0 3px;height:14px;cursor:pointer}
@@ -169,7 +174,7 @@
  .studio-standard-audio-pending{flex:none;color:var(--studio-orange);font-size:10px;line-height:18px;white-space:nowrap;padding:0 4px}
 }
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- .studio-pro-audio-unavailable{position:absolute;left:calc(var(--timeline-heading-width) + 8px);right:8px;display:flex;gap:6px;height:42px;align-items:center;overflow:auto}
+ .studio-pro-audio-unavailable{position:absolute;left:8px;right:8px;display:flex;gap:6px;height:42px;align-items:center;overflow:auto}
  .studio-pro-audio-unavailable>button{flex:none;display:flex;gap:6px;align-items:center;background:var(--studio-panel);border:1px solid var(--studio-border);border-radius:3px;padding:4px 6px;color:var(--studio-ink);font-size:10px;cursor:pointer}
  .studio-pro-audio-unavailable small{color:var(--studio-muted);font-size:9px}
 }
