@@ -183,3 +183,18 @@ it('leaves the loading state when original decoding stalls',async()=>{
   await vi.advanceTimersByTimeAsync(50);expect(entry.read().status).toBe('error');expect(entry.read().error).toContain('timed out');cache.dispose();
  }finally{vi.useRealTimers();}
 });
+it('places an edited clip synchronously once its source length is known, and keeps the last placement while a dynamic clock recomputes',async()=>{
+ const input=fixture(),samples=new Float32Array(2000).fill(.5),buffer={sampleRate:1000,duration:2,length:2000,numberOfChannels:1,getChannelData:()=>samples} as unknown as AudioBuffer;
+ const cache=createAudioWaveformCache({prepare:async()=>{},audio:async()=>buffer} as unknown as CompositionResources);
+ const initial=cache.ranges(input),off=initial.subscribe(()=>{});
+ await vi.waitFor(()=>expect(initial.read().status).toBe('ready'));off();
+ // A trim gesture creates a new document every frame. Its placement must be
+ // readable during that render, before any subscription runs.
+ const trimmed=structuredClone(input.document);trimmed.instances[input.instanceId].timing.start=.5;
+ const placed=cache.ranges({...input,document:trimmed}).read();
+ expect(placed.status).toBe('ready');expect(placed.intervals?.[0].start).toBeCloseTo(.5);
+ const dynamic=structuredClone(trimmed);dynamic.instances[input.instanceId].tracks.playbackRate={keyframes:[{id:'a',time:0,value:1,easing:'linear'},{id:'b',time:1,value:.5,easing:'linear'}]};
+ const pending=cache.ranges({...input,document:dynamic}).read();
+ expect(pending.status).toBe('pending');expect(pending.intervals).toEqual(placed.intervals);
+ cache.dispose();
+});

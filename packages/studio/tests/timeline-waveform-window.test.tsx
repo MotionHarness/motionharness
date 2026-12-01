@@ -65,3 +65,21 @@ it('keeps a whole-track cache through panning, zoom, annotations and row remount
  expect(ui.container.querySelector('canvas')?.dataset.waveformStatus).toBe('ready');expect(audio).toHaveBeenCalledTimes(1);
  disposeAudioWaveforms(resources);
 });
+it('keeps drawing the last waveform while a trimmed clip with fades recomputes',async()=>{
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke(){}} as unknown as CanvasRenderingContext2D);
+ const sound=defineAudioComponent({id:'trimmed-wave',asset:{$asset:'c'.repeat(64),kind:'audio',name:'voice.wav'}});
+ const root=defineComponent({id:'trimmed-wave-root',parameters:{sound:field.component({label:'Sound',component:sound,timing:{start:1,duration:2}})},component:()=>null});
+ const composition=defineComposition({id:'trimmed-wave',component:root,width:300,height:100,duration:5,fps:30}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
+ const id=(document.instances[document.rootInstanceId].values.sound as {$instance:string}).$instance,samples=new Float32Array(2000).fill(.5);
+ document.instances[id].values.fadeIn=.2;
+ const resources={prepare:async()=>{},audio:async()=>({sampleRate:1000,duration:2,length:2000,numberOfChannels:1,getChannelData:()=>samples} as unknown as AudioBuffer)} as unknown as CompositionResources;
+ const props={document,schema,instanceId:id,resources,composition,view:{scroll:0,width:300,pixelsPerSecond:100}},ui=render(<AudioWaveform {...props}/>);
+ const canvas=()=>ui.container.querySelector('canvas')!;
+ await waitFor(()=>expect(canvas().dataset.waveformStatus).toBe('ready'));
+ const trimmed=structuredClone(document);trimmed.instances[id].timing={...trimmed.instances[id].timing,duration:1.5};
+ ui.rerender(<AudioWaveform {...props} document={trimmed}/>);
+ expect(canvas().dataset.waveformStatus).toBe('pending');
+ expect(canvas().style.visibility).toBe('visible');expect(ui.queryByText('波形加载中…')).toBeNull();
+ await waitFor(()=>expect(canvas().dataset.waveformStatus).toBe('ready'));
+ disposeAudioWaveforms(resources);
+});

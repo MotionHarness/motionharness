@@ -1,4 +1,4 @@
-import {useContext,useMemo,useSyncExternalStore} from 'react';
+import {useContext,useMemo,useRef,useSyncExternalStore} from 'react';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
@@ -12,6 +12,8 @@ import {audioWaveformCache} from '../../studio/audio-waveform-cache.js';
 import {sourceWaveformPeak,type DisplayAudioWaveform} from '../../studio/audio-waveform-computation.js';
 import type {WaveformPriority} from '../../studio/waveform-task-queue.js';
 
+type Drawn={instanceId:string;reader:WaveformReader;sourcePeak:number;gain:number;range?:{start:number;end:number}};
+
 /** Pro retains its real source clock and mapped peak cache behind the same
  * envelope renderer used by Standard. Navigation can translate a padded canvas. */
 export function AudioWaveform({document,schema,instanceId,resources,composition,view,priority='visible'}:{document:CompositionDocument;schema:CompositionSchema;instanceId:string;resources:CompositionResources;composition:AuthorComputed|undefined;view:TimelineGeometry;priority?:WaveformPriority}){
@@ -23,13 +25,17 @@ export function AudioWaveform({document,schema,instanceId,resources,composition,
  const subscribe=useMemo(()=>(listener:()=>void)=>entry.subscribe(listener,priority,{start,end,width}),[entry,priority,left,width,view.pixelsPerSecond]),read=useMemo(()=>entry.read.bind(entry),[entry]);
  const snapshot=useSyncExternalStore(subscribe,read,read),data=snapshot.waveform??snapshot.preview;
  const reader=useMemo<WaveformReader|undefined>(()=>snapshot.source?createAudioWaveformReader(document,schema,instanceId,snapshot.source.waveform,snapshot.source.buffer,composition,snapshot.source.mediaDuration):data?(a,b,columns)=>readAudioWaveform(data,a,b,columns):undefined,[snapshot.source,entry,data]);
- const sourcePeak=snapshot.source?sourceWaveformPeak(snapshot.source.waveform):(data as DisplayAudioWaveform|undefined)?.sourcePeak??1;
- const range=snapshot.range??data,visible=Boolean(range&&range.end>start&&range.start<end);
+ // Each edit or gesture frame is a new cache entry. Until its first result
+ // arrives, keep drawing the last one instead of blanking the clip.
+ const shown=useRef<Drawn|undefined>(undefined);
+ if(reader)shown.current={instanceId,reader,sourcePeak:snapshot.source?sourceWaveformPeak(snapshot.source.waveform):(data as DisplayAudioWaveform|undefined)?.sourcePeak??1,gain:snapshot.gain,range:snapshot.range??data};
+ else if(snapshot.status==='error'||shown.current?.instanceId!==instanceId)shown.current=undefined;
+ const drawn=shown.current,range=drawn?.range,visible=Boolean(range&&range.end>start&&range.start<end);
  return <>
-  <WaveformCanvas reader={visible?reader:undefined} start={start} pixelsPerSecond={view.pixelsPerSecond} width={width} sourcePeak={sourcePeak} actualAmplitude={actualAmplitude} gain={snapshot.gain}
+  <WaveformCanvas reader={visible?drawn?.reader:undefined} start={start} pixelsPerSecond={view.pixelsPerSecond} width={width} sourcePeak={drawn?.sourcePeak??1} actualAmplitude={actualAmplitude} gain={drawn?.gain??snapshot.gain}
    data-audio-waveform={instanceId} data-waveform-status={snapshot.status} data-waveform-backend={snapshot.backend} data-waveform-kind={snapshot.source?'source':'mapped'} aria-label={text('声音波形')}
    style={{position:'absolute',left:0,top:'50%',transform:`translate3d(${left-view.scroll}px,-50%,0)`,width,height:'100%',pointerEvents:'none',visibility:visible?'visible':'hidden'}}/>
   {snapshot.status==='error'&&<span style={{position:'absolute',inset:4,fontSize:10,pointerEvents:'none'}} title={snapshot.error}>{text('波形暂不可用')}</span>}
-  {snapshot.status==='pending'&&!data&&!snapshot.source&&<span style={{position:'absolute',inset:4,fontSize:10,pointerEvents:'none',opacity:.6}}>{text('波形加载中…')}</span>}
+  {snapshot.status==='pending'&&!drawn&&<span style={{position:'absolute',inset:4,fontSize:10,pointerEvents:'none',opacity:.6}}>{text('波形加载中…')}</span>}
  </>;
 }

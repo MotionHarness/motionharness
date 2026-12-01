@@ -50,6 +50,9 @@ type Compute=(work:WaveformWork,composition:AuthorComputed|undefined,signal:Abor
  * queue. Original-media work survives row unmounts and constant gain/rate edits. */
 export function createAudioWaveformCache(resources:CompositionResources,options:{compute?:Compute;byteBudget?:number;concurrency?:number;timeoutMs?:number}={}){
  const entries=new Map<string,Entry>(),latest=new Map<string,Entry>(),sources=new Map<string,SourceEntry>(),workerSources=new Set<string>(),sourceWork=new Map<string,Promise<AudioBuffer>>();
+ // Decoded lengths outlive evicted samples, so a fixed source clock can place
+ // an edited clip synchronously instead of waiting for decoding again.
+ const lengths=new Map<string,{mediaDuration:number;audioDuration:number}>();
  const ranges=new Map<string,RangeEntry>();
  const jobs=new Map<number,{preview?:(data:MappedAudioWaveform)=>void;resolve(data:MappedAudioWaveform|AudioSourceWaveform):void;reject(error:unknown):void}>();
  const budget=options.byteBudget??128*1024*1024,queue=createWaveformTaskQueue(options);
@@ -123,7 +126,9 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
    }
    return buffer;
   })().finally(()=>{if(sourceWork.get(key)===pending)sourceWork.delete(key);});if(active)sourceWork.set(key,pending);}
-  const buffer=await pending;signal.throwIfAborted();return buffer;
+  const buffer=await pending;
+  lengths.set(key,{mediaDuration:resources.mediaDuration?.(dep.reference)??buffer.duration,audioDuration:buffer.duration});
+  signal.throwIfAborted();return buffer;
  }
  function workerRequest<T extends MappedAudioWaveform|AudioSourceWaveform>(active:Worker,dep:Dependency,signal:AbortSignal,work?:WaveformWork,preview?:(data:MappedAudioWaveform)=>void):Promise<T>{
   return new Promise((resolve,reject)=>{
@@ -193,7 +198,13 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
   ranges(input:Input):AudioRangeEntry{
    if(disposed)throw new Error('Waveform cache is closed');
    const dep=dependency(input),hit=ranges.get(input.instanceId);if(hit?.dependency===dep.key&&hit.composition===input.composition)return hit;
-   let snapshot:AudioRangeSnapshot={status:'pending'};
+   // Timing edits and gesture previews create a new key on every frame. A fixed
+   // source clock is placed synchronously; otherwise the previous placement stays
+   // on screen until the new one is ready, so a clip never drops out mid-edit.
+   const length=lengths.get(sourceKey(dep));let fixed:AudioPlaybackInterval[]|undefined;
+   if(length)try{fixed=staticAudioPlaybackIntervals(input.document,input.schema,input.instanceId,length,input.composition);}catch{fixed=undefined;}
+   const previous=hit?.read().intervals;
+   let snapshot:AudioRangeSnapshot=fixed?{status:'ready',intervals:fixed}:{status:'pending',intervals:previous};
    const listeners=new Set<()=>void>();
    const range:RangeEntry={instanceId:input.instanceId,dependency:dep.key,composition:input.composition,listeners,read:()=>snapshot,subscribe(listener){
     listeners.add(listener);
@@ -251,7 +262,7 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
     range.stop?.();ranges.delete(key);
    }
   },
-  dispose(){if(disposed)return;disposed=true;for(const range of ranges.values())range.stop?.();ranges.clear();for(const entry of entries.values())entry.abort.abort();for(const source of sources.values())source.abort.abort();queue.dispose();workerReady?.reject(new DOMException('Waveform cache closed','AbortError'));workerReady=undefined;worker?.terminate();worker=undefined;entries.clear();latest.clear();sources.clear();jobs.clear();sourceWork.clear();workerSources.clear();},
+  dispose(){if(disposed)return;disposed=true;for(const range of ranges.values())range.stop?.();ranges.clear();for(const entry of entries.values())entry.abort.abort();for(const source of sources.values())source.abort.abort();queue.dispose();workerReady?.reject(new DOMException('Waveform cache closed','AbortError'));workerReady=undefined;worker?.terminate();worker=undefined;entries.clear();latest.clear();sources.clear();lengths.clear();jobs.clear();sourceWork.clear();workerSources.clear();},
  };
  return cache;
 }
