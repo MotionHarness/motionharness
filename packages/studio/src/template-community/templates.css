@@ -31,12 +31,9 @@
   min-width: 0;
   color: var(--hub-ink);
   color-scheme: dark;
-  background:
-    radial-gradient(ellipse 60% 340px at 76% 0, #ffffff08, transparent),
-    linear-gradient(90deg, #ffffff04 1px, transparent 1px) 0 0 / 48px 48px,
-    linear-gradient(#ffffff04 1px, transparent 1px) 0 0 / 48px 48px,
-    var(--hub-bg);
 }
+/* The page root paints the colour; the page's own PageBackground (threads or grid) sits above it, under the content. */
+.website.site-page.hub-website { background: var(--hub-bg); isolation: isolate; }
 .hub-website { min-height: 100dvh; }
 .mh-hub-studio { flex: 1; }
 .hub-wordmark {

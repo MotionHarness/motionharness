@@ -21,7 +21,8 @@ const materials = await readFile(resolve(root, "src/styles/materials.css"), "utf
 const corners = await readFile(resolve(root, "src/styles/corners.css"), "utf8");
 const backdrops = await readFile(resolve(root, "src/styles/backdrops.css"), "utf8");
 const marker = await readFile(resolve(root, "src/styles/marker.css"), "utf8");
+const pageBackground = await readFile(resolve(root, "src/styles/page-background.css"), "utf8");
 const timeline = await readFile(resolve(root, "src/styles/timeline.css"), "utf8");
 // No global preflight: styles stop at an authored MotionHarness scene boundary.
-await writeFile(resolve(root, "dist/styles.css"), `@scope ([data-mh-ui]) to ([data-mh-scene]) {\n${css.replaceAll(":root,:host", ":scope")}\n}\n${tokens}\n${controls}\n${forms}\n${surfaces}\n${materials}\n${corners}\n${backdrops}\n${marker}\n${timeline}`);
+await writeFile(resolve(root, "dist/styles.css"), `@scope ([data-mh-ui]) to ([data-mh-scene]) {\n${css.replaceAll(":root,:host", ":scope")}\n}\n${tokens}\n${controls}\n${forms}\n${surfaces}\n${materials}\n${corners}\n${backdrops}\n${pageBackground}\n${marker}\n${timeline}`);
 await rm(temporary);

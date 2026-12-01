@@ -8,6 +8,7 @@ import { Button } from '@motionharness/ui/button';
 import { ButtonGroup } from '@motionharness/ui/button-group';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import { LanguageMenu } from '@motionharness/ui/language-menu';
+import { PageBackground } from '@motionharness/ui/page-background';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/styles.css';
 import '@motionharness/studio/template-community.css';
@@ -20,7 +21,6 @@ import {
 } from './studio-home-client.js';
 import { Publishing } from './studio-home-publish.js';
 import { RecentProjectsSection } from './studio-home-recent.js';
-import { HomeSilkBackdrop } from './studio-home-backdrop.js';
 import { StudioSubmissionsPage } from './studio-home-submissions.js';
 import { CloudReview } from './studio-home-cloud.js';
 import { StudioHubAccount } from './studio-hub-account.js';
@@ -297,7 +297,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const motionHub = enabled && tab !== 'home';
   useEffect(() => { document.title = motionHub ? 'Motion Hub' : 'MotionHarness Studio'; }, [motionHub]);
   return <StudioChrome className="mh-home">
-    {tab === 'home' && <HomeSilkBackdrop/>}
+    {/* Template pages draw the threads; share & review is a workbench, on the grid. */}
+    <PageBackground pattern={tab === 'cloud' ? 'grid' : 'threads'}/>
     <header className="home-top"><div className="home-top-inner">
       <button data-telemetry-id="studio.home.wordmark" type="button" className="home-wordmark" aria-label="MotionHarness Studio" onClick={()=>switchTab('home')}>
         <StudioMark className="home-brand-mark"/>

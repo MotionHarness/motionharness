@@ -20,3 +20,11 @@ it("ships the current skin by default and excludes archived material styles", ()
   expect(css).not.toContain("Georgia");
   expect(css).toContain("mh-ui-dialog-unfold");
 });
+
+it('ships the page background styles outside the UI scope',()=>{
+ const css=readFileSync(fileURLToPath(new URL("../dist/styles.css", import.meta.url)), "utf8");
+ const scoped=css.slice(0,css.indexOf('\n}\n'));
+ expect(scoped).not.toContain('[data-slot="page-background"]');
+ expect(css).toContain('[data-slot="page-background"]{position:fixed;inset:0;z-index:-1');
+ expect(css).toContain('[data-slot="threads-pulses"]');
+});

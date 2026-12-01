@@ -41,6 +41,7 @@
     "./help": {"types": "./dist/components/help.d.ts", "import": "./dist/components/help.js"},
     "./glass": {"types": "./dist/components/glass.d.ts", "import": "./dist/components/glass.js"},
     "./decoration": {"types": "./dist/components/decoration.d.ts", "import": "./dist/components/decoration.js"},
+    "./page-background": {"types": "./dist/components/page-background.d.ts", "import": "./dist/components/page-background.js"},
     "./marker": {"types": "./dist/components/marker.d.ts", "import": "./dist/components/marker.js"},
     "./timeline": {"types": "./dist/components/timeline.d.ts", "import": "./dist/components/timeline.js"},
     "./audio-clip": {"types": "./dist/components/audio-clip.d.ts", "import": "./dist/components/audio-clip.js"},

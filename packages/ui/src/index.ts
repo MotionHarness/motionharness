@@ -29,6 +29,7 @@ export * from "./components/action-bar.js";
 export * from "./components/help.js";
 export * from "./components/glass.js";
 export * from "./components/decoration.js";
+export * from "./components/page-background.js";
 export * from "./components/marker.js";
 export * from "./components/timeline.js";
 export * from "./components/audio-clip.js";
