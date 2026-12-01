@@ -7,9 +7,9 @@ import type {CompositionResources} from '@motionharness/core/composition-resourc
 import {ProAudioTimeline} from '../src/components/timeline/ProAudioTimeline.js';
 import {createProAudioLayout} from '../src/studio/pro-audio-layout.js';
 
-const intervals=vi.hoisted(()=>new Map<string,{start:number;end:number}[]>());
+const intervals=vi.hoisted(()=>new Map<string,{start:number;end:number}[]|Error>());
 vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({ranges:({instanceId}:{instanceId:string})=>({
- read:()=>({status:'ready',intervals:intervals.get(instanceId)??[{start:0,end:2}]}),subscribe:()=>()=>{},
+ read:()=>{const value=intervals.get(instanceId);return value instanceof Error?{status:'error',error:value.message}:{status:'ready',intervals:value??[{start:0,end:2}]};},subscribe:()=>()=>{},
 })})}));
 afterEach(()=>intervals.clear());
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -121,4 +121,15 @@ it('explains a bound sound whose video timing is fixed by code instead of silent
  expect(clip.querySelector('[title]')?.getAttribute('title')).toContain('这段视频的时间由创作代码固定');
  expect((ui.getByRole('button',{name:'调整视频Founder结束时间'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.pointerOver(clip);expect(linkVideo).not.toHaveBeenCalled();
+});
+
+it('shows why a sound could not be read, instead of a generic notice',async()=>{
+ const {ui,sound}=(()=>{const fixture=linkedVideo(true);intervals.set(fixture.sound,new Error('Audio stream 1 is unavailable'));
+  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+  const ui=render(<ProAudioTimeline document={fixture.document} schema={fixture.schema} composition={fixture.composition} geometry={{width:1000,scroll:0,pixelsPerSecond:100}} handlers={()=>({onPointerDown(){},onClick(){},onKeyDown(){}})}
+   resources={{} as CompositionResources} grid={100} ranges={compositionTimeRanges(fixture.document,fixture.schema)} dragging={false} locked={false} time={0} selected={[]} renderDetails={()=>null}/>);
+  return {ui,sound:fixture.sound};})();
+ await waitFor(()=>expect(ui.container.textContent).toContain('读取失败：Audio stream 1 is unavailable'));
+ expect(ui.container.querySelector(`[data-audio-clip-id="${sound}"]`)).toBeNull();
 });

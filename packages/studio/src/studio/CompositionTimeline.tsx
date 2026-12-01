@@ -24,7 +24,7 @@ import {PointerMenu} from '../components/common/PointerMenu.js';
 import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown-menu';
 import {InstanceContextMenu,type InstanceMenuTarget} from '../components/layers/InstanceContextMenu.js';
 import {keyframeTrackIdentity,sameKeyframe} from './keyframe-index.js';
-import { TimelineRowsView, PlayheadPosition, type TimelineRowActions } from '../components/timeline/TimelineRow.js';
+import { TimelineRowsView, PlayheadPosition, TimelinePlayheadLayer, type TimelineRowActions } from '../components/timeline/TimelineRow.js';
 import { useTimelineNavigation } from "./useTimelineNavigation.js";
 import { useTimelineGestures } from './useTimelineGestures.js';
 import { useTimelineRanges, type TimelineGeometry } from '../components/timeline/TimelineRanges.js';
@@ -677,7 +677,8 @@ export function CompositionTimeline({
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
           dropAfter={false} ranges={shownRanges} rangeMove={rangeMove} rangeDisabled={commitPending||timing.pending||!commitTiming} rangeSelectionDisabled={commitPending||timing.pending} keysDisabled={timing.pending||timing.active||Boolean(previewDocument)}
-          renderRetime={renderRetime} renderInstanceMarkers={renderVisibleMarkers} soloIds={soloIds}/>} />}
+          renderRetime={renderRetime} renderInstanceMarkers={renderVisibleMarkers} soloIds={soloIds} showClips={false}/>} />}
+      {!labelsOnly&&<TimelinePlayheadLayer/>}
       </div>
       <PointerMenu keyframes point={surfaceMenu} close={()=>setSurfaceMenu(undefined)}>
         {surfaceMenu&&<TimelineMenuTime time={surfaceMenu.time} fps={document.settings.fps}/> }

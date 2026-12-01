@@ -3357,4 +3357,5 @@ export default {
   "调整视频{0}结束时间": "Adjust the end of the video {0}",
   "正在同步调整视频：{0}": "Also changing the video: {0}",
   "拖动会同步调整视频：{0}": "Dragging also changes the video: {0}",
+  "读取失败：{0}": "Could not read: {0}",
 } as const;

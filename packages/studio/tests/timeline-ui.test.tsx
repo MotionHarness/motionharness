@@ -514,6 +514,9 @@ it('advances only playhead visuals when time changes and dispatches marker event
  view.rerender(<CompositionTimeline {...props} time={3} selectedKeys={[]}/>);
  expect(view.container.querySelector('[data-keyframe-id]')).toBe(key);
  expect(view.container.querySelector<HTMLElement>('.studio-playhead-line')?.style.left).toBe('300px');
+ // One playhead crosses every row and section heading instead of a segment per row.
+ expect(view.container.querySelectorAll('.studio-playhead-line')).toHaveLength(1);
+ expect(view.container.querySelector('.studio-timeline-track-area>.studio-timeline-playhead-layer>.studio-playhead-line')).toBeTruthy();
  expect(operation).not.toHaveBeenCalled();
  fireEvent.pointerDown(key,{button:0,clientX:130});
  expect(seek).toHaveBeenLastCalledWith(3);

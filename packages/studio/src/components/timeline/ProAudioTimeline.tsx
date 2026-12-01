@@ -1,5 +1,5 @@
-import {TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,useContext,useSyncExternalStore,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
+import {TimelineTrack} from '@motionharness/ui/timeline';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import {readAudioLayout,type AudioLayout} from '@motionharness/project-format';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import {compositionInstanceNames,compositionInstanceOwners,type CompositionDocument,type InstanceTimeRange} from '@motionharness/core/composition';
@@ -10,7 +10,6 @@ import {audioWaveformCache} from '../../studio/audio-waveform-cache.js';
 import {audioReparentReason,audioReparentOperation} from '../../studio/audio-ownership.js';
 import {audioMuteState} from '../../studio/audio-state.js';
 import {animationDocument} from '../../studio/animation-document.js';
-import {PlayheadPosition} from './TimelineRow.js';
 import {type TimelineGeometry,type useTimelineRanges} from './TimelineRanges.js';
 import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
@@ -21,7 +20,6 @@ import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type P
 
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 
-function AudioPlayhead(){const left=useContext(PlayheadPosition);return <TimelinePlayhead className="studio-playhead-line" x={left}/>;}
 export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
@@ -55,14 +53,14 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  },[entries]);
  const model=useMemo(()=>{
   const order=stable.layerOrder??[],rank=(id:string)=>order.indexOf(id);
-  const groups=new Map<string,{id:string;label:string;ids:string[];loading:number}>(),clips:ProAudioClip[]=[],keys:{key:string}[]=[];
+  const groups=new Map<string,{id:string;label:string;ids:string[];loading:number}>(),clips:ProAudioClip[]=[],keys:{key:string}[]=[],errors=new Map<string,string>();
   for(const {id,entry} of [...entries].sort((a,b)=>rank(a.id)-rank(b.id))){const owner=owners.get(id)??stable.rootInstanceId,key=proAudioKey(owner,id),source=proAudioSource(stable,schema,id);
    let group=groups.get(owner);if(!group){group={id:owner,label:owner===stable.rootInstanceId?'工程音频':names.get(owner)??owner,ids:[],loading:0};groups.set(owner,group);}
    group.ids.push(id);keys.push({key});const snapshot=entry.read(),intervals=snapshot.intervals;
-   if(!intervals){if(snapshot.status==='pending')group.loading++;continue;}
+   if(!intervals){if(snapshot.status==='pending')group.loading++;else if(snapshot.error)errors.set(id,snapshot.error);continue;}
    intervals.forEach((range,occurrence)=>clips.push({id,occurrence,...range,index:clips.length,key,source,group:owner,label:names.get(id)??id}));
   }
-  return {groups:[...groups.values()],clips,keys,complete:[...groups.values()].every(group=>!group.loading)};
+  return {groups:[...groups.values()],clips,keys,errors,complete:[...groups.values()].every(group=>!group.loading)};
  },[entries,version,owners,names,stable,schema]);
  const snapshot=useSyncExternalStore(store.subscribe,store.read,store.read);
  // Gestures preview against the arrangement they started from; the store
@@ -191,11 +189,10 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
          </AudioClip>
         </div>;
        })}
-       <AudioPlayhead/>
       </TimelineTrack>
      </div>)}
      {visible.includes(group.lanes)&&unavailable.length>0&&<div className="studio-pro-audio-unavailable" style={{top:group.lanes*audioRowHeight}}>
-      {unavailable.map(id=><button data-telemetry-id="timeline.audio.unavailable-details" key={id} type="button" title={text('查看声音属性和关键帧')} onClick={()=>{select?.(id);setDetails(id);}}>{names.get(id)??id}<small>{text(group.loading?'读取播放范围…':'当前没有可播放范围，或素材信息暂不可用')}</small></button>)}
+      {unavailable.map(id=><button data-telemetry-id="timeline.audio.unavailable-details" key={id} type="button" title={text('查看声音属性和关键帧')} onClick={()=>{select?.(id);setDetails(id);}}>{names.get(id)??id}<small>{model.errors.has(id)?text('读取失败：{0}',[model.errors.get(id)!]):text(group.loading?'读取播放范围…':'当前没有可播放范围，或素材信息暂不可用')}</small></button>)}
      </div>}
     </div>}
     {!closed&&details&&group.ids.includes(details)&&<div className="studio-pro-audio-details">{renderDetails(details)}</div>}
