@@ -155,14 +155,17 @@ it('heads each audio group with one heading spanning its lanes, marked while one
  // sound gets its own row, with its clip beside its name.
  fireEvent.click(heading.querySelector('.studio-pro-audio-toggle')!);
  expect((heading.closest('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('30px');
- expect(ui.container.querySelector('.studio-pro-audio-summary>span')).toBeTruthy();
+ expect(ui.container.querySelector('.studio-pro-audio-summary>span')).toBeNull();
  const row=ui.container.querySelector<HTMLElement>(`[data-audio-sound="${fixture.sound}"]`)!;
  expect(row.querySelector(`[data-audio-clip-id="${fixture.sound}"]`)).toBeTruthy();
  expect(row.querySelector('.studio-pro-audio-sound-name')?.textContent).toContain('founder.mp4');
  expect(row.querySelector('.studio-pro-audio-sound-heading')?.hasAttribute('data-selected')).toBe(true);
- // Its properties open beneath it; without keyframe tracks it says how to add them.
- fireEvent.click(row.querySelector('.studio-pro-audio-toggle')!);
- expect(ui.container.querySelector(`[data-audio-details="${fixture.sound}"]`)?.textContent).toContain('还没有关键帧轨道');
+ // As with layers, only a sound with keyframe tracks can open them; they sit beneath its row.
+ expect(row.querySelector('button.studio-pro-audio-toggle')).toBeNull();
+ ui.rerender(<ProAudioTimeline {...props} selected={[fixture.sound]} keyframed={new Set([fixture.sound])} renderDetails={id=><div data-testid="tracks">{id}</div>}/>);
+ fireEvent.click(row.querySelector('button.studio-pro-audio-toggle')!);
+ expect(row.nextElementSibling?.matches(`[data-audio-details="${fixture.sound}"]`)).toBe(true);
+ expect(row.nextElementSibling?.textContent).toBe(fixture.sound);
 });
 
 it('selects, mutes and solos a whole group from its heading',async()=>{

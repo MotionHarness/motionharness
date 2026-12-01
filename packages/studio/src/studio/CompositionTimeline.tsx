@@ -325,6 +325,7 @@ export function CompositionTimeline({
   const linked=useLinkedVideo({document:shownAnimation,owners,rows:virtualRows.element});
   const linkedRange=linked.video?shownRanges.get(linked.video):undefined;
   const timingLock=useMemo(()=>(id:string)=>timingLockReason(document,schema,id),[document,schema]);
+  const keyframed=useMemo(()=>new Set(allKeys.map(key=>key.instanceId)),[allKeys]);
   const [curveReveal,setCurveReveal]=useState<{contextKey?:string;target:NonNullable<typeof revealTarget>}>();
   useEffect(()=>{if(!curveMode)setCurveReveal(undefined);},[curveMode]);
   const target=curveMode&&curveReveal&&curveReveal.contextKey===contextKey?curveReveal.target:revealTarget;
@@ -677,7 +678,7 @@ export function CompositionTimeline({
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} savedLayout={savedAudioLayout}
-        selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})}
+        selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed}
         renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
           labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}

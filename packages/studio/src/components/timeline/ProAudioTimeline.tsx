@@ -23,10 +23,12 @@ import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type P
 const amplitudePreference='mh.studio.audio.actualAmplitude';
 function including(set:ReadonlySet<string>,id:string,on=!set.has(id)){const next=new Set(set);if(on)next.add(id);else next.delete(id);return next;}
 
-export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,selectMany,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo}:{
+export function ProAudioTimeline({document,schema,resources,composition,geometry,grid,ranges,handlers,dragging,locked,time,selected,select,keyframed,selectMany,renderAudio,renderDetails,soloIds,toggleSolo,toggleMuted,reorder,commit,revealId,hiddenInstances,included,audioLayout,savedLayout,linkVideo}:{
  document:CompositionDocument;schema:CompositionSchema;resources:CompositionResources;composition:AuthorComputed|undefined;geometry:TimelineGeometry;grid:number;
  ranges:ReadonlyMap<string,InstanceTimeRange>;handlers:ReturnType<typeof useTimelineRanges>['handlers'];dragging:boolean;locked:boolean;time:number;
  selected:readonly string[];select?(id:string):void;
+ /** Sounds with keyframe tracks; only these can open property rows, as with layers. */
+ keyframed?:ReadonlySet<string>;
  /** Selects every sound of a group, from its heading. */
  selectMany?(ids:string[]):void;
  renderAudio?(id:string,view:TimelineGeometry):ReactNode;
@@ -203,7 +205,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
      <button data-telemetry-id="timeline.audio.select" className="studio-pro-audio-name" data-audio-name={clip.id} data-sort-target={drop?.target===clip.id||undefined} disabled={locked||pending} title={text('拖动名称可排序；拖到左侧其他组名可更改所属组')} onPointerDown={event=>beginName(event,clip.id)} onClick={()=>select?.(clip.id)}>{clip.label}</button>
      <button data-telemetry-id="timeline.audio.mute" aria-label={text('静音{0}',[clip.label])} aria-pressed={mute?.muted??false} title={!mute?text('这段声音未开放静音控制'):mute.readOnly?text('静音由创作代码控制'):undefined} disabled={locked||!toggleMuted||!mute||mute.readOnly} onClick={()=>toggleMuted?.(clip.id)}>M</button>
      <button data-telemetry-id="timeline.audio.solo" aria-label={text('独奏{0}',[clip.label])} aria-pressed={soloIds?.has(clip.id)??false} disabled={locked||!toggleSolo} onClick={()=>toggleSolo?.(clip.id)}>S</button>
-     <button data-telemetry-id="timeline.audio.details" aria-label={text('查看{0}的属性和关键帧',[clip.label])} aria-expanded={details.has(clip.id)} onClick={()=>{select?.(clip.id);openDetails(clip.id);}}>◇</button>
+     <button data-telemetry-id="timeline.audio.details" aria-label={text('查看{0}的属性和关键帧',[clip.label])} aria-expanded={keyframed?.has(clip.id)?details.has(clip.id):undefined} onClick={()=>{select?.(clip.id);if(keyframed?.has(clip.id))openDetails(clip.id);}}>◇</button>
     </div>
    </AudioClip>
   </div>;
@@ -234,11 +236,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
       {groupControls(group.ids,label)}
      </div>
      <div className="studio-pro-audio-lanes">
-      {open?<TimelineTrack className="studio-timeline-lane studio-pro-audio-summary" aria-hidden="true">
-       <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
-       {group.clips.filter(horizontal).map(clip=>{const left=Math.max(0,clip.start*geometry.pixelsPerSecond-geometry.scroll),right=Math.min(geometry.width,clip.end*geometry.pixelsPerSecond-geometry.scroll);
-        return <span key={`${clip.id}:${clip.occurrence}`} data-selected={selected.includes(clip.id)||undefined} style={{left,width:Math.max(1,right-left)}}/>;})}
-      </TimelineTrack>
+      {open?<TimelineTrack className="studio-timeline-lane studio-pro-audio-summary" aria-hidden="true"><TimelineGrid spacing={grid} scroll={geometry.scroll}/></TimelineTrack>
       :<>{visible.filter(lane=>lane<Math.max(1,group.lanes)).map(lane=><div key={lane} className="studio-pro-audio-row" data-audio-lane={lane} style={{position:'absolute',top:lane*audioRowHeight,left:0,right:0,height:audioRowHeight}}>
        <TimelineTrack className="studio-timeline-lane">
         <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
@@ -250,11 +248,11 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
       </div>}</>}
      </div>
     </div>
-    {rows.map(({id,near})=>{const name=names.get(id)??id,clips=group.clips.filter(clip=>clip.id===id),open=details.has(id),detail=open?renderDetails(id):null;
+    {rows.map(({id,near})=>{const name=names.get(id)??id,clips=group.clips.filter(clip=>clip.id===id),keyed=Boolean(keyframed?.has(id)),open=keyed&&details.has(id),detail=open?renderDetails(id):null;
      return <Fragment key={id}>
       <div className="studio-pro-audio-sound-row" data-audio-sound={id} style={{height:audioRowHeight}}>
        <div className="studio-pro-audio-sound-heading" data-selected={selected.includes(id)||undefined}>
-        <button className="studio-pro-audio-toggle" data-telemetry-id="timeline.audio.toggle-details" type="button" aria-expanded={open} aria-label={text('查看{0}的属性和关键帧',[name])} onClick={()=>setDetails(previous=>including(previous,id))}>{open?'▾':'▸'}</button>
+        {keyed?<button className="studio-pro-audio-toggle" data-telemetry-id="timeline.audio.toggle-details" type="button" aria-expanded={open} aria-label={text('展开{0}的关键帧轨道',[name])} onClick={()=>setDetails(previous=>including(previous,id))}>{open?'▾':'▸'}</button>:<span className="studio-pro-audio-toggle" aria-hidden="true"/>}
         <button className="studio-pro-audio-sound-name" data-telemetry-id="timeline.audio.row-select" type="button" data-audio-name={id} data-sort-target={drop?.target===id||undefined} disabled={locked||pending} title={text('拖动名称可排序；拖到左侧其他组名可更改所属组')} onPointerDown={event=>beginName(event,id)} onClick={()=>select?.(id)}><small>AUDIO</small><b>{name}</b></button>
         {soundControls(id,name)}
        </div>
@@ -264,7 +262,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
         {!clips.length&&<small className="studio-pro-audio-row-note">{unavailableNote(id,group.loading>0)}</small>}
        </TimelineTrack>
       </div>
-      {open&&<div className="studio-pro-audio-details" data-audio-details={id}>{detail??<p className="studio-field-description">{text('这段声音还没有关键帧轨道；在属性面板为参数添加关键帧后会显示在这里。')}</p>}</div>}
+      {open&&detail&&<div className="studio-pro-audio-details" data-audio-details={id}>{detail}</div>}
      </Fragment>;})}
    </section>;
   })}

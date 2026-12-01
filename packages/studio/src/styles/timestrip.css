@@ -155,10 +155,10 @@
  .studio-pro-audio-row{box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-row:last-child{border-bottom:0}
  .studio-pro-audio-row>.studio-timeline-lane,.studio-pro-audio-sound-row>.studio-timeline-lane,.studio-pro-audio-summary{height:100%;min-height:0}
- /* Expanded: the group row is an overview strip; each sound has its own row below it. */
+ /* Expanded: the group keeps a compact heading row; each sound has its own row below it. */
  .studio-pro-audio-group-row[data-expanded] .studio-pro-audio-group-name>small:first-child{display:none}
- .studio-pro-audio-summary>span{position:absolute;top:50%;height:8px;transform:translateY(-50%);border-radius:2px;background:rgb(var(--studio-neutral) / .26);pointer-events:none}
- .studio-pro-audio-summary>span[data-selected]{background:var(--studio-orange)}
+ /* A sound's keyframe tracks: ordinary timeline rows, closed off beneath that sound. */
+ .studio-pro-audio-details{border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-sound-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-sound-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 18px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
  .studio-pro-audio-sound-heading[data-selected]{background:var(--studio-selected-row)}

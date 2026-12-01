@@ -3371,6 +3371,6 @@ export default {
   "静音或恢复整组声音，影响导出，可撤销；{0} 段声音的静音由创作代码或关键帧控制，不随整组切换": "Mute or unmute the whole group. Affects export and can be undone. {0} sounds have their mute set by code or keyframes and stay as they are",
   "静音或恢复整组声音，影响导出，可撤销": "Mute or unmute the whole group. Affects export and can be undone",
   "只在预览中独奏整组，不影响导出": "Solo the whole group in preview only; export is unaffected",
-  "这段声音还没有关键帧轨道；在属性面板为参数添加关键帧后会显示在这里。": "This sound has no keyframe tracks yet. Add keyframes to a parameter in the properties panel to see them here.",
   "选中整组：{0}": "Select group: {0}",
+  "展开{0}的关键帧轨道": "Show keyframe tracks of {0}",
 } as const;
