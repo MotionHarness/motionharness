@@ -249,7 +249,7 @@ impl Session {
             }
             source_assets.push(reference);
         }
-        let mut state = json!({"projectType":project_type,"schema":schema,"buildId":build["buildId"],"styles":build["styles"],"sourceAssets":source_assets,"generation":generation,"sourceRevision":epoch,"sourceHash":snapshot.hash,"recovered":false});
+        let mut state = json!({"projectType":project_type,"schema":schema,"buildId":build["buildId"],"styles":build["styles"],"hostStyles":build["hostStyles"],"sourceAssets":source_assets,"generation":generation,"sourceRevision":epoch,"sourceHash":snapshot.hash,"recovered":false});
         if project_type == "standard" { state["standardAudioMutable"] = build["standardAudioMutable"].clone(); }
         let candidate = Candidate {
             state,

@@ -7,7 +7,7 @@
   "description": "Internal MotionHarness Studio for React compositions",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "sideEffects": [],
+  "sideEffects": ["./dist/studio.css", "./dist/view.css", "./dist/template-community.css"],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -3385,4 +3385,7 @@ export default {
   "展开{0}的关键帧轨道": "Show keyframe tracks of {0}",
   "拖动会同步移动声音：{0}": "Dragging also moves the sound: {0}",
   "正在同步移动声音：{0}": "Also moving the sound: {0}",
+  "连接已断开": "Disconnected",
+  "启动受阻": "Startup failed",
+  "返回 Studio 首页": "Back to Studio Home",
 } as const;

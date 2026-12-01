@@ -706,6 +706,16 @@ impl Session {
             body.push_str(&format!(r#"<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{{background:{surround}}}</style><meta name="color-scheme" content="{scheme}">"#));
         }
         if let Some(state) = state.filter(|state| !(view || state["schema"]["projectType"] == "standard" && matches!(entry, Some("studio" | "export")))) {
+            if let Some(entry_name) = entry {
+                for path in state["hostStyles"][entry_name].as_array().into_iter().flatten() {
+                    body.push_str(&format!(
+                        "<link data-mh-host-style=\"{entry_name}\" rel=\"stylesheet\" href=\"{}/build/{}/{}\">",
+                        self.base,
+                        state["generation"].as_str().unwrap_or(""),
+                        path.as_str().unwrap_or("")
+                    ));
+                }
+            }
             for path in state["styles"].as_array().into_iter().flatten() {
                 body.push_str(&format!(
                     "<link data-mh-style=\"{}\" rel=\"stylesheet\" href=\"{}/build/{}/{}\">",

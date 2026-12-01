@@ -61,3 +61,29 @@ it("keeps ordinary TypeScript generics, comparisons and type errors intact", asy
     await expect(access(join(root, ".tmp", "build-diagnostics"))).rejects.toThrow();
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 30000);
+
+it("separates host-only CSS from author composition styles", async () => {
+  const root = await projectDirectory();
+  try {
+    await mkdir(join(root, "node_modules", "@motionharness"), { recursive: true });
+    await symlink(fileURLToPath(new URL("../../../products/sdk", import.meta.url)), join(root, "node_modules", "@motionharness", "sdk"), process.platform === "win32" ? "junction" : "dir");
+    await writeFile(join(root, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, types: ["react"], jsx: "react-jsx", module: "ESNext", moduleResolution: "Bundler", target: "ES2022" }, include: ["project.tsx"] }));
+    await writeFile(join(root, "author.css"), ".author-surface { color: #ff6a1a; }\n");
+    await writeFile(join(root, "host.css"), ".host-chrome { background: #121315; }\n");
+    await writeFile(join(root, "project.tsx"), `import './author.css'; import {defineComponent,defineComposition} from '@motionharness/sdk'; const Poster=defineComponent({id:'poster',parameters:{},component:()=> <div className="author-surface">Hi</div>}); export default defineComposition({id:'css-split',component:Poster,width:160,height:90,fps:30,duration:1});`);
+    await writeFile(join(root, "host-studio.ts"), `import './host.css'; export function mountCompositionHost() {}\n`);
+    const result = await buildReactComposition({
+      projectRoot: root, entry: "project.tsx", directory: join(root, "output"),
+      hostEntries: { studio: join(root, "host-studio.ts") },
+    });
+    expect(result.styles).toHaveLength(1);
+    expect(result.hostStyles?.studio).toHaveLength(1);
+    expect(result.styles[0]).not.toBe(result.hostStyles?.studio?.[0]);
+    const authorCss = await readFile(join(root, "output", result.styles[0]), "utf8");
+    const hostCss = await readFile(join(root, "output", result.hostStyles!.studio[0]), "utf8");
+    expect(authorCss).toContain(".author-surface");
+    expect(authorCss).not.toContain(".host-chrome");
+    expect(hostCss).toContain(".host-chrome");
+    expect(hostCss).not.toContain(".author-surface");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 30000);

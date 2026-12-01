@@ -52,6 +52,9 @@ impl Manager {
                 return session.route("/", request).await;
             }
             // Recovery must render even when the project and its Studio bundle cannot build.
+            use super::super::daemon::network::StudioAddress;
+            let origin = StudioAddress::origin(&request, &self.origin);
+            let home_url = self.home_url_at(&origin);
             let prefs = read_studio_preferences(&root);
             let html = include_str!("../project-entry.html").replace("/* STUDIO_RECOVERY_STYLES */", concat!(
                 include_str!("../../../../../packages/studio/src/styles/tokens.css"), "\n",
@@ -60,8 +63,10 @@ impl Manager {
                 include_str!("../../../../../packages/ui/src/styles/surfaces.css"), "\n",
                 include_str!("../../../../../packages/ui/src/styles/corners.css"), "\n",
                 include_str!("../../../../../packages/studio/src/styles/recovery.css"),
-            )).replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"))
-                .replace("STUDIO_PAGE_ID", &uuid::Uuid::new_v4().to_string());
+            )).replace("<!-- STUDIO_BRAND_LOCKUP -->", include_str!("../../../../../packages/studio/src/styles/recovery-brand.html"))
+                .replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"))
+                .replace("STUDIO_PAGE_ID", &uuid::Uuid::new_v4().to_string())
+                .replace("STUDIO_HOME_URL", &home_url);
             return Ok(content("text/html", html.into_bytes()));
         }
         let path = if let Some(path) = path.strip_prefix("/session/") {

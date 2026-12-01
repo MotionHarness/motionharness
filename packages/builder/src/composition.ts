@@ -12,6 +12,8 @@ export interface ReactCompositionBuild {
   buildId: string;
   directory: string;
   styles: string[];
+  /** Entry-owned host CSS (e.g. Studio chrome), kept separate from author composition styles. */
+  hostStyles?: Record<string, string[]>;
   assets: { reference: AssetReference; file: string; mime: string }[];
 }
 /** A module a prebuilt host imports from the template build by URL, emitted as entry `entry`. */
@@ -130,14 +132,40 @@ globalThis.__mhMount.catch(() => {});`;
     const missing = required.filter(name => !chunk.exports.includes(name));
     if (missing.length) throw new Error(`The project's ${module.specifier} does not export ${missing.join(", ")}, which the MotionHarness hosts need. Update ${module.specifier} to the version this toolchain supports.`);
   }
-  const styles: string[] = [];
+  const allStyles: string[] = [];
   async function collectStyles(directory: string) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) await collectStyles(path);
-      else if (entry.name.endsWith(".css")) styles.push(relative(options.directory, path).replaceAll("\\", "/"));
+      else if (entry.name.endsWith(".css")) allStyles.push(relative(options.directory, path).replaceAll("\\", "/"));
     }
   }
   await collectStyles(options.directory);
-  return { buildId, directory: options.directory, styles: styles.sort(), assets: [...assets.values()] };
+  const chunkMap = new Map(chunks.filter((item): item is Extract<typeof item, { type: "chunk" }> => item.type === "chunk").map(chunk => [chunk.fileName, chunk]));
+  const reachableCss = (entryFile: string): Set<string> => {
+    const visited = new Set<string>(), css = new Set<string>(), queue = [entryFile];
+    while (queue.length) {
+      const file = queue.pop()!;
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const chunk = chunkMap.get(file);
+      if (!chunk) continue;
+      const metadata = (chunk as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata;
+      if (metadata?.importedCss) for (const style of metadata.importedCss) css.add(style.replaceAll("\\", "/"));
+      for (const next of [...chunk.imports, ...chunk.dynamicImports]) queue.push(next);
+    }
+    return css;
+  };
+  const authorCss = reachableCss("discovery.js");
+  const hostStyles: Record<string, string[]> = {};
+  const hostOnlyCss = new Set<string>();
+  for (const [name] of entries) {
+    const exclusive = [...reachableCss(`${name}.js`)].filter(style => !authorCss.has(style)).sort();
+    if (exclusive.length) {
+      hostStyles[name] = exclusive;
+      for (const style of exclusive) hostOnlyCss.add(style);
+    }
+  }
+  const styles = allStyles.filter(style => !hostOnlyCss.has(style)).sort();
+  return { buildId, directory: options.directory, styles, ...(Object.keys(hostStyles).length ? { hostStyles } : {}), assets: [...assets.values()] };
 }

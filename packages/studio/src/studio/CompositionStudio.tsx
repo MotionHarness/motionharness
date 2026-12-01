@@ -115,8 +115,12 @@ import {WorkspaceActions,SaveIndicator} from "../components/workspace/WorkspaceA
 import { studioPresentation } from "./presentation.js";
 import {
   createStudioCommands,
+  projectFailure,
+  StudioRequestError,
+  type ProjectFailure,
   type StudioTransport,
 } from "./transport.js";
+import { StudioMark, StudioWordmark } from "../components/workspace/StudioLogo.js";
 import "@motionharness/ui/styles.css";
 import "@motionharness/studio/styles.css";
 import {
@@ -2212,19 +2216,98 @@ function StudioView({
     </LayerSnapshots></ParameterKeyframeNavigationProvider></MarkerRangeProvider></AiMarkerProvider></ProWorkflowProvider></WorkSceneProvider>
   );
 }
+function isStartupConnectionFailure(cause: unknown, snapshotConnection: string): boolean {
+  if (snapshotConnection === 'disconnected') return true;
+  if (cause instanceof TypeError) return true;
+  if (cause instanceof StudioRequestError) {
+    return cause.status === 410 || cause.status === 502 || cause.status === 503 || cause.status === 504
+      || cause.errorCode === 'SESSION_UNAVAILABLE'
+      || cause.errorCode === 'studio_local_network_denied'
+      || cause.errorCode === 'PROJECT_REOPEN_BLOCKED';
+  }
+  return false;
+}
+function readLocalHomeUrl(): string | undefined {
+  if (typeof document === 'undefined' || typeof location === 'undefined') return undefined;
+  const value = document.querySelector<HTMLMetaElement>('meta[name="mh-studio-home"]')?.content;
+  if (!value) return undefined;
+  try {
+    const target = new URL(value, location.href);
+    return target.origin === location.origin ? target.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function StudioStartupView({
+  failure,
+  disconnected,
+  busy,
+  retry,
+}: {
+  failure?: ProjectFailure;
+  disconnected: boolean;
+  busy: boolean;
+  retry(): Promise<void> | void;
+}) {
+  const { text } = useStudioI18n();
+  const state = monitorState(
+    failure
+      ? (disconnected ? { hasFrame: false, connection: failure } : { hasFrame: false, startupError: failure.error })
+      : { hasFrame: false },
+  );
+  const failed = state.phase === 'error';
+  const homeUrl = failed && !disconnected ? readLocalHomeUrl() : undefined;
+  return (
+    <StudioChrome
+      className="studio-project-startup"
+      data-studio-shell=""
+      data-startup-state={failed ? 'error' : 'loading'}
+      style={{ position: 'relative', width: '100%', height: '100%' }}
+    >
+      {failed ? (
+        <section className="studio-startup-card" data-mh-ui-corners="accent" data-mh-ui-corner-surface="" data-active="">
+          <header className="studio-startup-header">
+            <div className="studio-startup-brand" aria-label="MotionHarness">
+              <StudioMark className="studio-startup-mark" />
+              <StudioWordmark className="studio-startup-wordmark" />
+            </div>
+            <span className="studio-startup-status" data-tone="error">
+              <span className="studio-startup-dot" aria-hidden="true" />
+              {text(disconnected ? '连接已断开' : '启动受阻')}
+            </span>
+          </header>
+          <MonitorStatus state={state} busy={busy} retry={retry} />
+          {homeUrl && (
+            <footer className="studio-startup-footer">
+              <a className="studio-startup-home" href={homeUrl}>{text('返回 Studio 首页')}</a>
+            </footer>
+          )}
+        </section>
+      ) : (
+        <MonitorStatus state={state} busy={busy} retry={retry} />
+      )}
+    </StudioChrome>
+  );
+}
 /** Embeddable Studio. The caller owns project lifetime and the containing React root. */
 export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(props, ref) {
   const { project } = props;
   const root = useRef<HTMLDivElement>(null);
   const [attempt, retry] = useState(0);
   const [loaded, setLoaded] = useState<{ project: ProjectSession; state: State; runtime: ViewRuntime; key: string }>();
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<{ cause: ProjectFailure; disconnected: boolean }>();
   const [localLocale, setLocalLocale] = useState<Locale>(() => getLocale());
+  const projectStore = useMemo(
+    () => ({ subscribe: (listener: () => void) => project.subscribe(listener), read: () => project.getSnapshot() }),
+    [project],
+  );
+  const projectSnapshot = useSyncExternalStore(projectStore.subscribe, projectStore.read, projectStore.read);
+  const previousConnection = useRef(projectSnapshot.connection);
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
     let runtime: ViewRuntime | undefined;
-    setFailure('');
+    setFailure(undefined);
     const release = async () => {
       if (!runtime) return;
       const current = runtime; runtime = undefined;
@@ -2245,12 +2328,32 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
         setLoaded({ project, state, runtime, key: randomUuid() });
       } catch (cause) {
         await release();
-        if (!disposed) setFailure(String(cause));
+        if (!disposed) {
+          setFailure({
+            cause: projectFailure(cause),
+            disconnected: isStartupConnectionFailure(cause, project.getSnapshot().connection),
+          });
+        }
       }
     })();
     return () => { disposed = true; controller.abort(); void release().catch(() => {}); };
   }, [project, attempt]);
   const active = loaded?.project === project && !loaded.runtime.controller.signal.aborted ? loaded : undefined;
+  useEffect(() => {
+    const previous = previousConnection.current;
+    previousConnection.current = projectSnapshot.connection;
+    if (!active && failure?.disconnected && previous === 'disconnected' && projectSnapshot.connection === 'connected') {
+      retry(value => value + 1);
+    }
+  }, [active, failure?.disconnected, projectSnapshot.connection]);
+  const startupDisconnected = Boolean(failure?.disconnected || (failure && projectSnapshot.connection === 'disconnected'));
+  const startupFailure = startupDisconnected && props.projectRecovery?.error ? props.projectRecovery : failure?.cause;
+  const retryStartup = async () => {
+    if (props.projectRecovery?.reopen && startupDisconnected) {
+      await props.projectRecovery.reopen();
+    }
+    retry(value => value + 1);
+  };
   return <div ref={root} data-mh-studio="" lang={props.locale ?? localLocale} className={props.className} style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, ...props.style }}>
     <StudioScopeProvider root={root}>
       <StudioI18nProvider locale={props.locale ?? localLocale} onLocaleChange={value => { if (props.locale === undefined) setLocalLocale(value); props.onLocaleChange?.(value); }}>
@@ -2259,7 +2362,7 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
           {active ? <StudioView key={active.key} initial={active.state} work={active.runtime.build.runtime} schema={active.state.schema} buildId={active.state.buildId}
             resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref}
             opening={attempt===0&&props.openingAnimation!==false&&!props.managedTutorial} />
-            : <StudioChrome className="studio-project-startup" data-studio-shell="" style={{position:'relative',width:'100%',height:'100%'}}><MonitorStatus state={monitorState({hasFrame:false,startupError:failure})} retry={()=>retry(value=>value+1)}/></StudioChrome>}
+            : <StudioStartupView failure={startupFailure} disconnected={startupDisconnected} busy={Boolean(props.projectRecovery?.pending)} retry={retryStartup} />}
           </StudioFeaturesProvider>
         </StudioThemeProvider>
       </StudioI18nProvider>

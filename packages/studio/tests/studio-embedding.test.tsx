@@ -87,7 +87,7 @@ it('shows initial build failures in the shared recovery surface and retries with
  expect(view.container.querySelector('.studio-project-startup [data-monitor-state="error"]')).toBeTruthy();
  expect(view.container.querySelector('.studio-preview-loading')).toBeNull();
  expect(view.container.querySelector('details pre')?.textContent).toContain('Startup diagnostic');
- fireEvent.click(ui.getByRole('button',{name:'Reopen project'}));
+ fireEvent.click(ui.getByRole('button',{name:'Retry'}));
  await waitFor(()=>expect(ref.current).not.toBeNull());
  expect(ui.queryByRole('alert')).toBeNull();expect(f.loadBuild).toHaveBeenCalledTimes(2);
 });
@@ -402,4 +402,18 @@ it('keeps Studio mounted through a narrow canvas measurement and fits when layou
  canvasWidth=800;act(()=>{for(const callback of [...resize])callback();});
  expect(ref.current!.getContext().viewport.scale).toBeGreaterThan(1);
  expect(ui.getByRole('button',{name:/^Pick marker/})).toBeTruthy();
+});
+
+it('classifies offline startup failures as connection loss and invokes projectRecovery.reopen on retry',async()=>{
+ const f=fixture('startup-offline'),ref=createRef<StudioHandle>();
+ f.loadBuild.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+ const reopen=vi.fn(async()=>{});
+ const view=render(<Studio ref={ref} project={f.project} projectRecovery={{pending:false,reopen}} locale="en"/>),ui=within(view.container);
+ await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Studio could not connect to the local project'));
+ expect(view.container.querySelector('.studio-project-startup .studio-startup-card')).toBeTruthy();
+ expect(ui.getAllByRole('listitem')).toHaveLength(2);
+ fireEvent.click(ui.getByRole('button',{name:'Check again'}));
+ await waitFor(()=>expect(reopen).toHaveBeenCalledTimes(1));
+ await waitFor(()=>expect(ref.current).not.toBeNull());
+ expect(ui.queryByRole('alert')).toBeNull();
 });
