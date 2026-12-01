@@ -140,8 +140,20 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
     }
     if (path === `/v1/hub/projects/${projectId}/share` && req.method === 'POST') {
       const payload = JSON.parse(body);
+      if (payload.action === 'update_password') {
+        state.passwordProtected = Boolean(payload.password);
+        return reply({
+          share: { active: Boolean(state.share), createdAt: now(), passwordProtected: state.passwordProtected },
+          token: null,
+          url: null,
+        });
+      }
       state.share = 'share-token-001';
-      state.passwordProtected = Boolean(payload.password);
+      if (payload.action === 'reset' && payload.preservePassword && !payload.password) {
+        // Keep existing passwordProtected state.
+      } else {
+        state.passwordProtected = Boolean(payload.password);
+      }
       return reply({
         share: { active: true, createdAt: now(), passwordProtected: state.passwordProtected },
         token: state.share,
@@ -202,18 +214,21 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens share
   await reviewPage.getByRole('heading', { name: '本地构建', exact: true }).waitFor();
   assert.equal(page.url().includes('/projects/'), true, 'original editor tab stays open');
 
-  // 4. Walk through the 3-step guided workflow: Local build -> Upload & share (with quota & password) -> Review.
+  // 4. Walk through the 3-step guided workflow: Local build -> Upload & share -> Review & set password.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.build"]').click();
   await reviewPage.getByRole('heading', { name: '上传并创建分享链接', exact: true }).waitFor({ timeout: 60000 });
   await reviewPage.getByText('0 / 1', { exact: true }).waitFor();
-  await reviewPage.getByText('为分享链接设置访问密码（可选）', { exact: true }).click();
-  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password"]').fill('secret123');
 
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.upload-and-share"]').click();
   await reviewPage.getByRole('heading', { name: '分享链接与云端批注', exact: true }).waitFor({ timeout: 60000 });
   const shareInput = reviewPage.getByRole('textbox', { name: '分享链接', exact: true });
   assert.match(await shareInput.inputValue(), /\/s\/share-token-001\/$/);
+
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password-edit"]').click();
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password"]').fill('secret123');
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password-save"]').click();
   await reviewPage.getByText('已设访问密码', { exact: true }).waitFor();
+  await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password-value"]').waitFor();
 
   // 5. Return to Share & review overview -> cloud projects appear first -> delete cloud project.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.back"]').click();

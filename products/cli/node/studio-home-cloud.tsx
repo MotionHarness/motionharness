@@ -1,11 +1,10 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
-  AlertTriangle, ArrowLeft, Check, Cloud, Copy, ExternalLink, FileBox, FolderOpen, Hammer,
+  AlertTriangle, ArrowLeft, Check, Cloud, Copy, ExternalLink, Eye, EyeOff, FileBox, FolderOpen, Hammer,
   LayoutGrid, Link2, Lock, MessageSquare, RefreshCw, Trash2, Upload,
 } from 'lucide-react';
 import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
-import {Checkbox} from '@motionharness/ui/checkbox';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Input} from '@motionharness/ui/input';
 import {TypeBadge} from '@motionharness/studio/template-community';
@@ -17,7 +16,7 @@ type CloudStatus = {
   project?: {id?: string; title?: string; projectType?: 'standard' | 'pro'; url?: string};
   share?: {active?: boolean; passwordProtected?: boolean}; commentsEnabled?: boolean;
   currentBuild?: {number?: number; state?: string}; latestBuild?: {number?: number; state?: string};
-  openComments?: number; closedComments?: number; local?: {changed?: boolean}; next?: string;
+  openComments?: number; closedComments?: number; local?: {changed?: boolean; shareUrl?: string; sharePassword?: string}; next?: string;
 };
 type LocalBuildReceipt = {
   sourceBytes: number;
@@ -159,8 +158,11 @@ export function CloudReview({
   const [markers, setMarkers] = useState<CloudMarker[]>([]);
   const [shareUrl, setShareUrl] = useState('');
   const [shareProtected, setShareProtected] = useState(false);
-  const [usePassword, setUsePassword] = useState(false);
-  const [password, setPassword] = useState('');
+  const [sharePassword, setSharePassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [editingPassword, setEditingPassword] = useState(false);
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [passwordCopied, setPasswordCopied] = useState(false);
   const [source, setSource] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
@@ -189,6 +191,16 @@ export function CloudReview({
       setStatus(nextStatus);
       if (typeof nextStatus.share?.passwordProtected === 'boolean') {
         setShareProtected(nextStatus.share.passwordProtected);
+      }
+      if (typeof nextStatus.local?.shareUrl === 'string' && nextStatus.local.shareUrl) {
+        setShareUrl(nextStatus.local.shareUrl);
+      }
+      if (nextStatus.share?.passwordProtected) {
+        if (typeof nextStatus.local?.sharePassword === 'string') {
+          setSharePassword(nextStatus.local.sharePassword);
+        }
+      } else {
+        setSharePassword('');
       }
     } catch (cause) {
       setError(cloudErrorText(cause, copy));
@@ -250,8 +262,10 @@ export function CloudReview({
     setForceStep(null);
     setMarkers([]);
     setShareUrl('');
-    setUsePassword(false);
-    setPassword('');
+    setSharePassword('');
+    setShowPassword(false);
+    setEditingPassword(false);
+    setPasswordDraft('');
     setNotice('');
     setError('');
     if (draftId) void load();
@@ -339,28 +353,59 @@ export function CloudReview({
       requireAccount();
       return;
     }
-    const cleanPassword = usePassword ? password.trim() : '';
-    if (usePassword && (cleanPassword.length < 4 || cleanPassword.length > 64)) {
-      setError(copy('访问密码长度需在 4 到 64 个字符之间。', 'Access password must be between 4 and 64 characters.'));
-      return;
-    }
     setBusy('upload-share'); setError(''); setNotice('');
     try {
       const pushResult = await request<Record<string, unknown>>('cloud/push', {id: draftId});
       const alreadyHasShare = Boolean(status?.share?.active);
-      const shareAction = alreadyHasShare ? 'reset' : 'create';
-      const shareBody: Record<string, unknown> = {id: draftId, action: shareAction};
-      if (cleanPassword) shareBody.password = cleanPassword;
+      const shareBody: Record<string, unknown> = alreadyHasShare
+        ? {id: draftId, action: 'reset', preservePassword: shareProtected}
+        : {id: draftId, action: 'create'};
       const shareResult = await request<Record<string, unknown>>('cloud/share', shareBody);
       if (typeof shareResult.url === 'string') {
         setShareUrl(shareResult.url);
       }
-      setShareProtected(Boolean(cleanPassword));
+      const nextProtected = Boolean((shareResult.share as {passwordProtected?: boolean} | undefined)?.passwordProtected);
+      setShareProtected(nextProtected);
+      if (typeof shareResult.password === 'string') {
+        setSharePassword(shareResult.password);
+      } else if (!nextProtected) {
+        setSharePassword('');
+      }
       setForceStep(null);
       const closed = typeof pushResult.closedComments === 'number' ? pushResult.closedComments : 0;
-      setNotice(closed
-        ? copy(`上传并创建分享链接成功（已关闭 ${closed} 条待处理评论）。`, `Uploaded and created share link (${closed} open comment(s) closed).`)
-        : copy('上传并创建分享链接成功，现在可以复制链接发送给审阅者。', 'Uploaded and created share link. Copy and send it to reviewers.'));
+      if (closed > 0) {
+        setNotice(copy(`已自动关闭 ${closed} 条待处理评论。`, `Closed ${closed} open comment(s).`));
+      }
+      await Promise.all([load(), loadCloudProjects()]);
+    } catch (cause) {
+      setError(cloudErrorText(cause, copy));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const saveSharePassword = async (nextPassword: string | null) => {
+    if (busy) return;
+    if (!signedIn) {
+      requireAccount();
+      return;
+    }
+    const cleanPassword = nextPassword?.trim() ?? '';
+    if (nextPassword !== null && (cleanPassword.length < 4 || cleanPassword.length > 64)) {
+      setError(copy('访问密码长度需在 4 到 64 个字符之间。', 'Access password must be between 4 and 64 characters.'));
+      return;
+    }
+    setBusy('password'); setError(''); setNotice('');
+    try {
+      const payload: Record<string, unknown> = {id: draftId, action: 'update_password'};
+      if (cleanPassword) payload.password = cleanPassword;
+      const result = await request<Record<string, unknown>>('cloud/share', payload);
+      const nextProtected = Boolean((result.share as {passwordProtected?: boolean} | undefined)?.passwordProtected);
+      setShareProtected(nextProtected);
+      setSharePassword(nextProtected ? cleanPassword : '');
+      setEditingPassword(false);
+      setPasswordDraft('');
+      setShowPassword(false);
       await Promise.all([load(), loadCloudProjects()]);
     } catch (cause) {
       setError(cloudErrorText(cause, copy));
@@ -380,8 +425,13 @@ export function CloudReview({
       const result = await request<Record<string, unknown>>(`cloud/${action}`, {id: draftId, ...extra});
       if (action === 'share' && typeof result.url === 'string') {
         setShareUrl(result.url);
-        setShareProtected(Boolean(extra.password));
-        setNotice(copy('分享链接已更新，请复制并发送给审阅者。', 'The share link is updated. Copy it and send it to reviewers.'));
+        const nextProtected = Boolean((result.share as {passwordProtected?: boolean} | undefined)?.passwordProtected);
+        setShareProtected(nextProtected);
+        if (typeof result.password === 'string') {
+          setSharePassword(result.password);
+        } else if (!nextProtected) {
+          setSharePassword('');
+        }
       } else if (action === 'pull') {
         const pulled = Array.isArray(result.markers) ? result.markers as CloudMarker[] : [];
         setMarkers(pulled);
@@ -667,7 +717,7 @@ export function CloudReview({
         : currentStep === 0
           ? copy('第一步：先在本地构建可播放产物并核对构建体积，不占用云端配额。', 'Step 1: Build the playable bundle locally and verify its size before uploading.')
           : currentStep === 1
-            ? copy('第二步：确认构建体积、云端配额与可选访问密码，一键上传并生成分享链接。', 'Step 2: Review build size, cloud quota, and optional password, then upload and create the link.')
+            ? copy('第二步：确认构建体积与云端配额，一键上传并生成分享链接。', 'Step 2: Review build size and cloud quota, then upload and create the link.')
             : copy('分享链接已就绪，随时可以复制链接发给协作者或拉取最新批注。', 'Your share link is ready. Send it to reviewers or pull comments anytime.');
 
   return <section className="home-stack publish-workspace cloud-review-detail">
@@ -712,20 +762,12 @@ export function CloudReview({
       <div className="home-panel cloud-existing-banner" role="status">
         <div className="cloud-existing-banner-body">
           <Cloud size={18} aria-hidden="true"/>
-          <div>
-            <strong>
-              {copy(
-                `该项目此前已上传至云端（当前版本 V${status?.currentBuild?.number ?? 1}）`,
-                `This project is already in the cloud (current build V${status?.currentBuild?.number ?? 1})`,
-              )}
-            </strong>
-            <p>
-              {copy(
-                '当前流程将更新这个已构建的云端工程，上传完成后会自动同步最新在线版本。',
-                'Continuing will update this existing cloud project with your latest local build.',
-              )}
-            </p>
-          </div>
+          <strong>
+            {copy(
+              `该项目此前已上传至云端（当前版本 V${status?.currentBuild?.number ?? 1}）`,
+              `This project is already in the cloud (current build V${status?.currentBuild?.number ?? 1})`,
+            )}
+          </strong>
         </div>
         <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
           <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
@@ -770,7 +812,7 @@ export function CloudReview({
         {currentStep === 1 && <div className="home-stack cloud-step-panel">
           <div>
             <h2>{copy('上传并创建分享链接', 'Upload and create share link')}</h2>
-            <p>{copy('确认下方构建体积、云端配额与可选访问密码后，点击按钮一次性完成上传并生成审阅链接。', 'Check the build size, cloud quota, and optional password below, then upload and generate the review link in one step.')}</p>
+            <p>{copy('确认下方构建体积与云端配额后，点击按钮一次性完成上传并生成审阅链接。', 'Check the build size and cloud quota below, then upload and generate the review link in one step.')}</p>
           </div>
 
           {localBuild && <div className={localBuild.overLimit ? 'cloud-metric-card is-over' : 'cloud-metric-card'}>
@@ -805,32 +847,6 @@ export function CloudReview({
             </div>}
           </div>
 
-          <div className="cloud-password-box">
-            <label className="cloud-password-toggle">
-              <Checkbox
-                data-telemetry-id="studio.home.cloud.password-toggle"
-                checked={usePassword}
-                disabled={Boolean(busy)}
-                onCheckedChange={checked => { setUsePassword(Boolean(checked)); if (!checked) setPassword(''); }}
-              />
-              <Lock size={14} aria-hidden="true"/>
-              <span>{copy('为分享链接设置访问密码（可选）', 'Protect share link with a password (optional)')}</span>
-            </label>
-            {usePassword && <div className="cloud-password-input-wrap">
-              <Input
-                data-telemetry-id="studio.home.cloud.password"
-                type="password"
-                value={password}
-                disabled={Boolean(busy)}
-                maxLength={64}
-                placeholder={copy('输入 4~64 位访问密码', 'Enter a 4–64 character password')}
-                aria-label={copy('访问密码', 'Access password')}
-                onChange={event => setPassword(event.target.value)}
-              />
-              <small>{copy('协作者打开分享链接时需输入此密码后才能观看和批注。', 'Reviewers will be asked for this password before opening the shared project.')}</small>
-            </div>}
-          </div>
-
           <div className="home-actions">
             <Button
               data-telemetry-id="studio.home.cloud.upload-and-share"
@@ -850,10 +866,7 @@ export function CloudReview({
 
         {currentStep === 2 && <div className="home-stack cloud-step-panel">
           <div className="cloud-step-head-row">
-            <div>
-              <h2>{copy('分享链接与云端批注', 'Share link & cloud comments')}</h2>
-              <p>{copy('将链接发给审阅者，对方批注后可一键拉回本地编辑器转为可定位标记。', 'Send the link to reviewers, then pull their comments back into the local editor as markers.')}</p>
-            </div>
+            <h2>{copy('分享链接与云端批注', 'Share link & cloud comments')}</h2>
             {shareProtected && <span className="cloud-lock-badge"><Lock size={12}/>{copy('已设访问密码', 'Password protected')}</span>}
           </div>
 
@@ -870,6 +883,86 @@ export function CloudReview({
             </Button>
           </div>}
 
+          <div className="cloud-password-box">
+            {editingPassword ? (
+              <form className="cloud-password-edit" onSubmit={event => { event.preventDefault(); void saveSharePassword(passwordDraft); }}>
+                <Input
+                  data-telemetry-id="studio.home.cloud.password"
+                  type="text"
+                  autoFocus
+                  autoComplete="off"
+                  value={passwordDraft}
+                  disabled={Boolean(busy)}
+                  maxLength={64}
+                  placeholder={copy('输入 4~64 位访问密码', 'Enter a 4–64 character password')}
+                  aria-label={copy('访问密码', 'Access password')}
+                  onChange={event => setPasswordDraft(event.target.value)}
+                />
+                <div className="cloud-password-actions">
+                  <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => { setEditingPassword(false); setPasswordDraft(''); setError(''); }}>
+                    {copy('取消', 'Cancel')}
+                  </Button>
+                  <Button data-telemetry-id="studio.home.cloud.password-save" type="submit" size="sm" disabled={Boolean(busy) || passwordDraft.trim().length < 4}>
+                    {busy === 'password' ? copy('保存中…', 'Saving…') : copy('保存密码', 'Save password')}
+                  </Button>
+                </div>
+              </form>
+            ) : shareProtected ? (
+              <div className="cloud-password-row">
+                <div className="cloud-password-value">
+                  <Lock size={14} aria-hidden="true"/>
+                  <span>{copy('访问密码', 'Password')}</span>
+                  {sharePassword ? (
+                    <>
+                      <code data-telemetry-id="studio.home.cloud.password-value">{showPassword ? sharePassword : '••••••••'}</code>
+                      <button
+                        type="button"
+                        className="cloud-icon-btn"
+                        aria-label={copy(showPassword ? '隐藏密码' : '显示密码', showPassword ? 'Hide password' : 'Show password')}
+                        onClick={() => setShowPassword(value => !value)}
+                      >
+                        {showPassword ? <EyeOff size={13}/> : <Eye size={13}/>}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="cloud-password-unavailable">{copy('已设置（当前设备不可查看）', 'Set (not saved on this device)')}</span>
+                  )}
+                </div>
+                <div className="cloud-password-actions">
+                  {sharePassword && (
+                    <Button data-telemetry-id="studio.home.cloud.copy-password" size="sm" variant="outline" onClick={() => {
+                      void navigator.clipboard.writeText(sharePassword).then(() => {
+                        setPasswordCopied(true);
+                        window.setTimeout(() => setPasswordCopied(false), 1800);
+                      });
+                    }}>
+                      {passwordCopied ? <Check size={13}/> : <Copy size={13}/>}
+                      {passwordCopied ? copy('已复制密码', 'Copied') : copy('复制密码', 'Copy password')}
+                    </Button>
+                  )}
+                  <Button data-telemetry-id="studio.home.cloud.password-edit" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => { setPasswordDraft(sharePassword); setEditingPassword(true); setError(''); }}>
+                    {copy(sharePassword ? '修改密码' : '重设密码', sharePassword ? 'Change password' : 'Reset password')}
+                  </Button>
+                  <Button data-telemetry-id="studio.home.cloud.password-clear" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void saveSharePassword(null)}>
+                    {copy('取消密码', 'Remove')}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="cloud-password-row">
+                <div className="cloud-password-value">
+                  <Lock size={14} aria-hidden="true"/>
+                  <span>{copy('访问密码：未设置', 'Password: none')}</span>
+                </div>
+                <div className="cloud-password-actions">
+                  <Button data-telemetry-id="studio.home.cloud.password-edit" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => { setPasswordDraft(''); setEditingPassword(true); setError(''); }}>
+                    {copy('设置密码', 'Set password')}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="home-actions">
             <Button data-telemetry-id="studio.home.cloud.pull" disabled={Boolean(busy)} onClick={() => void run('pull')}>
               <MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}
@@ -877,7 +970,7 @@ export function CloudReview({
             <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}>
               <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('导出评论', 'Export comments')}
             </Button>
-            <Button data-telemetry-id="studio.home.cloud.reset-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share', {action: 'reset'})}>
+            <Button data-telemetry-id="studio.home.cloud.reset-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share', {action: 'reset', preservePassword: shareProtected})}>
               <Link2 size={14}/>{busy === 'share' ? copy('正在重置…', 'Resetting…') : copy('重置分享链接', 'Reset share link')}
             </Button>
             <Button data-telemetry-id="studio.home.cloud.update-version" variant="outline" disabled={Boolean(busy)} onClick={() => { setLocalBuild(null); setForceStep(0); }}>

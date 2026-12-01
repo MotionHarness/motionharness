@@ -496,7 +496,8 @@ impl Manager {
                             let action = request["action"].as_str().unwrap_or("create");
                             let comments = request["comments"].as_str();
                             let password = request["password"].as_str();
-                            crate::cloud::studio_share(&directory, action, comments, password)?
+                            let preserve_password = request["preservePassword"].as_bool().unwrap_or(false);
+                            crate::cloud::studio_share(&directory, action, comments, password, preserve_password)?
                         }
                         _ => bail!("Unknown cloud action"),
                     };

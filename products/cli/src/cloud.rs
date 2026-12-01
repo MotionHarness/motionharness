@@ -775,9 +775,48 @@ fn linked(root: &Path) -> Result<(Link, String, Hub, Url)> {
     Ok((link, id, hub, hub::site()?))
 }
 
-pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, password: Option<&str>) -> Result<Value> {
-    let (_, id, hub, site) = linked(root)?;
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalShareSecret {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    password: Option<String>,
+}
+
+fn local_share_path(server: &str, project_id: &str) -> Result<PathBuf> {
+    let root = crate::platform::settings_directory()?.join("studio-cloud-shares");
+    files::private_directory(&root)?;
+    let key = files::hash(&serde_json::to_vec(&[server, project_id])?);
+    Ok(root.join(format!("{key}.json")))
+}
+
+fn read_local_share(server: &str, project_id: &str) -> LocalShareSecret {
+    let Ok(path) = local_share_path(server, project_id) else {
+        return LocalShareSecret::default();
+    };
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_local_share(server: &str, project_id: &str, secret: &LocalShareSecret) {
+    if let Ok(path) = local_share_path(server, project_id) {
+        let _ = files::atomic_json(&path, secret);
+    }
+}
+
+fn clear_local_share(server: &str, project_id: &str) {
+    if let Ok(path) = local_share_path(server, project_id) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, password: Option<&str>, preserve_password: bool) -> Result<Value> {
+    let (link, id, hub, site) = linked(root)?;
     let page = project_link(&site, &id);
+    let trimmed_password = password.map(str::trim).filter(|value| !value.is_empty());
     let result = (|| -> Result<Value> {
         if let Some(mode) = comments {
             let enabled = mode == "on";
@@ -786,24 +825,56 @@ pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, pa
                 "next":if enabled { "Reviewers with the link can comment again." } else { "Reviewers can still view the project and existing comments but cannot add new ones. Run mh cloud share --comments on to reopen." }}));
         }
         let mut payload = json!({"action":action});
-        if let Some(password) = password.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(password) = trimmed_password {
             payload["password"] = json!(password);
         }
+        if preserve_password && action == "reset" {
+            payload["preservePassword"] = json!(true);
+        }
         match hub.call("POST", &format!("projects/{id}/share"), Some(&payload), None) {
-            Ok(shared) if action == "revoke" => Ok(json!({"status":"revoked","project":page,"share":shared["share"],
-                "next":"The link no longer opens the project. Run mh cloud share to create a new one."})),
+            Ok(shared) if action == "revoke" => {
+                clear_local_share(&link.server, &id);
+                Ok(json!({"status":"revoked","project":page,"share":shared["share"],
+                    "next":"The link no longer opens the project. Run mh cloud share to create a new one."}))
+            }
+            Ok(shared) if action == "update_password" => {
+                let mut secret = read_local_share(&link.server, &id);
+                let protected = shared["share"]["passwordProtected"].as_bool().unwrap_or(false);
+                secret.password = if protected { trimmed_password.map(str::to_owned) } else { None };
+                write_local_share(&link.server, &id, &secret);
+                Ok(json!({
+                    "status": "password_updated",
+                    "project": page,
+                    "url": secret.url,
+                    "password": secret.password,
+                    "share": shared["share"],
+                }))
+            }
             Ok(shared) => {
                 let url = shared["url"].as_str().ok_or_else(invalid_response)?;
-                Ok(json!({"status":if action == "reset" {"reset"} else {"created"},"project":page,"url":url,"share":shared["share"],
+                let mut secret = read_local_share(&link.server, &id);
+                let protected = shared["share"]["passwordProtected"].as_bool().unwrap_or(false);
+                secret.url = Some(url.to_owned());
+                if action == "reset" && preserve_password && trimmed_password.is_none() {
+                    if !protected {
+                        secret.password = None;
+                    }
+                } else {
+                    secret.password = if protected { trimmed_password.map(str::to_owned) } else { None };
+                }
+                write_local_share(&link.server, &id, &secret);
+                Ok(json!({"status":if action == "reset" {"reset"} else {"created"},"project":page,"url":url,"password":secret.password,"share":shared["share"],
                     "next":format!("Give the user this review link: {url}. Viewers sign in to watch and comment. MotionHarness shows it only once{}; mh cloud share --reset replaces it.", if action == "reset" { " and the previous link no longer works" } else { "" })}))
             }
             Err(error) if action == "create" && error.downcast_ref::<hub::Failure>().is_some_and(|failure| failure.code == "share_exists") => {
                 let project = hub.call("GET", &format!("projects/{id}"), None, None)?;
-                Ok(json!({"status":"exists","project":page,"share":project["share"],
+                let secret = read_local_share(&link.server, &id);
+                Ok(json!({"status":"exists","project":page,"url":secret.url,"password":secret.password,"share":project["share"],
                     "next":"A review link already exists, but MotionHarness shows a link only once. Use the link shared earlier, or run mh cloud share --reset to issue a new one (the old link stops working)."}))
             }
-            Err(error) if password.map(str::trim).is_some_and(|v| !v.is_empty()) && format!("{error:#}").contains("unknown field") => {
-                Err(anyhow::anyhow!("当前云端服务器暂未部署分享密码功能，请先取消密码勾选后再创建链接，或等待后端升级。"))
+            Err(error) if (action == "update_password" || preserve_password || trimmed_password.is_some())
+                && (format!("{error:#}").contains("unknown field") || format!("{error:#}").contains("unknown variant")) => {
+                Err(anyhow::anyhow!("当前云端服务器暂未部署新版分享密码接口，请先升级后端后再试。"))
             }
             Err(error) => Err(error),
         }
@@ -813,7 +884,7 @@ pub(crate) fn studio_share(root: &Path, action: &str, comments: Option<&str>, pa
 
 fn share(root: &Path, matches: &ArgMatches) -> Result<()> {
     let action = if matches.get_flag("revoke") { "revoke" } else if matches.get_flag("reset") { "reset" } else { "create" };
-    let result = studio_share(root, action, matches.get_one::<String>("comments").map(String::as_str), None)?;
+    let result = studio_share(root, action, matches.get_one::<String>("comments").map(String::as_str), None, false)?;
     crate::cli::output(&result)
 }
 
@@ -890,6 +961,24 @@ pub(crate) fn studio_status(root: &Path) -> Result<Value> {
         Err(error) => return Err(hinted(error, &site)),
     };
     let mut local = json!({"lastBuildNumber":link.last_build_number,"lastSourceSha256":link.last_source_sha256});
+    if project["share"]["active"] == true {
+        let mut secret = read_local_share(&link.server, &id);
+        let protected = project["share"]["passwordProtected"].as_bool().unwrap_or(false);
+        if !protected && secret.password.is_some() {
+            secret.password = None;
+            write_local_share(&link.server, &id, &secret);
+        }
+        if let Some(url) = secret.url {
+            local["shareUrl"] = json!(url);
+        }
+        if protected {
+            if let Some(password) = secret.password {
+                local["sharePassword"] = json!(password);
+            }
+        }
+    } else {
+        clear_local_share(&link.server, &id);
+    }
     let changed = match pack(root) {
         Ok(packed) => {
             let changed = link.last_source_sha256.as_deref() != Some(packed.sha256.as_str());
