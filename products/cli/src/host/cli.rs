@@ -29,8 +29,10 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
             let root = fs::canonicalize(argument(&args, 1)?)?;
             require_project(&root, "Choose the directory that contains mh.json, or create a project with mh new <directory>.")?;
             let local_only = args.iter().any(|arg|arg=="--local-only");
-            let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true, Some(!local_only))
+            // The open receipt carries the Studio URLs, so it consumes the round's link.
+            let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true, true, Some(!local_only))
                 .map_err(|error| studio_open_error(error, &root, local_only))?;
+            if let Some(object) = session.as_object_mut() { object.remove("announceStudio"); }
             if !session["urls"].is_array() { bail!("This daemon does not support Studio network mode; stop it with `mh daemon stop` and retry"); }
             session["event"] = json!("project-opened");
             crate::telemetry::record_cli_event("project.opened", "open", None);
@@ -229,13 +231,13 @@ fn require_project(root: &Path, retry: &str) -> Result<()> {
     bail!("No MotionHarness project in {}: mh.json was not found. {retry}", root.display())
 }
 
-fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool, network: Option<bool>) -> Result<Value> {
+fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool, announce: bool, network: Option<bool>) -> Result<Value> {
     let descriptor = daemon::ensure()?;
     // Send the caller's preference on every request: an existing daemon may
     // have been started by a batch command with a different environment.
     let auto_browser = allow_auto_browser && std::env::var_os("MH_NO_BROWSER").as_deref() != Some(std::ffi::OsStr::new("1"));
     let session = daemon::request(&descriptor, "POST", "/daemon/sessions/open",
-        Some(json!({"directory":root,"captureProbe":capture_probe,"browser":browser,"autoBrowser":auto_browser,"network":network})))?;
+        Some(json!({"directory":root,"captureProbe":capture_probe,"browser":browser,"autoBrowser":auto_browser,"announce":announce,"network":network})))?;
     if session["browser"]["status"] == "failed" {
         eprintln!("MotionHarness: {}", session["browser"]["error"].as_str().unwrap_or("Could not open Studio"));
     }
@@ -245,7 +247,7 @@ fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_brow
 #[cfg(feature = "auth")]
 pub(crate) fn background_session(root: &Path) -> Result<Value> {
     require_project(root, "Run the command in the project directory, or add --project <directory>.")?;
-    open_project(root, false, false, false, None)
+    open_project(root, false, false, false, false, None)
 }
 pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Result<Value> {
     let address = session["url"].as_str().context("Invalid project session")?;
@@ -356,7 +358,13 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         // Background inspection never needs the user's interactive page, even
         // when it is the first operation to prepare this project. This does not
         // consume the session's later one-time normal Studio opening.
-        open_project(&root, false, false, !matches!(command, "preview" | "render" | "render-plan"), None)?
+        let mut session = open_project(&root, false, false, !matches!(command, "preview" | "render" | "render-plan"), true, None)?;
+        // The first prepared command of a working round reports the stable
+        // Studio link once, so the Agent can give it to the user.
+        if session.as_object_mut().and_then(|object| object.remove("announceStudio")) == Some(json!(true)) {
+            if let Some(url) = session["url"].as_str() { crate::cli::set_studio_link(url); }
+        }
+        session
     };
     let _background_close = matches!(command, "inspect" | "preview" | "render" | "render-plan")
         .then(|| BackgroundSessionClose::new(session.clone()));
@@ -719,7 +727,9 @@ impl Drop for BackgroundSessionClose {
     fn drop(&mut self) {
         let Some(session_id) = self.session["sessionId"].as_str() else { return; };
         let Ok(Some(descriptor)) = daemon::discover() else { return; };
-        let _ = daemon::request(&descriptor, "POST", "/daemon/sessions/close", Some(json!({"sessionId":session_id})));
+        // Release only an unused session: an open, reconnecting or loading
+        // Studio page keeps it, and the idle reaper handles it later.
+        let _ = daemon::request(&descriptor, "POST", "/daemon/sessions/close", Some(json!({"sessionId":session_id,"keepStudio":true})));
     }
 }
 

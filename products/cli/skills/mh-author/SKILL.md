@@ -148,6 +148,9 @@ Once a new project is runnable, run `mh open` to show its paused Studio to the u
 Editing commands reuse that page; `preview` and `render` never open pages. Keep the
 user's Studio and the project running; do not close them or stop the daemon as
 cleanup. Use `mh open --browser` only to reopen Studio on request.
+The project's Studio link is stable: take it from `mh open` (`urls[0]`) or from the
+`studio.url` that the first receipt of a working round carries. End each reply that
+changed the project with that link so the user can reopen Studio; omit it otherwise.
 If `open` reports `studio_browser_unavailable`, give the user the returned
 Studio URL. If local loopback access is denied and cannot be allowed from the
 current session, give them the returned `retry` command to run in their terminal.

@@ -16,6 +16,11 @@ pub(crate) fn text_output_enabled() -> bool {
 static MARKER_COMMAND: AtomicBool = AtomicBool::new(false);
 // Per-process output metadata, not a persistent read/delivery acknowledgement.
 static MARKER_REMINDER: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+// The round's one-time Studio link, attached to this process's receipt.
+static STUDIO_LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub fn set_studio_link(url: &str) {
+    *STUDIO_LINK.lock().unwrap() = Some(url.to_owned());
+}
 pub fn set_marker_reminder(snapshot:&Value) {
     *MARKER_REMINDER.lock().unwrap() = Some(crate::marker_context::reminder(snapshot));
 }
@@ -26,10 +31,13 @@ pub fn output(value: &Value) -> Result<()> {
     let reminder = MARKER_REMINDER.lock().unwrap().clone()
         .filter(|reminder| reminder["pendingCount"] != 0 || MARKER_COMMAND.load(Ordering::Relaxed));
     if value.is_object() { if let Some(reminder) = &reminder { value["userMarkers"] = reminder.clone(); } }
+    let studio = STUDIO_LINK.lock().unwrap().take().filter(|_| value.is_object() && value.get("studio").is_none());
+    if let Some(url) = &studio { value["studio"] = json!({"url":url}); }
     if TEXT_OUTPUT.load(Ordering::Relaxed) {
         if let Some(content) = crate::host::inspect::text(&value).or_else(||crate::skill::text(&value)).or_else(||value.get("content").and_then(Value::as_str).map(str::to_owned)) {
             println!("{content}");
             if let Some(reminder) = reminder { println!("MotionHarness user marker version: {}",serde_json::to_string(&reminder)?); }
+            if let Some(url) = studio { println!("MotionHarness Studio: {url}"); }
         } else {
             println!("{}", serde_json::to_string_pretty(&value)?);
         }
@@ -960,7 +968,7 @@ pub fn describe_group(path: &str) -> Option<Value> {
 pub fn grammar() -> Command { grammar_for(true) }
 
 fn grammar_for(standard: bool) -> Command {
-    let help = "Project commands use the current directory by default; sessions start on demand.\nEditing commands open the project's Studio once; preview and render stay in the background. Background command sessions close after five idle minutes, while Studio sessions keep a 30-minute reconnect grace.\nGuide: mh skill. Pro authoring and editing: mh skill --reference pro.";
+    let help = "Project commands use the current directory by default; sessions start on demand.\nEditing commands open the project's Studio once per working round (it ends after 30 idle minutes); preview and render stay in the background. A round's first receipt includes studio.url. Background commands release sessions without a Studio page; Studio sessions keep a 30-minute reconnect grace.\nGuide: mh skill. Pro authoring and editing: mh skill --reference pro.";
     let help = if standard { help.to_owned() } else { format!("This is a Pro project; its type and saved editable work are preserved.\n{help}") };
     #[cfg(not(mh_embedded))]
     let help = format!("{help}\nDevelopment build: mh doctor reports the executable and runtime source.");

@@ -189,6 +189,12 @@ impl Studios {
     pub fn retained(&self, time: u64) -> bool {
         !self.closed && self.remaining(time).is_some_and(|remaining| !remaining.is_zero())
     }
+    /// Latest Studio heartbeat, including pages that have since been closed.
+    pub fn last_seen(&self) -> Option<u64> { self.last_seen }
+    /// A launched browser page that has not connected yet.
+    pub fn awaiting_browser(&self, time: u64) -> bool {
+        !self.closed && self.browser_requested.is_some_and(|requested| time.saturating_sub(requested) < 30_000)
+    }
     pub fn remaining(&self, time: u64) -> Option<std::time::Duration> {
         self.last_seen.map(|seen| SESSION_RETENTION.saturating_sub(std::time::Duration::from_millis(time.saturating_sub(seen))))
     }

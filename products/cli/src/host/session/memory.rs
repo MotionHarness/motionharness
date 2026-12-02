@@ -154,7 +154,7 @@ mod tests {
         *session.undo.lock().await = history;
         session.ready.send_replace(Some(Ok(())));
         manager.sessions.lock().await.insert(root.clone(), session.clone());
-        manager.close(&session.id).await?;
+        manager.close(&session.id, false).await?;
         assert!(session.writer.lock().await.is_none());
         assert!(session.chrome.lock().await.is_none());
         assert_eq!(manager.list().await["historyCache"]["projects"], 1);

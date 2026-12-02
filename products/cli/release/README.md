@@ -153,7 +153,7 @@ upgrade error. On Windows, Node waits for `MotionHarness.exe`. Windows artifacts
 as PE x64, Linux artifacts as ELF x64 or arm64, and macOS artifacts as Mach-O for their declared architecture. Windows updates copy a Node helper
 outside the npm installation and await installation/version verification after
 the old executable exits. `mh open` returns a URL and exits; project sessions
-share a per-user background daemon. Background command sessions close after five idle minutes, while interactive Studio sessions keep a 30-minute reconnect grace. An empty daemon exits after 10 minutes. Close a session with `mh close <directory>`
+share a per-user background daemon. Background command sessions without a Studio page are released when the command finishes or after five idle minutes, while interactive Studio sessions keep a 30-minute reconnect grace. An empty daemon exits after 10 minutes. Close a session with `mh close <directory>`
 or stop all sessions with `mh daemon stop`.
 
 Windows validation uses `release/windows.test.mjs` and the targeted native tests.

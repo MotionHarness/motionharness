@@ -6,6 +6,9 @@ import { chromium } from 'playwright-core';
 import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { nativeFixture } from './native-harness.mjs';
 
+// The PATH shim replaces xdg-open. macOS launches /usr/bin/open by absolute
+// path, so there these tests would open real browser tabs and see no launches.
+const OPENER_SHIM = process.platform === 'linux';
 async function recordBrowserLaunches(f, exitCode = 0) {
   const bin = join(f.root, 'bin'), launches = join(f.root, 'launches');
   await mkdir(bin);
@@ -19,7 +22,7 @@ async function recordBrowserLaunches(f, exitCode = 0) {
   };
 }
 
-test('starting publication preparation keeps the original project in its existing Studio session', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+test('starting publication preparation keeps the original project in its existing Studio session', {timeout:120000, skip:!OPENER_SHIM}, async t => {
   const f = await nativeFixture(t, 'publishing-project-open');
   const launches = await recordBrowserLaunches(f);
   f.env.MH_SETTINGS_DIR = join(f.root, 'settings');
@@ -74,7 +77,7 @@ test('starting publication preparation keeps the original project in its existin
   assert.equal(savedDraft.preparationStatus.markerId, preparation.preparationStatus.markerId);
 });
 
-for (const kind of ['standard', 'pro']) test(`${kind} background preparation stays headless and normal opening preserves the user page`, {timeout:150000, skip:process.platform === 'win32'}, async t => {
+for (const kind of ['standard', 'pro']) test(`${kind} background preparation stays headless and normal opening preserves the user page`, {timeout:150000, skip:!OPENER_SHIM}, async t => {
   const f = await nativeFixture(t, `auto-open-${kind}`);
   const launches = await recordBrowserLaunches(f);
   let project, sourcePath, source;
@@ -145,7 +148,7 @@ for (const kind of ['standard', 'pro']) test(`${kind} background preparation sta
   assert.equal((await manual).browser.status, 'opened');
 });
 
-test('automatic opening waits for successful preparation and reuses an existing page after opt-out', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+test('automatic opening waits for successful preparation and reuses an existing page after opt-out', {timeout:120000, skip:!OPENER_SHIM}, async t => {
   const f = await nativeFixture(t, 'auto-open-ready');
   const launches = await recordBrowserLaunches(f);
   const project = join(f.root, 'project');
@@ -169,7 +172,7 @@ test('automatic opening waits for successful preparation and reuses an existing 
   assert.deepEqual(await launches(), [], 'existing interactive page suppresses automatic opening');
 });
 
-test('automatic browser launch failure preserves the prepared project and does not retry on each command', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+test('automatic browser launch failure preserves the prepared project and does not retry on each command', {timeout:120000, skip:!OPENER_SHIM}, async t => {
   const f = await nativeFixture(t, 'auto-open-failed');
   const launches = await recordBrowserLaunches(f, 1);
   const project = join(f.root, 'project');
@@ -204,7 +207,7 @@ test('automatic browser launch failure preserves the prepared project and does n
   assert.equal((await launches()).length, 2);
 });
 
-test('an accepted launch request does not claim a Studio page has connected', {timeout:120000, skip:process.platform === 'win32'}, async t => {
+test('an accepted launch request does not claim a Studio page has connected', {timeout:120000, skip:!OPENER_SHIM}, async t => {
   const f = await nativeFixture(t, 'auto-open-unattached');
   const launches = await recordBrowserLaunches(f);
   const project = join(f.root, 'project');
@@ -214,6 +217,45 @@ test('an accepted launch request does not claim a Studio page has connected', {t
   assert.deepEqual(await launches(), [session.url]);
   assert.deepEqual((await f.run('studio', 'sessions', '--project', project)).sessions, []);
   assert.equal(session.browser.status, 'opening');
+});
+
+test('a working round reports its Studio link once and background commands keep the Studio session', {timeout:150000}, async t => {
+  const f = await nativeFixture(t, 'round-link');
+  const project = join(f.root, 'project');
+  await f.run('new', project);
+  const scene = join(project, 'src/scene.js'), source = await readFile(scene, 'utf8');
+  const first = await f.run('inspect', '--project', project);
+  assert.match(first.studio.url, /^http:\/\/127\.0\.0\.1:\d+\/projects\/project\/[^/]+$/);
+  assert.equal((await f.run('status', '--project', project)).running, false, 'an unused background session is released');
+  assert.equal((await f.run('inspect', '--project', project)).studio, undefined, 'the round outlives its sessions');
+  const session = await f.run('open', project);
+  assert.equal(session.studio, undefined, 'open returns the Studio URLs itself');
+  assert.equal(session.url, first.studio.url, 'the link is the stable project entry');
+
+  const browser = await chromium.launch({executablePath:findBrowserExecutable(), headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(session.url);
+  const clients = () => f.run('studio', 'sessions', '--project', project);
+  const work = await f.until(async () => (await clients()).sessions.find(client => client.purpose === 'interactive' && client.state?.playback), 'interactive Studio');
+  const commands = [0, 1].flatMap(round => [
+    ['inspect'],
+    ['preview', '--time', '0.5', '--output', join(f.root, `preview-${round}.png`)],
+    ['render', join(f.root, `export-${round}.png`), '--json', '{"start":0.5}'],
+  ]);
+  for (const [index, args] of commands.entries()) {
+    await writeFile(scene, `${source}\n// edit ${index}\n`);
+    const receipt = await f.run(...args, '--project', project);
+    assert.equal(receipt.studio, undefined, `${args[0]} does not repeat the link`);
+    assert.equal((await f.run('status', '--project', project)).sessionId, session.sessionId, `${args[0]} keeps the Studio session`);
+  }
+  assert((await clients()).sessions.some(client => client.clientId === work.clientId), 'the user page stays attached');
+  await page.close();
+  for (let index = 0; index < 2; index++) {
+    await writeFile(scene, `${source}\n// after close ${index}\n`);
+    await f.run('inspect', '--project', project);
+    assert.equal((await f.run('status', '--project', project)).sessionId, session.sessionId, 'a closed tab keeps its reconnect grace');
+  }
 });
 
 for (const kind of ['standard', 'pro']) test(`${kind} repeated browser open reuses the interactive Studio and ignores capture pages`, { timeout: 120000 }, async t => {
@@ -270,7 +312,7 @@ for (const kind of ['standard', 'pro']) test(`${kind} repeated browser open reus
 
 // A controlled platform opener lets this test delay attachment without opening
 // an actual desktop window or adding a production test hook.
-test('first concurrent browser opens wait for one delayed interactive page before seek', { timeout:120000, skip:process.platform === 'win32' }, async t => {
+test('first concurrent browser opens wait for one delayed interactive page before seek', { timeout:120000, skip:!OPENER_SHIM }, async t => {
   const f = await nativeFixture(t, 'open-delayed');
   const launches = await recordBrowserLaunches(f);
   const project = join(f.root, 'project');

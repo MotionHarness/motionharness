@@ -203,9 +203,11 @@ FFmpeg decoding alone is insufficient evidence of Apple/Resolve compatibility.
 ## Session lifecycle
 
 Project commands start/reuse sessions. Normal opening/editing commands automatically
-open or reuse Studio once per session without waiting for connection. `preview`,
-`render` and `render plan` stay headless even on first preparation and leave that
-one-time opening available for a later normal command. Use `mh open` to present
+open or reuse Studio once per working round without waiting for connection. A round
+ends after 30 minutes without commands or Studio activity; the next command starts
+a new one. The first receipt of a round carries the stable Studio link as `studio.url`.
+`preview`, `render` and `render plan` stay headless even on first preparation and
+leave that one-time opening available for a later normal command. Use `mh open` to present
 a new project's first runnable version, initially paused. Keep the
 user's page and project running after creation; edits and exports do not close it
 or reopen a closed tab. `MH_NO_BROWSER=1` disables automatic opening for batch/server
@@ -272,7 +274,7 @@ mh preview --file /absolute/work/.tmp/output-v1.mp4
 independent version snapshot and mixes project audio. Both run without opening,
 focusing, seeking or starting playback in the user's Studio, even when they start
 the project session. Hidden/minimized user tabs need not be activated for these checks.
-Opening or editing a project normally still opens Studio once; use `mh open` to
+Opening or editing a project normally still opens Studio once per round; use `mh open` to
 show a new project's first runnable version, initially paused. Keep existing user
 pages and their playback/view state under the user's control.
 

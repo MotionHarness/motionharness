@@ -15,6 +15,7 @@ mod preview;
 mod recent_preview;
 mod preparation;
 mod projects;
+mod rounds;
 mod pro_handoff;
 mod telemetry;
 mod updates;
@@ -67,6 +68,7 @@ pub struct Manager {
     runtime: PathBuf,
     origin: String,
     operations: TaskTracker,
+    rounds: std::sync::Mutex<rounds::Rounds>,
     pub(super) capture_slots: Arc<Semaphore>,
     pub(super) cancel: CancellationToken,
 }
@@ -83,6 +85,7 @@ impl Manager {
             runtime,
             origin,
             operations: TaskTracker::new(),
+            rounds: std::sync::Mutex::new(rounds::Rounds::default()),
             capture_slots: Arc::new(Semaphore::new(super::exports::MAX_CAPTURE_CONCURRENCY)),
             cancel: CancellationToken::new(),
         }
@@ -91,9 +94,11 @@ impl Manager {
         self.home.load_token(directory)
     }
     pub async fn open(self: &Arc<Self>, directory: &Path) -> Result<Value> {
-        self.open_with_options(directory, false, false).await
+        self.open_with_options(directory, false, false, false).await
     }
-    pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool) -> Result<Value> {
+    /// `announce` asks for this round's one-time Studio link; only callers that
+    /// show their receipt to the Agent request it.
+    pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool, announce: bool) -> Result<Value> {
         if capture_probe && !self.runtime.join("tests/fixtures/composition-capture.tsx").is_file() {
             bail!("Capture probe requires a development runtime");
         }
@@ -160,9 +165,13 @@ impl Manager {
         #[cfg(feature = "auth")]
         let auto_browser = auto_browser && !crate::publish::is_working_copy(&session.root);
         let mut descriptor = session.descriptor();
-        // One attempt per running project, after successful preparation. A
-        // closed user tab must not be reopened by later edits or exports.
-        if auto_browser && !session.browser_open_attempted.swap(true, Ordering::SeqCst) {
+        // One opening and one link per working round, after successful
+        // preparation. The round outlives sessions, so a tab the user closed
+        // is not reopened by later edits, inspections or exports.
+        let studio_seen = session.studios.lock().await.last_seen();
+        let visit = self.rounds.lock().unwrap().visit(&session.root, super::studio::now(), studio_seen, auto_browser, announce);
+        if visit.announce { descriptor["announceStudio"] = json!(true); }
+        if visit.open {
             descriptor["browser"] = match session.open_browser(false).await {
                 Ok(browser) => browser,
                 Err(error) => json!({"status":"failed","error":format!("{error:#}")}),
@@ -171,11 +180,13 @@ impl Manager {
         Ok(descriptor)
     }
     pub async fn open_browser(self: &Arc<Self>, directory: &Path, capture_probe: bool) -> Result<Value> {
-        let mut descriptor = self.open_with_options(directory, capture_probe, false).await?;
+        let mut descriptor = self.open_with_options(directory, capture_probe, false, true).await?;
+        descriptor.as_object_mut().unwrap().remove("announceStudio");
         let session = self.sessions.lock().await.values()
             .find(|session| descriptor["sessionId"] == session.id).cloned()
             .context("Session closed before opening Studio")?;
         let _lease = session.activity.enter(true)?;
+        self.rounds.lock().unwrap().opened(&session.root, super::studio::now());
         descriptor["browser"] = session.open_browser(true).await?;
         Ok(descriptor)
     }
@@ -205,8 +216,8 @@ impl Manager {
         if let Some(session) = self.home.verifications.lock().await.get(token) { return Some(session.clone()); }
         self.sessions.lock().await.values().find(|session| session.token == token).cloned()
     }
-    pub async fn close(&self, id: &str) -> Result<Value> {
-        self.close_idle_safe(id).await
+    pub async fn close(&self, id: &str, keep_studio: bool) -> Result<Value> {
+        self.close_idle_safe(id, keep_studio).await
     }
     pub async fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
@@ -283,7 +294,6 @@ pub struct Session {
     standard_audio_layout: RwLock<Option<Value>>,
     audio_layout_write: Mutex<()>,
     studios: Mutex<super::studio::Studios>,
-    browser_open_attempted: AtomicBool,
     studio_visitors: Mutex<HashSet<String>>,
     undo: Mutex<domain::undo::History>,
     bake_operation: std::sync::Mutex<Option<Value>>,
@@ -415,7 +425,6 @@ impl Session {
             standard_audio_layout: RwLock::new(standard_audio_layout),
             audio_layout_write: Mutex::new(()),
             studios: Mutex::new(super::studio::Studios::default()),
-            browser_open_attempted: AtomicBool::new(false),
             studio_visitors: Mutex::new(HashSet::new()),
             undo: Mutex::new(domain::undo::History::default()),
             bake_operation: std::sync::Mutex::new(None),
@@ -448,7 +457,6 @@ impl Session {
         json!({"sessionId":self.id,"directory":self.root,"url":url,"sessionUrl":self.url,"api":api,"pid":std::process::id(),"scratch":self.scratch.path(),"telemetrySession":self.id})
     }
     async fn open_browser(&self, wait: bool) -> Result<Value> {
-        self.browser_open_attempted.store(true, Ordering::SeqCst);
         let time = super::studio::now();
         let mut browser = self.studios.lock().await.request_browser(time)?;
         let descriptor = self.descriptor();

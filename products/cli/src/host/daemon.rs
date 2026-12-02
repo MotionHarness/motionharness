@@ -555,12 +555,12 @@ async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>
                     if let Some(enabled) = network { daemon.set_network(enabled).await?; }
                     let session = if input["browser"] == true {
                         daemon.sessions.open_browser(directory, input["captureProbe"] == true).await?
-                    } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false).await? };
+                    } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false, input["announce"] == true).await? };
                     match network {
                         Some(enabled) => daemon.open_receipt(session, enabled).await,
                         None => Ok(session),
                     }
-                } else { daemon.sessions.close(input["sessionId"].as_str().context("Session ID required")?).await }
+                } else { daemon.sessions.close(input["sessionId"].as_str().context("Session ID required")?, input["keepStudio"] == true).await }
             }.await;
             match result {
                 Ok(value) => Json(value).into_response(),

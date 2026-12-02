@@ -74,12 +74,14 @@ a terminal; that version's Studio update worker cannot reopen projects using the
 Project commands default to
 the current working directory (`--project` selects another) and start sessions
 on demand. Normal opening/editing commands automatically open or reuse Studio
-once per session, initially paused, without waiting for its connection. `preview`,
+once per working round, initially paused, without waiting for its connection. A
+round ends after 30 minutes without commands or Studio activity, and its first
+command receipt includes the project's stable Studio link as `studio.url`. `preview`,
 `render` and `render plan` stay in the background even on first preparation; a
 later normal command can still open Studio once. Use `mh open` to present a new
 runnable project. The interactive Studio shows Quick Start once when the first
 project's preview is ready. Edits and exports keep the
-user's page open and do not reopen a closed tab. Set `MH_NO_BROWSER=1` for batch
+user's page open and do not reopen a tab closed during the round. Set `MH_NO_BROWSER=1` for batch
 or server use. `mh open --browser` explicitly reopens or reuses Studio and waits
 for its connection, even with automatic opening disabled. If the browser fails
 to launch or connect, the explicit command exits nonzero and includes the Studio
@@ -88,7 +90,7 @@ failure does not fail project preparation. If local network permission is
 denied, `mh open` reports a command to open the same project from your terminal.
 `mh status` and `mh close` inspect or release the current project; `mh daemon
 status` lists all projects and `mh daemon stop` explicitly stops everything.
-A background command session closes after five idle minutes without connected Studios or running work. An interactive Studio session keeps its 30-minute reconnect grace.
+`inspect`, `preview` and `render` release their session when they finish unless a Studio page is open, reconnecting or loading; other background sessions close after five idle minutes without connected Studios or running work. An interactive Studio session keeps its 30-minute reconnect grace.
 An empty daemon exits after 10 minutes. Busy projects and failed saves prevent
 normal close/reclamation. Node runs only for transient build/dependency tasks;
 Chrome automation uses Rust chromiumoxide.

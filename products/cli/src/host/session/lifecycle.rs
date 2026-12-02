@@ -114,13 +114,10 @@ impl Session {
         if let Some(error) = self.save_error.lock().unwrap().as_ref() {
             bail!("{error}");
         }
-        if idle.is_some()
-            && self
-                .studios
-                .lock()
-                .await
-                .retained(super::super::studio::now())
-        {
+        if idle.is_some() && {
+            let (studios, now) = (self.studios.lock().await, super::super::studio::now());
+            studios.retained(now) || studios.awaiting_browser(now)
+        } {
             bail!("Studio page is open or waiting to reconnect");
         }
         if !self.activity.claim(idle, Instant::now()) {
@@ -262,7 +259,9 @@ impl Manager {
         self.stopping.store(true, Ordering::SeqCst);
         true
     }
-    pub(super) async fn close_idle_safe(&self, id: &str) -> Result<Value> {
+    /// `keep_studio` leaves a session whose Studio page is open, reconnecting or
+    /// still loading; background commands use it to release only unused sessions.
+    pub(super) async fn close_idle_safe(&self, id: &str, keep_studio: bool) -> Result<Value> {
         let session = self
             .sessions
             .lock()
@@ -271,7 +270,7 @@ impl Manager {
             .find(|session| session.id == id)
             .cloned()
             .context("Unknown session")?;
-        session.claim_close(None).await?;
+        session.claim_close(keep_studio.then_some(Duration::ZERO)).await?;
         session.close().await;
         let mut sessions = self.sessions.lock().await;
         if sessions
@@ -342,6 +341,33 @@ mod tests {
         drop(lease);
         assert!(!activity.claim(Some(SESSION_IDLE), Instant::now()));
         assert!(activity.claim(None, Instant::now()));
+    }
+    #[tokio::test]
+    async fn background_close_keeps_sessions_with_a_studio_page_or_pending_launch() -> Result<()> {
+        let manager = Arc::new(Manager::new(PathBuf::new(), "http://127.0.0.1:1".into()));
+        let mut sessions = Vec::new();
+        let mut directories = Vec::new();
+        for _ in 0..3 {
+            let directory = tempfile::tempdir()?;
+            let root = fs::canonicalize(directory.path())?;
+            let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
+            session.ready.send_replace(Some(Ok(())));
+            manager.sessions.lock().await.insert(root, session.clone());
+            sessions.push(session);
+            directories.push(directory);
+        }
+        let [unused, loading, viewed] = &sessions[..] else { unreachable!() };
+        let now = super::super::super::studio::now();
+        loading.studios.lock().await.request_browser(now)?;
+        viewed.studios.lock().await.register("closed-tab", now)?;
+        viewed.studios.lock().await.release("closed-tab");
+        manager.close(&unused.id, true).await?;
+        assert!(manager.close(&loading.id, true).await.is_err(), "a launched page has not connected yet");
+        assert!(manager.close(&viewed.id, true).await.is_err(), "a closed tab keeps its reconnect grace");
+        // `mh close` remains an explicit request that does not wait for Studio.
+        manager.close(&viewed.id, false).await?;
+        assert_eq!(manager.list().await["sessions"].as_array().unwrap().len(), 1);
+        Ok(())
     }
     #[tokio::test]
     async fn empty_daemon_waits_ten_minutes_and_prevents_reopening() {
@@ -517,7 +543,7 @@ mod tests {
             if kind == "save" {
                 let _ = session.saved::<()>(Err(anyhow::anyhow!("disk full")));
             }
-            assert!(manager.close(&session.id).await.is_err(), "{kind}");
+            assert!(manager.close(&session.id, false).await.is_err(), "{kind}");
             assert!(!manager.reap_idle().await);
             assert_eq!(
                 manager.list().await["sessions"].as_array().unwrap().len(),

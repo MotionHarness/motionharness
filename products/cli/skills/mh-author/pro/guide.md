@@ -85,7 +85,7 @@ Create with `mh new <directory> --type pro` (installs dependencies). An existing
 asset directory is fine; conflicting scaffold files are preserved. Use
 `--no-install` only when preparing dependencies separately. Run commands there
 or pass `--project <directory>`. Once a new project is runnable, use `mh open` to
-present its paused Studio. Normal opening/editing commands open/reuse Studio once;
+present its paused Studio. Normal opening/editing commands open/reuse Studio once per working round;
 `preview`, `render` and `render plan` stay headless even on first preparation.
 Keep the user's page and project
 running after creation; MotionHarness cleans up temporary rendering resources.
