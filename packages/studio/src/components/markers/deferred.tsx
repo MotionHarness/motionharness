@@ -9,3 +9,4 @@ export const ProSplitEditor = lazyFeature(async () => (await import('../canvas/P
 export const TimeMarkerLane = lazyFeature(async () => (await import('../timeline/TimeMarkerLane.js')).TimeMarkerLane);
 export const TimeMarkerEditor = lazyFeature(async () => (await import('../timeline/TimeMarkerEditor.js')).TimeMarkerEditor);
 export const MarkerQuickEdit = lazyFeature(async () => (await import('./MarkerQuickEdit.js')).MarkerQuickEdit);
+export const MarkerSketchEditorOverlay = lazyFeature(async () => (await import('./MarkerSketch.js')).MarkerSketchEditorOverlay);

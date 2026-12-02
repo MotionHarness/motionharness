@@ -2,7 +2,7 @@ import { timelineOverlayOpen } from "./useTimelineNavigation.js";
 import {useEffect,useRef} from "react";
 import {useStudioScope,inStudioScope} from './scope.js';
 import {isNativeHistory, matchingShortcut, studioShortcutAction, studioShortcutKey, timelineStepShortcut, timelineZoomShortcut, useStudioShortcutBindings} from './shortcut-bindings.js';
-export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;addMarker?():void;undo?():void;redo?():void;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
+export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;addMarker?():void;undo?():void;redo?():void;draftUndo?():void;draftRedo?():void;hasMarkerDraft?():boolean;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
 
 const popover='[data-slot="popover-content"]';
 const keyboardOverlay=`[role="menu"],[role="listbox"],[role="alertdialog"],[role="dialog"]:not(${popover})`;
@@ -57,6 +57,7 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(target?.closest(popover)&&!(mouseSpace&&target.closest(slider)))return;
    const neutral=!target||target===target.ownerDocument.body;
    if(target?.closest('[data-studio-value-draft="editing"]')||neutral&&scope?.root.current?.querySelector('[data-studio-value-draft="editing"]'))return;
+   if(root.querySelector('[data-studio-sketch-active]'))return;
    const playbackSurface=target?.closest('[data-timeline-position],[data-timeline-playback]');
    if(space&&!mouseSpace&&!playbackSurface&&target?.closest(spaceControl))return;
    event.preventDefault();if(!event.repeat)handlers.toggle();
@@ -83,20 +84,34 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(target?.closest(keyboardOverlay)||timelineOverlayOpen(root))return;
    const history=action==='undo'||action==='redo', clipboard=action==='copyKeys'||action==='cutKeys'||action==='pasteKeys';
    if((history||nativeHistory||clipboard||action==='pointMarker'||action==='removeSelection')&&root.querySelector('[data-pro-workflow]')&&!target?.closest(textInput)){
-    if(nativeHistory)event.preventDefault();return;
+    if(history||nativeHistory){
+     event.preventDefault();
+     if(history&&(handlers.hasMarkerDraft?.()||root.querySelector('[data-studio-sketch-active],[data-marker-note-area]'))){
+      if(action==='undo')handlers.draftUndo?.();else handlers.draftRedo?.();
+     }
+    }
+    return;
    }
    const field=target?.closest('[data-studio-value-draft]'),neutral=!target||target===target.ownerDocument.body;
    const draft=field?.getAttribute('data-studio-value-draft')==='editing'||neutral&&scope?.root.current?.querySelector('[data-studio-value-draft="editing"]');
    // Losing focus during a draft/save must not turn typing or gesture keys into
    // playback, marker creation or project history commands.
    if(neutral&&draft){if(nativeHistory)event.preventDefault();return;}
-   // History belongs to the project once a value is committed. Text drafts keep
-   // native undo; sliders/selects must not share the blanket input exclusion.
+   // History belongs to the project once a value is committed.
+   // Tier 1: Active text entry keeps browser native text undo/redo.
+   // Tier 2: Active marker / sketch drafting owns local undo/redo and never leaks to project history.
+   // Tier 3: Otherwise route to global project undo/redo.
    if(nativeHistory||history){
     const textEntry=target?.closest(`${textInput},[role="textbox"]`);
     const nativeText=textEntry&&(!(textEntry instanceof HTMLInputElement)||!['button','checkbox','color','file','hidden','image','radio','range','reset','submit'].includes(textEntry.type));
     if(draft){if(nativeHistory&&!nativeText)event.preventDefault();return;}
     if(nativeText&&(!field||!nativeHistory))return;
+    const markerDraftActive=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-studio-sketch-active],[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"],.studio-agent-pair[data-pointing]'));
+    if(markerDraftActive){
+     event.preventDefault();
+     if(history){if(action==='undo')handlers.draftUndo?.();else handlers.draftRedo?.();}
+     return;
+    }
     // Suppress browser undo even when project history is empty, so a previous
     // committed input cannot come back as a new draft on the next blur.
     event.preventDefault();

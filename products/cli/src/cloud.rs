@@ -535,19 +535,21 @@ fn comment_marker(comment: &Value, instances: Option<&Map<String, Value>>) -> Re
     };
     let anchor = field(marker, "anchor").clone();
     ensure!(anchor.is_null() || anchor.is_object(), "invalid anchor");
+    let sketch = field(marker, "sketch").clone();
+    ensure!(sketch.is_null() || sketch.is_object(), "invalid sketch");
     let target = field(marker, "target");
     let target = if target["kind"] == "instance" && target["instanceId"].as_str().is_some_and(|instance| instances.is_some_and(|items| items.contains_key(instance))) {
         json!({"kind":"instance","instanceId":target["instanceId"]})
     } else { Value::Null };
     let label = comment["author"]["name"].as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)
         .unwrap_or_else(|| format!("Cloud comment #{}", comment["number"]));
-    let mut result = json!({"timeSpace":"project","start":start,"end":end,"anchor":anchor,"target":target,"label":label,
+    let mut result = json!({"timeSpace":"project","start":start,"end":end,"anchor":anchor,"sketch":sketch,"target":target,"label":label,
         "notes":marker["notes"].as_str().unwrap_or_default(),"origin":"user","onResolve":"keep","cloud":{"commentId":id,"buildNumber":build}});
     if let Some(color) = marker["color"].as_str() { result["color"] = json!(color.to_ascii_lowercase()); }
     Ok(result)
 }
 fn marker_changed(saved: &Value, desired: &Value) -> bool {
-    ["label", "notes", "timeSpace", "start", "end", "anchor", "target", "color", "origin", "onResolve", "cloud"].iter()
+    ["label", "notes", "timeSpace", "start", "end", "anchor", "sketch", "target", "color", "origin", "onResolve", "cloud"].iter()
         .any(|name| desired.get(*name).is_some_and(|value| !same(field(saved, name), value)))
 }
 
@@ -559,6 +561,7 @@ struct Wanted {
     comment: String,
     number: Value,
     time: f64,
+    overlay: Option<Value>,
 }
 #[derive(Default)]
 struct Plan {
@@ -603,11 +606,21 @@ fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> 
         open.insert(comment_id.clone());
         let time = desired["start"].as_f64().unwrap_or_default();
         let shot = shots.get(&comment_id).map(|shot| shot.reference.clone());
+        let overlay = {
+            let mut value = serde_json::Map::new();
+            if desired["anchor"].is_object() { value.insert("anchor".into(), desired["anchor"].clone()); }
+            if desired["sketch"].is_object() { value.insert("sketch".into(), desired["sketch"].clone()); }
+            if desired["color"].is_string() { value.insert("color".into(), desired["color"].clone()); }
+            if value.is_empty() { None } else { Some(Value::Object(value)) }
+        };
         match existing.get(&comment_id) {
             Some((id, saved)) if marker_changed(saved, &desired) => {
                 desired["id"] = json!(id);
-                if !same(field(saved, "start"), &desired["start"]) {
-                    plan.wanted.push(Wanted { comment: comment_id.clone(), number: comment["number"].clone(), time });
+                let frame_changed = !same(field(saved, "start"), &desired["start"])
+                    || !same(field(saved, "anchor"), &desired["anchor"])
+                    || !same(field(saved, "sketch"), &desired["sketch"]);
+                if frame_changed {
+                    plan.wanted.push(Wanted { comment: comment_id.clone(), number: comment["number"].clone(), time, overlay });
                     desired["screenshot"] = shot.unwrap_or(Value::Null);
                 }
                 plan.updated += 1;
@@ -618,10 +631,10 @@ fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> 
                 let id = if used.contains(&comment_id) { uuid::Uuid::new_v4().to_string() } else { comment_id.clone() };
                 used.insert(id.clone());
                 desired["id"] = json!(id);
-                for name in ["end", "anchor", "target"] {
+                for name in ["end", "anchor", "sketch", "target"] {
                     if desired[name].is_null() { desired.as_object_mut().unwrap().shift_remove(name); }
                 }
-                plan.wanted.push(Wanted { comment: comment_id.clone(), number: comment["number"].clone(), time });
+                plan.wanted.push(Wanted { comment: comment_id.clone(), number: comment["number"].clone(), time, overlay });
                 if let Some(shot) = shot { desired["screenshot"] = shot; }
                 plan.added += 1;
                 plan.upserts.push((desired, Some(comment_id)));
@@ -656,7 +669,11 @@ fn capture(session: &Value, wanted: &[Wanted]) -> (HashMap<String, Shot>, Value)
             skipped += 1;
             continue;
         }
-        let frame = project_request(session, "preview/capture", Some(json!({"time":item.time,"format":"png","expectedRevision":prepared["document"]["revision"],"expectedBuildId":prepared["buildId"]})))
+        let mut request = json!({"time":item.time,"format":"png","expectedRevision":prepared["document"]["revision"],"expectedBuildId":prepared["buildId"]});
+        if let Some(overlay) = &item.overlay {
+            request["markerOverlay"] = overlay.clone();
+        }
+        let frame = project_request(session, "preview/capture", Some(request))
             .and_then(|frame| {
                 let base64 = frame["base64"].as_str().context("Preview pixels unavailable")?.to_owned();
                 let bytes = base64::engine::general_purpose::STANDARD.decode(&base64)?;
@@ -1091,7 +1108,7 @@ mod tests {
             "target":{"kind":"instance","instanceId":"title-1"},"notes":"Bigger logo","color":"#FF0000","label":"ignored","number":7}));
         let marker = comment_marker(&full, instances.as_object()).unwrap();
         assert_eq!(marker, json!({"timeSpace":"project","start":1.5,"end":2.0,"anchor":{"x":10,"y":20,"width":30,"height":40},
-            "target":{"kind":"instance","instanceId":"title-1"},"label":"Alice","notes":"Bigger logo","origin":"user","onResolve":"keep",
+            "sketch":null,"target":{"kind":"instance","instanceId":"title-1"},"label":"Alice","notes":"Bigger logo","origin":"user","onResolve":"keep",
             "cloud":{"commentId":"c-1","buildNumber":3},"color":"#ff0000"}));
         // A layer deleted locally no longer anchors the comment; Standard has no layers.
         assert!(comment_marker(&full, None).unwrap()["target"].is_null());

@@ -22,6 +22,8 @@ export type AiMarkerServices={
  open(id:string,anchor:DOMRect,mode?:'hover'|'pin'):void;
  leave():void;commit(updates:MarkerUpdate[],revision:number):Promise<unknown>;error(message:string):void;
  manage():void;
+ editingSketchId?:string;
+ editSketch?(id:string):void;
 };
 const Context=createContext<AiMarkerServices|null>(null);
 export function AiMarkerProvider({value,projectDirectory,children,agentHook=true}:{value:AiMarkerServices;projectDirectory?:string;children:ReactNode;agentHook?:boolean}){

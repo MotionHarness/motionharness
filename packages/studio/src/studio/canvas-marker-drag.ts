@@ -1,5 +1,5 @@
 import type {CompositionDocument} from '@motionharness/core/composition';
-import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
+import {translateSketch,type ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate} from '@motionharness/sdk';
 import type {MarkerSelection} from './session.js';
 import {sameMarkerFrame} from './ai-markers.js';
@@ -15,6 +15,6 @@ export function createCanvasMarkerDrag(document:Pick<CompositionDocument,'settin
  return {ids,move(x:number,y:number):MarkerUpdate[]{
   const dx=Math.max(-Math.min(...items.map(marker=>marker.anchor.x)),Math.min(document.settings.width-Math.max(...items.map(marker=>marker.anchor.x+(marker.anchor.width??0))),x));
   const dy=Math.max(-Math.min(...items.map(marker=>marker.anchor.y)),Math.min(document.settings.height-Math.max(...items.map(marker=>marker.anchor.y+(marker.anchor.height??0))),y));
-  return items.map(marker=>({id:marker.id,anchor:{...marker.anchor,x:marker.anchor.x+dx,y:marker.anchor.y+dy}}));
+  return items.map(marker=>({id:marker.id,anchor:{...marker.anchor,x:marker.anchor.x+dx,y:marker.anchor.y+dy},...(marker.sketch?{sketch:translateSketch(marker.sketch,dx,dy)}:{})}));
  }};
 }

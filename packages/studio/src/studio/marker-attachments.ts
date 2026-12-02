@@ -1,5 +1,6 @@
 import { sha256Hex } from '@motionharness/core/browser-crypto';
-import type {MarkerAttachment,MarkerAnchor} from '@motionharness/sdk';
+import type {MarkerAttachment,MarkerAnchor,MarkerSketch} from '@motionharness/sdk';
+import {drawMarkerOverlay} from '@motionharness/core/composition-markers';
 import {identifyCompositionAsset} from '@motionharness/core/composition-assets';
 import {fileBase64} from '../components/assets/types.js';
 import {markerTone} from '../components/markers/MarkerToken.js';
@@ -36,35 +37,27 @@ export const markerFrameCapture=(request:ProjectRequest,read:()=>{buildId:string
 };
 
 /** Input-row notes use the same optional marked frame as the detail editor. */
-export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string):Promise<MarkerAttachmentDraft|undefined>{
+export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string,sketch?:MarkerSketch):Promise<MarkerAttachmentDraft|undefined>{
  try{
   const {image,width}=await capture(time,AbortSignal.any([AbortSignal.timeout(markerCaptureTimeoutMs),...(signal?[signal]:[])]));
   if(signal?.aborted)return;
-  const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor,width,...(color?{color}:{})}));
+  const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor,sketch,width,...(color?{color}:{})}));
   if(draft.url)URL.revokeObjectURL(draft.url);
   return {...draft,url:undefined,thumbnail:undefined};
  }catch{return undefined;}
 }
 
 /** Hidden frame context the Agent can read instead of previewing.
- * Points use a ring; regions use their colored rectangle. */
-export async function markedFrameFile(image:Blob,{time,anchor,width,color}:{time:number;anchor?:MarkerAnchor;width:number;color?:string}):Promise<File>{
+ * Points use a ring; regions use their colored rectangle; sketches draw all vector items. */
+export async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color}:{time:number;anchor?:MarkerAnchor;sketch?:MarkerSketch;width:number;color?:string}):Promise<File>{
  const bitmap=await createImageBitmap(image);
  try{
   const scale=Math.min(1,1280/bitmap.width),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
   const context=canvas.getContext('2d')!;
   context.drawImage(bitmap,0,0,canvas.width,canvas.height);
-  if(anchor){
-   const ratio=canvas.width/width,x=anchor.x*ratio,y=anchor.y*ratio;
-   if(anchor.width!==undefined){
-    const tone=markerTone(color??'#169cff'),w=anchor.width*ratio,h=anchor.height*ratio,line=Math.min(3,w,h),inset=line/2;
-    context.save();context.strokeStyle=tone;context.lineWidth=line;context.lineJoin='round';context.beginPath();
-    context.roundRect(x+inset,y+inset,w-line,h-line,Math.max(0,Math.min(9,w/2,h/2)-inset));
-    context.shadowColor=tone;context.shadowBlur=8;context.globalAlpha=.45;context.stroke();
-    context.shadowBlur=2;context.globalAlpha=.8;context.stroke();
-    context.shadowBlur=0;context.lineWidth=Math.min(1.25,line);context.strokeStyle='#ffffff';context.globalAlpha=.78;context.stroke();context.restore();
-   }else for(const [tone,line] of [['#ffffff',5],[color?markerTone(color):'#e5484d',2.5]] as const){context.strokeStyle=tone;context.lineWidth=line;context.beginPath();context.arc(x,y,14,0,Math.PI*2);context.stroke();}
+  if(sketch?.items.length||anchor){
+   drawMarkerOverlay(context,{anchor,sketch,width,canvasWidth:canvas.width,color:color?markerTone(color):undefined});
   }
   const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Frame encoding failed')),'image/jpeg',0.86));
   return new File([blob],`marked-frame-${Number(time.toFixed(3))}s.jpg`,{type:'image/jpeg'});

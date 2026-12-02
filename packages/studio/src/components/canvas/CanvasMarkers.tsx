@@ -10,6 +10,7 @@ import {projectToViewport,type ViewportState} from '../../studio/viewport.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
 import {canvasMarkerPresentation,type MarkerPresentation} from '../../studio/canvas-marker-presentation.js';
 import {MarkerRegion} from '../markers/MarkerRegion.js';
+import {MarkerSketchLayer} from '../markers/MarkerSketch.js';
 import {blurLeftPage} from '../../studio/window-blur.js';
 import {StudioChrome} from '../../lib/theme.js';
 import {useProWorkflow} from '../workspace/pro-workflow-context.js';
@@ -50,6 +51,7 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
   return()=>clearTimeout(timer);
  },[leaving]);
  const [draft,setDraft]=useState<MarkerUpdate[]>();
+ const [hoveredId,setHoveredId]=useState<string>();
  const gesture=useRef<{pointer:number;x:number;y:number;scaleX:number;scaleY:number;revision:number;model:ReturnType<typeof createCanvasMarkerDrag>;started:boolean;ready:boolean;timer:ReturnType<typeof setTimeout>;updates:MarkerUpdate[];capture:HTMLElement;origin:HTMLElement}|undefined>(undefined),skipClick=useRef(false);
  const cancel=()=>{const current=gesture.current;if(!current)return;clearTimeout(current.timer);gesture.current=undefined;setDraft(undefined);for(const element of [current.capture,current.origin])if(element.hasPointerCapture?.(current.pointer))element.releasePointerCapture(current.pointer);};
  useEffect(()=>{cancel();},[document.revision,time,services?.locked,services?.showCanvas,viewport]);
@@ -72,15 +74,23 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
  };
  return <StudioChrome data-studio-canvas-overlay="" className="studio-canvas-markers" onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={event=>{if(event.target===gesture.current?.capture)cancel();}}>
   {shown.map(({marker,motion})=>{
-   const anchor=draft?.find(update=>update.id===marker.id)?.anchor??marker.anchor!;
+   if(services.editingSketchId===marker.id)return null;
+   const update=draft?.find(item=>item.id===marker.id);
+   const anchor=update?.anchor??marker.anchor!;
+   const sketch=update?.sketch===null?undefined:update?.sketch??marker.sketch;
    const point=projectToViewport(viewport,{x:anchor.x+(anchor.width??0)/2,y:anchor.y}),selected=services.selected.some(ref=>ref.id===marker.id);
    const agent=marker.origin==='agent';
    const save=services.pendingSaves?.get(marker.id);
-   return <Fragment key={marker.id}><MarkerRegion anchor={anchor} viewport={viewport} color={markerColor(marker)} id={marker.id} style={{'--region-opacity':motion.opacity} as CSSProperties}/>
+   return <Fragment key={marker.id}>
+    {sketch?.items.length
+     ?<MarkerSketchLayer sketch={sketch} compositionSize={document.settings} viewport={viewport} highlighted={selected||hoveredId===marker.id} id={marker.id} style={{opacity:motion.opacity}}/>
+     :<MarkerRegion anchor={anchor} viewport={viewport} color={markerColor(marker)} id={marker.id} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
    <button type="button" data-marker-anchor="canvas" className="studio-canvas-marker" data-time-marker-id={marker.id} data-telemetry-id="markers.canvas.open" data-agent-created={agent||undefined} data-done={marker.completion?'':undefined} data-dragging={draft?.some(update=>update.id===marker.id)||undefined} aria-pressed={selected} aria-label={text('编辑 AI 标记：{0}',[marker.notes||marker.label])}
     data-marker-motion={motion.phase==='still'?undefined:motion.phase} data-temporal-preview={!motion.interactive||undefined} aria-hidden={!motion.interactive||undefined} tabIndex={motion.interactive?0:-1}
     aria-busy={save?.phase==='saving'||undefined} title={save?(save.phase==='error'?`${text('保存失败，点击重试')} · ${save.error}`:text('正在保存…')):undefined}
     style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}
+    onPointerEnter={()=>setHoveredId(marker.id)}
+    onPointerLeave={()=>setHoveredId(cur=>cur===marker.id?undefined:cur)}
     onPointerDown={event=>{
      event.stopPropagation();if(save||event.button!==0||services.locked||event.shiftKey||event.metaKey||event.ctrlKey)return;
      event.preventDefault();skipClick.current=false;services.leave();
@@ -99,7 +109,7 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
   })}
   {leaving.map(({marker,motion,expires,pause})=>{
    const point=projectToViewport(viewport,{x:marker.anchor!.x+(marker.anchor!.width??0)/2,y:marker.anchor!.y});
-   return <Fragment key={`${marker.id}:${expires}`}>{marker.anchor!.width!==undefined&&<MarkerRegion leaving anchor={marker.anchor!} viewport={viewport} color={markerColor(marker)} id={`${marker.id}-leaving`} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
+   return <Fragment key={`${marker.id}:${expires}`}>{marker.sketch?.items.length?<MarkerSketchLayer leaving sketch={marker.sketch} compositionSize={document.settings} viewport={viewport} id={`${marker.id}-leaving`} style={{opacity:motion.opacity}}/>:marker.anchor!.width!==undefined&&<MarkerRegion leaving anchor={marker.anchor!} viewport={viewport} color={markerColor(marker)} id={`${marker.id}-leaving`} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
    <div data-marker-anchor="canvas" className={`studio-canvas-marker ${pause?'studio-marker-withdraw':'studio-marker-leaving'}`} data-marker-motion="exit" data-leaving-marker-id={marker.id} aria-hidden="true" style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}>
     <MarkerCard number={marker.number} color={markerColor(marker)} agent={marker.origin==='agent'} done={Boolean(marker.completion)}/>
    </div></Fragment>;

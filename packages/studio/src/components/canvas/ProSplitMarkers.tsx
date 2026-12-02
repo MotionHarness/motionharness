@@ -8,6 +8,7 @@ import {timecode} from '../../lib/timecode.js';
 import {useProWorkflow} from '../workspace/pro-workflow-context.js';
 import {MarkerDetails,type MarkerDetailsHandle} from '../timeline/MarkerDetails.js';
 import {MarkerRegion} from '../markers/MarkerRegion.js';
+import {MarkerSketchLayer} from '../markers/MarkerSketch.js';
 import {MarkerCard} from '../markers/MarkerCard.js';
 import {markerNumberLabel} from '../markers/MarkerToken.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
@@ -75,10 +76,11 @@ export function ProSplitMarkers({document,time,viewport}:{document:Pick<Composit
  const markers=services.markers.filter(marker=>marker.intent?.kind==='pro-edit'&&marker.origin!=='agent');
  return <StudioChrome className="studio-pro-canvas" data-studio-canvas-overlay=""><div ref={element} className="studio-pro-canvas-area" data-marker-note-area="">
   {markers.map((marker,index)=>{
+   if(services.editingSketchId===marker.id)return null;
    const anchor=marker.anchor,point=anchor?projectToViewport(viewport,{x:anchor.x+(anchor.width??0)/2,y:anchor.y}):{x:160+index*24,y:260+index*24};
    const at=marker.start,current=at===undefined||time!==undefined&&(marker.end===undefined?sameMarkerFrame(at,time,document.settings.fps):time>=at&&time<=marker.end);
    const editing=flow.editor?.id===marker.id;
-   return <div key={marker.id} hidden={!current}>{anchor&&current&&<MarkerRegion anchor={anchor} viewport={viewport} color="var(--studio-orange)"/>}<ProSplitPoint marker={marker} point={point} current={current} editing={editing}/></div>;
+   return <div key={marker.id} hidden={!current}>{current&&(marker.sketch?.items.length?<MarkerSketchLayer sketch={marker.sketch} compositionSize={document.settings} viewport={viewport} highlighted={editing||services.selected.some(item=>item.id===marker.id)} id={marker.id}/>:anchor&&<MarkerRegion anchor={anchor} viewport={viewport} color="var(--studio-orange)"/>)}<ProSplitPoint marker={marker} point={point} current={current} editing={editing}/></div>;
   })}
  </div></StudioChrome>;
 }

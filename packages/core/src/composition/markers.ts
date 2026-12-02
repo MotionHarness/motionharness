@@ -2,7 +2,8 @@ import type {TimeMarker,MarkerUpdate,MarkerCompletion,MarkerContext,CompositionS
 import type {CompositionDocument,ProjectTimeInterval} from './document.js';
 import {kernelCall,kernelEdit} from './edit-kernel.js';
 import type {StandardState} from '../standard/viewport.js';
-export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerCompletion} from '@motionharness/sdk';
+export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerCompletion,MarkerAnchor,MarkerSketch,MarkerSketchItem,MarkerSketchPoint} from '@motionharness/sdk';
+export * from './marker-sketch.js';
 export type ListedTimeMarker=TimeMarker&{stale:boolean;occurrences:ProjectTimeInterval[];projectionError?:string;targetStatus?:'valid'|'missing';targetInfo?:MarkerContext;targetError?:string};
 export type CompositionMarkerData={markers:ListedTimeMarker[];types:Record<string,string>};
 /** Standard annotations share the kernel's project-time projection and types,

@@ -12,6 +12,17 @@ export type MarkerAttachment = AssetReference | {readonly $asset:string;readonly
 export type ProEditIntent = {kind:'pro-edit'; controls?:readonly ('content'|'transform'|'appearance'|'animation')[]};
 /** A point, or a rectangular pixel region. Region x/y are its top-left; sizes are positive. */
 export type MarkerAnchor={x:number;y:number}&({width?:never;height?:never}|{width:number;height:number});
+/** Composition-pixel coordinate pair used inside canvas sketches. */
+export type MarkerSketchPoint=readonly [number,number];
+/** One vector annotation element drawn on the monitor in composition pixels. */
+export type MarkerSketchItem=
+ | {kind:'pen';color:string;strokeWidth:number;points:readonly MarkerSketchPoint[]}
+ | {kind:'arrow';color:string;strokeWidth:number;from:MarkerSketchPoint;to:MarkerSketchPoint}
+ | {kind:'rect';color:string;strokeWidth:number;x:number;y:number;width:number;height:number}
+ | {kind:'ellipse';color:string;strokeWidth:number;x:number;y:number;width:number;height:number}
+ | {kind:'text';color:string;fontSize:number;x:number;y:number;text:string};
+/** Vector canvas annotations attached to a project-time marker. */
+export type MarkerSketch={items:readonly MarkerSketchItem[]};
 /** Comment IDs use letters, digits and "-" (at most 64); buildNumber is a positive integer. */
 export type MarkerCloudSource={commentId:string;buildNumber:number};
 /** Editable timing annotations. Interpretation and animation decisions belong to the Agent. */
@@ -41,6 +52,9 @@ export type TimeMarker = {
   * are primary; an optionally associated target and its context are hints.
   * Studio monitor annotations require the user to opt in before saving a target. */
  anchor?:MarkerAnchor;
+ /** Optional vector drawings and canvas text labels in composition pixels.
+  * Studio renders these live on the monitor and composites them into `screenshot`. */
+ sketch?:MarkerSketch;
  /** Kernel-owned version of the instruction, independent of document revision. */
  readonly requestVersion?:number;
  readonly context?:MarkerContext;
@@ -56,8 +70,8 @@ export type TimeMarker = {
 } & (
  {timeSpace: 'project';start:number;end?:number; source?: never} |
  {timeSpace: 'source';start:number;end?:number; source: {instanceId: string; asset: AssetReference<'audio'|'video'>; stream: number; duration: number}} |
- {timeSpace:'object';target:MarkerTarget;start?:never;end?:never;source?:never;anchor?:never} |
- {timeSpace:'none';start?:never;end?:never;source?:never;anchor?:never;target?:never;context?:never;screenshot?:never;intent?:never}
+ {timeSpace:'object';target:MarkerTarget;start?:never;end?:never;source?:never;anchor?:never;sketch?:never} |
+ {timeSpace:'none';start?:never;end?:never;source?:never;anchor?:never;sketch?:never;target?:never;context?:never;screenshot?:never;intent?:never}
 );
 /** Omitted fields retain saved values; null removes an optional field. */
 export type MarkerUpdate = {
@@ -68,7 +82,7 @@ export type MarkerUpdate = {
  screenshot?: AssetReference<'image'>|null;
  origin?: string|null;
  timeSpace?: 'project'|'source'|'object'|'none'; source?: (Omit<Extract<TimeMarker, {timeSpace:'source'}>['source'],'asset'>&{asset:AssetReference<'audio'|'video'>|string})|null;
- target?:MarkerTarget|null;anchor?:MarkerAnchor|null;
+ target?:MarkerTarget|null;anchor?:MarkerAnchor|null;sketch?:MarkerSketch|null;
  onResolve?:'keep'|'delete';completion?:null;
  cloud?:MarkerCloudSource|null;
 };

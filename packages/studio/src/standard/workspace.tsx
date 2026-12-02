@@ -2,7 +2,7 @@ import type {ProjectFailure} from '../studio/transport.js';
 import type {ProjectRecoveryState} from '../studio/project-recovery.js';
 import {ProWorkflowProvider} from '../components/workspace/pro-workflow-feature.js';
 import {proRequestIds} from '../components/workspace/pro-workflow-context.js';
-import {AgentInput,CanvasMarkers,PendingPoint,PointingGuide,ProSplitEditor} from '../components/markers/deferred.js';
+import {AgentInput,CanvasMarkers,MarkerSketchEditorOverlay,PendingPoint,PointingGuide,ProSplitEditor} from '../components/markers/deferred.js';
 import {createRoot} from 'react-dom/client';
 import {flushSync,createPortal} from 'react-dom';
 import {useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
@@ -239,6 +239,9 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       addMarker:()=>{if(markersOn&&!view.proMode)actions.pointMarker(!view.pointMode);},
       undo:!editingLocked&&state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined,
       redo:!editingLocked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined,
+      draftUndo:dialogs.sketch.undo,
+      draftRedo:dialogs.sketch.redo,
+      hasMarkerDraft:dialogs.hasMarkerDraft,
       zoom:direction=>timelineOperation(timelineKeyZoom(timeline.read().view,direction)),
     });
     const settings=state.document.settings;
@@ -321,7 +324,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
             sequential={sequential} changeSequential={changeSequential} locked={locked} canMuteAudio={Boolean(playbackAudio)}/>}/>
       </StudioChrome>}
       agentInput={!markersOn?undefined:<AgentInput locked={locked} pointing={view.pointMode} onPointingChange={actions.pointMarker} pending={dialogs.pending} onCancelPending={dialogs.cancelPending}
-        onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={dialogs.createNote} timeLabel={<TimeLabel/>} focusRequest={dialogs.focusRequest} access={dialogs.access}/>}
+        onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={dialogs.createNote} timeLabel={<TimeLabel/>} currentTime={readClock().time} focusRequest={dialogs.focusRequest} access={dialogs.access}
+        sketch={dialogs.sketch} proSplit={view.proMode} onSubmitSketch={dialogs.submitSketch} onCancelSketch={dialogs.cancelSketch}/>}
       transport={timelineOpen=><Transport view={view} audio={audio} editor={audioEditor} timelineOpen={timelineOpen}/>}
       standardTimeline={<Timeline view={view} dialogs={dialogs} audio={audio} editor={audioEditor}/>}
       timeline={null}
@@ -365,13 +369,13 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const draftViewport=value?.viewport??lastViewport.current;
     useLayoutEffect(()=>{if(value)lastViewport.current=value.viewport;},[value]);
     return createPortal(<>
-      {value&&<PresentedCanvas value={value} playing={playing} selection={selection??markerAnchorFrom(pending)} color={pending?.color??dialogs.creationColor} pointing={view.pointMode}/>}
+      {value&&<PresentedCanvas value={value} playing={playing} selection={selection??markerAnchorFrom(pending)} color={pending?.color??dialogs.creationColor} pointing={view.pointMode} dialogs={dialogs} locked={view.locked}/>}
       {draftViewport&&pending&&pending.x!==undefined&&<PendingPoint key={`${pending.x}:${pending.y}:${pending.time}`}
         viewport={draftViewport} locked={view.locked} pending={pending} types={dialogs.types} onTypeChange={dialogs.setType}
         onCancelPending={dialogs.cancelPending} submit={dialogs.createNote} access={dialogs.access}/>}
     </>,nodes.area);
   }
-  function PresentedCanvas({value,playing,selection,color,pointing}:{value:NonNullable<typeof canvas>;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean}){
+  function PresentedCanvas({value,playing,selection,color,pointing,dialogs,locked}:{value:NonNullable<typeof canvas>;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
     const {width,height}=value.document.settings,{x,y,scale}=value.viewport;
     return <>
       <div className="studio-canvas-gate" style={{left:x,top:y,width:width*scale,height:height*scale}}><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
@@ -381,7 +385,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       </div>
       {markersEnabled(actions.features)&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
-      {pointing&&<PointingGuide/>}
+      <MarkerSketchEditorOverlay sketch={dialogs.sketch} compositionSize={value.document.settings} viewport={value.viewport} locked={locked}/>
+      {pointing&&dialogs.sketch.tool==='pick'&&!dialogs.sketch.editingMarker&&<PointingGuide/>}
     </>;
   }
   flushSync(()=>root.render(<Application/>));

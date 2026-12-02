@@ -514,13 +514,25 @@ export function CanvasStage({
     try { await action(ids); } catch(error) { reportError(String(error)); } finally { pending.current=false; }
   };
   const controlsSlot = useStageControlsSlot();
+  const [spacePan, setSpacePan] = useState(false);
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)) setSpacePan(true);
+    };
+    const up = (event: KeyboardEvent) => { if (event.code === 'Space') setSpacePan(false); };
+    const blur = () => setSpacePan(false);
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('blur', blur); };
+  }, []);
   const viewGestures = useViewportGestures({
     stage,
     viewport,
     change: onViewportChange,
     limits: zoomLimits,
-    hand,
-    enabled: editable,
+    hand: hand || spacePan,
+    enabled: editable || Boolean(aiMarkers?.active),
     cancelEdit: cancel,
   });
   const drillSelection = useCanvasDrillSelection({

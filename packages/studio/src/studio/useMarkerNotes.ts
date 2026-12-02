@@ -35,13 +35,13 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
  const notify=()=>{if(mounted.current)setEntries([...items.current]);};
  const key=useMemo(()=>enabled?pictureKey(state):undefined,[enabled,state.buildId,state.document]);
  const prepare=(at:PendingAnchor)=>{
-  const signature=JSON.stringify([pictureKey(latest.current.state),at.time,at.x,at.y,at.width,at.height,at.color]);
+  const signature=JSON.stringify([pictureKey(latest.current.state),at.time,at.x,at.y,at.width,at.height,at.color,at.sketch]);
   if(prepared.current?.key===signature&&!prepared.current.controller.signal.aborted)return prepared.current;
   if(prepared.current&&!prepared.current.claimed)prepared.current.controller.abort();
   const controller=new AbortController();
   const capture=latest.current.capture;
   const work=!captureFrames?Promise.resolve(undefined):loadMarkerAttachments().then(({captureMarkerAttachment})=>controller.signal.aborted?undefined:
-   captureMarkerAttachment(capture,at.time,markerAnchorFrom(at),controller.signal,at.color)).catch(()=>undefined);
+   captureMarkerAttachment(capture,at.time,markerAnchorFrom(at),controller.signal,at.color,...(at.sketch?[at.sketch]:[]))).catch(()=>undefined);
   const next:Prepared={key:signature,controller,claimed:false,work};
   prepared.current=next;return next;
  };
@@ -49,7 +49,7 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
   if(!enabled||!draft||state.sourceCurrent===false)return;
   const next=prepare(draft);
   return()=>{if(!next.claimed)next.controller.abort();};
- },[enabled,key,state.sourceCurrent,draft?.time,draft?.x,draft?.y,draft?.width,draft?.height,draft?.color]);
+ },[enabled,key,state.sourceCurrent,draft?.time,draft?.x,draft?.y,draft?.width,draft?.height,draft?.color,draft?.sketch]);
  useEffect(()=>{
   mounted.current=true;
   return()=>{mounted.current=false;prepared.current?.controller.abort();};
@@ -69,8 +69,9 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
  const submit=(marker:NoteMarker,attachments:MarkerAttachmentDraft[])=>{
   if(!enabled)throw new Error('AI notes are unavailable');
   let version=pictureKey(latest.current.state);
-  const at={time:marker.start,number:marker.number??0,color:marker.color??'#169cff',x:marker.anchor?.x,y:marker.anchor?.y,width:marker.anchor?.width,height:marker.anchor?.height};
+  const at={time:marker.start,number:marker.number??0,color:marker.color??'#169cff',x:marker.anchor?.x,y:marker.anchor?.y,width:marker.anchor?.width,height:marker.anchor?.height,sketch:marker.sketch};
   const region=marker.anchor?.width!==undefined;
+  const hasSketch=Boolean(marker.sketch?.items.length);
   let frame=prepare(at);frame.claimed=true;
   // The composer releases its object URLs as soon as Enter returns. Pending
   // saves retain only immutable upload data, never those UI-owned URLs.
@@ -91,9 +92,9 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
       const current=latest.current;
       if(current.state.document.timeMarkers?.[marker.id]){items.current=items.current.filter(item=>item!==entry);notify();return;}
       if(current.state.sourceCurrent===false||pictureKey(current.state)!==version)throw new Error('工程画面已变化，请重试保存标记。');
-      if(region&&!captured&&captureFrames){
+      if((region||hasSketch)&&!captured&&captureFrames){
        if(prepared.current===frame)prepared.current=undefined;
-       throw new Error('未能生成区域截图，请重试保存标记。');
+       throw new Error(hasSketch?'未能生成标注截图，请重试保存标记。':'未能生成区域截图，请重试保存标记。');
       }
       const all=captured?[captured,...files]:files;
       const {number,...update}=marker;

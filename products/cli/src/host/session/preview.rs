@@ -215,7 +215,21 @@ impl Session {
                 if (domain::number(&receipt["time"])? - time).abs() >= 1e-9 { bail!(super::super::preview::error("preview_version_changed", "Displayed time changed during preview; request a new preview")); }
                 let shot = page.execute(CaptureScreenshotParams::builder().format(format.clone())
                     .capture_beyond_viewport(false).from_surface(true).build()).await?;
-                let encoded = String::from(shot.result.data);
+                let mut encoded = String::from(shot.result.data);
+                if let Some(overlay) = input.get("markerOverlay").filter(|value| value.is_object()) {
+                    let helper = include_str!("marker_overlay.js");
+                    let out_format = if format == CaptureScreenshotFormat::Jpeg { "jpg" } else { "png" };
+                    let expr = format!(
+                        "({helper})({}, {}, {}, {}, {})",
+                        serde_json::to_string(&encoded)?,
+                        serde_json::to_string(mime)?,
+                        serde_json::to_string(overlay)?,
+                        width,
+                        serde_json::to_string(out_format)?
+                    );
+                    let composited = browser::evaluate(&page, expr, &self.cancel, Duration::from_secs(15)).await?;
+                    encoded = composited.as_str().context("Marker overlay capture returned no image")?.to_owned();
+                }
                 self.require_preview_version(&initial, epoch).await?;
                 let current=self.state().await?;
                 if initial.state["buildId"]!=current["buildId"]||initial.state["document"]["revision"]!=current["document"]["revision"]{bail!(self.preview_version_changed(&initial, "Work changed during preview; request a new preview"));}

@@ -39,4 +39,4 @@ export { ControlPanel, ControlGroup } from "./control-panel.js";
 export type { ControlGroupProps, ControlProTarget } from "./control-panel.js";
 
 
-export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerContext,MarkerCompletion,MarkerAttachment,MarkerAnchor,MarkerCloudSource,ProEditIntent} from './time-markers.js';
+export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerContext,MarkerCompletion,MarkerAttachment,MarkerAnchor,MarkerSketch,MarkerSketchItem,MarkerSketchPoint,MarkerCloudSource,ProEditIntent} from './time-markers.js';

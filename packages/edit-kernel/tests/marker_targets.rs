@@ -237,3 +237,42 @@ fn ordinary_agent_deletion_is_not_reported_as_confirmation() {
     history.record(&created, &removed, &schema, false).unwrap();
     assert_eq!(history.entries(), json!([]));
 }
+
+#[test]
+fn canvas_sketch_validates_normalizes_versions_and_clears_cleanly() {
+    let (schema, document) = fixture();
+    let sketch = json!({
+        "items": [
+            {"kind":"pen","color":"#FF3B30","strokeWidth":4,"points":[[10,20],[30,40],[55,42]]},
+            {"kind":"arrow","color":"#34C759","strokeWidth":4,"from":[55,42],"to":[120,90]},
+            {"kind":"rect","color":"#FFD60A","strokeWidth":3,"x":10,"y":15,"width":80,"height":40},
+            {"kind":"ellipse","color":"#32ADE6","strokeWidth":3,"x":20,"y":25,"width":60,"height":30},
+            {"kind":"text","color":"#F8FAFC","fontSize":24,"x":120,"y":80,"text":"往右移一点"}
+        ]
+    });
+    let doc = edit(&document, &schema, json!({"operation":"upsert","markers":[{
+        "id":"sk","timeSpace":"project","start":1.0,"label":"AI 标记",
+        "anchor":{"x":10,"y":15,"width":160,"height":90},"sketch":sketch
+    }]}));
+    assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][0]["color"], "#ff3b30");
+    assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][4]["color"], "#f8fafc");
+    let v1 = doc["timeMarkers"]["sk"]["requestVersion"].clone();
+    let done = edit(&doc, &schema, json!({"operation":"complete","completions":[{"id":"sk","requestVersion":v1,"summary":"ok"}]}));
+    assert!(done["timeMarkers"]["sk"]["completion"].is_object());
+    let revised = edit(&done, &schema, json!({"operation":"upsert","markers":[{
+        "id":"sk","sketch":{"items":[{"kind":"text","color":"#ffffff","fontSize":28,"x":50,"y":50,"text":"改大"}]}
+    }]}));
+    assert_ne!(revised["timeMarkers"]["sk"]["requestVersion"], v1);
+    assert!(revised["timeMarkers"]["sk"].get("completion").is_none());
+    let cleared = edit(&revised, &schema, json!({"operation":"upsert","markers":[{"id":"sk","sketch":null}]}));
+    assert!(cleared["timeMarkers"]["sk"].get("sketch").is_none());
+    // Reject invalid sketch payloads and non-project timeSpace
+    for invalid in [
+        json!({"id":"bad1","timeSpace":"project","start":0,"label":"x","sketch":{"items":[]}}),
+        json!({"id":"bad2","timeSpace":"project","start":0,"label":"x","sketch":{"items":[{"kind":"text","color":"#ffffff","fontSize":20,"x":1,"y":1,"text":"   "}]}}),
+        json!({"id":"bad3","timeSpace":"project","start":0,"label":"x","sketch":{"items":[{"kind":"rect","color":"#ffffff","strokeWidth":4,"x":1,"y":1,"width":0,"height":10}]}}),
+        json!({"id":"bad4","timeSpace":"none","label":"x","sketch":{"items":[{"kind":"pen","color":"#ffffff","strokeWidth":4,"points":[[1,2]]}]}}),
+    ] {
+        assert!(commands::apply(&document, &schema, "markers", &json!({"operation":"upsert","expectedRevision":document["revision"],"markers":[invalid]})).is_err());
+    }
+}

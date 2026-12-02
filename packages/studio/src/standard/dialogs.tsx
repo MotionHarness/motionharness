@@ -1,7 +1,7 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
-import {editStandardMarkers,listStandardMarkerData} from '@motionharness/core/composition-markers';
+import {editStandardMarkers,listStandardMarkerData,sketchAnchorBounds} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate,MarkerAnchor} from '@motionharness/sdk';
 import {useMarkerInteraction} from '../studio/useMarkerInteraction.js';
 import {createProjectedMarkerDrag} from '../studio/marker-drag.js';
@@ -12,6 +12,8 @@ import type {StudioRequest} from '../studio/transport.js';
 import {createAssetPreviewLoader} from '../studio/asset-preview.js';
 import {deferMarkerFrameCapture} from '../studio/marker-frame-loader.js';
 import {useMarkerNotes} from '../studio/useMarkerNotes.js';
+import {useMarkerSketch} from '../studio/useMarkerSketch.js';
+import {saveEditedSketchMarker} from '../studio/marker-sketch-save.js';
 import {prepareProjectArchive} from '../studio/project-download.js';
 import type {createExportTask} from '../studio/export-task.js';
 import {useStudioI18n} from '../lib/i18n.js';
@@ -61,6 +63,13 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const [dockRequest,setDockRequest]=useState<{tab:DockTab;nonce:number}>();
  const showNotes=()=>setDockRequest(current=>({tab:'notes',nonce:(current?.nonce??0)+1}));
  const [pending,setPending]=useState<PendingAnchor>(),[focusRequest,setFocusRequest]=useState(0);
+ const sketch=useMarkerSketch({compositionSize:state.document.settings});
+ const wasActive=useRef(active);
+ useEffect(()=>{
+  if(active&&!wasActive.current&&!sketch.editingMarker)sketch.reset('pick');
+  if(!active&&wasActive.current&&!sketch.editingMarker)sketch.reset('pick');
+  wasActive.current=active;
+ },[active,sketch.editingMarker]);
  const focusInput=()=>setFocusRequest(value=>value+1);
  const nextNumber=()=>Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...[...data.markers,...notes.markers].map(item=>item.number??0))+1;
  const [exportOpen,setExportOpen]=useState(false),[exportTime,setExportTime]=useState(0);
@@ -83,6 +92,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
   if(locked)return;
   actions.playback({type:'pause'});
   if(id){marker.selectMarker(id);openNote(id);return;}
+  if(forPro&&anchor){setPending({...anchor,time:at,number:nextNumber(),color:'#df783e',proSplit:true});return;}
   if(forPro){setPending(undefined);await marker.addMarker({time:at,anchor,intent:{kind:'pro-edit'}});return;}
   // A picked place opens its note on the picture; otherwise To Agent takes focus.
   if(anchor){setPending({...anchor,time:at,number:nextNumber(),color:marker.creationColor});return;}
@@ -97,16 +107,63 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
   if(locked)return;actions.playback({type:'pause'});actions.playback({type:'seek',time});
   setPending({time,number:nextNumber(),color:marker.creationColor,timelineAnchor:{x:anchor.left+anchor.width/2,y:anchor.bottom}});
  };
- const createNote=async({notes:comment,attachments,start,duration=0,onResolve='delete'}:AgentNote)=>{
+ const createNote=async({notes:comment,attachments,start,duration=0,onResolve='delete',proControls}:AgentNote)=>{
   if(locked||!await marker.savePending())throw new Error(text('当前不能编辑'));
   actions.playback({type:'pause'});
   const id=randomUuid(),at=start??pending?.time??getTime();
   const point=markerAnchorFrom(pending);
-  notes.submit({id,timeSpace:'project',start:at,...(duration>0?{end:at+duration}:{}),number:pending?.number??nextNumber(),label:text('AI 标记'),notes:comment,
-   color:pending?.color??marker.creationColor,origin:'user',onResolve,...(point?{anchor:point}:{})},attachments);
+  const isPro=Boolean(pending?.proSplit);
+  notes.submit({id,timeSpace:'project',start:at,...(!isPro&&duration>0?{end:at+duration}:{}),number:pending?.number??nextNumber(),
+   label:isPro?'Pro':text('AI 标记'),notes:comment,
+   color:isPro?'#df783e':pending?.color??marker.creationColor,origin:'user',onResolve:isPro?'delete':onResolve,
+   ...(isPro?{intent:{kind:'pro-edit',...(proControls?.length?{controls:proControls}:{})}}:{}),
+   ...(point?{anchor:point}:{})},attachments);
   writeSelection([{id,occurrenceTime:at}]);
-  setPending(undefined);actions.pointMarker(false);
+  setPending(undefined);
+  if(!isPro)actions.pointMarker(false);
   actions.playback({type:'seek',time:at});
+ };
+ const editSketch=(id:string)=>{
+  if(locked)return;
+  const target=displayMarkers.find(item=>item.id===id);
+  if(!target||target.timeSpace!=='project')return;
+  actions.playback({type:'pause'});
+  if(target.start!==undefined)actions.playback({type:'seek',time:target.start});
+  setPending(undefined);setQuick(undefined);setExpanded(undefined);marker.closeMarkerEditor();
+  sketch.startEditing(target);
+ };
+ const submitSketch=async(note:AgentNote)=>{
+  if(locked||!await marker.savePending())throw new Error(text('当前不能编辑'));
+  actions.playback({type:'pause'});
+  if(sketch.editingMarker){
+   await saveEditedSketchMarker({
+    marker:sketch.editingMarker,note,compositionSize:state.document.settings,
+    captureFrame:features.assets?captureFrame:undefined,captureFrames:!features.comments,
+    command:body=>actions.command('markers',body),revision:state.document.revision,
+   });
+   sketch.reset('pick');
+   if(!proMode)actions.pointMarker(false);
+   return;
+  }
+  const id=randomUuid(),at=note.start??getTime();
+  const nextSketch=note.sketch?.items.length?note.sketch:undefined;
+  const point=sketchAnchorBounds(nextSketch,state.document.settings);
+  const isPro=proMode;
+  notes.submit({id,timeSpace:'project',start:at,...(!isPro&&(note.duration??0)>0?{end:at+(note.duration??0)}:{}),
+   number:nextNumber(),label:isPro?'Pro':text('AI 标记'),notes:note.notes,
+   color:isPro?'#df783e':note.color??marker.creationColor,origin:'user',onResolve:isPro?'delete':note.onResolve??'delete',
+   ...(isPro?{intent:{kind:'pro-edit',...(note.proControls?.length?{controls:note.proControls}:{})}}:{}),
+   ...(point?{anchor:point}:{}),...(nextSketch?{sketch:nextSketch}:{})},note.attachments);
+  writeSelection([{id,occurrenceTime:at}]);
+  sketch.reset('pick');
+  if(!isPro)actions.pointMarker(false);
+  actions.playback({type:'seek',time:at});
+ };
+ const cancelSketch=()=>{
+  const wasEditing=Boolean(sketch.editingMarker);
+  sketch.reset('pick');
+  setPending(undefined);
+  if(!proMode&&!wasEditing)actions.pointMarker(false);
  };
  const openExport=async()=>{if(!await savePending())return;actions.playback({type:'pause'});setPending(undefined);setExportTime(getTime());setExportOpen(true);};
  const aiMarkers:AiMarkerServices={request:actions.request,active,locked,creationColor:marker.creationColor,markers:displayMarkers,pendingSaves:notes.saves,selected:marker.displaySelection,
@@ -123,7 +180,8 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
     if(locked)return;actions.playback({type:'pause'});setQuick({...quickEditAnchor(id,anchor),n:++quickCount.current});}
    else if(!expanded&&!pending)marker.showMarker(id,anchor,'hover');
   },leave:marker.leaveMarker,
-  commit:(markers,revision)=>actions.command('markers',{operation:'upsert',markers,expectedRevision:revision}),error:actions.fail,manage:showNotes};
+  commit:(markers,revision)=>actions.command('markers',{operation:'upsert',markers,expectedRevision:revision}),error:actions.fail,manage:showNotes,
+  editingSketchId:sketch.editingMarker?.id,editSketch};
  const quickMarker=quick&&data.markers.find(item=>item.id===quick.id);
  const overlays=<>
   {pending?.timelineAnchor&&<PendingTimelineNote key={`${pending.time}:${pending.number}`} pending={pending} locked={locked} types={data.types} onTypeChange={setType} onCancelPending={cancelPending} submit={createNote} access={access}/>}
@@ -136,8 +194,8 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
   {actions.exports&&<StandardExportPanel state={state} runtime={runtime} urls={urls} request={actions.request} task={actions.exports}
     open={exportOpen} setOpen={setExportOpen} time={exportTime} fail={actions.fail}/>}
  </>;
- return {savePending,prepareArchive,hasPendingMarker:()=>Boolean(pending||marker.hasActiveGesture()||marker.markerCreation),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
-  editMarker,openManager:showNotes,openExport,open:exportOpen,
+ return {savePending,prepareArchive,hasPendingMarker:()=>Boolean(pending||sketch.dirty||sketch.editingMarker||marker.hasActiveGesture()||marker.markerCreation),hasMarkerDraft:()=>Boolean(pending||quick||expanded||sketch.editingMarker||sketch.dirty||(active&&sketch.tool!=='pick')||marker.markerEditor),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);sketch.reset('pick');},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
+  editMarker,openManager:showNotes,openExport,open:exportOpen,sketch,submitSketch,cancelSketch,
   // Deselecting never pauses playback.
   clearSelection:()=>{if(selection.current.length)writeSelection([]);},expanded,setExpanded,dockRequest,pending,cancelPending,beginNote,upcoming:{number:nextNumber(),color:marker.creationColor},types:data.types,setType,createNote,focusRequest,focusInput,
   access};

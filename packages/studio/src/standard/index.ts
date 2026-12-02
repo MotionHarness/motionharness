@@ -357,14 +357,19 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     pan={x:next.x-box.x-(box.width-width*next.scale)/2,y:next.y-box.y-(box.height-height*next.scale)/2};
     fit();updateWorkspace();
   };
+  let spacePan=false;
+  const onSpaceDown=(event:KeyboardEvent)=>{if(event.code==='Space'&&!(event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLInputElement))spacePan=true;};
+  const onSpaceUp=(event:KeyboardEvent)=>{if(event.code==='Space')spacePan=false;};
+  const onSpaceBlur=()=>{spacePan=false;};
+  addEventListener('keydown',onSpaceDown,true);addEventListener('keyup',onSpaceUp,true);addEventListener('blur',onSpaceBlur);
   viewGestures=createViewportGestures(area,{
-    read:()=>({viewport:readViewport(),enabled:!closed&&Boolean(shown)&&!locked(),hand,limits:viewLimits()}),
+    read:()=>({viewport:readViewport(),enabled:!closed&&Boolean(shown)&&!locked(),hand:hand||spacePan,limits:viewLimits()}),
     change:changeViewport,cancelEdit:()=>{},ownsKeyboard:event=>main.contains(event.target as Node),
     // The Standard monitor holds no author DOM (its frames are cross-origin), so
     // gestures query Studio's own page.
     scene:domWorkScene,
   });
-  area.addEventListener('pointerdown',event=>{if(!pointMode)viewGestures!.pointerDown(event);});
+  area.addEventListener('pointerdown',event=>{if(!pointMode||event.button===1||spacePan||hand)viewGestures!.pointerDown(event);});
   area.addEventListener('pointermove',event=>viewGestures!.pointerMove(event));
   area.addEventListener('pointerup',event=>viewGestures!.pointerUp(event));
   area.addEventListener('pointercancel',()=>viewGestures!.cancel());
@@ -457,7 +462,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   addEventListener('keydown',keydown);
   return {dispose(){
     if(closed)return;
-    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',blurPoint);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
+    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',blurPoint);removeEventListener('keydown',onSpaceDown,true);removeEventListener('keyup',onSpaceUp,true);removeEventListener('blur',onSpaceBlur);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
     // The local page owns its session; an embedding host keeps its own.
     if(local)project.dispose();
     workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;

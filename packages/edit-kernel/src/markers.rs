@@ -10,6 +10,11 @@ use serde_json::{json, Value};
 
 const DEFAULT_COLOR: &str = "#169cff";
 pub const MAX_ATTACHMENTS: usize = 6;
+const MAX_SKETCH_ITEMS: usize = 120;
+const MAX_SKETCH_STROKE_POINTS: usize = 512;
+const MAX_SKETCH_TOTAL_POINTS: usize = 4000;
+const MAX_SKETCH_TEXT_CHARS: usize = 500;
+const MAX_SKETCH_BYTES: usize = 65_536;
 pub fn is_deletion(marker: &Value) -> bool { marker["intent"]["kind"] == "delete-instance" || crate::standard_audio::is_deletion(marker) }
 pub fn is_pro_edit(marker: &Value) -> bool { marker["intent"]["kind"] == "pro-edit" }
 
@@ -207,7 +212,91 @@ fn cloud_source(cloud: &Value) -> Result<()> {
     Ok(())
 }
 fn instruction_changed(before: &Value, after: &Value) -> bool {
-    ["label", "notes", "attachments", "screenshot", "target", "anchor", "timeSpace", "start", "end", "source", "intent"].iter().any(|name| before[*name] != after[*name])
+    ["label", "notes", "attachments", "screenshot", "target", "anchor", "sketch", "timeSpace", "start", "end", "source", "intent"].iter().any(|name| before[*name] != after[*name])
+}
+fn sketch_point(value: &Value) -> Result<()> {
+    let pair = value.as_array().context("Sketch coordinates must be [x, y] pairs")?;
+    if pair.len() != 2 { bail!("Sketch coordinates must be [x, y] pairs"); }
+    number(&pair[0])?;
+    number(&pair[1])?;
+    Ok(())
+}
+fn validate_sketch(sketch: &Value) -> Result<()> {
+    let fields = object(sketch).context("Marker sketch must be an object")?;
+    if fields.len() != 1 || !fields.contains_key("items") {
+        bail!("Marker sketch must contain only items");
+    }
+    if serde_json::to_vec(sketch)?.len() > MAX_SKETCH_BYTES {
+        bail!("Marker sketch exceeds maximum size");
+    }
+    let items = sketch["items"].as_array().context("Marker sketch items must be an array")?;
+    if items.is_empty() || items.len() > MAX_SKETCH_ITEMS {
+        bail!("Marker sketch must contain between 1 and {MAX_SKETCH_ITEMS} items");
+    }
+    let mut total_points = 0usize;
+    for item in items {
+        let fields = object(item).context("Sketch item must be an object")?;
+        color(string(&item["color"])?)?;
+        let allowed: &[&str] = match string(&item["kind"])? {
+            "pen" => {
+                let width = number(&item["strokeWidth"])?;
+                if width <= 0.0 || width > 128.0 { bail!("Sketch strokeWidth must be between 0 and 128"); }
+                let points = item["points"].as_array().context("Pen sketch requires points")?;
+                if points.is_empty() || points.len() > MAX_SKETCH_STROKE_POINTS {
+                    bail!("Pen sketch must contain between 1 and {MAX_SKETCH_STROKE_POINTS} points");
+                }
+                total_points += points.len();
+                if total_points > MAX_SKETCH_TOTAL_POINTS {
+                    bail!("Marker sketch exceeds maximum point count");
+                }
+                for point in points { sketch_point(point)?; }
+                &["kind", "color", "strokeWidth", "points"]
+            }
+            "arrow" => {
+                let width = number(&item["strokeWidth"])?;
+                if width <= 0.0 || width > 128.0 { bail!("Sketch strokeWidth must be between 0 and 128"); }
+                sketch_point(&item["from"])?;
+                sketch_point(&item["to"])?;
+                &["kind", "color", "strokeWidth", "from", "to"]
+            }
+            "rect" | "ellipse" => {
+                let width = number(&item["strokeWidth"])?;
+                if width <= 0.0 || width > 128.0 { bail!("Sketch strokeWidth must be between 0 and 128"); }
+                number(&item["x"])?;
+                number(&item["y"])?;
+                if number(&item["width"])? <= 0.0 || number(&item["height"])? <= 0.0 {
+                    bail!("Sketch shapes require positive width and height");
+                }
+                &["kind", "color", "strokeWidth", "x", "y", "width", "height"]
+            }
+            "text" => {
+                let size = number(&item["fontSize"])?;
+                if !(8.0..=256.0).contains(&size) { bail!("Sketch text fontSize must be between 8 and 256"); }
+                number(&item["x"])?;
+                number(&item["y"])?;
+                let content = string(&item["text"])?;
+                if content.trim().is_empty() || content.chars().count() > MAX_SKETCH_TEXT_CHARS {
+                    bail!("Sketch text must be non-empty and at most {MAX_SKETCH_TEXT_CHARS} characters");
+                }
+                &["kind", "color", "fontSize", "x", "y", "text"]
+            }
+            _ => bail!("Sketch item kind must be pen, arrow, rect, ellipse or text"),
+        };
+        if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+            bail!("Unknown marker sketch item field");
+        }
+    }
+    Ok(())
+}
+fn normalize_sketch(sketch: &mut Value) -> Result<()> {
+    validate_sketch(sketch)?;
+    if let Some(items) = sketch["items"].as_array_mut() {
+        for item in items {
+            let normalized = color(string(&item["color"])?)?;
+            item["color"] = json!(normalized);
+        }
+    }
+    Ok(())
 }
 fn color(value: &str) -> Result<String> {
     if value.len() != 7
@@ -346,6 +435,10 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
                 if number(&anchor["width"])? <= 0.0 || number(&anchor["height"])? <= 0.0 { bail!("Canvas regions require positive width and height in composition pixels"); }
             }
         }
+        if let Some(sketch) = marker.get("sketch") {
+            if marker["timeSpace"] != "project" { bail!("Canvas sketches require project time"); }
+            validate_sketch(sketch)?;
+        }
         if let Some(version) = marker.get("requestVersion") {
             if !crate::safe_integer(version) || number(version)? < 1.0 { bail!("Invalid marker request version"); }
         }
@@ -394,10 +487,10 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
                 }
             }
             "object" => {
-                if marker.get("target").is_none() || ["start","end","source","anchor"].iter().any(|name|marker.get(*name).is_some()) { bail!("Object markers require a target and have no time or canvas anchor"); }
+                if marker.get("target").is_none() || ["start","end","source","anchor","sketch"].iter().any(|name|marker.get(*name).is_some()) { bail!("Object markers require a target and have no time or canvas anchor"); }
             }
             "none" => {
-                if ["start","end","source","target","anchor","context","screenshot","intent"].iter().any(|name|marker.get(*name).is_some()) {
+                if ["start","end","source","target","anchor","sketch","context","screenshot","intent"].iter().any(|name|marker.get(*name).is_some()) {
                     bail!("Unpositioned markers have no time, target, canvas anchor or captured frame");
                 }
             }
@@ -504,14 +597,17 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
                         .map_err(|error| anyhow::anyhow!("Marker source.asset: {error}"))?;
             }
             // Explicit null removes optional fields; absent fields retain user edits.
-            for name in ["end", "origin", "lineageId", "source", "notes", "attachments", "screenshot", "color", "target", "anchor", "completion", "intent", "cloud"] {
+            for name in ["end", "origin", "lineageId", "source", "notes", "attachments", "screenshot", "color", "target", "anchor", "sketch", "completion", "intent", "cloud"] {
                 if marker.get(name).is_some_and(Value::is_null) {
                     marker.as_object_mut().unwrap().shift_remove(name);
                 }
             }
             if marker["timeSpace"] == "object" {
-                if ["start","end","source","anchor"].iter().any(|name|update.get(*name).is_some_and(|value| !value.is_null())) { bail!("Object markers have no time, source or canvas anchor"); }
-                for name in ["start","end","source","anchor"] { marker.as_object_mut().unwrap().shift_remove(name); }
+                if ["start","end","source","anchor","sketch"].iter().any(|name|update.get(*name).is_some_and(|value| !value.is_null())) { bail!("Object markers have no time, source or canvas anchor"); }
+                for name in ["start","end","source","anchor","sketch"] { marker.as_object_mut().unwrap().shift_remove(name); }
+            }
+            if let Some(sketch) = marker.get_mut("sketch") {
+                normalize_sketch(sketch)?;
             }
             if marker.get("target").is_some() && previous.as_ref().is_none_or(|saved| saved["target"] != marker["target"]) {
                 marker["context"] = target_context(document, schema, &marker["target"])?;
