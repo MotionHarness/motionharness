@@ -7,7 +7,7 @@ const pop=(value:number,amount:number)=>{const t=unit(value)-1;return 1+(amount+
 const close=(value:number)=>{const t=unit(value);return (1-t)*(1-t)*(1+.12*Math.sin(Math.PI*t));};
 /** UI anticipation follows the presented project time and never changes authored marker timing. */
 export function canvasMarkerPresentation(marker:ListedTimeMarker,time:number,fps:number,playing:boolean,reduced=false):MarkerPresentation|undefined{
- if(marker.timeSpace!=='project'||!marker.anchor)return;
+ if(marker.timeSpace!=='project'||(!marker.anchor&&!marker.sketch?.items.length))return;
  const actual=marker.end===undefined?sameMarkerFrame(marker.start,time,fps):time>=marker.start&&time<=marker.end;
  if(!playing||reduced)return actual?{glass:1,stem:1,dot:1,opacity:1,rise:0,tilt:0,phase:'still',interactive:true}:undefined;
  const end=marker.end??Math.max(marker.start,(Math.floor(marker.start*fps)+1)/fps),elapsed=time-(marker.start-.26);

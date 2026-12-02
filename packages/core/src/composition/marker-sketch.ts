@@ -65,6 +65,7 @@ export function simplifySketchPoints(
  maxPoints = SKETCH_MAX_STROKE_POINTS,
 ): MarkerSketchPoint[] {
  if (points.length === 0) return [];
+ const limit = Math.max(2, Math.floor(maxPoints));
  const rounded: MarkerSketchPoint[] = [];
  for (const [x, y] of points) {
   const rx = roundCoord(x), ry = roundCoord(y);
@@ -74,14 +75,14 @@ export function simplifySketchPoints(
  if (rounded.length <= 2) return rounded;
  let current = rdp(rounded, epsilon);
  let tol = epsilon;
- while (current.length > maxPoints && tol < 64) {
+ while (current.length > limit && tol < 64) {
   tol *= 1.5;
   current = rdp(rounded, tol);
  }
- if (current.length > maxPoints) {
+ if (current.length > limit) {
   const sampled: MarkerSketchPoint[] = [];
-  const step = (current.length - 1) / (maxPoints - 1);
-  for (let i = 0; i < maxPoints; i++) sampled.push(current[Math.min(current.length - 1, Math.round(i * step))]);
+  const step = (current.length - 1) / (limit - 1);
+  for (let i = 0; i < limit; i++) sampled.push(current[Math.min(current.length - 1, Math.round(i * step))]);
   return sampled;
  }
  return current;
@@ -363,7 +364,9 @@ export function drawMarkerOverlay(
   const tone = color ?? '#169cff', w = anchor.width * ratio, h = anchor.height * ratio, line = Math.min(3, w, h), inset = line / 2;
   context.save();
   context.strokeStyle = tone; context.lineWidth = line; context.lineJoin = 'round'; context.beginPath();
-  context.roundRect(x + inset, y + inset, w - line, h - line, Math.max(0, Math.min(9, w / 2, h / 2) - inset));
+  const radius = Math.max(0, Math.min(9, w / 2, h / 2) - inset);
+  if (typeof context.roundRect === 'function') context.roundRect(x + inset, y + inset, w - line, h - line, radius);
+  else context.rect(x + inset, y + inset, w - line, h - line);
   context.shadowColor = tone; context.shadowBlur = 8; context.globalAlpha = 0.45; context.stroke();
   context.shadowBlur = 2; context.globalAlpha = 0.8; context.stroke();
   context.shadowBlur = 0; context.lineWidth = Math.min(1.25, line); context.strokeStyle = '#ffffff'; context.globalAlpha = 0.78; context.stroke();

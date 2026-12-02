@@ -385,7 +385,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       </div>
       {markersEnabled(actions.features)&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
-      <MarkerSketchEditorOverlay sketch={dialogs.sketch} compositionSize={value.document.settings} viewport={value.viewport} locked={locked}/>
+      <MarkerSketchEditorOverlay sketch={dialogs.sketch} active={pointing||Boolean(dialogs.sketch.editingMarker)} compositionSize={value.document.settings} viewport={value.viewport} locked={locked}/>
       {pointing&&dialogs.sketch.tool==='pick'&&!dialogs.sketch.editingMarker&&<PointingGuide/>}
     </>;
   }

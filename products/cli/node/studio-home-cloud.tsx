@@ -99,9 +99,8 @@ function formatBytes(value: number) {
 }
 
 function promptFor(markers: CloudMarker[]) {
-  const open = markers.filter(marker => marker.notes || marker.label || (marker as { sketch?: { items?: unknown[] } }).sketch?.items?.length);
-  if (!open.length) return '请检查当前云端审阅项目，没有待处理评论。';
-  return `请先运行 mh cloud pull 拉取云端审阅评论（当前共 ${open.length} 条待处理），再读取工程中的 AI 标记与标注截图逐项修改，完成后说明每条评论的处理结果。`;
+  if (!markers.length) return '请检查当前云端审阅项目，没有待处理评论。';
+  return `请先运行 mh cloud pull 拉取云端审阅评论（当前共 ${markers.length} 条待处理），再读取工程中的 AI 标记与标注截图逐项修改，完成后说明每条评论的处理结果。`;
 }
 
 function promptForProjectComments(title: string, items: CloudCommentPreviewItem[]) {

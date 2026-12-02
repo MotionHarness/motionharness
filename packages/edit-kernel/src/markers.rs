@@ -15,6 +15,7 @@ const MAX_SKETCH_STROKE_POINTS: usize = 512;
 const MAX_SKETCH_TOTAL_POINTS: usize = 4000;
 const MAX_SKETCH_TEXT_CHARS: usize = 500;
 const MAX_SKETCH_BYTES: usize = 65_536;
+const MAX_SKETCH_COORD: f64 = 1_000_000.0;
 pub fn is_deletion(marker: &Value) -> bool { marker["intent"]["kind"] == "delete-instance" || crate::standard_audio::is_deletion(marker) }
 pub fn is_pro_edit(marker: &Value) -> bool { marker["intent"]["kind"] == "pro-edit" }
 
@@ -214,14 +215,33 @@ fn cloud_source(cloud: &Value) -> Result<()> {
 fn instruction_changed(before: &Value, after: &Value) -> bool {
     ["label", "notes", "attachments", "screenshot", "target", "anchor", "sketch", "timeSpace", "start", "end", "source", "intent"].iter().any(|name| before[*name] != after[*name])
 }
+fn bounded_coord(value: &Value) -> Result<f64> {
+    let n = number(value)?;
+    if n.abs() > MAX_SKETCH_COORD { bail!("Canvas coordinates exceed valid range"); }
+    Ok(n)
+}
+pub fn validate_anchor(anchor: &Value) -> Result<()> {
+    bounded_coord(&anchor["x"])?;
+    bounded_coord(&anchor["y"])?;
+    let fields = object(anchor)?;
+    if fields.keys().any(|key| !["x","y","width","height"].contains(&key.as_str())) {
+        bail!("Canvas anchors use x/y and optional width/height in composition pixels");
+    }
+    if fields.contains_key("width") || fields.contains_key("height") {
+        let w = bounded_coord(&anchor["width"])?;
+        let h = bounded_coord(&anchor["height"])?;
+        if w <= 0.0 || h <= 0.0 { bail!("Canvas regions require positive width and height in composition pixels"); }
+    }
+    Ok(())
+}
 fn sketch_point(value: &Value) -> Result<()> {
     let pair = value.as_array().context("Sketch coordinates must be [x, y] pairs")?;
     if pair.len() != 2 { bail!("Sketch coordinates must be [x, y] pairs"); }
-    number(&pair[0])?;
-    number(&pair[1])?;
+    bounded_coord(&pair[0])?;
+    bounded_coord(&pair[1])?;
     Ok(())
 }
-fn validate_sketch(sketch: &Value) -> Result<()> {
+pub fn validate_sketch(sketch: &Value) -> Result<()> {
     let fields = object(sketch).context("Marker sketch must be an object")?;
     if fields.len() != 1 || !fields.contains_key("items") {
         bail!("Marker sketch must contain only items");
@@ -262,9 +282,9 @@ fn validate_sketch(sketch: &Value) -> Result<()> {
             "rect" | "ellipse" => {
                 let width = number(&item["strokeWidth"])?;
                 if width <= 0.0 || width > 128.0 { bail!("Sketch strokeWidth must be between 0 and 128"); }
-                number(&item["x"])?;
-                number(&item["y"])?;
-                if number(&item["width"])? <= 0.0 || number(&item["height"])? <= 0.0 {
+                bounded_coord(&item["x"])?;
+                bounded_coord(&item["y"])?;
+                if bounded_coord(&item["width"])? <= 0.0 || bounded_coord(&item["height"])? <= 0.0 {
                     bail!("Sketch shapes require positive width and height");
                 }
                 &["kind", "color", "strokeWidth", "x", "y", "width", "height"]
@@ -272,8 +292,8 @@ fn validate_sketch(sketch: &Value) -> Result<()> {
             "text" => {
                 let size = number(&item["fontSize"])?;
                 if !(8.0..=256.0).contains(&size) { bail!("Sketch text fontSize must be between 8 and 256"); }
-                number(&item["x"])?;
-                number(&item["y"])?;
+                bounded_coord(&item["x"])?;
+                bounded_coord(&item["y"])?;
                 let content = string(&item["text"])?;
                 if content.trim().is_empty() || content.chars().count() > MAX_SKETCH_TEXT_CHARS {
                     bail!("Sketch text must be non-empty and at most {MAX_SKETCH_TEXT_CHARS} characters");
@@ -428,12 +448,7 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
         }
         if let Some(anchor) = marker.get("anchor") {
             if marker["timeSpace"] != "project" { bail!("Canvas anchors require project time"); }
-            number(&anchor["x"])?; number(&anchor["y"])?;
-            let fields=object(anchor)?;
-            if fields.keys().any(|key| !["x","y","width","height"].contains(&key.as_str())) { bail!("Canvas anchors use x/y and optional width/height in composition pixels"); }
-            if fields.contains_key("width") || fields.contains_key("height") {
-                if number(&anchor["width"])? <= 0.0 || number(&anchor["height"])? <= 0.0 { bail!("Canvas regions require positive width and height in composition pixels"); }
-            }
+            validate_anchor(anchor)?;
         }
         if let Some(sketch) = marker.get("sketch") {
             if marker["timeSpace"] != "project" { bail!("Canvas sketches require project time"); }

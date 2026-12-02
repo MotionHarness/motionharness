@@ -534,17 +534,24 @@ fn comment_marker(comment: &Value, instances: Option<&Map<String, Value>>) -> Re
         value => json!(value.as_f64().filter(|end| end.is_finite() && *end >= start).context("invalid end time")?),
     };
     let anchor = field(marker, "anchor").clone();
-    ensure!(anchor.is_null() || anchor.is_object(), "invalid anchor");
+    if !anchor.is_null() {
+        mh_edit_kernel::markers::validate_anchor(&anchor).context("invalid anchor")?;
+    }
     let sketch = field(marker, "sketch").clone();
-    ensure!(sketch.is_null() || sketch.is_object(), "invalid sketch");
+    if !sketch.is_null() {
+        mh_edit_kernel::markers::validate_sketch(&sketch).context("invalid sketch")?;
+    }
     let target = field(marker, "target");
     let target = if target["kind"] == "instance" && target["instanceId"].as_str().is_some_and(|instance| instances.is_some_and(|items| items.contains_key(instance))) {
         json!({"kind":"instance","instanceId":target["instanceId"]})
     } else { Value::Null };
+    let notes = marker["notes"].as_str().unwrap_or_default();
+    ensure!(notes.chars().count() <= 2000, "comment notes exceed limit");
     let label = comment["author"]["name"].as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)
         .unwrap_or_else(|| format!("Cloud comment #{}", comment["number"]));
+    let label: String = label.chars().take(128).collect();
     let mut result = json!({"timeSpace":"project","start":start,"end":end,"anchor":anchor,"sketch":sketch,"target":target,"label":label,
-        "notes":marker["notes"].as_str().unwrap_or_default(),"origin":"user","onResolve":"keep","cloud":{"commentId":id,"buildNumber":build}});
+        "notes":notes,"origin":"user","onResolve":"keep","cloud":{"commentId":id,"buildNumber":build}});
     if let Some(color) = marker["color"].as_str() { result["color"] = json!(color.to_ascii_lowercase()); }
     Ok(result)
 }
@@ -618,10 +625,11 @@ fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> 
                 desired["id"] = json!(id);
                 let frame_changed = !same(field(saved, "start"), &desired["start"])
                     || !same(field(saved, "anchor"), &desired["anchor"])
-                    || !same(field(saved, "sketch"), &desired["sketch"]);
+                    || !same(field(saved, "sketch"), &desired["sketch"])
+                    || desired.get("color").is_some_and(|value| !same(field(saved, "color"), value));
                 if frame_changed {
                     plan.wanted.push(Wanted { comment: comment_id.clone(), number: comment["number"].clone(), time, overlay });
-                    desired["screenshot"] = shot.unwrap_or(Value::Null);
+                    if let Some(shot) = shot { desired["screenshot"] = shot; }
                 }
                 plan.updated += 1;
                 plan.upserts.push((desired, Some(comment_id)));
@@ -663,7 +671,8 @@ fn capture(session: &Value, wanted: &[Wanted]) -> (HashMap<String, Shot>, Value)
         }
     };
     let duration = prepared["document"]["settings"]["duration"].as_f64().unwrap_or(f64::INFINITY);
-    let mut skipped = 0;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
     for (index, item) in wanted.iter().enumerate() {
         if item.time > duration {
             skipped += 1;
@@ -684,13 +693,14 @@ fn capture(session: &Value, wanted: &[Wanted]) -> (HashMap<String, Shot>, Value)
         match frame {
             Ok(shot) => { shots.insert(item.comment.clone(), shot); }
             Err(error) => {
-                report["failed"] = json!(wanted.len() - index);
+                failed = wanted[index..].iter().filter(|entry| entry.time <= duration).count();
                 report["error"] = json!(format!("{error:#}"));
                 break;
             }
         }
     }
     report["captured"] = json!(shots.len());
+    report["failed"] = json!(failed);
     report["skipped"] = json!(skipped);
     if skipped > 0 { report["skippedReason"] = json!("Comment time is past the local project's duration"); }
     (shots, report)
@@ -716,13 +726,15 @@ fn apply(session: &Value, state: &Value, plan: &Plan, shots: &HashMap<String, Sh
         chunk.1.extend(upload);
     }
     let mut state = state.clone();
-    if !plan.removals.is_empty() {
-        state = write_markers(session, &state, "markers", json!({"operation":"remove","ids":plan.removals}))?;
-    }
+    // Apply upserts before removals so an interrupted upload cannot leave
+    // closed comments deleted while open comments are only partially applied.
     for (markers, uploads) in &chunks {
         let mut input = json!({"operation":"upsert","markers":markers});
         if !uploads.is_empty() { input["attachmentUploads"] = json!(uploads); }
         state = write_markers(session, &state, "markers", input)?;
+    }
+    if !plan.removals.is_empty() {
+        state = write_markers(session, &state, "markers", json!({"operation":"remove","ids":plan.removals}))?;
     }
     Ok(state)
 }

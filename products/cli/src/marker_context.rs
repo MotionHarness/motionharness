@@ -108,12 +108,9 @@ fn compact(part: &mut Value) {
             let items = sketch["items"].as_array();
             let count = items.map_or(0, Vec::len);
             if count > 0 {
-                let texts: Vec<String> = items.into_iter().flatten()
-                    .filter(|item| item["kind"] == "text")
-                    .filter_map(|item| item["text"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
-                    .collect();
+                let has_text = items.into_iter().flatten().any(|item| item["kind"] == "text");
                 let mut summary = json!({"items": count});
-                if !texts.is_empty() { summary["texts"] = json!(texts); }
+                if has_text { summary["hasText"] = json!(true); }
                 marker.insert("sketchSummary".into(), summary);
             }
         }
@@ -204,7 +201,7 @@ fn context_text(mut snapshot: Value) -> Result<String> {
     if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker.get("screenshotFile").is_some())) {
         text.push_str("Open each screenshotFile once with your image viewer before acting: it is the frame the user saw (hidden in Studio, not a numbered attachment), so that time needs no preview. ");
     }
-    if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker.get("sketchSummary").is_some())) {
+    if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker.get("sketchSummary").is_some() && marker.get("screenshotFile").is_some())) {
         text.push_str("Markers with sketchSummary include freehand drawings, arrows, shapes, or on-canvas text composited onto screenshotFile; inspect screenshotFile closely to read the visual intent. ");
     }
     if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker["attachmentFiles"].as_array().is_some_and(|files| !files.is_empty()))) {

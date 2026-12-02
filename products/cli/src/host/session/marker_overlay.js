@@ -113,7 +113,9 @@
       const tone = color || '#169cff', w = anchor.width * ratio, h = anchor.height * ratio, line = Math.min(3, w, h), inset = line / 2;
       ctx.save();
       ctx.strokeStyle = tone; ctx.lineWidth = line; ctx.lineJoin = 'round'; ctx.beginPath();
-      ctx.roundRect(x + inset, y + inset, w - line, h - line, Math.max(0, Math.min(9, w / 2, h / 2) - inset));
+      const radius = Math.max(0, Math.min(9, w / 2, h / 2) - inset);
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x + inset, y + inset, w - line, h - line, radius);
+      else ctx.rect(x + inset, y + inset, w - line, h - line);
       ctx.shadowColor = tone; ctx.shadowBlur = 8; ctx.globalAlpha = 0.45; ctx.stroke();
       ctx.shadowBlur = 2; ctx.globalAlpha = 0.8; ctx.stroke();
       ctx.shadowBlur = 0; ctx.lineWidth = Math.min(1.25, line); ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.78; ctx.stroke();

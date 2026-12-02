@@ -2080,7 +2080,7 @@ function StudioView({
             }
           </CanvasStage>
           {/* Picking a place and writing its note happen over the picture, as in Standard. */}
-          <MarkerSketchEditorOverlay sketch={markerSketch} compositionSize={state.document.settings} viewport={studioView.viewport} locked={sessionLocked||Boolean(markerCreation)}/>
+          <MarkerSketchEditorOverlay sketch={markerSketch} active={aiMarkerActive||proMarking||Boolean(markerSketch.editingMarker)} compositionSize={state.document.settings} viewport={studioView.viewport} locked={sessionLocked||Boolean(markerCreation)}/>
           {aiMarkerActive&&markerSketch.tool==='pick'&&!markerSketch.editingMarker&&<PointingGuide/>}
           {agentDraft?.x!==undefined&&<PendingPoint key={`${agentDraft.x}:${agentDraft.y}:${agentDraft.time}`} viewport={studioView.viewport}
             locked={sessionLocked||Boolean(markerCreation)} pending={agentDraft} types={markerData.types}

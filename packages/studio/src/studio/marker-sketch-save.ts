@@ -23,8 +23,11 @@ export async function saveEditedSketchMarker({
  command(body: Record<string, unknown>): Promise<unknown>;
  revision: number;
 }): Promise<void> {
+ const hadSketch = Boolean(marker.sketch?.items.length);
  const nextSketch = note.sketch?.items.length ? note.sketch : undefined;
- const nextAnchor = nextSketch ? sketchAnchorBounds(nextSketch, compositionSize) : marker.anchor;
+ const derivedPrevAnchor = hadSketch ? sketchAnchorBounds(marker.sketch, compositionSize) : undefined;
+ const anchorWasDerived = Boolean(derivedPrevAnchor && marker.anchor && JSON.stringify(derivedPrevAnchor) === JSON.stringify(marker.anchor));
+ const nextAnchor = nextSketch ? sketchAnchorBounds(nextSketch, compositionSize) : anchorWasDerived ? undefined : marker.anchor;
  const nextColor = note.color ?? markerColor(marker);
  let captured;
  if (captureFrames && captureFrame && marker.timeSpace === 'project') {
@@ -53,6 +56,7 @@ export async function saveEditedSketchMarker({
  if (JSON.stringify(nextAnchor ?? null) !== JSON.stringify(marker.anchor ?? null)) update.anchor = nextAnchor ?? null;
  if (JSON.stringify(nextSketch ?? null) !== JSON.stringify(marker.sketch ?? null)) update.sketch = nextSketch ?? null;
  if (captured?.reference.kind === 'image') update.screenshot = captured.reference;
+ else if (hadSketch && !nextSketch && marker.screenshot) update.screenshot = null;
  if (marker.origin === 'agent') update.origin = 'user';
  const uploads = [...(captured ? [captured] : []), ...note.attachments].flatMap(item => (item.upload ? [item.upload] : []));
  await command({

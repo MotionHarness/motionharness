@@ -1,7 +1,7 @@
 import {MarkerCard} from '../markers/MarkerCard.js';
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import type {CompositionDocument} from '@motionharness/core/composition';
-import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
+import {sketchAnchorBounds,type ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate} from '@motionharness/sdk';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
@@ -76,8 +76,9 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
   {shown.map(({marker,motion})=>{
    if(services.editingSketchId===marker.id)return null;
    const update=draft?.find(item=>item.id===marker.id);
-   const anchor=update?.anchor??marker.anchor!;
    const sketch=update?.sketch===null?undefined:update?.sketch??marker.sketch;
+   const anchor=update?.anchor??marker.anchor??sketchAnchorBounds(sketch,document.settings);
+   if(!anchor)return null;
    const point=projectToViewport(viewport,{x:anchor.x+(anchor.width??0)/2,y:anchor.y}),selected=services.selected.some(ref=>ref.id===marker.id);
    const agent=marker.origin==='agent';
    const save=services.pendingSaves?.get(marker.id);
@@ -108,8 +109,10 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
    </button></Fragment>;
   })}
   {leaving.map(({marker,motion,expires,pause})=>{
-   const point=projectToViewport(viewport,{x:marker.anchor!.x+(marker.anchor!.width??0)/2,y:marker.anchor!.y});
-   return <Fragment key={`${marker.id}:${expires}`}>{marker.sketch?.items.length?<MarkerSketchLayer leaving sketch={marker.sketch} compositionSize={document.settings} viewport={viewport} id={`${marker.id}-leaving`} style={{opacity:motion.opacity}}/>:marker.anchor!.width!==undefined&&<MarkerRegion leaving anchor={marker.anchor!} viewport={viewport} color={markerColor(marker)} id={`${marker.id}-leaving`} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
+   const anchor=marker.anchor??sketchAnchorBounds(marker.sketch,document.settings);
+   if(!anchor)return null;
+   const point=projectToViewport(viewport,{x:anchor.x+(anchor.width??0)/2,y:anchor.y});
+   return <Fragment key={`${marker.id}:${expires}`}>{marker.sketch?.items.length?<MarkerSketchLayer leaving sketch={marker.sketch} compositionSize={document.settings} viewport={viewport} id={`${marker.id}-leaving`} style={{opacity:motion.opacity}}/>:anchor.width!==undefined&&<MarkerRegion leaving anchor={anchor} viewport={viewport} color={markerColor(marker)} id={`${marker.id}-leaving`} style={{'--region-opacity':motion.opacity} as CSSProperties}/>}
    <div data-marker-anchor="canvas" className={`studio-canvas-marker ${pause?'studio-marker-withdraw':'studio-marker-leaving'}`} data-marker-motion="exit" data-leaving-marker-id={marker.id} aria-hidden="true" style={{left:point.x,top:point.y,color:markerColor(marker),...motionStyle(motion)} as CSSProperties}>
     <MarkerCard number={marker.number} color={markerColor(marker)} agent={marker.origin==='agent'} done={Boolean(marker.completion)}/>
    </div></Fragment>;

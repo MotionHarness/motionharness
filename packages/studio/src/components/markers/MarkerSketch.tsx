@@ -106,17 +106,19 @@ export function MarkerSketchEditorOverlay({
  compositionSize,
  viewport,
  locked,
+ active: panelActive = true,
 }: {
  sketch: MarkerSketchController;
  compositionSize: { width: number; height: number };
  viewport: ViewportState;
  locked: boolean;
+ active?: boolean;
 }) {
  const layerRef = useRef<HTMLDivElement>(null);
  const textRef = useRef<HTMLTextAreaElement>(null);
  const spaceHeld = useRef(false);
  const activePointer = useRef<number | null>(null);
- const active = sketch.tool !== 'pick';
+ const active = panelActive && sketch.tool !== 'pick';
 
  useEffect(() => {
   if (!active) return;
