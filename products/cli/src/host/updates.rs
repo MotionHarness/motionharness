@@ -229,6 +229,7 @@ struct Context {
     signal: std::sync::Arc<std::sync::atomic::AtomicI32>,
     deadline: Instant,
     cwd: PathBuf,
+    channel: super::software_updates::UpdateSource,
 }
 impl Context {
     async fn run(&self, program: &str, args: &[String]) -> Result<String> {
@@ -258,12 +259,20 @@ impl Context {
         )
         .await
     }
+    async fn npm_registry(&self, args: &[&str]) -> Result<String> {
+        let mut owned: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        if let Some(registry) = &self.channel.registry {
+            owned.push("--registry".into());
+            owned.push(registry.clone());
+        }
+        self.run("npm", &owned).await
+    }
     async fn latest(&self) -> Result<String> {
         let latest: Value = serde_json::from_str(
             &self
-                .npm(&[
+                .npm_registry(&[
                     "view",
-                    &format!("{PACKAGE}@latest"),
+                    &format!("{PACKAGE}@{}", self.channel.tag),
                     "version",
                     "--json",
                     "--prefer-online",
@@ -379,7 +388,7 @@ async fn read_bridge_report(binary: &Path, cli_version: &str, previous: &Value, 
 #[cfg(unix)]
 async fn candidate_bridge_report(latest: &str, previous: &Value, ctx: &Context) -> Result<Value> {
     let staging = tempfile::Builder::new().prefix("mh-bridge-update-").tempdir()?;
-    ctx.npm(&["install", "--global=false", "--prefix", &staging.path().to_string_lossy(), &format!("{PLATFORM}@{latest}"),
+    ctx.npm_registry(&["install", "--global=false", "--prefix", &staging.path().to_string_lossy(), &format!("{PLATFORM}@{latest}"),
         "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock", "--no-save"]).await?;
     let package = staging.path().join("node_modules").join(PLATFORM);
     let metadata = files::json(&package.join("package.json"))?;
@@ -393,7 +402,7 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
     let original = files::json(package_json)?;
     let latest = ctx.latest().await?;
     let current_version = original["version"].as_str().context("Invalid npm version")?;
-    let mut summary = json!({"ok":true,"currentVersion":current_version,"latestVersion":latest,"updateAvailable":compare(&latest,current_version)?==Ordering::Greater,"updated":false});
+    let mut summary = json!({"ok":true,"currentVersion":current_version,"latestVersion":latest,"updateAvailable":super::software_updates::is_eligible_update(&latest,current_version,&ctx.channel)?,"updated":false,"channel":ctx.channel.to_json()});
     let bridge_before = crate::bridge::compatibility_report()?;
     let has_bridge = bridge_before["component"]["installed"] == true || bridge_before["component"]["installationPending"] == true;
     if has_bridge { summary["bridgeDavinci"] = json!({"current":bridge_before,"candidateVerified":false}); }
@@ -414,17 +423,16 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
     let _lock = installation_lock(&location.root, ctx).await?;
     let current = files::json(package_json)?;
     summary["currentVersion"] = current["version"].clone();
-    summary["updateAvailable"] = json!(
-        compare(
-            &latest,
-            current["version"].as_str().context("Invalid npm version")?
-        )? == Ordering::Greater
-    );
+    summary["updateAvailable"] = json!(super::software_updates::is_eligible_update(
+        &latest,
+        current["version"].as_str().context("Invalid npm version")?,
+        &ctx.channel,
+    )?);
     if summary["updateAvailable"] != true {
         return Ok(summary);
     }
     let available: Value = serde_json::from_str(
-        &ctx.npm(&[
+        &ctx.npm_registry(&[
             "view",
             &format!("{PLATFORM}@{latest}"),
             "version",
@@ -473,13 +481,13 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
     {
         let request=PathBuf::from(std::env::var_os("MH_WINDOWS_UPDATE_REQUEST").context("Use the npm installation's mh command to update MotionHarness on Windows")?);
         if !request.is_absolute() { bail!("Invalid Windows update handoff"); }
-        files::atomic_json(&request,&json!({"prefix":location.prefix,"root":location.root,"packageJson":package_json,"latest":latest,"summary":summary,"json":options.json,"timeoutSeconds":ctx.deadline.saturating_duration_since(Instant::now()).as_secs().max(1)}))?;
+        files::atomic_json(&request,&json!({"prefix":location.prefix,"root":location.root,"packageJson":package_json,"latest":latest,"summary":summary,"json":options.json,"timeoutSeconds":ctx.deadline.saturating_duration_since(Instant::now()).as_secs().max(1),"channel":ctx.channel.to_json()}))?;
         return Ok(json!({"handoff":true}));
     }
     #[cfg(unix)]
     {
     let install = async {
-        ctx.npm(&[
+        ctx.npm_registry(&[
             "install",
             "--global",
             "--prefix",
@@ -521,13 +529,35 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
     Ok(summary)
     }
 }
+pub fn channel_command(action: &str, registry: Option<&str>, tag: Option<&str>, json_output: bool) -> Result<()> {
+    let channel = match action {
+        "show" => super::software_updates::current_source()?,
+        "set" => super::software_updates::set_source(registry, tag)?,
+        "reset" => super::software_updates::reset_source()?,
+        _ => bail!("Unknown update channel action: {action}"),
+    };
+    let payload = json!({"ok": true, "channel": channel.to_json()});
+    if json_output {
+        println!("{}", serde_json::to_string(&payload)?);
+    } else if channel.is_custom() {
+        println!(
+            "Update channel: custom (registry: {}, tag: {})",
+            channel.registry.as_deref().unwrap_or("default"),
+            channel.tag
+        );
+    } else {
+        println!("Update channel: default (npm latest)");
+    }
+    Ok(())
+}
 pub fn command(args: &[String]) -> Result<()> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: mh update [--check] [--output-format json|text] [--timeout-seconds 120]\n\nCheck for a newer release or update a confirmed npm global installation.");
+        println!("Usage: mh update [--check] [--output-format json|text] [--timeout-seconds 120]\n       mh update channel [set <registry> [--tag <tag>] | reset]\n\nCheck for a newer release or update a confirmed npm global installation.");
         return Ok(());
     }
     let options = options(args)?;
     let package_json = entry()?;
+    let channel = super::software_updates::current_source()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -538,6 +568,7 @@ pub fn command(args: &[String]) -> Result<()> {
             signal: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
             deadline: Instant::now() + Duration::from_secs(options.timeout),
             cwd: crate::platform::home().unwrap_or(std::env::current_dir()?),
+            channel,
         };
         let received = ctx.signal.clone();
         let signals = tokio::spawn(async move {
@@ -607,22 +638,26 @@ async fn notify(package_json: PathBuf, ctx: Context) -> Result<()> {
     ));
     let now = super::studio::now();
     let cached = files::json(&cache).unwrap_or(Value::Null);
-    let latest = if cached["checkedAt"]
-        .as_u64()
-        .is_some_and(|checked| now >= checked && now - checked < INTERVAL)
+    let interval = if ctx.channel.is_custom() { super::software_updates::CUSTOM_INTERVAL } else { INTERVAL };
+    let channel_json = ctx.channel.to_json();
+    let cache_matches = cached["channel"] == channel_json || (!ctx.channel.is_custom() && cached["channel"].is_null());
+    let latest = if cache_matches
+        && cached["checkedAt"]
+            .as_u64()
+            .is_some_and(|checked| now >= checked && now - checked < interval)
     {
         cached["latest"].as_str().map(str::to_owned)
     } else {
         files::private_directory(cache.parent().unwrap())?;
-        files::atomic_json(&cache, &json!({"checkedAt":now}))?;
+        files::atomic_json(&cache, &json!({"checkedAt":now,"channel":channel_json}))?;
         let latest = ctx.latest().await?;
         ctx.cancelled()?;
-        files::atomic_json(&cache, &json!({"checkedAt":now,"latest":latest}))?;
+        files::atomic_json(&cache, &json!({"checkedAt":now,"latest":latest,"channel":channel_json}))?;
         Some(latest)
     };
     ctx.cancelled()?;
     if let Some(latest) = latest {
-        if compare(&latest, &current)? == Ordering::Greater {
+        if super::software_updates::is_eligible_update(&latest, &current, &ctx.channel)? {
             eprintln!("MotionHarness update available: {current} → {latest}. Run mh update (npm global installs); otherwise update with your package manager.");
         }
     }
@@ -647,6 +682,7 @@ impl Notifier {
         }
         let package = entry().ok()?;
         if !super::software_updates::terminal_check_enabled() { return None; }
+        let channel = super::software_updates::current_source().unwrap_or_default();
         let cancel = CancellationToken::new();
         let token = cancel.clone();
         let thread = thread::spawn(move || {
@@ -662,6 +698,7 @@ impl Notifier {
                         signal: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
                         deadline: Instant::now() + Duration::from_secs(3),
                         cwd,
+                        channel,
                     },
                 ));
             }

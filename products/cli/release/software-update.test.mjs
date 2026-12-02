@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { browserPortAllowed, compareVersions, replaceInstallation, treeHash } from './software-update.mjs';
+import { browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, replaceInstallation, treeHash } from './software-update.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
@@ -203,4 +203,20 @@ test('a copied standalone update worker loads without any source-tree modules', 
   await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
   const result = await execute(process.execPath, ['--input-type=module', '-e', `const worker = await import(${JSON.stringify(pathToFileURL(worker).href)}); if(worker.compareVersions('1.1.0','1.0.0') !== 1) throw new Error('standalone worker did not load');`], process.env, directory);
   assert.equal(result, '');
+});
+
+test('channel eligibility supports custom prereleases and clean rollback to default stable', () => {
+  const defaultChannel = normalizeChannel();
+  assert.deepEqual(defaultChannel, { custom: false, registry: null, tag: 'latest' });
+  assert.equal(isEligibleUpdate('1.1.0', '1.0.0', defaultChannel), true);
+  assert.equal(isEligibleUpdate('1.1.0-beta.1', '1.0.0', defaultChannel), false);
+  assert.equal(isEligibleUpdate('1.0.0', '1.1.0-beta.1', defaultChannel), true);
+  assert.equal(isEligibleUpdate('0.9.0', '1.0.0', defaultChannel), false);
+  assert.equal(isEligibleUpdate('1.0.0', '1.0.0', defaultChannel), false);
+
+  const customChannel = normalizeChannel({ registry: 'http://127.0.0.1:4873/', tag: 'preview' });
+  assert.deepEqual(customChannel, { custom: true, registry: 'http://127.0.0.1:4873', tag: 'preview' });
+  assert.equal(isEligibleUpdate('1.1.0-beta.1', '1.0.0', customChannel), true);
+  assert.equal(isEligibleUpdate('1.1.0-beta.2', '1.1.0-beta.1', customChannel), true);
+  assert.equal(isEligibleUpdate('1.1.0-beta.2', '1.1.0-beta.2', customChannel), false);
 });

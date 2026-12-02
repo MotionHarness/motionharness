@@ -8,6 +8,121 @@ use tokio::sync::{Mutex, RwLock};
 
 const WORKER: &str = include_str!(concat!(env!("OUT_DIR"), "/software-update.mjs"));
 const INTERVAL: u64 = 12 * 60 * 60 * 1000;
+pub(super) const CUSTOM_INTERVAL: u64 = 5 * 60 * 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct UpdateSource {
+    pub registry: Option<String>,
+    pub tag: String,
+}
+impl Default for UpdateSource {
+    fn default() -> Self {
+        Self { registry: None, tag: "latest".into() }
+    }
+}
+impl UpdateSource {
+    pub(super) fn is_custom(&self) -> bool {
+        self.registry.is_some() || self.tag != "latest"
+    }
+    pub(super) fn to_json(&self) -> Value {
+        json!({
+            "custom": self.is_custom(),
+            "registry": self.registry,
+            "tag": self.tag,
+        })
+    }
+}
+pub(super) fn is_prerelease(version: &str) -> bool {
+    version.split('+').next().unwrap_or(version).contains('-')
+}
+pub(super) fn is_eligible_update(target: &str, current: &str, channel: &UpdateSource) -> Result<bool> {
+    let order = super::updates::compare(target, current)?;
+    if target == current {
+        return Ok(false);
+    }
+    if channel.is_custom() {
+        return Ok(true);
+    }
+    if is_prerelease(target) {
+        return Ok(false);
+    }
+    Ok(order == std::cmp::Ordering::Greater || is_prerelease(current))
+}
+fn validate_registry(value: &str) -> Result<String> {
+    let parsed = url::Url::parse(value).context("Update registry must be a valid HTTP or HTTPS URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        bail!("Update registry must be an HTTP or HTTPS URL without credentials, query or fragment");
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+}
+fn validate_tag(value: &str) -> Result<String> {
+    if value.is_empty()
+        || value.len() > 64
+        || value.starts_with('.')
+        || value.starts_with('-')
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        || !value.bytes().any(|byte| byte.is_ascii_alphabetic())
+    {
+        bail!("Update dist-tag must contain at least one letter and only ASCII letters, digits, '.', '_' or '-'");
+    }
+    Ok(value.to_owned())
+}
+fn source(path: &std::path::Path) -> UpdateSource {
+    let stored = files::json(&path.join("channel.json")).unwrap_or(Value::Null);
+    let registry = stored["registry"].as_str().and_then(|value| validate_registry(value).ok());
+    let tag = stored["tag"].as_str().and_then(|value| validate_tag(value).ok()).unwrap_or_else(|| "latest".into());
+    UpdateSource { registry, tag }
+}
+fn clear_cached_update_state(path: &std::path::Path) {
+    for name in ["attempt.json", "report.json", "detected.json", "prepared.json", "result.json"] {
+        let _ = std::fs::remove_file(path.join(name));
+    }
+}
+fn write_source(path: &std::path::Path, registry: Option<&str>, tag: Option<&str>) -> Result<UpdateSource> {
+    if registry.is_none() && tag.is_none() {
+        bail!("Specify a registry URL or --tag");
+    }
+    let current = source(path);
+    let next = UpdateSource {
+        registry: match registry {
+            Some(value) => Some(validate_registry(value)?),
+            None => current.registry,
+        },
+        tag: match tag {
+            Some(value) => validate_tag(value)?,
+            None => current.tag,
+        },
+    };
+    if next.is_custom() {
+        files::atomic_json(&path.join("channel.json"), &next.to_json())?;
+    } else {
+        let _ = std::fs::remove_file(path.join("channel.json"));
+    }
+    clear_cached_update_state(path);
+    Ok(next)
+}
+fn reset_source_at(path: &std::path::Path) -> Result<UpdateSource> {
+    if path.join("channel.json").exists() {
+        std::fs::remove_file(path.join("channel.json"))?;
+    }
+    clear_cached_update_state(path);
+    Ok(UpdateSource::default())
+}
+pub(super) fn current_source() -> Result<UpdateSource> {
+    Ok(source(&directory()?))
+}
+pub(super) fn set_source(registry: Option<&str>, tag: Option<&str>) -> Result<UpdateSource> {
+    write_source(&directory()?, registry, tag)
+}
+pub(super) fn reset_source() -> Result<UpdateSource> {
+    reset_source_at(&directory()?)
+}
 
 pub struct Service {
     state: RwLock<Value>,
@@ -45,9 +160,11 @@ fn policy(path: &std::path::Path) -> Value {
     let stored = files::json(&path.join("preferences.json")).unwrap_or(Value::Null);
     json!({"autoCheck":stored["autoCheck"].as_bool().unwrap_or(true),"autoDownload":stored["autoDownload"].as_bool().unwrap_or(true),"autoInstall":stored["autoInstall"].as_bool().unwrap_or(false)})
 }
-fn last_check(path: &std::path::Path, version: &str) -> u64 {
+fn last_check(path: &std::path::Path, version: &str, channel: &UpdateSource) -> u64 {
+    let expected = channel.to_json();
     ["attempt.json", "report.json"].into_iter().filter_map(|name| files::json(&path.join(name)).ok())
-        .filter(|value| value["currentVersion"] == version).filter_map(|value| value["checkedAt"].as_u64()).max().unwrap_or(0)
+        .filter(|value| value["currentVersion"] == version && (value["channel"] == expected || (!channel.is_custom() && value["channel"].is_null())))
+        .filter_map(|value| value["checkedAt"].as_u64()).max().unwrap_or(0)
 }
 fn failed_version(path: &std::path::Path, latest: &Value) -> bool {
     let result = files::json(&path.join("result.json")).unwrap_or(Value::Null);
@@ -95,6 +212,8 @@ impl Service {
             state["phase"] = json!("saving"); state.as_object_mut().unwrap().remove("error");
         }
         state["preferences"] = policy(&path);
+        state["channel"] = source(&path).to_json();
+        state["releaseChannel"] = json!(env!("MH_RELEASE_CHANNEL"));
         if let Ok(result) = files::json(&path.join("result.json")) {
             let name=match result["phase"].as_str() {Some("complete")=>Some("software_update.completed"),Some("rolled-back")=>Some("software_update.rolled_back"),Some("error")=>Some("software_update.failed"),Some("postponed")=>Some("software_update.postponed"),_=>None};
             if let (Some(name),Some(finished))=(name,result["finishedAt"].as_u64()) {
@@ -125,6 +244,17 @@ impl Service {
                 }
                 self.status().await
             }
+            "reset-channel" => {
+                let _preferences = self.preferences.lock().await;
+                if self.busy.load(Ordering::SeqCst) { bail!("Software update is preparing; switch update channels after it finishes"); }
+                let path = directory()?;
+                reset_source_at(&path)?;
+                self.last_attempt.store(0, Ordering::SeqCst);
+                *self.state.write().await = json!({"phase":"idle","currentVersion":env!("CARGO_PKG_VERSION"),"updateAvailable":false,"prepared":false,"installSupported":false});
+                let service = self.clone(); let manager = manager.clone();
+                tokio::spawn(async move { let _ = service.perform_check(&manager, false, true).await; });
+                self.status().await
+            }
             "start" => {
                 // A browser disconnect must not cancel a partially prepared
                 // multi-view transition or strand its maintenance state.
@@ -141,11 +271,17 @@ impl Service {
         let Ok(_check) = self.check.try_lock() else { return Ok(()); };
         if self.busy.load(Ordering::SeqCst) && !download { return Ok(()); }
         let path = directory()?;
+        let channel = source(&path);
+        let channel_json = channel.to_json();
+        let interval = if channel.is_custom() { CUSTOM_INTERVAL } else { INTERVAL };
         let now = studio::now();
         let cached = files::json(&path.join("report.json")).unwrap_or(Value::Null);
-        let last = self.last_attempt.load(Ordering::SeqCst).max(last_check(&path, env!("CARGO_PKG_VERSION")));
-        if !force && now >= last && now - last < INTERVAL {
-            if self.state.read().await["phase"] == "idle" && cached["currentVersion"] == env!("CARGO_PKG_VERSION") {
+        let cached_matches = cached["currentVersion"] == env!("CARGO_PKG_VERSION")
+            && (cached["channel"] == channel_json || (!channel.is_custom() && cached["channel"].is_null()));
+        let last = if cached_matches { self.last_attempt.load(Ordering::SeqCst) } else { 0 }
+            .max(last_check(&path, env!("CARGO_PKG_VERSION"), &channel));
+        if !force && now >= last && now - last < interval {
+            if self.state.read().await["phase"] == "idle" && cached_matches {
                 *self.state.write().await = cached;
             }
             return Ok(());
@@ -155,9 +291,9 @@ impl Service {
         let request = path.join("check.json");
         let detected = path.join("detected.json");
         let result = async {
-            files::atomic_json(&path.join("attempt.json"), &json!({"currentVersion":env!("CARGO_PKG_VERSION"),"checkedAt":now}))?;
+            files::atomic_json(&path.join("attempt.json"), &json!({"currentVersion":env!("CARGO_PKG_VERSION"),"checkedAt":now,"channel":channel_json}))?;
             if detected.exists() { std::fs::remove_file(&detected)?; }
-            files::atomic_json(&request, &json!({"directory":path,"packageJson":std::env::var_os("MH_NPM_PACKAGE_JSON").map(PathBuf::from),"currentVersion":env!("CARGO_PKG_VERSION"),"download":download,"detectedPath":detected}))?;
+            files::atomic_json(&request, &json!({"directory":path,"packageJson":std::env::var_os("MH_NPM_PACKAGE_JSON").map(PathBuf::from),"currentVersion":env!("CARGO_PKG_VERSION"),"download":download,"detectedPath":detected,"channel":channel_json}))?;
             { let mut state = self.state.write().await; state["phase"] = json!(if download { "preparing" } else { "checking" }); state.as_object_mut().unwrap().remove("error"); }
             let args = [worker(&path)?.to_string_lossy().into_owned(), "prepare".into(), request.to_string_lossy().into_owned()];
             let node = node();
@@ -178,6 +314,7 @@ impl Service {
             let mut report: Value = serde_json::from_slice(&output)?;
             report["phase"] = json!(if report["prepared"] == true { "ready" } else { "idle" });
             report["checkedAt"] = json!(now);
+            report["channel"] = channel_json.clone();
             files::atomic_json(&path.join("report.json"), &report)?;
             if force && report["prepared"] == true && failed_version(&path, &report["latestVersion"]) { let _ = std::fs::remove_file(path.join("result.json")); }
             *self.state.write().await = report;
@@ -237,7 +374,7 @@ impl Service {
         let descriptor = super::daemon::update_descriptor()?;
         let run_directory = path.join(format!("run-{}", uuid::Uuid::new_v4())); files::private_directory(&run_directory)?;
         let request = run_directory.join("request.json");
-        files::atomic_json(&request, &json!({"directory":path,"runDirectory":run_directory,"packageJson":std::env::var_os("MH_NPM_PACKAGE_JSON").map(PathBuf::from),"currentVersion":env!("CARGO_PKG_VERSION"),"projects":projects,"daemon":descriptor,"daemonDirectory":super::daemon::directory()?}))?;
+        files::atomic_json(&request, &json!({"directory":path,"runDirectory":run_directory,"packageJson":std::env::var_os("MH_NPM_PACKAGE_JSON").map(PathBuf::from),"currentVersion":env!("CARGO_PKG_VERSION"),"projects":projects,"daemon":descriptor,"daemonDirectory":super::daemon::directory()?,"channel":source(&path).to_json()}))?;
         let mut command = std::process::Command::new(node());
         command.arg(worker(&path)?).arg("serve").arg(request).current_dir(&path)
             .env_remove("MH_WINDOWS_WRAPPER_PID").env_remove("MH_WINDOWS_UPDATE_REQUEST")
@@ -301,11 +438,37 @@ mod tests {
         let path = tempfile::tempdir_in(base)?;
         files::atomic_json(&path.path().join("report.json"), &json!({"currentVersion":"0.0.22","checkedAt":10}))?;
         files::atomic_json(&path.path().join("attempt.json"), &json!({"currentVersion":"0.0.22","checkedAt":20}))?;
-        assert_eq!(last_check(path.path(), "0.0.22"), 20);
-        assert_eq!(last_check(path.path(), "0.0.23"), 0);
+        assert_eq!(last_check(path.path(), "0.0.22", &UpdateSource::default()), 20);
+        assert_eq!(last_check(path.path(), "0.0.23", &UpdateSource::default()), 0);
         files::atomic_json(&path.path().join("result.json"), &json!({"phase":"rolled-back","attemptedVersion":"0.0.23"}))?;
         assert!(failed_version(path.path(), &json!("0.0.23")));
         assert!(!failed_version(path.path(), &json!("0.0.24")));
+        Ok(())
+    }
+    #[test]
+    fn custom_update_channel_validates_inputs_and_clears_cached_checks() -> Result<()> {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/software-update-tests");
+        std::fs::create_dir_all(&base)?;
+        let path = tempfile::tempdir_in(base)?;
+        assert_eq!(source(path.path()), UpdateSource::default());
+        assert!(write_source(path.path(), None, None).is_err());
+        assert!(write_source(path.path(), Some("ftp://registry.example.test:4873"), None).is_err());
+        assert!(write_source(path.path(), Some("http://user:pass@registry.example.test:4873"), None).is_err());
+        assert!(write_source(path.path(), None, Some("1.0.0")).is_err());
+        assert!(write_source(path.path(), None, Some("-bad")).is_err());
+        files::atomic_json(&path.path().join("report.json"), &json!({"currentVersion":"0.1.8","checkedAt":10}))?;
+        let custom = write_source(path.path(), Some("http://127.0.0.1:4873/"), Some("internal"))?;
+        assert_eq!(custom, UpdateSource { registry: Some("http://127.0.0.1:4873".into()), tag: "internal".into() });
+        assert!(custom.is_custom());
+        assert!(!path.path().join("report.json").exists());
+        assert!(is_eligible_update("0.1.9-beta.1", "0.1.8", &custom)?);
+        assert!(is_eligible_update("0.1.9-beta.2", "0.1.9-beta.1", &custom)?);
+        assert!(!is_eligible_update("0.1.9-beta.2", "0.1.9-beta.2", &custom)?);
+        let default = reset_source_at(path.path())?;
+        assert_eq!(default, UpdateSource::default());
+        assert!(!is_eligible_update("0.1.9-beta.1", "0.1.8", &default)?);
+        assert!(is_eligible_update("0.1.8", "0.1.9-beta.1", &default)?);
+        assert!(!is_eligible_update("0.1.7", "0.1.8", &default)?);
         Ok(())
     }
 }

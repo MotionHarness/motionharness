@@ -1,8 +1,8 @@
 import { selectReleasePlatforms } from './platform.mjs';
 
 /** Build-only options shared by the native and npm assembly entrypoints. */
-export function parseBuildOptions(args, { allowCandidate = true, requireOutput = false, allowPlatforms = false } = {}) {
-  let candidate = false, authEnabled = true, outputDirectory, platformIds;
+export function parseBuildOptions(args, { allowCandidate = true, requireOutput = false, allowPlatforms = false, allowRegistry = false } = {}) {
+  let candidate = false, authEnabled = true, outputDirectory, platformIds, registry;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     if (option === '--candidate') {
@@ -19,8 +19,23 @@ export function parseBuildOptions(args, { allowCandidate = true, requireOutput =
       const value = args[++index];
       if (platformIds !== undefined || !value || value.startsWith('--')) throw new Error('--platforms requires one comma-separated platform list');
       platformIds = value.split(',');
+    } else if (option === '--registry' && allowRegistry) {
+      const value = args[++index];
+      if (registry !== undefined || !value || value.startsWith('--')) throw new Error('--registry requires one HTTP or HTTPS registry URL');
+      let parsed;
+      try { parsed = new URL(value); } catch { throw new Error('--registry requires one HTTP or HTTPS registry URL'); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw new Error('--registry must be an HTTP or HTTPS URL without credentials, query or fragment');
+      }
+      registry = parsed.href;
     } else throw new Error(`Unsupported release option: ${option}`);
   }
   if (requireOutput && outputDirectory === undefined) throw new Error('--out is required');
-  return { candidate, authEnabled, outputDirectory, ...(allowPlatforms ? { platforms: selectReleasePlatforms(platformIds) } : {}) };
+  return {
+    candidate,
+    authEnabled,
+    outputDirectory,
+    ...(allowPlatforms ? { platforms: selectReleasePlatforms(platformIds) } : {}),
+    ...(allowRegistry && registry !== undefined ? { registry } : {}),
+  };
 }

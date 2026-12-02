@@ -754,6 +754,27 @@ const SPECS: &[Spec] = &[
         fields: &["--check?", "--timeout-seconds?"],
         about: "Check or install a CLI update",
     },
+    Spec {
+        path: "update channel",
+        command: "update",
+        prefix: "channel",
+        fields: &[],
+        about: "Show the active software update channel",
+    },
+    Spec {
+        path: "update channel set",
+        command: "update",
+        prefix: "channel set",
+        fields: &["registry?", "--tag?"],
+        about: "Switch software updates to a custom npm registry or dist-tag",
+    },
+    Spec {
+        path: "update channel reset",
+        command: "update",
+        prefix: "channel reset",
+        fields: &[],
+        about: "Reset software updates to the default release channel",
+    },
 ];
 
 fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
@@ -1274,11 +1295,24 @@ pub fn run(raw: &[OsString]) -> Result<()> {
             }
             "doctor" => return crate::host::doctor::run(if parsed.get_one::<String>("project").is_some() || std::path::Path::new(project).join("mh.json").is_file() { Some(std::path::Path::new(project)) } else { None }),
             "update" => {
-                values.insert(0, "update".into());
-                if !TEXT_OUTPUT.load(Ordering::Relaxed) {
-                    values.push("--json".into());
-                }
-                return crate::host::updates::command(&values);
+                let json_output = !TEXT_OUTPUT.load(Ordering::Relaxed);
+                return match path.as_str() {
+                    "update channel" => crate::host::updates::channel_command("show", None, None, json_output),
+                    "update channel set" => crate::host::updates::channel_command(
+                        "set",
+                        matches.get_one::<String>("registry").map(String::as_str),
+                        matches.get_one::<String>("tag").map(String::as_str),
+                        json_output,
+                    ),
+                    "update channel reset" => crate::host::updates::channel_command("reset", None, None, json_output),
+                    _ => {
+                        values.insert(0, "update".into());
+                        if json_output {
+                            values.push("--json".into());
+                        }
+                        crate::host::updates::command(&values)
+                    }
+                };
             }
             _ => unreachable!(),
         }

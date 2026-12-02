@@ -122,23 +122,44 @@ async function compatible(currentBinary, candidateBinary, currentVersion, latest
   if (candidate.format !== 'mh-bridge-compatibility-v1' || candidate.host?.cliVersion !== latest || candidate.component?.installed !== true || candidate.component.available !== true || candidate.component.manifestSha256 !== before.component.manifestSha256) throw new Error('The new CLI is incompatible with the installed DaVinci component; the current version was preserved');
 }
 
+export function isPrerelease(version) {
+  return version.split('+')[0].includes('-');
+}
+export function normalizeChannel(value) {
+  const registry = typeof value?.registry === 'string' && value.registry.length > 0 ? value.registry.replace(/\/+$/, '') : null;
+  const tag = typeof value?.tag === 'string' && value.tag.length > 0 ? value.tag : 'latest';
+  return { custom: Boolean(registry || tag !== 'latest'), registry, tag };
+}
+function registryArgs(channel) {
+  return channel.registry ? ['--registry', channel.registry] : [];
+}
+export function isEligibleUpdate(target, current, channel) {
+  const order = compareVersions(target, current);
+  if (target === current) return false;
+  if (channel.custom) return true;
+  if (isPrerelease(target)) return false;
+  return order > 0 || isPrerelease(current);
+}
+
 export async function prepare(request, signal) {
   const ctx = await context(request, signal);
   const currentVersion = request.currentVersion;
-  const metadata = JSON.parse(await ctx.execute(['view', `${PACKAGE}@latest`, 'version', '--json', '--prefer-online', '--global']));
-  compareVersions(metadata, currentVersion);
-  // A prerelease is only eligible through a future explicit preview channel.
-  const updateAvailable = !metadata.split('+')[0].includes('-') && compareVersions(metadata, currentVersion) > 0;
+  const channel = normalizeChannel(request.channel);
+  const metadata = JSON.parse(await ctx.execute(['view', `${PACKAGE}@${channel.tag}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]));
+  const updateAvailable = isEligibleUpdate(metadata, currentVersion, channel);
   const location = await installation(request.packageJson, ctx);
-  const result = { currentVersion, latestVersion: metadata, updateAvailable, installSupported: Boolean(location), prepared: false,
-    releaseNotesUrl: `https://github.com/${RELEASE_REPOSITORY}/compare/${encodeURIComponent('v' + currentVersion)}...${encodeURIComponent('v' + metadata)}`,
+  const releaseNotesUrl = !channel.custom && !isPrerelease(metadata) && !isPrerelease(currentVersion)
+    ? `https://github.com/${RELEASE_REPOSITORY}/compare/${encodeURIComponent('v' + currentVersion)}...${encodeURIComponent('v' + metadata)}`
+    : undefined;
+  const result = { currentVersion, latestVersion: metadata, updateAvailable, installSupported: Boolean(location), prepared: false, channel,
+    ...(releaseNotesUrl ? { releaseNotesUrl } : {}),
     installHint: location ? undefined : 'Use the package manager that installed MotionHarness. npm global installations support in-app updates.' };
   if (request.detectedPath === join(request.directory, 'detected.json')) await atomicJson(request.detectedPath, result);
   if (!location || !updateAvailable || !request.download) return result;
   const destination = join(request.directory, 'prepared.json');
   let cached;
   try { cached = await json(destination); } catch { /* No prepared release. */ }
-  if (cached?.version === metadata && cached.packageJson === location.packageJson && await exists(cached.entry) && await treeHash(cached.entry) === cached.sha256) {
+  if (cached?.version === metadata && (cached.registry ?? null) === channel.registry && (cached.tag ?? 'latest') === channel.tag && cached.packageJson === location.packageJson && await exists(cached.entry) && await treeHash(cached.entry) === cached.sha256) {
     await compatible(await resolveBinary(location.packageJson), await resolveBinary(join(cached.entry, 'package.json')), currentVersion, metadata, signal);
     return { ...result, prepared: true };
   }
@@ -147,7 +168,7 @@ export async function prepare(request, signal) {
   try {
     // npm verifies registry integrity. Engine and optional-platform failures are
     // caught here while the working installation is still untouched.
-    await ctx.execute(['install', '--global', '--prefix', stage, `${PACKAGE}@${metadata}`, '--include=optional', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund']);
+    await ctx.execute(['install', '--global', '--prefix', stage, `${PACKAGE}@${metadata}`, '--include=optional', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', ...registryArgs(channel)]);
     const entry = join(stage, process.platform === 'win32' ? 'node_modules' : 'lib/node_modules', '@motionharness/cli');
     const manifestPath = join(entry, 'package.json');
     const manifest = await json(manifestPath);
@@ -161,7 +182,7 @@ export async function prepare(request, signal) {
     const binary = await resolveBinary(manifestPath);
     if (await run(binary, ['--version'], { signal }) !== `mh ${metadata}`) throw new Error('The downloaded executable reports a different version');
     await compatible(await resolveBinary(location.packageJson), binary, currentVersion, metadata, signal);
-    await atomicJson(destination, { version: metadata, packageJson: location.packageJson, entry, sha256: await treeHash(entry) });
+    await atomicJson(destination, { version: metadata, registry: channel.registry, tag: channel.tag, packageJson: location.packageJson, entry, sha256: await treeHash(entry) });
     if (cached?.entry) {
       const oldStage = relative(request.directory, cached.entry).split(/[\\/]/)[0];
       if (/^stage-[\da-f-]+$/.test(oldStage) && oldStage !== relative(request.directory, stage)) await rm(join(request.directory, oldStage), { recursive: true, force: true });
@@ -258,9 +279,14 @@ export async function serveUpdate(request) {
     await atomicJson(join(request.directory, 'result.json'), progress);
   };
   try {
+    const channel = normalizeChannel(request.channel);
     const prepared = await json(join(request.directory, 'prepared.json'));
     targetVersion = prepared.version;
-    if (prepared.packageJson !== location.packageJson || compareVersions(prepared.version, (await json(location.packageJson)).version) <= 0 || await treeHash(prepared.entry) !== prepared.sha256) throw new Error('The prepared release changed; check for updates again');
+    if (prepared.packageJson !== location.packageJson
+      || (prepared.registry ?? null) !== channel.registry
+      || (prepared.tag ?? 'latest') !== channel.tag
+      || !isEligibleUpdate(prepared.version, (await json(location.packageJson)).version, channel)
+      || await treeHash(prepared.entry) !== prepared.sha256) throw new Error('The prepared release changed; check for updates again');
     const oldBinary = await resolveBinary(location.packageJson);
     await compatible(oldBinary, await resolveBinary(join(prepared.entry, 'package.json')), request.currentVersion, prepared.version, controller.signal);
     // The native guard holds the same DaVinci installation lease as mh update.

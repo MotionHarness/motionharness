@@ -57,3 +57,21 @@ it('does not interrupt editing when the background host check fails', async () =
 it('rejects remote or malformed restart addresses', () => {
   for (const url of ['https://example.com/' + 'a'.repeat(64), 'http://localhost:1234/' + 'a'.repeat(64), 'http://127.0.0.1:1234/invalid', 'http://name:password@127.0.0.1:1234/' + 'a'.repeat(64)]) expect(() => updateHandoffUrl(url, 'tab')).toThrow();
 });
+
+it('shows custom channel info and resets back to the default release channel', async () => {
+  const customStatus: SoftwareUpdateStatus = {
+    ...ready,
+    currentVersion: '0.1.9-beta.202612021940',
+    latestVersion: '0.1.9-beta.202612021950',
+    channel: { custom: true, registry: 'http://127.0.0.1:4873', tag: 'preview' },
+  };
+  const request = vi.fn(async (path: string) => path === 'software-update/reset-channel'
+    ? { ...ready, currentVersion: '0.1.9-beta.202612021940', latestVersion: '0.1.8', channel: { custom: false, registry: null, tag: 'latest' } }
+    : customStatus) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={request} currentVersion="0.1.9-beta.202612021940" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  expect(screen.getByText('Beta')).toBeTruthy();
+  const reset = screen.getByRole('button', { name: '切回正式版' });
+  fireEvent.click(reset);
+  await waitFor(() => expect((request as ReturnType<typeof vi.fn>).mock.calls).toContainEqual(['software-update/reset-channel', {}]));
+});

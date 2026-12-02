@@ -5,7 +5,9 @@ import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
-const {prefix,root,packageJson,latest,summary,json,timeoutSeconds}=request;
+const {prefix,root,packageJson,latest,summary,json,timeoutSeconds,channel}=request;
+const registryArgs=typeof channel?.registry==='string'&&channel.registry.length>0?['--registry',channel.registry]:[];
+const isPrerelease=value=>value.split('+')[0].includes('-');
 let lock, installedStarted=false, interrupted=false, activeChild;
 const deadline=Date.now()+timeoutSeconds*1000;
 const env={...process.env};delete env.MH_WINDOWS_UPDATE_REQUEST;
@@ -62,7 +64,8 @@ try {
   await acquire();
   const manifest=JSON.parse(await readFile(packageJson,'utf8'));
   if(manifest.name!=='@motionharness/cli')throw new Error('Invalid npm entry package');
-  summary.currentVersion=manifest.version;summary.updateAvailable=newer(latest,manifest.version);
+  summary.currentVersion=manifest.version;
+  summary.updateAvailable=latest!==manifest.version&&(channel?.custom?true:!isPrerelease(latest)&&(newer(latest,manifest.version)||isPrerelease(manifest.version)));
   if(!summary.updateAvailable) {
     console.log(json?JSON.stringify(summary):`MotionHarness is up to date (${manifest.version})`);
   } else {
@@ -76,7 +79,7 @@ try {
     catch(error) {if(!['EBUSY','EPERM','EACCES'].includes(error.code))throw error;if(Date.now()>=deadline)throw new Error('Close other MotionHarness commands before updating; the executable is still in use');await pause();}
   }
   installedStarted=true;
-  await npm(['install','--global','--prefix',prefix,`@motionharness/cli@${latest}`,'--include=optional','--ignore-scripts','--no-audit','--no-fund']);
+  await npm(['install','--global','--prefix',prefix,`@motionharness/cli@${latest}`,'--include=optional','--ignore-scripts','--no-audit','--no-fund',...registryArgs]);
   const installed=JSON.parse(await readFile(packageJson,'utf8'));
   const platformJson=platformManifest();
   const platform=JSON.parse(await readFile(platformJson,'utf8'));

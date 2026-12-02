@@ -19,16 +19,29 @@ const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const powershellQuote = value => "'" + value.replaceAll("'", "''") + "'";
 
+const DEFAULT_PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
+function normalizePublishRegistry(value = DEFAULT_PUBLIC_REGISTRY) {
+  const parsed = new URL(value);
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('Publish registry must be an HTTP or HTTPS URL without credentials, query or fragment');
+  }
+  return parsed.href;
+}
+
 /** Package only a previously assembled release. The public entrypoint below
  * always builds it first; exported separately for offline artifact verification. */
-export async function packNpmRelease(output, { platforms: platformIds } = {}) {
+export async function packNpmRelease(output, { platforms: platformIds, registry } = {}) {
   output = resolve(output);
+  const targetRegistry = normalizePublishRegistry(registry);
   const notices = await releaseNoticeFiles(workspace);
   const { version } = await assertPublishedPackageVersions(workspace);
   const report = await json(join(output, 'build-report.json'));
   const source = await json(new URL('../package.json', import.meta.url));
   assert.equal(source.version, version);
   assert.equal(report.cliVersion, source.version);
+  if (source.version.split('+')[0].includes('-') && new URL(targetRegistry).hostname === 'registry.npmjs.org') {
+    throw new Error(`Refusing to pack prerelease version ${source.version} for public npm registry; specify a non-public --registry`);
+  }
   const platform=releasePlatform(report.platform.os,report.platform.cpu);
   const selectedPlatforms = selectReleasePlatforms(platformIds, `${platform.os}-${platform.cpu}`);
   assert.equal(report.filename,platform.filename);
@@ -40,7 +53,7 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
   try {
     const shared = { version: source.version, license: source.license, type: 'module', engines: source.engines,
       repository: { type: 'git', url: repositoryUrl, directory: 'products/cli' },
-      publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' } };
+      publishConfig: { access: 'public', registry: targetRegistry } };
     const platformName = platforms[`${platform.os}-${platform.cpu}`];
     const manifests = [
       { ...shared, name: platformName, description: `MotionHarness native binary for ${platform.description}`, os: [platform.os], cpu: [platform.cpu], ...(platform.libc ? { libc: [platform.libc] } : {}), files: [`bin/${platform.binary}`, 'README.md', ...notices] },
@@ -91,8 +104,8 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
       .map(name => `${name.replace('@', '').replace('/', '-')}-${version}.tgz`);
     const publicationFiles = [platformPackage.filename, ...otherPlatforms, entry.filename];
     const publicationCommands = platform.os === 'win32'
-      ? `\`\`\`powershell\n${publicationFiles.map(filename => `npm publish ${powershellQuote(join(output, filename))} --access public --registry https://registry.npmjs.org/\nif ($LASTEXITCODE -ne 0) { throw 'Package publication failed' }`).join('\n')}\n\`\`\``
-      : `\`\`\`sh\n${publicationFiles.map(filename => `npm publish ${quote(join(output, filename))} --access public --registry https://registry.npmjs.org/`).join(' &&\n')}\n\`\`\``;
+      ? `\`\`\`powershell\n${publicationFiles.map(filename => `npm publish ${powershellQuote(join(output, filename))} --access public --registry ${targetRegistry}\nif ($LASTEXITCODE -ne 0) { throw 'Package publication failed' }`).join('\n')}\n\`\`\``
+      : `\`\`\`sh\n${publicationFiles.map(filename => `npm publish ${quote(join(output, filename))} --access public --registry ${quote(targetRegistry)}`).join(' &&\n')}\n\`\`\``;
     const preparation = otherPlatforms.length
       ? `Build the same version and source revision on each selected platform with the same --platforms selection, then copy the other selected platform's reviewed tarball (${otherPlatforms.join(', ')}) and checksum into this directory.`
       : 'This single-platform release can be built and published on one matching machine; no other platform tarball is required.';
@@ -107,11 +120,11 @@ export async function packNpmRelease(output, { platforms: platformIds } = {}) {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   try {
-    const { candidate, authEnabled, outputDirectory, platforms: selectedPlatforms } = parseBuildOptions(process.argv.slice(2), { allowCandidate: true, requireOutput: true, allowPlatforms: true });
+    const { candidate, authEnabled, outputDirectory, platforms: selectedPlatforms, registry } = parseBuildOptions(process.argv.slice(2), { allowCandidate: true, requireOutput: true, allowPlatforms: true, allowRegistry: true });
     const host = releasePlatform();
     selectReleasePlatforms(selectedPlatforms, `${host.os}-${host.cpu}`);
     const output = resolve(outputDirectory);
     await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), ...(candidate?['--candidate']:[]), ...(!authEnabled ? ['--no-auth'] : []), '--out', output], { cwd: workspace, timeoutMs: 1800000 });
-    console.log(JSON.stringify({ output, ...await packNpmRelease(output, { platforms: selectedPlatforms }) }, null, 2));
+    console.log(JSON.stringify({ output, ...await packNpmRelease(output, { platforms: selectedPlatforms, registry }) }, null, 2));
   } catch (error) { console.error(error.stack); process.exitCode = 1; }
 }

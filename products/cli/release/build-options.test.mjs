@@ -44,3 +44,19 @@ test('invalid platform selections and builds on an omitted platform fail before 
   assert.throws(() => selectReleasePlatforms(['darwin-arm64'], 'win32-x64'), /built platform win32-x64 must be included/);
   assert.throws(() => selectReleasePlatforms(['win32-x64'], 'darwin-arm64'), /built platform darwin-arm64 must be included/);
 });
+
+test('npm assembly validates optional custom publish registries', () => {
+  const options = { requireOutput: true, allowRegistry: true };
+  assert.equal(parseBuildOptions(['--out', '.tmp/npm', '--registry', 'http://127.0.0.1:4873'], options).registry, 'http://127.0.0.1:4873/');
+  assert.equal(parseBuildOptions(['--out', '.tmp/npm'], options).registry, undefined);
+  for (const args of [
+    ['--out', '.tmp/npm', '--registry'],
+    ['--out', '.tmp/npm', '--registry', 'ftp://example.com'],
+    ['--out', '.tmp/npm', '--registry', 'http://user:pass@127.0.0.1:4873'],
+    ['--out', '.tmp/npm', '--registry', 'http://127.0.0.1:4873?a=1'],
+    ['--out', '.tmp/npm', '--registry', 'http://a:1', '--registry', 'http://b:2'],
+  ]) {
+    assert.throws(() => parseBuildOptions(args, options), /--registry/);
+  }
+  assert.throws(() => parseBuildOptions(['--out', '.tmp/npm', '--registry', 'http://127.0.0.1:4873'], { requireOutput: true }), /Unsupported release option/);
+});
