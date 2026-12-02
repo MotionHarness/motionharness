@@ -58,6 +58,7 @@ import {previewFramesPerSecond,type PreviewSettings} from '../studio/preview-set
 import {Annot} from '../components/common/Annot.js';
 import {CanvasDrawing} from '../components/common/Constructs.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
+import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
 import type {StudioRequest,StudioSaveState} from '../studio/transport.js';
 import type {createExportTask} from '../studio/export-task.js';
 import type {createCompositionAudioPlayer,createStandardAudio} from '@motionharness/core/standard-audio';
@@ -253,7 +254,14 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const saveLabel=text(savePhase==='saving'?'正在保存':savePhase==='conflict'?'保存冲突':savePhase==='error'?'保存失败':'已保存');
     const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
     const canExportProject=features.projectFiles&&!actions.managedTutorial;
-    const saveProject=()=>saveProjectFile({name:state.document.title??'project',prepare:async()=>{
+    const [projectPacking,setProjectPacking]=useState(false);
+    const packing=useRef(false);
+    const saveProject=async()=>{
+     if(packing.current)return null;
+     packing.current=true;setProjectPacking(true);
+     try{return await saveProjectArchive();}finally{packing.current=false;setProjectPacking(false);}
+    };
+    const saveProjectArchive=()=>saveProjectFile({name:state.document.title??'project',prepare:async()=>{
       await dialogs.prepareArchive();
       if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');
       await audioLayout.flush();
@@ -284,7 +292,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       onLaunchProject={actions.features.projectFiles&&!actions.managedTutorial?(mode,opener,type)=>setLaunch({mode,opener,type:type??'standard'}):undefined}
       onRename={editingLocked?undefined:title=>actions.rename(title)}
       saveStatus={<SaveIndicator detail={view.save.error??state.documentConflict?.message} label={saveLabel} phase={savePhase} tone={tone}/>}
-      exportStatus={features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}
+      exportStatus={<><ProjectExportStatus active={projectPacking}/>{features.export?<ExportStatus task={state.export} open={()=>invoke(dialogs.openExport)}/>:undefined}</>}
       actions={<>
        {diagnostic&&<PerformancePanel context={{projectType:'standard',buildId:state.buildId,revision:state.document.revision,...settings}} locked={locked||view.disconnected||!state.sourceCurrent}
         currentTime={()=>readClock().time} startPlayback={time=>{actions.playback({type:'seek',time:time??0});actions.playback({type:'play'});}}

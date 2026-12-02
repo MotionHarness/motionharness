@@ -1,6 +1,7 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import type { ProjectRecoveryState } from './project-recovery.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
+import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {monitorState} from './monitor-state.js';
@@ -1883,7 +1884,7 @@ function StudioView({
       data-build-id={buildId}
       saveStatus={<SaveIndicator detail={presentation.saveError} label={text(presentation.saveLabel)} phase={presentation.savePhase}
         tone={presentation.saveLabel==="已保存"?"ok":presentation.savePhase==="saving"||presentation.saveLabel==="未保存"?"busy":"warn"}/>}
-      exportStatus={features.export?<ExportStatus task={state.export} open={()=>setExportPanelOpen(true)}/>:undefined}
+      exportStatus={<>{projectPacking&&<ProjectExportStatus active/>}{features.export?<ExportStatus task={state.export} open={()=>setExportPanelOpen(true)}/>:undefined}</>}
       actions={
         <>
           {(typeof __MH_PERF__ !== "undefined" && __MH_PERF__) && <PerformancePanel locked={editingLocked} context={{projectType:'pro',buildId,revision:state.document.revision,...state.document.settings,instances:Object.keys(state.document.instances).length}} currentTime={()=>time} startPlayback={time=>{setTime(time??0);setPlaying(true);}}

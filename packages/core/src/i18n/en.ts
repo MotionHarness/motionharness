@@ -1168,6 +1168,7 @@ export default {
   "已保存": "Saved",
   "未保存": "Unsaved",
   "保存中…": "Saving…",
+  "正在导出工程…": "Exporting project…",
   "已暂停": "Paused",
   "预览未更新": "Preview outdated",
   "更新中": "Updating",
