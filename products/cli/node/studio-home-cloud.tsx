@@ -98,43 +98,15 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-function formatCloudMarkerLocation(marker?: CloudMarker) {
-  if (!marker) return '';
-  const parts: string[] = [];
-  if (typeof marker.start === 'number') {
-    const end = typeof marker.end === 'number' && marker.end > marker.start ? `–${marker.end.toFixed(2)}s` : '';
-    parts.push(`${marker.start.toFixed(2)}s${end}`);
-  }
-  if (marker.anchor && typeof marker.anchor.x === 'number' && typeof marker.anchor.y === 'number') {
-    parts.push(`画布点选(${Number(marker.anchor.x.toFixed(1))}, ${Number(marker.anchor.y.toFixed(1))})`);
-  }
-  if (marker.target && typeof marker.target === 'object') {
-    const label = [marker.target.name, marker.target.selector, marker.target.parameter, marker.target.instanceId]
-      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-      .join(' / ');
-    if (label) parts.push(`目标:${label}`);
-  }
-  return parts.length ? `[${parts.join(' · ')}]` : '';
-}
-
 function promptFor(markers: CloudMarker[]) {
-  const open = markers.filter(marker => marker.notes || marker.label);
+  const open = markers.filter(marker => marker.notes || marker.label || (marker as { sketch?: { items?: unknown[] } }).sketch?.items?.length);
   if (!open.length) return '请检查当前云端审阅项目，没有待处理评论。';
-  return `请读取并逐条处理这些云端审阅评论，完成后说明每条评论的处理结果：${open.map(marker => {
-    const loc = formatCloudMarkerLocation(marker);
-    return `#${marker.number ?? '?'}${loc ? ` ${loc}` : ''} ${marker.notes || marker.label || ''}`.trim();
-  }).join('；')}`;
+  return `请先运行 mh cloud pull 拉取云端审阅评论（当前共 ${open.length} 条待处理），再读取工程中的 AI 标记与标注截图逐项修改，完成后说明每条评论的处理结果。`;
 }
 
 function promptForProjectComments(title: string, items: CloudCommentPreviewItem[]) {
   if (!items.length) return `请检查云端审阅项目「${title}」，目前没有待处理评论。`;
-  const details = items.map(item => {
-    const notes = String(item.marker?.notes ?? item.marker?.label ?? '').replace(/[\r\n]+/g, ' ').trim();
-    const loc = formatCloudMarkerLocation(item.marker);
-    const who = item.author?.name || '评论者';
-    return `#${item.number} ${who}${loc ? ` ${loc}` : ''} ${notes}`.trim();
-  }).join('；');
-  return `请读取并逐条处理云端审阅项目「${title}」的待处理评论，完成后说明每条评论的处理结果：${details}`;
+  return `请先运行 mh cloud pull 拉取云端审阅项目「${title}」的待处理评论（当前共 ${items.length} 条），再读取工程中的 AI 标记与标注截图逐项修改，完成后说明每条评论的处理结果。`;
 }
 
 export function CloudReview({
