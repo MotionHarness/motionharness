@@ -85,6 +85,12 @@ export function createStudioCommands<S extends StudioVersion>({transport,read,pu
    const state=read(),captured=version(state),behind=queued>0;
    const body=structuredClone({...change,expectedRevision:change.expectedRevision??state.document.revision,expectedBuildId:change.expectedBuildId??state.buildId});
    const explicit=change.expectedRevision!==undefined||change.expectedBuildId!==undefined;
+   // A gesture usually captures the current version explicitly. If that
+   // captured version was current when it was queued, it is still safe to
+   // rebase it over earlier local writes. A genuinely stale gesture keeps its
+   // original guard so the host can reject it instead of hiding an external
+   // edit behind the local queue.
+   const explicitAtCapture=!explicit||body.expectedBuildId===state.buildId&&body.expectedRevision===state.document.revision;
    if(!behind)advances.clear();
    const previous=behind?tail:Promise.resolve();queued++;
    let submitted=captured;
@@ -92,7 +98,7 @@ export function createStudioCommands<S extends StudioVersion>({transport,read,pu
     const result=await transport.request<S>(route,async()=>{
      await previous;
      if(locked())throw new Error('Studio editing is locked');
-     if(behind&&!explicit){
+     if(behind&&explicitAtCapture){
       const current=read();let reachable=captured;
       const visited=new Set<string>();
       while(advances.has(reachable)&&!visited.has(reachable)){visited.add(reachable);reachable=advances.get(reachable)!;}

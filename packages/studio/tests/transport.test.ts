@@ -70,6 +70,23 @@ it('serializes rapid local edits through acknowledged revisions while flush wait
  release[0]();await a;await vi.waitFor(()=>expect(received).toEqual([1,2]));expect(flushed).toBe(false);
  release[1]();await b;await flush;expect(state.document.revision).toBe(3);expect(flushed).toBe(true);
 });
+it('rebases a queued explicit edit captured at the current local revision',async()=>{
+ let state={document:{revision:1},buildId:'a'};const received:number[]=[],release:Array<()=>void>=[];
+ const transport=createStudioTransport('/api',(async(_url,init)=>{
+  received.push(JSON.parse(init!.body as string).expectedRevision);
+  await new Promise<void>(resolve=>release.push(resolve));
+  return json({document:{revision:received.at(-1)!+1},buildId:'a'});
+ }) as typeof fetch);
+ const publish=vi.fn(async(next)=>{state=next;});
+ const commands=createStudioCommands({transport,read:()=>state,publish,locked:()=>false});
+ const a=commands.batch([],{expectedRevision:1,expectedBuildId:'a'});
+ const b=commands.batch([],{expectedRevision:1,expectedBuildId:'a'});
+ await vi.waitFor(()=>expect(received).toEqual([1]));
+ release[0]();await a;
+ await vi.waitFor(()=>expect(received).toEqual([1,2]));
+ release[1]();await b;
+ expect(publish).toHaveBeenCalledTimes(2);expect(state.document.revision).toBe(3);
+});
 it('never rebases queued edits over external changes or continues after an uncertain write failure',async()=>{
  let state={document:{revision:1},buildId:'a'},finish!:(response:Response)=>void;
  const fetcher=vi.fn(async()=>await new Promise<Response>(resolve=>{finish=resolve;}));
