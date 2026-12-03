@@ -55,6 +55,14 @@ export function setLocale(locale: Locale) {
   try { if (initialized && typeof window !== 'undefined') window.localStorage.setItem(localeStorageKey, locale); } catch { /* Optional persistence. */ }
   publish(locale);
 }
+/** The host's saved language wins over this browser's cached choice. null means
+ * the person never chose one: follow the browser, and drop the stale cache. */
+export function applyHostLocale(value: unknown) {
+  if (isLocale(value)) { setLocale(value); return; }
+  if (value !== null) return;
+  try { if (initialized && typeof window !== 'undefined') window.localStorage.removeItem(localeStorageKey); } catch { /* Optional persistence. */ }
+  if (typeof window !== 'undefined') publish(browserLocale());
+}
 export function subscribeLocale(listener: () => void): () => void {
   listeners.add(listener); return () => { listeners.delete(listener); };
 }

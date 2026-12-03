@@ -330,9 +330,15 @@ impl Manager {
                 let api = crate::auth::configured_server(None).ok().map(|url|url.origin().ascii_serialization());
                 #[cfg(not(feature = "auth"))]
                 let api:Option<String> = None;
-                json!({"hubApiOrigin":api,"recent":self.recent_projects(&origin).await,"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth")})
+                let preferences = super::user_preferences::read();
+                json!({"hubApiOrigin":api,"recent":self.recent_projects(&origin).await,"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth"),"theme":preferences["theme"],"locale":preferences["locale"]})
             }
             "page" => json!({"ok":true}),
+            // Home only changes the language; the rest of the record belongs to Studio.
+            "preferences" => {
+                let locale = input.get("locale").context("Specify a language")?;
+                json!({"locale":super::user_preferences::update(&json!({"locale":locale}))?["locale"]})
+            }
             "recent/open" => {
                 let directory = PathBuf::from(domain::string(&input["directory"])?);
                 if !self.entries.lock().await.is_recent(&directory) {

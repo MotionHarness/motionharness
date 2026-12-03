@@ -23,6 +23,17 @@ struct StoredEntries {
     #[serde(default)]
     pinned: BTreeSet<String>,
 }
+/// Where a project came from in the template community. mh.json carries it; projects
+/// imported before it moved there keep it in the machine-local .mh/ folder.
+fn template_origin(directory: &Path) -> serde_json::Value {
+    let config = files::json(&directory.join("mh.json")).or_else(|_| files::json(&directory.join("vmg.json"))).unwrap_or_default();
+    let origin = match config.get("template") {
+        Some(origin) => origin.clone(),
+        None => files::json(&directory.join(".mh/template-origin.json")).unwrap_or_default(),
+    };
+    if mh_edit_kernel::project::template_origin(&origin).is_ok() { origin } else { serde_json::Value::Null }
+}
+
 impl ProjectEntries {
     pub fn load(file: PathBuf) -> Result<Self> {
         let (projects, recent, pinned) = match fs::read(&file) {
@@ -83,7 +94,7 @@ impl ProjectEntries {
             let title = files::json(&directory.join("document.json")).ok().and_then(|v| v["title"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());
             let project_type = super::capabilities::project_type(directory).ok();
-            let template = files::json(&directory.join(".mh/template-origin.json")).unwrap_or_default();
+            let template = template_origin(directory);
             let entry = entry_path(directory, token, Some(&title));
             let last_opened_at = self.recent.get(token).copied().unwrap_or(0);
             let pinned = self.pinned.contains(token);
@@ -217,6 +228,23 @@ pub(super) fn entry_path(directory: &Path, token: &str, title: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn template_origin_travels_in_mh_json_and_falls_back_to_the_local_record() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let hash = "a".repeat(64);
+        let origin = serde_json::json!({"templateId":"tpl1","versionId":"ver1","link":"https://example.test/templates/tpl1/versions/ver1","sha256":hash});
+        fs::write(root.path().join("mh.json"), "{}")?;
+        assert_eq!(template_origin(root.path()), serde_json::Value::Null);
+        fs::create_dir(root.path().join(".mh"))?;
+        files::atomic_json(&root.path().join(".mh/template-origin.json"), &origin)?;
+        assert_eq!(template_origin(root.path()), origin, "projects imported earlier keep their local record");
+        let moved = serde_json::json!({"templateId":"tpl2","versionId":"ver2","link":"https://example.test/templates/tpl2/versions/ver2"});
+        files::atomic_json(&root.path().join("mh.json"), &serde_json::json!({"version":3,"template":moved}))?;
+        assert_eq!(template_origin(root.path()), moved, "mh.json wins over the local record");
+        files::atomic_json(&root.path().join("mh.json"), &serde_json::json!({"template":{"templateId":"tpl2"}}))?;
+        assert_eq!(template_origin(root.path()), serde_json::Value::Null, "an incomplete origin is not shown");
+        Ok(())
+    }
     #[test]
     fn entries_survive_restart_and_only_resolve_the_registered_project() -> Result<()> {
         let root = tempfile::tempdir()?;

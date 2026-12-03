@@ -2,8 +2,8 @@ import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, Check, Cloud, Copy as CopyIcon, FolderCheck, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
-import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
-import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
+import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, type Locale } from '@motionharness/core/i18n';
+import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff, useStudioTheme } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
 import { DialogHeading } from '@motionharness/ui/dialog-heading';
@@ -51,8 +51,11 @@ const selectedTab = (query: URLSearchParams) => {
 const openLocal = (value:string) => location.assign(localUrl(value));
 
 export function StudioHome({request}: {request:HomeRequest}) {
+  const {theme,setTheme} = useStudioTheme();
   const locale = useSyncExternalStore(subscribeLocale,getLocale,getLocale);
   const copy:Copy = (zh,en) => locale==='en' ? en : zh;
+  // The language is the person's, shared with every Studio; this page switches at once.
+  const changeLocale=(next:Locale)=>{setLocale(next);void request('preferences',{locale:next}).catch(()=>{});};
   const [routeSearch,setRouteSearch] = useState(()=>location.search);
   const routeQuery=new URLSearchParams(routeSearch);
   const tab=selectedTab(routeQuery);
@@ -111,9 +114,9 @@ export function StudioHome({request}: {request:HomeRequest}) {
   },[request,publishAuth]);
   useEffect(() => {
     const controller=new AbortController();
-    void request<HomeState>('state',{},controller.signal).then(value=>{if(!controller.signal.aborted){setState(value);setLoadError('');}},error=>{if(!controller.signal.aborted)setLoadError(errorText(error));});
+    void request<HomeState>('state',{},controller.signal).then(value=>{if(!controller.signal.aborted){if(value.theme==='dark'||value.theme==='light')setTheme(value.theme);applyHostLocale(value.locale);setState(value);setLoadError('');}},error=>{if(!controller.signal.aborted)setLoadError(errorText(error));});
     return()=>controller.abort();
-  },[request,loading]);
+  },[request,loading,setTheme]);
   useEffect(() => {
     const controller=new AbortController();
     writeStored(handoffStorage,handoffId);
@@ -325,7 +328,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           select:()=>switchTab(item,item==='publish'&&tab==='publish'?draftId:item==='cloud'&&tab==='cloud'?draftId:''),
         }))}/>
       <div className="home-actions home-top-actions">
-        <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={setLocale}/>
+        <LanguageMenu data-telemetry-id="studio.home.change-language" label={copy('界面语言','Language')} value={locale} onValueChange={changeLocale}/>
         {enabled&&<StudioHubAccount variant="home" home={location.href} onOpenCommunity={()=>switchTab('community')} onOpenPublish={()=>switchTab('publish',tab==='publish'?draftId:'')} onOpenCloud={()=>switchTab('cloud',tab==='cloud'?draftId:'')} onOpenAccount={accountClick} onAuthChange={publishAuth}/>}
       </div>
     </div></header>
@@ -471,7 +474,7 @@ export function mountStudioHome() {
   if (!root || !endpoint) throw new Error('Missing Studio home configuration');
   const app=createRoot(root);
   const request=createHomeRequest(endpoint);
-  app.render(<StudioThemeProvider theme="dark" persist={false}><StudioHome request={request}/></StudioThemeProvider>);
+  app.render(<StudioThemeProvider initialTheme="dark" persist={false}><StudioHome request={request}/></StudioThemeProvider>);
   window.addEventListener('pagehide',()=>app.unmount(),{once:true});
   window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 }

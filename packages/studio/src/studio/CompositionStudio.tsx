@@ -1,4 +1,5 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
+import {readWorkspaceLayout,writeWorkspaceLayout} from './workspace-layout-storage.js';
 import type { ProjectRecoveryState } from './project-recovery.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
@@ -74,6 +75,7 @@ import { deleteSelectedInstances } from "./delete-selection.js";
 import { type ExportOptions } from "../components/history/ExportSettingsDialog.js";
 import type { StudioExportActions, StudioExportCapabilities } from "./export-actions.js";
 import { useStudioShortcuts } from "./useStudioShortcuts.js";
+import { applyHostShortcuts } from "./shortcut-bindings.js";
 import { ProjectHistoryPanel } from "../components/history/ProjectHistoryPanel.js";
 import { prepareProjectArchive, saveProjectFile } from "./project-download.js";
 import { TableEditor } from "../components/parameters/TableEditor.js";
@@ -432,6 +434,12 @@ function StudioView({
       setPlaying(false);
   }, [state.historyOperation?.kind]);
   const [error, setError] = useState("");
+  // A local host keeps shortcuts with the person's settings; a browser-only Studio sends none.
+  const hostShortcuts=JSON.stringify(state.uiPreferences?.shortcuts??null);
+  useEffect(()=>{
+    const saved=state.uiPreferences?.shortcuts;
+    if(saved!==undefined)applyHostShortcuts(saved,next=>{void request('studio/preferences',{shortcuts:next}).catch(cause=>setError(String(cause)));});
+  },[hostShortcuts]);
   const changeTheme=useCallback((next:StudioTheme)=>{
     void Promise.resolve().then(()=>setTheme(next)).catch(cause=>setError(String(cause)));
   },[setTheme]);
@@ -1903,6 +1911,7 @@ function StudioView({
     createBlocked={state.documentConflict?"请先解决工程的外部修改冲突。":state.preparing?"请等待当前源码准备完成。":state.error?"当前源码有错误，请修复或恢复 Checkpoint。":!state.sourceCurrent?"请等待当前源码准备完成。":frameError?"当前预览失败，请先修复后再创建 Checkpoint。":undefined}
     create={features.checkpoints?checkpoint:undefined} restore={features.checkpoints?restore:undefined} seek={seekEdit}/></div>;
   const splitMarker=timeMarkers.find(marker=>marker.id===markerEditor?.id&&marker.intent?.kind==='pro-edit');
+  const [storedLayout]=useState(()=>readWorkspaceLayout('pro'));
   return (
     <WorkSceneProvider value={work.scene}><ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} onReveal={result=>revealMarkerLayer({instanceId:result.instanceIds[0]},result.time)} projectType="pro" marking={proMarking} markers={state.document.timeMarkers} handoff={state.proHandoff} request={request} locked={editingLocked}
       onMarkingChange={async active=>{if(!await saveMarkerPending())throw new Error('Save the current request first');return markerSketch.requestExit(()=>{closeMarkerEditor();setQuick(undefined);setAgentDraft(undefined);markerSketch.reset('pick');setProMarking(active);setAiMarkerActive(active);setPlaying(false);});}}
@@ -1910,6 +1919,7 @@ function StudioView({
       editor={splitMarker?{id:splitMarker.id,close:closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={markerData.types} revision={state.document.revision} locked={editingLocked} creation={markerCreation} registerSave={registerMarkerSave} select={setTime} close={close} command={commands.mutate} assetUrl={reference=>project.content.assetUrl(reference)} preview={assetPreview} captureFrame={captureMarkerFrame}/>} : undefined}
     ><AiMarkerProvider agentHook={!props.managedTutorial} value={aiMarkerServices} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots runtime={work} buildId={buildId} version={`${buildId}:${state.document.revision}`} schema={schema} document={state.document} resources={resources}>
     <WorkspaceShell
+      initialLayout={storedLayout} onLayoutChange={layout=>writeWorkspaceLayout('pro',layout)}
       dockRequest={notesDockRequest}
       dockEditing={Boolean(markerEditor?.id&&markerEditor.pinned!==false)}
       notesBadge={timeMarkers.filter(marker=>!marker.completion&&marker.origin!=='agent'&&marker.intent?.kind!=='pro-edit').length||undefined}

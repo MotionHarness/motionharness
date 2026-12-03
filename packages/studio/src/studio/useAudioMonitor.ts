@@ -4,11 +4,12 @@ import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {createCompositionAudioPlayer, hasCompositionAudio} from '@motionharness/core/composition-audio';
 import type {WorkRuntime} from './work-runtime.js';
+import {readMonitorMuted,restoreMonitorVolume,writeMonitorMuted} from './monitor-storage.js';
 
-/** Monitoring state is ephemeral; authored mute/volume remain document parameters. */
+/** Monitoring mute and volume are remembered per browser; authored mute/volume remain document parameters. */
 export function useAudioMonitor(document:CompositionDocument, schema:CompositionSchema, resources:CompositionResources, runtime:Pick<WorkRuntime,'createAudio'>) {
-  const [audioPlayer] = useState(createCompositionAudioPlayer);
-  const [monitorMuted, setMonitorMuted] = useState(false);
+  const [audioPlayer] = useState(() => { const player = createCompositionAudioPlayer(); restoreMonitorVolume(player); return player; });
+  const [monitorMuted, setMonitorMuted] = useState(readMonitorMuted);
   const [soloIds, setSoloIds] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     setSoloIds(previous => {
@@ -24,6 +25,7 @@ export function useAudioMonitor(document:CompositionDocument, schema:Composition
   const changeMonitorMuted = (muted:boolean) => {
     if (muted) void audioPlayer.suspend().catch(() => { /* Sources are already stopped if the device cannot suspend. */ });
     setMonitorMuted(muted);
+    writeMonitorMuted(muted);
   };
   const toggleSolo = (id:string) => setSoloIds(previous => {
     const next = new Set(previous);

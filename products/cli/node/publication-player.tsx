@@ -81,7 +81,11 @@ async function mountPublicationPlayer(options: Host) {
     const state = JSON.parse(serialized) as PublicationState;
     if (options.buildId !== state.buildId) throw new Error('The publication preview does not match this build.');
     const query = new URLSearchParams(location.search);
-    const locale = query.get('locale') === 'en' ? 'en' : 'zh-CN';
+    // Studio Home passes the person's language; a bare link follows the browser.
+    const requested = query.get('locale');
+    const browser = (navigator.languages?.length ? navigator.languages : [navigator.language])
+      .map(language => String(language).split('-')[0].toLowerCase()).find(primary => primary === 'en' || primary === 'zh');
+    const locale: 'en' | 'zh-CN' = requested === 'en' || requested === 'zh-CN' ? requested : browser === 'en' ? 'en' : 'zh-CN';
     const theme = query.get('theme') === 'light' ? 'light' : 'dark';
     let source: StudioViewSource;
     let dispose = () => {};

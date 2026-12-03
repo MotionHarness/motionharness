@@ -7,6 +7,7 @@ import {useEffect,useState} from 'react';
 import type {createCompositionAudioPlayer} from '@motionharness/core/composition-audio';
 import {NumericEditor} from '../parameters/NumericEditor.js';
 import {useStudioI18n} from '../../lib/i18n.js';
+import {writeMonitorVolume} from '../../studio/monitor-storage.js';
 
 export function AudioMonitor({player,muted,onMutedChange}:{player:ReturnType<typeof createCompositionAudioPlayer>;muted:boolean;onMutedChange(muted:boolean):void}){
  const {text}=useStudioI18n(),[volume,setVolume]=useState(()=>player.monitorVolume??0),[peaks,setPeaks]=useState([0,0]);
@@ -18,7 +19,7 @@ export function AudioMonitor({player,muted,onMutedChange}:{player:ReturnType<typ
     onMutedChange(!muted);
    }}>{muted?<VolumeX size={14}/>:<Volume2 size={14}/>}</Button>
    <TooltipProvider delayDuration={400}><Tooltip><TooltipTrigger asChild><div className="studio-monitor-level">
-    <NumericEditor contextKey={`monitor:${volume}`} label={text('监听音量 (dB)')} value={volume} unit="dB" onCommit={async value=>{player.setMonitorVolume(value);setVolume(value);}}/>
+    <NumericEditor contextKey={`monitor:${volume}`} label={text('监听音量 (dB)')} value={volume} unit="dB" onCommit={async value=>{player.setMonitorVolume(value);setVolume(value);writeMonitorVolume(value);}}/>
    </div></TooltipTrigger><TooltipContent data-help-content="" className="studio-info-tooltip" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>
     <strong>{text('监听音量 (dB)')}</strong><p>{text('监听开关、音量和独奏仅影响试听')}</p><p>{text('如果预览非常卡顿，可以试着点击监听栏的喇叭按钮关闭声音。')}</p>
    </TooltipContent></Tooltip></TooltipProvider>

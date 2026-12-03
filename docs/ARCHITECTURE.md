@@ -32,6 +32,8 @@ Web 产品的单 Agent 同屏创作、Studio React 组件化及本地与云端�
 
 当前 CLI 的用户标记推送、图层删除请求与外部 Agent Hook 边界，见 [用户标记与外部 Agent 接入](architecture/agent-marker-hooks.md)。
 
+用户设置、本机宿主状态与工程内运行状态各自保存在哪里，见 [本机数据放在哪里](architecture/local-state.md)。
+
 与 DaVinci Resolve 桥接的当前实现与验收边界，见[达芬奇桥接组件说明](../packages/bridge/davinci/README.md)；实际操作见 [CLI 说明](../products/cli/README.md)和[桥接创作指南](../products/cli/skills/mh-author/pro/references/davinci.md)。开发计划与早期方案保存在开发仓库的内部文档 `docs/design/bridge-davinci-plan.md`、`docs/design/davinci-resolve-bridge.md`，不随公开源码发布；早期方案中 MP4 单一输出、透明通道延期和导出锁住编辑等阶段限制不代表当前契约。计划不替代具体平台与交付版本的验收记录。
 
 阅读导航：[整体认识](#overview) · [概念词典](#dictionary) · [组件与数据](#components) · [系统分工](#modules) · [动画时间](#time) · [实时修改](#editing) · [保存与历史](#history) · [导出与分享](#export) · [完整创作过程](#journey) · [实现边界](#implementation)

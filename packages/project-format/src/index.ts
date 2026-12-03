@@ -3,7 +3,7 @@ export { DEFAULT_ARCHIVE_LIMITS, inspectZipArchive, readZipArchive, type Archive
 export { verifyArchiveFileIndex, type ArchiveFileDeclaration } from "./file-index.js";
 export { createCompositionPackage, inspectCompositionPackage, type CompositionPackageManifest, type CompositionPackageFile } from "./composition-package.js";
 
-export { projectType, validateProjectConfig, type ProjectType, type StandardConfig } from "./project-config.js";
+export { projectType, validateProjectConfig, validateTemplateOrigin, type ProjectType, type StandardConfig, type TemplateOrigin } from "./project-config.js";
 export {readAudioLayout,audioLayoutLimits,type AudioLayout,type AudioLayoutClip} from './audio-layout.js';
 export {readStandardAudioLayout,type StandardAudioLayout} from './standard-audio-layout.js';
 export {readTemplateRuntime, readTemplateRenderContext, readTemplateSettings, runtimeRecord, type TemplateRuntime, type TemplateRenderContext, type TemplateFile, type TemplateAsset, type TemplateSettings} from './template-runtime.js';

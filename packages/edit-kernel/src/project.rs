@@ -14,8 +14,20 @@ pub fn project_type(config: &Value) -> Result<&str> {
     if config["runtimeVersion"] != 1 { bail!("Unsupported runtimeVersion"); }
     Ok(kind)
 }
+/// Written by `mh hub import`; travels with the project so Studio Home can offer
+/// newer versions of the template it came from. Nothing at runtime reads it.
+pub fn template_origin(value: &Value) -> Result<()> {
+    let valid = value.as_object().is_some_and(|origin| {
+        origin.keys().all(|key| matches!(key.as_str(), "templateId" | "versionId" | "link" | "sha256"))
+            && ["templateId", "versionId", "link"].iter().all(|key| origin.get(*key).and_then(Value::as_str).is_some_and(|text| !text.is_empty()))
+            && origin.get("sha256").is_none_or(|hash| hash.as_str().is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())))
+    });
+    if !valid { bail!("template must record templateId, versionId and link"); }
+    Ok(())
+}
 pub fn validate(config: &Value) -> Result<&str> {
     let kind = project_type(config)?;
+    if let Some(origin) = config.get("template") { template_origin(origin)?; }
     let entry = string(&config["entry"])?;
     if entry.contains(['\\', '\0', ':']) || entry.trim_start_matches("./").split('/').any(|part| matches!(part, "" | "." | "..")) { bail!("entry must be a project-relative file path"); }
     if kind == "standard" {

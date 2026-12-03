@@ -58,7 +58,17 @@ body{
   const errorEl = document.getElementById('error');
   const copyButton = document.getElementById('copy');
   const copyStatus = document.getElementById('copy-status');
-  const english = (() => { try { return localStorage.getItem('mh.ui.locale') === 'en'; } catch { return false; } })();
+  // The person's saved language, then the browser's; Chinese only when neither decides.
+  const english = (() => {
+    const saved = 'STUDIO_LOCALE';
+    if (saved === 'en' || saved === 'zh-CN') return saved === 'en';
+    for (const language of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+      const primary = String(language).split('-')[0].toLowerCase();
+      if (primary === 'en') return true;
+      if (primary === 'zh') return false;
+    }
+    return false;
+  })();
   const label = (zh,en) => english ? en : zh;
   let pending = false;
   let lastDiagnostic = '';

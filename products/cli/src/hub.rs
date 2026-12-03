@@ -617,7 +617,12 @@ pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<
     let token=hub.token.as_deref().context("Sign in to MotionHarness before importing")?;
     let fields: Vec<_> = path.split('/').collect();
     let mut receipt=crate::host::archive::open_guarded(temp.path(),&directory,|staging,commit|{
-        crate::host::files::atomic_json(&staging.join(".mh/template-origin.json"), &json!({"link":link,"templateId":fields[1],"versionId":fields[3],"sha256":sha}))?;
+        // The origin is a project fact: it lives in mh.json so git and .vmg carry it.
+        let config_path = if staging.join("mh.json").is_file() { staging.join("mh.json") } else { staging.join("vmg.json") };
+        let mut config = crate::host::files::json(&config_path)?;
+        config.as_object_mut().context("Invalid mh.json")?.insert("template".into(), json!({"templateId":fields[1],"versionId":fields[3],"link":link,"sha256":sha}));
+        crate::host::domain::project::validate(&config)?;
+        crate::host::files::atomic_json(&config_path, &config)?;
         crate::auth::while_token_current(&hub.server,token,commit)
     })?;
     receipt["template"] = json!({"link":link,"templateId":fields[1],"versionId":fields[3]});

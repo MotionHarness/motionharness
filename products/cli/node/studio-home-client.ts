@@ -32,6 +32,10 @@ export type RecentProject = {
 
 export type HomeState = {
   tutorialPending: boolean; hubUrl: string; hubApiOrigin?:string|null; version: string; hubEnabled?:boolean; handoff?:Handoff;
+  /** The person's saved theme, shared by Studio Home and project pages. */
+  theme?: 'dark' | 'light';
+  /** The person's saved language; null follows the browser. */
+  locale?: 'zh-CN' | 'en' | null;
   recent: RecentProject[];
 };
 export type HomeRequest = <T>(action: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument, type CompositionDocument } from '@motionharness/core/composition';
-import { createBrowserProjectSession, type BrowserAuthoredRunner, type BrowserDraftStore, type BrowserProjectSession, type BrowserProjectState } from '../src/studio/browser-project-session.js';
+import { createBrowserProjectSession, type BrowserAuthoredRunner, type BrowserDraft, type BrowserDraftStore, type BrowserProjectSession, type BrowserProjectState } from '../src/studio/browser-project-session.js';
 import { StudioRequestError } from '../src/studio/transport.js';
 import type { ProjectContent, ProjectSession } from '../src/studio/project-session.js';
 import { createDirectWorkRuntime } from '../src/studio/work-runtime-direct.js';
@@ -21,10 +21,10 @@ const content: ProjectContent = {
   exportArtifactUrl: id => `https://content.invalid/exports/${id}`,
 };
 function memoryDrafts(initial?: unknown) {
-  const store = { value: initial, saves: [] as CompositionDocument[], clears: 0 };
+  const store = { value: initial, saves: [] as BrowserDraft[], clears: 0 };
   const drafts: BrowserDraftStore = {
     load: async () => structuredClone(store.value),
-    save: async document => { store.saves.push(document); store.value = structuredClone(document); },
+    save: async draft => { store.saves.push(draft); store.value = structuredClone(draft); },
     clear: async () => { store.clears++; store.value = undefined; },
   };
   return { store, drafts };
@@ -101,7 +101,7 @@ it('debounces draft writes and restores the draft on the next open', async () =>
   expect(store.saves).toHaveLength(0);
   await vi.advanceTimersByTimeAsync(1);
   expect(store.saves).toHaveLength(1);
-  expect(store.saves[0].instances[id].values.gap).toBe(2);
+  expect(store.saves[0].document.instances[id].values.gap).toBe(2);
   // Version checks reject before anything is scheduled.
   await failure(edit(session, 'gap', 5, { expectedRevision: 0 }));
   await vi.advanceTimersByTimeAsync(2000);
@@ -116,7 +116,27 @@ it('debounces draft writes and restores the draft on the next open', async () =>
   // Editing continues from the restored revision.
   expect((await edit(restored, 'other', 7)).document.revision).toBe(template.revision + 2);
   await restored.flushDraft();
-  expect(store.saves.at(-1)!.instances[id].values.other).toBe(7);
+  expect(store.saves.at(-1)!.document.instances[id].values.other).toBe(7);
+});
+
+it('keeps arranged audio rows with the draft and drops them on reset', async () => {
+  vi.useFakeTimers();
+  const { store, drafts } = memoryDrafts();
+  const session = await open({ drafts });
+  const layout = { version: 2, clips: [{ key: 'sound-a', row: 2 }] };
+  await session.request('studio/audio-layout', layout);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(store.saves.at(-1)).toMatchObject({ format: 'mh-browser-draft-1', audioLayout: layout });
+  vi.useRealTimers();
+  const restored = await open({ drafts });
+  expect(current(restored).audioLayout).toEqual(layout);
+  // A layout that can no longer be read leaves the document draft intact.
+  const edited = structuredClone(template); edited.instances[id].values.gap = 3;
+  const broken = memoryDrafts({ format: 'mh-browser-draft-1', document: edited, audioLayout: { version: 1 } });
+  const kept = current(await open({ drafts: broken.drafts }));
+  expect([kept.document.instances[id].values.gap, kept.audioLayout ?? null, kept.draftRestored]).toEqual([3, null, true]);
+  const reset = await restored.resetToTemplateDefaults();
+  expect([reset.audioLayout ?? null, store.value]).toEqual([null, undefined]);
 });
 
 it('discards a draft that no longer matches the template contract', async () => {

@@ -29,7 +29,8 @@ export interface SoftwareUpdateStatus {
   channel?: SoftwareUpdateChannel;
   releaseChannel?: string;
   preferences: { autoCheck: boolean; autoDownload: boolean; autoInstall: boolean };
-  lastResult?: { phase: string; message: string; installedVersion?: string; finishedAt?: number };
+  /** message is English; messageZh is the worker's own Chinese line, when it wrote one. */
+  lastResult?: { phase: string; message: string; messageZh?: string; installedVersion?: string; finishedAt?: number; acknowledged?: boolean };
 }
 
 export function updateHandoffUrl(value: string, clientId: string): string {
@@ -47,20 +48,18 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const text = (source: string) => localizeMessage(source, locale);
   const [open, setOpen] = useState(false), [status, setStatus] = useState<SoftwareUpdateStatus>();
   const [pending, setPending] = useState(false), [error, setError] = useState<string>();
-  const navigating = useRef(false), mounted = useRef(true), started = useRef(false);
+  const navigating = useRef(false), mounted = useRef(true), started = useRef(false), acknowledged = useRef<number>();
   const opener = useRef<HTMLButtonElement | null>(null);
   const callbacks = useRef({ navigate }); callbacks.current = { navigate };
   const accept = (next: SoftwareUpdateStatus) => {
     if (!mounted.current) return;
     if (next.phase === 'error') started.current = false;
     setStatus(next);
-    if (['rolled-back', 'error', 'postponed'].includes(next.lastResult?.phase ?? '') && next.lastResult?.finishedAt) {
-      const key = 'mh-update-failure-shown';
-      try {
-        if (localStorage.getItem(key) !== String(next.lastResult.finishedAt)) {
-          localStorage.setItem(key, String(next.lastResult.finishedAt)); setOpen(true);
-        }
-      } catch { /* An unavailable optional preference never blocks the editor. */ }
+    const result = next.lastResult;
+    // The host remembers which failure was shown, so another browser does not repeat it.
+    if (['rolled-back', 'error', 'postponed'].includes(result?.phase ?? '') && result?.finishedAt && !result.acknowledged && acknowledged.current !== result.finishedAt) {
+      acknowledged.current = result.finishedAt; setOpen(true);
+      void request('software-update/acknowledge', { finishedAt: result.finishedAt }).catch(() => { acknowledged.current = undefined; });
     }
     if (next.phase === 'restarting' && next.handoffUrl && !navigating.current) {
       const destination = updateHandoffUrl(next.handoffUrl, clientId);
@@ -102,7 +101,8 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   });
   const saving = status?.phase === 'saving';
   const message = text(saving ? '正在保存所有打开的工程…' : preparing ? '正在后台下载并验证更新，当前工程可以继续编辑。' : checking ? '正在检查新版本…' : status?.prepared ? '更新已准备好。安装后将重新打开当前工程。' : available ? '有新版本可用。更新时会先保存所有打开的工程。' : status?.latestVersion ? '当前已是最新版本。' : '打开后会自动检查更新，也可以手动检查。');
-  const failure = error || status?.error || (!busy && ['error', 'postponed'].includes(status?.lastResult?.phase ?? '') ? status?.lastResult?.message : undefined);
+  const result = status?.lastResult, resultMessage = result && (locale === 'zh-CN' && result.messageZh ? result.messageZh : result.message);
+  const failure = error || status?.error || (!busy && ['error', 'postponed'].includes(result?.phase ?? '') ? resultMessage : undefined);
   return <>
     {(!inMenu || available) && <Button data-telemetry-id="topbar.software-update" className="studio-software-update-trigger" data-update-available={available || undefined}
       variant={available ? 'default' : 'ghost'} size="sm" aria-label={label} title={label} onClick={event => show(event.currentTarget)}>

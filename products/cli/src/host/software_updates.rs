@@ -159,8 +159,15 @@ fn directory() -> Result<PathBuf> {
     files::private_directory(&path)?;
     Ok(path)
 }
-fn policy(path: &std::path::Path) -> Value {
-    let stored = files::json(&path.join("preferences.json")).unwrap_or(Value::Null);
+/// Automatic update choices belong to the person, not to one installation path:
+/// a new Node version or install method keeps them. The channel stays per install.
+/// An isolated update directory (tests, sandboxes) keeps its own choices.
+fn policy_file() -> Result<PathBuf> {
+    if std::env::var_os("MH_SOFTWARE_UPDATE_DIR").is_some() { return Ok(directory()?.join("preferences.json")); }
+    Ok(crate::platform::settings_directory()?.join("software-update.json"))
+}
+fn policy(file: &std::path::Path) -> Value {
+    let stored = files::json(file).unwrap_or(Value::Null);
     json!({"autoCheck":stored["autoCheck"].as_bool().unwrap_or(true),"autoDownload":stored["autoDownload"].as_bool().unwrap_or(true),"autoInstall":stored["autoInstall"].as_bool().unwrap_or(false)})
 }
 fn last_check(path: &std::path::Path, version: &str, channel: &UpdateSource) -> u64 {
@@ -174,9 +181,9 @@ fn failed_version(path: &std::path::Path, latest: &Value) -> bool {
     matches!(result["phase"].as_str(), Some("error" | "rolled-back" | "postponed")) && result["attemptedVersion"].is_string() && &result["attemptedVersion"] == latest
 }
 pub(super) fn terminal_check_enabled() -> bool {
-    directory().map(|path| policy(&path)["autoCheck"] == true).unwrap_or(true)
+    policy_file().map(|file| policy(&file)["autoCheck"] == true).unwrap_or(true)
 }
-fn write_policy(path: &std::path::Path, input: &Value) -> Result<Value> {
+fn write_policy(file: &std::path::Path, input: &Value) -> Result<Value> {
     let mut input = input.as_object().context("Update preferences must be an object")?.clone();
     // The shared Studio transport attaches provenance to every POST body.
     // It is request metadata, not an installation preference.
@@ -185,7 +192,7 @@ fn write_policy(path: &std::path::Path, input: &Value) -> Result<Value> {
     if input.get("autoInstall") == Some(&json!(true)) && (input.get("autoCheck") == Some(&json!(false)) || input.get("autoDownload") == Some(&json!(false))) {
         bail!("Automatic installation requires checking and downloads; specify consistent update preferences");
     }
-    let mut result = policy(path);
+    let mut result = policy(file);
     for (key, value) in &input {
         if !matches!(key.as_str(), "autoCheck" | "autoDownload" | "autoInstall") || !value.is_boolean() { bail!("Unknown or invalid update preference: {key}"); }
         result[key] = value.clone();
@@ -194,7 +201,9 @@ fn write_policy(path: &std::path::Path, input: &Value) -> Result<Value> {
         if input.get("autoInstall") == Some(&json!(true)) { result["autoCheck"] = json!(true); result["autoDownload"] = json!(true); }
         else { result["autoInstall"] = json!(false); }
     }
-    files::atomic_json(&path.join("preferences.json"), &result)?;
+    // The settings directory may not exist yet on a first change.
+    if let Some(parent) = file.parent().filter(|parent| !parent.is_dir()) { files::private_directory(parent)?; }
+    files::atomic_json(file, &result)?;
     Ok(result)
 }
 fn worker(path: &std::path::Path) -> Result<PathBuf> {
@@ -214,7 +223,7 @@ impl Service {
         if self.busy.load(Ordering::SeqCst) && matches!(state["phase"].as_str(), Some("idle" | "ready" | "error")) {
             state["phase"] = json!("saving"); state.as_object_mut().unwrap().remove("error");
         }
-        state["preferences"] = policy(&path);
+        state["preferences"] = policy(&policy_file()?);
         state["channel"] = source(&path).to_json();
         state["releaseChannel"] = json!(env!("MH_RELEASE_CHANNEL"));
         if let Ok(result) = files::json(&path.join("result.json")) {
@@ -222,6 +231,10 @@ impl Service {
             if let (Some(name),Some(finished))=(name,result["finishedAt"].as_u64()) {
                 crate::telemetry::record_system_once(name,&finished.to_string(),json!({"source":"system","action":"install"}));
             }
+            // A failure is shown once per person and attempt, in any browser.
+            let acknowledged = files::json(&path.join("acknowledged.json")).ok().map(|value| value["finishedAt"].clone());
+            let mut result = result;
+            result["acknowledged"] = json!(acknowledged.is_some_and(|finished| finished == result["finishedAt"] && !finished.is_null()));
             state["lastResult"] = result;
         }
         Ok(state)
@@ -232,12 +245,17 @@ impl Service {
             "preferences" => {
                 let _preferences = self.preferences.lock().await;
                 if self.busy.load(Ordering::SeqCst) { bail!("Software update is preparing; change preferences after it finishes"); }
-                let path = directory()?; let before = policy(&path);
-                let after = write_policy(&path, &input)?;
+                let file = policy_file()?; let before = policy(&file);
+                let after = write_policy(&file, &input)?;
                 if after["autoCheck"] == true && (before["autoCheck"] != true || after["autoDownload"] == true && before["autoDownload"] != true) {
                     let service = self.clone(); let manager = manager.clone();
                     tokio::spawn(async move { let _ = service.perform_check(&manager, false, true).await; });
                 }
+                self.status().await
+            }
+            "acknowledge" => {
+                let finished = input["finishedAt"].as_u64().context("Specify which update result was shown")?;
+                files::atomic_json(&directory()?.join("acknowledged.json"), &json!({"finishedAt":finished}))?;
                 self.status().await
             }
             "check" => {
@@ -290,7 +308,7 @@ impl Service {
             return Ok(());
         }
         self.last_attempt.store(now, Ordering::SeqCst);
-        let download = download || policy(&path)["autoDownload"] == true;
+        let download = download || policy(&policy_file()?)["autoDownload"] == true;
         let request = path.join("check.json");
         let detected = path.join("detected.json");
         let result = async {
@@ -332,7 +350,8 @@ impl Service {
     pub async fn tick(self: &Arc<Self>, manager: &Arc<Manager>) {
         if self.busy.load(Ordering::SeqCst) || std::env::var_os("CI").is_some_and(|value| !value.is_empty()) { return; }
         let Ok(path) = directory() else { return; };
-        let preferences = policy(&path);
+        let Ok(file) = policy_file() else { return; };
+        let preferences = policy(&file);
         if self.seen.load(Ordering::SeqCst) && preferences["autoCheck"] == true {
             let service = self.clone(); let manager = manager.clone();
             tokio::spawn(async move { let _ = service.perform_check(&manager, false, false).await; });
@@ -423,15 +442,15 @@ mod tests {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/software-update-tests");
         std::fs::create_dir_all(&base)?;
         let path = tempfile::tempdir_in(base)?;
-        assert_eq!(policy(path.path()), json!({"autoCheck":true,"autoDownload":true,"autoInstall":false}));
-        assert!(write_policy(path.path(), &json!({"autoInstall":"true"})).is_err());
-        assert!(write_policy(path.path(), &json!({"anything":true})).is_err());
-        assert!(write_policy(path.path(), &json!({"autoInstall":true,"autoCheck":false})).is_err());
-        assert_eq!(write_policy(path.path(), &json!({"autoCheck":false,"origin":"studio"}))?["autoCheck"], false);
-        assert!(write_policy(path.path(), &json!({"origin":"studio"})).is_err());
-        write_policy(path.path(), &json!({"autoCheck":false,"autoDownload":false}))?;
-        assert_eq!(write_policy(path.path(), &json!({"autoInstall":true}))?, json!({"autoCheck":true,"autoDownload":true,"autoInstall":true}));
-        assert_eq!(write_policy(path.path(), &json!({"autoDownload":false}))?["autoInstall"], false);
+        assert_eq!(policy(&path.path().join("preferences.json")), json!({"autoCheck":true,"autoDownload":true,"autoInstall":false}));
+        assert!(write_policy(&path.path().join("preferences.json"), &json!({"autoInstall":"true"})).is_err());
+        assert!(write_policy(&path.path().join("preferences.json"), &json!({"anything":true})).is_err());
+        assert!(write_policy(&path.path().join("preferences.json"), &json!({"autoInstall":true,"autoCheck":false})).is_err());
+        assert_eq!(write_policy(&path.path().join("preferences.json"), &json!({"autoCheck":false,"origin":"studio"}))?["autoCheck"], false);
+        assert!(write_policy(&path.path().join("preferences.json"), &json!({"origin":"studio"})).is_err());
+        write_policy(&path.path().join("preferences.json"), &json!({"autoCheck":false,"autoDownload":false}))?;
+        assert_eq!(write_policy(&path.path().join("preferences.json"), &json!({"autoInstall":true}))?, json!({"autoCheck":true,"autoDownload":true,"autoInstall":true}));
+        assert_eq!(write_policy(&path.path().join("preferences.json"), &json!({"autoDownload":false}))?["autoInstall"], false);
         Ok(())
     }
     #[test]

@@ -194,7 +194,7 @@ it('uses prop-controlled locale and theme without mutating sibling Studio or bro
 });
 
 it('ignores the legacy global marker default and retains only an individually enabled request',async()=>{
- const f=fixture('per-request-policy');f.set({...f.read(),uiPreferences:{theme:'dark',markerDefaultOnResolve:'keep'}});
+ const f=fixture('per-request-policy');f.set({...f.read(),uiPreferences:{theme:'dark'}});
  const view=render(<Studio project={f.project} locale="zh-CN"/>);
  await waitFor(()=>expect(view.container.querySelector('[data-telemetry-id="dock.notes"]')).toBeTruthy());
  const compose=view.getByRole('textbox',{name:'写给 Agent 的修改要求'});

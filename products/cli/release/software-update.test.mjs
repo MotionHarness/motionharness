@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { compatible, coUpdateBridge, restoreBridge } from './software-update.mjs';
-import { PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, studioTheme, treeHash } from './software-update.mjs';
+import { PROGRESS_COPY, PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, studioPreferences, studioTheme, treeHash } from './software-update.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
@@ -113,8 +113,8 @@ test('progress servers avoid Chromium-blocked ports', () => {
 });
 
 // Runs the page's inline script against a minimal DOM and a scripted status feed.
-async function renderProgress(statuses, { brokenTitle = false } = {}) {
-  const token = 'a'.repeat(64), html = progressPage(token, 'tab-"a');
+async function renderProgress(statuses, { brokenTitle = false, locale = null, navigator } = {}) {
+  const token = 'a'.repeat(64), html = progressPage(token, 'tab-"a', 'dark', locale);
   const element = () => ({ dataset: {}, attributes: {}, textContent: '', hidden: false, setAttribute(name, value) { this.attributes[name] = value; } });
   const nodes = Object.fromEntries(['title', 'version', 'rail', 'alert', 'detail', 'message', 'foot', 'retry'].map(id => [id, element()]));
   const steps = PROGRESS_STEPS.map(element), segments = PROGRESS_STEPS.map(element), main = element(), requests = [], timers = [];
@@ -123,7 +123,7 @@ async function renderProgress(statuses, { brokenTitle = false } = {}) {
   const context = {
     document: { getElementById: id => nodes[id], querySelector: () => main, querySelectorAll: () => steps },
     location: { replace(url) { context.redirected = url; }, reload() {} },
-    setTimeout: callback => timers.push(callback), encodeURIComponent,
+    setTimeout: callback => timers.push(callback), encodeURIComponent, ...(navigator ? { navigator } : {}),
     fetch: async url => { requests.push(url); const next = statuses.shift(); if (!next) throw new Error('gone'); return { json: async () => next }; },
   };
   runInNewContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], context);
@@ -185,6 +185,33 @@ test('the update progress page follows the user-level Studio theme, dark unless 
   assert.match(light, /html\[data-theme=light\]\{color-scheme:light;/);
   assert.doesNotMatch(dark, /prefers-color-scheme/, 'the system appearance no longer decides');
   assert.match(progressPage('a'.repeat(64), 'tab', '"><script>'), /data-theme="dark"/);
+});
+
+test('the update progress page speaks the saved language, then the browser language', async () => {
+  const settings = await mkdtemp(join(tmpdir(), 'mh-locale-'));
+  try {
+    assert.deepEqual(await studioPreferences({ MH_SETTINGS_DIR: settings }), { theme: 'dark', locale: null });
+    await writeFile(join(settings, 'studio-preferences.json'), JSON.stringify({ version: 1, theme: 'light', locale: 'en' }));
+    assert.deepEqual(await studioPreferences({ MH_SETTINGS_DIR: settings }), { theme: 'light', locale: 'en' });
+    await writeFile(join(settings, 'studio-preferences.json'), JSON.stringify({ version: 1, locale: 'fr' }));
+    assert.equal((await studioPreferences({ MH_SETTINGS_DIR: settings })).locale, null);
+  } finally { await rm(settings, { recursive: true, force: true }); }
+  for (const language of ['zh-CN', 'en']) {
+    const copy = PROGRESS_COPY[language];
+    assert.deepEqual(Object.keys(copy), Object.keys(PROGRESS_COPY['zh-CN']), 'both languages carry every string');
+    const html = progressPage('a'.repeat(64), 'tab', 'dark', language);
+    for (const text of [copy.page, copy.updating, copy.retry, copy.connecting, copy.footSaving, ...copy.steps]) assert.ok(html.includes(text), `${language}: ${text}`);
+    assert.match(html, new RegExp(`<html lang="${language}"`));
+  }
+  const status = { phase: 'installing', message: 'Projects saved. Installing the update…', messageZh: '工程已保存，正在安装更新…', attemptedVersion: '0.8.4' };
+  const english = await renderProgress([{ ...status }], { navigator: { languages: ['en-US', 'zh-CN'] } });
+  assert.equal(english.snapshots[0].title, 'Updating');
+  assert.equal(english.snapshots[0].message, 'Projects saved. Installing the update…');
+  assert.equal(english.snapshots[0].valuetext, 'Step 2 of 3: Install update');
+  const saved = await renderProgress([{ ...status }], { locale: 'zh-CN', navigator: { languages: ['en-US'] } });
+  assert.equal(saved.snapshots[0].title, '正在更新', 'the saved language wins over the browser');
+  assert.equal(saved.snapshots[0].message, '工程已保存，正在安装更新…');
+  assert.equal(saved.snapshots[0].valuetext, '第 2 步，共 3 步：安装更新');
 });
 
 test('the update progress page stops on failures, retries dropped requests and lets the user reconnect', async () => {

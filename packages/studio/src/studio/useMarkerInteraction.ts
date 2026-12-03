@@ -4,6 +4,20 @@ import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionMarkerData,ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate} from '@motionharness/sdk';
 import {MARKER_COLORS} from '../components/markers/MarkerToken.js';
+
+const creationColorKey = 'mh.studio.marker-color';
+/** The colour a new marker takes is remembered in this browser, if it is still in the palette. */
+export function readCreationColor(): string {
+  try {
+    const stored = localStorage.getItem(creationColorKey);
+    if (stored && MARKER_COLORS.some(color => color.value === stored)) return stored;
+  } catch { /* Storage is optional. */ }
+  return MARKER_COLORS[0].value;
+}
+function writeCreationColor(color: string) {
+  if (!MARKER_COLORS.some(entry => entry.value === color)) return;
+  try { localStorage.setItem(creationColorKey, color); } catch { /* Storage is optional. */ }
+}
 import {markerTimeAt,type MarkerEditorTarget} from './marker-occurrence.js';
 import {createMarkerCreation,type MarkerCreation} from './marker-creation.js';
 import {movedMarkerSelection,type createMarkerDragModel,type MarkerDragMode} from './marker-drag.js';
@@ -29,7 +43,8 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
  onCreate?(marker:ListedTimeMarker,location:MarkerLocation,time?:number):void;
 }) {
   const scope=useStudioScope();
-  const [creationColor, setCreationColor] = useState<string>(MARKER_COLORS[0].value);
+  const [creationColor, setCreationColor] = useState<string>(readCreationColor);
+  useEffect(() => { writeCreationColor(creationColor); }, [creationColor]);
   const [addingMarker, setAddingMarker] = useState(false);
   const [showCanvas,setShowCanvas]=useState(true),[showTimeline,setShowTimeline]=useState(true);
   const [markerCreation,setMarkerCreation]=useState<MarkerCreation<D>>();

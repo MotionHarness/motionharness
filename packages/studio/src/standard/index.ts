@@ -2,6 +2,7 @@ import {restoreTutorialHandoff} from '../tutorial-handoff.js';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import type {PreviewReceipt} from '@motionharness/core/standard-preview';
 import {createCompositionAudioPlayer,createStandardAudio,resolveStandardAudioTracks} from '@motionharness/core/standard-audio';
+import {readMonitorMuted,restoreMonitorVolume,writeMonitorMuted} from '../studio/monitor-storage.js';
 import {initializeBrowserI18n,t} from '@motionharness/core/i18n';
 import type {StandardConfig} from '@motionharness/project-format';
 import type {MarkerAnchor} from '@motionharness/sdk';
@@ -121,6 +122,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   }
   const call=project.request,playback=createPlaybackController({duration:state.document.settings.duration,time:Number.isFinite(restored?.time)?restored!.time:0});
   const player=createCompositionAudioPlayer();
+  restoreMonitorVolume(player);
   const displayed:{current:DisplayedFrame|undefined}={current:undefined},displayedAt={current:0};
   let audio:ReturnType<typeof createStandardAudio>|undefined,audioCancellation=new AbortController();
   let shown:StandardState|undefined,time=playback.read().view.time,displayedTime=0,seekVersion=0,closed=false;
@@ -141,7 +143,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   stage.dataset.testid='composition-stage';area.append(clear,stage);
   let zoom=Number.isFinite(restored?.zoom)?Math.max(.5,Math.min(2.5,restored!.zoom!)):1,hand=false;
   let pan=restored?.pan&&[restored.pan.x,restored.pan.y].every(Number.isFinite)?restored.pan:{x:0,y:0};
-  let monitorMuted=restored?.monitorMuted===true,pointMode=false,proMode=false,previewError='',operationError='';
+  let monitorMuted=typeof restored?.monitorMuted==='boolean'?restored.monitorMuted:readMonitorMuted(),pointMode=false,proMode=false,previewError='',operationError='';
   let projectTransition=false;
   const locked=()=>projectTransition||Boolean(state.historyOperation);
   const preconditions=()=>({expectedRevision:state.document.revision,expectedBuildId:state.buildId});
@@ -423,7 +425,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     downloadProject:()=>local?requestProjectDownload(`${local.api}/project/download`):Promise.reject(new Error('Project download is unavailable')),
     exportVideo:()=>{if(!features.export)return;pause();workspace?.openExport();},addMarker:()=>{proMode=false;pointMode=false;updateWorkspace();editMarker(undefined,undefined,false);},
     reopen:()=>recovery?recovery.reopen():local?Promise.resolve(location.assign(document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content??local.base)):project.reconnect(),
-    monitorMute:value=>{monitorMuted=value;updateWorkspace();},
+    monitorMute:value=>{monitorMuted=value;writeMonitorMuted(value);updateWorkspace();},
     previewSettings:value=>{
       if(locked())return;
       const changed=value.doubleBuffered!==previewSettings.doubleBuffered||value.resolution!==previewSettings.resolution;

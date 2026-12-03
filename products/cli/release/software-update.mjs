@@ -453,6 +453,23 @@ export async function replaceInstallation(location, prepared, directory, verify)
 // The tab waits here while its Studio host is replaced, so the page carries its
 // own styles and script and never requests anything but its status endpoint.
 export const PROGRESS_STEPS = ['保存工程', '安装更新', '重新打开工程'];
+/** All fixed copy of the progress page. It ships inline, without the Studio catalog. */
+export const PROGRESS_COPY = {
+  'zh-CN': {
+    page: 'MotionHarness 软件更新', updating: '正在更新', complete: '更新完成', disconnected: '连接已断开', failed: '更新未完成',
+    steps: PROGRESS_STEPS, stepsLabel: '更新步骤', railLabel: '更新进度', railStep: '第 {0} 步，共 3 步：{1}', railDone: '已完成全部 3 步',
+    footSaving: '正在安全保存工程，完成后会自动返回，无需操作。', footSaved: '工程已安全保存，完成后会自动返回，无需操作。',
+    connecting: '正在连接更新进程…', reconnecting: '正在重新连接更新进程…', lost: '更新进程已断开。请重新运行 mh open 打开工程。', retry: '重试连接',
+  },
+  en: {
+    page: 'MotionHarness software update', updating: 'Updating', complete: 'Update complete', disconnected: 'Connection lost', failed: 'Update did not finish',
+    steps: ['Save projects', 'Install update', 'Reopen projects'], stepsLabel: 'Update steps', railLabel: 'Update progress', railStep: 'Step {0} of 3: {1}', railDone: 'All 3 steps complete',
+    footSaving: 'Saving your projects safely. You will return automatically; nothing to do.', footSaved: 'Your projects are saved. You will return automatically; nothing to do.',
+    connecting: 'Connecting to the update process…', reconnecting: 'Reconnecting to the update process…', lost: 'The update process disconnected. Run mh open to reopen your project.', retry: 'Retry connection',
+  },
+};
+/** A result line in both languages: English is the record, Chinese its translation. */
+const say = (message, messageZh) => ({ message, messageZh });
 export const PROGRESS_PHASE_STEP = { waiting: 0, installing: 1, reopening: 2, complete: 3 };
 const PROGRESS_STYLE = `
 :root{color-scheme:dark;--bg:#121315;--panel:#1d1e21;--ink:#e8e8e6;--muted:#a5a6aa;--dim:#7f8085;--line:rgb(255 255 255/.075);--corner:#ffffff59;--track:rgb(255 255 255/.08);--orange:#ff6a1a;--orange-hot:#ff8a3d;--glow:rgb(255 106 26/.5);--danger:#ff6a5c;--ok:#4fd18b;--box:rgb(255 255 255/.03);--ease:cubic-bezier(.2,.8,.2,1);--sans:"PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace}
@@ -515,9 +532,14 @@ button[hidden]{display:none}
 // Polling stays as small and predictable as before: redirect when the host
 // hands the tab back, stop on a final failure or a lost update process.
 const PROGRESS_SCRIPT = `
-const names=${JSON.stringify(PROGRESS_STEPS)},steps=${JSON.stringify(PROGRESS_PHASE_STEP)};
+const COPY=${JSON.stringify(PROGRESS_COPY)},steps=${JSON.stringify(PROGRESS_PHASE_STEP)};
+// The person's saved language, then the browser's; Chinese when neither decides.
+const lang=preset==='en'||preset==='zh-CN'?preset:(()=>{try{for(const l of navigator.languages?.length?navigator.languages:[navigator.language]){const p=String(l).split('-')[0].toLowerCase();if(p==='en')return 'en';if(p==='zh')return 'zh-CN'}}catch{}return 'zh-CN'})();
+const copy=COPY[lang],names=copy.steps,say=s=>lang==='en'?s.message:s.messageZh??s.message;
 const $=id=>document.getElementById(id),main=document.querySelector('main'),rail=$('rail'),alertBox=$('alert');
 let stopped=false,step=0,ball,moving=false;
+try{document.documentElement.lang=lang;document.title=copy.page;$('steps').setAttribute('aria-label',copy.stepsLabel);rail.setAttribute('aria-label',copy.railLabel);
+document.querySelectorAll('#steps li').forEach((item,index)=>{item.lastChild.textContent=names[index]});$('retry').textContent=copy.retry;$('title').textContent=copy.updating;$('message').textContent=copy.connecting;$('foot').textContent=copy.footSaving;}catch{}
 try{
   const light=document.documentElement.dataset.theme==='light';
   ball=createNetworkBall($('ball'),{flight:$('flight'),radius:.3,daylight:()=>light,target:kind=>kind==='opening'?$('caret'):$('bang')});
@@ -529,16 +551,16 @@ function show(s){
   main.dataset.phase=s.phase;
   if(failed)main.dataset.failed='';else delete main.dataset.failed;
   ball?.update(failed?'error':s.phase==='complete'?'normal':'loading',true,true);
-  $('title').textContent=s.phase==='complete'?'更新完成':s.phase==='disconnected'?'连接已断开':failed?'更新未完成':'正在更新';
+  $('title').textContent=s.phase==='complete'?copy.complete:s.phase==='disconnected'?copy.disconnected:failed?copy.failed:copy.updating;
   const to=s.installedVersion||s.attemptedVersion;
   $('version').textContent=to?(s.fromVersion&&s.fromVersion!==to?s.fromVersion+' → '+to:'→ '+to):'';
   document.querySelectorAll('#steps li').forEach((item,index)=>item.dataset.state=index<step?'done':index>step?'pending':failed?'failed':'current');
   rail.querySelectorAll('span').forEach((item,index)=>item.dataset.state=index<step?'done':index===step&&!failed?'current':'pending');
   rail.setAttribute('aria-valuenow',String(step));
-  rail.setAttribute('aria-valuetext',step>=names.length?'已完成全部 3 步':'第 '+(step+1)+' 步，共 3 步：'+names[step]);
+  rail.setAttribute('aria-valuetext',step>=names.length?copy.railDone:copy.railStep.replace('{0}',String(step+1)).replace('{1}',names[step]));
   rail.setAttribute('aria-hidden',String(failed));alertBox.setAttribute('aria-hidden',String(!failed));
-  $('foot').textContent=step?'工程已安全保存，完成后会自动返回，无需操作。':'正在安全保存工程，完成后会自动返回，无需操作。';
-  $('message').textContent=s.message;$('detail').textContent=failed?s.message:'';
+  $('foot').textContent=step?copy.footSaved:copy.footSaving;
+  const text=say(s);$('message').textContent=text;$('detail').textContent=failed?text:'';
 }
 // The ball folds into the caret before the tab returns to its project.
 function leave(url,complete){if(complete&&ball&&moving)setTimeout(()=>location.replace(url),1100);else location.replace(url)}
@@ -546,29 +568,33 @@ function leave(url,complete){if(complete&&ball&&moving)setTimeout(()=>location.r
 function render(s){try{show(s)}catch{}}
 // A brief gap (the worker restarting a host, a busy machine) is retried before the connection is called lost.
 let misses=0,lost=false;
-async function poll(){let s;try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});s=await r.json();misses=0}catch{if(++misses<5){setTimeout(poll,Math.min(4000,500*2**misses));return}lost=true;stopped=true;render({phase:'disconnected',message:'更新进程已断开。请重新运行 mh open 打开工程。'});$('retry').hidden=false;return}
+async function poll(){let s;try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});s=await r.json();misses=0}catch{if(++misses<5){setTimeout(poll,Math.min(4000,500*2**misses));return}lost=true;stopped=true;render({phase:'disconnected',message:copy.lost});$('retry').hidden=false;return}
 if(s.redirect){render(s);leave(s.redirect,s.phase==='complete');return}
 render(s);if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true;return}setTimeout(poll,500)}
-$('retry').onclick=()=>{if(!lost){location.reload();return}lost=false;stopped=false;misses=0;$('retry').hidden=true;render({phase:'waiting',message:'正在重新连接更新进程…'});poll()};poll();
+$('retry').onclick=()=>{if(!lost){location.reload();return}lost=false;stopped=false;misses=0;$('retry').hidden=true;render({phase:'waiting',message:copy.reconnecting});poll()};poll();
 `;
-/** The Studio theme is one user-level choice (settings directory); dark unless set to light. */
-export async function studioTheme(env = process.env) {
+/** Theme and language are user-level choices (settings directory): dark unless
+ * set to light; an unset language lets the page follow the browser. */
+export async function studioPreferences(env = process.env) {
   try {
     const directory = env.MH_SETTINGS_DIR || (process.platform === 'win32' ? join(env.LOCALAPPDATA ?? '', 'mh', 'settings') : join(homedir(), '.config/mh'));
-    return JSON.parse(await readFile(join(directory, 'studio-preferences.json'), 'utf8')).theme === 'light' ? 'light' : 'dark';
-  } catch { return 'dark'; }
+    const stored = JSON.parse(await readFile(join(directory, 'studio-preferences.json'), 'utf8'));
+    return { theme: stored?.theme === 'light' ? 'light' : 'dark', locale: stored?.locale === 'en' || stored?.locale === 'zh-CN' ? stored.locale : null };
+  } catch { return { theme: 'dark', locale: null }; }
 }
-export function progressPage(token, client, theme = 'dark') {
-  const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)};` + createNetworkBall.toString() + PROGRESS_SCRIPT;
-  const steps = PROGRESS_STEPS.map((name, index) => `<li data-state="${index ? 'pending' : 'current'}"><i aria-hidden="true"></i>${name}</li>`).join('');
-  return `<!doctype html><html lang="zh-CN" data-theme="${theme === 'light' ? 'light' : 'dark'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MotionHarness 软件更新</title><style>${PROGRESS_STYLE}</style>`
+export async function studioTheme(env = process.env) { return (await studioPreferences(env)).theme; }
+export function progressPage(token, client, theme = 'dark', locale = null) {
+  const preset = locale === 'en' || locale === 'zh-CN' ? locale : null, copy = PROGRESS_COPY[preset ?? 'zh-CN'];
+  const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)},preset=${JSON.stringify(preset)};` + createNetworkBall.toString() + PROGRESS_SCRIPT;
+  const steps = copy.steps.map((name, index) => `<li data-state="${index ? 'pending' : 'current'}"><i aria-hidden="true"></i>${name}</li>`).join('');
+  return `<!doctype html><html lang="${preset ?? 'zh-CN'}" data-theme="${theme === 'light' ? 'light' : 'dark'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${copy.page}</title><style>${PROGRESS_STYLE}</style>`
     + `<main data-phase="connecting"><div class="orb" aria-hidden="true"><canvas id="ball" data-motion="idle"></canvas><i class="caret" id="caret"></i><i class="flight" id="flight" hidden></i><span class="bang" id="bang"></span></div>`
-    + `<header><h1 id="title">正在更新</h1><p class="version" id="version"></p></header>`
-    + `<div class="progress"><ol class="steps" id="steps" aria-label="更新步骤">${steps}</ol>`
-    + `<div class="stage"><div class="rail" id="rail" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="第 1 步，共 3 步：${PROGRESS_STEPS[0]}" aria-hidden="false"><span data-state="current"></span><span data-state="pending"></span><span data-state="pending"></span></div>`
+    + `<header><h1 id="title">${copy.updating}</h1><p class="version" id="version"></p></header>`
+    + `<div class="progress"><ol class="steps" id="steps" aria-label="${copy.stepsLabel}">${steps}</ol>`
+    + `<div class="stage"><div class="rail" id="rail" role="progressbar" aria-label="${copy.railLabel}" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="${copy.railStep.replace('{0}', '1').replace('{1}', copy.steps[0])}" aria-hidden="false"><span data-state="current"></span><span data-state="pending"></span><span data-state="pending"></span></div>`
     + `<div class="alert" id="alert" aria-hidden="true"><pre class="detail" id="detail" aria-hidden="true"></pre></div></div></div>`
-    + `<p class="message" id="message" role="status" aria-live="polite">正在连接更新进程…</p><button id="retry" type="button" hidden>重试连接</button>`
-    + `<p class="foot" id="foot">正在安全保存工程，完成后会自动返回，无需操作。</p></main><script>${script}</script></html>`;
+    + `<p class="message" id="message" role="status" aria-live="polite">${copy.connecting}</p><button id="retry" type="button" hidden>${copy.retry}</button>`
+    + `<p class="foot" id="foot">${copy.footSaving}</p></main><script>${script}</script></html>`;
 }
 // The loading ball of packages/ui/src/lib/network-ball.js, kept byte-identical by
 // the release tests: this worker ships alone, so it carries its own copy.
@@ -839,7 +865,7 @@ export async function serveUpdate(request) {
   let stopped = false, guard, server;
   const projects = request.projects ?? [], expected = new Set(projects.flatMap(project => project.views.map(view => view.id))), arrived = new Set(), delivered = new Set();
   const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
-  let progress = { phase: 'waiting', message: '正在保存并接续所有工程…' }, targets = {}, targetVersion;
+  let progress = { phase: 'waiting', ...say('Saving and handing over all projects…', '正在保存并接续所有工程…') }, targets = {}, targetVersion;
   const result = async value => {
     // A failure is shown on the step that was running, even to a page that never saw it.
     const failedPhase = ['rolled-back', 'error'].includes(value.phase) ? progress.failedPhase ?? progress.phase : undefined;
@@ -878,7 +904,7 @@ export async function serveUpdate(request) {
       const url = new URL(req.url, `http://${authority}`), client = url.searchParams.get('client') ?? '';
       res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Content-Type-Options', 'nosniff');
       if (client && !expected.has(client)) { res.writeHead(404).end(); return; }
-      if (url.pathname === `/${token}`) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(progressPage(token, client, await studioTheme())); }
+      if (url.pathname === `/${token}`) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); const { theme, locale } = await studioPreferences(); res.end(progressPage(token, client, theme, locale)); }
       else if (url.pathname === `/${token}/status`) {
         if (expected.has(client)) arrived.add(client);
         if (targets[client]) delivered.add(client);
@@ -902,7 +928,7 @@ export async function serveUpdate(request) {
       if (Date.now() > arrivalDeadline) throw new Error('Some Studio tabs did not finish preparing. Return to those tabs and retry the update.');
       await pause(100);
     }
-    await result({ phase: 'installing', message: '工程已保存，正在安装更新…' });
+    await result({ phase: 'installing', ...say('Projects saved. Installing the update…', '工程已保存，正在安装更新…') });
     const drainDeadline = Date.now() + 10000;
     for (;;) {
       if (controller.signal.aborted) throw new Error('Update cancelled');
@@ -939,11 +965,11 @@ export async function serveUpdate(request) {
         if (coUpdate) {
           // The new CLI takes the DaVinci installation lease for its own transaction.
           await releaseGuard();
-          await result({ phase: 'installing', message: '正在同步更新达芬奇组件…' });
+          await result({ phase: 'installing', ...say('Updating the DaVinci component as well…', '正在同步更新达芬奇组件…') });
           await coUpdateBridge(binary, previousBinary, controller.signal); bridgeUpdated = true;
         }
         await run(binary, ['--internal-software-update-health'], { signal: controller.signal });
-        await result({ phase: 'reopening', message: '正在启动新版并重新打开工程…' });
+        await result({ phase: 'reopening', ...say('Starting the new version and reopening projects…', '正在启动新版并重新打开工程…') });
         try { reopened = await reopen(location.packageJson, projects, controller.signal); }
         catch (error) { await stopCandidate(); throw error; }
       } catch (error) {
@@ -957,7 +983,7 @@ export async function serveUpdate(request) {
     const oldBackup = await json(join(request.directory, 'previous.json')).catch(() => null);
     await atomicJson(join(request.directory, 'previous.json'), { backup }).catch(() => {});
     if (oldBackup?.backup && dirname(oldBackup.backup) === dirname(location.entry) && /^\.cli-previous-[\da-f-]+$/.test(oldBackup.backup.split(/[\\/]/).at(-1))) await rm(oldBackup.backup, { recursive: true, force: true }).catch(() => {});
-    await result({ phase: 'complete', message: `已更新到 ${prepared.version}，正在返回工程。`, installedVersion: prepared.version });
+    await result({ phase: 'complete', ...say(`Updated to ${prepared.version}. Returning to your project.`, `已更新到 ${prepared.version}，正在返回工程。`), installedVersion: prepared.version });
   } catch (error) {
     guard?.stdin.end();
     if (stopped) {
@@ -969,13 +995,13 @@ export async function serveUpdate(request) {
       } catch { /* Reopening below reports any remaining lock conflict. */ }
       try {
         if ((await json(location.packageJson)).version !== request.currentVersion) throw new Error('The original installation could not be restored');
-        targets = await reopen(location.packageJson, projects); await result({ phase: 'rolled-back', message: `更新未完成，已恢复原版本。${chineseMessage(error.message)}` });
+        targets = await reopen(location.packageJson, projects); await result({ phase: 'rolled-back', ...say(`The update did not finish; the previous version was restored. ${error.message}`, `更新未完成，已恢复原版本。${chineseMessage(error.message)}`) });
       }
-      catch (recovery) { await result({ phase: 'error', message: `更新未完成。${chineseMessage(error.message)}\n恢复工程失败：${chineseMessage(recovery.message)}\n请使用原安装方式修复 MotionHarness，工程文件仍保留。` }); }
+      catch (recovery) { await result({ phase: 'error', ...say(`The update did not finish. ${error.message}\nRestoring projects failed: ${recovery.message}\nRepair MotionHarness with your original install method; your project files are kept.`, `更新未完成。${chineseMessage(error.message)}\n恢复工程失败：${chineseMessage(recovery.message)}\n请使用原安装方式修复 MotionHarness，工程文件仍保留。`) }); }
     } else {
       await daemonRequest(request.daemon, '/daemon/software-update/abort').catch(() => {});
       for (const project of projects) for (const view of project.views) targets[view.id] = project.url + '#mh-resume=' + encodeURIComponent(JSON.stringify(view.state));
-      await result({ phase: 'error', message: `更新已暂缓：${chineseMessage(error.message)}` });
+      await result({ phase: 'error', ...say(`The update was postponed: ${error.message}`, `更新已暂缓：${chineseMessage(error.message)}`) });
     }
     if (!server) throw error;
   } finally {

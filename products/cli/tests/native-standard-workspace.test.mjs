@@ -157,7 +157,7 @@ test('Standard shares project chrome, switches and retains its theme and changes
   const after = await request('state');
   assert.equal(after.sourceHash,before.sourceHash);
   assert.equal(after.document.revision,before.document.revision);
-  assert.equal(after.uiPreferences.markerDefaultOnResolve,before.uiPreferences.markerDefaultOnResolve);
+  assert.equal(after.uiPreferences.theme,'light');
   await screenshot(page, 'desktop.png');
   const chooseLanguage = async (item, label) => {
     await page.locator('[data-slot="dropdown-menu-content"]').waitFor({state:'detached'});

@@ -246,6 +246,8 @@ mh hub cancel <submissionId>
 上传请求只带授权中的请求头，不带 CLI 凭据。默认继续轮询，在 stderr 逐行输出阶段变化，
 到 `pending_review`、`failed` 等终态（或 60 分钟）后在 stdout 输出结果和 `next` 提示；`--no-wait` 在受理后立即返回。
 中断等待不会取消服务端构建。`--template <templateId>` 为自己已有的模板提交新版本。
+
+从社区导入模板（Studio Home 或 `hub import`）时，工程的 `mh.json` 会记录来源：`"template": {"templateId", "versionId", "link", "sha256"}`。它随 Git 和 `.vmg` 一起迁移，只用于在 Studio Home 提示该模板的新版本，不影响预览和导出。此前导入的工程记录在本机 `.mh/template-origin.json`，仍会读取。
 审核仍由审核员在官网完成，CLI 凭据不能审核。未登录时返回 `login_required`。
 
 ## 生命周期

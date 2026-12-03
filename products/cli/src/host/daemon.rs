@@ -125,7 +125,18 @@ pub fn directory() -> Result<PathBuf> {
     Ok(state_directory()?.path)
 }
 
-/// Registration, port and project-entry records are rebuilt by a new daemon, so
+/// Recent projects and pins are the person's, so they outlive a rebuilt or
+/// temporary daemon directory. An explicitly isolated daemon keeps its own list.
+fn recent_projects_file(daemon_directory: &std::path::Path) -> PathBuf {
+    if std::env::var_os("MH_DAEMON_DIR").is_none() {
+        if let Ok(settings) = crate::platform::settings_directory() {
+            if files::private_directory(&settings).is_ok() { return settings.join("recent-projects.json"); }
+        }
+    }
+    daemon_directory.join("projects.json")
+}
+
+/// Registration and port records are rebuilt by a new daemon, so
 /// a sandboxed process may keep them in a temporary directory.
 pub fn state_directory() -> Result<crate::platform::StateDirectory> {
     crate::platform::state_directory("daemon", "MH_DAEMON_DIR", || {
@@ -682,7 +693,7 @@ pub async fn serve() -> Result<()> {
     // prior process never resumes tutorial practice or its stale static files.
     let practice=directory.join("tutorial");
     if practice.is_dir() { fs::remove_dir_all(practice).context("Clean up abandoned tutorial")?; }
-    *manager.entries.get_mut() = super::project_entries::ProjectEntries::load(directory.join("projects.json"))?;
+    *manager.entries.get_mut() = super::project_entries::ProjectEntries::load(recent_projects_file(&directory))?;
     let sessions = Arc::new(manager);
     let host_identity = crate::bridge::runtime_identity().ok();
     let daemon = Arc::new(Daemon {

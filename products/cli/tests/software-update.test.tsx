@@ -90,3 +90,24 @@ it('shows an indeterminate rail only while update work is in flight', async () =
   fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
   expect(screen.queryByRole('progressbar')).toBeNull();
 });
+
+it('opens a failed update once, records it at the host and shows it in the reader\'s language', async () => {
+  let acknowledged = false;
+  const failed = { ...ready, phase: 'ready', lastResult: { phase: 'error', message: 'The update was postponed: Busy', messageZh: '更新已暂缓：忙碌', finishedAt: 42 } } as SoftwareUpdateStatus;
+  const request = vi.fn(async (path: string, body?: { finishedAt?: number }) => {
+    if (path === 'software-update/acknowledge') { expect(body?.finishedAt).toBe(42); acknowledged = true; }
+    return { ...failed, lastResult: { ...failed.lastResult!, acknowledged } };
+  }) as unknown as StudioRequest;
+  const view = render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  expect((await screen.findByRole('alert')).textContent).toBe('更新已暂缓：忙碌');
+  await waitFor(() => expect(acknowledged).toBe(true));
+  setLocale('en');
+  expect((await screen.findByRole('alert')).textContent).toBe('The update was postponed: Busy');
+  view.unmount();
+  // Another browser sees the host's record and does not open the dialog again.
+  const before = (request as ReturnType<typeof vi.fn>).mock.calls.length;
+  render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="other"/>, { wrapper: StudioThemeProvider });
+  await waitFor(() => expect((request as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(before));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

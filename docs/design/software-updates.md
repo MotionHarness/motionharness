@@ -28,7 +28,7 @@ Windows 等待旧宿主退出和 exe 释放后移动安装目录，独立进程�
 
 ## 生命周期和本地数据
 
-更新设置按安装身份保存，不进入 `.vmg`、Checkpoint、作品文档或撤销历史。正式版默认使用 macOS 的 `~/Library/Application Support/mh/updates` 或 Windows 的 `%LOCALAPPDATA%\mh\updates`，以入口包路径摘要区分安装；可用绝对路径 `MH_SOFTWARE_UPDATE_DIR` 覆盖。源码开发默认使用仓库 `.tmp/software-updates`。日志、候选安装和开发验收资料均留在 `.tmp/`，不提交。
+自动检查、后台下载和自动安装三个开关属于用户，保存在用户设置目录的 `software-update.json`，换安装方式或 Node 版本后保留；更新源、下载候选和更新结果按安装身份保存。它们都不进入 `.vmg`、Checkpoint、作品文档或撤销历史。失败结果只提示一次：Studio 显示后调用 `POST software-update/acknowledge` 记录，其他浏览器不再重复弹出。正式版默认使用 macOS 的 `~/Library/Application Support/mh/updates` 或 Windows 的 `%LOCALAPPDATA%\mh\updates`，以入口包路径摘要区分安装；可用绝对路径 `MH_SOFTWARE_UPDATE_DIR` 覆盖。源码开发默认使用仓库 `.tmp/software-updates`。日志、候选安装和开发验收资料均留在 `.tmp/`，不提交。
 
 `GET software-update/status` 获取状态，`POST software-update/check` 显式检查，`POST software-update/preferences` 保存布尔偏好，`POST software-update/start` 排入独立的接续操作。开始请求断开不会取消已经准备的页面。`project-transition` 的 `prepare/resume` 是宿主视图生命周期操作，不经过编辑内核，不生成作品修改。
 

@@ -184,7 +184,7 @@ fn state_report() -> Vec<Value> {
         match std::env::var_os(variable) { Some(path) => Ok(path.into()), None => crate::platform::user_directory(purpose, unix) }
     };
     let probed: [(&str, &str, Result<std::path::PathBuf>); 4] = [
-        ("settings", "saving telemetry choices, agent hooks and publication drafts", crate::platform::settings_directory()),
+        ("settings", "saving Studio preferences (theme, language, shortcuts), recent projects, update choices, agent hooks and publication drafts", crate::platform::settings_directory()),
         ("telemetry", "queuing usage events (they are skipped)", user("MH_TELEMETRY_DATA_DIR", "telemetry", ".mh/telemetry")),
         ("auth", "mh auth login", user("MH_AUTH_DIR", "auth", ".mh/auth")),
         ("deviceAssets", "the device asset library", user("MH_DEVICE_LIBRARY_PATH", "device-assets", ".mh/device-assets")),

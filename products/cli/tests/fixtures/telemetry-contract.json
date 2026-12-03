@@ -207,7 +207,10 @@
     "daemon stop",
     "skill",
     "doctor",
-    "update"
+    "update",
+    "update channel",
+    "update channel set",
+    "update channel reset"
   ],
   "exportFormats": [
     "png",

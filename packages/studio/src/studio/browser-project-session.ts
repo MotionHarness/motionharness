@@ -5,14 +5,18 @@ import {
   KernelHistory, kernelBakeApply, kernelBakePlan, kernelComponentApply, kernelMutateWithReceipt,
   kernelRetainedAssets, kernelValidate, kernelValidateLibraryRemoval,
 } from '@motionharness/core/composition-kernel-host';
-import { readAudioLayout } from '@motionharness/project-format';
+import { readAudioLayout, type AudioLayout } from '@motionharness/project-format';
 import { createProjectSession, type ProjectContent, type ProjectSession, type ProjectState } from './project-session.js';
 import { createOperationTransport, StudioRequestError, type StudioRequest } from './transport.js';
 
-/** Browser-local persistence of one template version's work. The caller owns the key. */
+/** One template version's work kept in this browser: the document and, once the
+ * user has arranged them, the audio display rows. The store treats it as opaque. */
+export interface BrowserDraft { format: 'mh-browser-draft-1'; document: CompositionDocument; audioLayout?: AudioLayout }
+/** Browser-local persistence of one template version's work. The caller owns the key.
+ * `load` may also return a bare document saved by earlier versions. */
 export interface BrowserDraftStore {
   load(): Promise<unknown | undefined>;
-  save(document: CompositionDocument): Promise<void>;
+  save(draft: BrowserDraft): Promise<void>;
   clear(): Promise<void>;
 }
 export interface BrowserAuthoredInputs {
@@ -97,10 +101,15 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
   const known = new Map<string, string>();
   for (const reference of [...sources, ...kernelRetainedAssets(template, schema, sources)]) known.set(reference.$asset, reference.kind);
 
-  let document = template, draftDiscarded = false, draftRestored = false;
+  let document = template, draftDiscarded = false, draftRestored = false, audioLayout = initialState.audioLayout;
   if (drafts) {
     let draft: unknown;
     try { draft = await drafts.load(); } catch (error) { reportDraftError(error); }
+    if (draft && typeof draft === 'object' && (draft as Partial<BrowserDraft>).format === 'mh-browser-draft-1') {
+      // The rows only describe how sounds are shown; an unreadable layout keeps the document.
+      audioLayout = readAudioLayout((draft as BrowserDraft).audioLayout) ?? audioLayout;
+      draft = (draft as BrowserDraft).document;
+    }
     if (draft !== undefined && draft !== null) {
       try {
         if (typeof draft !== 'object' || Array.isArray(draft)) throw new Error('Draft is not a document');
@@ -119,8 +128,8 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
   let history = KernelHistory.create(), disposed = false;
   let state: BrowserProjectState = {
     ...initialState, document, assets: initialState.assets ?? [], history: initialState.history ?? { revision: 0, cursor: null, entries: [] },
-    sourceCurrent: true, preparing: false, export: null, uiPreferences: initialState.uiPreferences ?? { theme: 'dark', markerDefaultOnResolve: 'delete' },
-    draftDiscarded, draftRestored,
+    sourceCurrent: true, preparing: false, export: null, uiPreferences: initialState.uiPreferences ?? { theme: 'dark' },
+    draftDiscarded, draftRestored, ...(audioLayout ? { audioLayout } : {}),
   };
   const snapshot = (extra: Record<string, unknown> = {}): BrowserProjectState => {
     const { undoHistory, editHistory } = history.read();
@@ -134,7 +143,7 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     draftTimer = undefined;
     if (drafts && draftDirty) {
       draftDirty = false;
-      const value = state.document;
+      const value: BrowserDraft = { format: 'mh-browser-draft-1', document: state.document, ...(state.audioLayout ? { audioLayout: state.audioLayout } : {}) };
       draftChain = draftChain.then(async () => {
         if (new TextEncoder().encode(JSON.stringify(value)).length > maxDraftBytes) throw new Error('草稿超过大小上限，未保存到本浏览器');
         await drafts.save(structuredClone(value));
@@ -263,18 +272,19 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
       return { accepted: true } as T;
     }
     if (route === 'studio/audio-layout') {
-      // Display rows stay with this in-memory session, like its preferences.
+      // Display rows are saved with the draft, like the daemon keeps them beside the project.
       const layout = readAudioLayout(body);
       if (!layout) throw new StudioRequestError('Invalid audio layout', 409);
       state = { ...state, audioLayout: layout };
+      if (!options.readOnly) scheduleDraft();
       return structuredClone(layout) as T;
     }
     if (route === 'studio/preferences') {
       const next = { ...state.uiPreferences } as Input;
-      if (input.theme === undefined && input.markerDefaultOnResolve === undefined && input.previewPerformanceNoticeDismissed === undefined)
+      // Language and shortcuts stay in this browser's storage; the host never sees them.
+      if (input.theme === undefined && input.previewPerformanceNoticeDismissed === undefined && input.locale === undefined && input.shortcuts === undefined)
         throw new StudioRequestError('Specify a Studio preference to update', 409);
       if (input.theme !== undefined) { if (input.theme !== 'dark' && input.theme !== 'light') throw new StudioRequestError('Theme must be dark or light', 409); next.theme = input.theme; }
-      if (input.markerDefaultOnResolve !== undefined) { if (input.markerDefaultOnResolve !== 'keep' && input.markerDefaultOnResolve !== 'delete') throw new StudioRequestError('Marker default onResolve must be keep or delete', 409); next.markerDefaultOnResolve = input.markerDefaultOnResolve; }
       if (input.previewPerformanceNoticeDismissed !== undefined) {
         if (typeof input.previewPerformanceNoticeDismissed !== 'boolean') throw new StudioRequestError('Preview performance notice dismissal must be a boolean', 409);
         next.previewPerformanceNoticeDismissed = input.previewPerformanceNoticeDismissed;
@@ -301,7 +311,7 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     }
     history.clear();
     // Revisions only advance so every view accepts the restored document.
-    state = { ...state, document: { ...structuredClone(template), revision: state.document.revision + 1 }, draftDiscarded: false, draftRestored: false };
+    state = { ...state, audioLayout: structuredClone(initialState.audioLayout), document: { ...structuredClone(template), revision: state.document.revision + 1 }, draftDiscarded: false, draftRestored: false };
     return snapshot();
   });
 

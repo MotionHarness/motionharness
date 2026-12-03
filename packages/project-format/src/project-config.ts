@@ -10,6 +10,22 @@ export interface StandardConfig {
   duration: number;
   fps: number;
 }
+/** Written by `mh hub import`: which published template version the project came
+ * from. It travels with the project (git and .vmg) so Studio Home can offer newer
+ * versions of that template; nothing at runtime depends on it. */
+export interface TemplateOrigin {
+  templateId: string;
+  versionId: string;
+  link: string;
+  sha256?: string;
+}
+export function validateTemplateOrigin(value: unknown): asserts value is TemplateOrigin {
+  const origin = value as Record<string, unknown> | null;
+  if (!origin || typeof origin !== "object" || Array.isArray(origin)
+    || Object.keys(origin).some(key => !["templateId", "versionId", "link", "sha256"].includes(key))
+    || ["templateId", "versionId", "link"].some(key => typeof origin[key] !== "string" || !(origin[key] as string))
+    || origin.sha256 !== undefined && (typeof origin.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(origin.sha256))) throw new Error("template must record templateId, versionId and link");
+}
 export function projectType(config: unknown): ProjectType {
   if (!config || typeof config !== "object") throw new Error("Invalid mh.json");
   const value = config as Record<string, unknown>;
@@ -24,6 +40,7 @@ export function projectType(config: unknown): ProjectType {
 }
 export function validateProjectConfig(config: unknown): ProjectType {
   const type = projectType(config), value = config as Record<string, unknown>;
+  if (value.template !== undefined) validateTemplateOrigin(value.template);
   if (typeof value.entry !== "string" || !value.entry || value.entry.includes("\\") || value.entry.includes("\0") || value.entry.includes(":") || value.entry.replace(/^(\.\/)+/, "").split("/").some(part => !part || part === "." || part === "..") || /^[a-z]:/i.test(value.entry)) throw new Error("entry must be a project-relative file path");
   if (type === "standard") {
     for (const key of ["width", "height", "duration", "fps"]) {

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { sessionExportDismissal } from '../studio/export-dismissal.js';
 import type { StandardState } from '@motionharness/core/standard-viewport';
 import { ExportPanel } from '../studio/ExportPanel.js';
 import type { createExportTask } from '../studio/export-task.js';
@@ -13,11 +14,7 @@ export function StandardExportPanel({ state, runtime, urls, request, task, open,
   time: number; fail(error: unknown): void;
 }) {
   const capabilities = useLocalExportCapabilities(request);
-  const key = `mh.standard.export-dismissed:${urls.storageKey}`;
-  const dismissal = useMemo(() => ({
-    read: () => sessionStorage.getItem(key),
-    write: (id: string | null) => id ? sessionStorage.setItem(key, id) : sessionStorage.removeItem(key),
-  }), [key]);
+  const dismissal = useMemo(() => sessionExportDismissal(urls.storageKey), [urls.storageKey]);
   return <ExportPanel open={open} setOpen={setOpen} fileName={state.document.title ?? 'animation'}
     configuration={{ format:'mp4', settings: state.document.settings, time, capabilities,
       preview: state.sourceCurrent && runtime.capabilities.exportPreview

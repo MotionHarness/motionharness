@@ -24,9 +24,11 @@ export interface ProjectState {
   undoHistory?: { undo: number; redo: number };
   uiPreferences?: {
     theme: 'dark' | 'light';
-    /** Legacy host field; creation ignores it. */
-    markerDefaultOnResolve?: 'keep' | 'delete';
     markerAgentDecides?: boolean;
+    /** The person's language; null follows the browser. Browser-only Studio omits it. */
+    locale?: 'zh-CN' | 'en' | null;
+    /** Keyboard shortcut overrides by action id. Browser-only Studio omits it. */
+    shortcuts?: Record<string, string>;
     previewPerformanceNoticeDismissed?: boolean;
   };
   export?: StudioExport | null;

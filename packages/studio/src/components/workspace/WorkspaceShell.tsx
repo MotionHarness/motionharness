@@ -44,6 +44,8 @@ export interface WorkspaceLayout {
   timelineCollapsed: boolean;
   dockCollapsed: boolean;
   railExpanded: boolean;
+  /** The dock tab last opened; remembered with the sizes. */
+  dockTab?: DockTab;
 }
 const dockWidth = (width: number) => width <= 1180 ? 300 : 320;
 export const defaultWorkspaceLayout: WorkspaceLayout = {
@@ -198,7 +200,7 @@ export function WorkspaceShell({
           : 280,
       ...initialLayout,
     }),
-    [tab, setTab] = useState<DockTab>("notes"),
+    [tab, setTab] = useState<DockTab>(initialLayout?.dockTab ?? "notes"),
     [selectedTool, setSelectedTool] = useState("select"),
     [infoOpen, setInfoOpen] = useState(false),
     [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null);
@@ -292,6 +294,13 @@ export function WorkspaceShell({
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
+  // Only a tab the user picks is remembered; falling back to an available tab is not.
+  const chooseTab = (next: DockTab) => {
+    setTab(next);
+    const layout = { ...layoutRef.current, dockTab: next };
+    layoutRef.current = layout;
+    onLayoutChange?.(layout);
+  };
   const change = (patch: Partial<WorkspaceLayout>, commit = true) => {
     const next = { ...layoutRef.current, ...patch };
     layoutRef.current = next;
@@ -323,9 +332,9 @@ export function WorkspaceShell({
     // Standard has no settings panel: its facts open as a sheet.
     if (standard && next === "global") { setInfoOpen(true); return; }
     setPreviewFullscreen(false);
-    setTab(next);
+    if (commit) chooseTab(next); else setTab(next);
     if (compactDock) setCompactSettings(true);
-    else change({ dockCollapsed: false }, commit);
+    else change({ dockCollapsed: false, dockTab: next }, commit);
   };
   const nextQuickStart = () => {
     if (!quickStart || quickStart === "export") { finishQuickStart(); return; }
@@ -483,7 +492,7 @@ export function WorkspaceShell({
                 hidden={id === "controls" && !quickControls}
                 aria-pressed={activeTab === id}
                 title={text(label)}
-                onClick={() => setTab(id)}
+                onClick={() => chooseTab(id)}
               >
                 <span>{locale==="en"?english:text(label)}</span>
                 <small className="sr-only" lang={locale === "en" ? "zh-CN" : "en"}>{locale === "en" ? chineseTag : tag}</small>

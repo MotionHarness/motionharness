@@ -17,13 +17,14 @@ import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {getLocale,initializeBrowserI18n,setLocale,subscribeLocale,t} from '@motionharness/core/i18n';
+import {applyHostLocale,getLocale,initializeBrowserI18n,setLocale,subscribeLocale,t,type Locale} from '@motionharness/core/i18n';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
 import {StudioThemeProvider,StudioChrome} from '../lib/theme.js';
 import {StudioScopeProvider} from '../studio/scope.js';
 import {createDiscardInputConfirmation,DiscardInputDialog} from '../studio/discard-input-confirmation.js';
 import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
+import {readWorkspaceLayout,writeWorkspaceLayout} from '../studio/workspace-layout-storage.js';
 import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
 import {ProjectNamePanel} from '../components/history/ProjectNamePanel.js';
 import type {ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
@@ -39,6 +40,7 @@ import type {PlaybackOperation} from '../studio/playback.js';
 import {SceneTimeline,SceneMarkerLane} from './scene-timeline.js';
 import {TimelineView,type TimelineViewSource} from '../studio/TimelineView.js';
 import {useStudioShortcuts} from '../studio/useStudioShortcuts.js';
+import {applyHostShortcuts} from '../studio/shortcut-bindings.js';
 import {useStandardAudioEditor,type StandardAudioEditor} from './useAudioEditor.js';
 import {StandardAudioControls} from './AudioControls.js';
 import {useStandardTimelineAudio,type StandardTimelineAudio} from './useTimelineAudio.js';
@@ -166,11 +168,20 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   let interactions:ReturnType<typeof useStandardDialogs>|undefined;
   let audioSaving=false;
   const changeTheme=(theme:'dark'|'light')=>actions.preferences({theme}).catch(actions.fail);
+  // The language is the person's; a host keeps it with the theme, a browser-only Studio in this browser.
+  const changeLocale=(locale:Locale)=>{setLocale(locale);actions.preferences({locale}).catch(actions.fail);};
   function Application() {
     const view=useSyncExternalStore(subscribe,read,read);
     const locale=useSyncExternalStore(subscribeLocale,getLocale,getLocale);
     const scope=useRef<HTMLElement|null>(container);
-    return <StudioScopeProvider root={scope}><StudioI18nProvider locale={locale} onLocaleChange={setLocale}>
+    const hostLocale=view.state.uiPreferences?.locale;
+    useEffect(()=>{applyHostLocale(hostLocale);},[hostLocale]);
+    const hostShortcuts=JSON.stringify(view.state.uiPreferences?.shortcuts??null);
+    useEffect(()=>{
+      const saved=view.state.uiPreferences?.shortcuts;
+      if(saved!==undefined)applyHostShortcuts(saved,next=>{void actions.preferences({shortcuts:next}).catch(actions.fail);});
+    },[hostShortcuts]);
+    return <StudioScopeProvider root={scope}><StudioI18nProvider locale={locale} onLocaleChange={changeLocale}>
       <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><StudioFeaturesProvider value={actions.features}><Workspace view={view}/></StudioFeaturesProvider><DiscardInputDialog confirmation={discardInput}/></StudioThemeProvider>
     </StudioI18nProvider></StudioScopeProvider>;
   }
@@ -270,6 +281,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const tone=complete?'ok':view.save.phase==='saving'?'busy':'warn';
     const canExportProject=features.projectFiles&&!actions.managedTutorial;
     const [projectPacking,setProjectPacking]=useState(false);
+    const [storedLayout]=useState(()=>readWorkspaceLayout('standard'));
     const packing=useRef(false);
     const saveProject=async()=>{
      if(packing.current)return null;
@@ -298,7 +310,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
       editor={splitMarker?{id:splitMarker.id,close:dialogs.closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={dialogs.types} revision={state.document.revision} locked={locked} creation={dialogs.marker.markerCreation} registerSave={dialogs.marker.registerMarkerSave} select={time=>actions.playback({type:'seek',time})} close={close} command={actions.command} {...dialogs.access}/>} : undefined}
-    ><AiMarkerProvider agentHook={!actions.managedTutorial} value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" title={state.document.title??'MotionHarness'}
+    ><AiMarkerProvider agentHook={!actions.managedTutorial} value={features.agent?dialogs.aiMarkers:{...dialogs.aiMarkers,request:undefined}} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={timelineSource} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listStandardMarkerData(editStandardMarkers(state.document,state.schema,[{id:draft.id,start:draft.start,end:draft.end??null}]),state.schema).markers.find(marker=>marker.id===draft.id):undefined}><CanvasOverlay view={view} dialogs={dialogs}/><WorkspaceShell projectType="standard" initialLayout={storedLayout} onLayoutChange={layout=>writeWorkspaceLayout('standard',layout)} title={state.document.title??'MotionHarness'}
       hostVersion={document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content}
       hostActions={<>{actions.telemetry&&<TelemetryControls controller={actions.telemetry}/>}{actions.hostActions}</>}
       acknowledgeWelcome={actions.acknowledgeWelcome} managedTutorial={actions.managedTutorial} onStartQuickStart={actions.onStartQuickStart} topbarActions={actions.topbarActions}

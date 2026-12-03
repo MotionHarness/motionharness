@@ -2,9 +2,9 @@ import { DavinciExportActions, type BridgePendingStorage } from './bridge-export
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
-import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
+import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, type Locale } from '@motionharness/core/i18n';
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
-import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, createDiscardInputConfirmation, DiscardInputDialog } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, createDiscardInputConfirmation, DiscardInputDialog, sessionExportDismissal } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
 import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
@@ -26,6 +26,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
   let activeStudio: StudioHandle | null = null;
   const projectIdentity = stableEntry?.split('/').at(-1) ?? base;
   const restoreKey = 'mh-project-recovery:' + projectIdentity;
+  const exportDismissal = sessionExportDismissal(projectIdentity);
   type ViewState = Pick<StudioContext, 'playback' | 'viewport' | 'selection' | 'timeline'>;
   let restored: ViewState | undefined;
   try { const value = sessionStorage.getItem(restoreKey); if (value) restored = JSON.parse(value); sessionStorage.removeItem(restoreKey); } catch { /* Optional view restoration. */ }
@@ -67,6 +68,8 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
   };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
+  // The language is the person's, saved with the theme; this tab switches at once.
+  const saveLocale=(locale:Locale)=>{setLocale(locale);void project.request('studio/preferences',{locale}).then(()=>project.refresh()).catch(()=>{});};
   const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial');
   const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
     const result=await project.request<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
@@ -101,12 +104,14 @@ export async function mountCompositionHost(options: { composition: Composition<a
         history.replaceState(null, '', state.projectEntry + '/' + location.search + location.hash);
     }, [state?.projectEntry]);
     const theme=state?.uiPreferences?.theme;
+    const hostLocale=state?.uiPreferences?.locale;
+    useEffect(()=>{applyHostLocale(hostLocale);},[hostLocale]);
     const publish=publishProject?()=>publishProject(async()=>{
       if(!studio.current)throw new Error(locale==='en'?'Studio is still opening.':'Studio 正在打开。');
       await studio.current.prepareProjectArchive();
     }):undefined;
     return <>
-      <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={setLocale}
+      <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={saveLocale}
         acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} openingAnimation={openingAnimation} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
         topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}
           cloudReview={cloudReviewer ? () => cloudReviewer(async()=>{await studio.current?.prepareProjectArchive();}) : undefined}/>}
@@ -138,7 +143,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
         projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked}
           save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })}
           publish={publish}/>}
-        exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
+        exportDismissal={exportDismissal}
         />
       <StudioThemeProvider theme={theme} persist={false}>
         <DiscardInputDialog confirmation={discardInput}/>

@@ -935,4 +935,10 @@ export const hostErrorMessages = {
   "模板画布尺寸无效（{0}x{1}）": "Invalid template canvas dimensions ({0}x{1})",
   "会话接口无效": "Invalid session API",
   "本地服务地址无效": "Invalid daemon address",
+  "mh.json 无效": "Invalid mh.json",
+  "模板来源必须记录 templateId、versionId 和 link": "template must record templateId, versionId and link",
+  "请指定界面语言": "Specify a language",
+  "界面语言只能是 zh-CN、en 或 null": "Language must be zh-CN, en or null",
+  "键盘快捷键最多 64 项，每项需把操作 ID 对应到一个按键组合": "Keyboard shortcuts must map at most 64 action IDs to key chords",
+  "请指定已显示的更新结果": "Specify which update result was shown",
 } as const;

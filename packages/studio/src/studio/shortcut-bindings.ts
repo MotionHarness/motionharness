@@ -95,7 +95,30 @@ const defaults: Overrides = {};
 let cached: Overrides = defaults, lastStored: string | null | undefined;
 const listeners = new Set<() => void>();
 
+// A local host keeps shortcuts with the person's other settings; a browser-only
+// Studio keeps them in this browser. Once a host answers, storage is not read.
+let host: ((next: Overrides) => void) | undefined;
+
+function validBindings(saved: unknown): Overrides {
+  const next: Partial<Record<StudioShortcutId, string>> = {};
+  for (const id of ids) {
+    const chord = (saved as Record<string, unknown> | null | undefined)?.[id];
+    if (typeof chord === 'string') next[id] = chord;
+  }
+  return ids.some(id => next[id] !== undefined && shortcutIssue(id, next[id], next)) ? defaults : next;
+}
+
+/** Adopts the host's saved shortcuts and sends later changes to it. */
+export function applyHostShortcuts(saved: unknown, save: (next: Overrides) => void) {
+  host = save;
+  const next = validBindings(saved);
+  if (JSON.stringify(next) === JSON.stringify(cached)) return;
+  cached = next;
+  notify();
+}
+
 function readBindings(): Overrides {
+  if (host) return cached;
   // Studio projects share one browser origin. Keep this outside project data.
   let raw: string | null;
   try { raw = localStorage.getItem(preference); }
@@ -104,10 +127,7 @@ function readBindings(): Overrides {
   lastStored = raw;
   try {
     if (raw === null) return cached = defaults;
-    const saved = JSON.parse(raw);
-    const next: Partial<Record<StudioShortcutId, string>> = {};
-    for (const id of ids) if (typeof saved?.[id] === 'string') next[id] = saved[id];
-    cached = ids.some(id => next[id] !== undefined && shortcutIssue(id, next[id], next)) ? defaults : next;
+    cached = validBindings(JSON.parse(raw));
   } catch { cached = defaults; }
   return cached;
 }
@@ -127,6 +147,7 @@ const serverBindings = () => defaults;
 export const useStudioShortcutBindings = () => useSyncExternalStore(subscribe, readBindings, serverBindings);
 
 function saveBindings(next: Overrides) {
+  if (host) { cached = next; notify(); host(next); return; }
   try {
     const raw = Object.keys(next).length ? JSON.stringify(next) : null;
     if (raw === null) localStorage.removeItem(preference);

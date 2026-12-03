@@ -65,6 +65,7 @@ impl Manager {
                 include_str!("../../../../../packages/studio/src/styles/recovery.css"),
             )).replace("<!-- STUDIO_BRAND_LOCKUP -->", include_str!("../../../../../packages/studio/src/styles/recovery-brand.html"))
                 .replace("STUDIO_THEME", prefs["theme"].as_str().unwrap_or("dark"))
+                .replace("STUDIO_LOCALE", prefs["locale"].as_str().unwrap_or(""))
                 .replace("STUDIO_PAGE_ID", &uuid::Uuid::new_v4().to_string())
                 .replace("STUDIO_HOME_URL", &home_url);
             return Ok(content("text/html", html.into_bytes()));
