@@ -1,4 +1,4 @@
-import {useCallback, useState} from 'react';
+import {useCallback, useRef, useState} from 'react';
 import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
@@ -197,7 +197,17 @@ export function DetailPage({client, templateId, versionId, account, renderMeta, 
   renderFooter?: DetailExtension;
 }) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
+  // Only remount Detail when the settled account actually changes; resolving initial undefined -> ready keeps the page steady.
+  const accountIdentity = account === undefined ? undefined : JSON.stringify([account?.userId ?? null, account?.identityKey ?? null]);
+  const settledAccount = useRef<string | undefined>(accountIdentity);
+  const accountEpoch = useRef(0);
+  if (accountIdentity !== undefined) {
+    if (settledAccount.current !== undefined && settledAccount.current !== accountIdentity) {
+      accountEpoch.current += 1;
+    }
+    settledAccount.current = accountIdentity;
+  }
   if (resource.kind === 'loading') return <Loading/>;
   if (resource.kind === 'error') return <ErrorNotice error={resource.error} retry={reload}/>;
-  return <Detail key={JSON.stringify([resource.value.versionId, account?.userId ?? null, account?.identityKey ?? null])} client={client} template={resource.value} account={account} renderMeta={renderMeta} renderSecondary={renderSecondary} renderExtra={renderExtra} renderFooter={renderFooter} refresh={reload}/>;
+  return <Detail key={`${resource.value.versionId}:${accountEpoch.current}`} client={client} template={resource.value} account={account} renderMeta={renderMeta} renderSecondary={renderSecondary} renderExtra={renderExtra} renderFooter={renderFooter} refresh={reload}/>;
 }

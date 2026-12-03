@@ -57,17 +57,22 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
   const home = useResource(useCallback((signal: AbortSignal) => client.home({signal}), [client]));
   const catalog = useResource(useCallback((signal: AbortSignal) => client.catalog({
     projectType: query.projectType, purpose: query.purpose, styles: query.styles.length ? query.styles : undefined, sort: query.sort, featured: query.featuredOnly || undefined, q: query.q, cursor: query.cursor, signal,
-  }), [client, query]));
+  }), [client, query]), false, true);
 
+  function scrollToCatalog() {
+    catalogRef.current?.scrollIntoView?.({behavior: 'smooth', block: 'start'});
+  }
   function update(patch: Partial<CatalogQuery>, scroll = false) {
     setPrevious([]);
     setQuery(current => { const next = {...current, ...patch, cursor: undefined}; queryToUrl(next); return next; });
-    if (scroll) catalogRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+    if (scroll) scrollToCatalog();
   }
 
   return <>
     <CommunityHeading/>
     {afterHeading}
+    {/* Wait for the initial home response so trending, picks and facet counts appear once instead of pushing the catalog down. */}
+    {home.resource.kind === 'loading' ? <Loading/> : <>
     {/* if the front page cannot load, its sections stay hidden: the catalog below reports the service state once */}
     {home.resource.kind === 'ready' && <>
       {home.resource.value.weeklyHot.length > 0 && <section className="hub-home-section" aria-labelledby="hub-weekly-hot-heading">
@@ -124,17 +129,19 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
       {catalog.resource.kind === 'error' && <ErrorNotice error={catalog.resource.error} retry={catalog.reload}/>}
       {catalog.resource.kind === 'ready' && (() => {
         const {items, nextCursor} = catalog.resource.value;
+        const refreshing = Boolean(catalog.resource.refreshing);
         return <>
           {items.length === 0
             ? <Empty title={t(filtered ? '没有找到符合条件的模板' : '还没有公开模板')}><p>{t('试试其他关键词，或投稿你的第一个作品。')}</p></Empty>
-            : <div className="hub-grid">{items.map(item => <TemplateTile key={item.versionId} template={item}/>)}</div>}
+            : <div className={refreshing ? 'hub-grid hub-grid--refreshing' : 'hub-grid'} aria-busy={refreshing || undefined}>{items.map(item => <TemplateTile key={item.versionId} template={item}/>)}</div>}
           {(previous.length > 0 || nextCursor) && <nav className="hub-pagination" aria-label={t('模板分页')}>
-            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-previous" className="hub-button" disabled={!previous.length} onClick={() => {setQuery({...query, cursor: previous.at(-1)}); setPrevious(previous.slice(0, -1));}}><ArrowLeft size={14}/>{t('上一页')}</Button>
-            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-next" className="hub-button" disabled={!nextCursor} onClick={() => {if (nextCursor) {setPrevious([...previous, query.cursor]); setQuery({...query, cursor: nextCursor});}}}>{t('下一页')}<ArrowRight size={14}/></Button>
+            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-previous" className="hub-button" disabled={!previous.length || refreshing} onClick={() => {setQuery({...query, cursor: previous.at(-1)}); setPrevious(previous.slice(0, -1)); scrollToCatalog();}}><ArrowLeft size={14}/>{t('上一页')}</Button>
+            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-next" className="hub-button" disabled={!nextCursor || refreshing} onClick={() => {if (nextCursor) {setPrevious([...previous, query.cursor]); setQuery({...query, cursor: nextCursor}); scrollToCatalog();}}}>{t('下一页')}<ArrowRight size={14}/></Button>
           </nav>}
         </>;
       })()}
     </section>
+    </>}
   </>;
 }
 

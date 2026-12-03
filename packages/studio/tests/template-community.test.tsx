@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
+import {CatalogPage, CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type TemplateDetail} from '../src/template-community/index.js';
 
 const detail: TemplateDetail = {
   id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 2, title: 'Motion sample', author: '', description: '',
@@ -164,4 +164,54 @@ it('displays favoriteCount in accessible label and updates count optimistically 
   await screen.findByRole('button', {name: '取消收藏 (3)'});
   fireEvent.click(screen.getByRole('button', {name: '取消收藏 (3)'}));
   await screen.findByRole('button', {name: '收藏模板 (2)'});
+});
+
+it('keeps Detail mounted when the initial session resolves from undefined, and remounts only when the account changes', async () => {
+  const client = {
+    template: vi.fn(async () => detail),
+    catalog: vi.fn(async () => ({items: [], nextCursor: null})),
+    favorites: vi.fn(async () => ({userId: 'same', items: [], unavailableTemplateIds: []})),
+  } as unknown as CommunityClient;
+  const view = (account: DetailAccount) => <CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} versionId={detail.versionId} account={account}/>
+  </CommunityProvider>;
+  const {rerender} = render(view(undefined));
+  const headingBefore = await screen.findByRole('heading', {name: 'Motion sample'});
+
+  rerender(view({userId: 'same', identityKey: 'k1'}));
+  await vi.waitFor(() => expect(client.favorites).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('heading', {name: 'Motion sample'})).toBe(headingBefore);
+  expect(client.template).toHaveBeenCalledTimes(1);
+
+  rerender(view({userId: 'other', identityKey: 'k2'}));
+  expect(screen.getByRole('heading', {name: 'Motion sample'})).not.toBe(headingBefore);
+});
+
+it('waits for home before showing catalog sections and keeps previous cards while filters refresh', async () => {
+  let resolveHome!: (value: {weeklyHot: TemplateDetail[]; featured: TemplateDetail[]; hasMoreFeatured: boolean}) => void;
+  let resolveSecondCatalog!: (value: {items: TemplateDetail[]; nextCursor: string | null}) => void;
+  const home = vi.fn(() => new Promise<{weeklyHot: TemplateDetail[]; featured: TemplateDetail[]; hasMoreFeatured: boolean}>(resolve => { resolveHome = resolve; }));
+  const catalog = vi.fn()
+    .mockResolvedValueOnce({items: [detail], nextCursor: null})
+    .mockImplementationOnce(() => new Promise<{items: TemplateDetail[]; nextCursor: string | null}>(resolve => { resolveSecondCatalog = resolve; }));
+  const client = {home, catalog} as unknown as CommunityClient;
+
+  render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <CatalogPage client={client}/>
+  </CommunityProvider>);
+  expect(screen.getByRole('status').textContent).toContain('正在加载模板');
+  expect(screen.queryByRole('heading', {name: '最新投稿'})).toBeNull();
+
+  await act(async () => resolveHome({weeklyHot: [], featured: [], hasMoreFeatured: false}));
+  await screen.findByRole('heading', {name: '最新投稿'});
+  expect(screen.getByText('Motion sample')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', {name: 'Pro'}));
+  await vi.waitFor(() => expect(catalog).toHaveBeenCalledTimes(2));
+  expect(screen.getByText('Motion sample')).toBeTruthy();
+  expect(document.querySelector('.hub-grid--refreshing')).not.toBeNull();
+
+  await act(async () => resolveSecondCatalog({items: [{...detail, id: 'Lm4kP2qa', versionId: 'P2qaR9ip', title: 'Pro sample', projectType: 'pro'}], nextCursor: null}));
+  await screen.findByText('Pro sample');
+  expect(document.querySelector('.hub-grid--refreshing')).toBeNull();
 });

@@ -2,27 +2,32 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {OperationKeys} from './model.js';
 
 export type Resource<T> = {kind: 'loading'} | {kind: 'error'; error: unknown}
-  | {kind: 'ready'; value: T; pollError: unknown | null};
+  | {kind: 'ready'; value: T; pollError: unknown | null; refreshing?: boolean};
 
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, poll = false) {
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, poll = false, keepPrevious = false) {
   const [resource, setResource] = useState<Resource<T>>({kind: 'loading'});
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setResource({kind: 'loading'});
-    const refresh = async () => {
+    setResource(current => keepPrevious && current.kind === 'ready' ? {...current, refreshing: true, pollError: null} : {kind: 'loading'});
+    const refresh = async (initial: boolean) => {
       try {
         const value = await load(controller.signal);
-        if (!controller.signal.aborted) setResource({kind: 'ready', value, pollError: null});
+        if (!controller.signal.aborted) setResource({kind: 'ready', value, pollError: null, refreshing: false});
       } catch (error) {
-        if (!controller.signal.aborted) setResource(current => current.kind === 'ready' ? {...current, pollError: error} : {kind: 'error', error});
+        if (!controller.signal.aborted) setResource(current => {
+          if (current.kind === 'ready') {
+            return initial && keepPrevious ? {kind: 'error', error} : {...current, pollError: error, refreshing: false};
+          }
+          return {kind: 'error', error};
+        });
       }
-      if (poll && !controller.signal.aborted) timer = setTimeout(() => void refresh(), 5000);
+      if (poll && !controller.signal.aborted) timer = setTimeout(() => void refresh(false), 5000);
     };
-    void refresh();
+    void refresh(true);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [load, poll, generation]);
+  }, [load, poll, keepPrevious, generation]);
   return {resource, reload: useCallback(() => setGeneration(value => value + 1), [])};
 }
 

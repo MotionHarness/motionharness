@@ -98,7 +98,8 @@
 .hub-search svg { position: absolute; inset-inline-start: 10px; inset-block-start: 50%; translate: 0 -50%; z-index: 1; pointer-events: none; }
 .hub-search input { width: clamp(150px, 18vw, 250px); padding-inline-start: 32px; }
 
-.hub-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.65vw, 22px); align-items: stretch; }
+.hub-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.65vw, 22px); align-items: stretch; transition: opacity .15s ease; }
+.hub-grid--refreshing { opacity: .55; }
 .hub-template-tile { min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--hub-line); border-radius: var(--mh-ui-frame-radius); background: var(--hub-panel); }
 .hub-template-tile:focus-within, .hub-template-tile:hover { border-color: var(--hub-edge); }
 .hub-template-card { display: flex; flex-direction: column; flex: 1; min-width: 0; border-radius: inherit; outline-offset: 3px; }
@@ -417,7 +418,7 @@
 .hub-style-option{display:inline-flex;align-items:center;gap:5px;font-size:13px}
 .hub-facet-count{margin-left:5px;color:var(--hub-quiet);font:11px/1 var(--hub-mono)}
 .hub-catalog-tool-groups{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-.hub-featured-badge{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid #ff8a3d55;border-radius:4px;background:#121315cc;backdrop-filter:blur(6px);color:var(--hub-accent-hot);font-size:11px;font-weight:550;line-height:1.2}
+.hub-featured-badge{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid #ff8a3d55;border-radius:4px;background:#121315e6;color:var(--hub-accent-hot);font-size:11px;font-weight:550;line-height:1.2}
 .hub-card-category{display:inline-flex;align-items:center;flex:none;padding:2px 6px;border:1px solid var(--hub-line);border-radius:4px;background:var(--hub-well);color:var(--hub-quiet);font-size:11px;line-height:1.35}
 .hub-card-favorites{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--hub-quiet);font:11px/1.3 var(--hub-mono)}
 .hub-card-favorites svg{color:var(--hub-accent-hot)}
