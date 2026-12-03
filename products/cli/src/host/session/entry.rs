@@ -55,7 +55,7 @@ impl Manager {
             use super::super::daemon::network::StudioAddress;
             let origin = StudioAddress::origin(&request, &self.origin);
             let home_url = self.home_url_at(&origin);
-            let prefs = read_studio_preferences(&root);
+            let prefs = super::user_preferences::read();
             let html = include_str!("../project-entry.html").replace("/* STUDIO_RECOVERY_STYLES */", concat!(
                 include_str!("../../../../../packages/studio/src/styles/tokens.css"), "\n",
                 include_str!("../../../../../packages/ui/src/styles/tokens.css"), "\n",

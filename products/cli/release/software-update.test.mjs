@@ -4,13 +4,14 @@ import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { compatible, coUpdateBridge, restoreBridge } from './software-update.mjs';
-import { PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, treeHash } from './software-update.mjs';
+import { PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, studioTheme, treeHash } from './software-update.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
@@ -145,7 +146,7 @@ test('the update progress page is self-contained and maps each update phase to i
     { phase: 'reopening', message: '正在启动新版并重新打开工程…', attemptedVersion: '0.8.4', fromVersion: '0.8.3' },
     { phase: 'complete', message: '已更新到 0.8.4，正在返回工程。', attemptedVersion: '0.8.4', installedVersion: '0.8.4', fromVersion: '0.8.3', redirect: 'http://127.0.0.1:4000/#mh-resume=x' },
   ]);
-  assert.match(html, /^<!doctype html><html lang="zh-CN">/);
+  assert.match(html, /^<!doctype html><html lang="zh-CN" data-theme="dark">/);
   assert.doesNotMatch(html, /\b(?:src|href|action|srcset)=|url\(|@import|https?:\/\//i, 'no external resources');
   assert.match(html, /role="status"/); assert.match(html, /role="progressbar"/);
   assert(requests.every(url => url === `/${token}/status?client=${encodeURIComponent('tab-"a')}`));
@@ -168,6 +169,22 @@ test('the update progress page carries the shared loading ball unchanged and fra
   assert(html.includes(createNetworkBall.toString()), 'the inline ball is byte-identical to @motionharness/ui/network-ball');
   assert.match(html, /<canvas id="ball"/); assert.match(html, /main::after\{[^}]*mask:/);
   assert.doesNotMatch(html, /@keyframes sweep/, 'only the ball moves');
+});
+
+test('the update progress page follows the user-level Studio theme, dark unless set to light', async () => {
+  const settings = await mkdtemp(join(tmpdir(), 'mh-theme-'));
+  try {
+    assert.equal(await studioTheme({ MH_SETTINGS_DIR: settings }), 'dark', 'no setting yet');
+    await writeFile(join(settings, 'studio-preferences.json'), JSON.stringify({ version: 1, theme: 'light' }));
+    assert.equal(await studioTheme({ MH_SETTINGS_DIR: settings }), 'light');
+    await writeFile(join(settings, 'studio-preferences.json'), '{broken');
+    assert.equal(await studioTheme({ MH_SETTINGS_DIR: settings }), 'dark');
+  } finally { await rm(settings, { recursive: true, force: true }); }
+  const dark = progressPage('a'.repeat(64), 'tab'), light = progressPage('a'.repeat(64), 'tab', 'light');
+  assert.match(dark, /<html lang="zh-CN" data-theme="dark">/); assert.match(light, /<html lang="zh-CN" data-theme="light">/);
+  assert.match(light, /html\[data-theme=light\]\{color-scheme:light;/);
+  assert.doesNotMatch(dark, /prefers-color-scheme/, 'the system appearance no longer decides');
+  assert.match(progressPage('a'.repeat(64), 'tab', '"><script>'), /data-theme="dark"/);
 });
 
 test('the update progress page stops on failures, retries dropped requests and lets the user reconnect', async () => {

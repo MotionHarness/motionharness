@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { homedir } from 'node:os';
 
 const RELEASE_REPOSITORY = '__MH_RELEASE_REPOSITORY__';
 const PACKAGE = '@motionharness/cli';
@@ -455,7 +456,7 @@ export const PROGRESS_STEPS = ['保存工程', '安装更新', '重新打开工�
 export const PROGRESS_PHASE_STEP = { waiting: 0, installing: 1, reopening: 2, complete: 3 };
 const PROGRESS_STYLE = `
 :root{color-scheme:dark;--bg:#121315;--panel:#1d1e21;--ink:#e8e8e6;--muted:#a5a6aa;--dim:#7f8085;--line:rgb(255 255 255/.075);--corner:#ffffff59;--track:rgb(255 255 255/.08);--orange:#ff6a1a;--orange-hot:#ff8a3d;--glow:rgb(255 106 26/.5);--danger:#ff6a5c;--ok:#4fd18b;--box:rgb(255 255 255/.03);--ease:cubic-bezier(.2,.8,.2,1);--sans:"PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace}
-@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#e6e7e9;--panel:#fff;--ink:#24262a;--muted:#555a61;--dim:#8a8d92;--line:rgb(30 34 40/.13);--corner:#14141973;--track:rgb(30 34 40/.08);--orange:#e8621d;--orange-hot:#f47720;--glow:rgb(232 98 29/.3);--danger:#aa392d;--ok:#23955a;--box:rgb(30 34 40/.03)}}
+html[data-theme=light]{color-scheme:light;--bg:#e6e7e9;--panel:#fff;--ink:#24262a;--muted:#555a61;--dim:#8a8d92;--line:rgb(30 34 40/.13);--corner:#14141973;--track:rgb(30 34 40/.08);--orange:#e8621d;--orange-hot:#f47720;--glow:rgb(232 98 29/.3);--danger:#aa392d;--ok:#23955a;--box:rgb(30 34 40/.03)}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 20px;background:var(--bg);color:var(--ink);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 main{position:relative;width:100%;max-width:440px;display:grid;gap:22px;padding:28px 32px 26px;border:1px solid var(--line);background:var(--panel)}
@@ -518,8 +519,8 @@ const names=${JSON.stringify(PROGRESS_STEPS)},steps=${JSON.stringify(PROGRESS_PH
 const $=id=>document.getElementById(id),main=document.querySelector('main'),rail=$('rail'),alertBox=$('alert');
 let stopped=false,step=0,ball,moving=false;
 try{
-  const light=matchMedia('(prefers-color-scheme: light)');
-  ball=createNetworkBall($('ball'),{flight:$('flight'),radius:.3,daylight:()=>light.matches,target:kind=>kind==='opening'?$('caret'):$('bang')});
+  const light=document.documentElement.dataset.theme==='light';
+  ball=createNetworkBall($('ball'),{flight:$('flight'),radius:.3,daylight:()=>light,target:kind=>kind==='opening'?$('caret'):$('bang')});
   ball.update('loading',false,false);moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 }catch{ball=undefined}
 function show(s){
@@ -550,10 +551,17 @@ if(s.redirect){render(s);leave(s.redirect,s.phase==='complete');return}
 render(s);if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true;return}setTimeout(poll,500)}
 $('retry').onclick=()=>{if(!lost){location.reload();return}lost=false;stopped=false;misses=0;$('retry').hidden=true;render({phase:'waiting',message:'正在重新连接更新进程…'});poll()};poll();
 `;
-export function progressPage(token, client) {
+/** The Studio theme is one user-level choice (settings directory); dark unless set to light. */
+export async function studioTheme(env = process.env) {
+  try {
+    const directory = env.MH_SETTINGS_DIR || (process.platform === 'win32' ? join(env.LOCALAPPDATA ?? '', 'mh', 'settings') : join(homedir(), '.config/mh'));
+    return JSON.parse(await readFile(join(directory, 'studio-preferences.json'), 'utf8')).theme === 'light' ? 'light' : 'dark';
+  } catch { return 'dark'; }
+}
+export function progressPage(token, client, theme = 'dark') {
   const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)};` + createNetworkBall.toString() + PROGRESS_SCRIPT;
   const steps = PROGRESS_STEPS.map((name, index) => `<li data-state="${index ? 'pending' : 'current'}"><i aria-hidden="true"></i>${name}</li>`).join('');
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MotionHarness 软件更新</title><style>${PROGRESS_STYLE}</style>`
+  return `<!doctype html><html lang="zh-CN" data-theme="${theme === 'light' ? 'light' : 'dark'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MotionHarness 软件更新</title><style>${PROGRESS_STYLE}</style>`
     + `<main data-phase="connecting"><div class="orb" aria-hidden="true"><canvas id="ball" data-motion="idle"></canvas><i class="caret" id="caret"></i><i class="flight" id="flight" hidden></i><span class="bang" id="bang"></span></div>`
     + `<header><h1 id="title">正在更新</h1><p class="version" id="version"></p></header>`
     + `<div class="progress"><ol class="steps" id="steps" aria-label="更新步骤">${steps}</ol>`
@@ -870,7 +878,7 @@ export async function serveUpdate(request) {
       const url = new URL(req.url, `http://${authority}`), client = url.searchParams.get('client') ?? '';
       res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Content-Type-Options', 'nosniff');
       if (client && !expected.has(client)) { res.writeHead(404).end(); return; }
-      if (url.pathname === `/${token}`) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(progressPage(token, client)); }
+      if (url.pathname === `/${token}`) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(progressPage(token, client, await studioTheme())); }
       else if (url.pathname === `/${token}/status`) {
         if (expected.has(client)) arrived.add(client);
         if (targets[client]) delivered.add(client);

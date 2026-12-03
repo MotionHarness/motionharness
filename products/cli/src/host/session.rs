@@ -23,6 +23,7 @@ mod standard_audio;
 mod standard_preview;
 mod studio_control;
 pub(crate) mod studio_welcome;
+pub(crate) mod user_preferences;
 mod home;
 #[cfg(feature = "auth")]
 mod publication;
@@ -318,46 +319,44 @@ pub struct Session {
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
     changes: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<()>>>,
 }
+/// Project policy only; theme and other personal choices live in user_preferences.
 fn studio_preferences(stored: &Value) -> Value {
     if stored["version"] != 1 {
-        return json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false});
+        return json!({"markerDefaultOnResolve":"delete"});
     }
     json!({
-        "theme":stored["theme"].as_str().filter(|value| matches!(*value,"dark" | "light")).unwrap_or("dark"),
         "markerDefaultOnResolve":stored["markerDefaultOnResolve"].as_str().filter(|value| matches!(*value,"keep" | "delete")).unwrap_or("delete"),
-        "previewPerformanceNoticeDismissed":stored["previewPerformanceNoticeDismissed"].as_bool().unwrap_or(false),
     })
 }
 fn read_studio_preferences(root: &Path) -> Value {
     studio_preferences(&files::json(&root.join(".mh/studio-preferences.json")).unwrap_or(Value::Null))
 }
 fn updates_project_preferences(input: &Value) -> bool {
-    ["theme", "markerDefaultOnResolve", "previewPerformanceNoticeDismissed"]
-        .into_iter()
-        .any(|key| input.get(key).is_some())
+    input.get("markerDefaultOnResolve").is_some()
+}
+fn updates_studio_preferences(input: &Value) -> bool {
+    updates_project_preferences(input) || user_preferences::touches(input)
 }
 fn update_studio_preferences(current: &Value, input: &Value) -> Result<Value> {
-    if !updates_project_preferences(input) {
+    if !updates_studio_preferences(input) {
         bail!("Specify a Studio preference to update");
     }
     let mut next = current.clone();
-    if let Some(theme) = input.get("theme") {
-        if !matches!(theme.as_str(), Some("dark" | "light")) {
-            bail!("Theme must be dark or light");
-        }
-        next["theme"] = theme.clone();
-    }
     if let Some(policy) = input.get("markerDefaultOnResolve") {
         if !matches!(policy.as_str(), Some("keep" | "delete")) {
             bail!("Marker default onResolve must be keep or delete");
         }
         next["markerDefaultOnResolve"] = policy.clone();
     }
-    if let Some(dismissed) = input.get("previewPerformanceNoticeDismissed") {
-        let dismissed = dismissed.as_bool().context("Preview performance notice dismissal must be a boolean")?;
-        next["previewPerformanceNoticeDismissed"] = json!(dismissed);
-    }
     Ok(next)
+}
+/// The combined view Studio has always received: project policy plus the person's choices.
+fn ui_preferences(project: &Value) -> Value {
+    let mut value = project.clone();
+    if let (Some(target), Value::Object(user)) = (value.as_object_mut(), user_preferences::read()) {
+        target.extend(user);
+    }
+    value
 }
 impl Session {
     fn new(
@@ -631,7 +630,7 @@ impl Session {
             state["projectEntry"] = json!(base);
         }
         state["projectDirectory"] = json!(self.root);
-        state["uiPreferences"] = self.preferences.read().await.clone();
+        state["uiPreferences"] = ui_preferences(&*self.preferences.read().await);
         if let Ok(agent_decides) = crate::marker_policy::read() {
             state["uiPreferences"]["markerAgentDecides"] = json!(agent_decides);
         }
@@ -709,7 +708,7 @@ impl Session {
         };
         let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\">{host}{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,serde_json::to_string(&*platform)?);
         if entry == Some("studio") {
-            let light = self.preferences.read().await["theme"] == "light";
+            let light = user_preferences::read()["theme"] == "light";
             let (scheme, surround) = if light { ("light", "#e6e7e9") } else { ("dark", "#121315") };
             body.push_str(&format!(r#"<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{{background:{surround}}}</style><meta name="color-scheme" content="{scheme}">"#));
         }
@@ -1316,23 +1315,30 @@ impl Session {
             if path == "/api/studio/preferences" {
                 if let Some(value) = input.get("markerAgentDecides") {
                     let enabled = value.as_bool().context("Specify whether the Agent should decide marker retention")?;
-                    if updates_project_preferences(&input) {
+                    if updates_studio_preferences(&input) {
                         bail!("Save the local marker policy separately from project preferences");
                     }
                     crate::marker_policy::set(enabled)?;
                     return Ok(Json(json!({"markerAgentDecides":enabled})).into_response());
                 }
                 let _guard = self.mutation.lock().await;
-                self.assert_writer().await?;
+                // Validate both parts before writing either, so a rejected request changes nothing.
                 let value = update_studio_preferences(&*self.preferences.read().await, &input)?;
-                let mut stored = value.clone();
-                stored["version"] = json!(1);
-                files::atomic_json(
-                    &self.root.join(".mh/studio-preferences.json"),
-                    &stored,
-                )?;
-                *self.preferences.write().await = value.clone();
-                return Ok(Json(value).into_response());
+                user_preferences::validate(&input)?;
+                if updates_project_preferences(&input) {
+                    self.assert_writer().await?;
+                    let mut stored = value.clone();
+                    stored["version"] = json!(1);
+                    files::atomic_json(
+                        &self.root.join(".mh/studio-preferences.json"),
+                        &stored,
+                    )?;
+                    *self.preferences.write().await = value.clone();
+                }
+                if user_preferences::touches(&input) {
+                    user_preferences::update(&input)?;
+                }
+                return Ok(Json(ui_preferences(&value)).into_response());
             }
             if path == "/api/preview/ack" {
                 let _guard = self.mutation.lock().await;
@@ -1657,24 +1663,33 @@ async fn serve_file(directory: &Path, path: &str) -> Result<Response> {
 #[cfg(test)]
 mod resource_tests {
     use super::*;
+    fn isolated_settings() -> Result<tempfile::TempDir> {
+        let settings = tempfile::tempdir()?;
+        user_preferences::TEST_DIRECTORY.with(|cell| *cell.borrow_mut() = Some(settings.path().join("mh")));
+        Ok(settings)
+    }
     #[test]
-    fn legacy_studio_preferences_use_defaults_for_missing_fields() {
+    fn legacy_studio_preferences_use_defaults_for_missing_fields() -> Result<()> {
+        let _settings = isolated_settings()?;
+        assert_eq!(studio_preferences(&Value::Null), json!({"markerDefaultOnResolve":"delete"}));
+        // A theme left in an older project file is ignored; the person's choice applies.
         assert_eq!(
-            studio_preferences(&Value::Null),
+            ui_preferences(&studio_preferences(&json!({"version":1,"theme":"light"}))),
             json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false})
         );
-        assert_eq!(
-            studio_preferences(&json!({"version":1,"theme":"dark"})),
-            json!({"theme":"dark","markerDefaultOnResolve":"delete","previewPerformanceNoticeDismissed":false})
-        );
+        Ok(())
     }
     #[tokio::test]
     async fn studio_preferences_survive_theme_updates_and_session_reopen() -> Result<()> {
+        let settings = isolated_settings()?;
         let project = tempfile::tempdir()?;
         let root = fs::canonicalize(project.path())?;
+        fs::create_dir_all(root.join(".mh"))?;
+        fs::write(root.join(".mh/studio-preferences.json"), r#"{"version":1,"theme":"light","markerDefaultOnResolve":"delete"}"#)?;
         let session = Arc::new(Session::new(
             root.clone(), root.clone(), "http://127.0.0.1:1", std::sync::Weak::new(),
         )?);
+        assert_eq!(user_preferences::read()["theme"], "dark");
         for input in [
             json!({"markerDefaultOnResolve":"keep"}),
             json!({"previewPerformanceNoticeDismissed":true}),
@@ -1684,22 +1699,40 @@ mod resource_tests {
             session.route("/api/studio/preferences", request).await?;
         }
         let expected = json!({"theme":"light","markerDefaultOnResolve":"keep","previewPerformanceNoticeDismissed":true});
-        assert_eq!(*session.preferences.read().await, expected);
+        assert_eq!(ui_preferences(&*session.preferences.read().await), expected);
         let saved = files::json(&root.join(".mh/studio-preferences.json"))?;
+        assert_eq!(saved, json!({"version":1,"markerDefaultOnResolve":"keep"}));
+        let user = files::json(&settings.path().join("mh").join(user_preferences::RECORD))?;
+        assert_eq!(user, json!({"version":1,"theme":"light","previewPerformanceNoticeDismissed":true}));
         for input in [
             json!({"markerDefaultOnResolve":"invalid"}),
             json!({"previewPerformanceNoticeDismissed":"false"}),
+            json!({"theme":"blue","markerDefaultOnResolve":"delete"}),
             json!({"markerAgentDecides":true,"previewPerformanceNoticeDismissed":false}),
         ] {
             let invalid = Request::post("/api/studio/preferences").body(Body::from(input.to_string()))?;
             assert!(session.route("/api/studio/preferences", invalid).await.is_err());
             assert_eq!(files::json(&root.join(".mh/studio-preferences.json"))?, saved);
+            assert_eq!(files::json(&settings.path().join("mh").join(user_preferences::RECORD))?, user);
         }
         drop(session);
         let reopened = Session::new(
             root.clone(), root, "http://127.0.0.1:1", std::sync::Weak::new(),
         )?;
-        assert_eq!(*reopened.preferences.read().await, expected);
+        assert_eq!(ui_preferences(&*reopened.preferences.read().await), expected);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn projects_share_the_studio_theme() -> Result<()> {
+        let _settings = isolated_settings()?;
+        let (first, second) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let (first, second) = (fs::canonicalize(first.path())?, fs::canonicalize(second.path())?);
+        let a = Arc::new(Session::new(first.clone(), first.clone(), "http://127.0.0.1:1", std::sync::Weak::new())?);
+        let b = Arc::new(Session::new(second.clone(), second.clone(), "http://127.0.0.1:1", std::sync::Weak::new())?);
+        let request = Request::post("/api/studio/preferences").body(Body::from(json!({"theme":"light"}).to_string()))?;
+        a.route("/api/studio/preferences", request).await?;
+        assert_eq!(ui_preferences(&*b.preferences.read().await)["theme"], "light");
+        assert!(!second.join(".mh/studio-preferences.json").exists());
         Ok(())
     }
     #[tokio::test]
