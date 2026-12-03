@@ -1,8 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { zipSync } from 'fflate';
 import { MhAdapter } from '../dist/adapters/mh.js';
 import { spec } from './helpers.mjs';
 import { BridgeError } from '../dist/core/errors.js';
+
+test('a dependency-free Standard project uses the full inspect view and verifies its current VMG package', async t => {
+  const temporary = fileURLToPath(new URL('../../../../.tmp/bridge-tests/', import.meta.url));
+  await mkdir(temporary, { recursive: true });
+  const project = await mkdtemp(join(temporary, 'standard-source-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  const version = '1.2.3';
+  const config = { version: 3, projectType: 'standard', entry: 'scene.js' };
+  await writeFile(join(project, 'mh.json'), JSON.stringify(config));
+  const document = { revision: 1, projectType: 'standard', settings: { width: 1280, height: 720, fps: 30, duration: 4 }, audio: [] };
+  const state = { projectType: 'standard', sourceCurrent: true, sourceHash: 'scene-source', document, sourceAssets: [] };
+  const adapter = new MhAdapter('public-mh-fixture');
+  adapter.version = async () => `mh ${version}`;
+  adapter.json = async (args, directory) => {
+    switch (args[0]) {
+      case 'inspect':
+        assert.deepEqual(args, ['inspect', '--view', 'full']);
+        assert.equal(directory, project);
+        return state;
+      case 'doctor':
+        return { project: { dependencies: { required: false, prepared: true } }, host: { versions: { sdk: version } }, environment: {} };
+      case 'bridge':
+        return { sha256: 'host' };
+      case 'daemon':
+        return { running: true, instanceId: 'daemon', version, hostIdentity: 'host', sessions: [{ directory: project, sessionId: 'session' }] };
+      case 'pack': {
+        const files = {
+          'work/mh.json': Buffer.from(JSON.stringify(config)),
+          'work/document.json': Buffer.from(JSON.stringify(document)),
+          'work/scene.js': Buffer.from('export function mount() {}'),
+        };
+        const inventory = Object.entries(files).map(([path, bytes]) => ({ path, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }));
+        const manifest = { format: 'mh-project', version: 2, projectType: 'standard', files: inventory };
+        await writeFile(args[1], zipSync({ ...files, 'manifest.json': Buffer.from(JSON.stringify(manifest)) }));
+        return;
+      }
+      default:
+        assert.fail(`Unexpected CLI command: ${args.join(' ')}`);
+    }
+  };
+  const silent = await adapter.inspect(project);
+  assert.equal(silent.coverage, 'public-package-v1');
+  assert.equal(silent.audioPresent, false);
+  document.audio.push({ src: 'voice.wav', start: 0 });
+  const withAudio = await adapter.inspect(project);
+  assert.equal(withAudio.audioPresent, true);
+  assert.notEqual(withAudio.contentVersion, silent.contentVersion);
+});
 
 function rendered(statusChanges = {}, resultChanges = {}) {
   const adapter = new MhAdapter('public-mh-fixture');

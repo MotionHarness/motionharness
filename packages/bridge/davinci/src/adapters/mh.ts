@@ -11,14 +11,28 @@ import { parseJson, run } from './process.js';
 import { documentContent, inspectPackage } from './package.js';
 
 const settingsSchema = z.object({ width: z.number().int().positive(), height: z.number().int().positive(), fps: z.number().positive(), duration: z.number().positive() });
-const inspectSchema = z.object({
+const inspectBase = z.object({
   sourceHash: z.string().min(1), sourceCurrent: z.boolean(), preparing: z.boolean().optional(),
-  document: z.object({ title: z.string().optional(), settings: settingsSchema, instances: z.record(z.string(), z.object({ componentId: z.string() }).passthrough()) }).passthrough(),
-  schema: z.object({ components: z.record(z.string(), z.object({ audio: z.unknown().optional() }).passthrough()) }).passthrough(),
   sourceAssets: z.array(z.object({ $asset: z.string(), kind: z.string() }).passthrough()),
   error: z.unknown().optional(), migration: z.unknown().optional(), documentConflict: z.unknown().optional(),
   lifecycle: z.object({ saveError: z.unknown().optional() }).optional(),
 }).passthrough();
+const documentBase = z.object({ title: z.string().optional(), settings: settingsSchema }).passthrough();
+const inspectSchema = z.union([
+  inspectBase.extend({ projectType: z.literal('standard'), document: documentBase.extend({ audio: z.array(z.unknown()) }) }),
+  inspectBase.extend({ projectType: z.literal('pro').optional(),
+    document: documentBase.extend({ instances: z.record(z.string(), z.object({ componentId: z.string() }).passthrough()) }),
+    schema: z.object({ components: z.record(z.string(), z.object({ audio: z.unknown().optional() }).passthrough()) }).passthrough() }),
+]);
+
+async function dependencyHash(project: string, required: boolean) {
+  const read = (name: string) => readFile(join(project, name), 'utf8').catch(error => {
+    if (!required && error.code === 'ENOENT') return null;
+    throw error;
+  });
+  const [manifest, lock] = await Promise.all([read('package.json'), read('pnpm-lock.yaml')]);
+  return digest({ manifest, lock });
+}
 
 export function defaultMhExecutable() {
   if (process.env.MH_BRIDGE_MH) return process.env.MH_BRIDGE_MH;
@@ -40,14 +54,22 @@ const renderStatusSchema = z.object({
   cleanup: z.enum(['scene-complete', 'browser-terminated']),
 });
 
-export function observeState(raw: unknown, cliVersion: string, sdkVersion: string, dependencyHash: string): Observation {
+function parseInspect(raw: unknown) {
   const parsed = inspectSchema.safeParse(raw);
   if (!parsed.success) throw new BridgeError('MH_CONTRACT_UNSUPPORTED', 'mh inspect 返回的公共字段不符合已实现的适配契约。', 'inspect', false, { issues: parsed.error.issues });
-  const data = parsed.data;
+  return parsed.data;
+}
+
+export function observeState(raw: unknown, cliVersion: string, sdkVersion: string, dependencies: string): Observation {
+  return observe(parseInspect(raw), cliVersion, sdkVersion, dependencies);
+}
+
+function observe(data: z.infer<typeof inspectSchema>, cliVersion: string, sdkVersion: string, dependencyHash: string): Observation {
   assert(data.sourceCurrent && !data.preparing && !data.error && !data.migration && !data.documentConflict && !data.lifecycle?.saveError, 'BUILD_FAILED', 'MotionHarness 源码、构建、保存或迁移状态尚未就绪。', { sourceCurrent: data.sourceCurrent, preparing: data.preparing, diagnostic: data.error, migration: data.migration, documentConflict: data.documentConflict, saveError: data.lifecycle?.saveError });
   const { revision: _revision, ...document } = data.document;
   const assets = data.sourceAssets.map(a => ({ hash: a.$asset, kind: a.kind })).sort((a, b) => a.hash.localeCompare(b.hash));
-  const audioPresent = Object.values(data.document.instances).some(instance => data.schema.components[instance.componentId]?.audio != null);
+  const audioPresent = data.projectType === 'standard' ? data.document.audio.length > 0
+    : Object.values(data.document.instances).some(instance => data.schema.components[instance.componentId]?.audio != null);
   return {
     contentVersion: digest({ scheme: 'public-observation-v1', sourceHash: data.sourceHash, document, assets, cliVersion, sdkVersion, dependencyHash }),
     coverage: 'observed-public-state', cliVersion, sdkVersion, settings: data.document.settings, audioPresent, observedAt: new Date().toISOString(),
@@ -62,12 +84,14 @@ export class MhAdapter {
     try {
       const resolved = await realpath(path);
       assert((await stat(resolved)).isDirectory(), 'SOURCE_MISSING', '工程位置不是目录。');
-      await stat(join(resolved, 'package.json'));
-      await stat(join(resolved, 'pnpm-lock.yaml'));
+      await stat(join(resolved, 'mh.json')).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return stat(join(resolved, 'vmg.json'));
+      });
       return resolved;
     } catch (error) {
       if (error instanceof BridgeError) throw error;
-      throw new BridgeError('SOURCE_MISSING', 'MotionHarness 工程或 package.json / pnpm-lock.yaml 不存在。', 'inspect', false, {}, '指定完整的 MotionHarness 工程目录；通过公开 mh unpack 恢复工程。');
+      throw new BridgeError('SOURCE_MISSING', 'MotionHarness 工程目录或工程配置不存在。', 'inspect', false, {}, '指定完整的 MotionHarness 工程目录；通过公开 mh unpack 恢复工程。');
     }
   }
   async json(args: string[], project?: string, signal?: AbortSignal, timeoutMs?: number) {
@@ -91,20 +115,24 @@ export class MhAdapter {
   }
   async inspect(path: string): Promise<Observation> {
     const project = await this.projectPath(path);
-    const [initial, doctor, version, manifest, lock] = await Promise.all([
-      this.json(['inspect'], project), this.json(['doctor'], project), this.version(), readFile(join(project, 'package.json'), 'utf8'), readFile(join(project, 'pnpm-lock.yaml'), 'utf8'),
+    const inspect = () => this.json(['inspect', '--view', 'full'], project);
+    const [initial, doctor, version] = await Promise.all([
+      inspect(), this.json(['doctor'], project), this.version(),
     ]);
     let state = initial;
     for (let attempt = 0; attempt < 50; attempt++) {
       const status = state as { preparing?: boolean; buildsInFlight?: number; sourceCurrent?: boolean; error?: unknown };
       if (!status.preparing && !status.buildsInFlight && status.sourceCurrent) break;
       await new Promise(resolve => setTimeout(resolve, 100));
-      state = await this.json(['inspect'], project);
+      state = await inspect();
     }
-    const d = doctor as { project?: { sdk?: { version?: string } }; host?: { versions?: { sdk?: string } } };
+    const observed = parseInspect(state);
+    const d = doctor as { project?: { sdk?: { version?: string }; dependencies?: { required?: boolean; prepared?: boolean } } };
+    const standard = observed.projectType === 'standard';
+    const needsDependencies = !standard || d.project?.dependencies?.required !== false;
     // Preserve unknown SDK coverage rather than claiming that host SDK == project SDK.
-    const sdkVersion = d.project?.sdk?.version ?? 'unknown-project-sdk';
-    const observation = observeState(state, version, sdkVersion, digest({ manifest, lock }));
+    const sdkVersion = standard ? 'not-required' : d.project?.sdk?.version ?? 'unknown-project-sdk';
+    const observation = observe(observed, version, sdkVersion, await dependencyHash(project, needsDependencies));
     const references = new Map<string, string>();
     const collect = (value: unknown) => {
       if (!value || typeof value !== 'object') return;
@@ -112,10 +140,10 @@ export class MhAdapter {
       if (typeof object.$asset === 'string' && (object.kind === 'audio' || object.kind === 'video')) references.set(object.$asset, object.kind);
       for (const child of Object.values(object)) collect(child);
     };
-    const observed = inspectSchema.parse(state);
     // assetLibrary also holds intentionally retained, unused originals. Only live
     // instance values and source imports participate in audio support checks.
-    collect(observed.document.instances); collect(observed.sourceAssets);
+    if (observed.projectType !== 'standard') collect(observed.document.instances);
+    collect(observed.sourceAssets);
     for (const [hash, kind] of references) {
       if (kind === 'audio') { observation.audioPresent = true; continue; }
       if (!this.videoAudio.has(hash)) {
@@ -128,7 +156,7 @@ export class MhAdapter {
     const runtimeInfo = doctor as { resources?: { payloadSha256?: string }; host?: { versions?: Record<string,string> }; environment?: Record<string,string> };
     const hostIdentity = await this.json(['bridge', 'davinci', 'runtime-identity']).then(value => z.object({ sha256: z.string().min(1) }).parse(value).sha256).catch(() => undefined);
     const payload = runtimeInfo.resources?.payloadSha256 ?? hostIdentity;
-    if (cliVersion !== sdkVersion || !payload) return observation;
+    if ((standard ? d.project?.dependencies?.prepared !== true : cliVersion !== sdkVersion) || !payload) return observation;
     const scratch = process.env.MH_BRIDGE_SCRATCH ?? join(project, '.tmp', 'bridge-davinci');
     await mkdir(scratch, { recursive: true, mode: 0o700 });
     const directory = await mkdtemp(join(scratch, 'public-package-'));
@@ -136,9 +164,9 @@ export class MhAdapter {
       const output = join(directory, 'current.vmg');
       await this.json(['pack', output], project);
       const evidence = await inspectPackage(output);
-      const after = await this.json(['inspect'], project);
-      const latest = observeState(after, version, sdkVersion, digest({ manifest, lock }));
-      assert(latest.contentVersion === observation.contentVersion && evidence.documentHash === digest(documentContent((state as { document: Record<string, unknown> }).document)), 'VERSION_CONFLICT', '公开工程打包期间内容发生变化，无法固定版本。');
+      const after = await inspect();
+      const latest = observeState(after, version, sdkVersion, await dependencyHash(project, needsDependencies));
+      assert(latest.contentVersion === observation.contentVersion && evidence.documentHash === digest(documentContent(observed.document)), 'VERSION_CONFLICT', '公开工程打包期间内容发生变化，无法固定版本。');
       const runtime = z.object({ host: z.object({ versions: z.record(z.string(), z.string()) }), environment: z.record(z.string(), z.string()) }).parse(doctor);
       const daemon = z.object({ running: z.literal(true), instanceId: z.string(), hostIdentity: z.string().nullish(), version: z.literal(cliVersion), sessions: z.array(z.object({ directory: z.string(), sessionId: z.string() }).passthrough()) }).parse(await this.json(['daemon', 'status']));
       if (!hostIdentity || daemon.hostIdentity !== hostIdentity) return observation;

@@ -5,7 +5,11 @@ import { z } from 'zod';
 import { assert } from '../core/errors.js';
 import { digest } from '../core/hash.js';
 
-const manifestSchema = z.object({ format: z.literal('mh-react-project'), version: z.literal(1), files: z.array(z.object({ path: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })) });
+const manifestFiles = z.array(z.object({ path: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }));
+const manifestSchema = z.union([
+  z.object({ format: z.enum(['mh-react-project', 'vmg-react-project']), version: z.literal(1), files: manifestFiles }),
+  z.object({ format: z.literal('mh-project'), version: z.literal(2), projectType: z.enum(['standard', 'pro']), files: manifestFiles }),
+]);
 export function documentContent(document: Record<string, unknown>) {
   const { revision: _revision, ...content } = document;
   return content;

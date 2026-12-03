@@ -340,8 +340,14 @@ fn install(root: &Path, input: Value) -> Result<Value> {
         else {
             // The optional package is fetched only in response to install. Its
             // bundled runner has no lifecycle scripts and no mandatory CLI dependency.
-            let status = Command::new(if cfg!(windows) {"npm.cmd"} else {"npm"}).args(["install","--ignore-scripts","--no-audit","--no-fund","--prefix"])
-                .arg(&staging).arg(format!("{PACKAGE}@{COMPONENT_VERSION}")).stdout(Stdio::null()).status().context("npm is required to download the optional component; alternatively supply --package <built-directory>")?;
+            let mut npm = Command::new(if cfg!(windows) {"npm.cmd"} else {"npm"});
+            npm.args(["install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix"])
+                .arg(&staging).arg(format!("{PACKAGE}@{COMPONENT_VERSION}"));
+            if let Some(registry) = crate::host::software_updates::current_registry()? {
+                npm.arg("--registry").arg(&registry).arg(format!("--@motionharness:registry={registry}"));
+            }
+            let status = npm.stdout(Stdio::null()).status()
+                .context("npm is required to download the optional component; alternatively supply --package <built-directory>")?;
             if !status.success() { bail!("Optional component download failed; no installation was activated"); }
             fs::canonicalize(staging.join("node_modules/@motionharness/bridge-davinci"))?
         };
