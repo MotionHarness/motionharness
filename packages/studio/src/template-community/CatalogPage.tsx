@@ -3,7 +3,7 @@ import {ArrowLeft, ArrowRight, Flame, Search, Sparkles, X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {Input} from '@motionharness/ui/input';
-import {TEMPLATE_PURPOSES, TEMPLATE_STYLES, isTemplatePurpose, isTemplateStyle, type CatalogSort, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
+import {TEMPLATE_PURPOSES, TEMPLATE_STYLES, isTemplatePurpose, isTemplateStyle, legacyCategoryPurpose, type CatalogSort, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {useResource} from './hooks.js';
 import type {CommunityClient, ProjectType} from './model.js';
@@ -27,7 +27,8 @@ function queryFromUrl(): CatalogQuery {
   return {
     q: (params.get('q') ?? '').trim().slice(0, 200),
     projectType: projectType === 'standard' || projectType === 'pro' ? projectType : undefined,
-    purpose: isTemplatePurpose(purpose) ? purpose : undefined,
+    // Links made before purposes existed carry ?category=…; it keeps filtering, and the next change rewrites the URL.
+    purpose: isTemplatePurpose(purpose) ? purpose : legacyCategoryPurpose(params.get('category')),
     styles: [...new Set((params.get('styles') ?? '').split(',').filter(isTemplateStyle))],
     sort: sort === 'hot' || sort === 'favorites' ? sort : 'latest',
     featuredOnly: params.get('featured') === 'true',
@@ -37,6 +38,7 @@ function queryToUrl(query: CatalogQuery) {
   if (typeof location === 'undefined' || typeof history === 'undefined') return;
   const url = new URL(location.href);
   const put = (key: string, value: string | undefined) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+  put('category', undefined);
   put('purpose', query.purpose);
   put('styles', query.styles.length ? query.styles.join(',') : undefined);
   put('projectType', query.projectType);

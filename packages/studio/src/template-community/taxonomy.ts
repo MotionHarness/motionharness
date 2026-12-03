@@ -63,6 +63,15 @@ export function isTemplateStyle(value: unknown): value is TemplateStyle {
   return typeof value === 'string' && (TEMPLATE_STYLE_IDS as readonly string[]).includes(value);
 }
 
+/** The purpose that replaced a retired category, for links made before purposes existed. */
+export function legacyCategoryPurpose(category: unknown): TemplatePurpose | undefined {
+  const purposes: Record<string, TemplatePurpose> = {
+    intro: 'packaging', typography: 'typography', product: 'product', data: 'data',
+    visual: 'art', promo: 'brand', explainer: 'explainer', other: 'other',
+  };
+  return typeof category === 'string' && Object.hasOwn(purposes, category) ? purposes[category] : undefined;
+}
+
 export function purposeLabel(purpose: TemplatePurpose): (typeof TEMPLATE_PURPOSES)[number]['label'] {
   return TEMPLATE_PURPOSES.find(item => item.id === purpose)?.label ?? '其他';
 }

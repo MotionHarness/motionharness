@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {MAX_TEMPLATE_STYLES, TEMPLATE_PURPOSES, TEMPLATE_STYLES, communityMessages, isTemplatePurpose, isTemplateStyle, purposeLabel, styleLabel} from '../src/template-community/index.js';
+import {MAX_TEMPLATE_STYLES, TEMPLATE_PURPOSES, TEMPLATE_STYLES, communityMessages, isTemplatePurpose, isTemplateStyle, legacyCategoryPurpose, purposeLabel, styleLabel} from '../src/template-community/index.js';
 
 it('names every purpose and style in both languages', () => {
   for (const item of [...TEMPLATE_PURPOSES, ...TEMPLATE_STYLES]) {
@@ -24,4 +24,13 @@ it('accepts only known ids', () => {
   expect(isTemplateStyle('product')).toBe(false);
   expect(purposeLabel('data')).toBe('数据图表');
   expect(styleLabel('glow')).toBe('柔光渐变');
+});
+
+it('maps every retired category to a current purpose and nothing else', () => {
+  for (const category of ['intro', 'typography', 'product', 'data', 'visual', 'promo', 'explainer', 'other']) {
+    expect(isTemplatePurpose(legacyCategoryPurpose(category)), category).toBe(true);
+  }
+  expect(legacyCategoryPurpose('visual')).toBe('art');
+  expect(legacyCategoryPurpose('intro')).toBe('packaging');
+  for (const unknown of ['movie', '', null, undefined, 'constructor', '__proto__']) expect(legacyCategoryPurpose(unknown)).toBeUndefined();
 });
