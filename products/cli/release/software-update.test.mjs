@@ -109,12 +109,13 @@ test('progress servers avoid Chromium-blocked ports', () => {
 });
 
 // Runs the page's inline script against a minimal DOM and a scripted status feed.
-async function renderProgress(statuses) {
+async function renderProgress(statuses, { brokenTitle = false } = {}) {
   const token = 'a'.repeat(64), html = progressPage(token, 'tab-"a');
   const element = () => ({ dataset: {}, attributes: {}, textContent: '', hidden: false, setAttribute(name, value) { this.attributes[name] = value; } });
   const nodes = Object.fromEntries(['title', 'version', 'rail', 'alert', 'detail', 'message', 'foot', 'retry'].map(id => [id, element()]));
   const steps = PROGRESS_STEPS.map(element), segments = PROGRESS_STEPS.map(element), main = element(), requests = [], timers = [];
   nodes.retry.hidden = true; nodes.rail.querySelectorAll = () => segments;
+  if (brokenTitle) Object.defineProperty(nodes.title, 'textContent', { set() { throw new Error('drawing failed'); }, get() { return ''; } });
   const context = {
     document: { getElementById: id => nodes[id], querySelector: () => main, querySelectorAll: () => steps },
     location: { replace(url) { context.redirected = url; }, reload() {} },
@@ -131,7 +132,7 @@ async function renderProgress(statuses) {
       failed: nodes.rail.attributes['aria-hidden'] === 'true', retry: !nodes.retry.hidden });
     const next = timers.shift(); if (!next) break; next();
   }
-  return { html, token, requests, snapshots, redirected: context.redirected };
+  return { html, token, requests, snapshots, redirected: context.redirected, nodes, timers, statuses, settle };
 }
 
 test('the update progress page is self-contained and maps each update phase to its step', async () => {
@@ -166,15 +167,27 @@ test('the update progress page carries the shared loading ball unchanged and fra
   assert.doesNotMatch(html, /@keyframes sweep/, 'only the ball moves');
 });
 
-test('the update progress page stops on failures and offers a retry only for reported failures', async () => {
+test('the update progress page stops on failures, retries dropped requests and lets the user reconnect', async () => {
   const rolledBack = await renderProgress([{ phase: 'rolled-back', message: '更新未完成，已恢复原版本。Startup failed', attemptedVersion: '0.8.4' }]);
   assert.equal(rolledBack.snapshots.length, 1, 'polling stops');
   assert.deepEqual(rolledBack.snapshots[0], { phase: 'rolled-back', title: '更新未完成', version: '→ 0.8.4', message: '更新未完成，已恢复原版本。Startup failed',
     steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: '第 2 步，共 3 步：安装更新', failed: true, retry: true });
+  // A dropped request is retried; only five in a row call the connection lost, and then the user can reconnect.
   const lost = await renderProgress([{ phase: 'installing', message: '工程已保存，正在安装更新…' }]);
-  assert.equal(lost.snapshots.length, 2);
-  assert.deepEqual({ ...lost.snapshots[1], valuetext: undefined }, { phase: 'disconnected', title: '连接已断开', version: '', message: '更新进程已断开。请重新运行 mh open 打开工程。',
-    steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: undefined, failed: true, retry: false });
+  assert.equal(lost.snapshots.length, 6);
+  assert.equal(lost.requests.length, 6);
+  assert.deepEqual(lost.snapshots.slice(1, 5).map(state => state.phase), ['installing', 'installing', 'installing', 'installing']);
+  assert.deepEqual({ ...lost.snapshots[5], valuetext: undefined }, { phase: 'disconnected', title: '连接已断开', version: '', message: '更新进程已断开。请重新运行 mh open 打开工程。',
+    steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: undefined, failed: true, retry: true });
+  lost.statuses.push({ phase: 'reopening', message: '正在启动新版并重新打开工程…' });
+  lost.nodes.retry.onclick(); await lost.settle();
+  assert.equal(lost.nodes.retry.hidden, true, 'reconnecting resumes polling instead of reloading');
+  assert.equal(lost.requests.length, 7);
+});
+
+test('the update progress page follows a redirect even when drawing the status fails', async () => {
+  const { redirected } = await renderProgress([{ phase: 'complete', message: '已更新', redirect: 'http://127.0.0.1:4000/#back' }], { brokenTitle: true });
+  assert.equal(redirected, 'http://127.0.0.1:4000/#back');
 });
 
 test('real npm prepares and verifies a complete release without replacing the working installation', supported, async t => {

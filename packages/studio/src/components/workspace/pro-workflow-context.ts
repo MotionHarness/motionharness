@@ -10,7 +10,8 @@ interface Workflow {
   start(): void; finish(): void; cancel(): void; open(): void; copy(): void; dismiss(): void;
 }
 export interface ProWorkflowProps {
-  projectType: 'standard' | 'pro'; projectDirectory?: string; marking: boolean; onMarkingChange(value: boolean): Promise<void> | void;
+  projectType: 'standard' | 'pro'; projectDirectory?: string; marking: boolean; /** Resolves false when the user chose to keep an unsaved sketch: nothing after it should run. */
+  onMarkingChange(value: boolean): Promise<boolean | void> | boolean | void;
   onDiscard(): Promise<void> | void; onReveal?(result: ProHandoff): void; markers?: Record<string, TimeMarker>; handoff?: ProHandoff;
   request: StudioRequest; locked: boolean; editor?: SplitEditor; children: ReactNode;
 }

@@ -82,6 +82,15 @@ it('a failed save keeps the workflow visible and never opens the destination',as
  fireEvent.click(await ui.findByRole('button',{name:'打开可编辑工程'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Unsaved marker'));expect(request).not.toHaveBeenCalled();
 });
 
+it('keeping an unsaved sketch stops the workflow step that asked to leave',async()=>{
+ const request=vi.fn(),change=vi.fn().mockResolvedValue(false);
+ const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={false} markers={{}} handoff={{directory:'/pro',instanceIds:['title'],time:1,requests:[]}} request={request} onMarkingChange={change} onDiscard={vi.fn()} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>);
+ fireEvent.click(await ui.findByRole('button',{name:'打开可编辑工程'}));
+ await waitFor(()=>expect(change).toHaveBeenCalledWith(false));
+ await new Promise(resolve=>setTimeout(resolve,0));
+ expect(request).not.toHaveBeenCalled();expect(ui.queryByRole('alert')).toBeNull();
+});
+
 it('Pro shortcuts save as versioned intent while ordinary notes keep their original editor',async()=>{
  const component=defineComponent({id:'root',parameters:{},component:()=>null}),schema=discoverComposition(defineComposition({id:'test',component,width:640,height:360,duration:3,fps:30}));
  let doc=createCompositionDocument(schema);

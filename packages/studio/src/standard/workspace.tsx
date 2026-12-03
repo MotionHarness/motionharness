@@ -5,7 +5,8 @@ import {proRequestIds} from '../components/workspace/pro-workflow-context.js';
 import {AgentInput,CanvasMarkers,MarkerSketchEditorOverlay,PendingPoint,PointingGuide,ProSplitEditor} from '../components/markers/deferred.js';
 import {createRoot} from 'react-dom/client';
 import {flushSync,createPortal} from 'react-dom';
-import {useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
+import {holdSketchFrame,sketchHoldsPlayhead} from '../studio/useMarkerSketch.js';
 import type {ReactNode} from 'react';
 import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
@@ -233,12 +234,21 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const dialogActions=diagnostic&&exports?{...actions,exports:{...exports,start:(options:Parameters<typeof exports.start>[0],extra?:Record<string,unknown>)=>exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
     const {features}=actions;
     const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
+    // Any other move of the playhead (marker jumps, panels, the host) pulls an unsaved sketch's frame back and asks.
+    const sketchRef=useRef(dialogs.sketch);sketchRef.current=dialogs.sketch;
+    useEffect(()=>holdSketchFrame({subscribe:subscribeClock,time:()=>readClock().time,seek:time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}},{
+      heldFrame:()=>sketchRef.current.heldFrame(),
+      requestExit:proceed=>sketchRef.current.requestExit(proceed),
+      reset:()=>sketchRef.current.reset(sketchRef.current.editingMarker?'pick':sketchRef.current.tool),
+    }),[]);
     useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
     const invoke=(work:()=>Promise<void>)=>void work().catch(actions.fail);
     useStudioShortcuts({locked,
-      toggle:()=>actions.playback({type:clock.playing||clock.starting?'pause':'play'}),
+      toggle:()=>{const operation={type:clock.playing||clock.starting?'pause' as const:'play' as const};
+        if(!sketchHoldsPlayhead(operation,dialogs.sketch.dirty,dialogs.sketch.startedAt)){actions.playback(operation);return;}
+        void dialogs.sketch.requestExit(()=>{dialogs.sketch.reset(dialogs.sketch.editingMarker?'pick':dialogs.sketch.tool);actions.playback(operation);});},
       step:direction=>timelineOperation({type:'step',direction}),
-      addMarker:()=>{if(markersOn&&!view.proMode)actions.pointMarker(!view.pointMode);},
+      addMarker:()=>{if(!markersOn||view.proMode)return;const next=!view.pointMode;if(next)actions.pointMarker(true);else void dialogs.sketch.requestExit(()=>actions.pointMarker(false));},
       undo:!editingLocked&&state.undoHistory?.undo?()=>invoke(()=>actions.undoRedo('undo')):undefined,
       redo:!editingLocked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined,
       draftUndo:dialogs.sketch.undo,
@@ -387,7 +397,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       </div>
       {markersEnabled(actions.features)&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
-      <MarkerSketchEditorOverlay sketch={dialogs.sketch} active={pointing||Boolean(dialogs.sketch.editingMarker)} compositionSize={value.document.settings} viewport={value.viewport} locked={locked}/>
+      <MarkerSketchEditorOverlay sketch={dialogs.sketch} active={pointing||Boolean(dialogs.sketch.editingMarker)} compositionSize={value.document.settings} viewport={value.viewport} locked={locked||dialogs.sketch.exitRequest}/>
       {pointing&&dialogs.sketch.tool==='pick'&&!dialogs.sketch.editingMarker&&<PointingGuide/>}
     </>;
   }

@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
-import { MhAdapter } from '../dist/adapters/mh.js';
+import { MhAdapter, dependencyHash } from '../dist/adapters/mh.js';
 import { spec } from './helpers.mjs';
 import { BridgeError } from '../dist/core/errors.js';
 
@@ -142,4 +142,14 @@ test('unavailable source-conflict readback retains the original failure without 
   const read = adapter.json; adapter.json = async args => { if (args[1] === 'status') throw new Error('Disconnected'); return read(args); };
   await assert.rejects(adapter.render('/fixture/project', '/fixture/output.mov', spec, new AbortController().signal, 5, 'task-owned'), error => error === failure);
   assert.equal(calls.length, 1);
+});
+
+test('a Pro project without its dependency files is reported as an incomplete project, not a raw file error', async t => {
+  const temporary = fileURLToPath(new URL('../../../../.tmp/bridge-tests/', import.meta.url));
+  await mkdir(temporary, { recursive: true });
+  const project = await mkdtemp(join(temporary, 'pro-deps-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  await writeFile(join(project, 'package.json'), '{}');
+  await assert.rejects(dependencyHash(project, true), error => error instanceof BridgeError && error.code === 'SOURCE_MISSING' && /pnpm-lock\.yaml/.test(error.message));
+  assert.equal(typeof await dependencyHash(project, false), 'string');
 });

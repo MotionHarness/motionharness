@@ -32,3 +32,14 @@ it('interrupts the window as an alert dialog in the corner frame and never close
  view.rerender(ui(true));
  fireEvent.keyDown(screen.getByRole('alertdialog'),{key:'Escape'});expect(cancel).toHaveBeenCalledOnce();
 });
+
+it('gives focus back to where the user was once the strip is answered',async()=>{
+ const ui=(open:boolean)=><UiProvider><textarea aria-label="Note"/>{open&&<ConfirmStrip message="还有 1 处笔迹未保存" cancelLabel="继续编辑" confirmLabel="放弃" onCancel={()=>{}} onConfirm={()=>{}}/>}</UiProvider>;
+ const view=render(ui(false));
+ const note=screen.getByRole('textbox',{name:'Note'});note.focus();
+ view.rerender(ui(true));
+ expect(document.activeElement).toBe(screen.getByRole('button',{name:'继续编辑'}));
+ view.rerender(ui(false));
+ await new Promise(resolve=>requestAnimationFrame(()=>resolve(undefined)));
+ expect(document.activeElement).toBe(note);
+});

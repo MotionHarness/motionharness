@@ -53,8 +53,11 @@ export function useMarkerSketch({ compositionSize, now }: {
  const [limitNotice, setLimitNotice] = useState<string>('');
  /** The moment the sketch was drawn on: the time shown under its first mark. */
  const [startedAt, setStartedAt] = useState<number>();
+ const startedAtRef = useRef<number | undefined>(undefined);
+ /** Set once the user has let the sketch go, until it is actually cleared. */
+ const releasedRef = useRef(false);
  /** A request to leave while drawings are unsaved, waiting for the user's answer. */
- const [exitRequest, setExitRequest] = useState<{ proceed(): void }>();
+ const [exitRequest, setExitRequest] = useState<{ proceed(): void; settle(left: boolean): void }>();
  const exitRef = useRef(exitRequest);
  const nowRef = useRef(now); nowRef.current = now;
  const editingRef = useRef<ListedTimeMarker>(undefined);
@@ -72,7 +75,12 @@ export function useMarkerSketch({ compositionSize, now }: {
  /** A new sketch belongs to the frame it was started on, whatever the playhead does next. */
  const captureStart = () => {
   if (itemsRef.current.length || textEditorRef.current || editingRef.current) return;
-  setStartedAt(nowRef.current?.());
+  const at = nowRef.current?.();
+  // Strokes cleared at another frame must not come back by undo and be saved at this one.
+  if (at !== startedAtRef.current) { setPast([]); setFuture([]); }
+  startedAtRef.current = at;
+  releasedRef.current = false;
+  setStartedAt(at);
  };
 
  const activeGesture = useRef<
@@ -216,8 +224,13 @@ export function useMarkerSketch({ compositionSize, now }: {
   setEditingMarker(undefined);
   setLimitNotice('');
   setStartedAt(undefined);
+  startedAtRef.current = undefined;
+  releasedRef.current = false;
+  // A reset answers a pending question: nothing remains to keep.
+  const pending = exitRef.current;
   exitRef.current = undefined;
   setExitRequest(undefined);
+  pending?.settle(false);
  }, []);
 
  const startEditing = useCallback((marker: ListedTimeMarker) => {
@@ -236,6 +249,8 @@ export function useMarkerSketch({ compositionSize, now }: {
   setEditingMarker(marker);
   setLimitNotice('');
   setStartedAt(marker.start);
+  startedAtRef.current = marker.start;
+  releasedRef.current = false;
  }, []);
 
  const eraseHitAt = useCallback((point: MarkerSketchPoint, tolerance: number): number | undefined => {
@@ -432,19 +447,28 @@ export function useMarkerSketch({ compositionSize, now }: {
 
  dirtyRef.current = dirty;
 
- /** Every way out of marking passes here: with unsaved drawings the user is asked first. */
- const requestExit = useCallback((proceed: () => void) => {
-  if (!dirtyRef.current) { proceed(); return true; }
-  exitRef.current = { proceed };
-  setExitRequest(exitRef.current);
-  return false;
+ /** Every way out of marking passes here: with unsaved drawings the user is asked first.
+ * Resolves true once `proceed` has run, false if the user kept the sketch. While one
+ * question is open, later requests are declined rather than replacing what was asked. */
+ const requestExit = useCallback((proceed: () => void): Promise<boolean> => {
+  if (!dirtyRef.current) { proceed(); return Promise.resolve(true); }
+  if (exitRef.current) return Promise.resolve(false);
+  return new Promise<boolean>(settle => {
+   exitRef.current = { proceed, settle };
+   setExitRequest(exitRef.current);
+  });
  }, []);
  const resolveExit = useCallback((discard: boolean) => {
   const request = exitRef.current;
   exitRef.current = undefined;
   setExitRequest(undefined);
-  if (discard) request?.proceed();
+  if (!request) return;
+  if (discard) { releasedRef.current = true; request.proceed(); }
+  request.settle(discard);
  }, []);
+
+ /** The frame an unsaved sketch is pinned to, read outside React (e.g. from a session listener). */
+ const heldFrame = useCallback(() => (dirtyRef.current && !releasedRef.current ? startedAtRef.current : undefined), []);
 
  const finalizeItems = useCallback((): MarkerSketchItem[] => {
   if (textEditorRef.current) return commitText();
@@ -484,6 +508,7 @@ export function useMarkerSketch({ compositionSize, now }: {
   exitRequest: Boolean(exitRequest),
   requestExit,
   resolveExit,
+  heldFrame,
   limitNotice,
   beginPointer,
   movePointer,
@@ -502,4 +527,20 @@ export function sketchHoldsPlayhead(operation:{type:string;time?:number},dirty:b
  if(!dirty||operation.type==='pause')return false;
  if(operation.type==='seek'&&startedAt!==undefined&&operation.time===startedAt)return false;
  return true;
+}
+
+/** The playhead as the host sees it: Pro's studio session or Standard's playback controller. */
+export type SketchPlayhead = { subscribe(listener: () => void): () => void; time(): number; seek(time: number): void };
+
+/** Catches every other way the playhead can move (marker and keyframe jumps, panels, the host):
+ * an unsaved sketch pulls it back to its frame and asks, as an explicit seek would. */
+export function holdSketchFrame(playhead: SketchPlayhead, sketch: { heldFrame(): number | undefined; requestExit(proceed: () => void): Promise<boolean>; reset(): void }) {
+ return playhead.subscribe(() => {
+  const held = sketch.heldFrame();
+  if (held === undefined) return;
+  const time = playhead.time();
+  if (Math.abs(time - held) < 1e-9) return;
+  playhead.seek(held);
+  void sketch.requestExit(() => { sketch.reset(); playhead.seek(time); });
+ });
 }

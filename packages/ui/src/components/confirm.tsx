@@ -1,4 +1,4 @@
-import {useEffect,useRef,type ComponentProps,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ComponentProps,type ReactNode} from 'react';
 import {TriangleAlert} from 'lucide-react';
 import {Button} from './button.js';
 import {CornerFrame} from './decoration.js';
@@ -46,7 +46,18 @@ export function ConfirmStrip({message,icon,cancelLabel,confirmLabel,onCancel,onC
  message:ReactNode;icon?:ReactNode;
 }){
  const cancel=useRef<HTMLButtonElement>(null);
- useEffect(()=>{cancel.current?.focus({preventScroll:true});},[]);
+ // Read before the surface it covers turns inert, so the user gets their place back.
+ const [previous]=useState(()=>typeof document==='undefined'?null:document.activeElement);
+ useEffect(()=>{
+  cancel.current?.focus({preventScroll:true});
+  return()=>{
+   if(!(previous instanceof HTMLElement))return;
+   const view=previous.ownerDocument.defaultView;
+   // After the strip goes, the covered surface is no longer inert; give focus back if nothing took it.
+   const restore=()=>{const active=previous.ownerDocument.activeElement;if(previous.isConnected&&!previous.closest('[inert]')&&(!active||active===previous.ownerDocument.body))previous.focus({preventScroll:true});};
+   if(view?.requestAnimationFrame)view.requestAnimationFrame(restore);else restore();
+  };
+ },[]);
  return <div role="alertdialog" aria-modal="false" {...props} data-slot="confirm-strip" data-tone={tone}
   onKeyDown={event=>{props.onKeyDown?.(event);if(event.defaultPrevented||event.key!=='Escape')return;event.preventDefault();event.stopPropagation();if(!busy)onCancel();}}>
   <span data-slot="confirm-icon" aria-hidden="true">{icon??<TriangleAlert size={14}/>}</span>

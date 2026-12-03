@@ -24,7 +24,7 @@ function useWorkflow({projectType,projectDirectory,marking,onMarkingChange,onDis
  const run=(work:()=>Promise<void>)=>{if(running.current||locked)return;running.current=true;setBusy(true);setError('');void work().catch(cause=>setError(String(cause instanceof Error?cause.message:cause))).finally(()=>{running.current=false;setBusy(false);});};
  const open=()=>run(async()=>{
   if(!handoff)return;
-  await onMarkingChange(false);
+  if(await onMarkingChange(false)===false)return;
   if(projectType==='pro'&&projectDirectory===handoff.directory&&onReveal){onReveal(handoff);emitStudioTelemetry(document,'pro.result_opened',{item_count:handoff.instanceIds.length});setActive(false);setDismissed(true);return;}
   const result=await request<{url:string}>('project/launch',{operation:'open',directory:handoff.directory});
   const target=new URL(result.url,window.location.href);
@@ -34,11 +34,11 @@ function useWorkflow({projectType,projectDirectory,marking,onMarkingChange,onDis
   window.location.assign(target.href);
  });
  return {projectType,active:!capturing&&active,marking,locked:locked||busy,pending,handoff,error,copied,prompt,editor,visible:!capturing&&(active||!dismissed&&(Boolean(handoff)||Boolean(error))),
-  start:()=>{setDismissed(false);if(handoff&&pending===0&&projectType==='standard'){open();return;}run(async()=>{await onMarkingChange(true);setActive(true);});},
-  finish:()=>run(async()=>{await onMarkingChange(false);setActive(true);}),
-  cancel:()=>run(async()=>{await onMarkingChange(false);await onDiscard();setActive(false);setCopied(false);setDismissed(true);}),open,
+  start:()=>{setDismissed(false);if(handoff&&pending===0&&projectType==='standard'){open();return;}run(async()=>{if(await onMarkingChange(true)===false)return;setActive(true);});},
+  finish:()=>run(async()=>{if(await onMarkingChange(false)===false)return;setActive(true);}),
+  cancel:()=>run(async()=>{if(await onMarkingChange(false)===false)return;await onDiscard();setActive(false);setCopied(false);setDismissed(true);}),open,
   dismiss:()=>setDismissed(true),
-  copy:()=>run(async()=>{await onMarkingChange(false);await navigator.clipboard.writeText(prompt);setCopied(true);}),
+  copy:()=>run(async()=>{if(await onMarkingChange(false)===false)return;await navigator.clipboard.writeText(prompt);setCopied(true);}),
  };
 }
 

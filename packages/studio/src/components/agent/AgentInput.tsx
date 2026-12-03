@@ -224,6 +224,7 @@ function SketchComposerRow({
  proSplit = false,
  sketchTime,
  carriedNotes = '',
+ carriedAttachments = [],
  onSubmitSketch,
  onRequestExit,
 }: TypeProps & {
@@ -238,6 +239,7 @@ function SketchComposerRow({
  sketchTime?: string;
  /** Words typed into the bar before marking began; a new sketch's note starts with them. */
  carriedNotes?: string;
+ carriedAttachments?: MarkerAttachmentDraft[];
  onSubmitSketch(note: AgentNote): Promise<void>;
  onRequestExit(): void;
 }) {
@@ -260,7 +262,7 @@ function SketchComposerRow({
      duration: editing.start === undefined || editing.end === undefined ? 0 : editing.end - editing.start,
      onResolve: editing.onResolve ?? 'keep',
     }
-  : carriedNotes ? { notes: carriedNotes, attachments: [] } : undefined;
+  : carriedNotes || carriedAttachments.length ? { notes: carriedNotes, attachments: carriedAttachments } : undefined;
 
  const composer = useComposer({
   locked,
@@ -422,31 +424,41 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   if(sketch?.textEditor){sketch.cancelText();return;}
   sketch?.requestExit(doExitSketch);
  };
- // Words typed into the bar move into the sketch's note; once that note is saved they are spent.
+ // Words and files put into the bar move into the sketch's note; once that note is saved they are spent.
  const submitSketch=onSubmitSketch&&(async(note:AgentNote)=>{
-  const carried=Boolean(sketch&&!sketch.editingMarker&&composer.value);
+  const carried=Boolean(sketch&&!sketch.editingMarker&&(composer.value||composer.drafts.current.length));
   await onSubmitSketch(note);
   if(!carried)return;
-  composer.setValue('');
-  if(own&&!composer.drafts.current.length)onCancelPending();
+  composer.setValue('');composer.setAttachments([]);
+  if(own)onCancelPending();
  });
 
  // One bar throughout: its width follows CSS; its height, which CSS cannot animate to
  // and from auto, is carried across a change of mode on the same curve.
  const morph=useRef<{height:number;mode:string;running?:Animation}>({height:0,mode});
+ // The resting height follows the bar's content without a layout read on every render.
  useLayoutEffect(()=>{
-  const node=pair.current,last=morph.current;if(!node)return;
-  if(last.running&&last.mode===mode)return;
-  const to=node.getBoundingClientRect().height,from=last.height,changed=last.mode!==mode;
-  last.mode=mode;last.height=to;
-  if(!changed||!from||Math.abs(from-to)<1||typeof node.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
-  last.running?.cancel();
+  const node=pair.current;if(!node)return;
+  morph.current.height=node.getBoundingClientRect().height;
+  const view=node.ownerDocument.defaultView;if(!view?.ResizeObserver)return;
+  const observer=new view.ResizeObserver(()=>{if(!morph.current.running)morph.current.height=node.getBoundingClientRect().height;});
+  observer.observe(node);return()=>observer.disconnect();
+ },[]);
+ // Only a change of mode morphs the bar: from where it stands now (mid-animation included)
+ // to its natural height, measured once the previous animation is cancelled.
+ useLayoutEffect(()=>{
+  const node=pair.current,last=morph.current;if(!node||last.mode===mode)return;
+  last.mode=mode;
+  const from=last.running?node.getBoundingClientRect().height:last.height;
+  last.running?.cancel();last.running=undefined;delete node.dataset.morphing;
+  const to=node.getBoundingClientRect().height;last.height=to;
+  if(!from||Math.abs(from-to)<1||typeof node.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
   node.dataset.morphing='';
   const running=node.animate([{height:`${from}px`},{height:`${to}px`}],{duration:mode==='note'?240:340,easing:'cubic-bezier(.2,.8,.2,1)'});
   last.running=running;
   const settle=()=>{if(last.running!==running)return;last.running=undefined;delete node.dataset.morphing;last.height=node.getBoundingClientRect().height;};
   running.onfinish=settle;running.oncancel=settle;
- });
+ },[mode]);
 
  // The pick key carries into marking: it travels from its place in the bar into the
  // toolbar's first slot, on the bar's own curve, rather than fading out and in.
@@ -460,7 +472,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   if(!key||typeof key.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
   const to=key.getBoundingClientRect();if(!to.width)return;
   key.animate([{transform:`translate(${from.left-to.left}px,${from.top-to.top}px)`,transformOrigin:'0 0'},{transform:'none',transformOrigin:'0 0'}],{duration:340,easing:'cubic-bezier(.2,.8,.2,1)'});
- });
+ },[mode]);
 
  // Handle Escape globally while the two-row marking/sketch panel is active.
  useEffect(()=>{
@@ -517,6 +529,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
         proSplit={proSplit}
         sketchTime={sketchTime}
         carriedNotes={composer.value}
+        carriedAttachments={composer.drafts.current}
         onSubmitSketch={submitSketch}
         onRequestExit={requestExitSketch}
        />
@@ -550,7 +563,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   <div className="studio-agent-point-bubble">
    <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-quick-start-anchor="pick" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
     disabled={locked} aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
-    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={()=>onPointingChange(!pointing)}>
+    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={event=>{pickKey.current.rect=event.currentTarget.getBoundingClientRect();onPointingChange(!pointing);}}>
     <PickReticleGlyph className="studio-agent-point-glyph"/>
     {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></span>
      :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>

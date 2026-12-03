@@ -351,8 +351,14 @@ function show(s){
 }
 // The ball folds into the caret before the tab returns to its project.
 function leave(url,complete){if(complete&&ball&&moving)setTimeout(()=>location.replace(url),1100);else location.replace(url)}
-async function poll(){try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});const s=await r.json();show(s);if(s.redirect){leave(s.redirect,s.phase==='complete');return}if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true}}catch{show({phase:'disconnected',message:'更新进程已断开。请重新运行 mh open 打开工程。'});stopped=true}if(!stopped)setTimeout(poll,500)}
-$('retry').onclick=()=>location.reload();poll();
+// Drawing never stands between a status and its redirect.
+function render(s){try{show(s)}catch{}}
+// A brief gap (the worker restarting a host, a busy machine) is retried before the connection is called lost.
+let misses=0,lost=false;
+async function poll(){let s;try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});s=await r.json();misses=0}catch{if(++misses<5){setTimeout(poll,Math.min(4000,500*2**misses));return}lost=true;stopped=true;render({phase:'disconnected',message:'更新进程已断开。请重新运行 mh open 打开工程。'});$('retry').hidden=false;return}
+if(s.redirect){render(s);leave(s.redirect,s.phase==='complete');return}
+render(s);if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true;return}setTimeout(poll,500)}
+$('retry').onclick=()=>{if(!lost){location.reload();return}lost=false;stopped=false;misses=0;$('retry').hidden=true;render({phase:'waiting',message:'正在重新连接更新进程…'});poll()};poll();
 `;
 export function progressPage(token, client) {
   const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)};` + createNetworkBall.toString() + PROGRESS_SCRIPT;

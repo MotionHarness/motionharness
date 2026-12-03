@@ -11,7 +11,7 @@ import {
 } from '@motionharness/core/composition-markers';
 import type {MarkerSketch} from '@motionharness/sdk';
 import {StudioThemeProvider} from '../src/lib/theme.js';
-import {sketchHoldsPlayhead,useMarkerSketch} from '../src/studio/useMarkerSketch.js';
+import {holdSketchFrame,sketchHoldsPlayhead,useMarkerSketch} from '../src/studio/useMarkerSketch.js';
 import {createCanvasMarkerDrag} from '../src/studio/canvas-marker-drag.js';
 import {AgentInput,type AgentNote} from '../src/components/agent/AgentInput.js';
 import {useState} from 'react';
@@ -319,5 +319,70 @@ describe('3-tier undo/redo priority', () => {
   rerender(<ShortcutsHarness draftActive={false}/>);
   fireEvent.keyDown(screen.getByRole('button', { name: 'Toolbar' }), { key: 'z', metaKey: true });
   expect(globalUndo).toHaveBeenCalledTimes(1);
+ });
+});
+
+describe('one question at a time, answered before anything goes on', () => {
+ const draw = (sketch: ReturnType<typeof useMarkerSketch>, x = 10) => { sketch.beginPointer([x, 10], 1); sketch.movePointer([x + 50, 60], 1); sketch.endPointer(); };
+
+ it('resolves with the answer, keeps the first request and settles it on reset', async () => {
+  const { result } = renderHook(() => useMarkerSketch({ compositionSize: { width: 1280, height: 720 }, now: () => 1 }));
+  await expect(result.current.requestExit(() => {})).resolves.toBe(true);
+  act(() => { result.current.setTool('pen'); });
+  act(() => { draw(result.current); });
+  const first = vi.fn(), second = vi.fn();
+  let kept!: Promise<boolean>, declined!: Promise<boolean>;
+  act(() => { kept = result.current.requestExit(first); declined = result.current.requestExit(second); });
+  await expect(declined).resolves.toBe(false);
+  act(() => { result.current.resolveExit(false); });
+  await expect(kept).resolves.toBe(false);
+  expect(first).not.toHaveBeenCalled();
+  let left!: Promise<boolean>;
+  act(() => { left = result.current.requestExit(first); });
+  act(() => { result.current.resolveExit(true); });
+  await expect(left).resolves.toBe(true);
+  expect(first).toHaveBeenCalledOnce(); expect(second).not.toHaveBeenCalled();
+  let pending!: Promise<boolean>;
+  act(() => { result.current.reset('pen'); draw(result.current); });
+  act(() => { pending = result.current.requestExit(first); });
+  act(() => { result.current.reset('pen'); });
+  await expect(pending).resolves.toBe(false);
+ });
+
+ it('never brings strokes from another frame back by undo', () => {
+  let now = 1;
+  const { result } = renderHook(() => useMarkerSketch({ compositionSize: { width: 1280, height: 720 }, now: () => now }));
+  act(() => { result.current.setTool('pen'); });
+  act(() => { draw(result.current); });
+  act(() => { result.current.clear(); });
+  now = 4;
+  act(() => { draw(result.current, 200); });
+  expect(result.current.startedAt).toBe(4);
+  act(() => { result.current.undo(); });
+  act(() => { result.current.undo(); });
+  expect(result.current.items).toHaveLength(0);
+  expect(result.current.canUndo).toBe(false);
+ });
+
+ it('pulls any other move of the playhead back to the drawn frame and asks first', async () => {
+  const { result } = renderHook(() => useMarkerSketch({ compositionSize: { width: 1280, height: 720 }, now: () => time }));
+  let time = 2;
+  const listeners = new Set<() => void>(), seeks: number[] = [];
+  const playhead = { subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }, time: () => time,
+   seek: (next: number) => { seeks.push(next); time = next; listeners.forEach(listener => listener()); } };
+  const move = (next: number) => { time = next; listeners.forEach(listener => listener()); };
+  const reset = vi.fn(() => result.current.reset('pen'));
+  const stop = holdSketchFrame(playhead, { heldFrame: () => result.current.heldFrame(), requestExit: proceed => result.current.requestExit(proceed), reset });
+  move(3); expect(seeks).toEqual([]);
+  move(2);
+  act(() => { result.current.setTool('pen'); });
+  act(() => { draw(result.current); });
+  act(() => { move(7); });
+  expect(time).toBe(2); expect(result.current.exitRequest).toBe(true);
+  act(() => { move(9); });
+  expect(time).toBe(2);
+  act(() => { result.current.resolveExit(true); });
+  expect(reset).toHaveBeenCalledOnce(); expect(time).toBe(7);
+  stop();
  });
 });

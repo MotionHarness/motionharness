@@ -63,7 +63,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const [dockRequest,setDockRequest]=useState<{tab:DockTab;nonce:number}>();
  const showNotes=()=>setDockRequest(current=>({tab:'notes',nonce:(current?.nonce??0)+1}));
  const [pending,setPending]=useState<PendingAnchor>(),[focusRequest,setFocusRequest]=useState(0);
- const sketch=useMarkerSketch({compositionSize:state.document.settings});
+ const sketch=useMarkerSketch({compositionSize:state.document.settings,now:getTime});
  const wasActive=useRef(active);
  useEffect(()=>{
   if(active&&!wasActive.current&&!sketch.editingMarker)sketch.reset('pick');
@@ -145,7 +145,8 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    if(!proMode)actions.pointMarker(false);
    return;
   }
-  const id=randomUuid(),at=note.start??getTime();
+  // A sketch belongs to the frame it was started on, wherever the playhead is now.
+  const id=randomUuid(),at=note.start??sketch.startedAt??getTime();
   const nextSketch=note.sketch?.items.length?note.sketch:undefined;
   const point=sketchAnchorBounds(nextSketch,state.document.settings);
   const isPro=proMode;

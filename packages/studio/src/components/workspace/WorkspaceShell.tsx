@@ -487,7 +487,7 @@ export function WorkspaceShell({
               >
                 <span>{locale==="en"?english:text(label)}</span>
                 <small className="sr-only" lang={locale === "en" ? "zh-CN" : "en"}>{locale === "en" ? chineseTag : tag}</small>
-                {id === "notes" && notesBadge !== undefined && notesBadge !== null && <Badge variant="count" tone={tab==="notes"?"accent":"neutral"} className="studio-dock-count" aria-hidden="true">{notesBadge}</Badge>}
+                {id === "notes" && notesBadge !== undefined && notesBadge !== null && <Badge variant="count" tone={activeTab==="notes"?"accent":"neutral"} className="studio-dock-count" aria-hidden="true">{notesBadge}</Badge>}
               </button>
             ))}
             {standard && shown.map(([id, , , tag, chineseTag], index) => id === activeTab && <Annot key={id} className="studio-dock-annot" en={tag} zh={chineseTag}><b>{String(index + 1).padStart(2, "0")}</b></Annot>)}

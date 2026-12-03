@@ -25,10 +25,12 @@ const inspectSchema = z.union([
     schema: z.object({ components: z.record(z.string(), z.object({ audio: z.unknown().optional() }).passthrough()) }).passthrough() }),
 ]);
 
-async function dependencyHash(project: string, required: boolean) {
+export async function dependencyHash(project: string, required: boolean) {
   const read = (name: string) => readFile(join(project, name), 'utf8').catch(error => {
-    if (!required && error.code === 'ENOENT') return null;
-    throw error;
+    if (error.code !== 'ENOENT') throw error;
+    if (!required) return null;
+    // A Pro project needs its dependency files; say so instead of surfacing a raw ENOENT.
+    throw new BridgeError('SOURCE_MISSING', `MotionHarness Pro 工程缺少 ${name}。`, 'inspect', false, { file: name }, '指定完整的 MotionHarness 工程目录；通过公开 mh unpack 恢复工程。');
   });
   const [manifest, lock] = await Promise.all([read('package.json'), read('pnpm-lock.yaml')]);
   return digest({ manifest, lock });
