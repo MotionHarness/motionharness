@@ -6,6 +6,7 @@ import {compositionTimeRanges,createCompositionDocument,editCompositionAudio} fr
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {ProAudioTimeline} from '../src/components/timeline/ProAudioTimeline.js';
 import {createProAudioLayout} from '../src/studio/pro-audio-layout.js';
+import {StudioFeaturesProvider,studioFeatures} from '../src/studio/studio-features.js';
 
 const intervals=vi.hoisted(()=>new Map<string,{start:number;end:number}[]|Error>());
 vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({ranges:({instanceId}:{instanceId:string})=>({
@@ -221,4 +222,24 @@ it('shows each sound’s keyframes on its own clips, collapsed or expanded, like
  expect(keys()!.closest(`[data-audio-sound="${fixture.sound}"]`)).toBeTruthy();expect(keys()!.dataset.within).toBe('null');
  fireEvent.click(ui.container.querySelector(`[data-audio-sound="${fixture.sound}"] button.studio-pro-audio-toggle`)!);
  expect(keys()).toBeNull();
+});
+
+it('renders a silent audio lane matching Standard when the project has no audio',()=>{
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ const root=defineComponent({id:'silent-root',parameters:{},component:()=>null});
+ const composition=defineComposition({id:'silent',component:root,width:100,height:100,fps:30,duration:4}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
+ const handlers=()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),geometry={width:400,scroll:20,pixelsPerSecond:100};
+ const common={document,schema,resources:{} as CompositionResources,composition:undefined,geometry,grid:100,ranges:new Map(),handlers:handlers as never,dragging:false,locked:false,time:0,selected:[] as const,renderDetails:()=>null};
+
+ const withAgent=render(<StudioFeaturesProvider value={studioFeatures()}><ProAudioTimeline {...common}/></StudioFeaturesProvider>);
+ expect(withAgent.container.querySelector('.studio-pro-audio-empty-heading')?.textContent).toContain('无音轨');
+ const silence=withAgent.container.querySelector<HTMLElement>('.studio-pro-audio-silence');
+ expect(silence?.style.left).toBe('-20px');
+ expect(silence?.style.width).toBe('400px');
+ expect(silence?.textContent).toContain('需要配乐或音效时');
+ cleanup();
+
+ const withoutAgent=render(<StudioFeaturesProvider value={studioFeatures({agent:false})}><ProAudioTimeline {...common}/></StudioFeaturesProvider>);
+ expect(withoutAgent.container.querySelector('.studio-pro-audio-empty-heading')?.textContent).toContain('无音轨');
+ expect(withoutAgent.container.querySelector('.studio-pro-audio-silence .studio-standard-silence-label')).toBeNull();
 });

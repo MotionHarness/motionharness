@@ -60,7 +60,7 @@ it('keeps Pro tracks active while opening quick controls and suspends them when 
  const timeline=vi.fn((visible:boolean)=><p>{visible?'Visible timeline':'Inactive timeline'}</p>);
  render(<StudioThemeProvider><WorkspaceShell {...props} timeline={timeline} quickControls={<p>Quick controls</p>}/></StudioThemeProvider>);
  expect(timeline).toHaveBeenLastCalledWith(true);
- fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));expect(timeline).toHaveBeenLastCalledWith(true);
+ fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));expect(timeline).toHaveBeenLastCalledWith(true);
  fireEvent.click(screen.getByRole('button',{name:'收起时间线'}));expect(timeline).toHaveBeenLastCalledWith(false);
  fireEvent.click(screen.getByRole('button',{name:'展开时间线'}));expect(timeline).toHaveBeenLastCalledWith(true);
 });
@@ -104,24 +104,24 @@ it('folds both panels from the preview gear without losing the previous layout o
 it('opens quick controls as an ordinary Pro panel without remounting the scene',()=>{
  render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Custom author controls</p>}/></StudioThemeProvider>);
  const frame=screen.getByTestId('author-frame');
- fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));expect(screen.getByText('Custom author controls')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));expect(screen.getByText('Custom author controls')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'版本 FILES'}));expect(screen.getByText('Checkpoint history')).toBeTruthy();
- fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));expect(screen.getByTestId('author-frame')).toBe(frame);
+ fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));expect(screen.getByTestId('author-frame')).toBe(frame);
  expect(screen.getByRole('button',{name:'摄像机 CAM'}).hasAttribute('disabled')).toBe(true);
 });
 it('remembers resized dimensions while collapsing and reopening the timeline',()=>{
  render(<StudioThemeProvider><WorkspaceShell {...props}/></StudioThemeProvider>);const divider=screen.getByRole('separator',{name:'调整时间线高度'});fireEvent.keyDown(divider,{key:'ArrowUp'});const resized=divider.getAttribute('aria-valuenow');fireEvent.click(screen.getByRole('button',{name:'收起时间线'}));expect(screen.queryByRole('separator',{name:'调整时间线高度'})).toBeNull();fireEvent.click(screen.getByRole('button',{name:'展开时间线'}));expect(screen.getByRole('separator',{name:'调整时间线高度'}).getAttribute('aria-valuenow')).toBe(resized);
 });
-it('returns to properties if a source update removes quick controls',()=>{
+it('returns to global if a source update removes quick controls',()=>{
  const view=render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Quick form</p>}/></StudioThemeProvider>);
- const frame=screen.getByTestId('author-frame');fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));
+ const frame=screen.getByTestId('author-frame');fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));
  view.rerender(<StudioThemeProvider><WorkspaceShell {...props}/></StudioThemeProvider>);
- expect(screen.getByText('Live parameters')).toBeTruthy();expect(screen.queryByText('Quick form')).toBeNull();expect(screen.getByTestId('author-frame')).toBe(frame);
+ expect(screen.getByText('Project settings')).toBeTruthy();expect(screen.queryByText('Quick form')).toBeNull();expect(screen.getByTestId('author-frame')).toBe(frame);
 });
 it('keeps the Pro project when the restored type controls show an explanation',()=>{
  render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Simple</p>}/></StudioThemeProvider>);
  const standard=screen.getByRole('button',{name:'标准'});const pro=screen.getByRole('button',{name:'PRO'});expect(pro.getAttribute('aria-pressed')).toBe('true');fireEvent.click(standard);expect(screen.getByRole('main').dataset.mode).toBe('pro');expect(standard.getAttribute('aria-pressed')).toBe('false');
- fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));expect(screen.getByRole('main').dataset.mode).toBe('pro');
+ fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));expect(screen.getByRole('main').dataset.mode).toBe('pro');
 });
 
 it('leaves the current tool open when Escape cancels IME composition',()=>{
@@ -185,7 +185,7 @@ it('puts the dock away at the screen edge and brings it back from its handle in 
  render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Standard controls</p>}/></StudioThemeProvider>);
  const shell=screen.getByRole('main');
  expect(screen.queryByRole('button',{name:'收起侧栏'})).toBeNull();
- for(const mode of ['属性 PROP','快捷参数 CONTROLS']){
+ for(const mode of ['属性 PROP','自定义控件 CONTROLS']){
   fireEvent.click(screen.getByRole('button',{name:mode}));
   putDockAway();
   expect(shell.getAttribute('data-dock-collapsed')).toBe('true');
@@ -230,7 +230,7 @@ it('collapses Standard on entering compact layout without losing the desktop doc
 it('preserves timeline state across quick-control panels and current props',()=>{
  function Tracks({time}:{time:number}){const [count,setCount]=useState(0);return <button onClick={()=>setCount(n=>n+1)}>Tracks {count} at {time}</button>;}
  const view=render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Simple</p>} timeline={<Tracks time={0}/>}/></StudioThemeProvider>);
- fireEvent.click(screen.getByRole('button',{name:'Tracks 0 at 0'}));fireEvent.click(screen.getByRole('button',{name:'快捷参数 CONTROLS'}));
+ fireEvent.click(screen.getByRole('button',{name:'Tracks 0 at 0'}));fireEvent.click(screen.getByRole('button',{name:'自定义控件 CONTROLS'}));
  view.rerender(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Simple</p>} timeline={<Tracks time={2}/>}/></StudioThemeProvider>);
  expect(screen.getByRole('button',{name:'Tracks 1 at 2'})).toBeTruthy();
 });
@@ -260,4 +260,18 @@ it('contains the settings resize target inside the dock and removes it when the 
  expect(view.container.querySelector('.studio-workspace-grid > .studio-divider-x')).toBeNull();
  putDockAway();
  expect(screen.queryByRole('separator',{name:'调整设置面板宽度'})).toBeNull();
+});
+
+it('places Global before Controls and Properties in Pro and opens Global first when Notes is omitted',()=>{
+ const full=render(<StudioThemeProvider><WorkspaceShell {...props} notes={<p>Notes</p>} quickControls={<p>Custom controls</p>}/></StudioThemeProvider>);
+ const fullOrder=[...full.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(fullOrder).toEqual(['dock.notes','dock.global','dock.controls','dock.properties','dock.camera','dock.history']);
+ expect(full.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('notes');
+ cleanup();
+
+ const template=render(<StudioThemeProvider><WorkspaceShell {...props} notes={undefined} quickControls={<p>Custom controls</p>}/></StudioThemeProvider>);
+ const templateOrder=[...template.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(templateOrder).toEqual(['dock.global','dock.controls','dock.properties','dock.camera','dock.history']);
+ expect(template.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('global');
+ expect(screen.getByText('Project settings')).toBeTruthy();
 });

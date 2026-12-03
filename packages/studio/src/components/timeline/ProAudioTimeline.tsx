@@ -14,6 +14,8 @@ import {animationDocument} from '../../studio/animation-document.js';
 import {type TimelineGeometry,type useTimelineRanges} from './TimelineRanges.js';
 import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
+import {useStudioFeatures} from '../../studio/studio-features.js';
+import {Annot} from '../common/Annot.js';
 import {TimelineGrid} from './TimelineAxis.js';
 import {WaveformActualAmplitude} from './WaveformCanvas.js';
 import {audioRowHeight,audioSectionHeight,audioSummaryHeight,visibleAudioLanes,arrangeAudioClips} from '../../studio/audio-timeline-layout.js';
@@ -50,7 +52,7 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
 }){
  // Expanded groups give each sound its own row; `details` lists sounds whose
  // property rows are open beneath that row. Both are view state for this mount.
- const {text}=useStudioI18n(),[expanded,setExpanded]=useState(new Set<string>()),[details,setDetails]=useState(new Set<string>()),[version,setVersion]=useState(0),[error,setError]=useState(''),[pending,setPending]=useState(false);
+ const {text}=useStudioI18n(),features=useStudioFeatures(),[expanded,setExpanded]=useState(new Set<string>()),[details,setDetails]=useState(new Set<string>()),[version,setVersion]=useState(0),[error,setError]=useState(''),[pending,setPending]=useState(false);
  const [actualAmplitude,setActualAmplitude]=useState(()=>{try{return localStorage.getItem(amplitudePreference)==='true';}catch{return false;}});
  const [drop,setDrop]=useState<{source:string;owner?:string;target?:string;reason?:string}>();
  // A vertical clip drag; `released` keeps its preview while a time edit from
@@ -274,6 +276,17 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
      </Fragment>;})}
    </section>;
   })}
-  {!ids.length&&<p className="studio-field-description">{text('工程中还没有音频。')}</p>}
+  {!ids.length&&<div className="studio-pro-audio-empty-row" style={{height:audioRowHeight}}>
+   <div className="studio-pro-audio-empty-heading">
+    <Annot className="studio-clip-annot" en="A —" zh="声 —"/>
+    <b>{text('无音轨')}</b>
+   </div>
+   <TimelineTrack className="studio-timeline-lane studio-pro-audio-empty-lane">
+    <TimelineGrid spacing={grid} scroll={geometry.scroll}/>
+    <div className="studio-standard-silence studio-pro-audio-silence" style={{left:-geometry.scroll,width:document.settings.duration*geometry.pixelsPerSecond}}>
+     {features.agent&&<span className="studio-standard-silence-label"><small>{text('需要配乐或音效时，可从素材添加或让 Agent 在作品里加入音频')}</small></span>}
+    </div>
+   </TimelineTrack>
+  </div>}
  </div></WaveformActualAmplitude.Provider>;
 }

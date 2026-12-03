@@ -68,7 +68,7 @@ it('defaults to the full editor without product actions', async () => {
 it('the host can omit project files, export, Checkpoints, assets, the Agent and product actions', async () => {
   const user = userEvent.setup();
   const { root, calls } = await mount({ features, notice, hostActions: undefined });
-  const bar = screen.getByRole('banner');
+  const bar = root.querySelector<HTMLElement>('[data-telemetry-region="topbar"]')!;
   expect(within(bar).getByRole('note').textContent).toBe('修改保存在本浏览器，仅用于预览');
   for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'topbar.community']) expect(has(root, id), id).toBe(false);
   expect(within(bar).queryByRole('button', { name: '加入内测群' })).toBeNull();
@@ -93,6 +93,6 @@ it('the host can omit project files, export, Checkpoints, assets, the Agent and 
 });
 
 it('translates the host-provided notice', async () => {
-  await mount({ features, notice, locale: 'en' });
-  expect(within(screen.getByRole('banner')).getByRole('note').textContent).toBe('Changes stay in this browser for preview only');
+  const { root } = await mount({ features, notice, locale: 'en' });
+  expect(within(root.querySelector<HTMLElement>('[data-telemetry-region="topbar"]')!).getByRole('note').textContent).toBe('Changes stay in this browser for preview only');
 });
