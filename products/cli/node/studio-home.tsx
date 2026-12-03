@@ -219,8 +219,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(detail){
       local.searchParams.set('template',detail.templateId);
       if(detail.versionId)local.searchParams.set('version',detail.versionId);
-    }else for(const key of ['category','projectType','sort','featured','q']){
-      // catalog filters, as on the website's /templates/?category=…
+    }else for(const key of ['purpose','styles','projectType','sort','featured','q']){
+      // catalog filters, as on the website's /templates/?purpose=…
       const value=url.searchParams.get(key);if(value)local.searchParams.set(key,value);
     }
     return local.href;

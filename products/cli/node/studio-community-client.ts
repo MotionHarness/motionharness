@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, isTemplateCategory, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplatePurpose, isTemplateStyle, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard, type TemplateFacets} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type ReviewReceipt = {
@@ -104,12 +104,22 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       ...curation(row)};
   }
   // Curation is optional: an older service simply leaves it out.
-  function curation(row: Record<string, unknown>): Pick<TemplateCard, 'category' | 'featured' | 'favoriteCount'> {
+  function curation(row: Record<string, unknown>): Pick<TemplateCard, 'purpose' | 'styles' | 'featured' | 'favoriteCount'> {
     return {
-      ...(row.category == null ? {} : isTemplateCategory(row.category) ? {category:row.category} : invalid()),
+      ...(row.purpose == null ? {} : isTemplatePurpose(row.purpose) ? {purpose:row.purpose} : invalid()),
+      ...(row.styles == null ? {} : {styles:list(row.styles,value=>isTemplateStyle(value) ? value : invalid())}),
       ...(row.featured == null ? {} : {featured:bool(row.featured)}),
       ...(row.favoriteCount == null ? {} : {favoriteCount:count(row.favoriteCount)}),
     };
+  }
+  // Counts per id; ids this client does not know are an invalid response, like any other curation value.
+  function facets(row: Record<string, unknown>): TemplateFacets {
+    const counts = <Id extends string>(value: unknown, known: (id: unknown) => id is Id) => {
+      const out: Partial<Record<Id, number>> = {};
+      for (const [id, n] of Object.entries(record(value))) { if (!known(id)) invalid(); out[id] = count(n); }
+      return out;
+    };
+    return {purposes:counts(row.purposes,isTemplatePurpose), styles:counts(row.styles,isTemplateStyle)};
   }
   async function get(action: string, body: Record<string, unknown>, signal?: AbortSignal, authenticated = false) {
     const scope = scopeNow();
@@ -125,13 +135,13 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     }
   }
   return {
-    async catalog({q, projectType, category, sort, featured, cursor, limit, signal}) {
-      const row = await get('hub/catalog', {query:q, projectType, category, sort, featured:featured ? 'true' : undefined, cursor, limit:limit === undefined ? undefined : String(limit)}, signal);
+    async catalog({q, projectType, purpose, styles, sort, featured, cursor, limit, signal}) {
+      const row = await get('hub/catalog', {query:q, projectType, purpose, styles:styles?.join(','), sort, featured:featured ? 'true' : undefined, cursor, limit:limit === undefined ? undefined : String(limit)}, signal);
       return {items:list(row.items,value=>card(record(value))), nextCursor:row.nextCursor == null ? null : text(row.nextCursor)};
     },
     async home({signal}): Promise<HomeCatalog> {
       const row = await get('hub/home', {}, signal);
-      return {weeklyHot:list(row.weeklyHot,value=>card(record(value))), featured:list(row.featured,value=>card(record(value))), hasMoreFeatured:bool(row.hasMoreFeatured)};
+      return {weeklyHot:list(row.weeklyHot,value=>card(record(value))), featured:list(row.featured,value=>card(record(value))), hasMoreFeatured:bool(row.hasMoreFeatured), ...(row.facets == null ? {} : {facets:facets(record(row.facets))})};
     },
     async template({templateId, versionId, signal}) {
       const row = await get('hub/template', {templateId}, signal), latest = card(row);

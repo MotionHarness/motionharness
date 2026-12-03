@@ -6,7 +6,7 @@ import type {ReactNode} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
 import {templateLink} from './routes.js';
-import {categoryLabel} from './categories.js';
+import {purposeLabel} from './taxonomy.js';
 
 const errors: Record<string, CommunityMessage> = {
   hub_not_configured: '模板服务尚未配置。请稍后再来。',
@@ -94,7 +94,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
           <div className="hub-card-title"><h3 title={template.title}>{template.title}</h3><ChevronRight size={16} aria-hidden="true"/></div>
           <div className="hub-card-meta">
             <TypeBadge type={template.projectType}/>
-            {template.category && <span className="hub-card-category">{t(categoryLabel(template.category))}</span>}
+            {template.purpose && <span className="hub-card-category">{t(purposeLabel(template.purpose))}</span>}
             {!!template.favoriteCount && <span className="hub-card-favorites" aria-label={t('收藏数 {0}', [template.favoriteCount])}><Heart size={12} aria-hidden="true"/>{template.favoriteCount}</span>}
             {template.author && <span className="hub-card-author" title={template.author}>{template.author}</span>}
           </div>

@@ -408,7 +408,8 @@
 .hub-section-head h2 svg{color:var(--hub-accent-hot)}
 .hub-section-actions{display:flex;align-items:center;gap:8px}
 .hub-section-more{color:var(--hub-quiet);font-size:13px}
-.hub-category-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.hub-category-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.hub-facet-count{margin-left:5px;color:var(--hub-quiet);font:11px/1 var(--hub-mono)}
 .hub-catalog-tool-groups{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .hub-featured-badge{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid #ff8a3d55;border-radius:4px;background:#121315cc;backdrop-filter:blur(6px);color:var(--hub-accent-hot);font-size:11px;font-weight:550;line-height:1.2}
 .hub-card-category{display:inline-flex;align-items:center;flex:none;padding:2px 6px;border:1px solid var(--hub-line);border-radius:4px;background:var(--hub-well);color:var(--hub-quiet);font-size:11px;line-height:1.35}

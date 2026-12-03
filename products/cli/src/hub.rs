@@ -666,7 +666,7 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
     let result = match action {
         "hub/catalog" => {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
-            for (key,field) in [("q","query"),("projectType","projectType"),("category","category"),("sort","sort"),("featured","featured"),("cursor","cursor"),("limit","limit")] {
+            for (key,field) in [("q","query"),("projectType","projectType"),("purpose","purpose"),("styles","styles"),("sort","sort"),("featured","featured"),("cursor","cursor"),("limit","limit")] {
                 if let Some(value) = input[field].as_str().filter(|s| !s.is_empty()) { query.append_pair(key, value); }
             }
             hub.get(&format!("templates?{}", query.finish()))?
@@ -863,29 +863,39 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     if let Some(q) = matches.get_one::<String>("query").filter(|s| !s.trim().is_empty()) {
         query.append_pair("q", q.trim());
     }
-    if let Some(category) = matches.get_one::<String>("category").filter(|s| !s.trim().is_empty()) {
-        query.append_pair("category", category.trim());
+    if let Some(purpose) = matches.get_one::<String>("purpose").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("purpose", purpose.trim());
+    }
+    // Comma-separated styles match templates carrying any of them.
+    if let Some(styles) = matches.get_one::<String>("styles").filter(|s| !s.trim().is_empty()) {
+        query.append_pair("styles", styles.trim());
     }
     if matches.get_flag("featured") {
         query.append_pair("featured", "true");
     }
+    // Editors' picks plus what was popular in the last 30 days: a pool of templates already vetted by people.
+    if matches.get_flag("recommended") {
+        query.append_pair("recommended", "true");
+    }
     if let Some(kind) = matches.get_one::<String>("project-type").filter(|s| !s.trim().is_empty()) {
         query.append_pair("projectType", kind.trim());
     }
+    // The pool is meant to be read most popular first, not newest first.
     if let Some(sort) = matches.get_one::<String>("sort").filter(|s| !s.trim().is_empty()) {
         query.append_pair("sort", sort.trim());
+    } else if matches.get_flag("recommended") {
+        query.append_pair("sort", "hot");
     }
     let catalog = hub.get(&format!("templates?{}", query.finish()))?;
-    let categories: Vec<String> = hub
-        .get("capabilities")
-        .ok()
-        .and_then(|caps| caps["categories"].as_array().cloned())
-        .map(|arr| {
-            arr.into_iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let capabilities = hub.get("capabilities").ok();
+    let id_list = |key: &str| -> Vec<String> {
+        capabilities
+            .as_ref()
+            .and_then(|caps| caps[key].as_array().cloned())
+            .map(|arr| arr.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default()
+    };
+    let (purposes, styles) = (id_list("purposes"), id_list("styles"));
 
     let site_origin = site()?;
     let covers_dir = matches.get_one::<String>("covers-dir").map(|raw| {
@@ -905,10 +915,11 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         let version = &item["version"];
         let title = version["title"].as_str().unwrap_or_default();
         let description = version["description"].as_str().unwrap_or_default();
-        let category = item["category"]
+        let purpose = item["purpose"]
             .as_str()
-            .or_else(|| version["category"].as_str())
+            .or_else(|| version["purpose"].as_str())
             .unwrap_or("other");
+        let template_styles = item["styles"].as_array().or_else(|| version["styles"].as_array()).cloned().unwrap_or_default();
         let project_type = version["projectType"].as_str();
         let featured = item["featured"].as_bool().unwrap_or(false);
         let cover_url = item["coverUrl"].as_str().unwrap_or_default();
@@ -918,9 +929,12 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
             "versionId": version_id,
             "title": title,
             "summary": summarize_text(description, 160),
-            "category": category,
+            "purpose": purpose,
+            "styles": template_styles,
             "projectType": project_type,
             "featured": featured,
+            "favoriteCount": item["favoriteCount"].as_u64().unwrap_or(0),
+            "publishedAt": item["publishedAt"],
             "coverUrl": cover_url,
             "fixedLink": link,
         });
@@ -935,7 +949,8 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     }
 
     let mut response = json!({
-        "categories": categories,
+        "purposes": purposes,
+        "styles": styles,
         "items": items,
         "nextCursor": catalog["nextCursor"],
     });

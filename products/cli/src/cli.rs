@@ -55,7 +55,7 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
-    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured" | "reset" | "revoke") { return true; }
+    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured" | "recommended" | "reset" | "revoke") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 // A trailing ? is optional; -- fields are named options; @ is a JSON payload.
@@ -120,7 +120,7 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--no-open?", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub browse", command:"hub", prefix:"browse", fields:&["--query?", "--category?", "--featured?", "--project-type?", "--sort?", "--limit?", "--covers-dir?", "--server?"], about:"Browse published Motion Hub templates with concise summaries and optional cover downloads" },
+    Spec { path:"hub browse", command:"hub", prefix:"browse", fields:&["--query?", "--purpose?", "--styles?", "--featured?", "--recommended?", "--project-type?", "--sort?", "--limit?", "--covers-dir?", "--server?"], about:"Browse published Motion Hub templates with concise summaries and optional cover downloads" },
     #[cfg(feature = "auth")]
     Spec { path:"hub preview", command:"hub", prefix:"preview", fields:&["input", "--times?", "--contact-sheet?", "--columns?", "--output-dir", "--server?"], about:"Capture reference frames directly from a template's prebuilt online preview runtime" },
     #[cfg(feature = "auth")]

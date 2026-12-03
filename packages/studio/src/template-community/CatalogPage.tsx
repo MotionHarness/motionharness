@@ -3,8 +3,8 @@ import {ArrowLeft, ArrowRight, Flame, Search, Sparkles, X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {Input} from '@motionharness/ui/input';
-import {TEMPLATE_CATEGORIES, isTemplateCategory, type CatalogSort, type TemplateCategory} from './categories.js';
-import {useCommunity} from './context.js';
+import {TEMPLATE_PURPOSES, TEMPLATE_STYLES, isTemplatePurpose, isTemplateStyle, type CatalogSort, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
+import {useCommunity, type CommunityMessage} from './context.js';
 import {useResource} from './hooks.js';
 import type {CommunityClient, ProjectType} from './model.js';
 import {CommunityHeading, Empty, ErrorNotice, Loading, TemplateTile} from './shared.js';
@@ -12,21 +12,23 @@ import {CommunityHeading, Empty, ErrorNotice, Loading, TemplateTile} from './sha
 interface CatalogQuery {
   q: string;
   projectType?: ProjectType;
-  category?: TemplateCategory;
+  purpose?: TemplatePurpose;
+  styles: TemplateStyle[];
   sort: CatalogSort;
   featuredOnly: boolean;
   cursor?: string;
 }
 
-// The filters live in the page URL, so a category link (from a detail page) or a reload keeps them.
+// The filters live in the page URL, so a purpose or style link (from a detail page) or a reload keeps them.
 function queryFromUrl(): CatalogQuery {
-  if (typeof location === 'undefined') return {q: '', sort: 'latest', featuredOnly: false};
+  if (typeof location === 'undefined') return {q: '', styles: [], sort: 'latest', featuredOnly: false};
   const params = new URLSearchParams(location.search);
-  const category = params.get('category'), projectType = params.get('projectType'), sort = params.get('sort');
+  const purpose = params.get('purpose'), projectType = params.get('projectType'), sort = params.get('sort');
   return {
     q: (params.get('q') ?? '').trim().slice(0, 200),
     projectType: projectType === 'standard' || projectType === 'pro' ? projectType : undefined,
-    category: isTemplateCategory(category) ? category : undefined,
+    purpose: isTemplatePurpose(purpose) ? purpose : undefined,
+    styles: [...new Set((params.get('styles') ?? '').split(',').filter(isTemplateStyle))],
     sort: sort === 'hot' || sort === 'favorites' ? sort : 'latest',
     featuredOnly: params.get('featured') === 'true',
   };
@@ -35,7 +37,8 @@ function queryToUrl(query: CatalogQuery) {
   if (typeof location === 'undefined' || typeof history === 'undefined') return;
   const url = new URL(location.href);
   const put = (key: string, value: string | undefined) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
-  put('category', query.category);
+  put('purpose', query.purpose);
+  put('styles', query.styles.length ? query.styles.join(',') : undefined);
   put('projectType', query.projectType);
   put('sort', query.sort === 'latest' ? undefined : query.sort);
   put('featured', query.featuredOnly ? 'true' : undefined);
@@ -43,17 +46,17 @@ function queryToUrl(query: CatalogQuery) {
   if (url.href !== location.href) history.replaceState(history.state, '', url.pathname + url.search + url.hash);
 }
 
-/** The template catalog: this week's trending and the editors' picks, then every template by category, sort, type and search. */
+/** The template catalog: this week's trending and the editors' picks, then every template by purpose, style, sort, type and search. */
 export function CatalogPage({client, afterHeading}: {client: CommunityClient; afterHeading?: ReactNode}) {
   const {t} = useCommunity();
   const [query, setQuery] = useState(queryFromUrl);
   const [search, setSearch] = useState(() => query.q);
   const [previous, setPrevious] = useState<(string | undefined)[]>([]);
   const catalogRef = useRef<HTMLElement>(null);
-  const filtered = !!(query.q || query.projectType || query.category || query.featuredOnly);
+  const filtered = !!(query.q || query.projectType || query.purpose || query.styles.length || query.featuredOnly);
   const home = useResource(useCallback((signal: AbortSignal) => client.home({signal}), [client]));
   const catalog = useResource(useCallback((signal: AbortSignal) => client.catalog({
-    projectType: query.projectType, category: query.category, sort: query.sort, featured: query.featuredOnly || undefined, q: query.q, cursor: query.cursor, signal,
+    projectType: query.projectType, purpose: query.purpose, styles: query.styles.length ? query.styles : undefined, sort: query.sort, featured: query.featuredOnly || undefined, q: query.q, cursor: query.cursor, signal,
   }), [client, query]));
 
   function update(patch: Partial<CatalogQuery>, scroll = false) {
@@ -94,11 +97,11 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
           <X size={14} aria-hidden="true"/>{t('退出精选筛选')}
         </Button>}
       </div>
-      <div className="hub-category-bar" role="group" aria-label={t('模板分类')}>
-        <Button size="sm" variant={!query.category ? 'secondary' : 'ghost'} data-telemetry-id="studio.community.catalog.category" aria-pressed={!query.category} onClick={() => update({category: undefined})}>{t('全部')}</Button>
-        {TEMPLATE_CATEGORIES.map(item => <Button key={item.id} size="sm" variant={query.category === item.id ? 'secondary' : 'ghost'} data-telemetry-id="studio.community.catalog.category"
-          aria-pressed={query.category === item.id} onClick={() => update({category: item.id})}>{t(item.label)}</Button>)}
-      </div>
+      <FacetBar label={t('模板用途')} allLabel={t('全部')} items={TEMPLATE_PURPOSES} counts={home.resource.kind === 'ready' ? home.resource.value.facets?.purposes : undefined}
+        selected={query.purpose ? [query.purpose] : []} telemetryId="studio.community.catalog.purpose" onAll={() => update({purpose: undefined})} onToggle={id => update({purpose: query.purpose === id ? undefined : id})}/>
+      <FacetBar label={t('模板风格')} allLabel={t('全部')} items={TEMPLATE_STYLES} counts={home.resource.kind === 'ready' ? home.resource.value.facets?.styles : undefined}
+        selected={query.styles} telemetryId="studio.community.catalog.style" onAll={() => update({styles: []})}
+        onToggle={id => update({styles: query.styles.includes(id) ? query.styles.filter(item => item !== id) : [...query.styles, id]})}/>
       <div className="hub-catalog-tools">
         <div className="hub-catalog-tool-groups">
           {!query.featuredOnly && <ButtonGroup className="hub-filters" variant="segmented" aria-label={t('排序方式')}>
@@ -133,4 +136,21 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
       })()}
     </section>
   </>;
+}
+
+/**
+ * One row of filter chips. Ids without any template are hidden (unless selected) so the bar never leads to an empty page;
+ * a service that reports no counts shows every id.
+ */
+function FacetBar<Id extends string>({label, allLabel, items, counts, selected, telemetryId, onAll, onToggle}: {
+  label: string; allLabel: string; items: readonly {id: Id; label: CommunityMessage}[]; counts?: Partial<Record<Id, number>>;
+  selected: readonly Id[]; telemetryId: string; onAll: () => void; onToggle: (id: Id) => void;
+}) {
+  const {t} = useCommunity();
+  const visible = items.filter(item => !counts || (counts[item.id] ?? 0) > 0 || selected.includes(item.id));
+  return <div className="hub-category-bar" role="group" aria-label={label}>
+    <Button size="sm" variant={selected.length === 0 ? 'secondary' : 'ghost'} data-telemetry-id={telemetryId} aria-pressed={selected.length === 0} onClick={onAll}>{allLabel}</Button>
+    {visible.map(item => <Button key={item.id} size="sm" variant={selected.includes(item.id) ? 'secondary' : 'ghost'} data-telemetry-id={telemetryId}
+      aria-pressed={selected.includes(item.id)} onClick={() => onToggle(item.id)}>{t(item.label)}{counts?.[item.id] ? <span className="hub-facet-count">{counts[item.id]}</span> : null}</Button>)}
+  </div>;
 }

@@ -11,7 +11,7 @@ import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail
 import {templateLink} from './routes.js';
 import {fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
-import {categoryLabel} from './categories.js';
+import {purposeLabel, styleLabel} from './taxonomy.js';
 import {RelatedTemplates} from './RelatedTemplates.js';
 import type {ReactNode} from 'react';
 
@@ -112,7 +112,8 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
         <div className="hub-detail-meta">
-          {template.category && <a className="hub-detail-category-link" href={href(`/templates/?category=${encodeURIComponent(template.category)}`)}>{t(categoryLabel(template.category))}</a>}
+          {template.purpose && <a className="hub-detail-category-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
+          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
           {renderMeta?.(template, refresh, loginHook)}
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
@@ -173,7 +174,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
       </ol></CornerFrame>
       </div>
     </div>
-    <RelatedTemplates client={client} currentId={template.id} category={template.category}/>
+    <RelatedTemplates client={client} currentId={template.id} purpose={template.purpose} styles={template.styles}/>
     {renderFooter?.(template, refresh, loginHook)}
     {renderLogin && <Dialog open={loginOpen} onOpenChange={open => { if (!open) setLoginReturnTo(null); }}>
       <CornerFrame asChild tone="neutral" surface><DialogContent className="hub-login-dialog" closeLabel={t('关闭')}>

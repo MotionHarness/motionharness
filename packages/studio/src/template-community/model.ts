@@ -1,6 +1,6 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import type {TemplateRenderContext} from '@motionharness/project-format';
-import type {CatalogSort, TemplateCategory} from './categories.js';
+import type {CatalogSort, TemplateFacets, TemplatePurpose, TemplateStyle} from './taxonomy.js';
 
 export type ProjectType = 'standard' | 'pro';
 export type SubmissionState = 'uploading' | 'processing' | 'pending_review' | 'published' | 'rejected' | 'failed' | 'cancelled';
@@ -16,7 +16,8 @@ export interface TemplateCard {
   projectType: ProjectType;
   coverUrl: string;
   /** Curation the host's catalog may report; tiles and the detail page show what is present. */
-  category?: TemplateCategory;
+  purpose?: TemplatePurpose;
+  styles?: TemplateStyle[];
   featured?: boolean;
   favoriteCount?: number;
 }
@@ -26,6 +27,8 @@ export interface HomeCatalog {
   weeklyHot: TemplateCard[];
   featured: TemplateCard[];
   hasMoreFeatured: boolean;
+  /** Per-purpose and per-style template counts; absent when the service does not report them. */
+  facets?: TemplateFacets;
 }
 
 export interface TemplateDetail extends TemplateCard {
@@ -48,7 +51,7 @@ export interface RuntimePreview {
 
 /** Operations required by the shared community views. Credentials belong to each host. */
 export interface CommunityClient {
-  catalog(input: RequestOptions & {projectType?: ProjectType; category?: TemplateCategory; sort?: CatalogSort; featured?: boolean; q?: string; cursor?: string; limit?: number}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
+  catalog(input: RequestOptions & {projectType?: ProjectType; purpose?: TemplatePurpose; /** Matches templates carrying any of these styles. */ styles?: TemplateStyle[]; sort?: CatalogSort; featured?: boolean; q?: string; cursor?: string; limit?: number}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
   home(options: RequestOptions): Promise<HomeCatalog>;
   template(input: RequestOptions & {templateId: string; versionId?: string}): Promise<TemplateDetail>;
   /** Requires a signed-in account. */
