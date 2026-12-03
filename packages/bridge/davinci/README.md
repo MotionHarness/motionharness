@@ -21,6 +21,8 @@ mh bridge davinci uninstall
 
 组件与 SDK、CLI 使用相同版本号，由同一个正式 tag 发布。开发版本先运行组件的 `package` 命令，再执行 `mh bridge davinci install --package <输出的 packageDirectory>`。默认安装仅在明确请求后下载固定版本组件，主 CLI 不携带该依赖。安装会核对清单、CLI 版本和全部文件摘要，然后激活新版本。修复复用同一个命令；固定版本的本地安装包完整且兼容时直接复用，无需下载。非本组件文件或用户修改会保留并报冲突。卸载保留源工程、关联和不可变产物，也保留用户修改过的入口文件。运行中的任务会阻止卸载。
 
+下载组件时优先使用 `mh update channel` 中配置的 npm 仓库。频道的 dist-tag 用于查找 CLI 更新，组件始终按当前 CLI 的确切版本下载。未配置仓库时沿用 npm 的仓库配置。
+
 修复或升级时，未重新指定工作目录便继续使用原目录。入口文件先完整暂存，再与组件激活记录一同登记；中断后重新安装会核对并恢复，外部修改保留且明确报错。损坏的组件版本会保留到组件目录内的 `quarantine`，再从已核对的安装包重建；不会删除源工程、关联记录或用户修改。
 
 组件需 Node.js 22.18+、Resolve Studio 的本机外部脚本访问，以及 FFmpeg/ffprobe；透明 ProRes 导出需要 FFmpeg 7 或更新版本。MotionHarness 启动桥接时传入内置工具路径；独立运行此组件时可用 `MH_FFMPEG`、`MH_FFPROBE` 指定已有可执行文件。安装和 `doctor` 不把依赖存在等同于实机验收通过。

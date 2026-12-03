@@ -10,6 +10,32 @@ const repository = fileURLToPath(new URL('../../..', import.meta.url));
 const binary = join(repository, 'products/cli/target/debug/MotionHarness');
 const component = join(repository, 'packages/bridge/davinci');
 
+test('the optional bridge fetches the exact CLI version from the configured update registry', {timeout:15000,skip:process.platform==='win32'}, async t => {
+  const temporary = join(repository, '.tmp/bridge-cli-tests');
+  await mkdir(temporary, {recursive:true});
+  const root = await mkdtemp(join(temporary, 'download-'));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  const npm = join(root, 'npm'), npmArgs = join(root, 'npm-args.json');
+  await writeFile(npm, '#!/usr/bin/env node\nimport("node:fs").then(({writeFileSync}) => { writeFileSync(process.env.MH_TEST_NPM_ARGS, JSON.stringify(process.argv.slice(2))); process.exitCode = 1; });\n');
+  await chmod(npm, 0o755);
+  const env = {...process.env, PATH:`${root}:${process.env.PATH}`, MH_TEST_NPM_ARGS:npmArgs,
+    MH_BRIDGE_DIR:join(root,'components'), MH_SOFTWARE_UPDATE_DIR:join(root,'updates'),
+    MH_TELEMETRY_DATA_DIR:join(root,'telemetry'), MH_NO_UPDATE_NOTIFIER:'1'};
+  const run = (...args) => spawnSync(binary, args, {env,encoding:'utf8',timeout:10000});
+  const version = JSON.parse(await readFile(join(repository, 'products/cli/package.json'), 'utf8')).version;
+  const registry = 'http://127.0.0.1:4873';
+  const channel = run('update','channel','set',registry,'--tag','internal');
+  assert.equal(channel.status, 0, channel.stderr);
+  const install = run('bridge','davinci','install');
+  assert.match(install.stderr, /Optional component download failed/);
+  const args = JSON.parse(await readFile(npmArgs, 'utf8'));
+  assert(args.includes(`@motionharness/bridge-davinci@${version}`));
+  assert.deepEqual(args.slice(-3), ['--registry', registry, `--@motionharness:registry=${registry}`]);
+  assert.equal(run('update','channel','reset').status, 0);
+  assert.match(run('bridge','davinci','install').stderr, /Optional component download failed/);
+  const defaultArgs = JSON.parse(await readFile(npmArgs, 'utf8'));
+  assert.equal(defaultArgs.at(-1), `@motionharness/bridge-davinci@${version}`);
+});
 
 test('optional bridge installation is isolated, repairable and preserves user modifications and associations', {timeout:30000,skip:process.platform!=='darwin'}, async t => {
   const temporary = join(repository, '.tmp/bridge-cli-tests'); await mkdir(temporary, {recursive:true});

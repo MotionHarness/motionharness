@@ -117,6 +117,9 @@ fn reset_source_at(path: &std::path::Path) -> Result<UpdateSource> {
 pub(super) fn current_source() -> Result<UpdateSource> {
     Ok(source(&directory()?))
 }
+pub(crate) fn current_registry() -> Result<Option<String>> {
+    Ok(current_source()?.registry)
+}
 pub(super) fn set_source(registry: Option<&str>, tag: Option<&str>) -> Result<UpdateSource> {
     write_source(&directory()?, registry, tag)
 }
