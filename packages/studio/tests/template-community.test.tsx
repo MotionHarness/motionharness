@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionTargets, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
+import {CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type TemplateDetail} from '../src/template-community/index.js';
 
 const detail: TemplateDetail = {
   id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 2, title: 'Motion sample', author: '', description: '',
@@ -35,6 +35,28 @@ it('shows the account author as read-only and preserves attribution on older dra
   fireEvent.change(screen.getByRole('textbox', {name:'模板标题'}), {target:{value:'New title'}});
   expect(change).toHaveBeenCalledWith('title','New title');
   expect(normalizeSubmissionMetadata({...value,title:'New title'}).attribution).toBe('Existing source credit');
+});
+
+it('asks the author for one purpose and one to three styles before the metadata is ready', () => {
+  const base = {title: 'A title', description: '', license: 'MIT', attribution: ''};
+  expect(submissionMetadataReady(base)).toBe(false);
+  expect(submissionMetadataReady({...base, purpose: 'data'})).toBe(false);
+  expect(submissionMetadataReady({...base, styles: ['dark']})).toBe(false);
+  expect(submissionMetadataReady({...base, purpose: 'data', styles: ['dark']})).toBe(true);
+  expect(submissionMetadataReady({...base, purpose: 'data', styles: ['dark', 'tech', 'glow']})).toBe(true);
+  expect(submissionMetadataReady({...base, purpose: 'data', styles: ['dark', 'tech', 'glow', 'pop']})).toBe(false);
+  expect(submissionMetadataReady({...base, purpose: 'data', styles: ['dark', 'dark']})).toBe(false);
+
+  const change = vi.fn();
+  render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
+    <SubmissionFields value={{...base, purpose: 'data', styles: ['dark', 'tech', 'glow']}} onChange={change}/>
+  </CommunityProvider>);
+  fireEvent.change(screen.getByRole('combobox', {name: /模板用途/}), {target: {value: 'music'}});
+  expect(change).toHaveBeenCalledWith('purpose', 'music');
+  // Three styles are chosen: the others wait until one is cleared.
+  expect(screen.getByRole('checkbox', {name: '像素游戏'})).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('checkbox', {name: '科技未来'}));
+  expect(change).toHaveBeenLastCalledWith('styles', ['dark', 'glow']);
 });
 
 it('ignores a VMG grant from a retired login and exposes download without folding', async () => {

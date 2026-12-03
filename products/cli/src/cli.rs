@@ -116,7 +116,7 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"hub build", command:"hub", prefix:"build", fields:&["input", "--output", "--toolchain-digest?"], about:"Build a packed VMG into a local Hub runtime directory" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--artifacts?", "--title", "--license?", "--description?", "--attribution?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a local Hub build archive for human review. Use --artifacts with the runtime output directory. Requires mh auth login" },
+    Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--artifacts?", "--title", "--license?", "--description?", "--attribution?", "--purpose?", "--styles?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a local Hub build archive for human review. Use --artifacts with the runtime output directory. Requires mh auth login" },
     #[cfg(feature = "auth")]
     Spec { path:"hub import", command:"hub", prefix:"import", fields:&["input", "--directory", "--no-open?", "--server?"], about:"Verify a fixed template version, create a separate project and open it in Studio" },
     #[cfg(feature = "auth")]
@@ -132,7 +132,7 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"hub draft inspect", command:"publish", prefix:"inspect", fields:&["@"], about:"Check the actual size of the publication package" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, template ID or external link" },
+    Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, purpose, styles, template ID or external link" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft preview", command:"publish", prefix:"preview", fields:&["@"], about:"Reopen the exact package and verify rendered frames" },
     #[cfg(feature = "auth")]

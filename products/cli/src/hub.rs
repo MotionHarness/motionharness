@@ -466,6 +466,8 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         "description": text(matches, "description"),
         "license": submission_license(matches.get_one::<String>("license").map(String::as_str)),
         "attribution": text(matches, "attribution"),
+        "purpose": matches.get_one::<String>("purpose").map(|purpose| purpose.trim()).filter(|purpose| !purpose.is_empty()),
+        "styles": matches.get_one::<String>("styles").map(|styles| styles.split(',').map(str::trim).filter(|style| !style.is_empty()).collect::<Vec<_>>()).filter(|styles| !styles.is_empty()),
         "buildMode": build_mode,
         "sourceBytes": source_bytes,
         "sourceSha256": source_sha256,

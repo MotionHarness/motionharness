@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, isTemplatePurpose, isTemplateStyle, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard, type TemplateFacets} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplatePurpose, isTemplateStyle, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard, type TemplateFacets, type TemplatePurpose, type TemplateStyle} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type ReviewReceipt = {
@@ -16,6 +16,8 @@ export type CreatorSubmission = {
   state: SubmissionState;
   license: string;
   attribution: string;
+  purpose: TemplatePurpose;
+  styles: TemplateStyle[];
   authorName: string | null;
   sourceSha256: string | null;
   createdAt: number;
@@ -239,6 +241,8 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
           state,
           license: text(entry.license, 1000),
           attribution: entry.attribution == null ? '' : text(entry.attribution, 2000),
+          purpose: entry.purpose == null ? 'other' : isTemplatePurpose(entry.purpose) ? entry.purpose : invalid(),
+          styles: entry.styles == null ? [] : list(entry.styles, value => isTemplateStyle(value) ? value : invalid()),
           authorName: entry.authorName == null ? null : text(entry.authorName, 200),
           sourceSha256: entry.sourceSha256 == null ? null : digest(entry.sourceSha256),
           createdAt: count(entry.createdAt),

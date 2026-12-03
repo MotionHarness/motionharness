@@ -8,12 +8,17 @@ import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {type SubmissionState} from './model.js';
 import {stateMessages} from './shared.js';
+import {MAX_TEMPLATE_STYLES, TEMPLATE_PURPOSES, TEMPLATE_STYLES, isTemplatePurpose, isTemplateStyle, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
 
 export type SubmissionMetadata = {
   title: string;
   description: string;
   license: string;
   attribution: string;
+  /** What the template is for; the author picks one before submitting. */
+  purpose?: TemplatePurpose | null;
+  /** What it looks like: one to three. */
+  styles?: TemplateStyle[];
 };
 export type SubmissionField = keyof SubmissionMetadata;
 export const DEFAULT_SUBMISSION_LICENSE = 'MIT';
@@ -22,13 +27,15 @@ export function normalizeSubmissionMetadata(value: SubmissionMetadata) {
   return {
     title: value.title.trim(), description: value.description.trim(),
     license: value.license?.trim() || DEFAULT_SUBMISSION_LICENSE, attribution: value.attribution.trim(),
+    purpose: value.purpose ?? null, styles: value.styles ?? [],
   };
 }
 
 /** Report whether the user can continue; service validation remains authoritative. */
 export function submissionMetadataReady(value: SubmissionMetadata): boolean {
-  const {title, description, license, attribution} = normalizeSubmissionMetadata(value);
-  return !!title && title.length <= 160 && !/[\u0000-\u001f\u007f-\u009f]/.test(title)
+  const {title, description, license, attribution, purpose, styles} = normalizeSubmissionMetadata(value);
+  return isTemplatePurpose(purpose) && styles.length >= 1 && styles.length <= MAX_TEMPLATE_STYLES && styles.every(isTemplateStyle) && new Set(styles).size === styles.length
+    && !!title && title.length <= 160 && !/[\u0000-\u001f\u007f-\u009f]/.test(title)
     && license.length <= 100 && description.length <= 4000 && attribution.length <= 1000;
 }
 
@@ -117,17 +124,39 @@ export function SubmissionPreparation({actions}: {actions?: (prompt: string) => 
 
 export function SubmissionFields({value, onChange, disabled, authorName, showAuthorNameHint}: {
   value: SubmissionMetadata;
-  onChange: (field: SubmissionField, value: string) => void;
+  onChange: <Field extends SubmissionField>(field: Field, value: SubmissionMetadata[Field]) => void;
   disabled?: boolean;
   authorName?: string | null;
   showAuthorNameHint?: boolean;
 }) {
   const {t} = useCommunity();
-  const licenseHint = useId(), rightsHint = useId();
+  const licenseHint = useId(), rightsHint = useId(), purposeId = useId();
   const license = value.license?.trim();
+  const styles = value.styles ?? [];
+  const stylesFull = styles.length >= MAX_TEMPLATE_STYLES;
   return <>
     <label>{t('模板标题')}<Input data-telemetry-id="studio.community.submission.title" value={value.title} maxLength={160} required disabled={disabled} onChange={event => onChange('title', event.target.value)}/></label>
     <label>{t('模板描述')}<Textarea data-telemetry-id="studio.community.submission.description" value={value.description} maxLength={4000} rows={4} disabled={disabled} onChange={event => onChange('description', event.target.value)}/></label>
+    <label htmlFor={purposeId}>{t('模板用途')}
+      <select id={purposeId} className="hub-purpose-select" data-slot="native-select" data-telemetry-id="studio.community.submission.purpose" value={value.purpose ?? ''} required disabled={disabled}
+        onChange={event => onChange('purpose', isTemplatePurpose(event.target.value) ? event.target.value : null)}>
+        <option value="" disabled>{t('请选择用途')}</option>
+        {TEMPLATE_PURPOSES.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
+      </select>
+    </label>
+    <fieldset className="hub-style-fields" disabled={disabled}>
+      <legend>{t('模板风格')}<small>{t('选 1 到 3 个')}</small></legend>
+      <div className="hub-style-options">
+        {TEMPLATE_STYLES.map(item => {
+          const checked = styles.includes(item.id);
+          return <label key={item.id} className="hub-style-option">
+            <input type="checkbox" data-telemetry-id="studio.community.submission.style" checked={checked} disabled={!checked && stylesFull}
+              onChange={() => onChange('styles', checked ? styles.filter(style => style !== item.id) : [...styles, item.id])}/>
+            {t(item.label)}
+          </label>;
+        })}
+      </div>
+    </fieldset>
     {(authorName || showAuthorNameHint) && <p className="hub-author">{t('作者署名')}{' '}
       {showAuthorNameHint ? <TooltipProvider delayDuration={300}><Tooltip>
         <TooltipTrigger asChild>

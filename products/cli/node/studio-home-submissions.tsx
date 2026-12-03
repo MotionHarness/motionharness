@@ -4,7 +4,7 @@ import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {
   Empty, ErrorNotice, errorCode, HubError, Loading, PageHeading, SubmissionStatus,
-  templateLink, TypeBadge, useCommunity, useOperation, useResource,
+  purposeLabel, styleLabel, templateLink, TypeBadge, useCommunity, useOperation, useResource,
 } from '@motionharness/studio/template-community';
 import type {CreatorSubmission, StudioCommunityClient} from './studio-community-client.js';
 import type {Copy} from './studio-home-client.js';
@@ -84,7 +84,7 @@ function VersionBlock({item, client, copy, refresh, compact = false}: {
   refresh: () => void;
   compact?: boolean;
 }) {
-  const {locale} = useCommunity();
+  const {locale, t} = useCommunity();
   const operation = useOperation();
   const canCancel = ['uploading', 'processing', 'pending_review'].includes(item.state);
   const canRetry = item.state === 'failed' && item.job?.retryable;
@@ -114,6 +114,8 @@ function VersionBlock({item, client, copy, refresh, compact = false}: {
         <div><dt>{copy('固定版本', 'Pinned version')}</dt><dd><code>{item.id}</code></dd></div>
         <div><dt>SHA-256</dt><dd><code>{item.sourceSha256 ?? copy('等待校验', 'Awaiting validation')}</code></dd></div>
         <div><dt>{copy('许可', 'License')}</dt><dd>{item.license}</dd></div>
+        <div><dt>{copy('用途', 'Purpose')}</dt><dd>{t(purposeLabel(item.purpose))}</dd></div>
+        {item.styles.length>0&&<div><dt>{copy('风格', 'Styles')}</dt><dd>{item.styles.map(style=>t(styleLabel(style))).join(' · ')}</dd></div>}
         {item.authorName && <div><dt>{copy('作者署名', 'Author credit')}</dt><dd>{item.authorName}</dd></div>}
         {item.attribution && <div><dt>{item.authorName ? copy('素材署名', 'Asset credits') : copy('署名', 'Attribution')}</dt><dd>{item.attribution}</dd></div>}
       </dl>

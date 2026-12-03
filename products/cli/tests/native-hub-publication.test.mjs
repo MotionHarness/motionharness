@@ -435,9 +435,16 @@ test('a withdrawn or missing target releases the submission so another target ca
     assert.equal(current.metadata.templateId,null);
   }
   assert.equal(hub.state.receipts.size,0);
-  const submitted=await draft(f,'submit',ref(await draft(f,'freeze',ref(current))));
+  // A draft without a classification sends neither field; the service decides what that means.
+  assert.equal('purpose' in hub.state.calls[0].input||'styles' in hub.state.calls[0].input,false);
+  // The author's purpose and styles are saved in the draft and travel with the submission; bad lists never reach the draft.
+  const classified=await draft(f,'metadata',{...ref(current),metadata:{purpose:'data',styles:['dark','tech']}});
+  assert.deepEqual([classified.metadata.purpose,classified.metadata.styles],['data',['dark','tech']]);
+  await assert.rejects(draft(f,'metadata',{...ref(classified),metadata:{styles:['a','b','c','d']}}),/Invalid publication styles/);
+  const submitted=await draft(f,'submit',ref(await draft(f,'freeze',ref(classified))));
   assert.equal(submitted.submission.state,'pending_review');
   assert.equal(hub.state.calls.at(-1).input.templateId,null);
+  assert.deepEqual([hub.state.calls.at(-1).input.purpose,hub.state.calls.at(-1).input.styles],['data',['dark','tech']]);
 });
 
 test('original MP4 supports frame seeking and export on the reopened publishing package', {

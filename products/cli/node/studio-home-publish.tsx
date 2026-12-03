@@ -123,8 +123,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           setDraft(item);
           const local=readStored<{revision:number;metadata:Metadata}|null>(draftMetadata(item.id),null);
           const saved = local?.revision===item.revision ? local.metadata : item.metadata;
-          const {title, description, license, attribution, templateId} = saved;
-          setMetadata({title,description,license,attribution,templateId});
+          const {title, description, license, attribution, templateId, purpose, styles} = saved;
+          setMetadata({title,description,license,attribution,templateId,purpose:purpose??null,styles:styles??[]});
         }
       },cause => {if (!controller.signal.aborted) setError(localizedError(cause,copy));});
     } else {
@@ -259,9 +259,9 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       }
     },true).finally(() => {if (active.current && operation === 'submit') setUploading(false);});
   };
-  const edit = (key:keyof Metadata, value:string) => {
+  const edit = <Key extends keyof Metadata>(key:Key, value:Metadata[Key]) => {
     if (!metadata||!draft) return;
-    const change = {...metadata,[key]:key==='templateId' ? value.trim()||null : value};
+    const change = {...metadata,[key]:key==='templateId' ? (value as string|null|undefined)?.trim()||null : value};
     setMetadata(change);writeStored(draftMetadata(draft.id),{revision:draft.revision,metadata:change});
   };
   const changeDraft = (action:'abandon-preparation'|'preparation-ready'|'start-preparation', label:string, details:Record<string,unknown>={}) => {
@@ -319,7 +319,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const modified = Boolean(draft && metadata && (
     draft.metadata.title !== metadata.title || draft.metadata.description !== metadata.description ||
     draft.metadata.license !== metadata.license || draft.metadata.attribution !== metadata.attribution ||
-    (draft.metadata.templateId ?? null) !== (metadata.templateId ?? null)
+    (draft.metadata.templateId ?? null) !== (metadata.templateId ?? null) ||
+    (draft.metadata.purpose ?? null) !== (metadata.purpose ?? null) || (draft.metadata.styles ?? []).join() !== (metadata.styles ?? []).join()
   ));
   useEffect(()=>{
     if(!draft||!modified||busy.current||pending||error||draft.submission||

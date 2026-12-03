@@ -175,6 +175,8 @@ export default {
   '杂志版式': 'Editorial',
   '影像质感': 'Cinematic',
   '模板用途': 'Purpose',
+  '请选择用途': 'Choose a purpose',
+  '选 1 到 3 个': 'Choose 1 to 3',
   '模板风格': 'Style',
   '更多「{0}」模板': 'More {0} templates',
   '更多推荐模板': 'More templates',

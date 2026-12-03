@@ -597,6 +597,18 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
                         };
                 }
             }
+            // Classification: one purpose and up to three styles; the service checks the ids.
+            if let Some(purpose) = metadata.get("purpose") {
+                ensure!(purpose.is_null() || purpose.as_str().is_some_and(|s| s.len() <= 64), "Invalid publication purpose");
+                draft.value["metadata"]["purpose"] = purpose.clone();
+            }
+            if let Some(styles) = metadata.get("styles") {
+                ensure!(
+                    styles.is_null() || styles.as_array().is_some_and(|list| list.len() <= 3 && list.iter().all(|s| s.as_str().is_some_and(|s| s.len() <= 64))),
+                    "Invalid publication styles"
+                );
+                draft.value["metadata"]["styles"] = styles.clone();
+            }
             if previous != draft.value["metadata"] {
                 draft.value["revision"] = json!(draft.revision() + 1);
                 draft.value.as_object_mut().unwrap().remove("attempt");
@@ -698,6 +710,13 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
             let path = draft.value["frozen"]["path"].clone();
             let mut request = draft.value["metadata"].clone();
             request["license"] = json!(hub::submission_license(request["license"].as_str()));
+            // An unset classification is left out so the service sees what an older draft sent.
+            if request["purpose"].is_null() {
+                request.as_object_mut().map(|fields| fields.remove("purpose"));
+            }
+            if request["styles"].as_array().is_none_or(Vec::is_empty) {
+                request.as_object_mut().map(|fields| fields.remove("styles"));
+            }
             request["sourceBytes"] = draft.value["frozen"]["packageBytes"].clone();
             request["sourceSha256"] = draft.value["frozen"]["sha256"].clone();
             let package = working_package(&draft, false)?.path(&draft.base);
