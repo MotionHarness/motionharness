@@ -4,6 +4,8 @@ import type { ProjectRecoveryState } from './project-recovery.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
+import {OpeningCurtain} from '../components/moments/OpeningCurtain.js';
+import type {NetworkBallPhase} from '@motionharness/ui/network-ball';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {monitorState} from './monitor-state.js';
 import {ProWorkflowProvider} from '../components/workspace/pro-workflow-feature.js';
@@ -259,7 +261,7 @@ function StudioView({
   resources,
   frames,
   transport,
-  project, runtime, props, studioRef, opening,
+  project, runtime, props, studioRef, openingCurtainActive, onOpeningState,
 }: {
   work: WorkRuntime;
   schema: CompositionSchema;
@@ -268,7 +270,9 @@ function StudioView({
   transport: StudioTransport;
   resources: CompositionResources;
   frames: CompositionFrameScope;
-  project: ProjectSession; runtime: ViewRuntime; props: StudioProps; studioRef: Ref<StudioHandle>; opening:boolean;
+  project: ProjectSession; runtime: ViewRuntime; props: StudioProps; studioRef: Ref<StudioHandle>;
+  openingCurtainActive: boolean;
+  onOpeningState(state: { phase: NetworkBallPhase; firstFrame: boolean }): void;
 }) {
   const {text,locale}=useStudioI18n();
   const {setTheme}=useStudioTheme();
@@ -1028,6 +1032,11 @@ function StudioView({
   const monitor=monitorState({hasFrame:!!currentFrame,
     preparing:previewResetting,connection:projectSnapshot.connection==='disconnected'?(props.projectRecovery?.error?props.projectRecovery:projectSnapshot):undefined,
     sourceError:targetState.error,previewError:updateError||frameError||playbackView.error});
+  const presentedGeneration=monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined;
+  const hasPresentedFrame=presentedGeneration!==undefined;
+  useLayoutEffect(()=>{
+    if(openingCurtainActive)onOpeningState({phase:monitor.phase,firstFrame:hasPresentedFrame});
+  },[openingCurtainActive,monitor.phase,hasPresentedFrame,onOpeningState]);
   useLayoutEffect(()=>{if(!previewMounted){setDisplayed(undefined);setFrameError('');setPlaying(false);}},[previewMounted]);
   const retryMonitor=()=>{
     if(projectSnapshot.connection==='disconnected')return (props.projectRecovery?.reopen??(()=>project.reconnect()))();
@@ -1992,8 +2001,8 @@ function StudioView({
       }
       canvasToolbar={authorSurface("toolbar")}
       canvasOverlay={authorSurface("overlay")}
-      canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={monitor.phase==='normal'&&!currentFrame?.draft?currentFrame?.generation:undefined}
-        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor} opening={opening&&features.agent}/>}
+      canvasNotice={<MonitorStatus state={monitor} picture={state.document.settings} presentedGeneration={presentedGeneration}
+        busy={props.projectRecovery?.pending||playbackView.starting} retry={retryMonitor} hideBall={openingCurtainActive}/>}
       stageNotice={<PlaybackNotice visible={playing&&slowPlayback&&monitor.phase==='normal'&&projectSnapshot.state?.uiPreferences?.previewPerformanceNoticeDismissed!==true}
         sequential={framePlayback} canMuteAudio={Boolean(audio)} saveDismissal={async()=>{
           await request('studio/preferences',{previewPerformanceNoticeDismissed:true});
@@ -2371,16 +2380,14 @@ function StudioStartupView({
               {text(disconnected ? '连接已断开' : '启动受阻')}
             </span>
           </header>
-          <MonitorStatus state={state} busy={busy} retry={retry} />
+          <MonitorStatus state={state} busy={busy} retry={retry} hideBall />
           {homeUrl && (
             <footer className="studio-startup-footer">
               <a className="studio-startup-home" href={homeUrl}>{text('返回 Studio 首页')}</a>
             </footer>
           )}
         </section>
-      ) : (
-        <MonitorStatus state={state} busy={busy} retry={retry} />
-      )}
+      ) : null}
     </StudioChrome>
   );
 }
@@ -2392,6 +2399,15 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
   const [loaded, setLoaded] = useState<{ project: ProjectSession; state: State; runtime: ViewRuntime; key: string }>();
   const [failure, setFailure] = useState<{ cause: ProjectFailure; disconnected: boolean }>();
   const [localLocale, setLocalLocale] = useState<Locale>(() => getLocale());
+  const [curtainDone, setCurtainDone] = useState(false);
+  const [stageOpening, setStageOpening] = useState<{ phase: NetworkBallPhase; firstFrame: boolean }>({ phase: 'loading', firstFrame: false });
+  const handleOpeningState = useCallback((next: { phase: NetworkBallPhase; firstFrame: boolean }) => {
+    setStageOpening(prev => prev.phase === next.phase && prev.firstFrame === next.firstFrame ? prev : next);
+  }, []);
+  useEffect(() => {
+    setCurtainDone(false);
+    setStageOpening({ phase: 'loading', firstFrame: false });
+  }, [project]);
   const projectStore = useMemo(
     () => ({ subscribe: (listener: () => void) => project.subscribe(listener), read: () => project.getSnapshot() }),
     [project],
@@ -2449,15 +2465,21 @@ export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(prop
     }
     retry(value => value + 1);
   };
-  return <div ref={root} data-mh-studio="" lang={props.locale ?? localLocale} className={props.className} style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, ...props.style }}>
+  const resolvedFeatures = studioFeatures(props.features);
+  const curtainPhase: NetworkBallPhase = active ? stageOpening.phase : (startupFailure ? 'error' : 'loading');
+  const curtainFirstFrame = Boolean(active && stageOpening.firstFrame);
+  const curtainOpening = Boolean(active && attempt === 0 && props.openingAnimation !== false && !props.managedTutorial && resolvedFeatures.agent);
+  return <div ref={root} data-mh-studio="" lang={props.locale ?? localLocale} className={props.className} style={{ position: 'relative', width: '100%', height: '100%', minWidth: 0, minHeight: 0, ...props.style }}>
     <StudioScopeProvider root={root}>
       <StudioI18nProvider locale={props.locale ?? localLocale} onLocaleChange={value => { if (props.locale === undefined) setLocalLocale(value); props.onLocaleChange?.(value); }}>
         <StudioThemeProvider theme={props.theme} onThemeChange={props.onThemeChange} persist={false}>
-          <StudioFeaturesProvider value={studioFeatures(props.features)}>
+          <StudioFeaturesProvider value={resolvedFeatures}>
           {active ? <StudioView key={active.key} initial={active.state} work={active.runtime.build.runtime} schema={active.state.schema} buildId={active.state.buildId}
             resources={active.runtime.resources} frames={active.runtime.frames} runtime={active.runtime} project={project} transport={project.transport} props={props} studioRef={ref}
-            opening={attempt===0&&props.openingAnimation!==false&&!props.managedTutorial} />
+            openingCurtainActive={!curtainDone} onOpeningState={handleOpeningState} />
             : <StudioStartupView failure={startupFailure} disconnected={startupDisconnected} busy={Boolean(props.projectRecovery?.pending)} retry={retryStartup} />}
+          {!curtainDone && <OpeningCurtain phase={curtainPhase} opening={curtainOpening} firstFrame={curtainFirstFrame}
+            canComplete={Boolean(active)} onDone={() => setCurtainDone(true)} />}
           </StudioFeaturesProvider>
         </StudioThemeProvider>
       </StudioI18nProvider>

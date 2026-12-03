@@ -109,8 +109,8 @@ function MonitorFailure({problem,retry,busy,hasPicture}:{problem:MonitorProblem;
 }
 
 /** Unscaled monitor feedback, shared by Standard and Pro. */
-export function MonitorStatus({state,retry,busy=false,presentedGeneration,picture,opening=false}:{
- state:MonitorState;retry?():void|Promise<void>;busy?:boolean;presentedGeneration?:string;picture?:{width:number;height:number};opening?:boolean;
+export function MonitorStatus({state,retry,busy=false,presentedGeneration,picture,hideBall=false}:{
+ state:MonitorState;retry?():void|Promise<void>;busy?:boolean;presentedGeneration?:string;picture?:{width:number;height:number};hideBall?:boolean;
 }){
  const {text}=useStudioI18n(),previous=useRef<string|undefined>(undefined),[updated,setUpdated]=useState<string>();
  const notice=useRef<HTMLDivElement>(null);
@@ -132,7 +132,7 @@ export function MonitorStatus({state,retry,busy=false,presentedGeneration,pictur
   <span ref={attach} className="studio-monitor-announcement" aria-live="polite" aria-atomic="true">
    {compactFailure?text(previousPictureTitle(state.problem.kind)):null}
   </span>
-  {surface&&createPortal(<OpeningBall phase={state.phase} notice={notice} opening={opening} firstFrame={presentedGeneration!==undefined}/>,surface)}
+  {!hideBall&&surface&&createPortal(<OpeningBall phase={state.phase} notice={notice} firstFrame={presentedGeneration!==undefined}/>,surface)}
   {state.phase==='loading'&&<PreviewLoading/>}
   {state.phase==='empty'?<div className="studio-monitor-empty" data-monitor-state="empty" role="status">{text('暂无预览')}</div>
   :state.phase==='normal'&&!showUpdated?<span hidden data-monitor-state="normal"/>

@@ -10,6 +10,7 @@ import {holdSketchFrame,sketchHoldsPlayhead} from '../studio/useMarkerSketch.js'
 import type {ReactNode} from 'react';
 import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
+import {OpeningCurtain} from '../components/moments/OpeningCurtain.js';
 import {lazyFeature} from '../studio/lazy-feature.js';
 declare const __MH_PERF__:boolean;
 import {monitorState,type MonitorState} from '../studio/monitor-state.js';
@@ -186,15 +187,16 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
-  function MonitorFeedback({view:{state,previewError,disconnected,recovery},status,presentedGeneration}:{
-    view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;
+  function MonitorFeedback({view:{state,previewError,disconnected,recovery},status,presentedGeneration,hideBall}:{
+    view:StandardWorkspaceView;status:MonitorState;presentedGeneration?:string;hideBall?:boolean;
   }){
     const starting=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.starting);
-    return <MonitorStatus state={status} picture={state.document.settings} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting} opening={actions.opening}
+    return <MonitorStatus state={status} picture={state.document.settings} presentedGeneration={status.phase==='normal'?presentedGeneration:undefined} busy={recovery?.pending||starting} hideBall={hideBall}
       retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}: {view:StandardWorkspaceView}) {
     const {state,locked,disconnected,recovery,connectionError}=view,{text,locale}=useStudioI18n();
+    const [curtainDone,setCurtainDone]=useState(false);
     // Authoring edits; markers keep `locked`, so a read-only Studio keeps comments.
     const editingLocked=locked||!actions.features.editing,markersOn=markersEnabled(actions.features);
     const generation=useSyncExternalStore(subscribeCanvas,()=>readCanvas()?.generation);
@@ -336,7 +338,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
       canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}
-      canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration}/>}
+      canvasNotice={<MonitorFeedback view={view} status={monitor} presentedGeneration={presentedGeneration} hideBall={!curtainDone}/>}
       notices={view.operationError?<WorkspaceErrorNotice message={view.operationError} onDismiss={()=>actions.fail(undefined)}/>:undefined}
       stageBusy={Boolean(state.preparing)}
       stageNotice={<PlaybackNotice visible={playing&&slow&&monitor.phase==='normal'&&state.uiPreferences?.previewPerformanceNoticeDismissed!==true}
@@ -355,6 +357,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       timeline={null}
       compactTimeline={<CompactTimeline view={view} dialogs={dialogs}/>}
       overlays={<>{dialogs.overlays}
+        {!curtainDone&&<OpeningCurtain phase={monitor.phase} opening={Boolean(actions.opening)} firstFrame={monitor.phase==='normal'&&Boolean(presentedGeneration)} onDone={()=>setCurtainDone(true)}/>}
         {features.projectFiles&&launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} pickPath={(kind,english)=>actions.request('project/pick-path',{kind,english})} launch={actions.launch} navigate={url=>location.assign(url)}/>}
         {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
           {markersOn&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text(actions.features.comments?'添加评论':'添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
