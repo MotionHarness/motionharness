@@ -210,7 +210,15 @@ pub fn request(
     Ok(result)
 }
 
-fn probe(descriptor: &Descriptor) -> Result<bool> {
+#[derive(Debug, PartialEq, Eq)]
+enum ProbeResult {
+    Unavailable,
+    Compatible,
+    VersionMismatch,
+    ProtocolMismatch,
+}
+
+fn probe_raw(descriptor: &Descriptor) -> Result<ProbeResult> {
     check_descriptor(descriptor)?;
     let response = ureq::AgentBuilder::new()
         .redirects(0)
@@ -221,23 +229,66 @@ fn probe(descriptor: &Descriptor) -> Result<bool> {
         .call();
     let response = match response {
         Ok(response) => response,
-        Err(ureq::Error::Transport(error)) => return unavailable_probe(error),
+        Err(ureq::Error::Transport(error)) => {
+            unavailable_probe(error)?;
+            return Ok(ProbeResult::Unavailable);
+        }
         Err(error) => return Err(error.into()),
     };
     let status: Value = serde_json::from_str(&response.into_string()?)?;
     if status["instanceId"] != descriptor.instance_id || status["pid"] != descriptor.pid {
         bail!("Daemon identity changed; retry");
     }
-    if descriptor.protocol != PROTOCOL || descriptor.version != env!("CARGO_PKG_VERSION") {
-        bail!("Daemon version {} is incompatible with this CLI; stop it with the matching CLI before restarting", descriptor.version);
+    if descriptor.protocol != PROTOCOL {
+        return Ok(ProbeResult::ProtocolMismatch);
     }
-    Ok(true)
+    if descriptor.version != env!("CARGO_PKG_VERSION") {
+        return Ok(ProbeResult::VersionMismatch);
+    }
+    Ok(ProbeResult::Compatible)
+}
+
+fn incompatible_daemon_error(descriptor: &Descriptor) -> anyhow::Error {
+    anyhow::anyhow!(
+        "Daemon version {} is incompatible with this CLI; run `mh daemon stop` before restarting",
+        descriptor.version
+    )
+}
+
+fn discover_any() -> Result<Option<Descriptor>> {
+    match read_descriptor()? {
+        Some(descriptor) => match probe_raw(&descriptor)? {
+            ProbeResult::Unavailable => Ok(None),
+            ProbeResult::Compatible | ProbeResult::VersionMismatch | ProbeResult::ProtocolMismatch => Ok(Some(descriptor)),
+        },
+        None => Ok(None),
+    }
 }
 
 pub fn discover() -> Result<Option<Descriptor>> {
     match read_descriptor()? {
-        Some(descriptor) if probe(&descriptor)? => Ok(Some(descriptor)),
-        _ => Ok(None),
+        Some(descriptor) => match probe_raw(&descriptor)? {
+            ProbeResult::Unavailable => Ok(None),
+            ProbeResult::Compatible => Ok(Some(descriptor)),
+            ProbeResult::VersionMismatch | ProbeResult::ProtocolMismatch => {
+                Err(incompatible_daemon_error(&descriptor))
+            }
+        },
+        None => Ok(None),
+    }
+}
+
+fn stop_running_daemon(descriptor: &Descriptor, deadline: Instant) -> Result<()> {
+    request(descriptor, "POST", "/daemon/stop", Some(json!({})))?;
+    loop {
+        let lifetime = lock_file_in_private_directory(&directory()?.join("daemon.lock"))?;
+        if lifetime.try_lock_exclusive().is_ok() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            bail!("Daemon is still stopping; inspect daemon logs");
+        }
+        std::thread::sleep(Duration::from_millis(30));
     }
 }
 
@@ -254,8 +305,15 @@ pub fn ensure() -> Result<Descriptor> {
         }
         std::thread::sleep(Duration::from_millis(30));
     }
-    if let Some(descriptor) = discover()? {
-        return Ok(descriptor);
+    if let Some(descriptor) = read_descriptor()? {
+        match probe_raw(&descriptor)? {
+            ProbeResult::Compatible => return Ok(descriptor),
+            ProbeResult::VersionMismatch => {
+                stop_running_daemon(&descriptor, deadline)?;
+            }
+            ProbeResult::ProtocolMismatch => return Err(incompatible_daemon_error(&descriptor)),
+            ProbeResult::Unavailable => {}
+        }
     }
     // A responsive PID alone is not identity evidence. The process-lifetime
     // flock prevents launching a second daemon even when startup is slow.
@@ -826,6 +884,47 @@ mod connection_diagnostic_tests {
         assert!(!message.contains("unrelated old startup"));
         Ok(())
     }
+
+    #[test]
+    fn probe_raw_distinguishes_compatible_version_mismatch_and_protocol_mismatch() -> Result<()> {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let server = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let Ok((mut stream, _)) = listener.accept() else { break; };
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let body = r#"{"running":true,"pid":4242,"instanceId":"inst-1"}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let base = Descriptor {
+            pid: 4242,
+            url: format!("http://127.0.0.1:{}", addr.port()),
+            token: "tok".into(),
+            protocol: PROTOCOL,
+            version: env!("CARGO_PKG_VERSION").into(),
+            instance_id: "inst-1".into(),
+        };
+        assert_eq!(probe_raw(&base)?, ProbeResult::Compatible);
+
+        let old_version = Descriptor { version: "0.0.1-old".into(), ..base.clone() };
+        assert_eq!(probe_raw(&old_version)?, ProbeResult::VersionMismatch);
+        let err = format!("{:#}", incompatible_daemon_error(&old_version));
+        assert!(err.contains("incompatible with this CLI") && err.contains("mh daemon stop"));
+
+        let old_protocol = Descriptor { protocol: PROTOCOL + 1, ..base };
+        assert_eq!(probe_raw(&old_protocol)?, ProbeResult::ProtocolMismatch);
+
+        let _ = server.join();
+        Ok(())
+    }
 }
 
 pub fn command(args: &[String]) -> Result<()> {
@@ -838,24 +937,13 @@ pub fn command(args: &[String]) -> Result<()> {
             let descriptor = ensure()?;
             request(&descriptor, "GET", "/daemon/status", None)?
         }
-        "status" => match discover()? {
+        "status" => match discover_any()? {
             Some(descriptor) => request(&descriptor, "GET", "/daemon/status", None)?,
             None => json!({"running":false}),
         },
-        "stop" => match discover()? {
+        "stop" => match discover_any()? {
             Some(descriptor) => {
-                request(&descriptor, "POST", "/daemon/stop", Some(json!({})))?;
-                let deadline = Instant::now() + Duration::from_secs(30);
-                loop {
-                    let lifetime = lock_file_in_private_directory(&directory()?.join("daemon.lock"))?;
-                    if lifetime.try_lock_exclusive().is_ok() {
-                        break;
-                    }
-                    if Instant::now() >= deadline {
-                        bail!("Daemon is still stopping; inspect daemon logs");
-                    }
-                    std::thread::sleep(Duration::from_millis(30));
-                }
+                stop_running_daemon(&descriptor, Instant::now() + Duration::from_secs(30))?;
                 json!({"stopped":true})
             }
             None => json!({"stopped":true}),
