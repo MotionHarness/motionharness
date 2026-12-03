@@ -301,8 +301,6 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-dock-tabs > button:hover:not(:disabled) { color: var(--studio-ink); }
 .studio-dock-tabs > button[aria-pressed="true"] { color:var(--studio-highlight); }
 .studio-dock-tabs > button[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1.5px; background: var(--studio-orange); }
-.studio-dock-tabs > button > .studio-dock-count { min-width: 18px; height: 16px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 8px; background: rgb(var(--studio-neutral) / .08); color: var(--studio-ink-2); font: 600 10px/1 var(--studio-mono); }
-.studio-dock-tabs > button[aria-pressed="true"] > .studio-dock-count { background: var(--studio-orange-soft); color: var(--studio-orange-hot); }
 .studio-dock-tabs > button:disabled { opacity: .35; cursor: not-allowed; }
 .studio-dock-tabs > button:focus-visible { outline: 1.5px solid var(--studio-focus); outline-offset: 4px; border-radius: 3px; }
 .studio-inspector-scroll { min-height: 0; overflow: auto; padding: 14px 16px; scrollbar-width: thin; scrollbar-color: rgb(var(--studio-neutral) / .14) transparent; }

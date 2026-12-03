@@ -1,8 +1,6 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-topbar .studio-top-actions>.studio-agent-hook-trigger[data-mh-button]{width:30px;flex:none}
  [data-slot=dialog-content].studio-agent-hook-dialog{width:660px;max-width:calc(100vw - 24px);padding:24px;gap:16px}
- .studio-agent-hook-heading{display:flex;align-items:center;gap:9px;padding-right:24px}
- .studio-agent-hook-heading>svg{color:var(--studio-primary)}
  .studio-agent-hook-dialog [data-slot=dialog-description]{color:var(--studio-muted);font-size:12px;line-height:1.7}
  .studio-agent-hook-global{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--studio-border)}
  .studio-agent-hook-global>div:first-child{display:grid;gap:4px;font-size:12px}

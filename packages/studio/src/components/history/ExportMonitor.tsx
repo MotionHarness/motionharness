@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Pause, Play } from 'lucide-react';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { Annot } from '../common/Annot.js';
 
@@ -18,10 +19,20 @@ export function ExportMonitor({preview,progress,status,complete=false,phase,audi
  const percentage=Math.round(ratio*100);
  const digits=String(progress?.total??0).length;
  const counter=progress?`${String(progress.completed).padStart(digits,'0')} / ${progress.total}`:'— / —';
- if(audioOnly)return <section className="studio-export-monitor" aria-label={text('WAV 混音')}>
-  <div className="studio-export-monitor-heading"><b>{text('WAV 混音')}</b></div>
-  <p>{text('选区混音 · 48 kHz · 24 位立体声 PCM')}</p>
-  {complete&&audioUrl?<audio controls preload="metadata" src={audioUrl} aria-label={text('混音试听')}/>:<div className="studio-export-progress"><span>{percentage}%</span><progress aria-label={text('导出进度')} value={ratio} max={1}/></div>}
+ const deckControls=!complete&&<div className="studio-export-deck-controls">
+  <p className="studio-export-status" role="status">{status??text('等待开始导出')}</p>
+  <div className="studio-export-progress"><div><span>{text('导出进度')}</span><strong>{percentage}%</strong></div><progress aria-label={text('导出进度')} value={progress?.completed??0} max={Math.max(1,progress?.total??1)}/>{progress&&<small>{text('{0} / {1} 帧',[progress.completed,progress.total])}</small>}</div>
+ </div>;
+ if(audioOnly)return <section className="studio-export-monitor studio-export-task-preview studio-export-audio-monitor" data-phase={complete?'completed':phase} aria-label={text('WAV 混音')} style={{'--progress':ratio} as CSSProperties}>
+  <div className="studio-export-deck-monitor">
+   <div className="studio-export-monitor-heading"><b>{text('WAV 混音')}</b><Annot en={complete?'DONE':'MIX'} zh={complete?'完成':'混音'}/></div>
+   <p className="studio-export-audio-spec">{text('选区混音 · 48 kHz · 24 位立体声 PCM')}</p>
+   {complete&&audioUrl?<MixPlayer src={audioUrl}/>:<>
+    <div className="studio-export-rail" aria-hidden="true"><span className="studio-export-rail-fill"/><i className="studio-export-rail-caret"/></div>
+    <div className="studio-export-counter" aria-hidden="true"><span>{counter}</span></div>
+   </>}
+  </div>
+  {deckControls}
  </section>;
  return <section className="studio-export-monitor studio-export-task-preview" data-phase={complete?'completed':phase} aria-label={text(complete?'导出预览':'编码前帧预览')} style={{'--progress':ratio} as CSSProperties}>
   <div className="studio-export-deck-monitor">
@@ -37,11 +48,36 @@ export function ExportMonitor({preview,progress,status,complete=false,phase,audi
    <div className="studio-export-rail" aria-hidden="true"><span className="studio-export-rail-fill"/><i className="studio-export-rail-caret"/></div>
    <div className="studio-export-counter" aria-hidden="true"><span>{counter}</span></div>
   </div>
-  {!complete&&<div className="studio-export-deck-controls">
-   <p className="studio-export-status" role="status">{status??text('等待开始导出')}</p>
-   <div className="studio-export-progress"><div><span>{text('导出进度')}</span><strong>{percentage}%</strong></div><progress aria-label={text('导出进度')} value={progress?.completed??0} max={Math.max(1,progress?.total??1)}/>{progress&&<small>{text('{0} / {1} 帧',[progress.completed,progress.total])}</small>}</div>
-  </div>}
+  {deckControls}
  </section>;
+}
+
+const clock=(seconds:number)=>{const whole=Math.max(0,Math.floor(Number.isFinite(seconds)?seconds:0));return `${Math.floor(whole/60)}:${String(whole%60).padStart(2,'0')}`;};
+/** The finished mix: play, scrub and time on the export rail's orange. */
+function MixPlayer({src}:{src:string}){
+ const {text}=useStudioI18n();
+ const audio=useRef<HTMLAudioElement>(null);
+ const [playing,setPlaying]=useState(false),[time,setTime]=useState(0),[duration,setDuration]=useState(0);
+ useEffect(()=>{
+  if(!playing)return;
+  let frame=requestAnimationFrame(function tick(){const node=audio.current;if(node)setTime(node.currentTime);frame=requestAnimationFrame(tick);});
+  return()=>cancelAnimationFrame(frame);
+ },[playing]);
+ useEffect(()=>()=>audio.current?.pause(),[]);
+ const measure=(node:HTMLAudioElement)=>setDuration(Number.isFinite(node.duration)?node.duration:0);
+ const toggle=()=>{const node=audio.current;if(!node)return;if(node.paused)void node.play().catch(()=>setPlaying(false));else node.pause();};
+ const ratio=duration>0?Math.min(1,time/duration):0;
+ return <div className="studio-export-audio-player" role="group" aria-label={text('混音试听')} style={{'--progress':ratio} as CSSProperties}>
+  <audio ref={audio} src={src} preload="metadata" onLoadedMetadata={event=>measure(event.currentTarget)} onDurationChange={event=>measure(event.currentTarget)}
+   onPlay={()=>setPlaying(true)} onPause={event=>{setPlaying(false);setTime(event.currentTarget.currentTime);}} onEnded={()=>setPlaying(false)} onTimeUpdate={event=>{if(event.currentTarget.paused)setTime(event.currentTarget.currentTime);}}/>
+  <button type="button" className="studio-export-audio-toggle" data-telemetry-id="export.audio-preview.toggle" aria-label={text(playing?'暂停试听':'播放试听')} aria-pressed={playing} onClick={toggle}>
+   {playing?<Pause size={14} aria-hidden="true"/>:<Play size={14} aria-hidden="true"/>}
+  </button>
+  <input type="range" className="studio-export-audio-seek" data-telemetry-id="export.audio-preview.seek" aria-label={text('试听位置')} aria-valuetext={`${clock(time)} / ${clock(duration)}`}
+   min={0} max={duration||1} step="any" value={time} disabled={!duration}
+   onChange={event=>{const node=audio.current,next=event.currentTarget.valueAsNumber;if(node)node.currentTime=next;setTime(next);}}/>
+  <span className="studio-export-audio-time">{clock(time)}<i>/</i>{clock(duration)}</span>
+ </div>;
 }
 
 const STRANDS=280,MARGIN=26;

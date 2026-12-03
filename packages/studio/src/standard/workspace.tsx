@@ -21,6 +21,7 @@ import type {StandardState} from '@motionharness/core/standard-viewport';
 import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
 import {StudioThemeProvider,StudioChrome} from '../lib/theme.js';
 import {StudioScopeProvider} from '../studio/scope.js';
+import {createDiscardInputConfirmation,DiscardInputDialog} from '../studio/discard-input-confirmation.js';
 import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
 import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
 import {ProjectNamePanel} from '../components/history/ProjectNamePanel.js';
@@ -159,6 +160,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   const readCanvas=()=>canvas,subscribeCanvas=(listener:()=>void)=>{canvasListeners.add(listener);return()=>{canvasListeners.delete(listener);};};
   let pointSelection:MarkerAnchor|undefined;const pointListeners=new Set<()=>void>();
   const readPoint=()=>pointSelection,subscribePoint=(listener:()=>void)=>{pointListeners.add(listener);return()=>{pointListeners.delete(listener);};};
+  const discardInput=createDiscardInputConfirmation();
   const root=createRoot(container);
   let interactions:ReturnType<typeof useStandardDialogs>|undefined;
   let audioSaving=false;
@@ -168,7 +170,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const locale=useSyncExternalStore(subscribeLocale,getLocale,getLocale);
     const scope=useRef<HTMLElement|null>(container);
     return <StudioScopeProvider root={scope}><StudioI18nProvider locale={locale} onLocaleChange={setLocale}>
-      <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><StudioFeaturesProvider value={actions.features}><Workspace view={view}/></StudioFeaturesProvider></StudioThemeProvider>
+      <StudioThemeProvider persist={false} theme={view.state.uiPreferences?.theme} onThemeChange={changeTheme}><StudioFeaturesProvider value={actions.features}><Workspace view={view}/></StudioFeaturesProvider><DiscardInputDialog confirmation={discardInput}/></StudioThemeProvider>
     </StudioI18nProvider></StudioScopeProvider>;
   }
   function TimeLabel(){const value=useSyncExternalStore(subscribeClock,readClock,readClock);return <>{timecode(value.time)}</>;}
@@ -422,9 +424,11 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}
       check();
     },
+    /** Resolves true only when the author chooses to discard unconfirmed input. */
+    confirmDiscardInput(){return discardInput.request();},
     openMarkers(){interactions?.openManager();},
     openExport(){void interactions?.openExport().catch(actions.fail);},
     dialogsOpen(){return interactions?.open??false;},
-    dispose(){root.unmount();timeline.dispose();audioLayout.dispose();},
+    dispose(){discardInput.settle(false);root.unmount();timeline.dispose();audioLayout.dispose();},
   };
 }

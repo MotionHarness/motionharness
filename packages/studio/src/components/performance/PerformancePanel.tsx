@@ -1,7 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Download, Play, Square, Film, Monitor }  from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@motionharness/ui/dialog';
+import { Dialog, DialogContent } from '@motionharness/ui/dialog';
+import { DialogHeading } from '@motionharness/ui/dialog-heading';
 import { startMetrics, stopMetrics, summarizeSamples } from '@motionharness/core/performance';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { inStudioScope, useStudioScope } from '../../studio/scope.js';
@@ -138,7 +139,7 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
   return <>
     {!setControls&&trigger}
     <Dialog open={open} onOpenChange={setOpen}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-performance-dialog">
-      <header className="studio-perf-header"><div className="studio-perf-heading"><Activity size={21}/><div><DialogTitle>{t('性能诊断','Performance diagnostics')}</DialogTitle><DialogDescription>{t('记录真实运行数据，定位预览与导出的耗时。','Measure real workloads and locate preview and export bottlenecks.')}</DialogDescription></div></div><span className="studio-perf-badge">{t('开发者模式','DEVELOPER')}</span></header>
+      <header className="studio-perf-header"><DialogHeading className="studio-perf-heading" icon={<Activity size={21}/>} title={t('性能诊断','Performance diagnostics')} description={t('记录真实运行数据，定位预览与导出的耗时。','Measure real workloads and locate preview and export bottlenecks.')}/><span className="studio-perf-badge">{t('开发者模式','DEVELOPER')}</span></header>
       <Tabs defaultValue="preview" className="studio-perf-tabs">
       <div className="studio-perf-tabbar"><TabsList><TabsTrigger value="preview"><Monitor size={14}/>{t('预览性能','Preview performance')}</TabsTrigger>{exportService&&<TabsTrigger value="export" disabled={running}><Film size={14}/>{t('导出性能','Export performance')}</TabsTrigger>}</TabsList><span className="studio-perf-context">{context.width} × {context.height} · {context.fps} FPS · {context.projectType==='standard'?t('Standard 场景','Standard scene'):<>{context.instances??0} {t('实例','instances')}</>}</span></div>
       <TabsContent value="preview" className="studio-perf-body">

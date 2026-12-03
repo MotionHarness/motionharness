@@ -15,15 +15,55 @@ export function localHome(page?:'community'|'publish'|'tutorial') {
 }
 export function hubEnabled() {return document.querySelector<HTMLMetaElement>('meta[name="mh-hub"]')?.content==='enabled';}
 export function isDemo() {return Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));}
+// The reserved tab is about:blank until the workspace URL arrives: no requests, just the
+// project-entry card's look (Studio palette, the symbol, an orange sweep).
+const placeholderStyle = `
+:root{color-scheme:light dark;--bg:light-dark(#f3f3f2,#121315);--card:light-dark(#fff,#1d1e21);--ink:light-dark(#24262a,#e8e8e6);
+ --muted:light-dark(#555a61,#a5a6aa);--line:light-dark(rgb(30 34 40 / .13),rgba(255,255,255,.075));--orange:light-dark(#e8621d,#ff6a1a)}
+:root[data-theme="dark"]{color-scheme:dark}:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;color:var(--ink);
+ background:radial-gradient(ellipse 68% 46% at 50% 0%,light-dark(rgba(237,90,26,.07),rgba(255,106,26,.09)),transparent 72%) var(--bg);
+ font:13px/1.6 "PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+main{display:grid;gap:18px;width:min(360px,100%);padding:26px 28px 24px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+ box-shadow:light-dark(0 18px 48px rgba(20,20,25,.1),0 28px 80px rgba(0,0,0,.46));animation:in .4s cubic-bezier(.2,.8,.2,1) both}
+header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;letter-spacing:-.01em}
+svg{width:34px;height:21px;flex:none}
+p{margin:0;color:var(--muted)}
+.sweep{position:relative;height:2px;border-radius:1px;overflow:hidden;background:var(--line)}
+.sweep::after{content:"";position:absolute;inset:0 auto 0 0;width:38%;border-radius:1px;
+ background:linear-gradient(90deg,transparent,var(--orange),transparent);animation:sweep 1.4s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){main{animation:none}.sweep::after{animation:none;width:100%;opacity:.6}}`;
+const placeholderMark = '<svg viewBox="0 0 292 180" aria-hidden="true"><g transform="translate(-125 -166)" fill="currentColor">'
+  + '<path d="M189.2 305.8 226.3 213.2C230.6 202.6 225.4 190.6 214.9 186.4 204.3 182.1 192.3 187.3 188.1 197.8L151 290.4C146.7 301 151.9 313 162.4 317.2 173 321.5 185 316.3 189.2 305.8Z"/>'
+  + '<path opacity=".62" d="M244.1 306.4 273.2 224.6C276.8 214.5 271.5 203.3 261.3 199.7 251.2 196.1 240 201.4 236.4 211.6L207.3 293.4C203.7 303.5 209 314.7 219.2 318.3 229.3 321.9 240.5 316.6 244.1 306.4Z"/>'
+  + '<path opacity=".32" d="M294.8 306 327.7 233.4C332.2 223.5 327.8 211.8 317.9 207.4 308 202.9 296.3 207.3 291.9 217.2L259 289.8C254.5 299.7 258.9 311.4 268.8 315.8 278.7 320.3 290.4 315.9 294.8 306Z"/>'
+  + '<circle cx="365.8" cy="214.5" r="27.5" fill="#ff6a1a"/></g></svg>';
+function paintWorkspacePlaceholder(target: Document, label: string) {
+  const theme = document.querySelector('[data-studio-theme]')?.getAttribute('data-studio-theme');
+  target.title = label;
+  target.documentElement.lang = getLocale() === 'en' ? 'en' : 'zh-CN';
+  if (theme === 'dark' || theme === 'light') target.documentElement.dataset.theme = theme;
+  const style = target.createElement('style');
+  style.textContent = placeholderStyle;
+  target.head.append(style);
+  const main = target.createElement('main'), header = target.createElement('header'), text = target.createElement('p'), sweep = target.createElement('div');
+  main.setAttribute('aria-busy', 'true');
+  header.innerHTML = placeholderMark;
+  header.append('MotionHarness');
+  text.textContent = label; text.setAttribute('role', 'status');
+  sweep.className = 'sweep'; sweep.setAttribute('aria-hidden', 'true');
+  main.append(header, text, sweep);
+  target.body.replaceChildren(main);
+}
+
 function reserveWorkspaceTab(label: string) {
   try {
     const popup = window.open('about:blank', '_blank');
     if (popup && !popup.closed) {
-      try {
-        popup.document.title = label;
-        popup.document.body.style.cssText = 'margin:0;min-height:100vh;display:grid;place-items:center;background:#121315;color:#e5e7eb;font:14px/1.5 system-ui,-apple-system,sans-serif;';
-        popup.document.body.textContent = label;
-      } catch {/* Ignore cross-context access errors. */}
+      try { paintWorkspacePlaceholder(popup.document, label); } catch {/* Ignore cross-context access errors. */}
       return popup;
     }
   } catch {/* Fallback to current tab navigation. */}

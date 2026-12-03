@@ -5,7 +5,8 @@ import { Button } from '@motionharness/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@motionharness/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@motionharness/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@motionharness/ui/dropdown-menu';
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@motionharness/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@motionharness/ui/dialog';
+import { ConfirmDialog } from '@motionharness/ui/confirm';
 import { t, getLocale, subscribeLocale, localizeMessage, type MessageKey } from '@motionharness/core/i18n';
 const tr = (key: string, values: readonly (string | number)[] = []) => values.length ? t(key as MessageKey, values) : localizeMessage(key);
 import { StudioRequestError, type StudioExportActionContext, type StudioRequest } from '@motionharness/studio';
@@ -521,22 +522,20 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
         {guideHtml && <iframe title={tr('侧栏入口图文步骤')} srcDoc={guideHtml} sandbox=""/>}
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open) finishConfirmation(false); }}>
-      <DialogContent>
-        <DialogTitle>{confirmation ? tr(confirmation.title) : undefined}</DialogTitle>
-        <DialogDescription>{confirmation ? tr(confirmation.message) : undefined}</DialogDescription>
-        {confirmation && <div className="studio-export-summary">
-          <b>{confirmation.target.projectName}</b>
-          <span>{[confirmation.target.timelineName, confirmation.target.mediaName,
-            confirmation.target.track === undefined ? undefined : `V${confirmation.target.track}`,
-            confirmation.target.timecode ?? (confirmation.target.recordFrame === undefined ? undefined : tr('第 {0} 帧', [confirmation.target.recordFrame]))].filter(Boolean).join(' · ')}</span>
-          {confirmation.command === 'update' && <small>{tr('更新会影响此素材在当前达芬奇工程中的全部引用。')}</small>}
-        </div>}
-        <DialogFooter>
-          <Button data-telemetry-id="export.bridge.dismiss-confirmation" type="button" variant="outline" onClick={() => finishConfirmation(false)}>{tr('取消')}</Button>
-          <Button type="button" data-telemetry-id="export.bridge.davinci.confirm" onClick={() => finishConfirmation(true)}>{tr(confirmation?.command === 'update' ? '确认更新到达芬奇' : '确认发送到达芬奇')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog open={Boolean(confirmation)}
+      icon={confirmation?.command === 'update' ? <RefreshCw size={18}/> : <Send size={18}/>}
+      title={confirmation ? tr(confirmation.title) : undefined}
+      description={confirmation ? tr(confirmation.message) : undefined}
+      cancelLabel={tr('取消')} cancelTelemetryId="export.bridge.dismiss-confirmation"
+      confirmLabel={tr(confirmation?.command === 'update' ? '确认更新到达芬奇' : '确认发送到达芬奇')} confirmTelemetryId="export.bridge.davinci.confirm"
+      onCancel={() => finishConfirmation(false)} onConfirm={() => finishConfirmation(true)}>
+      {confirmation && <div className="studio-export-summary">
+        <b>{confirmation.target.projectName}</b>
+        <span>{[confirmation.target.timelineName, confirmation.target.mediaName,
+          confirmation.target.track === undefined ? undefined : `V${confirmation.target.track}`,
+          confirmation.target.timecode ?? (confirmation.target.recordFrame === undefined ? undefined : tr('第 {0} 帧', [confirmation.target.recordFrame]))].filter(Boolean).join(' · ')}</span>
+        {confirmation.command === 'update' && <small>{tr('更新会影响此素材在当前达芬奇工程中的全部引用。')}</small>}
+      </div>}
+    </ConfirmDialog>
   </>;
 }

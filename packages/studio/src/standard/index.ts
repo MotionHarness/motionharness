@@ -158,7 +158,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       pause();
       try{await workspace?.prepareProjectReopen();}
       catch(error){
-        if(!manual||!window.confirm(t('当前输入尚未确认。重新打开会放弃这些输入，是否继续？')))throw error;
+        if(!manual||!await workspace?.confirmDiscardInput())throw error;
         await workspace?.prepareProjectReopen({discardDraft:true});
       }
       try{sessionStorage.setItem(restoreKey,JSON.stringify({time,zoom,pan,monitorMuted}));}catch{/* Optional view restoration. */}

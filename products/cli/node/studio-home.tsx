@@ -1,11 +1,14 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, Cloud, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
+import { ArrowUpRight, Check, Cloud, Copy as CopyIcon, FolderCheck, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
 import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
+import { DialogHeading } from '@motionharness/ui/dialog-heading';
+import { CornerFrame } from '@motionharness/ui/decoration';
+import { Textarea } from '@motionharness/ui/textarea';
 import { LanguageMenu } from '@motionharness/ui/language-menu';
 import { PageBackground } from '@motionharness/ui/page-background';
 import '@motionharness/ui/styles.css';
@@ -428,18 +431,37 @@ export function StudioHome({request}: {request:HomeRequest}) {
       pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={launchTemplate} navigate={url=>{if(url)openLocal(url);}}
       template={{initialDirectory:handoff.directory,onDirectoryChange:directory=>saveHandoff({...handoff,directory})}}/>}
-    {importRecovery && <Dialog open onOpenChange={open=>{if(!open)setImportRecovery(undefined);}}>
-      <DialogContent><DialogTitle>{copy('工程已创建','Project created')}</DialogTitle>
-        <DialogDescription>{importRecovery.reason}</DialogDescription>
-        <p className="home-path">{importRecovery.directory}</p>
-        <textarea data-telemetry-id="studio.home.template.recovery-instructions" readOnly aria-label={copy('交给 Agent 的指令','Agent instructions')} value={importRecovery.instructions} onFocus={event=>event.target.select()}/>
-        <Button data-telemetry-id="studio.home.template.copy-recovery" onClick={()=>void navigator.clipboard.writeText(importRecovery.instructions).catch(()=>{})}>{copy('复制已建工程的 Agent 指令','Copy Agent instructions for this project')}</Button>
-      </DialogContent>
-    </Dialog>}
+    {importRecovery && <ImportRecoveryDialog recovery={importRecovery} copy={copy} close={()=>setImportRecovery(undefined)}/>}
     <ProjectLaunchDialog key={launch??'closed'} mode={launch} returnFocusTo={launchOpener.current} close={()=>setLaunch(null)}
       pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={body=>request('project/launch',body)} navigate={openLocal}/>
   </StudioChrome>;
+}
+
+/** The project exists but could not open: hand the author the Agent instructions to finish the import. */
+function ImportRecoveryDialog({recovery,copy,close}:{recovery:{directory:string;instructions:string;reason:string};copy:Copy;close():void}) {
+  const [copied,setCopied] = useState<'idle'|'copied'|'failed'>('idle');
+  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(reset.current), []);
+  const copyInstructions = async () => {
+    clearTimeout(reset.current);
+    try { await navigator.clipboard.writeText(recovery.instructions); setCopied('copied'); reset.current = setTimeout(() => setCopied('idle'), 2000); }
+    catch { setCopied('failed'); }
+  };
+  return <Dialog open onOpenChange={open=>{if(!open)close();}}>
+    <CornerFrame asChild tone="neutral" surface><DialogContent className="home-import-recovery" closeLabel={copy('关闭','Close')}>
+      <DialogHeading icon={<FolderCheck size={20}/>} title={copy('工程已创建','Project created')} description={recovery.reason}/>
+      <p className="home-path">{recovery.directory}</p>
+      <Textarea data-telemetry-id="studio.home.template.recovery-instructions" readOnly rows={6} aria-label={copy('交给 Agent 的指令','Agent instructions')} value={recovery.instructions} onFocus={event=>event.target.select()}/>
+      {copied==='failed' && <p role="alert">{copy('复制失败，请选择上方文字复制','Copy failed. Select and copy the text above.')}</p>}
+      <div className="home-dialog-actions">
+        <Button data-telemetry-id="studio.home.template.copy-recovery" onClick={()=>void copyInstructions()}>
+          {copied==='copied'?<Check size={14} aria-hidden="true"/>:<CopyIcon size={14} aria-hidden="true"/>}
+          <span aria-live="polite">{copied==='copied'?copy('已复制','Copied'):copy('复制已建工程的 Agent 指令','Copy Agent instructions for this project')}</span>
+        </Button>
+      </div>
+    </DialogContent></CornerFrame>
+  </Dialog>;
 }
 
 export function mountStudioHome() {

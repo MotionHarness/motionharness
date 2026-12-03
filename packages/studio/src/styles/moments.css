@@ -21,16 +21,9 @@
  .studio-topbar-export>span,.studio-topbar-export>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .studio-topbar-export>small{font-size:10px;color:var(--studio-ink-2)}
  .studio-topbar-export:focus-visible{outline:2px solid var(--studio-orange);outline-offset:-2px}
- .studio-export-line{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;background:rgb(var(--studio-neutral) / .08);pointer-events:none}
- .studio-export-line>b{display:block;height:100%;background:var(--studio-orange);transition:width .2s linear}
- .studio-export-line[data-indeterminate]>b{width:25%;animation:studio-topbar-export 1.4s ease-in-out infinite}
+ /* the rail rides the button's bottom edge */
+ .studio-export-line[data-slot="progress-rail"]{position:absolute;left:0;right:0;bottom:0;width:auto;pointer-events:none}
  .studio-project-export-status{position:relative;cursor:default;align-content:center}
-.studio-export-line[data-striped]{height:3px}
-.studio-export-line[data-striped]>b{width:100%;background:repeating-linear-gradient(135deg,var(--studio-orange) 0 6px,transparent 6px 12px);background-size:17px 100%;animation:studio-export-stripes .8s linear infinite}
-@keyframes studio-export-stripes{from{background-position:0 0}to{background-position:17px 0}}
-@media(prefers-reduced-motion:reduce){.studio-export-line[data-striped]>b{animation:none}}
-@keyframes studio-topbar-export{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
- @media(prefers-reduced-motion:reduce){.studio-export-line[data-indeterminate]>b{animation:none;width:100%;opacity:.5}}
 }
 
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {

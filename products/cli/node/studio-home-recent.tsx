@@ -5,6 +5,7 @@ import {
   Plus, Search, Settings, Trash2, X,
 } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
+import { ButtonGroup } from '@motionharness/ui/button-group';
 import { Checkbox } from '@motionharness/ui/checkbox';
 import { CornerFrame } from '@motionharness/ui/decoration';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
@@ -346,22 +347,23 @@ export function RecentProjectsSection({
       </div>
 
       <div className="home-toolbar-controls">
-        <div className="home-filter-group" role="group" aria-label={copy('按工程类型筛选', 'Filter by project type')}>
+        <ButtonGroup variant="segmented" className="home-filter-group" aria-label={copy('按工程类型筛选', 'Filter by project type')}>
           {([
             ['all', copy('全部', 'All')],
             ['standard', 'Standard'],
             ['pro', 'Pro'],
           ] as const).map(([value, label]) => (
-            <button
+            <Button
               key={value}
               type="button"
+              size="sm"
+              variant="ghost"
               data-telemetry-id={`studio.home.recent.filter.${value}`}
-              className={filter === value ? 'home-filter-pill is-active' : 'home-filter-pill'}
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
-            >{label}</button>
+            >{label}</Button>
           ))}
-        </div>
+        </ButtonGroup>
 
         <label className="home-sort-select">
           <span className="sr-only">{copy('排序方式', 'Sort projects')}</span>

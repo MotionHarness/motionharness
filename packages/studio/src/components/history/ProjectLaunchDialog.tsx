@@ -1,6 +1,7 @@
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useEffect,useId,useRef,useState } from "react";
-import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@motionharness/ui/dialog";
+import { Dialog, DialogContent } from "@motionharness/ui/dialog";
+import { DialogHeading } from "@motionharness/ui/dialog-heading";
 import { Button } from "@motionharness/ui/button";
 import { Select,SelectTrigger,SelectValue,SelectContent,SelectItem } from "@motionharness/ui/select";
 import { CornerFrame } from "@motionharness/ui/decoration";
@@ -40,7 +41,7 @@ export function ProjectLaunchDialog({mode,close,launch,navigate,pickPath,returnF
  };
  return <Dialog open={mode!==null} onOpenChange={open=>{if(!open&&!busy.current)close();}}>
   <CornerFrame asChild tone="neutral" surface><DialogContent className="studio-project-launch-dialog" returnFocusTo={returnFocusTo} showCloseButton={!locked} onEscapeKeyDown={event=>{if(busy.current)event.preventDefault();}} onInteractOutside={event=>{if(busy.current)event.preventDefault();}}>
-  <DialogHeader><DialogTitle>{template?copy("创建并打开","Create and open"):text(title)}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+  <DialogHeading title={template?copy("创建并打开","Create and open"):text(title)} description={description}/>
   <FieldGroup variant="inset" asChild><form className="studio-project-launch" onSubmit={event=>{
     event.preventDefault();if(!mode||busy.current||!directory||mode==="import"&&!packagePath)return;
     busy.current=true;setPending(true);setError("");void launch({operation:mode,directory,...(mode==="import"?{packagePath}:{}),...(mode==="create"?{projectType:selectedType}:{})})

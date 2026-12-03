@@ -2,9 +2,9 @@ import { DavinciExportActions, type BridgePendingStorage } from './bridge-export
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
-import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t } from '@motionharness/core/i18n';
+import { getLocale, initializeBrowserI18n, setLocale, subscribeLocale } from '@motionharness/core/i18n';
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
-import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities } from '@motionharness/studio/local';
+import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, createDiscardInputConfirmation, DiscardInputDialog } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
 import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
@@ -34,11 +34,12 @@ export async function mountCompositionHost(options: { composition: Composition<a
     history.replaceState(null, '', location.pathname + location.search);
   }
   const openingAnimation=!restored&&new URLSearchParams(location.search).get('telemetry')!=='preview';
+  const discardInput = createDiscardInputConfirmation();
   const recovery = stableEntry ? createProjectRecovery({ project, entry: stableEntry, sessionUrl: new URL(base, location.origin).href, events: window,
     beforeReload: async manual => {
       try { await activeStudio?.prepareProjectReopen(); }
       catch (error) {
-        if (!manual || !window.confirm(t('当前输入尚未确认。重新打开会放弃这些输入，是否继续？'))) throw error;
+        if (!manual || !await discardInput.request()) throw error;
         await activeStudio?.prepareProjectReopen({ discardDraft: true });
       }
       if (activeStudio) {
@@ -140,6 +141,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
         exportDismissal={{ read: () => sessionStorage.getItem('mh-dismissed-export'), write: id => { if (id === null) sessionStorage.removeItem('mh-dismissed-export'); else sessionStorage.setItem('mh-dismissed-export', id); } }}
         />
       <StudioThemeProvider theme={theme} persist={false}>
+        <DiscardInputDialog confirmation={discardInput}/>
         <ProjectLaunchDialog projectType={launchProjectType} returnFocusTo={opener.current} key={action ?? 'closed'} mode={action === 'save-copy' ? null : action} close={() => setAction(null)}
           pickPath={(kind,english)=>project.request('project/pick-path',{kind,english})}
           launch={async change => { await studio.current?.prepareProjectAction(); return project.request('project/launch', change); }}
@@ -151,6 +153,6 @@ export async function mountCompositionHost(options: { composition: Composition<a
   // This standalone page also owns the local path-picker portals outside the React container.
   const stopTelemetry = telemetry?installStudioTelemetry(telemetry):undefined;
   root.render(<LocalStudio />);
-  window.addEventListener('pagehide', () => { recovery?.dispose(); stopTelemetry?.(); telemetry?.dispose(); root.unmount(); project.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => { discardInput.settle(false); recovery?.dispose(); stopTelemetry?.(); telemetry?.dispose(); root.unmount(); project.dispose(); }, { once: true });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }

@@ -1,5 +1,6 @@
 import type {StudioExport} from '../../studio/ExportDialog.js';
 import {exportPhases} from '../../studio/export-phases.js';
+import {ProgressRail} from '@motionharness/ui/progress-rail';
 import {useStudioI18n} from '../../lib/i18n.js';
 
 export const exportVersionNotice='本次导出使用开始时的版本，可继续编辑；后续修改不会包含在本次导出中。';
@@ -18,6 +19,6 @@ export function ExportStatus({task,open}:{task?:StudioExport|null;open():void}){
    onClick={open} title={`${label} · ${phase}\n${detail}`} aria-label={`${label} · ${phase}${percent===undefined?'':` · ${percent}%`} · ${detail}`}>
    <span>{label}{task.initiator?.name&&<> · {task.initiator.name}</>} · {percent===undefined?phase:`${percent}%`}</span>
    {task.locked&&<small>{text('可继续编辑，后续修改不计入本次导出')}</small>}
-   {task.locked&&<i className="studio-export-line" role="progressbar" aria-label={`${label} · ${phase}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} data-indeterminate={percent===undefined||undefined}><b style={percent===undefined?undefined:{width:`${percent}%`}}/></i>}
+   {task.locked&&<ProgressRail className="studio-export-line" size="hairline" label={`${label} · ${phase}`} value={percent===undefined?undefined:percent/100}/>}
  </button>;
 }

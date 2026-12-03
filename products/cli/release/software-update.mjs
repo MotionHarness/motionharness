@@ -259,9 +259,371 @@ export async function replaceInstallation(location, prepared, directory, verify)
   } finally { await rm(incoming, { recursive: true, force: true }); }
 }
 
-function progressPage(token, client) {
-  const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)};let stopped=false;async function poll(){try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});const s=await r.json();document.querySelector('p').textContent=s.message;document.querySelector('progress').hidden=['error','rolled-back','complete'].includes(s.phase);if(s.redirect){location.replace(s.redirect);return}if(s.phase==='error'||s.phase==='rolled-back'){document.querySelector('button').hidden=false;stopped=true}}catch{document.querySelector('p').textContent='更新进程已断开。请重新运行 mh open 打开工程。';stopped=true}if(!stopped)setTimeout(poll,500)}document.querySelector('button').onclick=()=>location.reload();poll();`;
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>MotionHarness 软件更新</title><style>body{margin:0;background:#171715;color:#f6f3eb;font:15px/1.7 system-ui;display:grid;place-items:center;min-height:100vh}main{max-width:520px;padding:40px}h1{font-size:24px}p{white-space:pre-wrap;overflow-wrap:anywhere;color:#cfcbc2}progress{width:100%;accent-color:#f5b84b}button{background:#f5b84b;color:#221b10;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}</style><main><h1>正在更新 MotionHarness</h1><p role="status">正在连接更新进程…</p><progress aria-label="更新进度"></progress><button hidden>重试连接</button></main><script>${script}</script></html>`;
+// The tab waits here while its Studio host is replaced, so the page carries its
+// own styles and script and never requests anything but its status endpoint.
+export const PROGRESS_STEPS = ['保存工程', '安装更新', '重新打开工程'];
+export const PROGRESS_PHASE_STEP = { waiting: 0, installing: 1, reopening: 2, complete: 3 };
+const PROGRESS_STYLE = `
+:root{color-scheme:dark;--bg:#121315;--panel:#1d1e21;--ink:#e8e8e6;--muted:#a5a6aa;--dim:#7f8085;--line:rgb(255 255 255/.075);--corner:#ffffff59;--track:rgb(255 255 255/.08);--orange:#ff6a1a;--orange-hot:#ff8a3d;--glow:rgb(255 106 26/.5);--danger:#ff6a5c;--ok:#4fd18b;--box:rgb(255 255 255/.03);--ease:cubic-bezier(.2,.8,.2,1);--sans:"PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#e6e7e9;--panel:#fff;--ink:#24262a;--muted:#555a61;--dim:#8a8d92;--line:rgb(30 34 40/.13);--corner:#14141973;--track:rgb(30 34 40/.08);--orange:#e8621d;--orange-hot:#f47720;--glow:rgb(232 98 29/.3);--danger:#aa392d;--ok:#23955a;--box:rgb(30 34 40/.03)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 20px;background:var(--bg);color:var(--ink);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+main{position:relative;width:100%;max-width:440px;display:grid;gap:22px;padding:28px 32px 26px;border:1px solid var(--line);background:var(--panel)}
+main::after{content:"";position:absolute;inset:-1px;pointer-events:none;border:1px solid var(--corner);-webkit-mask:linear-gradient(#000,#000) top left/12px 12px no-repeat,linear-gradient(#000,#000) bottom right/12px 12px no-repeat;mask:linear-gradient(#000,#000) top left/12px 12px no-repeat,linear-gradient(#000,#000) bottom right/12px 12px no-repeat}
+.orb{position:relative;justify-self:center;width:136px;height:136px;margin:-10px 0 -16px;transition:height .34s var(--ease) .32s,margin .34s var(--ease) .32s}
+/* once folded, the warning needs only its own line */
+main[data-failed] .orb{height:40px;margin:0 0 -8px}
+.orb canvas{position:absolute;inset:0;width:100%;height:100%}
+.orb canvas[data-motion=idle]{visibility:hidden}
+.caret,.flight{position:absolute;border-radius:1px;background:var(--orange);box-shadow:0 0 10px var(--glow),0 0 2px var(--orange)}
+.caret{left:50%;top:50%;width:2px;height:30px;margin:-15px 0 0 -1px;visibility:hidden}
+main[data-phase=complete] .caret:not([data-morphing]){visibility:visible}
+.bang{position:absolute;left:50%;top:50%;width:4px;height:15px;margin:-7.5px 0 0 -2px;visibility:hidden}
+.bang::before,.bang::after{content:"";position:absolute;background:var(--orange);box-shadow:0 0 4px var(--glow),0 0 8px var(--glow)}
+.bang::before{left:1px;top:0;width:2px;height:10px;border-radius:1px}
+.bang::after{left:.5px;top:12px;width:3px;height:3px;border-radius:50%}
+main[data-failed] .bang:not([data-morphing]){visibility:visible}
+header{display:grid;gap:4px;justify-items:center;text-align:center}
+h1{margin:0;font-size:20px;font-weight:600;line-height:1.3;letter-spacing:.01em}
+.version{margin:0;color:var(--muted);font:12px/1.5 var(--mono);letter-spacing:.02em}
+.version:empty{display:none}
+.progress{display:grid;gap:12px}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.steps li{display:flex;align-items:center;gap:7px;min-width:0;color:var(--dim);font-size:12.5px;white-space:nowrap;transition:color .34s var(--ease)}
+.steps i{flex:none;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid currentColor;font:normal 600 9.5px/1 var(--sans);opacity:.7;transition:background-color .34s var(--ease),border-color .34s var(--ease),opacity .34s var(--ease)}
+.steps i::before{content:""}
+.steps [data-state=done]{color:var(--muted)}
+.steps [data-state=done] i{border-color:transparent;color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent);opacity:1}
+.steps [data-state=done] i::before{content:"✓"}
+.steps [data-state=current]{color:var(--ink)}
+.steps [data-state=current] i{opacity:1;color:var(--orange);background:var(--orange);box-shadow:inset 0 0 0 3.5px var(--panel)}
+.steps [data-state=failed]{color:var(--danger)}
+.steps [data-state=failed] i{opacity:1;border-color:var(--danger)}
+.steps [data-state=failed] i::before{content:"!"}
+.stage{position:relative;display:grid;min-height:3px}
+.stage>*{grid-area:1/1;transition:opacity .34s var(--ease),transform .34s var(--ease),visibility .34s}
+.stage>[aria-hidden=true]{position:absolute;inset:0 0 auto;opacity:0;transform:translateY(4px);visibility:hidden}
+.rail{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;align-self:start}
+.rail span{position:relative;height:3px;border-radius:2px;background:var(--track)}
+.rail span::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--orange);opacity:.5;transform:scaleX(0);transform-origin:left;transition:transform .34s var(--ease),opacity .34s var(--ease),background-color .34s var(--ease),box-shadow .34s var(--ease)}
+.rail [data-state=done]::after{transform:none}
+.rail [data-state=current]::after{transform:none;opacity:1;box-shadow:0 0 8px var(--glow)}
+main[data-phase=complete] .rail span::after{opacity:1;background:color-mix(in srgb,var(--ok) 72%,transparent);box-shadow:none}
+.detail{margin:0;padding:10px 12px;max-height:40vh;overflow:auto;border:1px solid color-mix(in srgb,var(--danger) 28%,var(--line));background:var(--box);color:var(--muted);font:11.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.message{margin:0;min-height:21px;color:var(--muted);font-size:13px;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
+main[data-failed] .message{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.foot{margin:0 -32px;padding:14px 32px 0;border-top:1px solid var(--line);color:var(--dim);font-size:12px;text-align:center}
+main[data-failed] .foot{display:none}
+button{justify-self:center;height:32px;padding:0 16px;border:0;border-radius:6px;background:linear-gradient(#f47720,#e8600f);color:#fff;font:500 13px/1 var(--sans);cursor:pointer;box-shadow:inset 0 1px 0 rgb(255 255 255/.18),0 6px 18px -8px #ff6a1a99;transition:filter .2s var(--ease),transform .2s var(--ease)}
+button:hover{filter:brightness(1.1)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--orange-hot);outline-offset:3px}
+button[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+`;
+// Polling stays as small and predictable as before: redirect when the host
+// hands the tab back, stop on a final failure or a lost update process.
+const PROGRESS_SCRIPT = `
+const names=${JSON.stringify(PROGRESS_STEPS)},steps=${JSON.stringify(PROGRESS_PHASE_STEP)};
+const $=id=>document.getElementById(id),main=document.querySelector('main'),rail=$('rail'),alertBox=$('alert');
+let stopped=false,step=0,ball,moving=false;
+try{
+  const light=matchMedia('(prefers-color-scheme: light)');
+  ball=createNetworkBall($('ball'),{flight:$('flight'),radius:.3,daylight:()=>light.matches,target:kind=>kind==='opening'?$('caret'):$('bang')});
+  ball.update('loading',false,false);moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+}catch{ball=undefined}
+function show(s){
+  const failed=s.phase==='error'||s.phase==='rolled-back'||s.phase==='disconnected';
+  if(s.phase in steps)step=steps[s.phase];else if(s.failedPhase in steps)step=steps[s.failedPhase];else if(s.phase==='rolled-back')step=Math.max(step,1);
+  main.dataset.phase=s.phase;
+  if(failed)main.dataset.failed='';else delete main.dataset.failed;
+  ball?.update(failed?'error':s.phase==='complete'?'normal':'loading',true,true);
+  $('title').textContent=s.phase==='complete'?'更新完成':s.phase==='disconnected'?'连接已断开':failed?'更新未完成':'正在更新';
+  const to=s.installedVersion||s.attemptedVersion;
+  $('version').textContent=to?(s.fromVersion&&s.fromVersion!==to?s.fromVersion+' → '+to:'→ '+to):'';
+  document.querySelectorAll('#steps li').forEach((item,index)=>item.dataset.state=index<step?'done':index>step?'pending':failed?'failed':'current');
+  rail.querySelectorAll('span').forEach((item,index)=>item.dataset.state=index<step?'done':index===step&&!failed?'current':'pending');
+  rail.setAttribute('aria-valuenow',String(step));
+  rail.setAttribute('aria-valuetext',step>=names.length?'已完成全部 3 步':'第 '+(step+1)+' 步，共 3 步：'+names[step]);
+  rail.setAttribute('aria-hidden',String(failed));alertBox.setAttribute('aria-hidden',String(!failed));
+  $('foot').textContent=step?'工程已安全保存，完成后会自动返回，无需操作。':'正在安全保存工程，完成后会自动返回，无需操作。';
+  $('message').textContent=s.message;$('detail').textContent=failed?s.message:'';
+}
+// The ball folds into the caret before the tab returns to its project.
+function leave(url,complete){if(complete&&ball&&moving)setTimeout(()=>location.replace(url),1100);else location.replace(url)}
+async function poll(){try{const r=await fetch(base+'/status?client='+encodeURIComponent(client),{cache:'no-store'});const s=await r.json();show(s);if(s.redirect){leave(s.redirect,s.phase==='complete');return}if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true}}catch{show({phase:'disconnected',message:'更新进程已断开。请重新运行 mh open 打开工程。'});stopped=true}if(!stopped)setTimeout(poll,500)}
+$('retry').onclick=()=>location.reload();poll();
+`;
+export function progressPage(token, client) {
+  const script = `const client=${JSON.stringify(client)},base=${JSON.stringify('/' + token)};` + createNetworkBall.toString() + PROGRESS_SCRIPT;
+  const steps = PROGRESS_STEPS.map((name, index) => `<li data-state="${index ? 'pending' : 'current'}"><i aria-hidden="true"></i>${name}</li>`).join('');
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MotionHarness 软件更新</title><style>${PROGRESS_STYLE}</style>`
+    + `<main data-phase="connecting"><div class="orb" aria-hidden="true"><canvas id="ball" data-motion="idle"></canvas><i class="caret" id="caret"></i><i class="flight" id="flight" hidden></i><span class="bang" id="bang"></span></div>`
+    + `<header><h1 id="title">正在更新</h1><p class="version" id="version"></p></header>`
+    + `<div class="progress"><ol class="steps" id="steps" aria-label="更新步骤">${steps}</ol>`
+    + `<div class="stage"><div class="rail" id="rail" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="第 1 步，共 3 步：${PROGRESS_STEPS[0]}" aria-hidden="false"><span data-state="current"></span><span data-state="pending"></span><span data-state="pending"></span></div>`
+    + `<div class="alert" id="alert" aria-hidden="true"><pre class="detail" id="detail" aria-hidden="true"></pre></div></div></div>`
+    + `<p class="message" id="message" role="status" aria-live="polite">正在连接更新进程…</p><button id="retry" type="button" hidden>重试连接</button>`
+    + `<p class="foot" id="foot">正在安全保存工程，完成后会自动返回，无需操作。</p></main><script>${script}</script></html>`;
+}
+// The loading ball of packages/ui/src/lib/network-ball.js, kept byte-identical by
+// the release tests: this worker ships alone, so it carries its own copy.
+function createNetworkBall(canvas,options={}){
+ const NODES=96,WHITE=[236,238,242],GRAPHITE=[69,76,86],ORANGE=[255,106,26];
+ const PULSES=6,PULSE_SPEED=2.4,TAIL=1.4;
+ /** @param {number} value */
+ const clamp=value=>Math.min(1,Math.max(0,value));
+ /** @param {number} value @param {number} from @param {number} to */
+ const segment=(value,from,to)=>clamp((value-from)/(to-from));
+ /** @param {number} from @param {number} to @param {number} amount */
+ const blend=(from,to,amount)=>from+(to-from)*amount;
+ /** @param {number} value */
+ const ease=value=>value*value*(3-2*value);
+ /** @typedef {{x:number,y:number,z:number}} Vector */
+ /** @typedef {{x:number,y:number,width:number,height:number}} Point */
+ const quiet={update(){},destroy(){}};
+ /** The Studio and website start from the same closed network of nodes. */
+ const ball=()=>{
+  let seed=0x2b1e;
+  const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/0xffffffff;};
+  const nodes=Array.from({length:NODES},(_,i)=>{
+   const y=1-(2*(i+.5))/NODES,rr=Math.sqrt(1-y*y),phi=i*2.399963,jitter=1+(random()-.5)*.08;
+   return {x:Math.cos(phi)*rr*jitter,y:y*jitter,z:Math.sin(phi)*rr*jitter,lag:random()};
+  });
+  /** @type {[number,number][]} */
+  const edges=[];
+  /** @param {Vector} a @param {Vector} b */
+  const d2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
+  nodes.forEach((a,i)=>nodes.forEach((b,j)=>{
+   if(j<=i||d2(a,b)>1.1)return;
+   const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},r2=d2(a,b)/4;
+   if(nodes.every((c,k)=>k===i||k===j||d2(c,mid)>=r2))edges.push([i,j]);
+  }));
+  /** @type {number[][]} */
+  const near=nodes.map(()=>[]);edges.forEach(([a,b])=>{near[a].push(b);near[b].push(a);});
+  return {nodes,edges,near};
+ };
+ const view=canvas.ownerDocument.defaultView,host=canvas.parentElement;
+ if(!view?.CanvasRenderingContext2D||!host)return quiet;
+ const renderingContext=canvas.getContext('2d');
+ if(!renderingContext)return quiet;
+ const context=renderingContext,element=canvas,flight=options.flight??undefined;
+ const motionAttribute=options.motionAttribute??'data-motion',morphAttribute=options.morphAttribute??'data-morphing';
+ const share=/** @type {{graph?:ReturnType<typeof ball>}} */(/** @type {unknown} */(createNetworkBall));
+ const {nodes,edges,near}=share.graph??=ball();
+ const reduced=view.matchMedia?.('(prefers-reduced-motion: reduce)');
+ const projected=nodes.map(()=>({x:0,y:0,d:0}));
+ const pulses=Array.from({length:PULSES},(_,i)=>({path:/** @type {number[]|null} */(null),born:.3+i*.35}));
+ const origin=view.performance.now();
+ /** @type {NetworkBallPhase} */
+ let phase='empty';
+ let last=origin,raf=0,width=0,height=0,dpr=1,yaw=0;
+ let painted=false,introDone=false;
+ /** @type {HTMLElement|undefined} */ let glyph;
+ /** @type {Point|undefined} */ let errorPoint;
+ /** @type {{kind:'opening'|'error'|'retry',start:number,end?:Point}|undefined} */ let transition;
+
+ /** @param {Element|null|undefined} node @returns {Point|undefined} */
+ const point=node=>{
+  const box=node?.getBoundingClientRect(),bounds=element.getBoundingClientRect();
+  if(!box?.width||!box.height||!bounds.width||!bounds.height)return;
+  const sx=width/bounds.width,sy=height/bounds.height;
+  return {x:(box.left+box.width/2-bounds.left)*sx,y:(box.top+box.height/2-bounds.top)*sy,width:box.width*sx,height:box.height*sy};
+ };
+ const caret=()=>options.target?.('opening')??undefined;
+ const warning=()=>options.target?.('error')??undefined;
+ /** @param {HTMLElement|undefined} node */
+ const hideGlyph=node=>{
+  if(glyph===node)return;
+  glyph?.removeAttribute(morphAttribute);
+  glyph=node;
+  glyph?.setAttribute(morphAttribute,'');
+ };
+ const finish=()=>{transition=undefined;if(flight)flight.hidden=true;hideGlyph(undefined);};
+ /** @param {string} mode */
+ const show=mode=>{if(element.getAttribute(motionAttribute)!==mode)element.setAttribute(motionAttribute,mode);};
+ const schedule=()=>{if(!raf)raf=view.requestAnimationFrame(draw);};
+ const skipOpening=()=>{
+  if(phase==='error')errorPoint=point(warning())??errorPoint;
+  introDone=true;
+  if(transition?.kind==='opening'){finish();schedule();}
+ };
+ /** @param {number} from */
+ const walk=from=>{
+  const path=[from];
+  for(let index=0;index<5;index++){
+   const at=nodes[path[path.length-1]],previous=path.length>1?nodes[path[path.length-2]]:null;
+   const choices=near[path[path.length-1]].filter(j=>!path.includes(j)).map(j=>{
+    const to=nodes[j];
+    const direction=previous?(at.x-previous.x)*(to.x-at.x)+(at.y-previous.y)*(to.y-at.y)+(at.z-previous.z)*(to.z-at.z):0;
+    return /** @type {const} */([j,direction+Math.random()*.02]);
+   }).sort((a,b)=>b[1]-a[1]);
+   if(!choices.length)break;
+   path.push(choices[0][0]);
+  }
+  return path;
+ };
+ /** @param {number} cx @param {number} cy @param {number} time @param {boolean} daylight @param {number} opacity */
+ const paintPulses=(cx,cy,time,daylight,opacity)=>{
+  context.globalCompositeOperation=daylight?'source-over':'lighter';
+  for(const pulse of pulses){
+   if(time<pulse.born)continue;
+   if(!pulse.path){
+    const front=projected.map((p,i)=>/** @type {const} */([i,Math.hypot(p.x-cx,p.y-cy)])).filter(([i])=>projected[i].d>.72).sort((a,b)=>a[1]-b[1]).slice(0,20);
+    pulse.path=walk(front[Math.floor(Math.random()*front.length)]?.[0]??0);
+   }
+   const path=pulse.path,end=path.length-1,head=(time-pulse.born)*PULSE_SPEED;
+   if(head-TAIL>end){pulse.path=null;pulse.born=time+Math.random()*.8;continue;}
+   if(end<1)continue;
+   /** @param {number} value */
+   const at=value=>{
+    const index=Math.min(end-1,Math.floor(value)),fraction=value-index;
+    const a=projected[path[index]],b=projected[path[index+1]];
+    return {x:blend(a.x,b.x,fraction),y:blend(a.y,b.y,fraction),d:blend(a.d,b.d,fraction)};
+   };
+   for(let part=0;part<6;part++){
+    const from=head-TAIL*(1-part/6),to=head-TAIL*(1-(part+1)/6);
+    if(to<=0||from>=end)continue;
+    const a=at(Math.max(0,from)),b=at(Math.min(end,to));
+    const alpha=.9*opacity*((part+1)/6)**1.6*((a.d+b.d)/2)**3;
+    context.strokeStyle=`rgba(${daylight?'184,100,47':'255,158,96'},${alpha})`;context.lineWidth=1.3;
+    context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();
+   }
+  }
+  context.globalCompositeOperation='source-over';
+ };
+ /** @param {number} now */
+ function draw(now){
+  raf=0;
+  if(reduced?.matches)finish();
+  const active=transition;
+  const progress=active?clamp((now-active.start)/(active.kind==='opening'?1080:320)):0;
+  if(active&&progress===1)finish();
+  show(transition?.kind??(phase==='loading'?'waiting':'idle'));
+  if(!transition&&phase!=='loading'){
+   if(element.width!==1)element.width=1;
+   if(element.height!==1)element.height=1;
+   painted=false;return;
+  }
+  if(!width||!height)return;
+  const pixelWidth=Math.round(width*dpr),pixelHeight=Math.round(height*dpr);
+  if(element.width!==pixelWidth)element.width=pixelWidth;
+  if(element.height!==pixelHeight)element.height=pixelHeight;
+  context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);
+
+  const center=point(options.area?.())??{x:width/2,y:height/2,width,height};
+  const time=reduced?.matches?0:(now-origin)/1000;
+  const dt=reduced?.matches?0:Math.min(.05,(now-last)/1000);last=now;
+  const radius=Math.min(center.width,center.height)*(options.radius??.17)*(1+.012*Math.sin(time*1.3)),focus=radius*3.2;
+  const kind=transition?.kind;
+  const fold=kind==='retry'?1-progress:kind?progress:0;
+  const closing=ease(segment(fold,0,.47));
+  const warningGlyph=kind==='error'?warning():undefined;
+  const goal=kind==='opening'?point(caret()):kind==='error'?point(warningGlyph):transition?.end;
+  if(kind==='opening'&&!goal){finish();show('idle');return;}
+  if(kind==='error'){
+   hideGlyph(warningGlyph);
+   if(goal)errorPoint=goal;
+  }
+  const target=goal??center;
+  const travel=ease(segment(fold,kind==='opening'?.44:0,.84));
+  const x=blend(center.x,target.x,travel),y=blend(center.y,target.y,travel);
+  const ballX=kind==='error'||kind==='retry'?x:center.x,ballY=kind==='error'||kind==='retry'?y:center.y;
+  const half=blend(radius*.42,kind==='opening'?target.height/2:4,ease(segment(fold,.36,.72)));
+  const dot=kind!=='opening',stemY=y-(dot?2.5*closing:0);
+  yaw+=dt*.22*(1+6*closing);
+  const cos=Math.cos(yaw),sin=Math.sin(yaw),pitch=-.32+.06*Math.sin(time*.4),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  for(const [index,node] of nodes.entries()){
+   const x1=node.x*cos+node.z*sin,z1=-node.x*sin+node.z*cos,y2=node.y*cp-z1*sp,z2=node.y*sp+z1*cp;
+   const scale=focus/(focus-z2*radius);
+   const collapse=segment(fold-node.lag*.08,0,.42)**3;
+   projected[index]={x:blend(ballX+x1*radius*scale,x,collapse),y:blend(ballY-y2*radius*scale,stemY-node.y*half,collapse),d:clamp((z2+1)/2)};
+  }
+  const daylight=options.daylight?.()??false,warm=segment(fold,.04,.32);
+  const color=(daylight?GRAPHITE:WHITE).map((channel,index)=>Math.round(blend(channel,ORANGE[index],warm))).join(',');
+  const wire=(1-segment(fold,.40,.51))*(kind==='error'?.48:1);
+  context.lineCap='round';
+  if(wire>0){
+   for(const [a,b] of edges){
+    const p=projected[a],q=projected[b],d=(p.d+q.d)/2;
+    context.strokeStyle=`rgba(${color},${wire*(.06+.36*d**2.2+.4*closing)})`;context.lineWidth=.6+.5*d+closing;
+    context.beginPath();context.moveTo(p.x,p.y);context.lineTo(q.x,q.y);context.stroke();
+   }
+   for(const p of projected){
+    context.fillStyle=`rgba(${color},${wire*.9*p.d**1.8})`;
+    context.beginPath();context.arc(p.x,p.y,Math.max(.05,(.6+1.2*p.d)*(1-closing)),0,Math.PI*2);context.fill();
+   }
+  }
+  const pulseOpacity=1-segment(fold,0,.2);
+  if(pulseOpacity>0)paintPulses(ballX,ballY,time,daylight,pulseOpacity*(kind==='error'?.48:1));
+  const line=segment(fold,.34,.49);
+  if(line>0&&kind==='opening'&&flight){
+   // Both carets use the same CSS box and glow at the handoff.
+   Object.assign(flight.style,{left:`${x-target.width/2}px`,top:`${stemY-half}px`,width:`${target.width}px`,height:`${2*half}px`,opacity:String(line)});
+   flight.hidden=false;
+  }else if(line>0){
+   for(const [stroke,opacity] of [[8,.14],[4,.22],[2,.92]]){
+    context.lineWidth=stroke;context.strokeStyle=`rgba(${ORANGE},${opacity*line})`;
+    context.beginPath();context.moveTo(x,stemY-half);context.lineTo(x,stemY+half);context.stroke();
+   }
+   if(dot){
+    const opacity=segment(fold,.40,.65)*line;
+    context.fillStyle=`rgba(${ORANGE},${opacity})`;context.beginPath();context.arc(x,y+6,1.5,0,Math.PI*2);context.fill();
+   }
+  }
+  painted=phase==='loading';
+  if(transition||!reduced?.matches&&phase==='loading')schedule();
+ }
+ const size=()=>{
+  const style=view.getComputedStyle(element);
+  // Keep placement in fractional CSS pixels. Only the canvas bitmap is rounded.
+  dpr=Math.min(2,view.devicePixelRatio||1);
+  width=Number.parseFloat(style.width)||host.clientWidth;
+  height=Number.parseFloat(style.height)||host.clientHeight;
+  schedule();
+ };
+ const resize=new ResizeObserver(size);resize.observe(host);size();
+ options.skip?.addEventListener('pointerdown',skipOpening,true);
+ options.skip?.addEventListener('keydown',skipOpening,true);
+ reduced?.addEventListener('change',schedule);
+ return {
+  update(next,opening,firstFrame){
+   const previous=phase;
+   if(next===previous&&(next!=='normal'||introDone||!firstFrame))return;
+   const previousError=errorPoint;
+   const wasPainting=painted;
+   phase=next;finish();
+   const start=view.performance.now();
+   switch(next){
+    case 'loading':
+     if(previous==='error'&&previousError&&!reduced?.matches)transition={kind:'retry',start,end:previousError};
+     break;
+    case 'error':{
+     introDone=true;
+     const target=warning();errorPoint=point(target);
+     if(previous==='loading'&&wasPainting&&errorPoint&&!reduced?.matches){
+      hideGlyph(target??undefined);transition={kind:'error',start};
+     }
+     break;
+    }
+    case 'normal':
+     if(firstFrame&&!introDone){
+      introDone=true;
+      const target=caret();
+      if(opening&&!reduced?.matches&&point(target)){
+       hideGlyph(target??undefined);transition={kind:'opening',start};
+      }
+     }
+     break;
+   }
+   schedule();
+  },
+  destroy(){
+   finish();view.cancelAnimationFrame(raf);resize.disconnect();
+   options.skip?.removeEventListener('pointerdown',skipOpening,true);options.skip?.removeEventListener('keydown',skipOpening,true);
+   reduced?.removeEventListener('change',schedule);
+  },
+ };
 }
 export async function serveUpdate(request) {
   const controller = new AbortController();
@@ -275,7 +637,9 @@ export async function serveUpdate(request) {
   const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
   let progress = { phase: 'waiting', message: '正在保存并接续所有工程…' }, targets = {}, targetVersion;
   const result = async value => {
-    progress = { ...value, attemptedVersion: targetVersion, ...(['complete', 'rolled-back', 'error'].includes(value.phase) ? { finishedAt: Date.now() } : {}) };
+    // A failure is shown on the step that was running, even to a page that never saw it.
+    const failedPhase = ['rolled-back', 'error'].includes(value.phase) ? progress.failedPhase ?? progress.phase : undefined;
+    progress = { ...value, attemptedVersion: targetVersion, ...(failedPhase ? { failedPhase } : {}), ...(['complete', 'rolled-back', 'error'].includes(value.phase) ? { finishedAt: Date.now() } : {}) };
     await atomicJson(join(request.directory, 'result.json'), progress);
   };
   try {
@@ -309,7 +673,7 @@ export async function serveUpdate(request) {
       else if (url.pathname === `/${token}/status`) {
         if (expected.has(client)) arrived.add(client);
         if (targets[client]) delivered.add(client);
-        res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ...progress, redirect: targets[client] }));
+        res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ...progress, attemptedVersion: progress.attemptedVersion ?? targetVersion, fromVersion: request.currentVersion, redirect: targets[client] }));
       } else res.writeHead(404).end();
     });
     for (let attempt = 0; ; attempt++) {

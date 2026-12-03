@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@motionharness/ui/dialog";
 import { Button } from "@motionharness/ui/button";
 import { Input } from "@motionharness/ui/input";
+import { Kbd } from "@motionharness/ui/kbd";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useStudioFeatures } from "../../studio/studio-features.js";
 import { changeStudioShortcut, expandShortcutKey, performanceShortcut, resetStudioShortcuts, shortcutIssue, shortcutKeyLabel, shortcutKeys, studioShortcutActions, studioShortcutKey, useStudioShortcutBindings, type StudioShortcutId } from "../../studio/shortcut-bindings.js";
@@ -161,7 +162,7 @@ export function StudioShortcutsDialog({ open, onOpenChange, returnFocusTo, diagn
           <h3>{text(group.title)}{group.pro && <small>Pro</small>}</h3>
           <dl>{group.entries.map(({ id, action, keys, context }) => <div className="studio-shortcut-row" data-editing={id && editing === id || undefined} key={action}>
             <dt>{text(action)}{context && <small>{text(context)}</small>}</dt>
-            <dd>{keys.map(key => <kbd key={key}>{keyLabel(key)}</kbd>)}
+            <dd>{keys.map(key => <Kbd key={key} size="sm">{keyLabel(key)}</Kbd>)}
               {id && <Button data-telemetry-id="shortcuts.edit" type="button" variant="ghost" size="sm" ref={editing === id ? editButton : undefined} aria-label={text("修改快捷键：{0}", [text(action)])}
                 onClick={() => { setEditing(id); setCandidate(""); setSaveIssue(undefined); }}>{text("修改")}</Button>}
             </dd>

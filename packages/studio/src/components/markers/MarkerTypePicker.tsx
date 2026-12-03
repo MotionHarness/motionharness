@@ -1,4 +1,4 @@
-import type {CSSProperties} from 'react';
+import {SwatchGroup} from '@motionharness/ui/swatch-group';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {MARKER_COLORS,markerTone} from './MarkerToken.js';
 
@@ -9,10 +9,7 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry}:{
 }){
  const {text}=useStudioI18n();
  const name=(value:string)=>types[value]||text(MARKER_COLORS.find(item=>item.value===value)?.label??value);
- return <div className="studio-quick-types" role="radiogroup" aria-label={text('类型')}>
-  {MARKER_COLORS.map(item=><button key={item.value} type="button" role="radio" aria-checked={color===item.value} data-telemetry-id={telemetry}
-   title={name(item.value)} disabled={disabled} style={{'--swatch':markerTone(item.value)} as CSSProperties}
-   onMouseDown={event=>event.preventDefault()} onClick={()=>onChange(item.value)}/>)}
-  <span>{name(color)}</span>
- </div>;
+ return <SwatchGroup className="studio-quick-types" label={text('类型')} size="xs" shape="square" ring="neutral" keepFocus
+  value={color} options={MARKER_COLORS.map(item=>({value:item.value,label:name(item.value),display:markerTone(item.value)}))}
+  onValueChange={onChange} disabled={disabled} telemetryId={telemetry} name={name(color)}/>;
 }

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Button} from '@motionharness/ui/button';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@motionharness/ui/dialog';
+import { Dialog, DialogContent } from '@motionharness/ui/dialog';
+import {DialogHeading} from '@motionharness/ui/dialog-heading';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Check,Copy,RefreshCw,ListRestart} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
@@ -20,12 +21,11 @@ export function AgentHookManager({open,close,controller,opener,fallback,projectD
  return <Dialog open={open} onOpenChange={value=>{if(!value)close();}}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-agent-hook-dialog" closeLabel={text('关闭')} returnFocusTo={opener} onCloseAutoFocus={event=>{
   if(!opener?.isConnected&&fallback?.isConnected){event.preventDefault();fallback.focus({preventScroll:true});}
  }}>
-  <div className="studio-agent-hook-heading"><ListRestart size={20} aria-hidden="true"/><DialogTitle>{text('标记自动同步')}</DialogTitle></div>
-  <DialogDescription>
+  <DialogHeading icon={<ListRestart size={20}/>} title={text('标记自动同步')} description={<>
    {text('接入后，发消息时会自动附上工程的待处理标记和附件。')}{' '}
    {text(projectDirectory?'新建聊天时，把工作目录选为下方的工程目录。已有使用该目录的聊天可直接继续。':'新建聊天时，把工作目录选为 mh.json 或 vmg.json 所在的文件夹。已有使用该目录的聊天可直接继续。')}
    {projectDirectory&&<><br/>{text('本工程目录：')}<code className="studio-agent-hook-path">{projectDirectory}</code></>}
-  </DialogDescription>
+  </>}/>
   <div className="studio-agent-hook-global"><div><b>{text('自动同步总开关')}</b><small>{text('适用于本机所有 MotionHarness 工程')}</small></div><div>
    <Button data-telemetry-id="agent-hooks.refresh" variant="ghost" size="sm" disabled={busy} aria-label={text('刷新同步状态')} onClick={()=>void refresh()}><RefreshCw size={14}/>{text('刷新')}</Button>
    {sync&&<Button data-telemetry-id="agent-hooks.toggle" variant="outline" size="sm" disabled={busy} onClick={()=>void change({enabled:!sync.enabled})} aria-label={text(sync.enabled?'关闭自动同步':'开启自动同步')}>{text(sync.enabled?'关闭自动同步':'开启自动同步')}</Button>}

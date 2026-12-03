@@ -8,7 +8,8 @@ import { createServer } from 'node:http';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, replaceInstallation, treeHash } from './software-update.mjs';
+import { runInNewContext } from 'node:vm';
+import { PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, treeHash } from './software-update.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
@@ -107,6 +108,75 @@ test('progress servers avoid Chromium-blocked ports', () => {
   for (const port of [1024, 3000, 8000, 49152, 65535]) assert.equal(browserPortAllowed(port), true);
 });
 
+// Runs the page's inline script against a minimal DOM and a scripted status feed.
+async function renderProgress(statuses) {
+  const token = 'a'.repeat(64), html = progressPage(token, 'tab-"a');
+  const element = () => ({ dataset: {}, attributes: {}, textContent: '', hidden: false, setAttribute(name, value) { this.attributes[name] = value; } });
+  const nodes = Object.fromEntries(['title', 'version', 'rail', 'alert', 'detail', 'message', 'foot', 'retry'].map(id => [id, element()]));
+  const steps = PROGRESS_STEPS.map(element), segments = PROGRESS_STEPS.map(element), main = element(), requests = [], timers = [];
+  nodes.retry.hidden = true; nodes.rail.querySelectorAll = () => segments;
+  const context = {
+    document: { getElementById: id => nodes[id], querySelector: () => main, querySelectorAll: () => steps },
+    location: { replace(url) { context.redirected = url; }, reload() {} },
+    setTimeout: callback => timers.push(callback), encodeURIComponent,
+    fetch: async url => { requests.push(url); const next = statuses.shift(); if (!next) throw new Error('gone'); return { json: async () => next }; },
+  };
+  runInNewContext(/<script>([\s\S]*)<\/script>/.exec(html)[1], context);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const snapshots = [];
+  for (;;) {
+    await settle();
+    snapshots.push({ phase: main.dataset.phase, title: nodes.title.textContent, version: nodes.version.textContent, message: nodes.message.textContent,
+      steps: steps.map(step => step.dataset.state), rail: segments.map(segment => segment.dataset.state), valuetext: nodes.rail.attributes['aria-valuetext'],
+      failed: nodes.rail.attributes['aria-hidden'] === 'true', retry: !nodes.retry.hidden });
+    const next = timers.shift(); if (!next) break; next();
+  }
+  return { html, token, requests, snapshots, redirected: context.redirected };
+}
+
+test('the update progress page is self-contained and maps each update phase to its step', async () => {
+  const { html, token, requests, snapshots, redirected } = await renderProgress([
+    { phase: 'waiting', message: '正在保存并接续所有工程…', attemptedVersion: '0.8.4', fromVersion: '0.8.3' },
+    { phase: 'installing', message: '工程已保存，正在安装更新…', attemptedVersion: '0.8.4', fromVersion: '0.8.3' },
+    { phase: 'reopening', message: '正在启动新版并重新打开工程…', attemptedVersion: '0.8.4', fromVersion: '0.8.3' },
+    { phase: 'complete', message: '已更新到 0.8.4，正在返回工程。', attemptedVersion: '0.8.4', installedVersion: '0.8.4', fromVersion: '0.8.3', redirect: 'http://127.0.0.1:4000/#mh-resume=x' },
+  ]);
+  assert.match(html, /^<!doctype html><html lang="zh-CN">/);
+  assert.doesNotMatch(html, /\b(?:src|href|action|srcset)=|url\(|@import|https?:\/\//i, 'no external resources');
+  assert.match(html, /role="status"/); assert.match(html, /role="progressbar"/);
+  assert(requests.every(url => url === `/${token}/status?client=${encodeURIComponent('tab-"a')}`));
+  assert.deepEqual(PROGRESS_PHASE_STEP, { waiting: 0, installing: 1, reopening: 2, complete: 3 });
+  assert.deepEqual(snapshots.map(state => state.steps), [
+    ['current', 'pending', 'pending'], ['done', 'current', 'pending'], ['done', 'done', 'current'], ['done', 'done', 'done'],
+  ]);
+  assert.deepEqual(snapshots.map(state => state.rail), [
+    ['current', 'pending', 'pending'], ['done', 'current', 'pending'], ['done', 'done', 'current'], ['done', 'done', 'done'],
+  ]);
+  assert.equal(snapshots[1].valuetext, '第 2 步，共 3 步：安装更新');
+  assert.equal(snapshots[0].version, '0.8.3 → 0.8.4');
+  assert.equal(snapshots[3].title, '更新完成'); assert.equal(snapshots[3].message, '已更新到 0.8.4，正在返回工程。');
+  assert.equal(redirected, 'http://127.0.0.1:4000/#mh-resume=x');
+});
+
+test('the update progress page carries the shared loading ball unchanged and frames it in the neutral corners', async () => {
+  const { createNetworkBall } = await import('../../../packages/ui/src/lib/network-ball.js');
+  const html = progressPage('a'.repeat(64), 'tab');
+  assert(html.includes(createNetworkBall.toString()), 'the inline ball is byte-identical to @motionharness/ui/network-ball');
+  assert.match(html, /<canvas id="ball"/); assert.match(html, /main::after\{[^}]*mask:/);
+  assert.doesNotMatch(html, /@keyframes sweep/, 'only the ball moves');
+});
+
+test('the update progress page stops on failures and offers a retry only for reported failures', async () => {
+  const rolledBack = await renderProgress([{ phase: 'rolled-back', message: '更新未完成，已恢复原版本。Startup failed', attemptedVersion: '0.8.4' }]);
+  assert.equal(rolledBack.snapshots.length, 1, 'polling stops');
+  assert.deepEqual(rolledBack.snapshots[0], { phase: 'rolled-back', title: '更新未完成', version: '→ 0.8.4', message: '更新未完成，已恢复原版本。Startup failed',
+    steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: '第 2 步，共 3 步：安装更新', failed: true, retry: true });
+  const lost = await renderProgress([{ phase: 'installing', message: '工程已保存，正在安装更新…' }]);
+  assert.equal(lost.snapshots.length, 2);
+  assert.deepEqual({ ...lost.snapshots[1], valuetext: undefined }, { phase: 'disconnected', title: '连接已断开', version: '', message: '更新进程已断开。请重新运行 mh open 打开工程。',
+    steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: undefined, failed: true, retry: false });
+});
+
 test('real npm prepares and verifies a complete release without replacing the working installation', supported, async t => {
   const f = await fixture(t), before = await treeHash(f.entry);
   await writeFile(join(f.updates, '.npmrc'), 'registry=http://127.0.0.1:1/\n');
@@ -182,6 +252,7 @@ async function runHandoff(t, { failHealth = false, automatic = false } = {}) {
   else { assert.equal(result.phase, 'complete', result.message); assert.equal((await json(f.packageJson)).version, '1.1.0'); }
   if (!automatic) {
     const status = await (await fetch(handoffUrl + '/status?client=tab-a')).json();
+    assert.equal(status.fromVersion, '1.0.0'); assert.equal(status.attemptedVersion, '1.1.0');
     const destination = new URL(status.redirect);
     assert.equal(JSON.parse(decodeURIComponent(destination.hash.slice('#mh-resume='.length))).playback.time, 1.25);
   }

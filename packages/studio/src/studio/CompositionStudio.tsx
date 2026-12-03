@@ -27,7 +27,7 @@ import {useTimeMarkers} from './useTimeMarkers.js';
 import {AiMarkerProvider,type AiMarkerServices,type MarkerLocation} from './ai-markers.js';
 import {MarkerRangeProvider} from './marker-range.js';
 import {editCompositionMarkers,listCompositionMarkers,sketchAnchorBounds} from '@motionharness/core/composition-markers';
-import {useMarkerSketch} from './useMarkerSketch.js';
+import {sketchHoldsPlayhead,useMarkerSketch} from './useMarkerSketch.js';
 import {saveEditedSketchMarker} from './marker-sketch-save.js';
 import type {AgentNote,PendingAnchor} from '../components/agent/AgentInput.js';
 import {timecode} from '../lib/timecode.js';
@@ -1085,11 +1085,11 @@ function StudioView({
       else if(current.selection.keys.length){keyframeClipboard.copy(state.document,schema,current.selection.keys);if(action==='cut'){setPlaying(false);void commands.batch(projectKeyframeRemoveOperations(state.document,schema,resolveClipboardKeys(state.document,schema,current.selection.keys),current.playback.time),{expectedRevision:state.document.revision,expectedBuildId:buildId}).catch(cause=>setError(String(cause)));}}
     }catch(cause){setError(String(cause));}
   };
-  useStudioShortcuts({copy:features.editing?()=>clipboardAction('copy'):undefined,cut:features.editing?()=>clipboardAction('cut'):undefined,paste:features.editing?()=>clipboardAction('paste'):undefined,locked:sessionLocked,addMarker:()=>{if(!proMarking&&markersOn)setAiMarkerActive(active=>!active);},undo:features.editing&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:features.editing&&state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
+  useStudioShortcuts({copy:features.editing?()=>clipboardAction('copy'):undefined,cut:features.editing?()=>clipboardAction('cut'):undefined,paste:features.editing?()=>clipboardAction('paste'):undefined,locked:sessionLocked,addMarker:()=>{if(proMarking||!markersOn)return;if(aiMarkerActive)markerSketch.requestExit(()=>setAiMarkerActive(false));else setAiMarkerActive(true);},undo:features.editing&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:features.editing&&state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
     draftUndo:()=>sketchUndoRef.current.undo(),draftRedo:()=>sketchUndoRef.current.redo(),hasMarkerDraft:()=>sketchUndoRef.current.hasDraft(),
     remove:(features.editing&&workspaceMode==="pro")||studioView.selection.markers.length?removeSelection:undefined,
     zoom:workspaceMode==="pro"?direction=>studioSession.dispatch({type:"timeline",operation:timelineKeyZoom(studioSession.read().timeline,direction)}):undefined,
-    toggle:()=>studioSession.dispatch({type:'playback',operation:{type:studioSession.read().playback.playing?'pause':'play'}}),step:direction=>{studioSession.dispatch({type:"timeline",operation:{type:"step",direction}});}});
+    toggle:()=>{const operation={type:studioSession.read().playback.playing?'pause' as const:'play' as const};guardPlayhead(operation,()=>studioSession.dispatch({type:'playback',operation}));},step:direction=>guardPlayhead({type:'step'},()=>{studioSession.dispatch({type:"timeline",operation:{type:"step",direction}});})});
   const dropEffect = (instanceId:string,payload:string)=>{
               try {
                 const change=effectDropTarget(state.document,schema,instanceId,payload,buildId);
@@ -1213,7 +1213,12 @@ function StudioView({
   const [keyEditorOpen,setKeyEditorOpen]=useState(false);
   const [aiMarkerActive,setAiMarkerActive]=useState(false);
   const [proMarking,setProMarking]=useState(false);
-  const markerSketch=useMarkerSketch({compositionSize:state.document.settings});
+  const markerSketch=useMarkerSketch({compositionSize:state.document.settings,now:()=>studioSession.read().playback.time});
+  /** An unsaved sketch belongs to the frame it was drawn on: moving off that frame asks first, as leaving does. */
+  const guardPlayhead=(operation:{type:string;time?:number},go:()=>void)=>{
+    if(!sketchHoldsPlayhead(operation,markerSketch.dirty,markerSketch.startedAt)){go();return;}
+    markerSketch.requestExit(()=>{markerSketch.reset(markerSketch.editingMarker?'pick':markerSketch.tool);go();});
+  };
   const wasAiMarkerActive=useRef(aiMarkerActive);
   useEffect(()=>{
     if(aiMarkerActive&&!wasAiMarkerActive.current&&!markerSketch.editingMarker)markerSketch.reset('pick');
@@ -1308,7 +1313,7 @@ function StudioView({
       if(!proMarking)setAiMarkerActive(false);
       return;
     }
-    const id=randomUuid(),at=note.start??studioSession.read().playback.time;
+    const id=randomUuid(),at=note.start??markerSketch.startedAt??studioSession.read().playback.time;
     const nextSketch=note.sketch?.items.length?note.sketch:undefined;
     const point=sketchAnchorBounds(nextSketch,state.document.settings);
     const isPro=proMarking;
@@ -1329,15 +1334,17 @@ function StudioView({
   const nextMarkerNumber=()=>Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...timeMarkers.map(item=>item.number??0))+1;
   /** A place picked on the picture waits for its note there; it is saved with the note. */
   const pickPlace=(location:MarkerLocation&{anchor:{x:number;y:number}})=>{
-    if(sessionLocked)return;setAiMarkerActive(false);setPlaying(false);
+    if(sessionLocked)return;
+    markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);
     setAgentDraft({time:location.time??studioSession.read().playback.time,number:nextMarkerNumber(),color:creationColor,...location.anchor,
-      ...(location.target?{target:location.target}:{}),...(location.candidateTarget?{candidateTarget:location.candidateTarget}:{})});
+      ...(location.target?{target:location.target}:{}),...(location.candidateTarget?{candidateTarget:location.candidateTarget}:{})});});
   };
   /** A moment chosen on the timeline: the playhead goes there and To Agent takes the note. */
   const beginDraft=(location:MarkerLocation&{time:number},anchor?:DOMRect)=>{
-    if(sessionLocked)return;setAiMarkerActive(false);setPlaying(false);setTime(location.time);
+    if(sessionLocked)return;
+    markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);setTime(location.time);
     setAgentDraft({time:location.time,number:nextMarkerNumber(),color:creationColor,...(location.target?{target:location.target}:{}),...(anchor?{timelineAnchor:{x:anchor.left+anchor.width/2,y:anchor.bottom}}:{})});
-    if(!anchor)setAgentFocus(value=>value+1);
+    if(!anchor)setAgentFocus(value=>value+1);});
   };
   const aiMarkerPorts=useRef({setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch});
   aiMarkerPorts.current={setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch};
@@ -1472,7 +1479,7 @@ function StudioView({
       view={shift?{...view,scroll:view.scroll-shift*view.pixelsPerSecond}:view} priority={timingPreview||parameterPreview||curvePreview?'interaction':'visible'}/>;
   };
 
-  const seekTimeline=(time:number)=>{studioSession.dispatch({type:'playback',operation:{type:'seek',time}});};
+  const seekTimeline=(time:number)=>guardPlayhead({type:'seek',time},()=>{studioSession.dispatch({type:'playback',operation:{type:'seek',time}});});
   const selectTimelineItems=(selection:import('./timeline-selection.js').TimelineSelection)=>{setPlaying(false);studioSession.dispatch({type:'select',instances:selection.instances,keyframes:{keys:selection.keys},markers:selection.markers});finishMarkerMarquee();};
   const renderTimeline=(active:boolean)=>(<TimelineSessionView session={studioSession} centerPlayheadOnShow followPlayback rememberPosition positionKey={timelineReveal}>{timelineView=><CompositionTimeline seekTimeline={seekTimeline} selectMarquee={selectTimelineItems} selectedMarkers={studioView.selection.markers} beginMarquee={beginMarkerMarquee} retimeInstances={retimeInstances} previewDocument={timingPreview} previewMove={timingMove} openRetime={id=>void openRetime(id)} renderRetime={(id,view)=>retimeInstances.has(id)?<RetimeControls select={()=>studioSession.dispatch({type:"select",instances:[id]})} document={state.document} schema={schema} instanceId={id} view={view} time={time} contextKey={editEpoch} locked={editingLocked}
               commit={async(operations,expectedRevision)=>{setPlaying(false);await commands.batch(operations,{expectedRevision,expectedBuildId:buildId});}}
@@ -1891,7 +1898,7 @@ function StudioView({
   const splitMarker=timeMarkers.find(marker=>marker.id===markerEditor?.id&&marker.intent?.kind==='pro-edit');
   return (
     <WorkSceneProvider value={work.scene}><ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} onReveal={result=>revealMarkerLayer({instanceId:result.instanceIds[0]},result.time)} projectType="pro" marking={proMarking} markers={state.document.timeMarkers} handoff={state.proHandoff} request={request} locked={editingLocked}
-      onMarkingChange={async active=>{if(!await saveMarkerPending())throw new Error('Save the current request first');closeMarkerEditor();setQuick(undefined);setAgentDraft(undefined);markerSketch.reset('pick');setProMarking(active);setAiMarkerActive(active);setPlaying(false);}}
+      onMarkingChange={async active=>{if(!await saveMarkerPending())throw new Error('Save the current request first');markerSketch.requestExit(()=>{closeMarkerEditor();setQuick(undefined);setAgentDraft(undefined);markerSketch.reset('pick');setProMarking(active);setAiMarkerActive(active);setPlaying(false);});}}
       onDiscard={async()=>{const document=viewRef.current.state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await commands.mutate('markers',{operation:'remove',ids,expectedRevision:document.revision});setSelectedMarkers([]);}}
       editor={splitMarker?{id:splitMarker.id,close:closeMarkerEditor,render:close=><ProSplitEditor key={splitMarker.id} marker={splitMarker} types={markerData.types} revision={state.document.revision} locked={editingLocked} creation={markerCreation} registerSave={registerMarkerSave} select={setTime} close={close} command={commands.mutate} assetUrl={reference=>project.content.assetUrl(reference)} preview={assetPreview} captureFrame={captureMarkerFrame}/>} : undefined}
     ><AiMarkerProvider agentHook={!props.managedTutorial} value={aiMarkerServices} projectDirectory={state.projectDirectory}><MarkerRangeProvider timeline={{read:()=>studioSession.read().timeline,dispatch:operation=>{studioSession.dispatch({type:'timeline',operation});}}} project={draft=>draft.id&&state.document.timeMarkers?.[draft.id]?listCompositionMarkers(editCompositionMarkers(state.document,schema,{operation:'upsert',markers:[{id:draft.id,start:draft.start,end:draft.end??null}],expectedRevision:state.document.revision}),schema).find(marker=>marker.id===draft.id):undefined}><ParameterKeyframeNavigationProvider document={state.document} schema={schema} session={studioSession} reveal={revealMarkerLayer}><LayerSnapshots runtime={work} buildId={buildId} version={`${buildId}:${state.document.revision}`} schema={schema} document={state.document} resources={resources}>
@@ -1910,10 +1917,10 @@ function StudioView({
         onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}}
         onActivate={()=>{if(editingLocked||agentDraft)return;setPlaying(false);setAgentDraft({time:studioSession.read().playback.time,number:nextMarkerNumber(),color:creationColor});}}
         onCancelPending={()=>{setAgentDraft(undefined);if(!proMarking)setAiMarkerActive(false);}} submit={submitAgentNote} timeLabel={timecode(time)} currentTime={time}
-        sketch={markerSketch} proSplit={proMarking} onSubmitSketch={submitMarkerSketch} onCancelSketch={cancelMarkerSketch}/>:undefined}
+        sketch={markerSketch} sketchTime={markerSketch.startedAt===undefined?undefined:timecode(markerSketch.startedAt)} proSplit={proMarking} onSubmitSketch={submitMarkerSketch} onCancelSketch={cancelMarkerSketch}/>:undefined}
       onRename={editingLocked?undefined:async title=>{await commands.mutate("rename",{title,expectedRevision:state.document.revision,expectedBuildId:buildId});}}
       markerToolActive={aiMarkerActive}
-      onToolChange={tool=>{setProMarking(false);setAiMarkerActive(tool==='markers');}}
+      onToolChange={tool=>{const apply=()=>{setProMarking(false);setAiMarkerActive(tool==='markers');};if(tool!=='markers'&&(aiMarkerActive||proMarking))markerSketch.requestExit(apply);else apply();}}
       proNavigation={proNavigation}
       onDeleteSelection={!markerCreation&&canRemoveSelection&&(features.editing||studioView.selection.markers.length>0)?removeSelection:undefined}
       quickControls={studioView.selection.instances.length>1?renderInspector("selection"):Object.values(schema.components[schema.rootComponentId].controls ?? {}).some(control => control.placement === "standard") ? (
@@ -2132,7 +2139,7 @@ function StudioView({
         rename={async title => { await commands.mutate("rename", { title, expectedRevision: state.document.revision, expectedBuildId: buildId }); }}
       />{renderInspector("root")}</>}
       compactTimeline={<PlaybackProgress state={studioView.playback} fps={state.document.settings.fps} locked={sessionLocked} renderMarkers={renderCompactMarkers}
-        playback={operation=>studioSession.dispatch({type:'playback',operation})}/>}
+        playback={operation=>guardPlayhead(operation,()=>studioSession.dispatch({type:'playback',operation}))}/>}
       transport={timelineOpen=>
         <TimelineSessionView session={studioSession}>{timelineView=><TimelineTransport monitor={hasAudio&&<AudioMonitor player={audioPlayer} muted={monitorMuted} onMutedChange={changeMonitorMuted}/>} markers={retimeInstances.size>0?presentation=>presentation!=='primary'&&<RetimeToolbar presentation={presentation} locked={editingLocked} hasRetimeTarget={Boolean(retimeTarget)}
           closeRetime={()=>{setTimingDraft(null);closeAllRetime();}}
@@ -2148,7 +2155,7 @@ function StudioView({
           locked={editingLocked}
           playback={(operation) => {
             if (operation.type !== "advance" && operation.type !== "configure")
-              studioSession.dispatch({ type: "playback", operation });
+              guardPlayhead(operation,()=>studioSession.dispatch({ type: "playback", operation }));
           }}
           operation={(operation) => {
             if (operation.type !== "configure")

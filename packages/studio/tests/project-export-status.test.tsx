@@ -10,6 +10,6 @@ it('shows a striped indeterminate bar only while the project is being packed',()
  view.rerender(<StudioI18nProvider locale="zh-CN"><ProjectExportStatus active/></StudioI18nProvider>);
  expect(screen.getByRole('status').textContent).toContain('正在导出工程…');
  const bar=screen.getByRole('progressbar');
- expect(bar.hasAttribute('data-striped')).toBe(true);
+ expect(bar.getAttribute('data-slot')).toBe('progress-rail');expect(bar.getAttribute('data-variant')).toBe('striped');
  expect(bar.hasAttribute('aria-valuenow')).toBe(false);
 });

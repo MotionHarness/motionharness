@@ -125,6 +125,23 @@
  [data-slot="dialog-close"]{border-radius:6px;color:var(--mh-ui-muted);opacity:1}
  [data-slot="dialog-close"]:hover{background:var(--mh-ui-hover);color:var(--mh-ui-highlight)}
 
+ /* confirmations: the safe answer first and focused; a destructive answer is the one
+    solid button, so the two never read as equals */
+ :is([data-slot="button"],[data-mh-button])[data-variant="destructive"][data-emphasis="solid"]{border-color:transparent;background:light-dark(#c2412f,#e5483a);color:#fff;box-shadow:0 6px 18px -10px rgba(229,72,58,.9)}
+ :is([data-slot="button"],[data-mh-button])[data-variant="destructive"][data-emphasis="solid"]:hover:not(:disabled){border-color:transparent;background:light-dark(#ad3628,#f0574a)}
+ [data-slot="dialog-content"][data-confirm]{max-width:400px;gap:10px;padding:22px 22px 18px}
+ [data-slot="dialog-content"][data-confirm] [data-slot="dialog-heading-icon"]{color:var(--mh-ui-warn)}
+ [data-slot="dialog-content"][data-confirm][data-tone="danger"] [data-slot="dialog-heading-icon"]{color:light-dark(var(--mh-ui-danger),#ff8a7c)}
+ [data-slot="confirm-strip"] [data-slot="confirm-icon"]{flex:none;display:inline-grid;place-items:center;color:var(--mh-ui-warn)}
+ [data-slot="confirm-actions"]{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+ [data-slot="dialog-content"][data-confirm] [data-slot="confirm-actions"]{margin-top:8px}
+ [data-slot="confirm-strip"]{display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;font-size:12px;line-height:18px;color:var(--mh-ui-foreground);animation:mh-ui-confirm-arrive .2s var(--mh-ui-ease) both}
+ [data-slot="confirm-strip"] [data-slot="confirm-message"]{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ [data-slot="confirm-strip"][data-tone="danger"] [data-slot="confirm-icon"]{color:light-dark(var(--mh-ui-danger),#ff8a7c)}
+ [data-slot="confirm-strip"] [data-slot="button"]{height:26px;padding:0 10px;font-size:12px}
+ @keyframes mh-ui-confirm-arrive{from{opacity:0}}
+ @media (prefers-reduced-motion:reduce){[data-slot="confirm-strip"]{animation:none}}
+
  /* tabs, toggles, sliders */
  [data-slot="tabs-list"][data-variant="default"]{border:0;border-bottom:1px solid var(--mh-ui-line);border-radius:0;background:transparent;box-shadow:none;padding:0;gap:16px;height:auto}
  [data-slot="tabs-list"][data-variant="default"] [data-slot="tabs-trigger"]{position:relative;height:34px;padding:0 2px;border:0;border-radius:0;background:transparent;color:var(--mh-ui-muted);box-shadow:none;font-size:12.5px}

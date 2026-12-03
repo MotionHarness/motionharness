@@ -248,12 +248,13 @@ export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): 
   const releaseWorker = () => { if (!worker) return; worker.channel.dispose(); worker.host.remove(); end(worker.key); worker = undefined; };
 
   function UnresponsiveNotice() {
-    const current = useStatus(), { locale } = useStudioI18n();
+    const current = useStatus(), { text } = useStudioI18n();
     if (current.state !== 'unresponsive') return null;
-    return <div data-studio-canvas-overlay="" data-mh-work-runtime-status="unresponsive" role="alert"
-      style={{ position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', gap: 12, justifyItems: 'center', background: 'rgba(16,17,16,.72)', color: '#fff', font: '14px system-ui', zIndex: 1 }}>
-      <span>{locale === 'en' ? 'The template is not responding.' : '模板无响应。'}</span>
-      <Button data-telemetry-id="studio.work-runtime.restart" size="sm" variant="secondary" onClick={() => runtime.restart()}>{locale === 'en' ? 'Restart template' : '重启模板'}</Button>
+    return <div className="studio-work-runtime-unresponsive" data-studio-canvas-overlay="" data-mh-work-runtime-status="unresponsive" role="alert">
+      <div className="studio-work-runtime-unresponsive-card" data-mh-ui-glass="dense">
+        <span>{text('模板无响应。')}</span>
+        <Button data-telemetry-id="studio.work-runtime.restart" size="sm" variant="secondary" onClick={() => runtime.restart()}>{text('重启模板')}</Button>
+      </div>
     </div>;
   }
 

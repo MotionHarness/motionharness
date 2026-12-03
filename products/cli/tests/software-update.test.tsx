@@ -75,3 +75,18 @@ it('shows custom channel info and resets back to the default release channel', a
   fireEvent.click(reset);
   await waitFor(() => expect((request as ReturnType<typeof vi.fn>).mock.calls).toContainEqual(['software-update/reset-channel', {}]));
 });
+
+it('shows an indeterminate rail only while update work is in flight', async () => {
+  const preparing: SoftwareUpdateStatus = { ...ready, phase: 'preparing', prepared: false };
+  const request = vi.fn(async () => preparing) as unknown as StudioRequest;
+  const view = render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  expect(screen.getByRole('heading', { name: '软件更新' })).toBeTruthy();
+  const rail = screen.getByRole('progressbar', { name: '软件更新' });
+  expect(rail.getAttribute('aria-valuenow')).toBeNull();
+  expect(rail.getAttribute('aria-valuetext')).toBe('正在后台下载并验证更新，当前工程可以继续编辑。');
+  view.unmount();
+  render(<SoftwareUpdateButton request={vi.fn(async () => ready) as unknown as StudioRequest} currentVersion="0.0.22" clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '发现新版本' }));
+  expect(screen.queryByRole('progressbar')).toBeNull();
+});

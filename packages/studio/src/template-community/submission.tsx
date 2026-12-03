@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import {useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {autoUpdate, computePosition, flip, shift, size} from '@floating-ui/dom';
-import {ChevronDown, ShieldAlert} from 'lucide-react';
+import {Check, ChevronDown, ShieldAlert} from 'lucide-react';
 import {Input} from '@motionharness/ui/input';
 import {PanelSection} from '@motionharness/ui/panel-section';
 import {Textarea} from '@motionharness/ui/textarea';
@@ -152,6 +152,7 @@ export function SubmissionFields({value, onChange, disabled, authorName, showAut
           return <label key={item.id} className="hub-style-option">
             <input type="checkbox" data-telemetry-id="studio.community.submission.style" checked={checked} disabled={!checked && stylesFull}
               onChange={() => onChange('styles', checked ? styles.filter(style => style !== item.id) : [...styles, item.id])}/>
+            <Check className="hub-style-check" size={12} strokeWidth={2.5} aria-hidden="true"/>
             {t(item.label)}
           </label>;
         })}

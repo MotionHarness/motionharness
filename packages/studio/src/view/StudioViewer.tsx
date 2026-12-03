@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { Pause, Play, Volume2 } from 'lucide-react';
 import { RangeInput } from '@motionharness/ui/slider';
+import { Spinner } from '@motionharness/ui/spinner';
 import { createCompositionAudioPlayer } from '@motionharness/core/composition-audio-player';
 import { hasCompositionAudio } from '@motionharness/core/composition-audio-visibility';
 import type { Locale } from '@motionharness/core/i18n';
@@ -111,26 +112,27 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
   };
   const failed = (message: string) => { playback.dispatch({ type: 'pause' }); setFrameError(message); };
   const scale = Math.min(size.width / width, size.height / height);
+  const fill = (ratio: number) => ({ '--mh-viewer-fill': `${Math.min(100, Math.max(0, ratio * 100))}%` }) as CSSProperties;
 
-  return <div className={className} style={style} data-mh-studio-viewer="" data-theme={theme} lang={locale}>
+  return <div className={className} style={style} data-mh-studio-viewer="" data-theme={theme} data-mh-ui-theme={theme} lang={locale}>
     <div ref={monitor} className="mh-viewer-monitor" data-presented-time={completed} aria-busy={completed === undefined && !error}>
       {scale > 0 && <div className="mh-viewer-frame" style={{ width: width * scale, height: height * scale }}>
         <div className="mh-viewer-scene" inert style={{ width, height, transform: `scale(${scale})` }}>
           <ViewerScene key={attempt} source={source} time={view.time} epoch={epoch} doubleBuffered presented={presented} failed={failed}/>
         </div>
       </div>}
-      {!firstFrame && !error && <div className="mh-viewer-status" role="status">{en ? 'Preparing preview…' : '正在准备预览…'}</div>}
+      {!firstFrame && !error && <div className="mh-viewer-status" role="status" data-mh-ui="" data-mh-ui-theme={theme}><Spinner/>{en ? 'Preparing preview…' : '正在准备预览…'}</div>}
       {error && <div className="mh-viewer-status" role="alert"><span>{error}</span><button type="button" data-telemetry-id="viewer.retry" disabled={disabled} onClick={retry}>{en ? 'Retry' : '重试'}</button></div>}
     </div>
     <div className="mh-viewer-controls" data-mh-ui="" data-mh-ui-theme={theme}>
       <button type="button" data-telemetry-id="viewer.play" aria-label={view.playing ? en ? 'Pause preview' : '暂停预览' : en ? 'Play preview' : '播放预览'}
         disabled={disabled || completed === undefined && !view.playing || Boolean(error)}
         onClick={() => playback.dispatch({ type: view.playing ? 'pause' : 'play' })}>{view.playing ? <Pause size={16}/> : <Play size={16}/>}</button>
-      <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-progress" min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
+      <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-range mh-viewer-progress" style={fill(duration > 0 ? view.time / duration : 0)} min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
         aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
       <small>{timecode(view.time)} / {timecode(duration)}</small>
       {hasAudio && <label className="mh-viewer-volume"><Volume2 size={16} aria-hidden="true"/>
-        <input type="range" data-telemetry-id="viewer.volume" aria-label={en ? 'Volume' : '音量'} min={0} max={1} step={0.01} value={volume} disabled={disabled}
+        <RangeInput data-telemetry-id="viewer.volume" className="mh-viewer-range" style={fill(volume)} aria-label={en ? 'Volume' : '音量'} min={0} max={1} step={0.01} value={volume} disabled={disabled}
           onChange={event => { const next = event.currentTarget.valueAsNumber; player.setMonitorVolume(next === 0 ? -1000 : 20 * Math.log10(next)); setVolume(next); }}/>
       </label>}
     </div>

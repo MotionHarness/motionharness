@@ -21,7 +21,7 @@
  /* Property density and controls use the old numeric/text-field geometry. */
  /* The title sits on the dock's glass without a fill of its own, so it scrolls with
     the properties instead of pinning over them. */
- .studio-parameter-panel>.studio-parameter-group>legend{position:relative;padding:12.96px 0;margin-bottom:10.8px;border:0;color:var(--studio-title);font:600 16.848px/1.4 Inter,ui-sans-serif,system-ui,sans-serif}
+ .studio-parameter-panel>.studio-parameter-group>legend{position:relative;padding:12.96px 0;margin-bottom:10.8px;border:0;color:var(--studio-title);font:600 16.848px/1.4 var(--studio-sans)}
  .studio-parameter-panel>.studio-parameter-group>legend::after{content:"";position:absolute;left:0;bottom:-1px;width:45.36px;height:1px;background:var(--studio-primary)}
  .studio-parameter-panel>.studio-parameter-group>legend{flex-direction:column;align-items:flex-start;gap:5px}
  .studio-parameter-panel>.studio-parameter-group>legend>small{color:var(--studio-primary);font:9.072px "Courier New",monospace;letter-spacing:.16em;font-weight:400}
@@ -44,7 +44,7 @@
  .studio-easing-preview{display:block;width:100%;height:144.72px;border:1px solid var(--studio-curve-edge);border-radius:var(--studio-radius);background:var(--studio-curve-background)}
  .studio-easing-grid{fill:none;stroke:var(--studio-border);stroke-width:.5}
  .studio-easing-line{fill:none;stroke:var(--studio-focus);stroke-width:2.3}
- .studio-easing-preview text{fill:var(--studio-muted);font:9px system-ui,sans-serif}
+ .studio-easing-preview text{fill:var(--studio-muted);font:9px var(--studio-sans)}
  .studio-bezier-editor svg{border-color:var(--studio-curve-edge);background:var(--studio-curve-background);box-shadow:inset 0 1px 0 var(--studio-control-highlight),0 2px 9px var(--studio-control-shadow)}
  .studio-curve-empty{padding:14px;color:var(--studio-muted);font-size:11px;line-height:1.5}
  .studio-component-catalog{width:auto;display:grid;gap:15.12px;padding:17.28px}
@@ -98,7 +98,7 @@
  .studio-timeline-inspector{min-width:0;min-height:0;overflow:auto;padding:12.96px;border-left:1px solid var(--studio-border);background:var(--studio-panel);scrollbar-width:thin}
  .studio-timeline-inspector>header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
  .studio-timeline-inspector>header small{display:block;color:var(--studio-primary);font:9.072px "Courier New",monospace;letter-spacing:.16em}
- .studio-timeline-inspector>header b{display:block;margin-top:2.16px;color:var(--studio-title);font:600 15.12px/1.4 ui-sans-serif,system-ui,sans-serif}
+ .studio-timeline-inspector>header b{display:block;margin-top:2.16px;color:var(--studio-title);font:600 15.12px/1.4 var(--studio-sans)}
  @container studio-workspace (max-width:1180px){.studio-timeline-body[data-has-inspector]{grid-template-columns:minmax(0,1fr) 270px}}
  @container studio-workspace (max-width:1274px){.studio-action-label{display:none}}
 }
@@ -192,7 +192,8 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  :scope.studio-view-controls>.studio-view-hand[data-slot="button"][aria-pressed="true"]{color:var(--studio-chrome-key);border-color:var(--studio-focus);background:var(--studio-selected-row);box-shadow:inset 0 1px var(--studio-control-highlight)}
  .studio-table-actions>[data-slot="button"][aria-pressed="true"],.studio-option-buttons>[data-slot="button"][aria-pressed="true"],.studio-anchor-control [data-slot="button"][aria-pressed="true"]{color:var(--studio-segment-text);background:var(--studio-segment);border-color:var(--studio-focus);box-shadow:inset 0 1px var(--studio-control-highlight)}
- .studio-asset-picker-list>button[data-slot="button"][aria-pressed="true"]{border-color:var(--studio-focus);background:var(--studio-selected-row);color:var(--studio-title)}
+ /* the shared chosen-option looks: segment for option rows, selected row for lists */
+ .studio-asset-picker-list>button[data-slot="button"][aria-pressed="true"]{border-color:var(--studio-focus);background:var(--studio-selected-row);color:var(--studio-title);box-shadow:none}
 
  /* Same-row choices share width; form fields fill their own grid column. */
  .studio-option-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:3.24px;padding:3.24px;border:1px solid var(--studio-border);border-radius:var(--studio-radius);background:var(--studio-recess)}

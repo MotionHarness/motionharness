@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
+import { ArrowLeft, Copy as CopyIcon, FileBox, FolderOpen, LayoutGrid, Play, RefreshCw, Save } from 'lucide-react';
 import { ActionBar } from '@motionharness/ui/action-bar';
 import { Badge } from '@motionharness/ui/badge';
 import { Button } from '@motionharness/ui/button';
 import { CornerFrame } from '@motionharness/ui/decoration';
 import { FieldGroup } from '@motionharness/ui/field';
+import { ProgressRail } from '@motionharness/ui/progress-rail';
+import { Stepper } from '@motionharness/ui/stepper';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import { MarkerCard } from '@motionharness/studio/local';
 import { SubmissionFields, SubmissionPreparation, SubmissionTarget, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
@@ -72,20 +74,9 @@ function PublicationProgress({copy, preparing, compiling, compileFailed, uploadi
     : compiling ? (compileFailed ? copy('模板编译失败。请查看下方错误，修改工程后重试。','Template compilation failed. Review the error below and retry.') : copy('正在本地编译模板发布产物，完成后将自动进入预览。','Compiling the template runtime locally. Preview opens automatically when finished.'))
     : uploading ? copy('正在上传投稿包。','Uploading the submission package.')
     : resuming ? copy(...submissionProgress.uploading.message) : undefined;
-  return <div className="publish-progress">
-    <ol aria-label={copy('投稿流程','Submission progress')}>
-      {steps.map((label, index) => {
-        const done = index < current && state !== 'cancelled';
-        return <li key={label} aria-current={index === current ? 'step' : undefined}
-          data-stage={done ? 'done' : index === current ? failed ? 'failed' : 'current' : 'pending'}>
-          <span className="publish-step-icon" aria-hidden="true">{done ? <Check size={13}/> : index + 1}</span>
-          <span>{label}</span>
-          {done && <span className="sr-only">{copy('已完成','Completed')}</span>}
-        </li>;
-      })}
-    </ol>
-    {message && <p role="status">{message}{waitingForReview && <> {copy('您可以退出当前页面，等待审核通知。','You can leave this page and wait for the review notification.')}</>}</p>}
-  </div>;
+  return <Stepper className="publish-progress" label={copy('投稿流程','Submission progress')} completedLabel={copy('已完成','Completed')}
+    steps={steps} current={current} failed={Boolean(failed)} cancelled={state === 'cancelled'}
+    message={message && <>{message}{waitingForReview && <> {copy('您可以退出当前页面，等待审核通知。','You can leave this page and wait for the review notification.')}</>}</>}/>;
 }
 
 export function Publishing({draftId, openDraft, request, client, copy, scope, scopeNow, requireAccount, submissions}: {
@@ -501,7 +492,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           </div>
         </> : <>
           <p className="hub-muted" role="status">{copy('正在本地打包源码并编译模板运行产物，校验通过后会自动进入「核对资料与预览」。','Packing source and building the template runtime locally. Preview will open automatically once finished.')}</p>
-          <div className="publish-compile-bar" role="progressbar" aria-label={copy('模板编译进度','Template compilation progress')}><span/></div>
+          <ProgressRail size="md" label={copy('模板编译进度','Template compilation progress')}/>
         </>}
       </div>
     </section></CornerFrame> : <>

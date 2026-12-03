@@ -7,6 +7,7 @@ export { StudioMark, StudioWordmark } from './components/workspace/StudioLogo.js
 export { installStudioTelemetry } from './studio/ui-telemetry.js';
 export { createStudioTelemetryController, type StudioTelemetryController, type TelemetrySettings, type TelemetrySnapshot } from './studio/telemetry-controller.js';
 export { TelemetryControls } from './studio/TelemetryControls.js';
+export { createDiscardInputConfirmation, DiscardInputDialog, type DiscardInputConfirmation } from './studio/discard-input-confirmation.js';
 export { useLocalExportCapabilities } from './studio/useLocalExportCapabilities.js';
 export { useProjectMenuItem } from './components/workspace/project-menu.js';
 export { ExportPreviewMonitor } from './components/history/ExportPreviewMonitor.js';

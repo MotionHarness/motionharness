@@ -7,6 +7,7 @@ import {ActionBar} from '@motionharness/ui/action-bar';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Input} from '@motionharness/ui/input';
+import {Stepper} from '@motionharness/ui/stepper';
 import {Empty, Loading, TypeBadge} from '@motionharness/studio/template-community';
 import {HomeRequestError, localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
 
@@ -754,20 +755,8 @@ export function CloudReview({
 
     <CornerFrame asChild tone="neutral" surface>
       <section className="home-panel home-stack cloud-workflow-card">
-        <div className="publish-progress cloud-progress">
-          <ol aria-label={copy('云端审阅流程', 'Cloud review progress')}>
-            {steps.map((label, index) => {
-              const done = index < currentStep;
-              return <li key={label} aria-current={index === currentStep ? 'step' : undefined}
-                data-stage={done ? 'done' : index === currentStep ? 'current' : 'pending'}>
-                <span className="publish-step-icon" aria-hidden="true">{done ? <Check size={13}/> : index + 1}</span>
-                <span>{label}</span>
-                {done && <span className="sr-only">{copy('已完成', 'Completed')}</span>}
-              </li>;
-            })}
-          </ol>
-          <p role="status">{stepMessage}</p>
-        </div>
+        <Stepper className="cloud-progress" columns={3} label={copy('云端审阅流程', 'Cloud review progress')} completedLabel={copy('已完成', 'Completed')}
+          steps={steps} current={currentStep} message={stepMessage}/>
 
         {currentStep === 0 && <div className="home-stack cloud-step-panel">
           <div>

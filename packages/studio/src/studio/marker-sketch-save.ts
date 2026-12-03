@@ -1,8 +1,8 @@
 import {sketchAnchorBounds,type ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {MarkerUpdate} from '@motionharness/sdk';
 import type {AgentNote} from '../components/agent/AgentInput.js';
-import {markerColor} from '../components/timeline/TimeMarkerLane.js';
-import {captureMarkerAttachment,markerAttachmentIdentity,savedMarkerAttachments,type MarkerFrameCapture} from './marker-attachments.js';
+import type {MarkerFrameCapture} from './marker-attachments.js';
+import {loadMarkerAttachments} from './marker-frame-loader.js';
 
 /** Atomically saves edits to an existing canvas marker's sketch, notes, range,
  * attachments and regenerated annotated screenshot. */
@@ -23,6 +23,11 @@ export async function saveEditedSketchMarker({
  command(body: Record<string, unknown>): Promise<unknown>;
  revision: number;
 }): Promise<void> {
+ // Saving is the only use; keep the marker lane and attachment code out of the
+ // editor's startup graph.
+ const [{captureMarkerAttachment,markerAttachmentIdentity,savedMarkerAttachments},{markerColor}]=await Promise.all([
+  loadMarkerAttachments(),import('../components/timeline/TimeMarkerLane.js'),
+ ]);
  const hadSketch = Boolean(marker.sketch?.items.length);
  const nextSketch = note.sketch?.items.length ? note.sketch : undefined;
  const derivedPrevAnchor = hadSketch ? sketchAnchorBounds(marker.sketch, compositionSize) : undefined;

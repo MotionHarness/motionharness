@@ -15,7 +15,9 @@ import {MarkerTypePicker} from '../markers/MarkerTypePicker.js';
 import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
 import {collapseUndoSelection} from '../markers/text-undo.js';
 import {MarkerOption} from '../markers/MarkerOption.js';
-import {MarkerSketchToolbar,PickReticleGlyph,SketchDiscardDialog} from '../markers/MarkerSketchToolbar.js';
+import {MarkerSketchToolbar,PickReticleGlyph,SketchExitButton} from '../markers/MarkerSketchToolbar.js';
+import {ConfirmStrip} from '@motionharness/ui/confirm';
+import {Kbd} from '@motionharness/ui/kbd';
 import type {MarkerSketchController} from '../../studio/useMarkerSketch.js';
 import {useTimelineLink,draftMark} from './useTimelineLink.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
@@ -43,7 +45,7 @@ export function ProControlOptions({controls,onChange,disabled}:{controls:readonl
  const {locale}=useStudioI18n();
  return <div className="studio-pro-controls" role="group" aria-label={locale==='en'?'Editable dimensions':'可编辑维度'}>
   {PRO_CONTROL_CHOICES.map(([value,zhLabel,enLabel])=><label key={value} className="studio-marker-option" data-disabled={disabled||undefined}>
-   <Checkbox checked={controls.includes(value)} disabled={disabled} onCheckedChange={checked=>onChange(checked?[...controls,value]:controls.filter(item=>item!==value))}/>
+   <Checkbox data-telemetry-id={`markers.compose.pro-control.${value}`} checked={controls.includes(value)} disabled={disabled} onCheckedChange={checked=>onChange(checked?[...controls,value]:controls.filter(item=>item!==value))}/>
    <span>{locale==='en'?enLabel:zhLabel}</span>
   </label>)}
  </div>;
@@ -220,6 +222,8 @@ function SketchComposerRow({
  timeLabel,
  currentTime,
  proSplit = false,
+ sketchTime,
+ carriedNotes = '',
  onSubmitSketch,
  onRequestExit,
 }: TypeProps & {
@@ -230,6 +234,10 @@ function SketchComposerRow({
  timeLabel: ReactNode;
  currentTime: number;
  proSplit?: boolean;
+ /** The moment the sketch was started on, already formatted. */
+ sketchTime?: string;
+ /** Words typed into the bar before marking began; a new sketch's note starts with them. */
+ carriedNotes?: string;
  onSubmitSketch(note: AgentNote): Promise<void>;
  onRequestExit(): void;
 }) {
@@ -252,7 +260,7 @@ function SketchComposerRow({
      duration: editing.start === undefined || editing.end === undefined ? 0 : editing.end - editing.start,
      onResolve: editing.onResolve ?? 'keep',
     }
-  : undefined;
+  : carriedNotes ? { notes: carriedNotes, attachments: [] } : undefined;
 
  const composer = useComposer({
   locked,
@@ -263,7 +271,7 @@ function SketchComposerRow({
    ? undefined
    : editing
     ? editing.start !== undefined ? { id: editing.id, start: editing.start } : undefined
-    : { start: currentTime },
+    : { start: sketch.startedAt ?? currentTime },
   submit: async note => {
    const items = sketch.finalizeItems();
    const nextSketch = items.length ? { items } : undefined;
@@ -333,7 +341,7 @@ function SketchComposerRow({
      onChange={next => { if (editing) setEditColor(next); else onTypeChange(next); }}
      telemetry="markers.compose.type"
     />}
-    <span className="studio-agent-time">{timeLabel}</span>
+    <span className="studio-agent-time" title={sketchTime ? text('笔迹画在这一刻，保存时标记也落在这里') : undefined}>{sketchTime ? text('画于 {0}', [sketchTime]) : timeLabel}</span>
     {!isPro && <NoteOptions composer={composer} locked={locked} timed={editing ? editing.start !== undefined : true}/>}
     <NoteActions
      composer={composer}
@@ -357,7 +365,7 @@ function SketchComposerRow({
 /** To Agent, under the picture: one glass bar holding the pick key and the note.
  * When Pick Marker (or Sketch Editing / Pro Split) is active, it becomes a stable
  * two-row panel: guidance or note composer on top, Pick/Box + Sketch toolbar below. */
-export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPending,onActivate,submit,timeLabel,currentTime=0,access,showPointShortcut=true,upcoming,focusRequest,types,onTypeChange,sketch,proSplit=false,onSubmitSketch,onCancelSketch}:ComposerProps&TypeProps&{
+export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPending,onActivate,submit,timeLabel,currentTime=0,access,showPointShortcut=true,upcoming,focusRequest,types,onTypeChange,sketch,sketchTime,proSplit=false,onSubmitSketch,onCancelSketch}:ComposerProps&TypeProps&{
  /** Changing the value focuses the row (a note started from the toolbar or a shortcut). */
  focusRequest?:number;
  pointing:boolean;
@@ -371,13 +379,14 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  upcoming:{number:number;color:string};
  /** Optional sketch controller enabling the two-row Pick + Draw toolbar. */
  sketch?:MarkerSketchController;
+ /** When the sketch being drawn was started, formatted for display. */
+ sketchTime?:string;
  /** Active when marking choices in Pro Split mode. */
  proSplit?:boolean;
  onSubmitSketch?(note:AgentNote):Promise<void>;
  onCancelSketch?():void;
 }){
  const [focused,setFocused]=useState(false);
- const [confirmDiscard,setConfirmDiscard]=useState(false);
  const comments=Boolean(useStudioFeatures().comments);
  const pair=useRef<HTMLDivElement>(null);
  const own=pending&&pending.x===undefined&&!pending.timelineAnchor?pending:undefined;
@@ -401,25 +410,64 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const held=!pointing&&elsewhere;
 
  const sketchPanel=Boolean(sketch&&(pointing||sketch.editingMarker||proSplit));
- const showSketchComposer=Boolean(sketchPanel&&sketch&&(sketch.editingMarker||(sketch.tool!=='pick'&&sketch.hasContent)));
+ // Whatever is drawn is this note's: the note row shows as long as anything is.
+ const showSketchComposer=Boolean(sketchPanel&&sketch&&(sketch.editingMarker||sketch.hasContent));
+ const mode=!sketchPanel||!sketch?'note':sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
 
  const doExitSketch=()=>{
-  setConfirmDiscard(false);
   if(onCancelSketch)onCancelSketch();
   else{sketch?.reset('pick');onPointingChange(false);}
  };
  const requestExitSketch=()=>{
   if(sketch?.textEditor){sketch.cancelText();return;}
-  if(sketch?.dirty){setConfirmDiscard(true);return;}
-  doExitSketch();
+  sketch?.requestExit(doExitSketch);
  };
+ // Words typed into the bar move into the sketch's note; once that note is saved they are spent.
+ const submitSketch=onSubmitSketch&&(async(note:AgentNote)=>{
+  const carried=Boolean(sketch&&!sketch.editingMarker&&composer.value);
+  await onSubmitSketch(note);
+  if(!carried)return;
+  composer.setValue('');
+  if(own&&!composer.drafts.current.length)onCancelPending();
+ });
+
+ // One bar throughout: its width follows CSS; its height, which CSS cannot animate to
+ // and from auto, is carried across a change of mode on the same curve.
+ const morph=useRef<{height:number;mode:string;running?:Animation}>({height:0,mode});
+ useLayoutEffect(()=>{
+  const node=pair.current,last=morph.current;if(!node)return;
+  if(last.running&&last.mode===mode)return;
+  const to=node.getBoundingClientRect().height,from=last.height,changed=last.mode!==mode;
+  last.mode=mode;last.height=to;
+  if(!changed||!from||Math.abs(from-to)<1||typeof node.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  last.running?.cancel();
+  node.dataset.morphing='';
+  const running=node.animate([{height:`${from}px`},{height:`${to}px`}],{duration:mode==='note'?240:340,easing:'cubic-bezier(.2,.8,.2,1)'});
+  last.running=running;
+  const settle=()=>{if(last.running!==running)return;last.running=undefined;delete node.dataset.morphing;last.height=node.getBoundingClientRect().height;};
+  running.onfinish=settle;running.oncancel=settle;
+ });
+
+ // The pick key carries into marking: it travels from its place in the bar into the
+ // toolbar's first slot, on the bar's own curve, rather than fading out and in.
+ const pickKey=useRef<{rect?:DOMRect;mode:string}>({mode});
+ useLayoutEffect(()=>{
+  const node=pair.current,last=pickKey.current;if(!node)return;
+  const entering=last.mode==='note'&&mode==='marking',from=last.rect;
+  last.mode=mode;last.rect=mode==='note'?node.querySelector('.studio-agent-point')?.getBoundingClientRect():undefined;
+  if(!entering||!from?.width)return;
+  const key=node.querySelector<HTMLElement>('.studio-sketch-pick-btn');
+  if(!key||typeof key.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  const to=key.getBoundingClientRect();if(!to.width)return;
+  key.animate([{transform:`translate(${from.left-to.left}px,${from.top-to.top}px)`,transformOrigin:'0 0'},{transform:'none',transformOrigin:'0 0'}],{duration:340,easing:'cubic-bezier(.2,.8,.2,1)'});
+ });
 
  // Handle Escape globally while the two-row marking/sketch panel is active.
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
   const onKeyDown=(event:KeyboardEvent)=>{
    if(event.defaultPrevented||event.key!=='Escape')return;
-   if(confirmDiscard){event.preventDefault();event.stopPropagation();setConfirmDiscard(false);return;}
+   if(sketch.exitRequest){event.preventDefault();event.stopPropagation();sketch.resolveExit(false);return;}
    const target=event.target instanceof Element?event.target:null;
    if(target?.closest('.studio-sketch-text-editor,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    if(elsewhere&&sketch.tool==='pick'&&!sketch.editingMarker)return;
@@ -429,7 +477,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   };
   window.addEventListener('keydown',onKeyDown,true);
   return()=>window.removeEventListener('keydown',onKeyDown,true);
- },[sketchPanel,sketch?.dirty,sketch?.tool,sketch?.editingMarker,sketch?.textEditor,confirmDiscard,elsewhere]);
+ },[sketchPanel,sketch?.dirty,sketch?.tool,sketch?.editingMarker,sketch?.textEditor,sketch?.exitRequest,elsewhere]);
 
  const writeHere=(event:React.MouseEvent<HTMLDivElement>)=>{
   if(event.button!==0||locked||pointing||elsewhere||sketchPanel)return;
@@ -442,18 +490,20 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
 
  if(sketchPanel&&sketch){
   const drawHint=sketch.tool==='text'
-   ?<><strong>{text('点击画面')}</strong>{text('输入标注文字，按 ')}<kbd>Enter</kbd>{text(' 确认文字，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></>
+   ?<><strong>{text('点击画面')}</strong>{text('输入标注文字，按 ')}<Kbd tone="accent">Enter</Kbd>{text(' 确认文字，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
    :sketch.tool==='eraser'
-    ?<><strong>{text('点击或划过')}</strong>{text('笔迹即可擦除，支持 ')}<kbd>⌘Z</kbd>{text(' 撤销，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></>
-    :<><strong>{text('按住拖动')}</strong>{text('在画面上绘制，可随时换色叠加多笔，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></>;
+    ?<><strong>{text('点击或划过')}</strong>{text('笔迹即可擦除，支持 ')}<Kbd tone="accent">⌘Z</Kbd>{text(' 撤销，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
+    :<><strong>{text('按住拖动')}</strong>{text('在画面上绘制，可随时换色叠加多笔，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
   const pickHint=proSplit
-   ?<><strong>{text('点击')}</strong>{text('或')}<strong>{text('框选')}</strong>{text('画面选择拆分内容，或切换右侧工具写画圈选，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></>
-   :<><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></>;
+   ?<><strong>{text('点击')}</strong>{text('或')}<strong>{text('框选')}</strong>{text('画面选择拆分内容，或切换右侧工具写画圈选，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
+   :<><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
 
-  return <>
-   <div ref={pair} className="studio-agent-pair studio-agent-pair-sketch" data-mh-ui-glass="default" data-pointing="" data-sketch-panel="" data-sketch-composing={showSketchComposer||undefined}>
-    <div className="studio-sketch-top">
-     {showSketchComposer&&onSubmitSketch
+  const strokes=sketch.items.length+(sketch.textEditor?.text.trim()?1:0);
+  const hintKey=elsewhere&&sketch.tool==='pick'?'elsewhere':sketch.tool;
+  return <div ref={pair} className="studio-agent-pair studio-agent-pair-sketch" data-mh-ui-glass="default" data-pointing="" data-sketch-panel="" data-mode={mode} data-sketch-composing={showSketchComposer||undefined}>
+   <div className="studio-sketch-top">
+    <div className="studio-sketch-slot" data-covered={sketch.exitRequest||undefined} inert={sketch.exitRequest||undefined}>
+     {showSketchComposer&&submitSketch
       ?<SketchComposerRow
         key={sketch.editingMarker?.id??'new-sketch'}
         locked={locked}
@@ -465,22 +515,34 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
         timeLabel={timeLabel}
         currentTime={currentTime}
         proSplit={proSplit}
-        onSubmitSketch={onSubmitSketch}
+        sketchTime={sketchTime}
+        carriedNotes={composer.value}
+        onSubmitSketch={submitSketch}
         onRequestExit={requestExitSketch}
        />
-      :elsewhere&&sketch.tool==='pick'
-       ?<div className="studio-sketch-hint-bar" role="status"><PickReticleGlyph className="studio-sketch-hint-glyph"/><span>{elsewhereText}</span><kbd>Esc</kbd><span>{text('取消')}</span></div>
-       :<div className="studio-sketch-hint-bar" role="status">
+      :<div key={hintKey} className="studio-sketch-hint-bar" role="status">
         <PickReticleGlyph className="studio-sketch-hint-glyph"/>
-        <span className="studio-agent-point-hint studio-agent-point-guide">{sketch.tool==='pick'?pickHint:drawHint}</span>
+        {elsewhere&&sketch.tool==='pick'
+         ?<span className="studio-agent-point-hint">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>
+         :<span className="studio-agent-point-hint studio-agent-point-guide">{sketch.tool==='pick'?pickHint:drawHint}</span>}
        </div>}
     </div>
-    <div className="studio-sketch-bottom">
-     <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!sketch.editingMarker} onExit={requestExitSketch}/>
-    </div>
+    {sketch.exitRequest&&<ConfirmStrip
+     className="studio-sketch-confirm"
+     message={sketch.editingMarker?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的笔迹，继续将清空')}
+     cancelLabel={text('继续编辑')}
+     confirmLabel={text('放弃')}
+     cancelTelemetryId="markers.sketch.discard.keep"
+     confirmTelemetryId="markers.sketch.discard.confirm"
+     onCancel={()=>sketch.resolveExit(false)}
+     onConfirm={()=>sketch.resolveExit(true)}
+    />}
+    <SketchExitButton locked={locked||sketch.exitRequest} onExit={requestExitSketch}/>
    </div>
-   <SketchDiscardDialog open={confirmDiscard} editing={Boolean(sketch.editingMarker)} onKeep={()=>setConfirmDiscard(false)} onDiscard={doExitSketch}/>
-  </>;
+   <div className="studio-sketch-bottom" inert={sketch.exitRequest||undefined}>
+    <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!sketch.editingMarker}/>
+   </div>
+  </div>;
  }
 
  return <div ref={pair} className="studio-agent-pair" data-mh-ui-glass="default" data-state={state} data-pointing={pointing||held||undefined} onMouseDown={writeHere}>
@@ -490,9 +552,9 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
     disabled={locked} aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
     title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={()=>onPointingChange(!pointing)}>
     <PickReticleGlyph className="studio-agent-point-glyph"/>
-    {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<kbd>Esc</kbd>{text('退出')}</span></span>
-     :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<kbd>Esc</kbd>{text('取消')}</span>
-     :<><span>{text('点选标记')}</span>{showPointShortcut&&<kbd>{pointKey}</kbd>}</>}
+    {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></span>
+     :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>
+     :<><span>{text('点选标记')}</span>{showPointShortcut&&<Kbd>{pointKey}</Kbd>}</>}
    </Button>
   </div>
   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}

@@ -24,8 +24,10 @@ import { StudioQuickStartWelcome } from "./StudioQuickStartWelcome.js";
 import { WorkspaceToolrail } from "./WorkspaceToolrail.js";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@motionharness/ui/dialog";
+import { Badge } from "@motionharness/ui/badge";
+import { Dialog, DialogContent } from "@motionharness/ui/dialog";
 import { CornerFrame } from "@motionharness/ui/decoration";
+import { DialogHeading } from "@motionharness/ui/dialog-heading";
 import { useStudioScope, inStudioScope } from "../../studio/scope.js";
 import { PanelDivider } from "./PanelDivider.js";
 import { PreviewFullscreen, StageControlsSlot, readMonitorInsets } from "./stage-slot.js";
@@ -484,7 +486,7 @@ export function WorkspaceShell({
               >
                 <span>{locale==="en"?english:text(label)}</span>
                 <small className="sr-only" lang={locale === "en" ? "zh-CN" : "en"}>{locale === "en" ? chineseTag : tag}</small>
-                {id === "notes" && notesBadge !== undefined && notesBadge !== null && <b className="studio-dock-count" aria-hidden="true">{notesBadge}</b>}
+                {id === "notes" && notesBadge !== undefined && notesBadge !== null && <Badge variant="count" tone={tab==="notes"?"accent":"neutral"} className="studio-dock-count" aria-hidden="true">{notesBadge}</Badge>}
               </button>
             ))}
             {standard && shown.map(([id, , , tag, chineseTag], index) => id === tab && <Annot key={id} className="studio-dock-annot" en={tag} zh={chineseTag}><b>{String(index + 1).padStart(2, "0")}</b></Annot>)}
@@ -538,8 +540,7 @@ export function WorkspaceShell({
       </div>
       {standard && <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
         <CornerFrame asChild tone="neutral" surface><DialogContent className="studio-project-info-dialog">
-          <DialogTitle>{text("工程信息")}</DialogTitle>
-          <DialogDescription>{text("Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。")}</DialogDescription>
+          <DialogHeading title={text("工程信息")} description={text("Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。")}/>
           {settings}
         </DialogContent></CornerFrame>
       </Dialog>}

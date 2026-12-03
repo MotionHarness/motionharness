@@ -34,7 +34,11 @@ export function isDrawTool(tool: MarkerDrawTool): boolean {
  return tool !== 'pick';
 }
 
-export function useMarkerSketch({ compositionSize }: { compositionSize: { width: number; height: number } }) {
+export function useMarkerSketch({ compositionSize, now }: {
+ compositionSize: { width: number; height: number };
+ /** The playback time; read when the first mark of a new sketch is put down. */
+ now?: () => number;
+}) {
  const [tool, setToolState] = useState<MarkerDrawTool>('pick');
  const [strokeColor, setStrokeColor] = useState<string>(DEFAULT_SKETCH_STROKE_COLOR);
  const [textColor, setTextColor] = useState<string>(DEFAULT_SKETCH_TEXT_COLOR);
@@ -47,6 +51,14 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
  const [future, setFuture] = useState<MarkerSketchItem[][]>([]);
  const [editingMarker, setEditingMarker] = useState<ListedTimeMarker>();
  const [limitNotice, setLimitNotice] = useState<string>('');
+ /** The moment the sketch was drawn on: the time shown under its first mark. */
+ const [startedAt, setStartedAt] = useState<number>();
+ /** A request to leave while drawings are unsaved, waiting for the user's answer. */
+ const [exitRequest, setExitRequest] = useState<{ proceed(): void }>();
+ const exitRef = useRef(exitRequest);
+ const nowRef = useRef(now); nowRef.current = now;
+ const editingRef = useRef<ListedTimeMarker>(undefined);
+ const dirtyRef = useRef(false);
 
  const itemsRef = useRef(items); itemsRef.current = items;
  const textEditorRef = useRef(textEditor); textEditorRef.current = textEditor;
@@ -55,6 +67,13 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
  const strokeColorRef = useRef(strokeColor); strokeColorRef.current = strokeColor;
  const textColorRef = useRef(textColor); textColorRef.current = textColor;
  const toolRef = useRef(tool); toolRef.current = tool;
+ editingRef.current = editingMarker;
+
+ /** A new sketch belongs to the frame it was started on, whatever the playhead does next. */
+ const captureStart = () => {
+  if (itemsRef.current.length || textEditorRef.current || editingRef.current) return;
+  setStartedAt(nowRef.current?.());
+ };
 
  const activeGesture = useRef<
   | { kind: 'pen'; points: MarkerSketchPoint[]; color: string; strokeWidth: number }
@@ -196,6 +215,9 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
   setFuture([]);
   setEditingMarker(undefined);
   setLimitNotice('');
+  setStartedAt(undefined);
+  exitRef.current = undefined;
+  setExitRequest(undefined);
  }, []);
 
  const startEditing = useCallback((marker: ListedTimeMarker) => {
@@ -213,6 +235,7 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
   setFuture([]);
   setEditingMarker(marker);
   setLimitNotice('');
+  setStartedAt(marker.start);
  }, []);
 
  const eraseHitAt = useCallback((point: MarkerSketchPoint, tolerance: number): number | undefined => {
@@ -226,6 +249,7 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
  const beginPointer = useCallback((point: MarkerSketchPoint, viewportScale: number) => {
   const currentTool = toolRef.current;
   if (currentTool === 'pick') return false;
+  if (currentTool !== 'eraser') captureStart();
   if (currentTool === 'text') {
    if (textEditorRef.current) commitText();
    const hit = eraseHitAt(point, Math.max(8, 10 / Math.max(0.1, viewportScale)));
@@ -406,6 +430,22 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
   return false;
  }, [editingMarker, hasContent, items, textEditor]);
 
+ dirtyRef.current = dirty;
+
+ /** Every way out of marking passes here: with unsaved drawings the user is asked first. */
+ const requestExit = useCallback((proceed: () => void) => {
+  if (!dirtyRef.current) { proceed(); return true; }
+  exitRef.current = { proceed };
+  setExitRequest(exitRef.current);
+  return false;
+ }, []);
+ const resolveExit = useCallback((discard: boolean) => {
+  const request = exitRef.current;
+  exitRef.current = undefined;
+  setExitRequest(undefined);
+  if (discard) request?.proceed();
+ }, []);
+
  const finalizeItems = useCallback((): MarkerSketchItem[] => {
   if (textEditorRef.current) return commitText();
   return itemsRef.current;
@@ -440,6 +480,10 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
   bounds,
   hasContent,
   dirty,
+  startedAt,
+  exitRequest: Boolean(exitRequest),
+  requestExit,
+  resolveExit,
   limitNotice,
   beginPointer,
   movePointer,
@@ -451,3 +495,11 @@ export function useMarkerSketch({ compositionSize }: { compositionSize: { width:
 }
 
 export type MarkerSketchController = ReturnType<typeof useMarkerSketch>;
+
+/** Pausing, or a seek onto the frame the sketch was drawn on, leaves an unsaved sketch alone;
+ * anything else that moves the playhead would show it over another frame. */
+export function sketchHoldsPlayhead(operation:{type:string;time?:number},dirty:boolean,startedAt?:number){
+ if(!dirty||operation.type==='pause')return false;
+ if(operation.type==='seek'&&startedAt!==undefined&&operation.time===startedAt)return false;
+ return true;
+}

@@ -78,7 +78,7 @@
  .studio-export-destination-help code{display:block;overflow-wrap:anywhere;user-select:all}
  .studio-export-unit{display:flex;align-items:center;gap:4px;min-width:0}
  .studio-export-unit input{flex:1;min-width:0}
- .studio-export-unit i{flex:none;color:var(--studio-muted);font:11.664px system-ui,sans-serif;pointer-events:none}
+ .studio-export-unit i{flex:none;color:var(--studio-muted);font:11.664px var(--studio-sans);pointer-events:none}
  .studio-export-time-readout>span{color:var(--studio-muted);font-size:10px}
  .studio-export-time-readout>b{display:flex;align-items:baseline;gap:5px;color:var(--studio-title);font:500 20px/1.3 ui-monospace,SFMono-Regular,monospace;letter-spacing:-.04em;overflow-wrap:anywhere}
  .studio-export-time-readout>b>small{flex:none;color:var(--studio-muted);font-size:10px;font-weight:400;letter-spacing:0}
@@ -152,7 +152,7 @@
  .studio-export-task-preview:not([data-phase]) .studio-export-rail-caret{animation:studio-caret-breathe 1.6s ease-in-out infinite}
  .studio-export-counter{display:flex;justify-content:space-between;margin-top:10px;font:500 11px/1 var(--studio-mono);letter-spacing:.06em;color:var(--studio-dim);font-variant-numeric:tabular-nums}
  .studio-export-task-preview .studio-export-deck-controls{display:grid;gap:6px;margin-top:2px}
- .studio-export-status{width:100%;font:12.96px/1.5 system-ui,sans-serif;margin:0;font-size:12px;color:var(--studio-ink-2)}
+ .studio-export-status{width:100%;font:12.96px/1.5 var(--studio-sans);margin:0;font-size:12px;color:var(--studio-ink-2)}
  .studio-export-progress{width:100%;margin-top:6.48px;display:grid}
  .studio-export-progress>div{align-items:baseline;gap:8.64px;margin-bottom:10.8px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--studio-dim)}
  .studio-export-progress>div>strong{font:600 20px/1 var(--studio-mono);color:var(--studio-highlight)}
@@ -164,6 +164,27 @@
  .studio-export-task-preview[data-phase="failed"] .studio-export-rail-caret{background:var(--studio-danger);box-shadow:0 0 10px light-dark(rgb(170 57 45 / .18),var(--studio-danger))}
  .studio-export-task-preview[data-phase="failed"] .studio-export-rail-fill{background:rgba(255,98,82,.35)}
  .studio-export-task-preview[data-phase="cancelled"] .studio-export-rail-caret{background:var(--studio-dim);box-shadow:none}
+ /* WAV: the same rail while mixing; a compact player for the finished file */
+ .studio-export-audio-monitor .studio-export-deck-monitor{width:100%}
+ .studio-export-audio-spec{margin:0;font:11.5px/1.5 var(--studio-sans);color:var(--studio-dim)}
+ .studio-export-audio-player{display:flex;align-items:center;gap:10px;margin-top:16px;padding:8px 12px 8px 8px;border-radius:999px;background:rgb(var(--studio-neutral) / .04);box-shadow:inset 0 0 0 1px var(--studio-line);animation:studio-unfold .3s var(--studio-ease) both}
+ .studio-export-audio-player>audio{display:none}
+ .studio-export-audio-toggle{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--studio-orange);color:#1c0c03;cursor:pointer;box-shadow:0 0 12px light-dark(transparent,rgba(255,106,26,.35));transition:transform .16s var(--studio-ease),filter .16s var(--studio-ease),box-shadow .16s var(--studio-ease)}
+ .studio-export-audio-toggle:hover{filter:brightness(1.08);box-shadow:0 0 18px light-dark(rgb(190 91 30 / .2),rgba(255,106,26,.5))}
+ .studio-export-audio-toggle:active{transform:scale(.94)}
+ .studio-export-audio-toggle:focus-visible{outline:2px solid var(--studio-orange-hot);outline-offset:2px}
+ .studio-export-audio-toggle>svg{fill:currentColor}
+ .studio-export-audio-seek{flex:1;min-width:0;height:18px;margin:0;padding:0;border:0;background:transparent;appearance:none;-webkit-appearance:none;cursor:pointer}
+ .studio-export-audio-seek::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--studio-orange) calc(var(--progress,0) * 100%),rgb(var(--studio-neutral) / .12) calc(var(--progress,0) * 100%))}
+ .studio-export-audio-seek::-moz-range-track{height:4px;border-radius:2px;background:rgb(var(--studio-neutral) / .12)}
+ .studio-export-audio-seek::-moz-range-progress{height:4px;border-radius:2px;background:var(--studio-orange)}
+ .studio-export-audio-seek::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:3px;height:14px;margin-top:-5px;border:0;border-radius:1.5px;background:light-dark(var(--studio-orange-hot),#ffd2b0);box-shadow:0 0 8px light-dark(transparent,var(--studio-orange));transition:transform .16s var(--studio-ease)}
+ .studio-export-audio-seek::-moz-range-thumb{width:3px;height:14px;border:0;border-radius:1.5px;background:light-dark(var(--studio-orange-hot),#ffd2b0);box-shadow:0 0 8px light-dark(transparent,var(--studio-orange))}
+ .studio-export-audio-seek:not(:disabled):hover::-webkit-slider-thumb{transform:scaleY(1.2)}
+ .studio-export-audio-seek:focus-visible{outline:2px solid var(--studio-orange-hot);outline-offset:3px;border-radius:3px}
+ .studio-export-audio-seek:disabled{opacity:.5;cursor:default}
+ .studio-export-audio-time{flex:none;font:500 11px/1 var(--studio-mono);font-variant-numeric:tabular-nums;color:var(--studio-dim)}
+ .studio-export-audio-time>i{margin:0 3px;font-style:normal;color:var(--studio-faint)}
  /* finished: the frame closes, a pulse runs once around the file */
  .studio-export-corner{position:absolute;z-index:2;width:14px;height:14px;border:0 solid rgb(var(--studio-neutral) / .35);pointer-events:none}
  .studio-export-corner:nth-child(1){left:-9px;top:-9px;border-left-width:1.5px;border-top-width:1.5px}
@@ -209,6 +230,7 @@
   .studio-export-jog-face[data-slot="dial-face"],.studio-export-dialog>footer .studio-export-action{transition:none}
   .studio-export-machine-status[data-state="busy"]>i{animation:none}
   .studio-export-pulse{display:none}
+  .studio-export-audio-player,.studio-export-audio-toggle,.studio-export-audio-seek::-webkit-slider-thumb{animation:none;transition:none}
  }
 
  .studio-export-preview-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;color:var(--studio-ink-2)}

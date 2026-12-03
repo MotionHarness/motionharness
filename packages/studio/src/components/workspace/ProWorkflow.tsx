@@ -1,7 +1,8 @@
 import {useEffect,useLayoutEffect,useRef,useState,type HTMLAttributes} from 'react';
 import {ArrowRight,Check,Copy,Layers,MousePointer2,X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
-import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter} from '@motionharness/ui/dialog';
+import {ConfirmDialog} from '@motionharness/ui/confirm';
+import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@motionharness/ui/dialog';
 import {StudioChrome} from '../../lib/theme.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {emitStudioTelemetry} from '../../studio/ui-telemetry.js';
@@ -69,7 +70,7 @@ function ProSplitPrompt({flow,ready,open}:{flow:Workflow;ready:boolean;open:bool
 
 export function ProWorkflowBanner(){
  const flow=useProWorkflow(),{locale}=useStudioI18n(),zh=locale!=='en';
- const [confirmReturn,setConfirmReturn]=useState(false),stay=useRef<HTMLButtonElement>(null);
+ const [confirmReturn,setConfirmReturn]=useState(false);
  useEffect(()=>{if(!flow?.active)setConfirmReturn(false);},[flow?.active]);
  if(!flow?.visible)return null;
  const ready=Boolean(flow.handoff)&&!flow.marking&&flow.pending===0,waiting=flow.active&&!flow.marking;
@@ -85,8 +86,11 @@ export function ProWorkflowBanner(){
   </div>
  </ProGlass>
  <ProSplitPrompt flow={flow} ready={ready} open={waiting&&!confirmReturn}/>
- <Dialog open={confirmReturn} onOpenChange={open=>{if(!flow.locked)setConfirmReturn(open);}}><DialogContent className="studio-pro-return-dialog" role="alertdialog" showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();stay.current?.focus();}} onEscapeKeyDown={event=>{if(flow.locked)event.preventDefault();}} onInteractOutside={event=>{if(flow.locked)event.preventDefault();}}>
-  <DialogTitle>{zh?'退回标准模式？':'Return to Standard?'}</DialogTitle><DialogDescription>{zh?'退回后会删除本次全部拆分选择及其需求、附件引用，不会保留在时间线上。是否继续？':'Returning deletes all split choices, their requests and attachment references from this session, including their timeline flags. Continue?'}</DialogDescription>
-  {flow.error&&<p role="alert" className="studio-field-error">{flow.error}</p>}<DialogFooter><Button ref={stay} variant="outline" disabled={flow.locked} data-telemetry-id="pro.keep-splitting" onClick={()=>setConfirmReturn(false)}>{zh?'留在 Pro':'Stay in Pro'}</Button><Button variant="destructive" disabled={flow.locked} data-telemetry-id="pro.confirm-return" onClick={flow.cancel}>{zh?'删除并退回':'Delete and return'}</Button></DialogFooter>
- </DialogContent></Dialog></>;
+ <ConfirmDialog open={confirmReturn} tone="danger" busy={flow.locked}
+  title={zh?'退回标准模式？':'Return to Standard?'}
+  description={zh?'退回后会删除本次全部拆分选择及其需求、附件引用，不会保留在时间线上。是否继续？':'Returning deletes all split choices, their requests and attachment references from this session, including their timeline flags. Continue?'}
+  cancelLabel={zh?'留在 Pro':'Stay in Pro'} confirmLabel={zh?'删除并退回':'Delete and return'} cancelTelemetryId="pro.keep-splitting" confirmTelemetryId="pro.confirm-return"
+  onCancel={()=>setConfirmReturn(false)} onConfirm={flow.cancel}>
+  {flow.error&&<p role="alert" className="studio-field-error">{flow.error}</p>}
+ </ConfirmDialog></>;
 }

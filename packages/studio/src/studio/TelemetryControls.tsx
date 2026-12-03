@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { Activity } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
 import { Switch } from '@motionharness/ui/switch';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
+import { Dialog, DialogContent } from '@motionharness/ui/dialog';
+import { DialogHeading } from '@motionharness/ui/dialog-heading';
+import { CornerFrame } from '@motionharness/ui/decoration';
 import { useStudioI18n } from '../lib/i18n.js';
 import { StudioChrome } from '../lib/theme.js';
 import { isTelemetryPreview, type StudioTelemetryController } from './telemetry-controller.js';
@@ -72,32 +74,31 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
     {!inMenu && <Button data-telemetry-id="topbar.telemetry" variant="ghost" size="sm" onClick={event => show(event.currentTarget)}>
       <Activity size={15} aria-hidden="true"/><span>{text('使用统计与诊断')}</span>
     </Button>}
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent data-telemetry-region="telemetry" showCloseButton={false}
+    <Dialog open={open} onOpenChange={setOpen}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-telemetry-dialog" data-telemetry-region="telemetry" showCloseButton={false}
       onCloseAutoFocus={event => { if (opener.current) { event.preventDefault(); opener.current.focus(); } }}>
-      <DialogTitle>{text('使用统计与诊断')}</DialogTitle>
-      <DialogDescription>{text(disclosure)}</DialogDescription>
-      <p>{text(scope)}</p>
-      <p id={statusId} role="status" aria-live="polite">{text(status)}</p>
-      {state.kind === 'ready' && <label style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <DialogHeading icon={<Activity size={18}/>} title={text('使用统计与诊断')} description={text(disclosure)}/>
+      <p className="studio-telemetry-scope">{text(scope)}</p>
+      <p id={statusId} className="studio-telemetry-status" role="status" aria-live="polite">{text(status)}</p>
+      {state.kind === 'ready' && <label className="studio-telemetry-switch">
         <Switch data-telemetry-id="telemetry.enabled" aria-label={text('发送使用统计与诊断')} aria-describedby={statusId} checked={state.settings.enabled} onCheckedChange={enabled => void change(enabled)}/>
-        {text('发送使用统计与诊断')}
+        <span>{text('发送使用统计与诊断')}</span>
       </label>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
+      <div className="studio-telemetry-actions">
         {state.kind === 'unavailable' && <>
-          <Button data-telemetry-id="telemetry.retry" variant="outline" onClick={() => void controller.refresh()}>{text('重新读取设置')}</Button>
-          <Button data-telemetry-id="telemetry.disable-retry" variant="outline" onClick={() => void change(false)}>{text('关闭使用统计')}</Button>
+          <Button data-telemetry-id="telemetry.retry" variant="outline" size="sm" onClick={() => void controller.refresh()}>{text('重新读取设置')}</Button>
+          <Button data-telemetry-id="telemetry.disable-retry" variant="outline" size="sm" onClick={() => void change(false)}>{text('关闭使用统计')}</Button>
         </>}
-        <Button data-telemetry-id="telemetry.dismiss" variant="ghost" onClick={() => setOpen(false)}>{text('关闭')}</Button>
+        <Button data-telemetry-id="telemetry.dismiss" variant="ghost" size="sm" onClick={() => setOpen(false)}>{text('关闭')}</Button>
       </div>
-    </DialogContent></Dialog>
-    {visibleNotice && createPortal(<StudioChrome role="region" aria-live="polite" aria-labelledby={noticeId} data-telemetry-region="telemetry" style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 45, width: 'min(440px, calc(100vw - 32px))', border: '1px solid var(--mh-ui-border)', borderRadius: 8, padding: 20, maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', background: 'var(--mh-ui-panel)', color: 'var(--mh-ui-foreground)', boxShadow: '0 8px 32px #0003', pointerEvents: 'auto' }}>
-      <h2 id={noticeId} style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>{text('使用统计与诊断')}</h2>
-      <p style={{ marginBottom: 8 }}>{text(disclosure)}</p><p style={{ marginBottom: 12 }}>{text(scope)}</p>
-      {(state.kind === 'ready' || busy) && <p role="status">{text(status)}</p>}
-      {(noticeError || state.kind === 'unavailable') && <p role="alert">{text(noticeError ? '未能保存告知状态，请重试。' : '使用统计状态不可用，请重试。')}</p>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-        <Button data-telemetry-id="telemetry.notice.disable" variant="outline" disabled={busy} onClick={() => void change(false)}>{text('关闭使用统计')}</Button>
-        <Button data-telemetry-id="telemetry.notice.acknowledge" disabled={busy} onClick={() => void acknowledge()}>{text('知道了')}</Button>
+    </DialogContent></CornerFrame></Dialog>
+    {visibleNotice && createPortal(<StudioChrome className="studio-telemetry-notice" data-mh-ui-glass="dense" role="region" aria-live="polite" aria-labelledby={noticeId} data-telemetry-region="telemetry">
+      <div className="studio-telemetry-heading"><Activity size={16} aria-hidden="true"/><h2 id={noticeId}>{text('使用统计与诊断')}</h2></div>
+      <p>{text(disclosure)}</p><p className="studio-telemetry-scope">{text(scope)}</p>
+      {(state.kind === 'ready' || busy) && <p className="studio-telemetry-status" role="status">{text(status)}</p>}
+      {(noticeError || state.kind === 'unavailable') && <p className="studio-telemetry-error" role="alert">{text(noticeError ? '未能保存告知状态，请重试。' : '使用统计状态不可用，请重试。')}</p>}
+      <div className="studio-telemetry-actions">
+        <Button data-telemetry-id="telemetry.notice.disable" variant="outline" size="sm" disabled={busy} onClick={() => void change(false)}>{text('关闭使用统计')}</Button>
+        <Button data-telemetry-id="telemetry.notice.acknowledge" size="sm" disabled={busy} onClick={() => void acknowledge()}>{text('知道了')}</Button>
       </div>
     </StudioChrome>, document.body)}
   </>;

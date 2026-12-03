@@ -168,7 +168,7 @@ it('submits the confirmed request unchanged after the current selection changes'
   let currentProject = 'Resolve A', prepared: ReturnType<typeof preparation> | undefined;
   const call = request({ status: () => ({ installed: true, connected: true, bindings: [] }), 'action-prepare': payload => { prepared = preparation(payload); prepared.target.projectName = currentProject; return prepared; }, send: () => ({ taskId: 'fixed-target', operation: 'send', phase: 'completed' }) });
   render(<DavinciExportActions context={context} request={call}/>); fireEvent.click(await screen.findByRole('button', { name: '发送到达芬奇' })); const confirm = await screen.findByRole('button', { name: '确认发送到达芬奇' });
-  for (const text of ['Resolve A', 'Timeline A', '01:00:00:00']) expect(screen.getByRole('dialog').textContent).toContain(text);
+  for (const text of ['Resolve A', 'Timeline A', '01:00:00:00']) expect(screen.getByRole('alertdialog').textContent).toContain(text);
   expect(routeCalls(call, 'send')).toHaveLength(0); currentProject = 'Resolve B'; fireEvent.click(confirm); fireEvent.click(confirm);
   await waitFor(() => expect(routeCalls(call, 'send')).toHaveLength(1)); expect(routeCalls(call, 'send')[0][1]).toEqual(prepared!.request);
 });
@@ -182,7 +182,7 @@ it.each(['cancel', 'unmount'])('releases confirmation on %s without mutation', a
 it('uses lightweight state and a fresh confirmation count instead of cached usage', async () => {
   const call = request({ status: () => ({ installed: true, connected: true, bindings: [{ id: 'binding-a', name: 'Shared title', lastKnownUsageCount: 1 }] }), inspect: inspectInput, 'action-prepare': preparation, update: () => ({ taskId: 'shared', operation: 'update', phase: 'completed' }) });
   render(<DavinciExportActions context={context} request={call}/>); await waitFor(() => expect(routeCalls(call, 'inspect')).toHaveLength(1)); expect(routeCalls(call, 'inspect')[0][1]).toEqual({ bindingId: 'binding-a', mode: 'status' }); expect(screen.getByRole('status').textContent).not.toMatch(/[0-9]+ 处/);
-  fireEvent.click(screen.getByRole('button', { name: '更新到达芬奇' })); await screen.findByRole('button', { name: '确认更新到达芬奇' }); expect(screen.getByRole('dialog').textContent).toContain('全部引用'); await confirmUpdate(); await waitFor(() => expect(routeCalls(call, 'update')).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: '更新到达芬奇' })); await screen.findByRole('button', { name: '确认更新到达芬奇' }); expect(screen.getByRole('alertdialog').textContent).toContain('全部引用'); await confirmUpdate(); await waitFor(() => expect(routeCalls(call, 'update')).toHaveLength(1));
 });
 it('restores current, stale content and stale runtime after remount without a completed task', async () => {
   let currentVersion = 'content-v1', runtimeChanged = false;

@@ -3,7 +3,10 @@ import { ArrowUpCircle, Loader2, RefreshCw } from 'lucide-react';
 import { getLocale, localizeMessage, subscribeLocale } from '@motionharness/core/i18n';
 import { Button } from '@motionharness/ui/button';
 import {Checkbox} from '@motionharness/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
+import { Dialog, DialogContent, DialogDescription } from '@motionharness/ui/dialog';
+import { DialogHeading } from '@motionharness/ui/dialog-heading';
+import { ProgressRail } from '@motionharness/ui/progress-rail';
+import { CornerFrame } from '@motionharness/ui/decoration';
 import type { StudioRequest } from '@motionharness/studio';
 import { useProjectMenuItem } from '@motionharness/studio/local';
 
@@ -97,6 +100,8 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const inMenu = useProjectMenuItem('topbar.software-update', {
     label, icon: preparing || checking ? Loader2 : ArrowUpCircle, dialog: true, select: show,
   });
+  const saving = status?.phase === 'saving';
+  const message = text(saving ? '正在保存所有打开的工程…' : preparing ? '正在后台下载并验证更新，当前工程可以继续编辑。' : checking ? '正在检查新版本…' : status?.prepared ? '更新已准备好。安装后将重新打开当前工程。' : available ? '有新版本可用。更新时会先保存所有打开的工程。' : status?.latestVersion ? '当前已是最新版本。' : '打开后会自动检查更新，也可以手动检查。');
   const failure = error || status?.error || (!busy && ['error', 'postponed'].includes(status?.lastResult?.phase ?? '') ? status?.lastResult?.message : undefined);
   return <>
     {(!inMenu || available) && <Button data-telemetry-id="topbar.software-update" className="studio-software-update-trigger" data-update-available={available || undefined}
@@ -104,15 +109,17 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
       {preparing || checking ? <Loader2 size={15} className="studio-update-spinner" aria-hidden="true"/> : <ArrowUpCircle size={15} aria-hidden="true"/>}
       <span>{label}</span>
     </Button>}
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="studio-software-update-dialog"
+    <Dialog open={open} onOpenChange={setOpen}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-software-update-dialog" closeLabel={text('关闭')}
       onCloseAutoFocus={event => { if (opener.current) { event.preventDefault(); opener.current.focus(); } }}>
-      <DialogTitle>{text('软件更新')}</DialogTitle>
+      <DialogHeading icon={<ArrowUpCircle size={20}/>} title={text('软件更新')}/>
       <DialogDescription>{text('更新 MotionHarness 与 Studio，保留工程锁定的 SDK 版本。')}</DialogDescription>
       <div className="studio-software-update-version"><b>MotionHarness {version}</b>
         {betaBuild && <span data-channel={customChannel ? 'custom' : 'beta'}>Beta</span>}
         {available && <span>→ {status.latestVersion}</span>}</div>
       {customChannel && <p className="studio-software-update-hint">{text('当前使用自定义更新源')}：{status.channel?.tag}{status.channel?.registry ? ` (${status.channel.registry})` : ''}</p>}
-      <p role="status">{text(status?.phase === 'saving' ? '正在保存所有打开的工程…' : preparing ? '正在后台下载并验证更新，当前工程可以继续编辑。' : checking ? '正在检查新版本…' : status?.prepared ? '更新已准备好。安装后将重新打开当前工程。' : available ? '有新版本可用。更新时会先保存所有打开的工程。' : status?.latestVersion ? '当前已是最新版本。' : '打开后会自动检查更新，也可以手动检查。')}</p>
+      <p role="status" className="studio-software-update-status">{message}</p>
+      {/* The host reports no byte counts, so in-flight work shows an indeterminate rail. */}
+      {(preparing || checking || saving) && <ProgressRail className="studio-software-update-rail" size="hairline" label={text('软件更新')} valueText={message}/>}
       {available && status?.releaseNotesUrl && <a className="studio-update-release-notes" href={status.releaseNotesUrl} target="_blank" rel="noreferrer">{text('查看版本变更')} ↗</a>}
       {status && !status.installSupported && status.latestVersion && <p className="studio-software-update-hint">{text('此安装来源请使用原包管理器更新。应用内更新支持 npm 全局安装。')}</p>}
       <fieldset disabled={busy} className="studio-software-update-preferences">
@@ -129,6 +136,6 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
         <Button data-telemetry-id="software-update.dismiss" variant="ghost" onClick={() => setOpen(false)}>{text(started.current || status?.phase === 'saving' || status?.phase === 'restarting' ? '关闭' : '稍后')}</Button>
         {available && <Button data-telemetry-id="software-update.install" disabled={busy || !status?.installSupported} onClick={() => void perform('start')}>{pending ? <Loader2 size={14} className="studio-update-spinner"/> : <ArrowUpCircle size={14}/>}{text('更新并重新打开')}</Button>}
       </div>
-    </DialogContent></Dialog>
+    </DialogContent></CornerFrame></Dialog>
   </>;
 }
