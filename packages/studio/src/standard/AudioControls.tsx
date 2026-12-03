@@ -41,7 +41,7 @@ export function StandardAudioControls({editor,audio,revision,locked}:{editor:Sta
           })}
         </FieldGroup>
         <footer>{editor.canDelete&&<Button data-telemetry-id="timeline.standard.audio.delete" className="studio-standard-audio-delete" variant="outline" size="sm" aria-label={text(pending?'取消删除这次音频引用':'删除这次音频引用')} disabled={disabled} onClick={()=>void editor.requestDeletion(selected)}>{text(pending?'取消删除':'删除')}</Button>}{pending&&<small className="studio-standard-audio-pending">{text('待 Agent 删除')}</small>}{editor.saving&&<small role="status">{text('正在保存音频…')}</small>}</footer>
-        {editor.error&&<p className="studio-standard-audio-error" role="alert">{editor.error}</p>}
+        {editor.error&&<p className="studio-standard-audio-error" role="alert">{text(editor.error)}</p>}
       </PopoverContent>}
     </Popover>
   <TooltipContent data-help-content="" className="studio-info-tooltip studio-audio-controls-help" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>

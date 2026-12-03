@@ -114,6 +114,159 @@ export async function treeHash(directory) {
 }
 export const BRIDGE_PACKAGE = '@motionharness/bridge-davinci';
 const BRIDGE_REPAIR = 'Run mh bridge davinci install to repair the DaVinci component';
+/** The progress page and Studio show the worker's failures to Chinese users. The worker
+ * runs standalone, so it carries the Chinese text of its own errors and of the host
+ * errors it relays; a release test keeps these identical to the shared catalog. */
+export const WORKER_MESSAGES_ZH = {
+  "Project is busy; wait or cancel the running operation before closing": "工程正忙；请等待或取消正在进行的操作后再关闭",
+  "Studio page is open or waiting to reconnect": "Studio 页面仍打开着，或正在等待重新连接",
+  "Project is active; retry after the current operation finishes": "工程正在使用；请在当前操作完成后重试",
+  "Studio preparation interrupted": "Studio 准备被中断",
+  "A Studio tab did not finish saving; activate the tab and retry": "有 Studio 标签页没有保存完；请切换到该标签页后重试",
+  "Studio tabs changed during update preparation; retry": "准备更新期间 Studio 标签页有变化，请重试",
+  "Finish the running operation before updating": "请先完成正在进行的操作再更新",
+  "A project opened during update preparation; retry the update": "准备更新期间打开了新工程，请重新更新",
+  "Unknown session": "未知的会话",
+  "disk full": "磁盘已满",
+  "Invalid platform import map": "平台导入映射无效",
+  "Invalid platform module URL": "平台模块 URL 无效",
+  "Project types cannot be switched; create a separate project": "不能切换工程类型；请另建一个工程",
+  "Invalid composition entry": "作品入口无效",
+  "Invalid build asset path": "构建素材路径无效",
+  "Document changed; inspect before migrating": "文档已变化；迁移前请先检查",
+  "Data kept changing during validation; retry activation against the latest values": "校验期间数据一直在变化；请基于最新值重新启用",
+  "Source candidate changed; inspect before migrating": "候选源码已变化；迁移前请先检查",
+  "Work changed; inspect before migrating": "作品已变化；迁移前请先检查",
+  "Migration operations must be an array": "迁移操作必须是数组",
+  "Update registry must be a valid HTTP or HTTPS URL": "更新源必须是有效的 HTTP 或 HTTPS 地址",
+  "Update registry must be an HTTP or HTTPS URL without credentials, query or fragment": "更新源必须是不含凭据、查询参数或片段的 HTTP 或 HTTPS 地址",
+  "Update dist-tag must contain at least one letter and only ASCII letters, digits, '.', '_' or '-'": "更新标签至少要包含一个字母，且只能使用 ASCII 字母、数字、“.”、“_” 或 “-”",
+  "Specify a registry URL or --tag": "请指定更新源地址或 --tag",
+  "MH_SOFTWARE_UPDATE_DIR must be absolute": "MH_SOFTWARE_UPDATE_DIR 必须是绝对路径",
+  "Update preferences must be an object": "更新偏好必须是对象",
+  "Specify an update preference": "请指定一项更新偏好",
+  "Automatic installation requires checking and downloads; specify consistent update preferences": "自动安装需要同时开启检查和下载；请保持更新偏好一致",
+  "Unknown or invalid update preference: {0}": "未知或无效的更新偏好：{0}",
+  "Software update is preparing; change preferences after it finishes": "软件更新正在准备；请在完成后再修改偏好",
+  "Software update is preparing; switch update channels after it finishes": "软件更新正在准备；请在完成后再切换更新源",
+  "Unknown software update operation": "未知的软件更新操作",
+  "An installable update is not prepared yet; check for updates again": "可安装的更新尚未准备好，请重新检查更新",
+  "Finish all MotionHarness sessions before automatic updating": "自动更新前请先结束所有 MotionHarness 会话",
+  "Could not start the independent updater; update from a terminal with mh update": "无法启动独立的更新程序；请在终端运行 mh update 更新",
+  "Updater exited before the restart was ready": "更新程序在重启就绪前退出了",
+  "Updater startup timed out; the current version was preserved": "更新程序启动超时，已保留当前版本",
+  "Session closed while waiting for Studio at {0}": "在 {0} 等待 Studio 时会话已关闭",
+  "Activate all open Studio tabs before updating, or close tabs that are no longer needed": "更新前请先切换到每个打开的 Studio 标签页，或关闭不再需要的标签页",
+  "Invalid Studio client ID": "Studio 客户端 ID 无效",
+  "Studio client ID required": "需要 Studio 客户端 ID",
+  "Invalid Studio attachment epoch": "Studio 连接轮次无效",
+  "Studio attachment ID required": "需要 Studio 连接 ID",
+  "Invalid Studio attachment ID": "Studio 连接 ID 无效",
+  "Studio session host is closed": "Studio 会话服务已关闭",
+  "Studio client already registered": "Studio 客户端已登记",
+  "Studio attachment changed; attach the current view before reporting": "Studio 连接已变化；请先连接当前视图再报告",
+  "Studio attachment was released": "Studio 连接已释放",
+  "Studio session is not connected": "Studio 会话未连接",
+  "Invalid Studio snapshot": "Studio 快照无效",
+  "Stale Studio snapshot": "Studio 快照已过期",
+  "No Studio is connected; inspect mh studio sessions for inactive pages and activate the intended tab, or run mh open --browser to reopen it": "没有已连接的 Studio；请用 mh studio sessions 查看未激活的页面并切换到对应标签页，或运行 mh open --browser 重新打开",
+  "Multiple Studios are connected; specify clientId": "连接了多个 Studio；请指定 clientId",
+  "Studio session is not connected; activate its tab or run mh open --browser": "Studio 会话未连接；请切换到它的标签页，或运行 mh open --browser",
+  "Studio command is pending; inspect before retrying": "Studio 命令尚未完成；重试前请先检查",
+  "Studio is not ready": "Studio 尚未就绪",
+  "Studio state changed; inspect before retrying": "Studio 状态已变化；重试前请先检查",
+  "Studio command is pending; wait for acknowledgement before locking the workspace": "Studio 命令尚未完成；锁定工作区前请等待确认",
+  "Work changed before acknowledgement": "确认前作品已变化",
+  "Work changed": "作品已变化",
+  "Multiple Studios are connected; no additional browser page was opened": "连接了多个 Studio，没有另开浏览器页面",
+  "Invalid npm version: {0}": "npm 版本无效：{0}",
+  "timeout-seconds must be between 1 and 3600": "timeout-seconds 必须在 1 到 3600 之间",
+  "Unexpected argument: {0}": "多余的参数：{0}",
+  "Usage: mh update [--check] [--output-format json|text] [--timeout-seconds 120]": "用法：mh update [--check] [--output-format json|text] [--timeout-seconds 120]",
+  "Use the npm installation's mh command to update MotionHarness": "请使用 npm 安装的 mh 命令更新 MotionHarness",
+  "Invalid npm entry path": "npm 入口路径无效",
+  "Invalid npm entry package": "npm 入口包无效",
+  "Invalid npm version": "npm 版本无效",
+  "This platform is not supported by MotionHarness": "MotionHarness 不支持这个平台",
+  "MotionHarness platform package version mismatch; reinstall {0}": "MotionHarness 平台包版本不一致；请重新安装 {0}",
+  "Update timed out": "更新超时",
+  "npm output exceeded limit": "npm 输出超出上限",
+  "Update interrupted": "更新被中断",
+  "Stale update lock: {0}. Remove it after confirming no update is running.": "更新锁已过期：{0}。确认没有更新在运行后请删除它。",
+  "Candidate CLI did not verify the same installed DaVinci component": "候选 CLI 校验到的达芬奇组件与已安装的不一致",
+  "Candidate platform package version differs": "候选平台包版本不一致",
+  "Candidate binary escapes its staging directory": "候选程序超出了暂存目录",
+  "Missing matching platform package {0}@{1}": "缺少匹配的平台包 {0}@{1}",
+  "DaVinci installation changed before the update; retry": "更新前达芬奇安装已变化，请重试",
+  "Could not verify the target CLI's DaVinci compatibility; the current CLI was preserved": "无法校验目标 CLI 与达芬奇组件的兼容性，已保留当前 CLI",
+  "Use the npm installation's mh command to update MotionHarness on Windows": "在 Windows 上请使用 npm 安装的 mh 命令更新 MotionHarness",
+  "Invalid Windows update handoff": "Windows 更新接续无效",
+  "Installed entry package does not match the requested version": "已安装的入口包与请求的版本不一致",
+  "Installed native binary version does not match the requested version": "已安装的原生程序版本与请求的版本不一致",
+  "Installed CLI compatibility differs from the verified candidate": "已安装 CLI 的兼容性与校验过的候选版本不一致",
+  "{0}\nInstallation may be incomplete. Repair the same npm prefix with: npm install -g --prefix '{1}' {2}@{3} --include=optional --ignore-scripts": "{0}\n安装可能不完整。请用以下命令修复同一个 npm 前缀：npm install -g --prefix '{1}' {2}@{3} --include=optional --ignore-scripts",
+  "Unknown update channel action: {0}": "未知的更新源操作：{0}",
+  "Missing {0}; reinstall {1} with --include=optional": "缺少 {0}；请用 --include=optional 重新安装 {1}",
+  "Invalid release version": "发布版本无效",
+  "Cannot locate npm for this Node installation": "找不到这个 Node 安装对应的 npm",
+  "Update cancelled": "更新已取消",
+  "Update output exceeded limit": "更新输出超出上限",
+  "Update subprocess failed ({0}): {1}": "更新子进程失败（{0}）：{1}",
+  "An absolute update directory is required": "需要绝对路径的更新目录",
+  "Invalid npm installation": "npm 安装无效",
+  "Entry and platform package versions differ": "入口包与平台包版本不一致",
+  "An update package contains a symbolic link": "更新包中包含符号链接",
+  "An update package contains an unsupported file": "更新包中包含不受支持的文件",
+  "The installed CLI changed; check for updates again": "已安装的 CLI 已变化，请重新检查更新",
+  "Update the installed DaVinci component manually on this platform": "在这个平台上请手动更新已安装的达芬奇组件",
+  "{0} before updating": "更新前请先{0}",
+  "The new CLI could not verify the installed DaVinci component; the current version was preserved": "新 CLI 无法校验已安装的达芬奇组件，已保留当前版本",
+  "The new CLI is incompatible with the installed DaVinci component; the current version was preserved": "新 CLI 与已安装的达芬奇组件不兼容，已保留当前版本",
+  "The DaVinci component could not be updated with the new CLI: {0}": "无法随新 CLI 一起更新达芬奇组件：{0}",
+  "The DaVinci component {0} is not published on this update channel; the current version was preserved": "这个更新源上没有发布达芬奇组件 {0}，已保留当前版本",
+  "This installation format requires a manual update": "这种安装方式需要手动更新",
+  "The downloaded executable reports a different version": "下载的程序报告的版本不一致",
+  "Another MotionHarness update is running": "已有另一个 MotionHarness 更新正在运行",
+  "A previous updater exited without releasing {0}. Remove this lock after confirming no update is running.": "之前的更新程序退出时没有释放 {0}。确认没有更新在运行后请删除这个锁。",
+  "The new host did not reopen the project": "新版本没有重新打开工程",
+  "The reopened project did not pass its startup check": "重新打开的工程没有通过启动检查",
+  "In-app updates require an npm global installation": "应用内更新需要通过 npm 全局安装",
+  "The prepared release changed; check for updates again": "准备好的版本已变化，请重新检查更新",
+  "Cannot reserve the DaVinci installation": "无法锁定达芬奇安装",
+  "The DaVinci component is busy; retry after its operation finishes": "达芬奇组件正忙，请在它的操作完成后重试",
+  "Cannot reserve a browser-compatible update port": "无法预留浏览器可用的更新端口",
+  "Some Studio tabs did not finish preparing. Return to those tabs and retry the update.": "有些 Studio 标签页没有准备完。请回到这些标签页后重新更新。",
+  "Installed executable version differs": "已安装的程序版本不一致",
+  "The original installation could not be restored": "无法恢复原来的安装",
+  "Unknown update operation": "未知的更新操作",
+  "Run mh bridge davinci install to repair the DaVinci component": "请运行 mh bridge davinci install 修复达芬奇组件",
+  "restoring the previous component also failed ({0}). {1}": "恢复之前的组件也失败了（{0}）。{1}",
+  "the previous DaVinci component could not be restored ({0}). {1}": "无法恢复之前的达芬奇组件（{0}）。{1}"
+};
+const workerPatterns = Object.entries(WORKER_MESSAGES_ZH).filter(([english]) => /\{\d+\}/.test(english)).map(([english, chinese]) => {
+  const indexes = [];
+  const pattern = new RegExp('^' + english.split(/(\{\d+\})/).map(part => { const token = /^\{(\d+)\}$/.exec(part); if (!token) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); indexes.push(Number(token[1])); return '(.*?)'; }).join('') + '$', 's');
+  return { pattern, indexes, chinese };
+}).sort((a, b) => b.chinese.length - a.chinese.length);
+/** Chinese for a worker or relayed host message; unknown text, paths and causes stay as they are. */
+export function chineseMessage(text, depth = 0) {
+  if (typeof text !== 'string' || !text || depth > 8) return text;
+  if (Object.hasOwn(WORKER_MESSAGES_ZH, text)) return WORKER_MESSAGES_ZH[text];
+  for (const { pattern, indexes, chinese } of workerPatterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const values = [];
+    indexes.forEach((index, position) => { values[index] = chineseMessage(match[position + 1], depth + 1); });
+    return chinese.replace(/\{(\d+)\}/g, (_, index) => values[Number(index)] ?? '');
+  }
+  if (text.includes('\n')) return text.split(/(\r?\n)/).map(line => chineseMessage(line, depth + 1)).join('');
+  const split = /; |: /.exec(text);
+  if (split) {
+    const head = text.slice(0, split.index), translated = chineseMessage(head, depth + 1);
+    if (translated !== head) return translated + (split[0] === '; ' ? '；' : '：') + chineseMessage(text.slice(split.index + 2), depth + 1);
+  }
+  return text;
+}
 /** Decides what the installed DaVinci component needs from this update. A component
  * the candidate accepts stays as it is. One it no longer accepts is replaced in the
  * same update by the candidate's own component version ({ coUpdate: true }). */
@@ -257,7 +410,9 @@ async function reopen(packageJson, projects, signal) {
   const help = await run(binary, ['open', '--help'], { signal });
   const network = help.includes('--local-only') ? ['--local-only'] : [];
   for (const project of projects) {
-    const output = JSON.parse(await run(binary, ['open', project.directory, '--output-format', 'json', ...network], { signal }));
+    // Tabs come back through the progress page's redirect; a project without
+    // an open tab is resumed in the background, never in a new window.
+    const output = JSON.parse(await run(binary, ['open', project.directory, '--output-format', 'json', ...network], { signal, env: { ...process.env, MH_NO_BROWSER: '1' } }));
     const url = output.urls?.[0] ?? output.url ?? output.session?.url;
     const target = new URL(url);
     if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port) throw new Error('The new host did not reopen the project');
@@ -806,13 +961,13 @@ export async function serveUpdate(request) {
       } catch { /* Reopening below reports any remaining lock conflict. */ }
       try {
         if ((await json(location.packageJson)).version !== request.currentVersion) throw new Error('The original installation could not be restored');
-        targets = await reopen(location.packageJson, projects); await result({ phase: 'rolled-back', message: `更新未完成，已恢复原版本。${error.message}` });
+        targets = await reopen(location.packageJson, projects); await result({ phase: 'rolled-back', message: `更新未完成，已恢复原版本。${chineseMessage(error.message)}` });
       }
-      catch (recovery) { await result({ phase: 'error', message: `更新未完成。${error.message}\n恢复工程失败：${recovery.message}\n请使用原安装方式修复 MotionHarness，工程文件仍保留。` }); }
+      catch (recovery) { await result({ phase: 'error', message: `更新未完成。${chineseMessage(error.message)}\n恢复工程失败：${chineseMessage(recovery.message)}\n请使用原安装方式修复 MotionHarness，工程文件仍保留。` }); }
     } else {
       await daemonRequest(request.daemon, '/daemon/software-update/abort').catch(() => {});
       for (const project of projects) for (const view of project.views) targets[view.id] = project.url + '#mh-resume=' + encodeURIComponent(JSON.stringify(view.state));
-      await result({ phase: 'error', message: `更新已暂缓：${error.message}` });
+      await result({ phase: 'error', message: `更新已暂缓：${chineseMessage(error.message)}` });
     }
     if (!server) throw error;
   } finally {

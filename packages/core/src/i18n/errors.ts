@@ -1,5 +1,9 @@
+import { hostErrorMessages } from './host-errors.js';
+
 /** Host/runtime diagnostics shown by Studio. Keep identifiers and source text in placeholders. */
 export const errorMessages = {
+  // Host, update and Studio runtime errors; the entries below take precedence.
+  ...hostErrorMessages,
   '如果本地 MotionHarness 服务已退出，请先重新启动服务；服务恢复后，此页会自动尝试重连。': 'If the local MotionHarness service has exited, restart it first. This page will retry when the service returns.',
   // Preview and frame preparation.
   '当前源码无法预览：{0}': 'Current source is not in the preview: {0}',
@@ -217,4 +221,7 @@ export const errorCauseIndexes: Partial<Record<keyof typeof errorMessages, numbe
   '编辑内核执行失败：{0}': 0,
   '计算项 {0} 执行失败：{1}': 1,
   'GPU 通道 {0} 执行失败：{1}': 1,
+  '{0} 运行失败（{1}）：{2}{3}': 3,
+  '更新子进程失败（{0}）：{1}': 1,
+  '无法随新 CLI 一起更新达芬奇组件：{0}': 0,
 };

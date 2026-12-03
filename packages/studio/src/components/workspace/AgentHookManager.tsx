@@ -31,7 +31,7 @@ export function AgentHookManager({open,close,controller,opener,fallback,projectD
    {sync&&<Button data-telemetry-id="agent-hooks.toggle" variant="outline" size="sm" disabled={busy} onClick={()=>void change({enabled:!sync.enabled})} aria-label={text(sync.enabled?'关闭自动同步':'开启自动同步')}>{text(sync.enabled?'关闭自动同步':'开启自动同步')}</Button>}
   </div></div>
   {!sync&&!error&&<p role="status">{text('正在检查')}</p>}
-  {error&&<p role="alert">{error}</p>}
+  {error&&<p role="alert">{text(error)}</p>}
   {sync&&!sync.enabled&&<p className="studio-agent-hook-notice">{text('自动推送已关闭，已有标记保留。')}</p>}
   <div className="studio-agent-hook-list">{sync?.agents.map(agent=>{
    const name=agentNames[agent.agent]??agent.agent;

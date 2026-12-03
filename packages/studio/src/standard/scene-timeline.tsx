@@ -105,7 +105,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   const visible=layout.clips.filter(clip=>clip.lane>=firstRow&&clip.lane<=lastRow&&clip.end>view.scroll/view.pixelsPerSecond&&clip.start<(view.scroll+view.width)/view.pixelsPerSecond);
   const loading=state.document.audio.length>0&&audio.durations.size+audio.failed<state.document.audio.length;
   return <div ref={scroller} className="studio-standard-timeline" aria-label={text('片段时间线')}>
-    {editor.error&&<p className="studio-standard-audio-error" role="alert">{editor.error}</p>}
+    {editor.error&&<p className="studio-standard-audio-error" role="alert">{text(editor.error)}</p>}
     {packed.error&&<p className="studio-standard-audio-error" role="status">{text(packed.error)}</p>}
     <div className="studio-standard-timeline-surface" ref={surface}
       onPointerDownCapture={event=>{if(event.button===0&&!(event.target as Element).closest('[data-audio-clip]'))editor.select(undefined);}}

@@ -1,3 +1,4 @@
+import {localizeMessage} from '@motionharness/core/i18n';
 import {useEffect,useLayoutEffect,useRef,useState,type HTMLAttributes} from 'react';
 import {ArrowRight,Check,Copy,Layers,MousePointer2,X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
@@ -63,7 +64,7 @@ function ProSplitPrompt({flow,ready,open}:{flow:Workflow;ready:boolean;open:bool
   <header className="studio-pro-prompt-heading"><span className="studio-pro-tag">PRO</span><DialogTitle>{ready?(zh?'可编辑图层已准备好':'Editable layers are ready'):(zh?'拆分为可编辑图层':'Split into editable layers')}</DialogTitle><DialogDescription>{ready?(zh?'Agent 已完成拆分，可以进入工程继续编辑。':'Your Agent has finished the split. Continue in the editable project.'):(zh?'按照下面三步完成拆分。当前画面和选择会保留，请等待 Agent 处理。':'Follow these three steps. Your picture and choices stay in place while your Agent prepares the layers.')}</DialogDescription></header>
   <ol className="studio-pro-steps" aria-label={zh?'拆分步骤':'Split steps'}>{steps.map((step,index)=><li key={index} aria-current={current===index+1?'step':undefined} data-done={current>index+1||undefined}><span className="studio-pro-step-number" aria-hidden="true">{current>index+1?<Check size={15}/>:index+1}</span><div><strong>{step.title}</strong><p>{step.description}</p></div></li>)}</ol>
   <section className="studio-pro-prompt-code" aria-label={zh?'发送给 Agent 的提示词':'Prompt for your Agent'}><small>{zh?'发送给 Agent 的提示词':'Prompt for your Agent'}</small><p className="studio-pro-prompt-text">{flow.prompt}</p></section>
-  {flow.error&&<p role="alert" className="studio-field-error">{flow.error}</p>}
+  {flow.error&&<p role="alert" className="studio-field-error">{localizeMessage(flow.error,locale)}</p>}
   <footer className="studio-pro-prompt-actions"><p role="status">{ready?(zh?'拆分已完成，可以打开可编辑图层了。':'The editable layers are ready to open.'):flow.copied?(zh?'已复制。请发送给 Agent，然后在这里等待拆分完成。':'Copied. Send it to your Agent, then wait here for the split to finish.'):(zh?'复制提示词后，请先将它发送给 Agent。':'After copying, send the prompt to your Agent.')}</p><div>{!ready&&<Button data-telemetry-id="pro.mark-more" variant="outline" size="sm" disabled={flow.locked} onClick={flow.start}>{zh?'继续选择':'Continue selecting'}</Button>}{ready?<Button ref={primary} data-telemetry-id="pro.open-result" size="sm" disabled={flow.locked} onClick={flow.open}>{flow.projectType==='pro'?(zh?'查看图层':'Show layers'):(zh?'打开可编辑工程':'Open editable project')}<ArrowRight size={14}/></Button>:<Button ref={primary} data-telemetry-id="pro.copy-request" size="sm" disabled={flow.locked} onClick={flow.copy}>{flow.copied?<Check size={14}/>:<Copy size={14}/>} {flow.copied?(zh?'已复制':'Copied'):(zh?'复制提示词':'Copy prompt')}</Button>}</div></footer>
  </DialogContent></Dialog>;
 }
@@ -78,7 +79,7 @@ export function ProWorkflowBanner(){
   <div className="studio-pro-workflow-icon">{ready?<Check size={18}/>:flow.marking?<MousePointer2 size={18}/>:<Layers size={18}/>}</div>
   <div className="studio-pro-workflow-copy"><div><span className="studio-pro-tag">PRO</span><strong>{flow.marking?(zh?'选择要拆分的内容':'Choose content to split'):ready?(zh?'可编辑图层已准备好':'Editable layers are ready'):(zh?'拆分需求已就绪':'Split requests are ready')}</strong></div>
    <p>{flow.marking?(zh?'点击或框选画面，选择想自己编辑的内容。':'Click or drag on the picture to choose what you want to edit.'):ready?(flow.projectType==='pro'?(zh?'查看新开放的图层，继续编辑当前作品。':'Reveal the newly editable layers and continue this project.'):(zh?'进入 Pro，调整图层、参数和关键帧。':'Continue in Pro with layers, parameters and keyframes.')):(zh?'复制提示词交给 Agent，准备可编辑图层。':'Copy the prompt to your Agent to prepare editable layers.')}</p>
-   {flow.error&&!confirmReturn&&!waiting&&<p role="alert" className="studio-pro-error">{flow.error}</p>}
+   {flow.error&&!confirmReturn&&!waiting&&<p role="alert" className="studio-pro-error">{localizeMessage(flow.error,locale)}</p>}
   </div>
   <div className="studio-pro-workflow-actions">{flow.active&&flow.marking&&<Button data-telemetry-id="pro.cancel" variant="outline" size="sm" disabled={flow.locked} onClick={()=>setConfirmReturn(true)}>{zh?'退回标准模式':'Return to Standard'}</Button>}
    {flow.marking?<><span className="studio-pro-count" role="status">{zh?`已选择 ${flow.pending} 处`:`${flow.pending} selected`}</span><Button data-telemetry-id="pro.finish-marking" size="sm" disabled={flow.locked||flow.pending===0} onClick={flow.finish}>{zh?'完成选择':'Done selecting'}</Button></>:!waiting&&(ready?<Button data-telemetry-id="pro.open-result" size="sm" disabled={flow.locked} onClick={flow.open}>{flow.projectType==='pro'?(zh?'查看图层':'Show layers'):(zh?'打开可编辑工程':'Open editable project')}<ArrowRight size={14}/></Button>:<Button data-telemetry-id="pro.mark-more" variant="outline" size="sm" disabled={flow.locked} onClick={flow.start}>{zh?'继续选择':'Continue selecting'}</Button>)}
@@ -91,6 +92,6 @@ export function ProWorkflowBanner(){
   description={zh?'退回后会删除本次全部拆分选择及其需求、附件引用，不会保留在时间线上。是否继续？':'Returning deletes all split choices, their requests and attachment references from this session, including their timeline flags. Continue?'}
   cancelLabel={zh?'留在 Pro':'Stay in Pro'} confirmLabel={zh?'删除并退回':'Delete and return'} cancelTelemetryId="pro.keep-splitting" confirmTelemetryId="pro.confirm-return"
   onCancel={()=>setConfirmReturn(false)} onConfirm={flow.cancel}>
-  {flow.error&&<p role="alert" className="studio-field-error">{flow.error}</p>}
+  {flow.error&&<p role="alert" className="studio-field-error">{localizeMessage(flow.error,locale)}</p>}
  </ConfirmDialog></>;
 }

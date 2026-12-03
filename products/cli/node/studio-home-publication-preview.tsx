@@ -1,3 +1,4 @@
+import { localizeMessage } from '@motionharness/core/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, LockKeyhole, RefreshCw } from 'lucide-react';
 import { Button } from '@motionharness/ui/button';
@@ -85,7 +86,7 @@ export function PublicationPreview({ draft, allowed, disabled, freezeAllowed, up
       if (value.type === 'publication-preview-mounted') controls();
       if (value.type === 'publication-preview-height' && Number.isFinite(value.height)) setHeight(Math.min(740, Math.max(140, value.height)));
       if (value.type === 'publication-preview-position' && isPosition(value)) setCursor(value);
-      if (value.type === 'publication-preview-error' && typeof value.message === 'string') setError(value.message.slice(0, 512));
+      if (value.type === 'publication-preview-error' && typeof value.message === 'string') setError(localizeMessage(value.message.slice(0, 512)));
     };
     window.addEventListener('message', receive);
     controls();

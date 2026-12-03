@@ -546,7 +546,7 @@ export function WorkspaceShell({
         </DialogContent></CornerFrame>
       </Dialog>}
       {overlays}
-      {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{tutorialError} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
+      {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{text(tutorialError)} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
       {quickStart === "welcome" && showQuickStart &&
         <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={skipQuickStart} />}
       {quickStart === "overview" &&

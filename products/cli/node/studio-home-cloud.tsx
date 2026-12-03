@@ -1,3 +1,4 @@
+import { localizeMessage } from '@motionharness/core/i18n';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle, ArrowLeft, Check, Cloud, Copy, ExternalLink, Eye, EyeOff, FileBox, FolderOpen, Hammer,
@@ -89,7 +90,7 @@ function cloudErrorText(cause: unknown, copy: CopyText) {
     case 'studio_unavailable':
       return copy('该构建暂不支持在线 Studio，请重新本地构建并上传。', 'This build does not support online Studio yet. Rebuild locally and upload again.');
     default:
-      return raw;
+      return localizeMessage(raw);
   }
 }
 

@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { ClipboardCopy, History } from 'lucide-react';
-import { getLocale, subscribeLocale } from '@motionharness/core/i18n';
+import { getLocale, localizeMessage, subscribeLocale } from '@motionharness/core/i18n';
 import type { StudioRequest } from '@motionharness/studio';
 import { useProjectMenuItem } from '@motionharness/studio/local';
 
@@ -146,7 +146,7 @@ export function ProjectHomeActions({prepare,navigate}:{
   const run=async(work:()=>Promise<void> | void)=>{
     if(pending.current)return;
     pending.current=true;setBusy(true);setMessage('');
-    try{await work();}catch(error){setMessage(error instanceof Error?error.message:String(error));}
+    try{await work();}catch(error){setMessage(localizeMessage(error instanceof Error?error.message:String(error)));}
     finally{pending.current=false;setBusy(false);}
   };
   const available=Boolean(home)&&!isDemo();

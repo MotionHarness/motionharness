@@ -127,7 +127,7 @@ it('only discards pending user split requests and stays open when cleanup fails'
  const split={id:'p',timeSpace:'project' as const,label:'Pro',start:1,intent:{kind:'pro-edit' as const}},ordinary={id:'n',timeSpace:'project' as const,label:'Note',start:1};
  expect(proRequestIds({p:split,n:ordinary,done:{...split,id:'done',completion:{requestVersion:1}},agent:{...split,id:'agent',origin:'agent'}})).toEqual(['p']);
  expect(proRequestIds({p:split,n:ordinary,done:{...split,id:'done',completion:{requestVersion:1}}},true)).toEqual(['p','done']);
- const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={true} markers={{p:split}} onMarkingChange={vi.fn()} onDiscard={vi.fn().mockRejectedValue(new Error('Cleanup failed'))} request={vi.fn()} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>);
- fireEvent.click(await ui.findByRole('button',{name:'退回标准模式'}));fireEvent.click(ui.getByRole('button',{name:'删除并退回'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('Cleanup failed'));
+ const ui=render(<Theme><ProWorkflowProvider projectType="standard" marking={true} markers={{p:split}} onMarkingChange={vi.fn()} onDiscard={vi.fn().mockRejectedValue(new Error('Project is busy; wait or cancel the running operation before closing'))} request={vi.fn()} locked={false}><ProWorkflowBanner/></ProWorkflowProvider></Theme>);
+ fireEvent.click(await ui.findByRole('button',{name:'退回标准模式'}));fireEvent.click(ui.getByRole('button',{name:'删除并退回'}));await waitFor(()=>expect(ui.getByRole('alert').textContent).toContain('工程正忙；请等待或取消正在进行的操作后再关闭'));
  expect(ui.getByRole('alertdialog')).toBeTruthy();
 });

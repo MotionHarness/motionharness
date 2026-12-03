@@ -71,9 +71,11 @@ else if(args[0]==='--internal-software-update-guard'){console.log('ready');proce
 else if(args[0]==='--internal-software-update-health'){if(process.env.MH_UPDATE_TEST_HEALTH_FAIL==='1'&&version==='1.1.0')process.exitCode=1;else console.log(JSON.stringify({ok:true,version}));}
 else if(args[0]==='open'&&version!=='1.0.0'){
   if(args[1]==='--help')console.log('Usage: mh open [directory] [--local-only]');
+  else if(process.env.MH_NO_BROWSER!=='1')process.exit(3);
   else if(args.includes('--local-only'))console.log(JSON.stringify({urls:[process.env.MH_UPDATE_TEST_REOPEN_URL],api:'/api'}));
   else process.exit(2);
 }
+else if(args[0]==='open'&&args[1]!=='--help'&&process.env.MH_NO_BROWSER!=='1')process.exit(3);
 else if(args[0]==='open')console.log(JSON.stringify({url:process.env.MH_UPDATE_TEST_REOPEN_URL,api:'/api'}));
 else process.exitCode=1;
 `, { mode: 0o755 });

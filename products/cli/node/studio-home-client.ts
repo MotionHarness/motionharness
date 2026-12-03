@@ -1,3 +1,4 @@
+import { localizeMessage } from '@motionharness/core/i18n';
 import type { ProjectType } from '@motionharness/studio/template-community';
 
 export type Copy = (zh: string, en: string) => string;
@@ -82,7 +83,8 @@ export function readStored<T>(key: string, fallback: T): T {
 export function writeStored(key: string, value: unknown) {
   try {sessionStorage.setItem(key, JSON.stringify(value));} catch {/* Storage is optional. */}
 }
-export function errorText(error: unknown) {return error instanceof Error ? error.message : String(error);}
+/** Host and service errors arrive in English; show them in the current language when the catalog knows them. */
+export function errorText(error: unknown) {return localizeMessage(error instanceof Error ? error.message : String(error));}
 
 /** Messages for coded service and CLI errors shown while preparing, previewing and submitting templates. */
 const codedErrors: Record<string, [string, string]> = {
