@@ -5,10 +5,8 @@ import {
   Crosshair,
   Plus,
   Diamond,
-  Spline,
   Layers,
   Sparkles,
-  Bot,
   ChevronRight,
   ChevronLeft,
   X,
@@ -21,10 +19,8 @@ const tools = [
   ["select", "选择", Crosshair],
   ["assets", "素材", Plus],
   ["components", "组件", Diamond],
-  ["paths", "路径", Spline],
   ["layers", "图层", Layers],
   ["effects", "效果库", Sparkles],
-  ["agent", "Agent", Bot],
 ] as const;
 export function WorkspaceToolrail({
   expanded,
@@ -65,7 +61,7 @@ export function WorkspaceToolrail({
         {expanded ? <ChevronLeft /> : <ChevronRight />}
       </Button>
       <div className="studio-toolrail-buttons">
-        {tools.filter(([id])=>(projectType === "pro" || id === "select" || id === "assets" || id === "agent") && (id !== "assets" || features.assets) && (id !== "agent" || features.agent)).map(([id, label, Icon]) => (
+        {tools.filter(([id])=>(projectType === "pro" || id === "select" || id === "assets") && (id !== "assets" || features.assets)).map(([id, label, Icon]) => (
           <Button data-telemetry-id={`toolrail.${id}`}
             key={id}
             variant="outline"
@@ -88,7 +84,7 @@ export function WorkspaceToolrail({
           data-tool={activeTool}
           aria-label={text(tools.find((item) => item[0] === activeTool)?.[1] ?? "")}
         >
-          <header className="studio-tool-panel-header"><span><b>{text(({assets:"素材中心",components:"添加组件",layers:"图层",effects:"效果库",agent:"Agent"} as Record<string,string>)[activeTool]??(projectType === "standard" ? "选择" : "图层"))}</b>{activeTool==="components"&&<small>{text("选择一项，添加到画布")}</small>}{activeTool==="assets"&&<small>{text("导入、查找和管理工程素材")}</small>}</span><Button data-telemetry-id="toolrail.close"
+          <header className="studio-tool-panel-header"><span><b>{text(({assets:"素材中心",components:"添加组件",layers:"图层",effects:"效果库"} as Record<string,string>)[activeTool]??(projectType === "standard" ? "选择" : "图层"))}</b>{activeTool==="components"&&<small>{text("选择一项，添加到画布")}</small>}{activeTool==="assets"&&<small>{text("导入、查找和管理工程素材")}</small>}</span><Button data-telemetry-id="toolrail.close"
             variant="ghost"
             size="icon"
             className="studio-tool-panel-close"

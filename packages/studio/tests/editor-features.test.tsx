@@ -57,8 +57,8 @@ const has = (root: HTMLElement, id: string) => root.querySelector(`[data-telemet
 it('defaults to the full editor without product actions', async () => {
   expect(studioFeatures()).toEqual({ export: true, checkpoints: true, assets: true, agent: true, projectFiles: true, editing: true, layout: 'full', comments: null });
   const { root, calls } = await mount({});
-  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent']) expect(has(root, id), id).toBe(true);
-  expect(has(root, 'topbar.community')).toBe(false);
+  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets']) expect(has(root, id), id).toBe(true);
+  for (const id of ['topbar.community', 'toolrail.paths', 'toolrail.agent']) expect(has(root, id), id).toBe(false);
   expect(screen.getByRole('button', { name: '软件更新' })).toBeTruthy();
   await waitFor(() => expect(root.querySelector('.studio-agent-row')).not.toBeNull());
   expect(root.querySelector('.studio-product-notice')).toBeNull();
@@ -70,7 +70,7 @@ it('the host can omit project files, export, Checkpoints, assets, the Agent and 
   const { root, calls } = await mount({ features, notice, hostActions: undefined });
   const bar = screen.getByRole('banner');
   expect(within(bar).getByRole('note').textContent).toBe('修改保存在本浏览器，仅用于预览');
-  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'toolrail.agent', 'topbar.community']) expect(has(root, id), id).toBe(false);
+  for (const id of ['toolbar.export', 'dock.notes', 'toolrail.assets', 'topbar.community']) expect(has(root, id), id).toBe(false);
   expect(within(bar).queryByRole('button', { name: '加入内测群' })).toBeNull();
   expect(screen.queryByRole('button', { name: '软件更新' })).toBeNull();
   expect(root.querySelector('.studio-agent-row')).toBeNull();
