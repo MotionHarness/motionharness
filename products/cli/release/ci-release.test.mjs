@@ -66,7 +66,7 @@ async function fixtures(root, { intelCpu = 0x01000007, linuxMachine = 62, linuxA
         contents['resources/menu-entry.py'] = '# menu fixture\n';
         for (const path of bridgeNativeFiles) contents[path] = universalBinary();
         for (const path of ['resources/MotionHarnessBridge.app/Contents/Info.plist', 'resources/HotionHarness.ofx.bundle/Contents/Info.plist']) contents[path] = '<plist/>\n';
-        contents['bridge-manifest.json'] = JSON.stringify({ schemaVersion: 1, protocol: 1, name, version, cliVersion: version,
+        contents['bridge-manifest.json'] = JSON.stringify({ schemaVersion: 1, protocol: 1, name, version, cliVersion: version, cliRange: { minInclusive: '0.0.1', maxExclusive: '0.1.0-0' },
           files: Object.entries(contents).map(([path, bytes]) => ({ path, sha256: hash(bytes), ...(bridgeNativeFiles.includes(path) ? { executable: true } : {}) })) });
         manifest.files.push('dist', 'resources', 'bridge-manifest.json', 'OPENFX_LICENSE');
       } else {
@@ -161,6 +161,8 @@ test('bridge audit rejects missing runtimes, wrong CLI compatibility, native sli
   const mutations = [
     ({ files }) => files.delete('dist/runtime_io.py'),
     (_archive, record) => { record.cliVersion = '0.0.17'; },
+    (_archive, record) => { delete record.cliRange; },
+    (_archive, record) => { record.cliRange = { minInclusive: '0.0.19', maxExclusive: '0.1.0-0' }; },
     ({ files }, record) => { const file = files.get(bridgeNativeFiles[0]); file.bytes.writeUInt32BE(1, 4); record.files.find(item => item.path === bridgeNativeFiles[0]).sha256 = hash(file.bytes); },
     ({ files }) => { files.get(bridgeNativeFiles[1]).mode = 0o644; },
     ({ files }, record) => { files.set('resources/validation.log', { bytes: Buffer.from('temporary validation'), mode: 0o644 }); record.files.push({ path: 'resources/validation.log', sha256: hash('temporary validation') }); },

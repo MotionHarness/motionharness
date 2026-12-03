@@ -112,14 +112,41 @@ export async function treeHash(directory) {
   }
   await walk(directory); return hash.digest('hex');
 }
-async function compatible(currentBinary, candidateBinary, currentVersion, latest, signal) {
-  const before = JSON.parse(await run(currentBinary, ['--internal-bridge-compatibility'], { signal }));
+export const BRIDGE_PACKAGE = '@motionharness/bridge-davinci';
+const BRIDGE_REPAIR = 'Run mh bridge davinci install to repair the DaVinci component';
+/** Decides what the installed DaVinci component needs from this update. A component
+ * the candidate accepts stays as it is. One it no longer accepts is replaced in the
+ * same update by the candidate's own component version ({ coUpdate: true }). */
+export async function compatible(currentBinary, candidateBinary, currentVersion, latest, signal, { runner = run, platform = process.platform } = {}) {
+  const before = JSON.parse(await runner(currentBinary, ['--internal-bridge-compatibility'], { signal }));
   if (before.host?.cliVersion !== currentVersion) throw new Error('The installed CLI changed; check for updates again');
-  if (!before.component?.installed && !before.component?.installationPending) return;
-  if (process.platform === 'win32') throw new Error('Update the installed DaVinci component manually on this platform');
-  if (before.component.installationPending || before.component.code === 'COMPONENT_INVALID') throw new Error('Repair the DaVinci component with mh bridge davinci install before updating');
-  const candidate = JSON.parse(await run(candidateBinary, ['--internal-bridge-compatibility'], { signal }));
-  if (candidate.format !== 'mh-bridge-compatibility-v1' || candidate.host?.cliVersion !== latest || candidate.component?.installed !== true || candidate.component.available !== true || candidate.component.manifestSha256 !== before.component.manifestSha256) throw new Error('The new CLI is incompatible with the installed DaVinci component; the current version was preserved');
+  if (!before.component?.installed && !before.component?.installationPending) return { coUpdate: false };
+  if (platform === 'win32') throw new Error('Update the installed DaVinci component manually on this platform');
+  if (before.component.installationPending || before.component.code === 'COMPONENT_INVALID') throw new Error(`${BRIDGE_REPAIR} before updating`);
+  const candidate = JSON.parse(await runner(candidateBinary, ['--internal-bridge-compatibility'], { signal }));
+  if (candidate.format !== 'mh-bridge-compatibility-v1' || candidate.host?.cliVersion !== latest || candidate.component?.installed !== true || candidate.component.manifestSha256 !== before.component.manifestSha256) {
+    throw new Error('The new CLI could not verify the installed DaVinci component; the current version was preserved');
+  }
+  if (candidate.component.available === true) return { coUpdate: false };
+  if (candidate.component.code === 'COMPONENT_INCOMPATIBLE' && candidate.host.componentPackage === BRIDGE_PACKAGE && candidate.host.componentVersion === latest) return { coUpdate: true };
+  throw new Error('The new CLI is incompatible with the installed DaVinci component; the current version was preserved');
+}
+/** Replaces the component with the candidate's version, after the candidate CLI is in
+ * place and before it is committed. On failure the previous CLI restores a component
+ * it accepts, so rolling the CLI back leaves DaVinci working. */
+export async function coUpdateBridge(binary, previousBinary, signal, { runner = run } = {}) {
+  try {
+    await runner(binary, ['bridge', 'davinci', 'install'], { signal, timeout: 600000 });
+    const after = JSON.parse(await runner(binary, ['--internal-bridge-compatibility'], { signal }));
+    if (after.component?.available !== true) throw new Error(after.component?.reason ?? 'The updated DaVinci component is not available');
+  } catch (error) {
+    await restoreBridge(previousBinary, signal, runner).catch(restore => { error.message += `; restoring the previous component also failed (${restore.message}). ${BRIDGE_REPAIR}`; });
+    throw new Error(`The DaVinci component could not be updated with the new CLI: ${error.message}`);
+  }
+}
+export async function restoreBridge(previousBinary, signal, runner = run) {
+  const report = JSON.parse(await runner(previousBinary, ['--internal-bridge-compatibility'], { signal }));
+  if (report.component?.installed && report.component.available !== true) await runner(previousBinary, ['bridge', 'davinci', 'install'], { signal, timeout: 600000 });
 }
 
 export function isPrerelease(version) {
@@ -148,6 +175,14 @@ export async function prepare(request, signal) {
   const metadata = JSON.parse(await ctx.execute(['view', `${PACKAGE}@${channel.tag}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]));
   const updateAvailable = isEligibleUpdate(metadata, currentVersion, channel);
   const location = await installation(request.packageJson, ctx);
+  // A component the new CLI no longer accepts is replaced during the update, so its
+  // matching version must already be published on the same channel.
+  const bridgeReady = async ({ coUpdate }) => {
+    if (!coUpdate) return;
+    const published = await ctx.execute(['view', `${BRIDGE_PACKAGE}@${metadata}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]).catch(() => '');
+    if (published.trim() && JSON.parse(published) === metadata) return;
+    throw new Error(`The DaVinci component ${metadata} is not published on this update channel; the current version was preserved`);
+  };
   const releaseNotesUrl = !channel.custom && !isPrerelease(metadata) && !isPrerelease(currentVersion)
     ? `https://github.com/${RELEASE_REPOSITORY}/compare/${encodeURIComponent('v' + currentVersion)}...${encodeURIComponent('v' + metadata)}`
     : undefined;
@@ -160,7 +195,7 @@ export async function prepare(request, signal) {
   let cached;
   try { cached = await json(destination); } catch { /* No prepared release. */ }
   if (cached?.version === metadata && (cached.registry ?? null) === channel.registry && (cached.tag ?? 'latest') === channel.tag && cached.packageJson === location.packageJson && await exists(cached.entry) && await treeHash(cached.entry) === cached.sha256) {
-    await compatible(await resolveBinary(location.packageJson), await resolveBinary(join(cached.entry, 'package.json')), currentVersion, metadata, signal);
+    await bridgeReady(await compatible(await resolveBinary(location.packageJson), await resolveBinary(join(cached.entry, 'package.json')), currentVersion, metadata, signal));
     return { ...result, prepared: true };
   }
   const stage = join(request.directory, `stage-${randomUUID()}`);
@@ -181,7 +216,7 @@ export async function prepare(request, signal) {
     }
     const binary = await resolveBinary(manifestPath);
     if (await run(binary, ['--version'], { signal }) !== `mh ${metadata}`) throw new Error('The downloaded executable reports a different version');
-    await compatible(await resolveBinary(location.packageJson), binary, currentVersion, metadata, signal);
+    await bridgeReady(await compatible(await resolveBinary(location.packageJson), binary, currentVersion, metadata, signal));
     await atomicJson(destination, { version: metadata, registry: channel.registry, tag: channel.tag, packageJson: location.packageJson, entry, sha256: await treeHash(entry) });
     if (cached?.entry) {
       const oldStage = relative(request.directory, cached.entry).split(/[\\/]/)[0];
@@ -660,6 +695,11 @@ export async function serveUpdate(request) {
     const oldBinary = await resolveBinary(location.packageJson);
     await compatible(oldBinary, await resolveBinary(join(prepared.entry, 'package.json')), request.currentVersion, prepared.version, controller.signal);
     // The native guard holds the same DaVinci installation lease as mh update.
+    const releaseGuard = async () => {
+      if (!guard || guard.exitCode !== null || guard.signalCode !== null) return;
+      const exited = new Promise(resolve => guard.once('exit', resolve));
+      guard.stdin.end(); await exited;
+    };
     if (process.platform !== 'win32') {
       guard = spawn(oldBinary, ['--internal-software-update-guard'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       await new Promise((resolve, reject) => {
@@ -729,11 +769,25 @@ export async function serveUpdate(request) {
     const backup = await replaceInstallation(location, prepared, request.directory, async previous => {
       const binary = await resolveBinary(location.packageJson);
       if (await run(binary, ['--version'], { signal: controller.signal }) !== `mh ${prepared.version}`) throw new Error('Installed executable version differs');
-      await compatible(await resolveBinary(join(previous, 'package.json')), binary, request.currentVersion, prepared.version, controller.signal);
-      await run(binary, ['--internal-software-update-health'], { signal: controller.signal });
-      await result({ phase: 'reopening', message: '正在启动新版并重新打开工程…' });
-      try { reopened = await reopen(location.packageJson, projects, controller.signal); }
-      catch (error) { await stopCandidate(); throw error; }
+      const previousBinary = await resolveBinary(join(previous, 'package.json'));
+      const { coUpdate } = await compatible(previousBinary, binary, request.currentVersion, prepared.version, controller.signal);
+      let bridgeUpdated = false;
+      try {
+        if (coUpdate) {
+          // The new CLI takes the DaVinci installation lease for its own transaction.
+          await releaseGuard();
+          await result({ phase: 'installing', message: '正在同步更新达芬奇组件…' });
+          await coUpdateBridge(binary, previousBinary, controller.signal); bridgeUpdated = true;
+        }
+        await run(binary, ['--internal-software-update-health'], { signal: controller.signal });
+        await result({ phase: 'reopening', message: '正在启动新版并重新打开工程…' });
+        try { reopened = await reopen(location.packageJson, projects, controller.signal); }
+        catch (error) { await stopCandidate(); throw error; }
+      } catch (error) {
+        // The CLI is about to roll back; give it back a DaVinci component it accepts.
+        if (bridgeUpdated) await restoreBridge(previousBinary, controller.signal).catch(restore => { error.message += `; the previous DaVinci component could not be restored (${restore.message}). ${BRIDGE_REPAIR}`; });
+        throw error;
+      }
     });
     guard?.stdin.end();
     targets = reopened;

@@ -9,6 +9,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'nod
 import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { compatible, coUpdateBridge, restoreBridge } from './software-update.mjs';
 import { PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, treeHash } from './software-update.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
@@ -303,4 +304,43 @@ test('channel eligibility supports custom prereleases and clean rollback to defa
   assert.equal(isEligibleUpdate('1.1.0-beta.1', '1.0.0', customChannel), true);
   assert.equal(isEligibleUpdate('1.1.0-beta.2', '1.1.0-beta.1', customChannel), true);
   assert.equal(isEligibleUpdate('1.1.0-beta.2', '1.1.0-beta.2', customChannel), false);
+});
+
+const bridgeReport = (cliVersion, component) => JSON.stringify({ format: 'mh-bridge-compatibility-v1', host: { cliVersion, protocol: 1, componentPackage: '@motionharness/bridge-davinci', componentVersion: cliVersion }, component });
+const fakeRunner = (answers, calls = []) => async (binary, args) => {
+  calls.push([binary, ...args].join(' '));
+  const answer = answers[[binary, ...args].join(' ')];
+  if (answer instanceof Error) throw answer;
+  if (typeof answer === 'function') return answer();
+  return answer ?? '';
+};
+const installed = { installed: true, available: true, manifestSha256: 'old' };
+
+test('a DaVinci component inside the new CLI range is kept; one outside it is updated with the CLI', async () => {
+  const kept = fakeRunner({ 'old --internal-bridge-compatibility': bridgeReport('1.0.0', installed), 'new --internal-bridge-compatibility': bridgeReport('1.1.0', installed) });
+  assert.deepEqual(await compatible('old', 'new', '1.0.0', '1.1.0', undefined, { runner: kept, platform: 'darwin' }), { coUpdate: false });
+  const outside = fakeRunner({ 'old --internal-bridge-compatibility': bridgeReport('1.0.0', installed),
+    'new --internal-bridge-compatibility': bridgeReport('1.1.0', { installed: true, available: false, code: 'COMPONENT_INCOMPATIBLE', manifestSha256: 'old' }) });
+  assert.deepEqual(await compatible('old', 'new', '1.0.0', '1.1.0', undefined, { runner: outside, platform: 'darwin' }), { coUpdate: true });
+  const invalid = fakeRunner({ 'old --internal-bridge-compatibility': bridgeReport('1.0.0', installed),
+    'new --internal-bridge-compatibility': bridgeReport('1.1.0', { installed: true, available: false, code: 'COMPONENT_INVALID', manifestSha256: 'old' }) });
+  await assert.rejects(compatible('old', 'new', '1.0.0', '1.1.0', undefined, { runner: invalid, platform: 'darwin' }), /incompatible/);
+  await assert.rejects(compatible('old', 'new', '1.0.0', '1.1.0', undefined, { runner: outside, platform: 'win32' }), /manually/);
+});
+
+test('a failed DaVinci co-update keeps or restores a component the previous CLI accepts', async () => {
+  let installs = 0;
+  const calls = [], ok = fakeRunner({ 'new bridge davinci install': () => { installs++; return '{}'; }, 'new --internal-bridge-compatibility': bridgeReport('1.1.0', installed) }, calls);
+  await coUpdateBridge('new', 'old', undefined, { runner: ok });
+  assert.equal(installs, 1);
+  // The new install failed before activation: the previous CLI still accepts its component, so nothing is reinstalled.
+  const failed = [], broken = fakeRunner({ 'new bridge davinci install': new Error('download failed'), 'old --internal-bridge-compatibility': bridgeReport('1.0.0', installed) }, failed);
+  await assert.rejects(coUpdateBridge('new', 'old', undefined, { runner: broken }), /could not be updated with the new CLI: download failed/);
+  assert(!failed.includes('old bridge davinci install'));
+  // The previous CLI rejects what is installed now: it reinstalls its own version.
+  const restored = [], reinstall = fakeRunner({ 'old --internal-bridge-compatibility': bridgeReport('1.0.0', { installed: true, available: false, code: 'COMPONENT_INCOMPATIBLE' }) }, restored);
+  await restoreBridge('old', undefined, reinstall);
+  assert(restored.includes('old bridge davinci install'));
+  const stuck = fakeRunner({ 'new bridge davinci install': new Error('download failed'), 'old --internal-bridge-compatibility': bridgeReport('1.0.0', { installed: true, available: false }), 'old bridge davinci install': new Error('offline') });
+  await assert.rejects(coUpdateBridge('new', 'old', undefined, { runner: stuck }), /Run mh bridge davinci install/);
 });

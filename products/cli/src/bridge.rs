@@ -488,6 +488,17 @@ mod tests {
         ranged["cliRange"] = json!({"minInclusive":"1.2.3"}); assert!(compatibility_reason(&ranged, "1.2.3").is_err()); Ok(())
     }
 
+    #[test] fn component_ranges_hold_internal_prereleases_and_stop_at_the_next_minor() -> Result<()> {
+        // The shape build-bundle.mjs writes: from BRIDGE_MIN_CLI to the next minor of its own CLI.
+        let component = json!({"version":"0.1.9-beta.202612032143","protocol":1,"cliVersion":"0.1.9-beta.202612032143",
+            "cliRange":{"minInclusive":"0.1.0","maxExclusive":"0.2.0-0"}});
+        for version in ["0.1.0","0.1.9-beta.202612031741","0.1.9-beta.202612032143","0.1.9","0.1.12"] {
+            assert!(compatibility_reason(&component, version)?.is_none(), "{version}");
+        }
+        for version in ["0.0.9","0.1.0-beta.1","0.2.0-beta.1","0.2.0","1.0.0"] { assert!(compatibility_reason(&component, version)?.is_some(), "{version}"); }
+        Ok(())
+    }
+
     #[test] fn manifest_paths_cannot_escape_installation() {
         for value in ["", "/tmp/file", "../file", "dist/../file", "."] { assert!(safe_relative(value).is_err(), "{value}"); }
         assert!(safe_relative("dist/runner.mjs").is_ok());

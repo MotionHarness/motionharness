@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { platforms } from './npm-launcher.mjs';
+import { compareVersions } from './software-update.mjs';
 import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
 import { command } from './process.mjs';
 import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/published-package-versions.mjs';
@@ -131,6 +132,9 @@ export function validateBridgePackage({ manifest, files }, version) {
   const record = JSON.parse(files.get('bridge-manifest.json').bytes);
   assert.equal(record.schemaVersion, 1); assert.equal(record.protocol, 1);
   assert.equal(record.name, bridgePackageName); assert.equal(record.version, version); assert.equal(record.cliVersion, version);
+  // A component accepts a range of CLIs so routine updates keep it; the range must hold its own CLI.
+  assert.deepEqual(Object.keys(record.cliRange ?? {}).sort(), ['maxExclusive', 'minInclusive'], 'Bridge must declare cliRange');
+  assert(compareVersions(record.cliRange.minInclusive, version) <= 0 && compareVersions(version, record.cliRange.maxExclusive) < 0, 'Bridge cliRange must include its own CLI version');
   assert.equal(new Set(record.files.map(file => file.path)).size, record.files.length, 'Duplicate bridge resources');
   assert.deepEqual([...files.keys()].sort(), ['package.json', 'bridge-manifest.json', ...record.files.map(file => file.path)].sort(), 'Bridge inventory differs');
   for (const file of record.files) {
