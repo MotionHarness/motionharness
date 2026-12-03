@@ -98,7 +98,7 @@ it('mounts curated Pro controls independently of selection and keeps them out of
  await waitFor(()=>expect(ref.current).not.toBeNull());
  const ui=within(view.container);
  expect(ui.queryByText('All template adjustments')).toBeNull();
- fireEvent.click(ui.getByRole('button',{name:'Controls 快捷参数'}));
+ fireEvent.click(ui.getByRole('button',{name:'Controls 自定义控件'}));
  expect(ui.getByText('All template adjustments')).toBeTruthy();
  act(()=>ref.current!.dispatch({type:'select',instances:[Object.keys(f.read().document.instances).find(id=>id!==f.read().document.rootInstanceId)!]}));
  expect(ui.getByText('All template adjustments')).toBeTruthy();
@@ -106,7 +106,7 @@ it('mounts curated Pro controls independently of selection and keeps them out of
  expect(ui.queryByText('All template adjustments')).toBeNull();
  fireEvent.click(ui.getByRole('button',{name:'Global 全局调整'}));
  expect(ui.queryByText('All template adjustments')).toBeNull();
- fireEvent.click(ui.getByRole('button',{name:'Controls 快捷参数'}));
+ fireEvent.click(ui.getByRole('button',{name:'Controls 自定义控件'}));
  expect(ui.getByText('All template adjustments')).toBeTruthy();
 });
 

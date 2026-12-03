@@ -57,7 +57,7 @@ export const defaultWorkspaceLayout: WorkspaceLayout = {
 // its accessible name (visually hidden) so existing automation names stay stable.
 const tabs: Record<StudioProjectType, readonly (readonly [DockTab, string, string, string, string])[]> = {
   standard: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["history", "版本", "History", "FILES", "工程与历史"]],
-  pro: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["properties", "属性", "Props", "PROP", "属性"], ["controls", "快捷参数", "Controls", "CONTROLS", "快捷参数"], ["global", "全局调整", "Global", "GLOBAL", "全局调整"], ["camera", "摄像机", "Camera", "CAM", "摄像机"], ["history", "版本", "History", "FILES", "工程与历史"]],
+  pro: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["global", "全局调整", "Global", "GLOBAL", "全局调整"], ["controls", "自定义控件", "Controls", "CONTROLS", "自定义控件"], ["properties", "属性", "Props", "PROP", "属性"], ["camera", "摄像机", "Camera", "CAM", "摄像机"], ["history", "版本", "History", "FILES", "工程与历史"]],
 };
 export function WorkspaceShell({
   title,
@@ -242,6 +242,7 @@ export function WorkspaceShell({
   const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "notes" || notes !== undefined) && (!review || id === "notes"))
     .map(entry => features.comments && entry[0] === "notes" ? ["notes", "评论", "Comments", "COMMENTS", "评论"] as const : entry);
   const available = shown.map(([id]) => id);
+  const activeTab = available.includes(tab) ? tab : available[0];
   useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),notes!==undefined]);
   const [compactSettings, setCompactSettings] = useState(false);
   // Fullscreen is a temporary presentation; keep both panel preferences intact.
@@ -375,7 +376,7 @@ export function WorkspaceShell({
       {timelineOpen ? <PanelBottomClose /> : <PanelBottomOpen />}
     </Button>
   );
-  const currentPanel = { properties: inspector, controls: quickControls, notes, global: settings, history, camera }[tab];
+  const currentPanel = { properties: inspector, controls: quickControls, notes, global: settings, history, camera }[activeTab];
   return (
     <div style={{width:'100%',height:'100%',minWidth:0,minHeight:0,containerType:'size',containerName:'studio-workspace'}}>
     <PreviewFullscreen.Provider value={splitting ? null : fullscreen}>
@@ -470,7 +471,7 @@ export function WorkspaceShell({
             {standard && !dockOpen && notesBadge !== undefined && notesBadge !== null && <b aria-hidden="true">{notesBadge}</b>}
           </button>
         </StudioChrome>}
-        <StudioChrome id={dockId} className="studio-right-dock" data-mh-ui-backdrop={compactDock?undefined:''} data-telemetry-region="inspector" data-tab={tab}>
+        <StudioChrome id={dockId} className="studio-right-dock" data-mh-ui-backdrop={compactDock?undefined:''} data-telemetry-region="inspector" data-tab={activeTab}>
           <nav aria-label={text("设置面板")} className="studio-dock-tabs">
             {shown.map(([id, label, english, tag, chineseTag]) => (
               <button data-telemetry-id={`dock.${id}`}
@@ -480,7 +481,7 @@ export function WorkspaceShell({
                 data-keyframe-interaction={(id === "properties" || id === "camera") ? "" : undefined}
                 disabled={id === "camera" && !camera || id === "controls" && !quickControls}
                 hidden={id === "controls" && !quickControls}
-                aria-pressed={tab === id}
+                aria-pressed={activeTab === id}
                 title={text(label)}
                 onClick={() => setTab(id)}
               >
@@ -489,9 +490,9 @@ export function WorkspaceShell({
                 {id === "notes" && notesBadge !== undefined && notesBadge !== null && <Badge variant="count" tone={tab==="notes"?"accent":"neutral"} className="studio-dock-count" aria-hidden="true">{notesBadge}</Badge>}
               </button>
             ))}
-            {standard && shown.map(([id, , , tag, chineseTag], index) => id === tab && <Annot key={id} className="studio-dock-annot" en={tag} zh={chineseTag}><b>{String(index + 1).padStart(2, "0")}</b></Annot>)}
+            {standard && shown.map(([id, , , tag, chineseTag], index) => id === activeTab && <Annot key={id} className="studio-dock-annot" en={tag} zh={chineseTag}><b>{String(index + 1).padStart(2, "0")}</b></Annot>)}
           </nav>
-          <div className="studio-inspector-scroll" data-tab={tab}>{currentPanel}</div>
+          <div className="studio-inspector-scroll" data-tab={activeTab}>{currentPanel}</div>
         {dockOpen && !compactDock && (
           <PanelDivider
             axis="x"
@@ -553,7 +554,7 @@ export function WorkspaceShell({
           onNext={nextQuickStart} onSkip={skipQuickStart} />}
       {quickStart && quickStart !== "welcome" && quickStart !== "overview" &&
         <StudioQuickStart root={root} step={quickStart} visible={showQuickStart}
-          notesAnchor={!dockOpen ? "notes-handle" : tab === "notes" ? "copy" : "notes-tab"}
+          notesAnchor={!dockOpen ? "notes-handle" : activeTab === "notes" ? "copy" : "notes-tab"}
           focusOnOpen={quickStart === "play"} onNext={nextQuickStart} onSkip={skipQuickStart} />}
     </main>
     </AssetCenterNavigation.Provider>

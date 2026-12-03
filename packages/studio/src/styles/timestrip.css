@@ -165,6 +165,14 @@
  .studio-pro-audio-sound-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-sound-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 18px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
  .studio-pro-audio-sound-heading[data-selected]{background:var(--studio-selected-row)}
+ .studio-pro-audio-empty-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:border-box;border-bottom:1px solid var(--studio-border)}
+ .studio-pro-audio-empty-heading{display:flex;align-items:center;gap:8px;min-width:0;padding:0 10px 0 18px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
+ .studio-pro-audio-empty-heading>.studio-clip-annot{flex:none;font:500 9px/18px var(--studio-mono);letter-spacing:.18em;color:var(--studio-faint)}
+ .studio-pro-audio-empty-heading>.studio-clip-annot:lang(zh-CN){font:400 10px/18px var(--studio-sans);letter-spacing:.2em}
+ .studio-pro-audio-empty-heading>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11px/18px var(--studio-sans);letter-spacing:.04em;color:var(--studio-dim)}
+ .studio-pro-audio-empty-lane{height:100%;min-height:0;overflow:hidden}
+ .studio-pro-audio-silence{top:0;bottom:0}
+ .studio-pro-audio-silence>.studio-standard-silence-label{left:10px;top:3px}
  .studio-pro-audio-row-note{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--studio-muted);font-size:10px;pointer-events:none}
  .studio-pro-audio-wave{position:absolute;left:calc(-1 * var(--audio-clip-left));top:0;height:100%;pointer-events:none}
  .studio-pro-audio-clip-tools{display:flex;gap:3px;align-items:flex-start;position:relative;height:18px;max-width:100%;padding:3px 7px 0;pointer-events:none}
