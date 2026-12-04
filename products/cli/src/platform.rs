@@ -452,8 +452,9 @@ pub fn trash_directory(path: &Path) -> Result<()> {
         fs::create_dir_all(&info_dir)?;
         let moved = move_to_directory(path, &files_dir)?;
         if let Some(name) = moved.file_name().and_then(|name| name.to_str()) {
+            let original_path = path.to_string_lossy();
             let encoded = percent_encoding::utf8_percent_encode(
-                &path.to_string_lossy(),
+                &original_path,
                 percent_encoding::CONTROLS,
             );
             let info = format!("[Trash Info]\nPath={encoded}\n");
