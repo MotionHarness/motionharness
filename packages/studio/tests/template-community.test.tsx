@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CatalogPage, CommunityProvider, DetailPage, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type TemplateDetail} from '../src/template-community/index.js';
+import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
+import {createNetworkBall} from '@motionharness/ui/network-ball';
+import {CatalogPage, CommunityProvider, DetailPage, Experience, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateDetail} from '../src/template-community/index.js';
+
+vi.mock('@motionharness/core/template-preview', () => ({createTemplateExperience: vi.fn()}));
+vi.mock('@motionharness/ui/network-ball', () => ({createNetworkBall: vi.fn()}));
 
 const detail: TemplateDetail = {
   id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 2, title: 'Motion sample', author: '', description: '',
@@ -10,6 +15,61 @@ const detail: TemplateDetail = {
 };
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('keeps one mask through the runtime fetch and first frame, then leaves it off while seeking and restores it on retry', async () => {
+  const settings = {width: 800, height: 450, fps: 30, duration: 2};
+  const preview: RuntimePreview = {
+    versionId: detail.versionId, manifestSha256: detail.runtimeManifestSha256, runtimeBase: 'https://preview.example/runtime/',
+    context: {format: 'mh-template-runtime', version: 1, projectType: 'standard', sourceSha256: detail.sourceSha256,
+      toolchainDigest: 'sha256:' + 'c'.repeat(64), buildId: 'd'.repeat(64), entry: 'experience.html', cover: 'cover.png', frame: 'frame.html',
+      styles: [], assets: [], settings, config: {version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'scene.js', ...settings}},
+  };
+  let provideRuntime!: (value: RuntimePreview) => void;
+  const load = vi.fn(() => new Promise<RuntimePreview>(resolve => { provideRuntime = resolve; }));
+  let state: TemplatePreviewState = {ready: false, playing: false, time: 0, revision: 0};
+  let notify: (() => void) | undefined;
+  const publish = (next: Partial<TemplatePreviewState>) => { state = {...state, ...next}; notify?.(); };
+  const play = vi.fn(() => publish({playing: true}));
+  const seek = vi.fn((time: number) => publish({time, playing: false, ready: false}));
+  const dispose = vi.fn();
+  vi.mocked(createTemplateExperience).mockReturnValue({
+    getSnapshot: () => state, subscribe(listener) { notify = listener; return () => { notify = undefined; }; },
+    play, seek, dispose, pause: vi.fn(), retry: vi.fn(),
+  });
+  const ball = {update: vi.fn(), destroy: vi.fn()};
+  vi.mocked(createNetworkBall).mockReturnValue(ball);
+
+  const {container} = render(<CommunityProvider locale="zh-CN" siteOrigin="https://example.com"><Experience title="Sample" load={load}/></CommunityProvider>);
+  fireEvent.click(screen.getByRole('button', {name: '开始体验'}));
+  const stage = within(container.querySelector<HTMLElement>('.hub-experience-stage')!);
+  const initialMask = stage.getByRole('status');
+  expect(initialMask.textContent).toBe('正在准备完整画面…');
+  expect(ball.update).toHaveBeenCalledWith('loading', false, false);
+  expect(createTemplateExperience).not.toHaveBeenCalled();
+
+  await act(async () => provideRuntime(preview));
+  await vi.waitFor(() => expect(createTemplateExperience).toHaveBeenCalledTimes(1));
+  expect(stage.getByRole('status')).toBe(initialMask);
+  expect(container.querySelector('.hub-experience-frame')?.hasAttribute('inert')).toBe(true);
+  expect(screen.getByRole('button', {name: '播放体验'})).toHaveProperty('disabled', true);
+  expect(play).not.toHaveBeenCalled();
+
+  await act(async () => publish({ready: true}));
+  expect(screen.queryByText('正在准备完整画面…')).toBeNull();
+  expect(container.querySelector('.hub-experience-frame')?.hasAttribute('inert')).toBe(false);
+  expect(ball.destroy).toHaveBeenCalledTimes(1);
+  expect(play).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByRole('slider', {name: '体验时间'}), {target: {value: '1'}});
+  expect(seek).toHaveBeenCalledWith(1);
+  expect(screen.queryByText('正在准备完整画面…')).toBeNull();
+
+  await act(async () => publish({error: 'Preview failed'}));
+  expect(screen.getByRole('alert').textContent).toContain('体验未能完成加载');
+  fireEvent.click(screen.getByRole('button', {name: '重试体验'}));
+  expect(stage.getByRole('status').textContent).toBe('正在准备完整画面…');
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
 
 it('offers each template once at its newest title and leaves withdrawn templates out', () => {
   expect(submissionTargets([

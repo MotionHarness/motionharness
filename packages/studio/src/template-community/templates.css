@@ -264,7 +264,8 @@
 .hub-start svg { color: var(--hub-accent-hot); }
 .hub-playbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--hub-panel); color: var(--hub-quiet); }
 .hub-experience-frame { position: absolute; inset: 0; min-width: 0; }
-.hub-stage-status { position: absolute; inset: 0; display: grid; place-items: center; color: #ffffffba; font-size: 12px; pointer-events: none; }
+.hub-stage-status { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--hub-preview); color: #ffffffba; font-size: 12px; }
+.hub-stage-status canvas { display: block; width: min(28%, 144px); aspect-ratio: 1; }
 .hub-preview-status { padding: 11px 14px; color: var(--hub-quiet); font-size: 12px; }
 .hub-playbar { border-top: 1px solid var(--hub-line); }
 .hub-playbar input { min-width: 35px; }
