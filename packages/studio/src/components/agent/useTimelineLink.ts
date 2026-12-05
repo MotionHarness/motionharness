@@ -30,7 +30,7 @@ function markEnd(mark:HTMLElement){
  return {x:tip?.width?tip.left+tip.width/2:rect.left+rect.width/2,y:body?.height?body.top:rect.top};
 }
 /** The timeline mark of a saved marker (not its mark on the picture). */
-export const timelineMarkOf=(id:string)=>`.studio-time-marker[data-time-marker-id="${CSS.escape(id)}"]`;
+export const timelineMarkOf=(id:string)=>`.studio-time-marker[data-time-marker-id="${typeof CSS!=='undefined'&&typeof CSS.escape==='function'?CSS.escape(id):id.replace(/["\\]/g,'\\$&')}"]`;
 /** The timeline mark of the note being written. */
 export const draftMark='[data-time-marker-draft]';
 
