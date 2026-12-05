@@ -275,11 +275,12 @@ describe('sketch holds the playhead', () => {
  });
 });
 
-describe('AgentInput two-row marking bar', () => {
+describe('AgentInput unified base bar & floating upper tray', () => {
  function Harness({ submitSketch, onCancelSketch, initiallyPointing = true }: {
   submitSketch: (note: AgentNote) => Promise<void>; onCancelSketch: () => void; initiallyPointing?: boolean;
  }) {
   const [pointing, setPointing] = useState(initiallyPointing);
+  const [pending, setPending] = useState<{ time: number; number: number; color: string }>();
   const sketch = useMarkerSketch({ compositionSize: { width: 1280, height: 720 }, now: () => 3.25 });
   return <StudioThemeProvider>
    <button type="button" onClick={() => {
@@ -292,12 +293,15 @@ describe('AgentInput two-row marking bar', () => {
    <AgentInput
     locked={false}
     pointing={pointing}
+    pending={pending}
     onPointingChange={setPointing}
-    onCancelPending={() => {}}
-    onActivate={() => {}}
+    onCancelPending={() => setPending(undefined)}
+    onActivate={() => setPending({ time: 1, number: 7, color: '#169cff' })}
     submit={async () => {}}
     timeLabel="00:01"
     upcoming={{ number: 7, color: '#169cff' }}
+    types={{}}
+    onTypeChange={() => {}}
     sketch={sketch}
     sketchTime={sketch.startedAt === undefined ? undefined : `00:0${sketch.startedAt.toFixed(2)}`}
     onSubmitSketch={submitSketch}
@@ -306,35 +310,56 @@ describe('AgentInput two-row marking bar', () => {
   </StudioThemeProvider>;
  }
 
- it('uses GPU-only transitions without WAAPI height layout animation or pick button stretch on exit', () => {
+ it('keeps the same pick button and textarea DOM nodes across Rest, To Agent Open, and Marking, toggles on/off, and switches directly from To Agent Open', () => {
   const animate = vi.fn(() => ({ cancel() {}, onfinish: null, oncancel: null }) as unknown as Animation);
   Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
   try {
    render(<Harness submitSketch={async () => {}} onCancelSketch={() => {}} initiallyPointing={false}/>);
-   fireEvent.click(document.querySelector('.studio-agent-point')!);
-   expect(document.querySelector('.studio-agent-pair-sketch')).toBeTruthy();
-   // No main-thread WAAPI height morphing on the backdrop-filtered bar.
+   const pickBtn = document.querySelector('.studio-agent-point')!;
+   const textarea = document.querySelector('.studio-agent-text')!;
    expect(animate).not.toHaveBeenCalled();
-   // Exits cleanly back to resting bar with settled-from-sketch attribute.
-   fireEvent.click(screen.getByRole('button', { name: '退出标记' }));
-   expect(document.querySelector('.studio-agent-pair')?.hasAttribute('data-settled-from-sketch')).toBe(true);
+
+   // Open To Agent by focusing input -> upper tray opens with Range/Keep directly visible
+   fireEvent.focus(textarea);
+   expect(document.querySelector('.studio-agent-tray')?.hasAttribute('data-open')).toBe(true);
+   expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
+   expect(document.querySelector('.studio-agent-text')).toBe(textarea);
+
+   // Clicking "点选标记" while To Agent is open switches directly into marking (does NOT dismiss!)
+   fireEvent.mouseDown(pickBtn);
+   fireEvent.click(pickBtn);
+   expect(pickBtn.getAttribute('aria-pressed')).toBe('true');
+   expect(document.querySelector('.studio-agent-pair')?.hasAttribute('data-sketch-panel')).toBe(true);
+   expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
+   expect(document.querySelector('.studio-agent-text')).toBe(textarea);
+
+   // Clicking "点选标记" a second time toggles marking OFF cleanly
+   fireEvent.mouseDown(pickBtn);
+   fireEvent.click(pickBtn);
+   expect(pickBtn.getAttribute('aria-pressed')).toBe('false');
+   expect(document.querySelector('.studio-agent-pair')?.hasAttribute('data-sketch-panel')).toBe(false);
+   expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
+   expect(document.querySelector('.studio-agent-text')).toBe(textarea);
+   expect(animate).not.toHaveBeenCalled();
   } finally { delete (HTMLElement.prototype as {animate?: unknown}).animate; }
  });
 
- it('uses progressive-disclosure compact toolbar without standalone undo/redo buttons and saves at the drawn moment', async () => {
+ it('surfaces progressive-disclosure drawing controls alongside tag colour, Range and Keep in the upper tray and saves at the drawn moment', async () => {
   const submitSketch = vi.fn(async (_note: AgentNote) => {});
   const onCancelSketch = vi.fn();
   render(<Harness submitSketch={submitSketch} onCancelSketch={onCancelSketch}/>);
   const bar = document.querySelector('.studio-agent-pair')!;
   expect(bar.getAttribute('data-mode')).toBe('marking');
-  expect(screen.getByRole('button', { name: '点选 / 框选' }).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByText(/画面可标记/)).toBeTruthy();
+  expect(document.querySelector('.studio-agent-point')?.getAttribute('aria-pressed')).toBe('true');
   // No standalone undo/redo buttons on the toolbar (unified Cmd/Ctrl+Z owns history).
   expect(screen.queryByRole('button', { name: '撤销笔迹' })).toBeNull();
   expect(screen.queryByRole('button', { name: '重做笔迹' })).toBeNull();
   // Colour and size collapse to single triggers, dimmed while pick tool is active.
   expect((screen.getByRole('button', { name: '画笔颜色' }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole('button', { name: '粗细：中' }) as HTMLButtonElement).disabled).toBe(true);
+  // Range and Keep are directly visible in the upper tray.
+  expect(screen.getByText('范围')).toBeTruthy();
+  expect(screen.getByText('保留')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Draw one stroke' }));
   expect(document.querySelector('.studio-agent-pair')).toBe(bar);
@@ -344,11 +369,7 @@ describe('AgentInput two-row marking bar', () => {
   expect((screen.getByRole('button', { name: '画笔颜色' }) as HTMLButtonElement).disabled).toBe(false);
   expect((screen.getByRole('button', { name: '粗细：中' }) as HTMLButtonElement).disabled).toBe(false);
 
-  // One marker is one kind: picking waits while the drawing is unsaved, and the note stays
-  // even if the tool is forced back to picking.
-  const pick = screen.getByRole('button', { name: '点选 / 框选' }) as HTMLButtonElement;
-  expect(pick.disabled).toBe(true);
-  expect(pick.title).toBe('先保存或放弃当前笔迹');
+  // Even if the tool is forced back to pick, the note stays right in the base row.
   fireEvent.click(screen.getByRole('button', { name: 'Force pick' }));
   expect(screen.getByRole('textbox', { name: 'AI 标记评论' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '画笔' }));
@@ -361,7 +382,7 @@ describe('AgentInput two-row marking bar', () => {
   expect(onCancelSketch).not.toHaveBeenCalled();
  });
 
- it('asks in the bar before discarding; Esc keeps drawing, Discard leaves', () => {
+ it('asks in the upper tray before discarding; Esc keeps drawing, Discard leaves', () => {
   const onCancelSketch = vi.fn();
   render(<Harness submitSketch={async () => {}} onCancelSketch={onCancelSketch}/>);
   fireEvent.click(screen.getByRole('button', { name: 'Draw one stroke' }));
@@ -371,7 +392,6 @@ describe('AgentInput two-row marking bar', () => {
   expect(strip.textContent).toContain('还有 1 处笔迹未保存');
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '继续编辑' }));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(document.querySelector('.studio-sketch-bottom')!.hasAttribute('inert')).toBe(true);
   expect(onCancelSketch).not.toHaveBeenCalled();
 
   // A second Esc answers "keep editing".
@@ -379,16 +399,20 @@ describe('AgentInput two-row marking bar', () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.getByRole('textbox', { name: 'AI 标记评论' })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: '退出标记' }));
+  // Clicking the fixed pick button again with unsaved strokes asks in the tray; Discard leaves.
+  fireEvent.click(document.querySelector('.studio-agent-point')!);
   fireEvent.click(screen.getByRole('button', { name: '放弃' }));
   expect(onCancelSketch).toHaveBeenCalledTimes(1);
   expect(document.querySelector('.studio-agent-pair')!.hasAttribute('data-sketch-panel')).toBe(false);
  });
 
- it('carries words typed into the bar into the sketch note', () => {
+ it('carries words typed into To Agent seamlessly into the sketch note without losing them', () => {
   render(<Harness submitSketch={async () => {}} onCancelSketch={() => {}} initiallyPointing={false}/>);
-  fireEvent.change(screen.getByRole('textbox', { name: '写给 Agent 的修改要求' }), { target: { value: '改成蓝色' } });
-  fireEvent.click(screen.getByRole('button', { name: /点选标记/ }));
+  const textarea = screen.getByRole('textbox', { name: '写给 Agent 的修改要求' }) as HTMLTextAreaElement;
+  fireEvent.change(textarea, { target: { value: '改成蓝色' } });
+  fireEvent.mouseDown(document.querySelector('.studio-agent-point')!);
+  fireEvent.click(document.querySelector('.studio-agent-point')!);
+  expect((screen.getByRole('textbox', { name: 'AI 标记评论' }) as HTMLTextAreaElement).value).toBe('改成蓝色');
   fireEvent.click(screen.getByRole('button', { name: 'Draw one stroke' }));
   expect((screen.getByRole('textbox', { name: 'AI 标记评论' }) as HTMLTextAreaElement).value).toBe('改成蓝色');
  });

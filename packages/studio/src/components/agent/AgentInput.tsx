@@ -3,8 +3,7 @@ import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSP
 import {Button} from '@motionharness/ui/button';
 import {Checkbox} from '@motionharness/ui/checkbox';
 import type {MarkerSketch,ProEditIntent} from '@motionharness/sdk';
-import {CornerDownLeft,SlidersHorizontal,Trash2} from 'lucide-react';
-import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
+import {CornerDownLeft,Trash2} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import type {MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
 import {savedMarkerAttachments} from '../../studio/marker-attachments.js';
@@ -19,7 +18,7 @@ import {MarkerOption} from '../markers/MarkerOption.js';
 import {MarkerSketchToolbar,PickReticleGlyph,SketchExitButton} from '../markers/MarkerSketchToolbar.js';
 import {ConfirmStrip} from '@motionharness/ui/confirm';
 import {Kbd} from '@motionharness/ui/kbd';
-import type {MarkerSketchController} from '../../studio/useMarkerSketch.js';
+import type {MarkerSketchController,MarkerSketchNotesSnapshot} from '../../studio/useMarkerSketch.js';
 import {useTimelineLink,draftMark} from './useTimelineLink.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
 import {useMarkerRangeEditor,type MarkerRangeEditor} from '../../studio/marker-range.js';
@@ -27,6 +26,11 @@ import {Input} from '@motionharness/ui/input';
 import {shortcutAria,shortcutKeyLabel,shortcutKeys,useStudioShortcutBindings} from '../../studio/shortcut-bindings.js';
 import {useStudioFeatures,type StudioCommentAuthor} from '../../studio/studio-features.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
+
+const NOOP_SUBSCRIBE = () => () => {};
+const EMPTY_NOTES_SNAPSHOT: MarkerSketchNotesSnapshot = { value: '', historyNonce: 0 };
+const GET_EMPTY_NOTES = () => EMPTY_NOTES_SNAPSHOT;
+const stagger = (index: number): CSSProperties => ({ '--stagger-i': index } as CSSProperties);
 
 /** Review comments: who wrote one, shown where the comment is read or edited. */
 export function CommentAuthor({author}:{author?:StudioCommentAuthor}){
@@ -67,12 +71,14 @@ type ComposerProps={
  access?:MarkerAttachmentAccess;
 };
 
+type NotesSetter = (next: string, options?: { discrete?: boolean; composing?: boolean; selection?: readonly [number, number]; prevSelection?: readonly [number, number] }) => void;
+
 /** Text, attachments and sending, shared by the row and the card on the picture. */
-export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number};externalValue?:{value:string;setValue(next:string,options?:{discrete?:boolean;composing?:boolean;selection?:readonly [number,number];prevSelection?:readonly [number,number]}):void}}){
+export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number};externalValue?:{value:string;setValue:NotesSetter}}){
  const {text}=useStudioI18n();
  const [internalValue,setInternalValue]=useState(initial?.notes??'');
  const value=externalValue?externalValue.value:internalValue;
- const setValue:(next:string,options?:{discrete?:boolean;composing?:boolean;selection?:readonly [number,number];prevSelection?:readonly [number,number]})=>void=externalValue?externalValue.setValue:(next:string)=>setInternalValue(next);
+ const setValue:NotesSetter=externalValue?externalValue.setValue:(next:string)=>setInternalValue(next);
  const range=useMarkerRangeEditor(rangeOptions?{...rangeOptions,duration:initial?.duration}:undefined);
  const [keep,setKeep]=useState(initial?.onResolve==='keep');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -87,20 +93,20 @@ export function useComposer({locked,submit,initial,editing=false,allowEmpty=fals
   if(locked||sending.current||!attachmentState.ready()||!editing&&!allowEmpty&&!notes&&!drafts.current.length||!range.validate())return;
   sending.current=true;
   setBusy(true);setError('');
-  try{await submit({notes,attachments:drafts.current,...(range.changedStart?{start:range.at}:{}),duration:range.duration,onResolve:keep?'keep':'delete'});if(!editing){setValue('',{discrete:true});attachmentState.reset();range.reset();setKeep(false);}}
+  try{await submit({notes,attachments:drafts.current,...(range.changedStart?{start:range.at}:{}),duration:range.duration,onResolve:keep?'keep':'delete'});if(!editing){setValue('',{discrete:true});setInternalValue('');attachmentState.reset();range.reset();setKeep(false);}}
   catch(cause){setError(text(cause instanceof Error?cause.message:String(cause)));}
   finally{sending.current=false;setBusy(false);}
  };
- const discard=()=>{setValue('',{discrete:true});attachmentState.reset();range.reset();setKeep(false);setError('');field.current?.blur();};
+ const discard=()=>{setValue('',{discrete:true});setInternalValue('');attachmentState.reset();range.reset();setKeep(false);setError('');field.current?.blur();};
  const remove=async(operation:()=>void|Promise<void>)=>{
   if(locked||sending.current||preparing)return;
   sending.current=true;setBusy(true);setError('');
   try{await operation();}catch(cause){setError(text(cause instanceof Error?cause.message:String(cause)));}
   finally{sending.current=false;setBusy(false);}
  };
- return {text,value,setValue,range:rangeOptions?range:undefined,ranged:range.enabled,setRanged:range.setRanged,keep,setKeep,attachments,setAttachments,drafts,preparing,attachmentState,busy,error:error||text(range.error),field,add,send,discard,remove,empty:!value&&!attachments.length&&!allowEmpty,editing};
+ return {text,value,internalValue,setInternalValue,setValue,range:rangeOptions?range:undefined,ranged:range.enabled,setRanged:range.setRanged,keep,setKeep,attachments,setAttachments,drafts,preparing,attachmentState,busy,error:error||text(range.error),field,add,send,discard,remove,empty:!value&&!attachments.length&&!allowEmpty,editing};
 }
-export type PointNoteComposer=Omit<ReturnType<typeof useComposer>,'add'|'send'|'remove'|'range'>&{
+export type PointNoteComposer=Omit<ReturnType<typeof useComposer>,'add'|'send'|'remove'|'range'|'internalValue'|'setInternalValue'>&{
  range?:MarkerRangeEditor;
  add(files:File[]):void|Promise<unknown>;
  send():Promise<unknown>;
@@ -263,238 +269,11 @@ const leaveEmpty=(composer:Composer,pending:PendingAnchor|undefined,cancel:()=>v
  if(pending&&composer.empty&&!composer.busy)cancel();
 };
 
-/** Persisted composer extras that survive undo-to-empty + redo inside one sketch session. */
-type SketchSessionDraft = {
- attachments: MarkerAttachmentDraft[];
- duration: number;
- onResolve: 'keep' | 'delete';
- proControls: ProControlKey[];
-};
-
-/** Top-row composer used while drawing a new sketch or editing an existing marker's sketch. */
-function SketchComposerRow({
- locked,
- sketch,
- upcoming,
- types,
- onTypeChange,
- access,
- timeLabel,
- currentTime,
- proSplit = false,
- sketchTime,
- carriedNotes = '',
- carriedAttachments = [],
- sessionDraftRef,
- onConsumeCarried,
- onSubmitSketch,
- onRequestExit,
-}: TypeProps & {
- locked: boolean;
- sketch: MarkerSketchController;
- upcoming: { number: number; color: string };
- access?: MarkerAttachmentAccess;
- timeLabel: ReactNode;
- currentTime: number;
- proSplit?: boolean;
- /** The moment the sketch was started on, already formatted. */
- sketchTime?: string;
- /** Words typed into the bar before marking began; consumed at most once per session. */
- carriedNotes?: string;
- carriedAttachments?: MarkerAttachmentDraft[];
- sessionDraftRef: { current: SketchSessionDraft | undefined };
- onConsumeCarried(): void;
- onSubmitSketch(note: AgentNote): Promise<void>;
- onRequestExit(): void;
-}) {
- const comments = Boolean(useStudioFeatures().comments);
- const editing = sketch.editingMarker;
- const isPro = proSplit || editing?.intent?.kind === 'pro-edit';
- const notesSnapshot = useSyncExternalStore(sketch.subscribeNotes, sketch.getNotesSnapshot);
- const [optionsOpen, setOptionsOpen] = useState(false);
- const [editColor, setEditColor] = useState(() => (editing ? markerColor(editing) : upcoming.color));
- const [proControls, setProControls] = useState<ProControlKey[]>(() =>
-  editing?.intent?.kind === 'pro-edit'
-   ? [...(editing.intent.controls ?? [])]
-   : [...(sessionDraftRef.current?.proControls ?? [])],
- );
- useEffect(() => {
-  setEditColor(editing ? markerColor(editing) : upcoming.color);
-  if (editing?.intent?.kind === 'pro-edit') setProControls([...(editing.intent.controls ?? [])]);
- }, [editing?.id, upcoming.color]);
- useEffect(() => {
-  if (!editing && carriedNotes) {
-   sketch.carryNotes(carriedNotes);
-   onConsumeCarried();
-  }
- }, []);
-
- const restored = !editing ? sessionDraftRef.current : undefined;
- const initial: AgentNote | undefined = editing
-  ? {
-     notes: editing.notes ?? '',
-     attachments: savedMarkerAttachments(editing.attachments),
-     duration: editing.start === undefined || editing.end === undefined ? 0 : editing.end - editing.start,
-     onResolve: editing.onResolve ?? 'keep',
-    }
-  : restored
-   ? { notes: notesSnapshot.value, attachments: restored.attachments, duration: restored.duration, onResolve: restored.onResolve }
-   : carriedNotes || carriedAttachments.length ? { notes: carriedNotes, attachments: carriedAttachments } : undefined;
-
- const composer = useComposer({
-  locked,
-  editing: Boolean(editing),
-  allowEmpty: true,
-  initial,
-  externalValue: { value: notesSnapshot.value, setValue: sketch.setNotes },
-  range: isPro
-   ? undefined
-   : editing
-    ? editing.start !== undefined ? { id: editing.id, start: editing.start } : undefined
-    : { start: sketch.startedAt ?? currentTime },
-  submit: async note => {
-   const items = sketch.finalizeItems();
-   const nextSketch = items.length ? { items } : undefined;
-   if (!editing && !nextSketch && !note.notes.trim() && !note.attachments.length) return;
-   await onSubmitSketch({
-    ...note,
-    color: editing ? editColor : upcoming.color,
-    sketch: nextSketch,
-    ...(isPro ? { proControls } : {}),
-   });
-   sessionDraftRef.current = undefined;
-  },
- });
-
- // Persist non-text composer options across temporary undo-to-empty -> redo cycles within the same sketch session.
- useEffect(() => {
-  if (editing) return;
-  sessionDraftRef.current = {
-   attachments: composer.drafts.current,
-   duration: composer.range?.duration ?? 0,
-   onResolve: composer.keep ? 'keep' : 'delete',
-   proControls,
-  };
- }, [editing, composer.attachments, composer.range?.duration, composer.keep, proControls]);
-
- const { text, attachments, setAttachments, drafts, busy, add } = composer;
- const saveLatest = useRef(composer.send); saveLatest.current = composer.send;
-
- // Allow pressing Enter right after finishing a stroke (even without clicking into the textarea).
- useEffect(() => {
-  const onKeyDown = (event: KeyboardEvent) => {
-   if (event.defaultPrevented || event.isComposing || event.key !== 'Enter' || event.shiftKey) return;
-   const target = event.target instanceof Element ? event.target : null;
-   if (target?.closest('.studio-sketch-text-editor,textarea,input,button,[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
-   if (!sketch.hasContent && !editing) return;
-   event.preventDefault();
-   void saveLatest.current();
-  };
-  window.addEventListener('keydown', onKeyDown);
-  return () => window.removeEventListener('keydown', onKeyDown);
- }, [sketch.hasContent, editing]);
-
- const number = editing?.number ?? upcoming.number;
- const activeColor = editing ? editColor : upcoming.color;
- const timed = editing ? editing.start !== undefined : true;
- const hasOptions = !isPro && (timed || !comments);
- const optionsActive = composer.ranged || (!comments && composer.keep);
-
- return <div
-  className="studio-sketch-composer"
-  data-marker-note-area=""
-  data-studio-draft={sketch.dirty || !composer.empty ? 'true' : undefined}
-  onDragOver={event => {
-   if (Array.from(event.dataTransfer.types).includes('Files')) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = locked ? 'none' : 'copy';
-   }
-  }}
-  onDrop={event => {
-   if (!event.dataTransfer.files.length || comments) return;
-   event.preventDefault();
-   void add(Array.from(event.dataTransfer.files));
-  }}
- >
-  <div className="studio-sketch-composer-main">
-   <span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={number} color={isPro ? 'var(--studio-orange)' : activeColor}/></span>
-   <div className="studio-agent-field">
-    {attachments.length > 0 && <MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index => setAttachments(drafts.current.filter((_, at) => at !== index))}/>}
-    <NoteField
-     composer={composer}
-     locked={locked}
-     sketchNotes
-     sketchHistory={{
-      sealNotesBurst: sketch.sealNotesBurst,
-      undo: sketch.undo,
-      redo: sketch.redo,
-      historyNonce: notesSnapshot.historyNonce,
-      selection: notesSnapshot.selection,
-     }}
-     onCancel={onRequestExit}
-     label={isPro ? '拆分需求' : comments ? '评论' : 'AI 标记评论'}
-     placeholder={text(isPro ? '补充拆分说明（可选），回车确认' : comments ? '补充说明（可选），回车发布' : '补充修改要求（可选），回车保存')}
-    />
-   </div>
-   <div className="studio-sketch-composer-side">
-    {!isPro && types && onTypeChange && <span className="studio-stagger-item" style={{ '--stagger-i': 1 } as CSSProperties}>
-     <MarkerTypePicker
-      color={activeColor}
-      types={types}
-      disabled={locked || busy}
-      onChange={next => { if (editing) setEditColor(next); else onTypeChange(next); }}
-      telemetry="markers.compose.type"
-     />
-    </span>}
-    <span className="studio-agent-time studio-stagger-item" style={{ '--stagger-i': 2 } as CSSProperties} title={sketchTime ? text('笔迹画在这一刻，保存时标记也落在这里') : undefined}>{sketchTime ? text('画于 {0}', [sketchTime]) : timeLabel}</span>
-    {hasOptions && <Popover open={optionsOpen && !locked} onOpenChange={setOptionsOpen}>
-     <PopoverTrigger asChild>
-      <Button
-       type="button"
-       variant="ghost"
-       size="icon-sm"
-       className="studio-sketch-tool-btn studio-sketch-options-btn studio-stagger-item"
-       style={{ '--stagger-i': 3 } as CSSProperties}
-       data-telemetry-id="markers.compose.options"
-       data-active={optionsActive || undefined}
-       data-open={optionsOpen || undefined}
-       aria-label={text('标记选项（范围与保留）')}
-       title={text('标记选项（范围与保留）')}
-       disabled={locked || busy}
-      >
-       <SlidersHorizontal size={14}/>
-       {optionsActive && <i className="studio-sketch-options-dot" aria-hidden="true"/>}
-      </Button>
-     </PopoverTrigger>
-     <PopoverContent side="top" align="end" sideOffset={10} className="studio-sketch-popover studio-sketch-options-popover" data-sketch-popover="options" data-mh-ui-glass="dense">
-      <NoteOptions composer={composer} locked={locked} timed={timed}/>
-     </PopoverContent>
-    </Popover>}
-    <span className="studio-sketch-composer-actions studio-stagger-item" style={{ '--stagger-i': 4 } as CSSProperties}>
-     <NoteActions
-      composer={composer}
-      locked={locked}
-      pro={isPro}
-      hideDelete
-      deleteLabel={editing ? '取消笔迹编辑' : '放弃标记'}
-      onDelete={onRequestExit}
-     />
-    </span>
-   </div>
-  </div>
-  {isPro && <ProControlOptions controls={proControls} onChange={setProControls} disabled={locked || busy}/>}
-  {!isPro && <NoteRange composer={composer} locked={locked}/>}
-  {(sketch.limitNotice || composer.error || composer.preparing || composer.attachmentState.error) && (
-   sketch.limitNotice && !composer.error && !composer.attachmentState.error
-    ? <p className="studio-agent-status" role="status">{text(sketch.limitNotice)}</p>
-    : <NoteStatus composer={composer} locked={locked}/>
-  )}
- </div>;
-}
-
-/** To Agent, under the picture: one glass bar holding the pick key and the note.
- * When Pick Marker (or Sketch Editing / Pro Split) is active, it becomes a stable
- * two-row panel: guidance or note composer on top, Pick/Box + Sketch toolbar below. */
+/** Unified To Agent dock under the picture:
+ * - Fixed base row: [点选标记 M] on the left (fixed size, never stretches or moves; click to toggle on/off),
+ *   and the text input + send slot on the right (always in place, never unmounts or jumps rows).
+ * - Upper floating tray: glides smoothly above the fixed bar on pure GPU transform/opacity for
+ *   To Agent options, Pick/Sketch tools & options, or unsaved discard confirmation. */
 export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPending,onActivate,submit,timeLabel,currentTime=0,access,showPointShortcut=true,upcoming,focusRequest,types,onTypeChange,sketch,sketchTime,proSplit=false,onSubmitSketch,onCancelSketch}:ComposerProps&TypeProps&{
  /** Changing the value focuses the row (a note started from the toolbar or a shortcut). */
  focusRequest?:number;
@@ -507,7 +286,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  showPointShortcut?:boolean;
  /** The number and colour the next marker will have. */
  upcoming:{number:number;color:string};
- /** Optional sketch controller enabling the two-row Pick + Draw toolbar. */
+ /** Optional sketch controller enabling the unified upper Pick + Draw tray. */
  sketch?:MarkerSketchController;
  /** When the sketch being drawn was started, formatted for display. */
  sketchTime?:string;
@@ -521,28 +300,13 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const pair=useRef<HTMLDivElement>(null);
  const own=pending&&pending.x===undefined&&!pending.timelineAnchor?pending:undefined;
  const shortcuts=useStudioShortcutBindings(),pointKey=shortcutKeyLabel(shortcutKeys('pointMarker',shortcuts)[0]);
- const composer=useComposer({locked,range:own?{start:own.time}:undefined,submit:async note=>{
-  // Release the initiating control before the busy render disables it: disabled
-  // controls do not consistently blur or report the lost focus to React.
-  const node=pair.current,active=node?.ownerDocument.activeElement;
-  if(active instanceof HTMLElement&&node?.contains(active))active.blur();
-  await submit(note);
-  setFocused(false);
- }}),{text,attachments,setAttachments,drafts,busy,empty,add}=composer;
- useEffect(()=>{if(focusRequest)focusNote(composer.field.current);},[focusRequest]);
- // A note for a place on the picture is written there; the row stays at rest.
- const elsewhere=Boolean(pending&&(pending.x!==undefined||pending.timelineAnchor));
- useEffect(()=>{composer.setKeep(false);composer.range?.reset();},[own?.number,own?.time]);
- const elsewhereText=text(comments?(pending?.timelineAnchor?'正在时间线上写评论':'正在画面上写评论'):(pending?.timelineAnchor?'正在时间线上写修改要求':'正在画面上写修改要求'));
- const state=own||focused||!empty?'open':'rest';
- // a moment with no place on the picture: its thread leaves from a lit dot under the bar
- useTimelineLink(Boolean(own)&&!locked,pair,draftMark,{under:true,delay:.08});
- const held=!pointing&&elsewhere;
 
- const sketchPanel=Boolean(sketch&&(pointing||sketch.editingMarker||proSplit));
- // Whatever is drawn is this note's: the note row shows as long as anything is.
- const showSketchComposer=Boolean(sketchPanel&&sketch&&(sketch.editingMarker||sketch.hasContent));
- const mode=!sketchPanel||!sketch?'note':sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
+ const editing=sketch?.editingMarker;
+ const sketchPanel=Boolean(sketch&&(pointing||editing||proSplit));
+ const isPro=Boolean(sketchPanel&&(proSplit||editing?.intent?.kind==='pro-edit'));
+ const notesSnapshot=useSyncExternalStore(sketch?.subscribeNotes??NOOP_SUBSCRIBE,sketch?.getNotesSnapshot??GET_EMPTY_NOTES);
+ const [editColor,setEditColor]=useState(()=>(editing?markerColor(editing):upcoming.color));
+ const [proControls,setProControls]=useState<ProControlKey[]>(()=>editing?.intent?.kind==='pro-edit'?[...(editing.intent.controls??[])]:[]);
 
  const doExitSketch=()=>{
   if(onCancelSketch)onCancelSketch();
@@ -552,153 +316,310 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   if(sketch?.textEditor){sketch.cancelText();return;}
   sketch?.requestExit(doExitSketch);
  };
- // Words and files put into the bar move into the sketch's note; once that note is saved they are spent.
- const submitSketch=onSubmitSketch&&(async(note:AgentNote)=>{
-  const carried=Boolean(sketch&&!sketch.editingMarker&&(composer.value||composer.drafts.current.length));
-  await onSubmitSketch(note);
-  if(!carried)return;
-  composer.setValue('');composer.setAttachments([]);
-  if(own)onCancelPending();
+
+ const rangeConfig=sketchPanel
+  ?(isPro?undefined:editing?(editing.start!==undefined?{id:editing.id,start:editing.start}:undefined):{start:sketch?.startedAt??currentTime})
+  :(own?{start:own.time}:undefined);
+
+ const composer=useComposer({
+  locked,
+  editing:Boolean(editing),
+  allowEmpty:Boolean(sketchPanel&&(editing||sketch?.hasContent)),
+  range:rangeConfig,
+  externalValue:sketchPanel&&sketch?{value:notesSnapshot.value,setValue:sketch.setNotes}:undefined,
+  submit:async note=>{
+   const node=pair.current,active=node?.ownerDocument.activeElement;
+   if(active instanceof HTMLElement&&node?.contains(active))active.blur();
+   if(sketchPanel&&sketch&&onSubmitSketch){
+    const items=sketch.finalizeItems();
+    const nextSketch=items.length?{items}:undefined;
+    if(!editing&&!nextSketch&&!note.notes.trim()&&!note.attachments.length)return;
+    await onSubmitSketch({
+     ...note,
+     color:editing?editColor:upcoming.color,
+     sketch:nextSketch,
+     ...(isPro?{proControls}:{}),
+    });
+    if(own)onCancelPending();
+    setFocused(false);
+    return;
+   }
+   await submit(note);
+   setFocused(false);
+  },
  });
+ const {text,attachments,setAttachments,drafts,busy,empty,add}=composer;
 
- // Track mode transitions without replacing the outer bar DOM node (so useTimelineLink keeps its anchor)
- // and without mutating layout width/height on the backdrop-filtered bar.
- const prevModeRef = useRef(mode);
- const [settledFromSketch, setSettledFromSketch] = useState(false);
- const carriedConsumedRef = useRef(false);
- const sessionDraftRef = useRef<SketchSessionDraft | undefined>(undefined);
- useLayoutEffect(() => {
-  if (prevModeRef.current !== 'note' && mode === 'note') {
-   setSettledFromSketch(true);
-   carriedConsumedRef.current = false;
-   sessionDraftRef.current = undefined;
-  } else if (mode !== 'note') {
-   setSettledFromSketch(false);
+ // Sync existing marker fields when entering edit-sketch mode.
+ const prevEditingId=useRef<string|undefined>(undefined);
+ useEffect(()=>{
+  setEditColor(editing?markerColor(editing):upcoming.color);
+  if(editing&&editing.id!==prevEditingId.current){
+   setProControls(editing.intent?.kind==='pro-edit'?[...(editing.intent.controls??[])]:[]);
+   composer.setKeep((editing.onResolve??'keep')==='keep');
+   setAttachments(savedMarkerAttachments(editing.attachments));
+  }else if(!editing&&prevEditingId.current){
+   setProControls([]);
+   composer.setKeep(false);
+   setAttachments([]);
   }
-  prevModeRef.current = mode;
- }, [mode]);
+  prevEditingId.current=editing?.id;
+ },[editing?.id,upcoming.color]);
 
- // Handle Escape globally while the two-row marking/sketch panel is active.
+ // Carry any text already typed in the idle To Agent bar into the sketch chronological stack once on entry.
+ const prevSketchPanel=useRef(sketchPanel);
+ useLayoutEffect(()=>{
+  if(sketchPanel&&!prevSketchPanel.current&&sketch&&!editing){
+   if(composer.internalValue){
+    sketch.carryNotes(composer.internalValue);
+    composer.setInternalValue('');
+   }
+  }else if(!sketchPanel&&prevSketchPanel.current){
+   setProControls([]);
+   composer.setKeep(false);
+   composer.range?.reset();
+   composer.attachmentState.reset();
+  }
+  prevSketchPanel.current=sketchPanel;
+ },[sketchPanel,editing]);
+
+ useEffect(()=>{if(focusRequest)focusNote(composer.field.current);},[focusRequest]);
+ // A note for a place on the picture is written there; the row stays at rest.
+ const elsewhere=Boolean(pending&&(pending.x!==undefined||pending.timelineAnchor));
+ useEffect(()=>{if(!sketchPanel){composer.setKeep(false);composer.range?.reset();}},[own?.number,own?.time,sketchPanel]);
+ const elsewhereText=text(comments?(pending?.timelineAnchor?'正在时间线上写评论':'正在画面上写评论'):(pending?.timelineAnchor?'正在时间线上写修改要求':'正在画面上写修改要求'));
+ const noteOpen=Boolean(!sketchPanel&&(own||focused||!empty));
+ const held=!sketchPanel&&elsewhere;
+
+ // Whatever is drawn or typed belongs to this note.
+ const showSketchComposer=Boolean(sketchPanel&&sketch&&(editing||sketch.hasContent));
+ const mode=!sketchPanel||!sketch?(noteOpen?'open':'note'):sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
+ const trayOpen=Boolean(sketchPanel||noteOpen);
+ const activeTrayKind:'confirm'|'sketch'|'note'|undefined=sketchPanel?(sketch?.exitRequest?'confirm':'sketch'):noteOpen?'note':undefined;
+ // Keep the last rendered tray kind alive during its 180ms GPU close transition so folding down is silky.
+ const [renderedTray,setRenderedTray]=useState<'confirm'|'sketch'|'note'|undefined>(activeTrayKind);
+ useLayoutEffect(()=>{if(activeTrayKind)setRenderedTray(activeTrayKind);},[activeTrayKind]);
+
+ // a moment with no place on the picture: its thread leaves from a lit dot under the bar
+ useTimelineLink(Boolean(own)&&!locked&&!sketchPanel,pair,draftMark,{under:true,delay:.08});
+
+ // Allow pressing Enter right after finishing a stroke (even without clicking into the textarea).
+ const saveLatest=useRef(composer.send); saveLatest.current=composer.send;
+ useEffect(()=>{
+  if(!sketchPanel||!sketch)return;
+  const onKeyDown=(event:KeyboardEvent)=>{
+   if(event.defaultPrevented||event.isComposing||event.key!=='Enter'||event.shiftKey)return;
+   const target=event.target instanceof Element?event.target:null;
+   if(target?.closest('.studio-sketch-text-editor,textarea,input,button,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
+   if(!sketch.hasContent&&!editing)return;
+   event.preventDefault();
+   void saveLatest.current();
+  };
+  window.addEventListener('keydown',onKeyDown);
+  return()=>window.removeEventListener('keydown',onKeyDown);
+ },[sketchPanel,sketch?.hasContent,editing]);
+
+ // Handle Escape globally while the marking/sketch tray is active.
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
   const onKeyDown=(event:KeyboardEvent)=>{
    if(event.defaultPrevented||event.key!=='Escape')return;
    if(sketch.exitRequest){event.preventDefault();event.stopPropagation();sketch.resolveExit(false);return;}
-   // Let any open tool/colour/size/options popover consume Escape first.
+   // Let any open tool/colour/size popover consume Escape first.
    if(pair.current?.ownerDocument.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
    const target=event.target instanceof Element?event.target:null;
    if(target?.closest('.studio-sketch-text-editor,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
-   if(elsewhere&&sketch.tool==='pick'&&!sketch.editingMarker)return;
+   if(elsewhere&&sketch.tool==='pick'&&!editing)return;
    event.preventDefault();
    event.stopPropagation();
    requestExitSketch();
   };
   window.addEventListener('keydown',onKeyDown,true);
   return()=>window.removeEventListener('keydown',onKeyDown,true);
- },[sketchPanel,sketch?.dirty,sketch?.tool,sketch?.editingMarker,sketch?.textEditor,sketch?.exitRequest,elsewhere]);
+ },[sketchPanel,sketch?.dirty,sketch?.tool,editing,sketch?.textEditor,sketch?.exitRequest,elsewhere]);
 
  const writeHere=(event:React.MouseEvent<HTMLDivElement>)=>{
-  if(event.button!==0||locked||pointing||elsewhere||sketchPanel)return;
-  if((event.target as Element).closest('.studio-agent-point-bubble,button,a,input,textarea,select,label,[role="button"],[role="radio"],[contenteditable="true"]'))return;
+  if(event.button!==0||locked||elsewhere)return;
+  if((event.target as Element).closest('.studio-agent-point,button,a,input,textarea,select,label,[role="button"],[role="radio"],[contenteditable="true"]'))return;
   const node=composer.field.current;if(!node||node.disabled)return;
   event.preventDefault();
   if(node.ownerDocument.activeElement===node)return;
   node.focus();const end=node.value.length;node.setSelectionRange(end,end);
  };
 
- if(sketchPanel&&sketch){
-  const drawHint=sketch.tool==='text'
-   ?<><strong>{text('点击画面')}</strong>{text('输入标注文字，按 ')}<Kbd tone="accent">Enter</Kbd>{text(' 确认文字，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
-   :sketch.tool==='eraser'
-    ?<><strong>{text('点击或划过')}</strong>{text('笔迹即可擦除，支持 ')}<Kbd tone="accent">⌘Z</Kbd>{text(' 撤销，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
-    :sketch.tool==='line'||sketch.tool==='arrow'||sketch.tool==='rect'||sketch.tool==='ellipse'
-     ?<><strong>{text('按住拖动')}</strong>{text('绘制，按住 ')}<Kbd tone="accent">Shift</Kbd>{text(' 对齐比例，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
-     :<><strong>{text('按住拖动')}</strong>{text('在画面上绘制，可随时换色叠加多笔，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
-  const pickHint=proSplit
-   ?<><strong>{text('点击')}</strong>{text('或')}<strong>{text('框选')}</strong>{text('画面选择拆分内容，或切换右侧工具写画圈选，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
-   :<><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
+ const activeNumber=sketchPanel?(editing?.number??upcoming.number):own?.number;
+ const activeTagColor=sketchPanel?(editing?editColor:upcoming.color):(own?.color??upcoming.color);
+ const activeBadgeColor=isPro?'var(--studio-orange)':activeTagColor;
+ const timed=editing?editing.start!==undefined:true;
+ const strokes=sketch?(sketch.items.length+(sketch.textEditor?.text.trim()?1:0)):0;
+ const canSend=Boolean(!locked&&!busy&&!composer.preparing&&!composer.attachmentState.hasFailed&&(editing||(sketchPanel?(Boolean(sketch?.hasContent)||Boolean(composer.value.trim())||attachments.length>0):!empty)));
+ const saveLabel=isPro?'确定拆分选择':comments?'发布评论':'保存为 AI 标记';
 
-  const strokes=sketch.items.length+(sketch.textEditor?.text.trim()?1:0);
-  const hintKey=elsewhere&&sketch.tool==='pick'?'elsewhere':sketch.tool;
-  return <div ref={pair} className="studio-agent-pair studio-agent-pair-sketch" data-mh-ui-glass="default" data-pointing="" data-sketch-panel="" data-mode={mode} data-sketch-composing={showSketchComposer||undefined}>
-   <div className="studio-sketch-top">
-    <div className="studio-sketch-slot" data-covered={sketch.exitRequest||undefined} inert={sketch.exitRequest||undefined}>
-     {showSketchComposer&&submitSketch
-      ?<SketchComposerRow
-        key={sketch.editingMarker?.id??'new-sketch'}
-        locked={locked}
-        sketch={sketch}
-        upcoming={upcoming}
-        types={types}
-        onTypeChange={onTypeChange}
-        access={access}
-        timeLabel={timeLabel}
-        currentTime={currentTime}
-        proSplit={proSplit}
-        sketchTime={sketchTime}
-        carriedNotes={carriedConsumedRef.current?'':composer.value}
-        carriedAttachments={carriedConsumedRef.current?[]:composer.drafts.current}
-        sessionDraftRef={sessionDraftRef}
-        onConsumeCarried={()=>{carriedConsumedRef.current=true;}}
-        onSubmitSketch={submitSketch}
-        onRequestExit={requestExitSketch}
-       />
-      :<div key={hintKey} className="studio-sketch-hint-bar" role="status">
-        <PickReticleGlyph className="studio-sketch-hint-glyph"/>
-        {elsewhere&&sketch.tool==='pick'
-         ?<span className="studio-agent-point-hint">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>
-         :<span className="studio-agent-point-hint studio-agent-point-guide">{sketch.tool==='pick'?pickHint:drawHint}</span>}
-       </div>}
-    </div>
-    {sketch.exitRequest&&<ConfirmStrip
+ const inputPlaceholder=sketchPanel
+  ?(isPro?text('补充拆分说明（可选），回车确认')
+   :sketch?.tool==='pick'&&!sketch.hasContent&&!editing
+    ?text(comments?'点击/框选画面，或写下评论，回车发布':'点击/框选画面，或用上方工具写画，也可直接输入…')
+    :sketch?.tool==='text'
+     ?text('点击画面输入文字，或在此补充要求（回车保存）')
+     :sketch?.tool==='eraser'
+      ?text('点击或划过笔迹擦除（⌘Z 撤销），或在此补充要求')
+      :text(comments?'补充说明（可选），回车发布':'补充修改要求（可选），回车保存'))
+  :(comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布')):(own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方')));
+
+ const trayContent=renderedTray==='confirm'&&sketch
+  ?<div className="studio-agent-tray-row studio-agent-tray-confirm">
+    <ConfirmStrip
      className="studio-sketch-confirm"
-     message={sketch.editingMarker?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的笔迹，继续将清空')}
+     message={editing?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的笔迹，继续将清空')}
      cancelLabel={text('继续编辑')}
      confirmLabel={text('放弃')}
      cancelTelemetryId="markers.sketch.discard.keep"
      confirmTelemetryId="markers.sketch.discard.confirm"
      onCancel={()=>sketch.resolveExit(false)}
      onConfirm={()=>sketch.resolveExit(true)}
-    />}
-    <SketchExitButton locked={locked||sketch.exitRequest} onExit={requestExitSketch}/>
+    />
    </div>
-   <div className="studio-sketch-bottom" inert={sketch.exitRequest||undefined}>
-    <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!sketch.editingMarker}/>
-   </div>
-  </div>;
- }
+  :renderedTray==='sketch'&&sketch
+   ?<>
+    {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
+    <div key="tray-sketch" className="studio-agent-tray-row studio-agent-tray-sketch" data-marker-note-area="" data-studio-draft={sketch.dirty||!composer.empty?'true':undefined}>
+     <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!editing}/>
+     <div className="studio-agent-tray-meta">
+      {!isPro&&types&&onTypeChange&&<span className="studio-stagger-item" style={stagger(4)}>
+       <MarkerTypePicker
+        color={activeTagColor}
+        types={types}
+        disabled={locked||busy}
+        onChange={next=>{if(editing)setEditColor(next);else onTypeChange(next);}}
+        telemetry="markers.compose.type"
+       />
+      </span>}
+      {!isPro&&<span className="studio-stagger-item" style={stagger(4)}><NoteOptions composer={composer} locked={locked} timed={timed}/></span>}
+      <span className="studio-agent-time studio-stagger-item" style={stagger(5)} title={sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>{sketchTime?text('画于 {0}',[sketchTime]):timeLabel}</span>
+      {!comments&&<span className="studio-stagger-item" style={stagger(5)}><MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)} label={isPro?text('选择拆分参考附件'):undefined}/></span>}
+      <SketchExitButton locked={locked} onExit={requestExitSketch}/>
+     </div>
+    </div>
+    {isPro&&<div className="studio-agent-tray-sub"><ProControlOptions controls={proControls} onChange={setProControls} disabled={locked||busy}/></div>}
+    {!isPro&&composer.ranged&&<div className="studio-agent-tray-sub"><NoteRange composer={composer} locked={locked}/></div>}
+    {(sketch.limitNotice||composer.error||composer.preparing||composer.attachmentState.error)&&(
+     sketch.limitNotice&&!composer.error&&!composer.attachmentState.error
+      ?<p className="studio-agent-status" role="status">{text(sketch.limitNotice)}</p>
+      :<NoteStatus composer={composer} locked={locked}/>
+    )}
+   </>
+  :renderedTray==='note'
+   ?<>
+    {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
+    <div key="tray-note" className="studio-agent-tray-row studio-agent-tray-note">
+     <div className="studio-agent-tray-meta-left">
+      {own&&types&&onTypeChange&&<span className="studio-stagger-item" style={stagger(0)}><MarkerTypePicker color={own.color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/></span>}
+      <span className="studio-agent-time studio-stagger-item" style={stagger(1)}>{timeLabel}</span>
+     </div>
+     <div className="studio-agent-tray-meta">
+      {own&&<span className="studio-stagger-item" style={stagger(2)}><NoteOptions composer={composer} locked={locked}/></span>}
+      {!comments&&<span className="studio-stagger-item" style={stagger(3)}><MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)}/></span>}
+      <span className="studio-stagger-item" style={stagger(4)}>
+       <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id="markers.compose.delete" aria-label={text(comments?'删除评论':'删除 AI 标记')} title={text(comments?'删除评论':'删除 AI 标记')}
+        disabled={locked||busy||composer.preparing} onClick={()=>void composer.remove(()=>{onCancelPending();composer.discard();setFocused(false);})}><Trash2/></Button>
+      </span>
+     </div>
+    </div>
+    {own&&composer.ranged&&<div className="studio-agent-tray-sub"><NoteRange composer={composer} locked={locked}/></div>}
+    <NoteStatus composer={composer} locked={locked}/>
+   </>
+  :null;
 
- return <div ref={pair} className="studio-agent-pair" data-mh-ui-glass="default" data-state={state} data-pointing={pointing||held||undefined} data-settled-from-sketch={settledFromSketch||undefined} onAnimationEnd={event=>{if(event.target===event.currentTarget)setSettledFromSketch(false);}} onMouseDown={writeHere}>
-  {/* Picking widens this key over the note bubble; writing widens the note over the key. */}
-  <div className="studio-agent-point-bubble">
-   <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-quick-start-anchor="pick" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
-    disabled={locked} aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
-    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={()=>onPointingChange(!pointing)}>
-    <PickReticleGlyph className="studio-agent-point-glyph"/>
-    {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></span>
-     :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>
-     :<><span>{text('点选标记')}</span>{showPointShortcut&&<Kbd>{pointKey}</Kbd>}</>}
-   </Button>
+ return <div
+  ref={pair}
+  className="studio-agent-pair"
+  data-mh-ui-glass="default"
+  data-state={trayOpen?'open':'rest'}
+  data-pointing={sketchPanel||held||undefined}
+  data-sketch-panel={sketchPanel||undefined}
+  data-mode={mode}
+  data-sketch-composing={showSketchComposer||undefined}
+  onBlur={event=>{if(!sketchPanel)leaveEmpty(composer,own,onCancelPending)(event);}}
+  onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
+  onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!sketchPanel&&!own)onActivate();void add(Array.from(event.dataTransfer.files));}}
+ >
+  {/* Upper floating tray: glides out smoothly above the fixed base bar without changing base height or width. */}
+  <div
+   className="studio-agent-tray"
+   data-mh-ui-glass="default"
+   data-open={trayOpen||undefined}
+   data-tray-kind={renderedTray}
+   inert={!trayOpen||undefined}
+   onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
+  >
+   {trayContent}
   </div>
-  <div className="studio-agent-input" data-quick-start-anchor="write" data-state={state} data-pending={own?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}
-   onBlur={leaveEmpty(composer,own,onCancelPending)}
-   onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
-   onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!own)onActivate();void add(Array.from(event.dataTransfer.files));}}>
-   <span className="studio-agent-to" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>
-   {own&&<span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={own.number} color={own.color}/></span>}
-   <div className="studio-agent-field" data-rest-hint={own||elsewhere?undefined:text(comments?'写评论':'写下要改的地方')}>
-    {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
-    {!elsewhere&&<NoteField composer={composer} locked={locked} onCancel={onCancelPending}
-     placeholder={comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布 · 先按「点选标记」可以指到画面上')):own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方，回车保存 · 先按「点选标记」可以指到画面上')}
-     onFocus={()=>{setFocused(true);if(!own&&!locked)onActivate();}} onBlur={()=>setFocused(false)}/>}
-    {elsewhere&&<span className="studio-agent-elsewhere">{elsewhereText}</span>}
-    <i className="studio-agent-caret" data-agent-caret="" data-hidden={!empty||focused||elsewhere||undefined} aria-hidden="true"/>
+
+  {/* Fixed base row: [点选标记 M] stays locked in size & position; right side is always the text input. */}
+  <div className="studio-agent-base" onMouseDown={writeHere}>
+   <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    className="studio-agent-point"
+    data-quick-start-anchor="pick"
+    data-mh-ui-glass="edge"
+    data-telemetry-id="markers.point"
+    aria-pressed={sketchPanel||pointing}
+    data-held={held||undefined}
+    disabled={locked}
+    aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
+    title={sketchPanel?text('点击关闭点选标记（Esc）'):showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')}
+    onMouseDown={event=>{
+     // Prevent active textarea blur from firing leaveEmpty before this button's click runs.
+     event.preventDefault();
+    }}
+    onClick={()=>{
+     if(sketchPanel)requestExitSketch();
+     else onPointingChange(!pointing);
+    }}
+   >
+    <PickReticleGlyph className="studio-agent-point-glyph"/>
+    <span>{text('点选标记')}</span>
+    {showPointShortcut&&<Kbd>{pointKey}</Kbd>}
+   </Button>
+
+   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={trayOpen?'open':'rest'} data-pending={own||sketchPanel?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}>
+    {!trayOpen&&!elsewhere&&<span className="studio-agent-to" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>}
+    {trayOpen&&!elsewhere&&activeNumber!==undefined&&<span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={activeNumber} color={activeBadgeColor}/></span>}
+    <div className="studio-agent-field" data-rest-hint={!trayOpen&&!elsewhere?text(comments?'写评论':'写下要改的地方'):undefined}>
+     {!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<NoteField
+      composer={composer}
+      locked={locked}
+      sketchNotes={sketchPanel}
+      sketchHistory={sketchPanel&&sketch?{
+       sealNotesBurst:sketch.sealNotesBurst,
+       undo:sketch.undo,
+       redo:sketch.redo,
+       historyNonce:notesSnapshot.historyNonce,
+       selection:notesSnapshot.selection,
+      }:undefined}
+      label={sketchPanel?(isPro?'拆分需求':comments?'评论':'AI 标记评论'):'写给 Agent 的修改要求'}
+      placeholder={inputPlaceholder}
+      onCancel={sketchPanel?requestExitSketch:onCancelPending}
+      onFocus={()=>{setFocused(true);if(!sketchPanel&&!own&&!locked)onActivate();}}
+      onBlur={()=>setFocused(false)}
+     />}
+     {elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing)&&<span className="studio-agent-elsewhere">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>}
+     <i className="studio-agent-caret" data-agent-caret="" data-hidden={trayOpen||!empty||focused||elsewhere||undefined} aria-hidden="true"/>
+    </div>
+    {trayOpen&&!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<Button
+     type="button"
+     size="icon"
+     className="studio-agent-send studio-stagger-item"
+     style={stagger(0)}
+     data-telemetry-id={isPro?'pro.save-choice':'markers.compose.save'}
+     aria-label={text(saveLabel)}
+     title={text(isPro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
+     disabled={!canSend}
+     onClick={()=>void composer.send()}
+    ><CornerDownLeft/></Button>}
    </div>
-   {own&&types&&onTypeChange&&<MarkerTypePicker color={own.color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/>}
-   <div className="studio-agent-timing"><span className="studio-agent-time">{timeLabel}</span>{own&&<NoteOptions composer={composer} locked={locked}/>}</div>
-   {!elsewhere&&<NoteActions composer={composer} locked={locked} onDelete={()=>{onCancelPending();composer.discard();}}/>}
-   {own&&<NoteRange composer={composer} locked={locked}/>}
-   <NoteStatus composer={composer} locked={locked}/>
   </div>
  </div>;
 }

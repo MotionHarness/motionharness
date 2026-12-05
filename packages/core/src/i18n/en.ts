@@ -3459,4 +3459,11 @@ export default {
   "标记选项（范围与保留）": "Marker options (range and keep)",
   "绘制，按住 ": " to draw, hold ",
   " 对齐比例，": " to snap angle or aspect, ",
+  "点击关闭点选标记（Esc）": "Click to close Pick Marker (Esc)",
+  "画笔（再点切回点选/框选）": "Pen (click again to return to Pick/Box)",
+  "点选": "Pick",
+  "点击/框选画面，或用上方工具写画，也可直接输入…": "Click or drag on canvas, use tools above, or type a note…",
+  "点击/框选画面，或写下评论，回车发布": "Click or drag on canvas, or write a comment (Enter to post)",
+  "点击画面输入文字，或在此补充要求（回车保存）": "Click canvas to place text, or add a note here (Enter to save)",
+  "点击或划过笔迹擦除（⌘Z 撤销），或在此补充要求": "Click or drag strokes to erase (⌘Z to undo), or add a note here",
 } as const;
