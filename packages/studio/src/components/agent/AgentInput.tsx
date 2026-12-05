@@ -181,12 +181,12 @@ type ComposerProps={
 type NotesSetter = (next: string, options?: { discrete?: boolean; composing?: boolean; selection?: readonly [number, number]; prevSelection?: readonly [number, number] }) => void;
 
 /** Text, attachments and sending, shared by the row and the card on the picture. */
-export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number};externalValue?:{value:string;setValue:NotesSetter}}){
+export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number;duration?:number};externalValue?:{value:string;setValue:NotesSetter}}){
  const {text}=useStudioI18n();
  const [internalValue,setInternalValue]=useState(initial?.notes??'');
  const value=externalValue?externalValue.value:internalValue;
  const setValue:NotesSetter=externalValue?externalValue.setValue:(next:string)=>setInternalValue(next);
- const range=useMarkerRangeEditor(rangeOptions?{...rangeOptions,duration:initial?.duration}:undefined);
+ const range=useMarkerRangeEditor(rangeOptions?{...rangeOptions,duration:rangeOptions.duration??initial?.duration}:undefined);
  const [keep,setKeep]=useState(initial?.onResolve==='keep');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const attachmentState=useMarkerAttachments({initial:initial?.attachments,disabled:locked||busy});
