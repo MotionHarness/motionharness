@@ -155,6 +155,7 @@
  /* the site's prompt head: a lit dot before the address */
  .studio-agent-to::before{content:"";width:6px;height:6px;margin-right:9px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
  .studio-agent-field{position:relative;flex:1 1 0;min-width:0;align-self:center;display:flex;flex-direction:column;gap:6px;transition:padding-left .24s cubic-bezier(.16,1,.3,1)}
+ .studio-agent-field-input{position:relative;display:flex;align-items:center;min-width:0}
  .studio-agent-input[data-state="rest"]:not([data-elsewhere]) .studio-agent-field{padding-left:var(--agent-to-w,86px)}
  .studio-agent-text{
   width:100%;min-height:24px;max-height:92px;padding:2px 0;resize:none;overflow-y:auto;border:0;outline:0;background:transparent;

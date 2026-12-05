@@ -356,14 +356,16 @@ export function PointNoteBody({composer,number,color,types,onTypeChange,locked,o
     </span>
    </div>
   </div>
-  {attachments.length>0&&<div className="studio-point-note-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
   <div className="studio-point-note-main">
    {number!==undefined&&(types&&onTypeChange&&!pro
     ?<MarkerTypePicker number={number} color={color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/>
     :<span className="studio-agent-draft studio-tag-chip" aria-hidden="true"><MarkerCard size="lane" number={number} color={color}/></span>)}
    <div className="studio-agent-field" data-animated-ph="">
-    <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':comments?'评论':'AI 标记评论'} placeholder={pointPlaceholder}/>
-    <AnimatedPlaceholder text={pointPlaceholder} visible={!composer.value} animateOnMount delayMs={220}/>
+    {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
+    <div className="studio-agent-field-input">
+     <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':comments?'评论':'AI 标记评论'} placeholder={pointPlaceholder}/>
+     <AnimatedPlaceholder text={pointPlaceholder} visible={!composer.value} animateOnMount delayMs={220}/>
+    </div>
    </div>
    <span className="studio-agent-end-actions">
     {!comments&&<span className="studio-end-reveal" style={stagger(0)}><MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/></span>}
@@ -724,7 +726,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
  >
   {/* Single persistent TO AGENT badge: glides smoothly via GPU transform from Row 2 up into Row 1 on open. */}
-  <span className="studio-agent-to studio-agent-to-glide" data-pos={toAgentPos} aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>
+  <span className="studio-agent-to studio-agent-to-glide" data-pos={toAgentPos} aria-hidden="true" onMouseDown={writeHere}>{comments?'COMMENT':'TO AGENT'}</span>
 
   {/* Row 1 (inside the SAME expanding glass box): smoothly expands upward via grid-template-rows 0fr -> 1fr. */}
   <div className="studio-agent-expand" data-open={trayOpen||undefined} data-already-open={alreadyOpen||undefined} data-tray-kind={displayTray} inert={!trayOpen||undefined}>
