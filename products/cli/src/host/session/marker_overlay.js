@@ -41,6 +41,17 @@
           ctx.lineTo(last[0] * ratio, last[1] * ratio);
           ctx.stroke();
         }
+      } else if (item.kind === 'line') {
+        const lw = Math.max(1.25, item.strokeWidth * ratio);
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = lw;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = Math.max(2, lw * 0.6);
+        ctx.shadowOffsetY = Math.max(0.5, lw * 0.15);
+        ctx.beginPath();
+        ctx.moveTo(item.from[0] * ratio, item.from[1] * ratio);
+        ctx.lineTo(item.to[0] * ratio, item.to[1] * ratio);
+        ctx.stroke();
       } else if (item.kind === 'arrow') {
         const lw = Math.max(1.25, item.strokeWidth * ratio);
         const fx = item.from[0] * ratio, fy = item.from[1] * ratio;

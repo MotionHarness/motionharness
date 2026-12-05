@@ -682,7 +682,7 @@ function StudioView({
   const hasDraft = useRef(false);
   hasDraft.current = Boolean(parameterDraftRef.current || curveDraftRef.current || drafting || timingPreview);
   const pendingMarkerInput = useRef<() => boolean>(() => false);
-  const sketchUndoRef = useRef<{ undo(): void; redo(): void; hasDraft(): boolean }>({ undo() {}, redo() {}, hasDraft: () => false });
+  const sketchUndoRef = useRef<{ undo(): boolean; redo(): boolean; hasDraft(): boolean }>({ undo: () => false, redo: () => false, hasDraft: () => false });
   const hasPendingMarker = () => pendingMarkerInput.current() ||
     Boolean(studioScope.root.current?.ownerDocument.querySelector('[data-studio-draft="true"]'));
   const prepareProjectAction = async (forUpdate = false) => {
@@ -1272,7 +1272,7 @@ function StudioView({
   sketchUndoRef.current = {
     undo: markerSketch.undo,
     redo: markerSketch.redo,
-    hasDraft: () => Boolean(agentDraft || quick || markerSketch.editingMarker || markerSketch.dirty || (aiMarkerActive && markerSketch.tool !== 'pick') || markerEditor),
+    hasDraft: () => Boolean(agentDraft || quick || markerSketch.editingMarker || markerSketch.dirty || markerEditor),
   };
   const saveMarkerPending=async()=>{if(!await saveMarkerDetails())return false;try{await markerNotes.flush();return true;}catch(error){setError(String(error));return false;}};
   openMarkerPort.current=(id,anchor,mode='pin')=>{

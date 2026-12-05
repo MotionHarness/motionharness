@@ -114,6 +114,15 @@ export function sketchItemBounds(item: MarkerSketchItem): { minX: number; minY: 
   }
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
  }
+ if (item.kind === 'line') {
+  const pad = item.strokeWidth / 2;
+  return {
+   minX: Math.min(item.from[0], item.to[0]) - pad,
+   minY: Math.min(item.from[1], item.to[1]) - pad,
+   maxX: Math.max(item.from[0], item.to[0]) + pad,
+   maxY: Math.max(item.from[1], item.to[1]) + pad,
+  };
+ }
  if (item.kind === 'arrow') {
   const pad = Math.max(item.strokeWidth * 2.2, 10);
   return {
@@ -166,7 +175,7 @@ export function translateSketch(sketch: MarkerSketch, dx: number, dy: number): M
    if (item.kind === 'pen') {
     return { ...item, points: item.points.map(([x, y]) => [roundCoord(x + dx), roundCoord(y + dy)] as const) };
    }
-   if (item.kind === 'arrow') {
+   if (item.kind === 'line' || item.kind === 'arrow') {
     return {
      ...item,
      from: [roundCoord(item.from[0] + dx), roundCoord(item.from[1] + dy)],
@@ -187,6 +196,9 @@ export function hitTestSketchItem(item: MarkerSketchItem, x: number, y: number, 
    if (pointSegmentDistance([x, y], item.points[i - 1], item.points[i]) <= threshold) return true;
   }
   return false;
+ }
+ if (item.kind === 'line') {
+  return pointSegmentDistance([x, y], item.from, item.to) <= tolerance + item.strokeWidth / 2 + 2;
  }
  if (item.kind === 'arrow') {
   return pointSegmentDistance([x, y], item.from, item.to) <= tolerance + item.strokeWidth / 2 + 4;
@@ -283,6 +295,19 @@ export function drawMarkerOverlay(
      context.lineTo(last[0] * ratio, last[1] * ratio);
      context.stroke();
     }
+   } else if (item.kind === 'line') {
+    const lw = Math.max(1.25, item.strokeWidth * ratio);
+    const fx = item.from[0] * ratio, fy = item.from[1] * ratio;
+    const tx = item.to[0] * ratio, ty = item.to[1] * ratio;
+    context.strokeStyle = item.color;
+    context.lineWidth = lw;
+    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    context.shadowBlur = Math.max(2, lw * 0.6);
+    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+    context.beginPath();
+    context.moveTo(fx, fy);
+    context.lineTo(tx, ty);
+    context.stroke();
    } else if (item.kind === 'arrow') {
     const lw = Math.max(1.25, item.strokeWidth * ratio);
     const from: MarkerSketchPoint = [item.from[0] * ratio, item.from[1] * ratio];

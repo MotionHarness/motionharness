@@ -17,6 +17,7 @@ export type MarkerSketchPoint=readonly [number,number];
 /** One vector annotation element drawn on the monitor in composition pixels. */
 export type MarkerSketchItem=
  | {kind:'pen';color:string;strokeWidth:number;points:readonly MarkerSketchPoint[]}
+ | {kind:'line';color:string;strokeWidth:number;from:MarkerSketchPoint;to:MarkerSketchPoint}
  | {kind:'arrow';color:string;strokeWidth:number;from:MarkerSketchPoint;to:MarkerSketchPoint}
  | {kind:'rect';color:string;strokeWidth:number;x:number;y:number;width:number;height:number}
  | {kind:'ellipse';color:string;strokeWidth:number;x:number;y:number;width:number;height:number}

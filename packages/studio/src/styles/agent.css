@@ -43,12 +43,19 @@
  /* Open: the writing takes a row of its own above, two lines at least, with its moment at
     the top right; the label, the note's number, its type and the two keys stay below. */
  .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-input{grid-template-rows:1fr auto;row-gap:6px}
- .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-field{grid-row:1;grid-column:1/4;align-self:start;min-height:0;overflow:hidden;animation:studio-agent-arrive .3s var(--studio-ease) .04s both}
+ .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-field{grid-row:1;grid-column:1/4;align-self:start;min-height:0;overflow:hidden;animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 0ms both}
  .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-text{min-height:44px}
  .studio-agent-pair[data-state="open"]:not([data-pointing]) .studio-agent-text::placeholder{white-space:normal}
  .studio-agent-timing{grid-row:1!important;grid-column:4/-1;align-self:start;justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:7px;padding-top:5px}
- .studio-agent-input[data-state="open"] :is(.studio-agent-timing,.studio-quick-types,[data-telemetry-id="markers.attachment.add"],.studio-agent-send){animation:studio-agent-arrive .3s var(--studio-ease) .08s both}
+ .studio-agent-input[data-state="open"] .studio-agent-timing{animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 28ms both}
+ .studio-agent-input[data-state="open"] .studio-quick-types{animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 52ms both}
+ .studio-agent-input[data-state="open"] [data-telemetry-id="markers.attachment.add"]{animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 76ms both}
+ .studio-agent-input[data-state="open"] .studio-agent-delete{animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 96ms both}
+ .studio-agent-input[data-state="open"] .studio-agent-send{animation:studio-stagger-reveal .24s cubic-bezier(.22,1,.36,1) 114ms both}
  @keyframes studio-agent-arrive{from{opacity:0;transform:translateY(4px)}}
+ @keyframes studio-stagger-reveal{from{opacity:0;transform:translateY(5px) scale(.95)}to{transform:translateY(0) scale(1)}}
+ .studio-agent-pair[data-settled-from-sketch]{transition:none;animation:studio-bar-settle .18s cubic-bezier(.22,1,.36,1) both}
+ @keyframes studio-bar-settle{from{opacity:.84;transform:translateY(-4px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
  .studio-agent-pair[data-pointing] .studio-agent-input{max-width:0;padding:0;opacity:0;overflow:hidden;pointer-events:none}
  .studio-agent-input[data-state="rest"] :is(.studio-agent-timing,.studio-marker-attach,[data-telemetry-id="markers.attachment.add"],.studio-agent-send,.studio-agent-delete){display:none}
  /* The pick key keeps its own small key inside the bar, a control among the marks: the
@@ -241,17 +248,15 @@
  .studio-agent-input>.studio-quick-types>[data-slot="swatch-group-name"]{display:none}
  .studio-quick-types>[data-slot="swatch-group-name"]{color:var(--studio-glass-caption)}
 
- /* Marking: the same bar, opened upward into two rows at a fixed width. The top row holds
-    the hint, then the note once anything is drawn, then the question on leaving, each
-    swapped in place; the tools below never move, so only words change while you work.
-    The bar's width runs on its own transition; its height is carried by script on the
-    same curve (see AgentInput), and the rows arrive as To Agent's rows do. */
+ /* Marking: compact two-row frosted glass panel. Uses GPU-only transform/opacity entrance
+    and staggered child reveals instead of animating backdrop-filtered width/height. */
  .studio-agent-pair-sketch{
-  flex-direction:column;align-items:stretch;gap:6px;width:min(700px,100%);padding:7px 9px 8px;cursor:default;
+  flex-direction:column;align-items:stretch;gap:6px;width:min(520px,100%);padding:7px 9px 8px;cursor:default;
+  transition:none;animation:studio-bar-enter .2s cubic-bezier(.22,1,.36,1) both;
  }
- .studio-agent-pair[data-morphing]{overflow:clip}
- .studio-sketch-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:6px;min-width:0;
-  animation:studio-agent-arrive .3s var(--studio-ease) .08s both}
+ @keyframes studio-bar-enter{from{opacity:.72;transform:translateY(6px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+ .studio-stagger-item{animation:studio-stagger-reveal .22s cubic-bezier(.22,1,.36,1) calc(var(--stagger-i,0) * 22ms) backwards}
+ .studio-sketch-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px;min-width:0}
  .studio-sketch-slot,.studio-sketch-confirm{grid-area:1/1;min-width:0}
  .studio-sketch-slot[data-covered]{visibility:hidden}
  .studio-sketch-confirm{align-self:center;padding-left:4px}
@@ -260,7 +265,7 @@
  .studio-sketch-hint-bar{
   display:flex;align-items:center;gap:8px;min-height:28px;padding:0 4px;
   color:var(--studio-glass-caption);font-size:12px;line-height:18px;
-  animation:studio-sketch-swap .2s var(--studio-ease) both;
+  animation:studio-stagger-reveal .22s cubic-bezier(.22,1,.36,1) 70ms both;
  }
  /* words change in place: a cross-fade, never a move */
  @keyframes studio-sketch-swap{from{opacity:0}}
@@ -270,52 +275,93 @@
   border-top:1px solid rgb(var(--studio-neutral) / .09);padding-top:6px;
   transition:opacity .2s var(--studio-ease);
  }
- /* the pick key travels in from the bar (AgentInput); the rest of the row arrives around it */
- .studio-sketch-toolbar>:not(.studio-sketch-pick-btn){animation:studio-agent-arrive .3s var(--studio-ease) .04s both}
  .studio-sketch-bottom[inert]{opacity:.42}
  .studio-sketch-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
- .studio-sketch-group{display:inline-flex;align-items:center;gap:2px;flex:none;transition:opacity .2s var(--studio-ease)}
- .studio-sketch-group[data-disabled]{opacity:.38}
- /* one look for every chosen control: a fine orange edge over a faint orange ground */
- :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-slot="button"],.studio-sketch-size-btn{
+ .studio-sketch-group{display:inline-flex;align-items:center;gap:3px;flex:none;transition:opacity .2s var(--studio-ease)}
+ .studio-sketch-group[data-disabled]{opacity:.36}
+ /* one look for every chosen control: match both plain buttons and Radix PopoverTrigger-asChild buttons */
+ :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn):is([data-slot="button"],[data-slot="popover-trigger"]),.studio-sketch-size-btn{
   height:28px;border-radius:var(--studio-radius-control);color:var(--studio-ink-2);
-  transition:background-color var(--studio-fast),color var(--studio-fast),box-shadow var(--studio-fast),opacity var(--studio-fast);
+  transition:background-color var(--studio-fast),color var(--studio-fast),box-shadow var(--studio-fast),opacity var(--studio-fast),transform .15s var(--studio-ease);
  }
- .studio-sketch-pick-btn[data-slot="button"]{padding:0 10px;gap:6px;font-size:12px}
+ .studio-sketch-pick-btn:is([data-slot="button"],[data-slot="popover-trigger"]){padding:0 10px;gap:6px;font-size:12px}
  .studio-sketch-pick-glyph{flex:none;color:var(--studio-accent-text)}
- .studio-sketch-tool-btn[data-slot="button"]{width:28px;padding:0}
- :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-slot="button"]:hover:not(:disabled),.studio-sketch-size-btn:hover:not(:disabled){
+ .studio-sketch-tool-btn:is([data-slot="button"],[data-slot="popover-trigger"]){width:28px;padding:0}
+ .studio-sketch-more-btn:is([data-slot="button"],[data-slot="popover-trigger"]){width:auto;padding:0 6px 0 7px;gap:3px}
+ .studio-sketch-chevron{opacity:.68;transition:transform .18s cubic-bezier(.22,1,.36,1),opacity var(--studio-fast)}
+ .studio-sketch-more-btn[data-open] .studio-sketch-chevron{transform:rotate(180deg);opacity:1}
+ :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn):is([data-slot="button"],[data-slot="popover-trigger"]):hover:not(:disabled),.studio-sketch-size-btn:hover:not(:disabled){
   background:rgb(var(--studio-neutral) / .08);color:var(--studio-highlight);
  }
- :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-active][data-slot="button"],.studio-sketch-size-btn[data-active]{
-  background:rgb(255 106 26 / .1);color:var(--studio-highlight);box-shadow:inset 0 0 0 1px rgb(255 146 84 / .55);
+ :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-active]:is([data-slot="button"],[data-slot="popover-trigger"]),
+ :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-open]:is([data-slot="button"],[data-slot="popover-trigger"]),
+ .studio-sketch-size-btn[data-active],
+ .studio-sketch-size-btn[data-open]{
+  background:rgb(255 106 26 / .12);color:var(--studio-highlight);box-shadow:inset 0 0 0 1px rgb(255 146 84 / .55);
  }
  .studio-sketch-group[data-disabled] .studio-sketch-size-btn[data-active]{box-shadow:inset 0 0 0 1px rgb(var(--studio-neutral) / .2);background:transparent}
- :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn)[data-slot="button"]:disabled{opacity:.4}
+ :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn):is([data-slot="button"],[data-slot="popover-trigger"]):disabled{opacity:.4}
  .studio-sketch-divider{width:1px;height:16px;flex:none;background:rgb(var(--studio-neutral) / .12)}
  .studio-sketch-sizes{gap:2px}
  .studio-sketch-size-btn{display:inline-grid;place-items:center;width:28px;padding:0;border:0;background:transparent;cursor:pointer}
  .studio-sketch-size-btn:disabled{cursor:default}
- .studio-sketch-size-btn>i{display:block;border-radius:50%;background:currentColor}
- @container studio-workspace (max-width:760px){
-  .studio-sketch-swatches>[data-slot="swatch-group-items"]{display:none}
-  .studio-sketch-swatches>[data-slot="swatch-group-trigger"]{display:block}
+ .studio-sketch-size-btn>i{display:block;border-radius:50%;background:currentColor;transition:width .16s var(--studio-ease),height .16s var(--studio-ease)}
+ .studio-sketch-clear-enter{animation:studio-stagger-reveal .2s cubic-bezier(.22,1,.36,1) both}
+ .studio-sketch-options-btn{position:relative}
+ .studio-sketch-options-dot{position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 6px var(--studio-orange)}
+
+ /* Floating glass capsule popovers for tools, stroke size and note options */
+ .studio-sketch-popover[data-slot="popover-content"]{
+  width:auto;padding:6px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.22);
+ }
+ .studio-sketch-popover[data-state="open"]{animation:studio-capsule-in .2s cubic-bezier(.22,1,.36,1) both}
+ .studio-sketch-popover[data-state="closed"]{animation:studio-capsule-out .13s cubic-bezier(.4,0,1,1) both}
+ @keyframes studio-capsule-in{from{opacity:0;transform:translateY(6px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
+ @keyframes studio-capsule-out{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(4px) scale(.96)}}
+ .studio-sketch-tool-grid{display:flex;align-items:center;gap:2px}
+ .studio-sketch-popover-tool,.studio-sketch-popover-size{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:42px;height:42px;padding:4px 6px;
+  border:0;border-radius:8px;background:transparent;color:var(--studio-ink-2);font-size:10.5px;line-height:1;cursor:pointer;
+  transition:background-color var(--studio-fast),color var(--studio-fast),box-shadow var(--studio-fast),transform .14s var(--studio-ease);
+ }
+ .studio-sketch-popover[data-state="open"] :is(.studio-sketch-popover-tool,.studio-sketch-popover-size){
+  animation:studio-stagger-reveal .2s cubic-bezier(.22,1,.36,1) calc(var(--stagger-i,0) * 18ms) both;
+ }
+ .studio-sketch-popover-tool:hover:not(:disabled),.studio-sketch-popover-size:hover:not(:disabled){
+  background:rgb(var(--studio-neutral) / .1);color:var(--studio-highlight);transform:translateY(-1px);
+ }
+ .studio-sketch-popover-tool[data-active],.studio-sketch-popover-size[data-active]{
+  background:rgb(255 106 26 / .14);color:var(--studio-highlight);box-shadow:inset 0 0 0 1px rgb(255 146 84 / .55);
+ }
+ .studio-sketch-size-menu{display:flex;align-items:center;gap:3px}
+ .studio-sketch-popover-size{min-width:40px;height:40px}
+ .studio-sketch-popover-dot{display:grid;place-items:center;width:14px;height:14px}
+ .studio-sketch-popover-dot>i{display:block;border-radius:50%;background:currentColor}
+ .studio-sketch-options-popover[data-slot="popover-content"]{padding:8px 12px}
+
+ @container studio-workspace (max-width:460px){
   .studio-sketch-pick-btn[data-slot="button"]{width:28px;padding:0;justify-content:center}
   .studio-sketch-pick-btn>span{display:none}
  }
- @media (prefers-reduced-motion: reduce){.studio-sketch-top,.studio-sketch-bottom,.studio-sketch-hint-bar,.studio-sketch-toolbar>*{animation:none}}
- .studio-sketch-composer{display:flex;flex-direction:column;gap:6px;min-width:0;animation:studio-sketch-swap .2s var(--studio-ease) both}
+ @media (prefers-reduced-motion: reduce){
+  .studio-agent-pair-sketch,.studio-agent-pair[data-settled-from-sketch],.studio-stagger-item,.studio-sketch-hint-bar,.studio-sketch-popover,.studio-sketch-popover *,.studio-sketch-clear-enter{animation:none!important}
+ }
+ .studio-sketch-composer{display:flex;flex-direction:column;gap:6px;min-width:0;animation:studio-sketch-swap .18s var(--studio-ease) both}
  .studio-sketch-composer-main{display:flex;align-items:flex-start;gap:8px;min-width:0}
  .studio-sketch-composer-main>.studio-agent-field{flex:1 1 0;min-width:0}
  .studio-sketch-composer-main .studio-agent-text{min-height:28px;font-size:13.5px}
  .studio-sketch-composer-side{display:inline-flex;align-items:center;gap:6px;flex:none;align-self:center}
+ .studio-sketch-composer-side .studio-quick-types>[data-slot="swatch-group-name"]{display:none}
+ .studio-sketch-composer-actions{display:inline-flex;align-items:center;gap:4px}
  .studio-pro-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:2px 0}
  .studio-edit-sketch-btn[data-slot="button"]{height:24px;padding:0 7px;gap:4px;font-size:11px;color:var(--studio-ink-2)}
  .studio-edit-sketch-btn[data-slot="button"]:hover:not(:disabled){color:var(--studio-highlight);background:rgb(var(--studio-neutral) / .1)}
 
- /* Vector sketch rendering & interactive canvas overlay */
- .studio-marker-sketch{position:absolute;overflow:visible;pointer-events:none;transition:opacity var(--studio-base),filter var(--studio-fast)}
- .studio-marker-sketch.is-highlighted{filter:drop-shadow(0 0 6px rgba(255,146,84,.55))}
+ /* Vector sketch rendering & interactive canvas overlay.
+    Layer-level drop-shadow avoids per-stroke offscreen filter rasterization on heavy scenes. */
+ .studio-marker-sketch{position:absolute;overflow:visible;pointer-events:none;filter:drop-shadow(0 1px 2.5px rgba(0,0,0,.48));transition:opacity var(--studio-base),filter var(--studio-fast)}
+ .studio-marker-sketch-live{transition:none}
+ .studio-marker-sketch.is-highlighted{filter:drop-shadow(0 1px 2.5px rgba(0,0,0,.48)) drop-shadow(0 0 6px rgba(255,146,84,.55))}
  .studio-marker-sketch.is-leaving{animation:studio-marker-leave 600ms ease-out both}
  .studio-sketch-layer{z-index:13;pointer-events:none}
  .studio-sketch-surface{position:absolute;pointer-events:auto;touch-action:none;cursor:crosshair}

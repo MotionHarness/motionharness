@@ -1,5 +1,7 @@
-import {ArrowUpRight,Circle,Eraser,Pencil,Redo2,Square,Trash2,Type,Undo2,X} from 'lucide-react';
+import {useState,type CSSProperties} from 'react';
+import {ArrowUpRight,ChevronUp,Circle,Eraser,Minus,Pencil,Square,Trash2,Type,X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
+import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
 import {SwatchGroup} from '@motionharness/ui/swatch-group';
 import {MARKER_SKETCH_COLORS,type SketchSizePreset} from '@motionharness/core/composition-markers';
 import {useStudioI18n} from '../../lib/i18n.js';
@@ -7,6 +9,7 @@ import type {MarkerDrawTool,MarkerSketchController} from '../../studio/useMarker
 
 const DRAW_TOOLS: ReadonlyArray<{ id: Exclude<MarkerDrawTool, 'pick'>; label: string; icon: typeof Pencil }> = [
  { id: 'pen', label: '画笔', icon: Pencil },
+ { id: 'line', label: '直线', icon: Minus },
  { id: 'arrow', label: '箭头', icon: ArrowUpRight },
  { id: 'rect', label: '矩形', icon: Square },
  { id: 'ellipse', label: '圆形', icon: Circle },
@@ -15,10 +18,12 @@ const DRAW_TOOLS: ReadonlyArray<{ id: Exclude<MarkerDrawTool, 'pick'>; label: st
 ];
 
 const SIZE_PRESETS: ReadonlyArray<{ id: SketchSizePreset; label: string; dot: number }> = [
- { id: 'sm', label: '细', dot: 4 },
- { id: 'md', label: '中', dot: 6.5 },
- { id: 'lg', label: '粗', dot: 9.5 },
+ { id: 'sm', label: '细', dot: 4.5 },
+ { id: 'md', label: '中', dot: 7 },
+ { id: 'lg', label: '粗', dot: 10 },
 ];
+
+const stagger = (index: number): CSSProperties => ({ '--stagger-i': index } as CSSProperties);
 
 export function PickReticleGlyph({ className }: { className?: string }) {
  return <svg className={className} viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -27,10 +32,10 @@ export function PickReticleGlyph({ className }: { className?: string }) {
  </svg>;
 }
 
-/** The bottom row of the marking bar. It never changes shape: picking on the left, the
- * drawing tools, then the colour, size and history segments, which stay in place and
- * are only dimmed where the chosen tool has no use for them. Leaving lives on the top
- * row, so nothing here moves when the top row changes. */
+/** Progressive-disclosure bottom row of the marking bar:
+ * Pick/Box on the left, then 2 compact tool keys (Pen + active/more tools popover),
+ * 1 colour dot popover, 1 size dot popover, and Clear only when strokes exist.
+ * Undo/Redo lives solely on unified chronological Cmd/Ctrl+Z. */
 export function MarkerSketchToolbar({
  sketch,
  locked,
@@ -41,10 +46,18 @@ export function MarkerSketchToolbar({
  allowPick?: boolean;
 }) {
  const { text } = useStudioI18n();
+ const [toolsOpen, setToolsOpen] = useState(false);
+ const [sizeOpen, setSizeOpen] = useState(false);
  const styled = sketch.tool !== 'pick' && sketch.tool !== 'eraser';
  // One marker is one kind: once something is drawn, picking waits until it is saved or dropped.
  const pickBlocked = sketch.hasContent && sketch.tool !== 'pick';
  const pickTitle = pickBlocked ? text('先保存或放弃当前笔迹') : text('点选或框选画面');
+
+ const companionId = sketch.tool !== 'pick' && sketch.tool !== 'pen' ? sketch.tool : sketch.secondaryTool;
+ const companion = DRAW_TOOLS.find(item => item.id === companionId) ?? DRAW_TOOLS[1];
+ const CompanionIcon = companion.icon;
+ const companionActive = sketch.tool !== 'pick' && sketch.tool !== 'pen';
+ const currentSize = SIZE_PRESETS.find(item => item.id === sketch.size) ?? SIZE_PRESETS[1];
 
  return <div className="studio-sketch-toolbar" role="toolbar" aria-label={text('画面标记工具栏')} data-drawing={sketch.tool !== 'pick' || undefined}>
   {allowPick && <>
@@ -52,7 +65,8 @@ export function MarkerSketchToolbar({
     type="button"
     variant="ghost"
     size="sm"
-    className="studio-sketch-pick-btn"
+    className="studio-sketch-pick-btn studio-stagger-item"
+    style={stagger(0)}
     data-telemetry-id="markers.tool.pick"
     data-active={sketch.tool === 'pick' || undefined}
     aria-pressed={sketch.tool === 'pick'}
@@ -64,35 +78,77 @@ export function MarkerSketchToolbar({
     <PickReticleGlyph className="studio-sketch-pick-glyph"/>
     <span>{text('点选 / 框选')}</span>
    </Button>
-   <span className="studio-sketch-divider" aria-hidden="true"/>
+   <span className="studio-sketch-divider studio-stagger-item" style={stagger(1)} aria-hidden="true"/>
   </>}
 
   <div className="studio-sketch-group studio-sketch-group-draw" role="group" aria-label={text('画布写画工具')}>
-   {DRAW_TOOLS.map(({ id, label, icon: Icon }) => (
-    <Button
-     key={id}
-     type="button"
-     variant="ghost"
-     size="icon-sm"
-     className="studio-sketch-tool-btn"
-     data-telemetry-id={`markers.tool.${id}`}
-     data-active={sketch.tool === id || undefined}
-     aria-pressed={sketch.tool === id}
-     aria-label={text(label)}
-     title={text(label)}
-     disabled={locked}
-     onClick={() => sketch.setTool(id)}
-    >
-     <Icon size={15}/>
-    </Button>
-   ))}
+   <Button
+    type="button"
+    variant="ghost"
+    size="icon-sm"
+    className="studio-sketch-tool-btn studio-stagger-item"
+    style={stagger(1)}
+    data-telemetry-id="markers.tool.pen"
+    data-active={sketch.tool === 'pen' || undefined}
+    aria-pressed={sketch.tool === 'pen'}
+    aria-label={text('画笔')}
+    title={text('画笔')}
+    disabled={locked}
+    onClick={() => { setToolsOpen(false); sketch.setTool('pen'); }}
+   >
+    <Pencil size={15}/>
+   </Button>
+
+   <Popover open={toolsOpen && !locked} onOpenChange={setToolsOpen}>
+    <PopoverTrigger asChild>
+     <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="studio-sketch-tool-btn studio-sketch-more-btn studio-stagger-item"
+      style={stagger(2)}
+      data-telemetry-id="markers.tool.more"
+      data-active={companionActive || undefined}
+      data-open={toolsOpen || undefined}
+      aria-label={text('更多绘制工具（当前：{0}）', [text(companion.label)])}
+      title={text('{0} · 点击切换直线、箭头、形状、文字或橡皮擦', [text(companion.label)])}
+      disabled={locked}
+     >
+      <CompanionIcon size={15}/>
+      <ChevronUp size={11} className="studio-sketch-chevron" aria-hidden="true"/>
+     </Button>
+    </PopoverTrigger>
+    <PopoverContent side="top" align="center" sideOffset={10} className="studio-sketch-popover" data-sketch-popover="tools" data-mh-ui-glass="dense">
+     <div className="studio-sketch-tool-grid" role="group" aria-label={text('画布写画工具')}>
+      {DRAW_TOOLS.map(({ id, label, icon: Icon }, index) => (
+       <button
+        key={id}
+        type="button"
+        className="studio-sketch-popover-tool"
+        style={stagger(index)}
+        data-telemetry-id={`markers.tool.${id}`}
+        data-active={sketch.tool === id || undefined}
+        aria-pressed={sketch.tool === id}
+        aria-label={text(label)}
+        title={text(label)}
+        disabled={locked}
+        onClick={() => { sketch.setTool(id); setToolsOpen(false); }}
+       >
+        <Icon size={15}/>
+        <span>{text(label)}</span>
+       </button>
+      ))}
+     </div>
+    </PopoverContent>
+   </Popover>
   </div>
 
-  <span className="studio-sketch-divider" aria-hidden="true"/>
-  <div className="studio-sketch-group studio-sketch-colors" role="group" aria-label={text('画笔颜色')} data-disabled={!styled || undefined}>
+  <span className="studio-sketch-divider studio-stagger-item" style={stagger(3)} aria-hidden="true"/>
+  <div className="studio-sketch-group studio-sketch-colors studio-stagger-item" style={stagger(3)} role="group" aria-label={text('画笔颜色')} data-disabled={!styled || undefined}>
    <SwatchGroup
     className="studio-sketch-swatches"
     label={text('画笔颜色')}
+    collapsed
     value={sketch.activeColor}
     options={MARKER_SKETCH_COLORS.map(swatch => ({ value: swatch.value, label: text('画笔颜色：{0}', [text(swatch.label)]) }))}
     onValueChange={sketch.setActiveColor}
@@ -102,41 +158,54 @@ export function MarkerSketchToolbar({
     collapse={{ label: text('画笔颜色'), telemetryId: 'markers.sketch.color.menu' }}
    />
   </div>
-  <span className="studio-sketch-divider" aria-hidden="true"/>
-  <div className="studio-sketch-group studio-sketch-sizes" role="group" aria-label={text('粗细')} data-disabled={!styled || undefined}>
-   {SIZE_PRESETS.map(preset => (
-    <button
-     key={preset.id}
-     type="button"
-     className="studio-sketch-size-btn"
-     data-telemetry-id="markers.sketch.size"
-     data-active={sketch.size === preset.id || undefined}
-     aria-pressed={sketch.size === preset.id}
-     aria-label={text(preset.label)}
-     title={text(preset.label)}
-     disabled={locked || !styled}
-     onClick={() => sketch.setSize(preset.id)}
-    >
-     <i style={{ width: preset.dot, height: preset.dot }} aria-hidden="true"/>
-    </button>
-   ))}
-  </div>
-  <span className="studio-sketch-divider" aria-hidden="true"/>
 
-  <div className="studio-sketch-group studio-sketch-history" role="group" aria-label={text('笔迹操作')}>
-   <Button type="button" variant="ghost" size="icon-sm" className="studio-sketch-tool-btn" data-telemetry-id="markers.sketch.undo"
-    aria-label={text('撤销笔迹')} title={text('撤销笔迹（⌘Z）')} disabled={locked || !sketch.canUndo} onClick={sketch.undo}>
-    <Undo2 size={15}/>
-   </Button>
-   <Button type="button" variant="ghost" size="icon-sm" className="studio-sketch-tool-btn" data-telemetry-id="markers.sketch.redo"
-    aria-label={text('重做笔迹')} title={text('重做笔迹（⌘⇧Z）')} disabled={locked || !sketch.canRedo} onClick={sketch.redo}>
-    <Redo2 size={15}/>
-   </Button>
-   <Button type="button" variant="ghost" size="icon-sm" className="studio-sketch-tool-btn" data-telemetry-id="markers.sketch.clear"
-    aria-label={text('清空笔迹')} title={text('清空笔迹')} disabled={locked || !sketch.items.length} onClick={sketch.clear}>
+  <div className="studio-sketch-group studio-sketch-sizes studio-stagger-item" style={stagger(4)} role="group" aria-label={text('粗细')} data-disabled={!styled || undefined}>
+   <Popover open={sizeOpen && !locked && styled} onOpenChange={setSizeOpen}>
+    <PopoverTrigger asChild>
+     <button
+      type="button"
+      className="studio-sketch-size-btn studio-sketch-size-trigger"
+      data-telemetry-id="markers.sketch.size.menu"
+      data-open={sizeOpen || undefined}
+      aria-label={text('粗细：{0}', [text(currentSize.label)])}
+      title={text('粗细：{0}', [text(currentSize.label)])}
+      disabled={locked || !styled}
+     >
+      <i style={{ width: currentSize.dot, height: currentSize.dot }} aria-hidden="true"/>
+     </button>
+    </PopoverTrigger>
+    <PopoverContent side="top" align="center" sideOffset={10} className="studio-sketch-popover" data-sketch-popover="size" data-mh-ui-glass="dense">
+     <div className="studio-sketch-size-menu" role="radiogroup" aria-label={text('粗细')}>
+      {SIZE_PRESETS.map((preset, index) => (
+       <button
+        key={preset.id}
+        type="button"
+        role="radio"
+        aria-checked={sketch.size === preset.id}
+        className="studio-sketch-popover-size"
+        style={stagger(index)}
+        data-telemetry-id="markers.sketch.size"
+        data-active={sketch.size === preset.id || undefined}
+        aria-label={text(preset.label)}
+        disabled={locked || !styled}
+        onClick={() => { sketch.setSize(preset.id); setSizeOpen(false); }}
+       >
+        <span className="studio-sketch-popover-dot" aria-hidden="true"><i style={{ width: preset.dot, height: preset.dot }}/></span>
+        <span>{text(preset.label)}</span>
+       </button>
+      ))}
+     </div>
+    </PopoverContent>
+   </Popover>
+  </div>
+
+  {sketch.items.length > 0 && <>
+   <span className="studio-sketch-divider studio-sketch-clear-enter" aria-hidden="true"/>
+   <Button type="button" variant="ghost" size="icon-sm" className="studio-sketch-tool-btn studio-sketch-clear-enter" data-telemetry-id="markers.sketch.clear"
+    aria-label={text('清空笔迹')} title={text('清空笔迹')} disabled={locked} onClick={sketch.clear}>
     <Trash2 size={15}/>
    </Button>
-  </div>
+  </>}
  </div>;
 }
 
@@ -147,7 +216,8 @@ export function SketchExitButton({ locked, onExit }: { locked: boolean; onExit()
   type="button"
   variant="ghost"
   size="icon-sm"
-  className="studio-sketch-tool-btn studio-sketch-exit-btn"
+  className="studio-sketch-tool-btn studio-sketch-exit-btn studio-stagger-item"
+  style={stagger(5)}
   data-telemetry-id="markers.tool.exit"
   aria-label={text('退出标记')}
   title={text('退出（Esc）')}

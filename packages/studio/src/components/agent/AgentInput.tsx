@@ -1,9 +1,10 @@
 import {MarkerNoteNumber,MarkerNoteSurface} from '@motionharness/ui/marker';
-import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode,type Ref} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type Ref} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {Checkbox} from '@motionharness/ui/checkbox';
 import type {MarkerSketch,ProEditIntent} from '@motionharness/sdk';
-import {CornerDownLeft,Trash2} from 'lucide-react';
+import {CornerDownLeft,SlidersHorizontal,Trash2} from 'lucide-react';
+import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
 import {useStudioI18n} from '../../lib/i18n.js';
 import type {MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
 import {savedMarkerAttachments} from '../../studio/marker-attachments.js';
@@ -67,9 +68,11 @@ type ComposerProps={
 };
 
 /** Text, attachments and sending, shared by the row and the card on the picture. */
-export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number}}){
+export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number};externalValue?:{value:string;setValue(next:string,options?:{discrete?:boolean;composing?:boolean;selection?:readonly [number,number];prevSelection?:readonly [number,number]}):void}}){
  const {text}=useStudioI18n();
- const [value,setValue]=useState(initial?.notes??'');
+ const [internalValue,setInternalValue]=useState(initial?.notes??'');
+ const value=externalValue?externalValue.value:internalValue;
+ const setValue:(next:string,options?:{discrete?:boolean;composing?:boolean;selection?:readonly [number,number];prevSelection?:readonly [number,number]})=>void=externalValue?externalValue.setValue:(next:string)=>setInternalValue(next);
  const range=useMarkerRangeEditor(rangeOptions?{...rangeOptions,duration:initial?.duration}:undefined);
  const [keep,setKeep]=useState(initial?.onResolve==='keep');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -84,11 +87,11 @@ export function useComposer({locked,submit,initial,editing=false,allowEmpty=fals
   if(locked||sending.current||!attachmentState.ready()||!editing&&!allowEmpty&&!notes&&!drafts.current.length||!range.validate())return;
   sending.current=true;
   setBusy(true);setError('');
-  try{await submit({notes,attachments:drafts.current,...(range.changedStart?{start:range.at}:{}),duration:range.duration,onResolve:keep?'keep':'delete'});if(!editing){setValue('');attachmentState.reset();range.reset();setKeep(false);}}
+  try{await submit({notes,attachments:drafts.current,...(range.changedStart?{start:range.at}:{}),duration:range.duration,onResolve:keep?'keep':'delete'});if(!editing){setValue('',{discrete:true});attachmentState.reset();range.reset();setKeep(false);}}
   catch(cause){setError(text(cause instanceof Error?cause.message:String(cause)));}
   finally{sending.current=false;setBusy(false);}
  };
- const discard=()=>{setValue('');attachmentState.reset();range.reset();setKeep(false);setError('');field.current?.blur();};
+ const discard=()=>{setValue('',{discrete:true});attachmentState.reset();range.reset();setKeep(false);setError('');field.current?.blur();};
  const remove=async(operation:()=>void|Promise<void>)=>{
   if(locked||sending.current||preparing)return;
   sending.current=true;setBusy(true);setError('');
@@ -119,13 +122,58 @@ function focusNote(node:HTMLTextAreaElement|null){
  attempt();
 }
 
-function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocus=false,label='写给 Agent 的修改要求'}:{composer:Composer;locked:boolean;placeholder:string;onCancel():void;onFocus?():void;onBlur?():void;autoFocus?:boolean;label?:string}){
+const DISCRETE_INPUT_TYPES=new Set(['insertFromPaste','insertFromPasteAsQuotation','insertFromDrop','insertReplacementText','deleteByCut','deleteByDrag','insertLineBreak','insertParagraph']);
+function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocus=false,label='写给 Agent 的修改要求',sketchNotes=false,sketchHistory}:{composer:Composer;locked:boolean;placeholder:string;onCancel():void;onFocus?():void;onBlur?():void;autoFocus?:boolean;label?:string;sketchNotes?:boolean;sketchHistory?:{sealNotesBurst():void;undo():boolean;redo():boolean;historyNonce:number;selection?:readonly [number,number]}}){
  const {text,value,setValue,field,add,send,busy}=composer,comments=useStudioFeatures().comments;
+ const composing=useRef(false);
+ const prevSelection=useRef<readonly [number,number]>([value.length,value.length]);
+ const pendingDiscrete=useRef(false);
+ const lastAppliedNonce=useRef(sketchHistory?.historyNonce??0);
  useLayoutEffect(()=>{if(autoFocus)focusNote(field.current);},[]);
- return <textarea ref={field} rows={1} className="studio-agent-text" data-telemetry-id="markers.compose" aria-label={text(label)}
+ // Restore caret position after chronological sketch undo/redo.
+ useLayoutEffect(()=>{
+  if(!sketchNotes||!sketchHistory||sketchHistory.historyNonce===lastAppliedNonce.current)return;
+  lastAppliedNonce.current=sketchHistory.historyNonce;
+  const node=field.current;
+  if(!node||!sketchHistory.selection)return;
+  const [start,end]=sketchHistory.selection;
+  const clampedStart=Math.max(0,Math.min(node.value.length,start));
+  const clampedEnd=Math.max(0,Math.min(node.value.length,end));
+  if(node.ownerDocument.activeElement===node){
+   node.setSelectionRange(clampedStart,clampedEnd);
+  }
+  prevSelection.current=[clampedStart,clampedEnd];
+ },[sketchNotes,sketchHistory?.historyNonce]);
+ const captureSelection=()=>{
+  const node=field.current;
+  if(node)prevSelection.current=[node.selectionStart??node.value.length,node.selectionEnd??node.value.length];
+ };
+ return <textarea ref={field} rows={1} className="studio-agent-text" data-telemetry-id="markers.compose" data-sketch-notes={sketchNotes?'':undefined} aria-label={text(label)}
   placeholder={placeholder} value={value} disabled={locked||busy} spellCheck={false}
-  onFocus={onFocus} onBlur={onBlur}
-  onInput={collapseUndoSelection} onChange={event=>setValue(event.target.value)}
+  onFocus={()=>{captureSelection();onFocus?.();}}
+  onBlur={()=>{sketchHistory?.sealNotesBurst();onBlur?.();}}
+  onSelect={sketchNotes?captureSelection:undefined}
+  onCompositionStart={()=>{composing.current=true;captureSelection();sketchHistory?.sealNotesBurst();}}
+  onCompositionEnd={()=>{composing.current=false;sketchHistory?.sealNotesBurst();}}
+  onBeforeInput={sketchNotes?(event)=>{
+   const inputType=(event.nativeEvent as InputEvent).inputType;
+   if(inputType==='historyUndo'){event.preventDefault();sketchHistory?.undo();return;}
+   if(inputType==='historyRedo'){event.preventDefault();sketchHistory?.redo();return;}
+   captureSelection();
+   pendingDiscrete.current=DISCRETE_INPUT_TYPES.has(inputType);
+  }:undefined}
+  onInput={sketchNotes?undefined:collapseUndoSelection}
+  onChange={event=>{
+   const nextSel:[number,number]=[event.target.selectionStart??event.target.value.length,event.target.selectionEnd??event.target.value.length];
+   const discrete=pendingDiscrete.current;
+   pendingDiscrete.current=false;
+   if(sketchNotes){
+    setValue(event.target.value,{composing:composing.current,discrete,selection:nextSel,prevSelection:prevSelection.current});
+    prevSelection.current=nextSel;
+   }else{
+    setValue(event.target.value);
+   }
+  }}
   onPaste={event=>{const files=Array.from(event.clipboardData.files);if(files.length&&!comments){event.preventDefault();void add(files);}}}
   onKeyDown={event=>{
    if(event.nativeEvent.isComposing)return;
@@ -133,14 +181,14 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onCancel();field.current?.blur();}
   }}/>;
 }
-function NoteActions({composer,locked,onDelete,deleteLabel,pro=false,deleteDisabled=false,deleteLocked=locked}:{composer:Composer;locked:boolean;onDelete():void|Promise<void>;deleteLabel?:string;pro?:boolean;deleteDisabled?:boolean;deleteLocked?:boolean}){
+function NoteActions({composer,locked,onDelete,deleteLabel,pro=false,deleteDisabled=false,deleteLocked=locked,hideDelete=false}:{composer:Composer;locked:boolean;onDelete():void|Promise<void>;deleteLabel?:string;pro?:boolean;deleteDisabled?:boolean;deleteLocked?:boolean;hideDelete?:boolean}){
  const {text,busy,preparing,empty,editing,add,send,attachmentState}=composer,comments=Boolean(useStudioFeatures().comments);
  deleteLabel??=comments?'删除评论':'删除 AI 标记';
  const saveLabel=pro?'确定拆分选择':comments?'发布评论':'保存为 AI 标记';
  return <>
   {!comments&&<MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>}
-  <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(deleteLabel)} title={text(deleteLabel)}
-   disabled={deleteLocked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>
+  {!hideDelete&&<Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(deleteLabel)} title={text(deleteLabel)}
+   disabled={deleteLocked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>}
   <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(saveLabel)} title={text(pro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
    disabled={locked||busy||preparing||attachmentState.hasFailed||!editing&&empty} onClick={()=>void send()}><CornerDownLeft/></Button>
  </>;
@@ -204,11 +252,23 @@ type TypeProps={types?:Record<string,string>;onTypeChange?(color:string):void};
 /** Leaving an untouched draft (focus moving outside the composer) drops it. */
 const leaveEmpty=(composer:Composer,pending:PendingAnchor|undefined,cancel:()=>void)=>(event:React.FocusEvent<HTMLElement>)=>{
  const note=event.currentTarget,doc=note.ownerDocument;
- if(note.contains(event.relatedTarget as Node|null))return;
+ const related=event.relatedTarget as Element|null;
+ if(note.contains(related))return;
+ // Clicking or focusing a portaled swatch/options popover belongs to this composer.
+ if(related?.closest?.('[data-swatch-popover],[data-sketch-popover]'))return;
+ if(!related&&doc.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
  // Switching apps or tabs blurs the window while the field still owns DOM focus.
  if(!event.relatedTarget&&!doc.hasFocus()&&note.contains(doc.activeElement))return;
- if(composer.range?.owner&&(event.relatedTarget as Element|null)?.getAttribute?.('data-marker-range-draft')===composer.range.owner)return;
+ if(composer.range?.owner&&related?.getAttribute?.('data-marker-range-draft')===composer.range.owner)return;
  if(pending&&composer.empty&&!composer.busy)cancel();
+};
+
+/** Persisted composer extras that survive undo-to-empty + redo inside one sketch session. */
+type SketchSessionDraft = {
+ attachments: MarkerAttachmentDraft[];
+ duration: number;
+ onResolve: 'keep' | 'delete';
+ proControls: ProControlKey[];
 };
 
 /** Top-row composer used while drawing a new sketch or editing an existing marker's sketch. */
@@ -225,6 +285,8 @@ function SketchComposerRow({
  sketchTime,
  carriedNotes = '',
  carriedAttachments = [],
+ sessionDraftRef,
+ onConsumeCarried,
  onSubmitSketch,
  onRequestExit,
 }: TypeProps & {
@@ -237,24 +299,37 @@ function SketchComposerRow({
  proSplit?: boolean;
  /** The moment the sketch was started on, already formatted. */
  sketchTime?: string;
- /** Words typed into the bar before marking began; a new sketch's note starts with them. */
+ /** Words typed into the bar before marking began; consumed at most once per session. */
  carriedNotes?: string;
  carriedAttachments?: MarkerAttachmentDraft[];
+ sessionDraftRef: { current: SketchSessionDraft | undefined };
+ onConsumeCarried(): void;
  onSubmitSketch(note: AgentNote): Promise<void>;
  onRequestExit(): void;
 }) {
  const comments = Boolean(useStudioFeatures().comments);
  const editing = sketch.editingMarker;
  const isPro = proSplit || editing?.intent?.kind === 'pro-edit';
+ const notesSnapshot = useSyncExternalStore(sketch.subscribeNotes, sketch.getNotesSnapshot);
+ const [optionsOpen, setOptionsOpen] = useState(false);
  const [editColor, setEditColor] = useState(() => (editing ? markerColor(editing) : upcoming.color));
  const [proControls, setProControls] = useState<ProControlKey[]>(() =>
-  editing?.intent?.kind === 'pro-edit' ? [...(editing.intent.controls ?? [])] : [],
+  editing?.intent?.kind === 'pro-edit'
+   ? [...(editing.intent.controls ?? [])]
+   : [...(sessionDraftRef.current?.proControls ?? [])],
  );
  useEffect(() => {
   setEditColor(editing ? markerColor(editing) : upcoming.color);
-  setProControls(editing?.intent?.kind === 'pro-edit' ? [...(editing.intent.controls ?? [])] : []);
+  if (editing?.intent?.kind === 'pro-edit') setProControls([...(editing.intent.controls ?? [])]);
  }, [editing?.id, upcoming.color]);
+ useEffect(() => {
+  if (!editing && carriedNotes) {
+   sketch.carryNotes(carriedNotes);
+   onConsumeCarried();
+  }
+ }, []);
 
+ const restored = !editing ? sessionDraftRef.current : undefined;
  const initial: AgentNote | undefined = editing
   ? {
      notes: editing.notes ?? '',
@@ -262,13 +337,16 @@ function SketchComposerRow({
      duration: editing.start === undefined || editing.end === undefined ? 0 : editing.end - editing.start,
      onResolve: editing.onResolve ?? 'keep',
     }
-  : carriedNotes || carriedAttachments.length ? { notes: carriedNotes, attachments: carriedAttachments } : undefined;
+  : restored
+   ? { notes: notesSnapshot.value, attachments: restored.attachments, duration: restored.duration, onResolve: restored.onResolve }
+   : carriedNotes || carriedAttachments.length ? { notes: carriedNotes, attachments: carriedAttachments } : undefined;
 
  const composer = useComposer({
   locked,
   editing: Boolean(editing),
   allowEmpty: true,
   initial,
+  externalValue: { value: notesSnapshot.value, setValue: sketch.setNotes },
   range: isPro
    ? undefined
    : editing
@@ -284,8 +362,20 @@ function SketchComposerRow({
     sketch: nextSketch,
     ...(isPro ? { proControls } : {}),
    });
+   sessionDraftRef.current = undefined;
   },
  });
+
+ // Persist non-text composer options across temporary undo-to-empty -> redo cycles within the same sketch session.
+ useEffect(() => {
+  if (editing) return;
+  sessionDraftRef.current = {
+   attachments: composer.drafts.current,
+   duration: composer.range?.duration ?? 0,
+   onResolve: composer.keep ? 'keep' : 'delete',
+   proControls,
+  };
+ }, [editing, composer.attachments, composer.range?.duration, composer.keep, proControls]);
 
  const { text, attachments, setAttachments, drafts, busy, add } = composer;
  const saveLatest = useRef(composer.send); saveLatest.current = composer.send;
@@ -306,6 +396,9 @@ function SketchComposerRow({
 
  const number = editing?.number ?? upcoming.number;
  const activeColor = editing ? editColor : upcoming.color;
+ const timed = editing ? editing.start !== undefined : true;
+ const hasOptions = !isPro && (timed || !comments);
+ const optionsActive = composer.ranged || (!comments && composer.keep);
 
  return <div
   className="studio-sketch-composer"
@@ -330,28 +423,63 @@ function SketchComposerRow({
     <NoteField
      composer={composer}
      locked={locked}
+     sketchNotes
+     sketchHistory={{
+      sealNotesBurst: sketch.sealNotesBurst,
+      undo: sketch.undo,
+      redo: sketch.redo,
+      historyNonce: notesSnapshot.historyNonce,
+      selection: notesSnapshot.selection,
+     }}
      onCancel={onRequestExit}
      label={isPro ? '拆分需求' : comments ? '评论' : 'AI 标记评论'}
      placeholder={text(isPro ? '补充拆分说明（可选），回车确认' : comments ? '补充说明（可选），回车发布' : '补充修改要求（可选），回车保存')}
     />
    </div>
    <div className="studio-sketch-composer-side">
-    {!isPro && types && onTypeChange && <MarkerTypePicker
-     color={activeColor}
-     types={types}
-     disabled={locked || busy}
-     onChange={next => { if (editing) setEditColor(next); else onTypeChange(next); }}
-     telemetry="markers.compose.type"
-    />}
-    <span className="studio-agent-time" title={sketchTime ? text('笔迹画在这一刻，保存时标记也落在这里') : undefined}>{sketchTime ? text('画于 {0}', [sketchTime]) : timeLabel}</span>
-    {!isPro && <NoteOptions composer={composer} locked={locked} timed={editing ? editing.start !== undefined : true}/>}
-    <NoteActions
-     composer={composer}
-     locked={locked}
-     pro={isPro}
-     deleteLabel={editing ? '取消笔迹编辑' : '放弃标记'}
-     onDelete={onRequestExit}
-    />
+    {!isPro && types && onTypeChange && <span className="studio-stagger-item" style={{ '--stagger-i': 1 } as CSSProperties}>
+     <MarkerTypePicker
+      color={activeColor}
+      types={types}
+      disabled={locked || busy}
+      onChange={next => { if (editing) setEditColor(next); else onTypeChange(next); }}
+      telemetry="markers.compose.type"
+     />
+    </span>}
+    <span className="studio-agent-time studio-stagger-item" style={{ '--stagger-i': 2 } as CSSProperties} title={sketchTime ? text('笔迹画在这一刻，保存时标记也落在这里') : undefined}>{sketchTime ? text('画于 {0}', [sketchTime]) : timeLabel}</span>
+    {hasOptions && <Popover open={optionsOpen && !locked} onOpenChange={setOptionsOpen}>
+     <PopoverTrigger asChild>
+      <Button
+       type="button"
+       variant="ghost"
+       size="icon-sm"
+       className="studio-sketch-tool-btn studio-sketch-options-btn studio-stagger-item"
+       style={{ '--stagger-i': 3 } as CSSProperties}
+       data-telemetry-id="markers.compose.options"
+       data-active={optionsActive || undefined}
+       data-open={optionsOpen || undefined}
+       aria-label={text('标记选项（范围与保留）')}
+       title={text('标记选项（范围与保留）')}
+       disabled={locked || busy}
+      >
+       <SlidersHorizontal size={14}/>
+       {optionsActive && <i className="studio-sketch-options-dot" aria-hidden="true"/>}
+      </Button>
+     </PopoverTrigger>
+     <PopoverContent side="top" align="end" sideOffset={10} className="studio-sketch-popover studio-sketch-options-popover" data-sketch-popover="options" data-mh-ui-glass="dense">
+      <NoteOptions composer={composer} locked={locked} timed={timed}/>
+     </PopoverContent>
+    </Popover>}
+    <span className="studio-sketch-composer-actions studio-stagger-item" style={{ '--stagger-i': 4 } as CSSProperties}>
+     <NoteActions
+      composer={composer}
+      locked={locked}
+      pro={isPro}
+      hideDelete
+      deleteLabel={editing ? '取消笔迹编辑' : '放弃标记'}
+      onDelete={onRequestExit}
+     />
+    </span>
    </div>
   </div>
   {isPro && <ProControlOptions controls={proControls} onChange={setProControls} disabled={locked || busy}/>}
@@ -433,46 +561,22 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   if(own)onCancelPending();
  });
 
- // One bar throughout: its width follows CSS; its height, which CSS cannot animate to
- // and from auto, is carried across a change of mode on the same curve.
- const morph=useRef<{height:number;mode:string;running?:Animation}>({height:0,mode});
- // The resting height follows the bar's content without a layout read on every render.
- useLayoutEffect(()=>{
-  const node=pair.current;if(!node)return;
-  morph.current.height=node.getBoundingClientRect().height;
-  const view=node.ownerDocument.defaultView;if(!view?.ResizeObserver)return;
-  const observer=new view.ResizeObserver(()=>{if(!morph.current.running)morph.current.height=node.getBoundingClientRect().height;});
-  observer.observe(node);return()=>observer.disconnect();
- },[]);
- // Only a change of mode morphs the bar: from where it stands now (mid-animation included)
- // to its natural height, measured once the previous animation is cancelled.
- useLayoutEffect(()=>{
-  const node=pair.current,last=morph.current;if(!node||last.mode===mode)return;
-  last.mode=mode;
-  const from=last.running?node.getBoundingClientRect().height:last.height;
-  last.running?.cancel();last.running=undefined;delete node.dataset.morphing;
-  const to=node.getBoundingClientRect().height;last.height=to;
-  if(!from||Math.abs(from-to)<1||typeof node.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
-  node.dataset.morphing='';
-  const running=node.animate([{height:`${from}px`},{height:`${to}px`}],{duration:mode==='note'?240:340,easing:'cubic-bezier(.2,.8,.2,1)'});
-  last.running=running;
-  const settle=()=>{if(last.running!==running)return;last.running=undefined;delete node.dataset.morphing;last.height=node.getBoundingClientRect().height;};
-  running.onfinish=settle;running.oncancel=settle;
- },[mode]);
-
- // The pick key carries into marking: it travels from its place in the bar into the
- // toolbar's first slot, on the bar's own curve, rather than fading out and in.
- const pickKey=useRef<{rect?:DOMRect;mode:string}>({mode});
- useLayoutEffect(()=>{
-  const node=pair.current,last=pickKey.current;if(!node)return;
-  const entering=last.mode==='note'&&mode==='marking',from=last.rect;
-  last.mode=mode;last.rect=mode==='note'?node.querySelector('.studio-agent-point')?.getBoundingClientRect():undefined;
-  if(!entering||!from?.width)return;
-  const key=node.querySelector<HTMLElement>('.studio-sketch-pick-btn');
-  if(!key||typeof key.animate!=='function'||node.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
-  const to=key.getBoundingClientRect();if(!to.width)return;
-  key.animate([{transform:`translate(${from.left-to.left}px,${from.top-to.top}px)`,transformOrigin:'0 0'},{transform:'none',transformOrigin:'0 0'}],{duration:340,easing:'cubic-bezier(.2,.8,.2,1)'});
- },[mode]);
+ // Track mode transitions without replacing the outer bar DOM node (so useTimelineLink keeps its anchor)
+ // and without mutating layout width/height on the backdrop-filtered bar.
+ const prevModeRef = useRef(mode);
+ const [settledFromSketch, setSettledFromSketch] = useState(false);
+ const carriedConsumedRef = useRef(false);
+ const sessionDraftRef = useRef<SketchSessionDraft | undefined>(undefined);
+ useLayoutEffect(() => {
+  if (prevModeRef.current !== 'note' && mode === 'note') {
+   setSettledFromSketch(true);
+   carriedConsumedRef.current = false;
+   sessionDraftRef.current = undefined;
+  } else if (mode !== 'note') {
+   setSettledFromSketch(false);
+  }
+  prevModeRef.current = mode;
+ }, [mode]);
 
  // Handle Escape globally while the two-row marking/sketch panel is active.
  useEffect(()=>{
@@ -480,6 +584,8 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   const onKeyDown=(event:KeyboardEvent)=>{
    if(event.defaultPrevented||event.key!=='Escape')return;
    if(sketch.exitRequest){event.preventDefault();event.stopPropagation();sketch.resolveExit(false);return;}
+   // Let any open tool/colour/size/options popover consume Escape first.
+   if(pair.current?.ownerDocument.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
    const target=event.target instanceof Element?event.target:null;
    if(target?.closest('.studio-sketch-text-editor,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    if(elsewhere&&sketch.tool==='pick'&&!sketch.editingMarker)return;
@@ -505,7 +611,9 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    ?<><strong>{text('点击画面')}</strong>{text('输入标注文字，按 ')}<Kbd tone="accent">Enter</Kbd>{text(' 确认文字，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
    :sketch.tool==='eraser'
     ?<><strong>{text('点击或划过')}</strong>{text('笔迹即可擦除，支持 ')}<Kbd tone="accent">⌘Z</Kbd>{text(' 撤销，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
-    :<><strong>{text('按住拖动')}</strong>{text('在画面上绘制，可随时换色叠加多笔，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
+    :sketch.tool==='line'||sketch.tool==='arrow'||sketch.tool==='rect'||sketch.tool==='ellipse'
+     ?<><strong>{text('按住拖动')}</strong>{text('绘制，按住 ')}<Kbd tone="accent">Shift</Kbd>{text(' 对齐比例，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
+     :<><strong>{text('按住拖动')}</strong>{text('在画面上绘制，可随时换色叠加多笔，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
   const pickHint=proSplit
    ?<><strong>{text('点击')}</strong>{text('或')}<strong>{text('框选')}</strong>{text('画面选择拆分内容，或切换右侧工具写画圈选，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>
    :<><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></>;
@@ -528,8 +636,10 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
         currentTime={currentTime}
         proSplit={proSplit}
         sketchTime={sketchTime}
-        carriedNotes={composer.value}
-        carriedAttachments={composer.drafts.current}
+        carriedNotes={carriedConsumedRef.current?'':composer.value}
+        carriedAttachments={carriedConsumedRef.current?[]:composer.drafts.current}
+        sessionDraftRef={sessionDraftRef}
+        onConsumeCarried={()=>{carriedConsumedRef.current=true;}}
         onSubmitSketch={submitSketch}
         onRequestExit={requestExitSketch}
        />
@@ -558,12 +668,12 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   </div>;
  }
 
- return <div ref={pair} className="studio-agent-pair" data-mh-ui-glass="default" data-state={state} data-pointing={pointing||held||undefined} onMouseDown={writeHere}>
+ return <div ref={pair} className="studio-agent-pair" data-mh-ui-glass="default" data-state={state} data-pointing={pointing||held||undefined} data-settled-from-sketch={settledFromSketch||undefined} onAnimationEnd={event=>{if(event.target===event.currentTarget)setSettledFromSketch(false);}} onMouseDown={writeHere}>
   {/* Picking widens this key over the note bubble; writing widens the note over the key. */}
   <div className="studio-agent-point-bubble">
    <Button type="button" variant="ghost" size="sm" className="studio-agent-point" data-quick-start-anchor="pick" data-mh-ui-glass="edge" data-telemetry-id="markers.point" aria-pressed={pointing} data-held={held||undefined}
     disabled={locked} aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
-    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={event=>{pickKey.current.rect=event.currentTarget.getBoundingClientRect();onPointingChange(!pointing);}}>
+    title={showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')} onClick={()=>onPointingChange(!pointing)}>
     <PickReticleGlyph className="studio-agent-point-glyph"/>
     {pointing?<span key="pointing" className="studio-agent-point-hint studio-agent-point-guide" role="status"><strong>{text('点击')}</strong>{text('画面可标记，')}<strong>{text('按住并拖动')}</strong>{text('可')}<strong>{text('框选')}</strong>{text('画面标记，')}<span className="studio-agent-point-exit">{text('按')}<Kbd tone="accent">Esc</Kbd>{text('退出')}</span></span>
      :held?<span key="held" className="studio-agent-point-hint" role="status">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>

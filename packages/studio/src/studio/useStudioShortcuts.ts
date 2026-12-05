@@ -2,7 +2,7 @@ import { timelineOverlayOpen } from "./useTimelineNavigation.js";
 import {useEffect,useRef} from "react";
 import {useStudioScope,inStudioScope} from './scope.js';
 import {isNativeHistory, matchingShortcut, studioShortcutAction, studioShortcutKey, timelineStepShortcut, timelineZoomShortcut, useStudioShortcutBindings} from './shortcut-bindings.js';
-export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;addMarker?():void;undo?():void;redo?():void;draftUndo?():void;draftRedo?():void;hasMarkerDraft?():boolean;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
+export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;addMarker?():void;undo?():void;redo?():void;draftUndo?():boolean|void;draftRedo?():boolean|void;hasMarkerDraft?():boolean;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
 
 const popover='[data-slot="popover-content"]';
 const keyboardOverlay=`[role="menu"],[role="listbox"],[role="alertdialog"],[role="dialog"]:not(${popover})`;
@@ -29,6 +29,28 @@ export function useStudioShortcuts(commands:StudioShortcuts){
   // Use the completed pointer interaction, not the focus at release: sliders
   // capture the pointer and menus can restore focus after they have closed.
   let pendingPointer:number|null=null, pointerPlayback=false;
+  // Track cross-boundary undo origins so Redo replays project edits before draft steps in true LIFO order.
+  const undoOrigins:Array<'draft'|'project'>=[];
+  const recordUndo=(origin:'draft'|'project')=>{if(undoOrigins.length>=80)undoOrigins.shift();undoOrigins.push(origin);};
+  const runUnifiedRedo=(handlers:StudioShortcuts,allowProject:boolean)=>{
+   const top=undoOrigins[undoOrigins.length-1];
+   if(top==='project'&&allowProject&&!handlers.hasMarkerDraft?.()){
+    undoOrigins.pop();
+    handlers.redo?.();
+    return true;
+   }
+   if(Boolean(handlers.draftRedo?.())){
+    if(top==='draft')undoOrigins.pop();
+    return true;
+   }
+   if(top==='draft')undoOrigins.pop();
+   if(allowProject&&!handlers.hasMarkerDraft?.()){
+    if(undoOrigins[undoOrigins.length-1]==='project')undoOrigins.pop();
+    handlers.redo?.();
+    return true;
+   }
+   return false;
+  };
   const pointerDown=(event:PointerEvent)=>{
    pointerPlayback=false;
    pendingPointer=event.isPrimary&&event.button===0&&inStudioScope(scope,event)?event.pointerId:null;
@@ -83,11 +105,28 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(!action&&!nativeHistory)return;
    if(target?.closest(keyboardOverlay)||timelineOverlayOpen(root))return;
    const history=action==='undo'||action==='redo', clipboard=action==='copyKeys'||action==='cutKeys'||action==='pasteKeys';
+   const sketchNotesField=target?.closest('[data-sketch-notes]');
+   if((history||nativeHistory)&&sketchNotesField){
+    if(event.isComposing)return;
+    event.preventDefault();
+    if(!history)return;
+    const inProWorkflow=Boolean(root.querySelector('[data-pro-workflow]'));
+    if(action==='undo'){
+     if(Boolean(handlers.draftUndo?.())){recordUndo('draft');return;}
+     if(!event.repeat&&!handlers.hasMarkerDraft?.()&&!inProWorkflow&&handlers.undo){
+      handlers.undo();recordUndo('project');
+     }
+     return;
+    }
+    runUnifiedRedo(handlers,!inProWorkflow);
+    return;
+   }
    if((history||nativeHistory||clipboard||action==='pointMarker'||action==='removeSelection')&&root.querySelector('[data-pro-workflow]')&&!target?.closest(textInput)){
     if(history||nativeHistory){
      event.preventDefault();
-     if(history&&(handlers.hasMarkerDraft?.()||root.querySelector('[data-studio-sketch-active],[data-marker-note-area]'))){
-      if(action==='undo')handlers.draftUndo?.();else handlers.draftRedo?.();
+     if(history){
+      if(action==='undo'){if(Boolean(handlers.draftUndo?.()))recordUndo('draft');}
+      else runUnifiedRedo(handlers,false);
      }
     }
     return;
@@ -98,24 +137,39 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    // playback, marker creation or project history commands.
    if(neutral&&draft){if(nativeHistory)event.preventDefault();return;}
    // History belongs to the project once a value is committed.
-   // Tier 1: Active text entry keeps browser native text undo/redo.
-   // Tier 2: Active marker / sketch drafting owns local undo/redo and never leaks to project history.
-   // Tier 3: Otherwise route to global project undo/redo.
+   // 1) Active text fields outside the unified sketch composer keep native browser text undo/redo.
+   // 2) Active sketch drafts undo/redo in exact chronological order across strokes and notes.
+   // 3) Once a new draft is undone back to empty, a fresh non-repeat Cmd+Z falls through to global undo,
+   //    and Redo replays the exact reverse order across that boundary.
    if(nativeHistory||history){
+    if(event.isComposing)return;
     const textEntry=target?.closest(`${textInput},[role="textbox"]`);
     const nativeText=textEntry&&(!(textEntry instanceof HTMLInputElement)||!['button','checkbox','color','file','hidden','image','radio','range','reset','submit'].includes(textEntry.type));
     if(draft){if(nativeHistory&&!nativeText)event.preventDefault();return;}
     if(nativeText&&(!field||!nativeHistory))return;
-    const markerDraftActive=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-studio-sketch-active],[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"],.studio-agent-pair[data-pointing]'));
-    if(markerDraftActive){
+    if(history&&action==='redo'){
      event.preventDefault();
-     if(history){if(action==='undo')handlers.draftUndo?.();else handlers.draftRedo?.();}
+     const markerDraftLocked=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"]'));
+     runUnifiedRedo(handlers,!markerDraftLocked);
+     return;
+    }
+    if(history&&action==='undo'){
+     if(Boolean(handlers.draftUndo?.())){event.preventDefault();recordUndo('draft');return;}
+    }
+    const markerDraftLocked=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"]'));
+    if(markerDraftLocked){
+     event.preventDefault();
+     return;
+    }
+    // At the empty boundary inside marking mode, ignore key-repeat so holding Cmd+Z never overshoots into project history.
+    if(event.repeat&&root.querySelector('[data-studio-sketch-active],[data-sketch-panel]')){
+     event.preventDefault();
      return;
     }
     // Suppress browser undo even when project history is empty, so a previous
     // committed input cannot come back as a new draft on the next blur.
     event.preventDefault();
-    if(history)handlers[action]?.();
+    if(history&&action==='undo'&&handlers.undo){handlers.undo();recordUndo('project');}
     return;
    }
    if(target?.closest(fieldControl)||nonTimelineSlider(target))return;

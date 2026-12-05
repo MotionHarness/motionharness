@@ -3451,4 +3451,12 @@ export default {
   "播放试听": "Play preview",
   "暂停试听": "Pause preview",
   "试听位置": "Preview position",
+  "更多绘制工具（当前：{0}）": "More drawing tools (current: {0})",
+  "{0} · 点击切换直线、箭头、形状、文字或橡皮擦": "{0} · Switch between line, arrow, shapes, text, or eraser",
+  "粗细：{0}": "Stroke size: {0}",
+  "自定义标签颜色": "Custom tag color",
+  "标记颜色": "Marker color",
+  "标记选项（范围与保留）": "Marker options (range and keep)",
+  "绘制，按住 ": " to draw, hold ",
+  " 对齐比例，": " to snap angle or aspect, ",
 } as const;

@@ -75,7 +75,12 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
  const saveLatest=useRef(composer.send);saveLatest.current=composer.send;
  // A click anywhere else keeps what was written, as the To Agent row does.
  useEffect(()=>{
-  const outside=(event:PointerEvent)=>{if((event.target as Element).closest?.('[data-time-marker-resize-id][data-marker-range-draft]')?.getAttribute('data-time-marker-resize-id')===marker.id)return;if(!note.current?.finishing&&!element.current?.contains(event.target as Node))void saveLatest.current();};
+  const outside=(event:PointerEvent)=>{
+   const target=event.target as Element;
+   if(target.closest?.('[data-swatch-popover],[data-sketch-popover]'))return;
+   if(target.closest?.('[data-time-marker-resize-id][data-marker-range-draft]')?.getAttribute('data-time-marker-resize-id')===marker.id)return;
+   if(!note.current?.finishing&&!element.current?.contains(event.target as Node))void saveLatest.current();
+  };
   document.addEventListener('pointerdown',outside,true);return()=>document.removeEventListener('pointerdown',outside,true);
  },[]);
  return <StudioChrome className="studio-quick-edit-layer" data-marker-note-area="">

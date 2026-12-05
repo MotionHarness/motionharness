@@ -272,7 +272,7 @@ pub fn validate_sketch(sketch: &Value) -> Result<()> {
                 for point in points { sketch_point(point)?; }
                 &["kind", "color", "strokeWidth", "points"]
             }
-            "arrow" => {
+            "line" | "arrow" => {
                 let width = number(&item["strokeWidth"])?;
                 if width <= 0.0 || width > 128.0 { bail!("Sketch strokeWidth must be between 0 and 128"); }
                 sketch_point(&item["from"])?;
@@ -300,7 +300,7 @@ pub fn validate_sketch(sketch: &Value) -> Result<()> {
                 }
                 &["kind", "color", "fontSize", "x", "y", "text"]
             }
-            _ => bail!("Sketch item kind must be pen, arrow, rect, ellipse or text"),
+            _ => bail!("Sketch item kind must be pen, line, arrow, rect, ellipse or text"),
         };
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
             bail!("Unknown marker sketch item field");

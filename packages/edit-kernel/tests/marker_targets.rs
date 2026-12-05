@@ -244,6 +244,7 @@ fn canvas_sketch_validates_normalizes_versions_and_clears_cleanly() {
     let sketch = json!({
         "items": [
             {"kind":"pen","color":"#FF3B30","strokeWidth":4,"points":[[10,20],[30,40],[55,42]]},
+            {"kind":"line","color":"#FF9500","strokeWidth":4,"from":[15,25],"to":[110,25]},
             {"kind":"arrow","color":"#34C759","strokeWidth":4,"from":[55,42],"to":[120,90]},
             {"kind":"rect","color":"#FFD60A","strokeWidth":3,"x":10,"y":15,"width":80,"height":40},
             {"kind":"ellipse","color":"#32ADE6","strokeWidth":3,"x":20,"y":25,"width":60,"height":30},
@@ -255,7 +256,8 @@ fn canvas_sketch_validates_normalizes_versions_and_clears_cleanly() {
         "anchor":{"x":10,"y":15,"width":160,"height":90},"sketch":sketch
     }]}));
     assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][0]["color"], "#ff3b30");
-    assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][4]["color"], "#f8fafc");
+    assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][1]["color"], "#ff9500");
+    assert_eq!(doc["timeMarkers"]["sk"]["sketch"]["items"][5]["color"], "#f8fafc");
     let v1 = doc["timeMarkers"]["sk"]["requestVersion"].clone();
     let done = edit(&doc, &schema, json!({"operation":"complete","completions":[{"id":"sk","requestVersion":v1,"summary":"ok"}]}));
     assert!(done["timeMarkers"]["sk"]["completion"].is_object());

@@ -29,6 +29,7 @@ describe('marker sketch geometry & drag', () => {
   const sketch: MarkerSketch = {
    items: [
     { kind: 'pen', color: '#ff3b30', strokeWidth: 4, points: [[20, 30], [80, 90]] },
+    { kind: 'line', color: '#ff9500', strokeWidth: 4, from: [10, 120], to: [150, 120] },
     { kind: 'arrow', color: '#34c759', strokeWidth: 4, from: [80, 90], to: [160, 110] },
     { kind: 'text', color: '#f8fafc', fontSize: 28, x: 100, y: 40, text: '移到这里' },
    ],
@@ -40,11 +41,14 @@ describe('marker sketch geometry & drag', () => {
 
   expect(hitTestSketchItem(sketch.items[0], 50, 60, 6)).toBe(true);
   expect(hitTestSketchItem(sketch.items[0], 300, 300, 6)).toBe(false);
-  expect(hitTestSketchItem(sketch.items[2], 120, 52, 6)).toBe(true);
+  expect(hitTestSketchItem(sketch.items[1], 80, 120, 6)).toBe(true);
+  expect(hitTestSketchItem(sketch.items[1], 80, 160, 6)).toBe(false);
+  expect(hitTestSketchItem(sketch.items[3], 120, 52, 6)).toBe(true);
 
   const moved = translateSketch(sketch, 15, -10);
   expect(moved.items[0].kind === 'pen' && moved.items[0].points[0]).toEqual([35, 20]);
-  expect(moved.items[1].kind === 'arrow' && moved.items[1].to).toEqual([175, 100]);
+  expect(moved.items[1].kind === 'line' && moved.items[1].to).toEqual([165, 110]);
+  expect(moved.items[2].kind === 'arrow' && moved.items[2].to).toEqual([175, 100]);
 
   const drag = createCanvasMarkerDrag(
    { settings: { width: 640, height: 360, fps: 30, duration: 5 } },
@@ -117,11 +121,109 @@ describe('useMarkerSketch state & local undo/redo', () => {
   act(() => { result.current.undo(); });
   expect(result.current.items).toHaveLength(3);
 
-  // Clear is undoable too
-  act(() => { result.current.clear(); });
+  // Line tool supports Shift angle snapping and does not re-render host during live pointer moves
+  let hostRenders = 0;
+  const { result: perfHook } = renderHook(() => {
+   hostRenders++;
+   return useMarkerSketch({ compositionSize: { width: 1280, height: 720 } });
+  });
+  act(() => { perfHook.current.setTool('line'); });
+  const rendersBeforeDrag = hostRenders;
+  act(() => {
+   perfHook.current.beginPointer([100, 100], 1);
+   perfHook.current.movePointer([240, 112], 1, true);
+   perfHook.current.movePointer([260, 108], 1, true);
+  });
+  // Live preview updates through external store -> 0 host re-renders while dragging!
+  expect(hostRenders).toBe(rendersBeforeDrag);
+  expect(perfHook.current.getLiveSnapshot().previewItem).toMatchObject({ kind: 'line', from: [100, 100], to: [260.2, 100] });
+  act(() => { perfHook.current.endPointer(); });
+  expect(perfHook.current.items).toHaveLength(1);
+  expect(perfHook.current.items[0]).toMatchObject({ kind: 'line', from: [100, 100], to: [260.2, 100] });
+  // Typing notes after initial non-empty transition triggers 0 host re-renders
+  act(() => { perfHook.current.setNotes('a'); });
+  const rendersWhileTyping = hostRenders;
+  act(() => {
+   perfHook.current.setNotes('ab');
+   perfHook.current.setNotes('abc');
+   perfHook.current.setNotes('abcd');
+   perfHook.current.setNotes('abcde');
+  });
+  expect(hostRenders).toBe(rendersWhileTyping);
+  expect(perfHook.current.notes).toBe('abcde');
+
+  // Shift ray clamping at canvas edge preserves exact 45-degree angle
+  const { result: edgeHook } = renderHook(() => useMarkerSketch({ compositionSize: { width: 240, height: 240 } }));
+  act(() => { edgeHook.current.setTool('line'); });
+  act(() => {
+   edgeHook.current.beginPointer([230, 50], 1);
+   edgeHook.current.movePointer([240, 70], 1, true);
+   edgeHook.current.endPointer([240, 70], 1, true);
+  });
+  expect(edgeHook.current.items[0]).toMatchObject({ kind: 'line', from: [230, 50], to: [240, 60] });
+
+  // Undo during an active in-progress stroke cancels it and returns true so pointerup is a no-op
+  act(() => { edgeHook.current.beginPointer([20, 20], 1); edgeHook.current.movePointer([120, 20], 1); });
+  act(() => { expect(edgeHook.current.undo()).toBe(true); });
+  act(() => { edgeHook.current.endPointer([120, 20], 1, false); });
+  expect(edgeHook.current.items).toHaveLength(1);
+
+  // Undo during an active eraser drag cancels eraser hits instead of deleting wrong indices after undo
+  act(() => {
+   edgeHook.current.beginPointer([10, 100], 1);
+   edgeHook.current.movePointer([100, 100], 1);
+   edgeHook.current.endPointer([100, 100], 1, false);
+  });
+  expect(edgeHook.current.items).toHaveLength(2);
+  act(() => { edgeHook.current.setTool('eraser'); });
+  act(() => { edgeHook.current.beginPointer([50, 100], 1); });
+  act(() => { expect(edgeHook.current.undo()).toBe(true); });
+  act(() => { edgeHook.current.endPointer([50, 100], 1, false); });
+  expect(edgeHook.current.items).toHaveLength(2);
+ });
+
+ it('undoes and redoes notes and strokes in exact chronological order (1 text -> 2 line -> 3 text)', () => {
+  const { result } = renderHook(() => useMarkerSketch({ compositionSize: { width: 1280, height: 720 } }));
+  act(() => { result.current.setNotes('改亮一点', { discrete: true }); });
+  act(() => {
+   result.current.setTool('line');
+   result.current.beginPointer([10, 20], 1);
+   result.current.movePointer([120, 20], 1);
+   result.current.endPointer();
+  });
+  act(() => { result.current.setNotes('改亮一点，加阴影', { discrete: true }); });
+  expect(result.current.notes).toBe('改亮一点，加阴影');
+  expect(result.current.items).toHaveLength(1);
+
+  // Undo 3 (second text edit) -> line and first text remain
+  act(() => { expect(result.current.undo()).toBe(true); });
+  expect(result.current.notes).toBe('改亮一点');
+  expect(result.current.items).toHaveLength(1);
+
+  // Undo 2 (line stroke) -> first text still remains
+  act(() => { expect(result.current.undo()).toBe(true); });
+  expect(result.current.notes).toBe('改亮一点');
   expect(result.current.items).toHaveLength(0);
-  act(() => { result.current.undo(); });
-  expect(result.current.items).toHaveLength(3);
+
+  // Undo 1 (first text edit) -> draft is now empty
+  act(() => { expect(result.current.undo()).toBe(true); });
+  expect(result.current.notes).toBe('');
+  expect(result.current.items).toHaveLength(0);
+  expect(result.current.dirty).toBe(false);
+
+  // Further undo returns false so caller can fall through to global undo
+  act(() => { expect(result.current.undo()).toBe(false); });
+
+  // Redo restores 1 -> 2 -> 3 in exact forward chronological order
+  act(() => { expect(result.current.redo()).toBe(true); });
+  expect(result.current.notes).toBe('改亮一点');
+  expect(result.current.items).toHaveLength(0);
+  act(() => { expect(result.current.redo()).toBe(true); });
+  expect(result.current.notes).toBe('改亮一点');
+  expect(result.current.items).toHaveLength(1);
+  act(() => { expect(result.current.redo()).toBe(true); });
+  expect(result.current.notes).toBe('改亮一点，加阴影');
+  expect(result.current.items).toHaveLength(1);
  });
 });
 
@@ -204,24 +306,22 @@ describe('AgentInput two-row marking bar', () => {
   </StudioThemeProvider>;
  }
 
- it('carries the pick key from the bar into the toolbar instead of fading it', () => {
+ it('uses GPU-only transitions without WAAPI height layout animation or pick button stretch on exit', () => {
   const animate = vi.fn(() => ({ cancel() {}, onfinish: null, oncancel: null }) as unknown as Animation);
   Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-   const at = this.classList.contains('studio-agent-point') ? 100 : this.classList.contains('studio-sketch-pick-btn') ? 40 : 0;
-   return { left: at, top: at, width: 30, height: 30, right: at + 30, bottom: at + 30, x: at, y: at, toJSON() {} } as DOMRect;
-  });
   try {
    render(<Harness submitSketch={async () => {}} onCancelSketch={() => {}} initiallyPointing={false}/>);
    fireEvent.click(document.querySelector('.studio-agent-point')!);
-   const key = document.querySelector('.studio-sketch-pick-btn')!;
-   const call = animate.mock.calls.find((_args, index) => animate.mock.contexts[index] === key) as unknown as [Keyframe[], KeyframeAnimationOptions];
-   expect(call?.[0][0].transform).toBe('translate(60px,60px)');
-   expect(call?.[1].duration).toBe(340);
+   expect(document.querySelector('.studio-agent-pair-sketch')).toBeTruthy();
+   // No main-thread WAAPI height morphing on the backdrop-filtered bar.
+   expect(animate).not.toHaveBeenCalled();
+   // Exits cleanly back to resting bar with settled-from-sketch attribute.
+   fireEvent.click(screen.getByRole('button', { name: '退出标记' }));
+   expect(document.querySelector('.studio-agent-pair')?.hasAttribute('data-settled-from-sketch')).toBe(true);
   } finally { delete (HTMLElement.prototype as {animate?: unknown}).animate; }
  });
 
- it('keeps one toolbar row, swaps the top row in place, and saves at the drawn moment', async () => {
+ it('uses progressive-disclosure compact toolbar without standalone undo/redo buttons and saves at the drawn moment', async () => {
   const submitSketch = vi.fn(async (_note: AgentNote) => {});
   const onCancelSketch = vi.fn();
   render(<Harness submitSketch={submitSketch} onCancelSketch={onCancelSketch}/>);
@@ -229,16 +329,20 @@ describe('AgentInput two-row marking bar', () => {
   expect(bar.getAttribute('data-mode')).toBe('marking');
   expect(screen.getByRole('button', { name: '点选 / 框选' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByText(/画面可标记/)).toBeTruthy();
-  // Colour and size stay in place, dimmed, where picking has no use for them.
-  expect((screen.getByRole('radio', { name: '画笔颜色：红' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: '粗' }) as HTMLButtonElement).disabled).toBe(true);
+  // No standalone undo/redo buttons on the toolbar (unified Cmd/Ctrl+Z owns history).
+  expect(screen.queryByRole('button', { name: '撤销笔迹' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '重做笔迹' })).toBeNull();
+  // Colour and size collapse to single triggers, dimmed while pick tool is active.
+  expect((screen.getByRole('button', { name: '画笔颜色' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '粗细：中' }) as HTMLButtonElement).disabled).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Draw one stroke' }));
   expect(document.querySelector('.studio-agent-pair')).toBe(bar);
   expect(bar.getAttribute('data-mode')).toBe('composing');
   expect(screen.getByRole('textbox', { name: 'AI 标记评论' })).toBeTruthy();
   expect(screen.getByText('画于 00:03.25')).toBeTruthy();
-  expect((screen.getByRole('radio', { name: '画笔颜色：红' }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: '画笔颜色' }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: '粗细：中' }) as HTMLButtonElement).disabled).toBe(false);
 
   // One marker is one kind: picking waits while the drawing is unsaved, and the note stays
   // even if the tool is forced back to picking.
@@ -290,35 +394,81 @@ describe('AgentInput two-row marking bar', () => {
  });
 });
 
-describe('3-tier undo/redo priority', () => {
- it('routes Cmd+Z to draftUndo inside marker draft without leaking to global undo, and leaves text inputs native', () => {
-  const globalUndo = vi.fn(), draftUndo = vi.fn();
-  function ShortcutsHarness({ draftActive }: { draftActive: boolean }) {
+describe('chronological undo/redo routing', () => {
+ it('routes Cmd+Z inside sketch notes chronologically and falls through to global undo once empty (ignoring repeat)', () => {
+  const globalUndo = vi.fn();
+  let remainingDraftSteps = 2;
+  const draftUndo = vi.fn(() => {
+   if (remainingDraftSteps > 0) { remainingDraftSteps--; return true; }
+   return false;
+  });
+  function ShortcutsHarness() {
    useStudioShortcuts({
     locked: false,
     toggle: () => {},
     step: () => {},
     undo: globalUndo,
     draftUndo,
-    hasMarkerDraft: () => draftActive,
+    hasMarkerDraft: () => remainingDraftSteps > 0,
    });
-   return <div><textarea aria-label="Note"/><button type="button">Toolbar</button></div>;
+   return <div data-sketch-panel="">
+    <textarea aria-label="SketchNote" data-sketch-notes=""/>
+    <textarea aria-label="PlainNote"/>
+    <button type="button">Toolbar</button>
+   </div>;
   }
-  const { rerender } = render(<ShortcutsHarness draftActive={true}/>);
-  // Tier 1: Inside textarea, native undo wins (neither draftUndo nor globalUndo fires)
-  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Note' }), { key: 'z', metaKey: true });
+  render(<ShortcutsHarness/>);
+  // Plain text inputs outside sketch keep native browser undo
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'PlainNote' }), { key: 'z', metaKey: true });
   expect(draftUndo).not.toHaveBeenCalled();
   expect(globalUndo).not.toHaveBeenCalled();
 
-  // Tier 2: Focus on toolbar button during marker draft -> draftUndo fires, NEVER globalUndo
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Toolbar' }), { key: 'z', metaKey: true });
-  expect(draftUndo).toHaveBeenCalledTimes(1);
+  // Inside sketch notes textarea: Cmd+Z runs chronological draftUndo first
+  const sketchBox = screen.getByRole('textbox', { name: 'SketchNote' });
+  fireEvent.keyDown(sketchBox, { key: 'z', metaKey: true });
+  fireEvent.keyDown(sketchBox, { key: 'z', metaKey: true });
+  expect(draftUndo).toHaveBeenCalledTimes(2);
   expect(globalUndo).not.toHaveBeenCalled();
 
-  // Tier 3: Outside marker draft -> globalUndo fires
-  rerender(<ShortcutsHarness draftActive={false}/>);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Toolbar' }), { key: 'z', metaKey: true });
+  // Key-repeat at empty boundary does NOT overshoot into global undo
+  fireEvent.keyDown(sketchBox, { key: 'z', metaKey: true, repeat: true });
+  expect(globalUndo).not.toHaveBeenCalled();
+
+  // Fresh non-repeat Cmd+Z once draft is completely empty falls through to global undo
+  fireEvent.keyDown(sketchBox, { key: 'z', metaKey: true, repeat: false });
   expect(globalUndo).toHaveBeenCalledTimes(1);
+ });
+
+ it('replays Redo in true LIFO order across the draft/project boundary', () => {
+  const events: string[] = [];
+  let draftSteps = 1;
+  let draftRedos = 0;
+  function CrossBoundaryHarness() {
+   useStudioShortcuts({
+    locked: false,
+    toggle: () => {},
+    step: () => {},
+    undo: () => { events.push('project-undo'); },
+    redo: () => { events.push('project-redo'); },
+    draftUndo: () => {
+     if (draftSteps > 0) { draftSteps--; draftRedos++; events.push('draft-undo'); return true; }
+     return false;
+    },
+    draftRedo: () => {
+     if (draftRedos > 0) { draftRedos--; draftSteps++; events.push('draft-redo'); return true; }
+     return false;
+    },
+    hasMarkerDraft: () => draftSteps > 0,
+   });
+   return <div data-sketch-panel=""><button type="button">Stage</button></div>;
+  }
+  render(<CrossBoundaryHarness/>);
+  const stage = screen.getByRole('button', { name: 'Stage' });
+  fireEvent.keyDown(stage, { key: 'z', metaKey: true });
+  fireEvent.keyDown(stage, { key: 'z', metaKey: true });
+  fireEvent.keyDown(stage, { key: 'z', metaKey: true, shiftKey: true });
+  fireEvent.keyDown(stage, { key: 'z', metaKey: true, shiftKey: true });
+  expect(events).toEqual(['draft-undo', 'project-undo', 'project-redo', 'draft-redo']);
  });
 });
 
