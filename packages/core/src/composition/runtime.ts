@@ -17,11 +17,12 @@ import type { CompositionFrameScope } from "./frames.js";
 import { useMhRenderPixelRatio } from "../graphics/resolution.js";
 import type { CompositionResources } from "./resources.js";
 
-function CompositionViewImpl({ composition, schema, document, time, resources, frames }: {
-  composition: Composition<any>; schema: CompositionSchema; document: CompositionDocument; time: number; resources?: CompositionResources; frames?: CompositionFrameScope;
+function CompositionViewImpl({ composition, schema, document, time, resources, frames, nativeVideoPlaying }: {
+  composition: Composition<any>; schema: CompositionSchema; document: CompositionDocument; time: number; resources?: CompositionResources; frames?: CompositionFrameScope; nativeVideoPlaying?: boolean;
 }) {
   const pixelRatio = useMhRenderPixelRatio() ?? 1;
-  const frameToken=useMemo(()=>({}),[composition,schema,document,time,pixelRatio]);
+  const uninterruptedClock = useMemo(() => !Object.values(document.instances).some(instance => instance.timeRemap), [document]);
+  const frameToken=useMemo(()=>({}),[composition,schema,document,time,pixelRatio,nativeVideoPlaying]);
   if (!Number.isFinite(time)) throw new Error("MotionHarness time must be finite");
   if (typeof __MH_PERF__ !== "undefined" && __MH_PERF__) measureMetric("runtime.validate", () => validateCompositionDocument(document, schema));
   else validateCompositionDocument(document, schema);
@@ -86,7 +87,7 @@ function CompositionViewImpl({ composition, schema, document, time, resources, f
   const content=document.cameraInstanceId?createElement('div',{'data-mh-output-frame':'',style:{position:'relative',width:document.settings.width,height:document.settings.height,overflow:'hidden'}},createElement('div',{'data-mh-camera':document.cameraInstanceId,style:{position:'absolute',inset:0,...cameraStyle(evaluateCompositionCamera(document,schema,time))}},authored)):authored;
   const variables = schema.fonts?.some(font=>font.cssVariable) ? resources?.fontVariables(schema.fonts) : undefined;
   if (schema.fonts?.some(font=>font.cssVariable) && !variables) throw new Error("Declared font CSS bindings require prepared resources");
-  return variables || frames ? createElement("div", { "data-mh-scene":"", ref:(element:HTMLDivElement|null)=>frames?.bindRoot?.(element,{time,token:frameToken,fontCss:resources?.fontCss}),style: { display:"contents", ...variables } }, content) : content;
+  return variables || frames ? createElement("div", { "data-mh-scene":"", ref:(element:HTMLDivElement|null)=>frames?.bindRoot?.(element,{time,token:frameToken,fontCss:resources?.fontCss,nativeVideoPlaying: nativeVideoPlaying && uninterruptedClock}),style: { display:"contents", ...variables } }, content) : content;
 }
 
 export const CompositionView = memo(CompositionViewImpl);

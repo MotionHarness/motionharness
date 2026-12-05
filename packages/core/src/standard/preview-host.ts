@@ -29,7 +29,8 @@ export function mountStandardPreview(options: { config: StandardConfig; buildId:
     };
     const scene = viewport = createStandardViewport(document.getElementById('root')!, base, state, undefined, data.doubleBuffered===true, data.drawingPixelRatio);
     server = servePreviewTargets(event.ports[0], { buildId: options.buildId, generation, duration: options.config.duration,
-      prepareFrame: (time, current) => scene.prepareFrame(time, current),
+      prepareFrame: (time, current, nativeVideoPlaying) => scene.prepareFrame(time, current, nativeVideoPlaying),
+      stopNativeVideo: () => scene.stopNativeVideo?.(),
       dispose: () => { closed = true; window.removeEventListener('message', connect); void scene.dispose(); },
     });
   };

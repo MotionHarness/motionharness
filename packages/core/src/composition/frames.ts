@@ -6,13 +6,17 @@ declare const __MH_PERF__: boolean;
 import { createSceneGpu, type GpuInput, type GpuStats } from "./gpu.js";
 import { rasterizeDomTexture } from "./dom-texture.js";
 import type { TextureOptions, TextureFrame, CanvasDraw, CanvasFrameContext,  } from "@motionharness/sdk";
-import { prepareMhVideoFrame } from "../runtime/media-frame.js";
+import { preparePreviewVideo, stopNativeVideoPreview } from "../runtime/native-video-preview.js";
 
 export interface CompositionFrameScope extends FrameScopePort {
+  bindRoot?(element: Element | null, options?: FrameRootOptions): void;
+  stopNativeVideo?(): void;
   gpuDiagnostics():GpuStats|null;
   wait(options?: { signal?: AbortSignal; timeoutMs?: number; mode?: "preview" | "capture" | "screenshot" }): Promise<void>;
   dispose(): Promise<void>;
 }
+interface FrameRootOptions {time: number; token?: object; fontCss?:(families:readonly string[])=>Promise<string>; nativeVideoPlaying?: boolean}
+
 const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 function canvasSession(element: HTMLCanvasElement, mode: "2d" | "webgl2", width: number, height: number, pixelRatio = 1, texture:(element:Element|null,options:TextureOptions,signal:AbortSignal,pixelRatio:number)=>Promise<TextureFrame>, lifecycle?:{dispose():void|Promise<void>}): CanvasFrameSession {
   if (![width, height].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error("Canvas dimensions must be positive integers");
@@ -81,7 +85,7 @@ export function createCompositionFrameScope(): CompositionFrameScope {
   const videos = new Map<HTMLVideoElement, Promise<unknown>>();
   const owners=new Map<Promise<unknown>,{owner?:Element|null;signal?:AbortSignal}>();
   const edges=new Map<Element,Map<Element,number>>();
-  let root: {element:Element;time:number;token?:object;fontCss?:(families:readonly string[])=>Promise<string>} | undefined;
+  let root: ({element:Element} & FrameRootOptions) | undefined;
   const failures: unknown[] = [], cleanupFailures: unknown[] = [];
   const controller = new AbortController();
   let gpu:ReturnType<typeof createSceneGpu>|undefined;
@@ -186,7 +190,13 @@ export function createCompositionFrameScope(): CompositionFrameScope {
   }
   return {
     signal: controller.signal,
-    bindRoot(element,options){if(!element){root=undefined;return;}active();root=options?{element,...options}:undefined;},
+    bindRoot(element,options){
+      if(!element){root=undefined;return;}
+      active();
+      if (!options?.nativeVideoPlaying) for (const video of videos.keys()) stopNativeVideoPreview(video);
+      root=options?{element,...options}:undefined;
+    },
+    stopNativeVideo(){for (const video of videos.keys()) stopNativeVideoPreview(video);},
     track(work, signal, owner) {
       active(); version++; owners.set(work,{owner,signal});
       const guarded = work.catch(error => { if (!signal?.aborted && !controller.signal.aborted) failures.push(error); });
@@ -208,15 +218,16 @@ export function createCompositionFrameScope(): CompositionFrameScope {
       const combined = AbortSignal.any([signal, controller.signal]);
       const work = (videos.get(element) ?? Promise.resolve()).catch(() => {}).then(async () => {
         combined.throwIfAborted();
-        element.pause();
-        if (element.getAttribute("src") !== url) { element.src = url; element.load(); }
-        const result = await prepareMhVideoFrame(element, time, { loop, signal: combined, timeoutMs: 15000, isCurrent: () => !combined.aborted });
-        combined.throwIfAborted(); element.dataset.mhPreparedTime = String(result);
+        if (element.getAttribute("src") !== url) { stopNativeVideoPreview(element); element.src = url; element.load(); }
+        const prepared = await preparePreviewVideo(element, time, root?.nativeVideoPlaying ? root.time : undefined, { loop, signal: combined, timeoutMs: 15000, isCurrent: () => !combined.aborted });
+        combined.throwIfAborted();
+        if (prepared === undefined) delete element.dataset.mhPreparedTime;
+        else element.dataset.mhPreparedTime = String(prepared);
       });
       videos.set(element, work); return work;
     },
     async releaseVideo(element) {
-      const work = videos.get(element); element.pause(); element.removeAttribute("src"); element.load();
+      const work = videos.get(element); stopNativeVideoPreview(element); element.pause(); element.removeAttribute("src"); element.load();
       await work?.catch(() => {}); if (videos.get(element) === work) videos.delete(element);
     },
     async wait({ signal, timeoutMs = 20000, mode = "capture" } = {}) {
@@ -244,7 +255,7 @@ export function createCompositionFrameScope(): CompositionFrameScope {
     dispose() {
       if (disposal) return disposal;
       disposed = true; controller.abort();
-      for (const video of videos.keys()) { video.pause(); video.removeAttribute("src"); video.load(); }
+      for (const video of videos.keys()) { stopNativeVideoPreview(video); video.pause(); video.removeAttribute("src"); video.load(); }
       disposal = (async () => {
         const releases = [...canvases].map(canvas => canvas.dispose());
         const results = await Promise.allSettled(releases);

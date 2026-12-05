@@ -48,6 +48,7 @@ import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
 import {compositionInstanceOwners} from "@motionharness/core/composition";
 import {revealProDestination, type ProDestination} from './pro-navigation.js';
 import { usePreviewPlayback } from "./usePreviewPlayback.js";
+import {nativeVideoExperimentEnabled} from "./preview-playback.js";
 import {emitStudioTelemetry} from './ui-telemetry.js';
 import { previewFramesPerSecond, readPreviewSettings, savePreviewSettings, type PreviewSettings } from './preview-settings.js';
 import { PreviewSettingsMenu } from '../components/canvas/PreviewSettingsMenu.js';
@@ -661,12 +662,12 @@ function StudioView({
   const readContext = (): StudioContext => ({
     ...studioSession.read(), generation: viewRef.current.state.generation,
     locked: controlLocked.current,
-    preview: { displayed: displayedRef.current, error: frameErrorRef.current || undefined },
+    preview: { displayed: displayedRef.current?.nativeVideoPlaying ? undefined : displayedRef.current, error: frameErrorRef.current || undefined },
   });
   contextRef.current = useMemo(() => ({
     ...studioView, generation: state.generation,
     locked: projectTransition || state.historyOperation?.kind === "restore" || projectSnapshot.connection !== 'connected',
-    preview: { displayed, error: frameError || undefined },
+    preview: { displayed: displayed?.nativeVideoPlaying ? undefined : displayed, error: frameError || undefined },
   }), [studioView, state.generation, projectTransition, state.historyOperation?.kind, projectSnapshot.connection, displayed, frameError]);
   const dispatchControl = (operation: StudioOperation, expected?: Pick<StudioControlRequest, 'expectedRevision' | 'expectedBuildId' | 'expectedDocumentRevision'>) => {
     if (!mounted.current) throw new Error('Studio view is not attached');
@@ -756,6 +757,7 @@ function StudioView({
       playing ||
       frameError ||
       displayed?.draft ||
+      displayed?.nativeVideoPlaying ||
       displayed?.buildId !== buildId ||
       displayed?.generation !== state.generation ||
       displayed?.revision !== state.document.revision ||
@@ -813,6 +815,9 @@ function StudioView({
     generation: state.generation, revision: state.document.revision, displayed: displayedRef, displayedAt: displayedAtRef,
     once: !previewSettings.loopPlayback,
   });
+
+  const nativeVideoPlaying = work.mode === 'direct' && nativeVideoExperimentEnabled() && playing && !playbackView.starting
+    && !controlLocked.current && !framePlayback && !previewSettings.doubleBuffered && !drafting && !parameterDraft && !curvePreview && !timingPreview;
 
   const edit = async (
     instanceId: string,
@@ -1974,6 +1979,8 @@ function StudioView({
         !curvePreview && !timingPreview &&
         !frameError &&
         !displayed?.draft &&
+        !displayed?.nativeVideoPlaying &&
+        !nativeVideoPlaying &&
         displayed?.buildId === buildId &&
         displayed?.generation === state.generation &&
         displayed?.revision === state.document.revision &&
@@ -2022,7 +2029,7 @@ function StudioView({
             pointerEvents: sessionLocked ? "none" : undefined,
           }}
         >
-          <CanvasStage playing={playing} markerDraft={agentDraft?{anchor:markerAnchorFrom(agentDraft),color:agentDraft.color}:undefined} locked={sessionLocked} transforms={features.editing} selectionSuspended={timingSelectionSuspended} annotationTime={displayed?.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&!displayed.draft?displayed.time:undefined}
+          <CanvasStage playing={playing} markerDraft={agentDraft?{anchor:markerAnchorFrom(agentDraft),color:agentDraft.color}:undefined} locked={sessionLocked} transforms={features.editing} selectionSuspended={timingSelectionSuspended} annotationTime={!displayed?.nativeVideoPlaying&&displayed?.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&!displayed.draft?displayed.time:undefined}
             previewSettings={<PreviewSettingsMenu settings={previewSettings} change={changePreviewSettings} project={state.document.settings}
               sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} showLoopPlayback />}
             onRevealInstance={id=>{void openPro({instanceId:id}).catch(cause=>setError(String(cause)));}}
@@ -2084,6 +2091,7 @@ function StudioView({
                     time,
                     resources,
                     frames,
+                    nativeVideoPlaying: nativeVideoPlaying && !draft ? true : undefined,
                   }}
                   failed={(message) => {
                     if(!previewTelemetry.current.failed){previewTelemetry.current.failed=true;emitStudioTelemetry(studioScope.root.current,'preview.runtime_failed',{error_code:'preview_error',error_stage:'frame'});}
@@ -2091,6 +2099,7 @@ function StudioView({
                     setFrameError(message);
                   }}
                   ready={(receipt) => {
+                    if (Boolean(receipt.nativeVideoPlaying) !== Boolean(nativeVideoPlaying && !draft)) return;
                     if(!receipt.draft&&!previewTelemetry.current.ready){previewTelemetry.current.ready=true;emitStudioTelemetry(studioScope.root.current,'preview.ready',{duration_ms:Math.round(performance.now()-previewTelemetry.current.started)});}
                     if(previewTelemetry.current.failed){previewTelemetry.current.failed=false;emitStudioTelemetry(studioScope.root.current,'preview.recovery_completed');}
                     displayedAtRef.current = performance.now();
@@ -2103,7 +2112,8 @@ function StudioView({
                       current.generation === receipt.generation &&
                       current.revision === receipt.revision &&
                       current.time === receipt.time &&
-                      current.draft === receipt.draft
+                      current.draft === receipt.draft &&
+                      current.nativeVideoPlaying === receipt.nativeVideoPlaying
                         ? current
                         : receipt,
                     );

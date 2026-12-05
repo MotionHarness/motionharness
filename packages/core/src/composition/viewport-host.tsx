@@ -14,7 +14,7 @@ export interface CompositionViewportSource {
 }
 export type SurfaceProps = ComponentProps<typeof CompositionSurface>;
 export interface CompositionViewportProps {
-  frame: Pick<SurfaceProps['frame'], 'document' | 'schema' | 'time' | 'frames'>;
+  frame: Pick<SurfaceProps['frame'], 'document' | 'schema' | 'time' | 'frames' | 'nativeVideoPlaying'>;
   source: CompositionViewportSource;
   generation: string;
   buildId: string;
@@ -42,6 +42,7 @@ export interface ViewportFrameInput {
   pixelRatio: number;
   transparent?: boolean;
   doubleBuffered?: boolean;
+  nativeVideoPlaying?: boolean;
   source: Pick<CompositionViewportSource, 'assets' | 'assetUrl'>;
 }
 export interface ViewportFrameBridge {
@@ -78,7 +79,7 @@ export function CompositionViewport(props: CompositionViewportProps) {
     const ratio = current.target ? Math.max(current.target.width / logical.width, current.target.height / logical.height) : current.drawingPixelRatio ?? 1;
     if (!entry.bridge) return;
     const input = { document: current.frame.document, schema: current.frame.schema, time: current.frame.time, generation: current.generation,
-      buildId: current.buildId, draft: current.draft, requestId: current.requestId, pixelRatio: ratio, transparent: current.transparent, doubleBuffered:current.doubleBuffered===true, source: current.source };
+      buildId: current.buildId, draft: current.draft, requestId: current.requestId, pixelRatio: ratio, transparent: current.transparent, doubleBuffered:current.doubleBuffered===true, nativeVideoPlaying: current.frame.nativeVideoPlaying, source: current.source };
     if (entry.input && (Object.keys(input) as (keyof ViewportFrameInput)[]).every(key => Object.is(input[key], entry.input![key]))) return;
     entry.input = input; entry.bridge.update(input);
   };

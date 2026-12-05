@@ -104,7 +104,9 @@ export function Video({ asset, startFrom = 0, playbackRate = 1, holdAt, loop = f
   const targetTime = resolveVideoTime(runtime.time, { startFrom, playbackRate, holdAt });
   useFrame(({ signal }) => runtime.frames!.video(element.current!, url, targetTime, loop, signal), [url, targetTime, loop], element);
   useLayoutEffect(() => { const video = element.current!; return () => runtime.frames!.cleanup(runtime.frames!.releaseVideo(video)); }, [runtime.frames]);
-  return createElement("video", { ...props, ref: mergeRefs(element,forwarded), muted: true, autoPlay: false, controls: false, loop: false, playsInline: true, preload: "auto", "data-mh-video": asset.$asset, "data-mh-video-time": targetTime });
+  const attributes = props as typeof props & {'data-mh-native-video'?: string};
+  const nativeVideo = playbackRate === 1 && holdAt === undefined && !loop ? attributes['data-mh-native-video'] : undefined;
+  return createElement("video", { ...props, 'data-mh-native-video': nativeVideo, ref: mergeRefs(element,forwarded), muted: true, autoPlay: false, controls: false, loop: false, playsInline: true, preload: "auto", "data-mh-video": asset.$asset, "data-mh-video-time": targetTime });
 }
 export interface DrawingSurfaceOptions {
   /** Draw normally, but leave Studio selection and outlines to the editable objects. */

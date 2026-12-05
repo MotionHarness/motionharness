@@ -181,3 +181,17 @@ explicit project occurrences share Rust/WASM validation. Clip move, trim and
 stretch are distinct operations. See [audio and time](audio-and-time.md) for
 window semantics, pitch processing, native audio ownership, video sound bindings,
 Agent markers, compatibility and the current supported media-clock cases.
+
+### Local native video preview experiment
+
+Local Studio can opt in with `?mh-native-video=1`. The experiment requires a
+single muted DOM video marked `data-mh-native-video="1x"` and an independent
+1× source clock. Use the marker only for a video presented directly in the
+scene whose frames are not read by other layers. It works with Standard's
+`media.video()` and Pro's `<Video>` in single-buffer real-time preview.
+
+The browser plays the original while Studio follows the project/audio clock.
+A running video is an approximate preview. Pausing or leaving the experiment
+requests an exact frame before it can be acknowledged. Frame-by-frame playback,
+explicit captures and exports use exact frame preparation. The experiment does
+not change saved project data or generate media artifacts.

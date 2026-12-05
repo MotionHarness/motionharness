@@ -33,7 +33,7 @@ export interface StandardPreviewCallbacks {
 export interface StandardPreviewOptions { doubleBuffered?: boolean; drawingPixelRatio?: number }
 export interface StandardPreview {
   readonly element: HTMLElement;
-  setTarget(value: { time: number; epoch: number; revision: number }): void;
+  setTarget(value: { time: number; epoch: number; revision: number; nativeVideoPlaying?: boolean }): void;
   invalidate(epoch: number): void;
   dispose(): Promise<void>;
 }

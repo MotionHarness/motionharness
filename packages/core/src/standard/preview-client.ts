@@ -1,6 +1,6 @@
 import type { StandardState } from './viewport.js';
 import type { StandardAudioTrack } from '@motionharness/sdk/standard';
-import { previewProtocol, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt } from './preview-protocol.js';
+import { previewProtocol, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt, type PreviewTarget } from './preview-protocol.js';
 import {beginMetric,endMetric,recordPreviewMetric,type MetricToken} from '../performance.js';
 declare const __MH_PERF__: boolean;
 
@@ -117,7 +117,7 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     const frame = reply.frame;
     if (!inFlight || frame.buildId !== state.buildId || frame.generation !== state.generation
       || frame.id !== inFlight.id || frame.epoch !== inFlight.epoch
-      || frame.revision !== inFlight.revision || frame.time !== inFlight.time) return;
+      || frame.revision !== inFlight.revision || frame.time !== inFlight.time || frame.nativeVideoPlaying !== inFlight.nativeVideoPlaying) return;
     // Obsolete work still owns the transport slot until it settles. Release it
     // before checking the current seek/revision, or the latest target can stall.
     inFlight = undefined;
@@ -144,7 +144,7 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
   container.append(element);
   return {
     element,
-    setTarget(value: { time: number; epoch: number; revision: number }) {
+    setTarget(value: Omit<PreviewTarget, 'id'>) {
       if (disposed || unavailable) return;
       if(typeof __MH_PERF__ !== 'undefined' && __MH_PERF__ && target && target !== inFlight){
         endMetric(captures!.get(target.id),'preview.cancelled-wait'); captures!.delete(target.id);

@@ -19,24 +19,39 @@ export async function mountScene(options: SceneOptions, root: HTMLElement, pixel
   root.ownerDocument.head.append(style);
   const releaseStyle = () => { style.remove(); if (previous === null) root.removeAttribute(attribute); else root.setAttribute(attribute, previous); };
   const cancellation=new AbortController();
+  let nativeVideo: AbortController | undefined;
+  let nativeFrame: {time: number; signal: AbortSignal} | undefined;
+  const media = createStandardMedia(cancellation.signal, () => nativeFrame);
+  const stopNativeVideo = () => {
+    nativeVideo?.abort(new DOMException('Native preview stopped', 'AbortError'));
+    nativeVideo = undefined;
+    media.stopNativeVideo();
+  };
   let scene: StandardScene;
-  try { scene = await options.createScene({ root, width: options.config.width, height: options.config.height, pixelRatio, media:createStandardMedia(cancellation.signal) }); }
+  try { scene = await options.createScene({ root, width: options.config.width, height: options.config.height, pixelRatio, media }); }
   catch (error) { cancellation.abort(); releaseStyle(); throw await sceneError(error, 'Scene setup'); }
   if (!scene || typeof scene.prepareFrame !== 'function' || typeof scene.dispose !== 'function') { cancellation.abort(); releaseStyle(); throw new Error('Standard scene must return prepareFrame(time) and dispose()'); }
   let disposed = false, work: Promise<void> = Promise.resolve();
   const adopted = new WeakSet<Animation>();
   return {
-    prepareFrame(time: number) {
+    stopNativeVideo,
+    prepareFrame(time: number, playNativeVideo = false) {
       if (!Number.isFinite(time) || time < 0 || time > options.config.duration) return Promise.reject(new Error('Invalid project time'));
       // Serialize even when callers abandon an outdated request. Author writes
       // cannot overlap or run against a disposed scene.
+      if (!playNativeVideo) stopNativeVideo();
+      const frame = playNativeVideo ? (nativeVideo ??= new AbortController()) : undefined;
       const next = work.then(async () => {
         if (disposed) throw new Error('Scene was disposed');
+        if (frame?.signal.aborted) return;
+        nativeFrame = frame && {time, signal: frame.signal};
         // Pin before and after the author's call, so explicit author seeks win and
         // animations started during this frame still follow project time.
         pinBrowserAnimations(root.ownerDocument, time, adopted, true);
         try { await scene.prepareFrame(time); }
-        catch (error) { throw await sceneError(error, `prepareFrame(${time})`); }
+        catch (error) { if (frame?.signal.aborted) return; throw await sceneError(error, `prepareFrame(${time})`); }
+        finally { nativeFrame = undefined; }
+        if (frame?.signal.aborted) return;
         pinBrowserAnimations(root.ownerDocument, time, adopted, false);
         // Hidden DOM does not contribute to this frame. Ignore opacity because
         // the host hides complete scene buffers while preparing them.
@@ -56,7 +71,7 @@ export async function mountScene(options: SceneOptions, root: HTMLElement, pixel
       work = next.catch(() => {});
       return next;
     },
-    async dispose() { if (disposed) return; disposed = true; cancellation.abort(); await work; try { await scene.dispose(); } finally { root.replaceChildren(); releaseStyle(); } },
+    async dispose() { if (disposed) return; disposed = true; stopNativeVideo(); cancellation.abort(); await work; try { await scene.dispose(); } finally { root.replaceChildren(); releaseStyle(); } },
   };
 }
 
