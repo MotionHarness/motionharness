@@ -16,6 +16,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   const fixture = await nativeFixture(t, 'studio-hub-flow');
   const state = {
     authorized: false,
+    refuseAuthorization: true,
     project: null,
     builds: [],
     comments: [],
@@ -56,6 +57,7 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
       });
     }
     if (path === '/auth/device/token') {
+      if (state.refuseAuthorization) return reply({ error: 'access_denied' }, 400);
       if (!state.authorized) return reply({ error: 'authorization_pending' }, 400);
       return reply({
         access_token: 'mh_cli_' + 'x'.repeat(43),
@@ -198,8 +200,14 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   await page.getByRole('heading', { name: '登录以使用云端审阅', exact: true }).waitFor();
   assert.equal(context.pages().length, 1, 'unauthenticated click must not open a new tab');
 
-  // 2. Start device login, approve on mock server, verify dialog transitions to signed-in state.
-  await page.locator('[data-telemetry-id="studio.hub.login.start"]').click();
+  // 2. Verify the denied authorization, then start again and approve on the mock server.
+  const startLogin = page.locator('[data-telemetry-id="studio.hub.login.start"]');
+  await startLogin.click();
+  await page.getByRole('dialog').getByRole('alert')
+    .filter({ hasText: '设备授权已被拒绝。请在 Studio 中重新发起登录。' }).waitFor();
+  await startLogin.waitFor();
+  state.refuseAuthorization = false;
+  await startLogin.click();
   await page.getByText('WXYZ-1234', { exact: true }).waitFor();
   state.authorized = true;
   await page.getByRole('button', { name: '继续云端审阅', exact: true }).waitFor({ timeout: 15000 });

@@ -96,7 +96,10 @@ fn private_storage_rejects_broad_or_missing_dacl() -> Result<()> {
     private_directory(&path)?;
     set_test_dacl(&path, "D:P(A;OICI;FA;;;WD)");
     let error = private_directory(&path).unwrap_err();
-    assert!(error.to_string().contains("grants access to another principal"));
+    assert_eq!(
+        crate::host::errors::response(&error)["error"],
+        "MotionHarness storage grants access to another principal; choose a private user directory"
+    );
     assert!(lock_file(&path.join("lock")).is_err());
     unsafe {
         assert_eq!(

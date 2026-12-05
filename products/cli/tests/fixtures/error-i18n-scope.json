@@ -1,13 +1,16 @@
 {
   "comment": "Errors from these sources only reach a terminal or a developer, never a Studio, Studio Home or update UI. List individual messages under messages when one must stay in English, with the reason.",
   "terminalOnly": [
-    "^products/cli/src/(cli|main|platform|runtime_resources|skill|sandbox|media_tools|telemetry)",
+    "^products/cli/src/(cli|main|runtime_resources|skill|sandbox|media_tools|telemetry)",
     "^products/cli/src/host/(cli|doctor|daemon|process_guard|process_guard_windows|command_hints|inspect|browser)\\.rs$",
     "^products/cli/src/host/process\\.rs$",
     "^products/cli/src/host/daemon/",
-    "^products/cli/src/platform/",
     "^products/cli/src/telemetry/",
     "^products/cli/node/(sdk-reference|hub-build|browser-assets)\\.mjs$"
   ],
-  "messages": {}
+  "messages": {
+    "Invalid MotionHarness wrapper PID": "Only returned when the Windows npm wrapper fails before CLI startup.",
+    "MotionHarness npm wrapper exited before command startup": "Only returned when the Windows npm wrapper fails before CLI startup.",
+    "No existing parent directory": "Only returned by the write probe in mh doctor."
+  }
 }

@@ -1,4 +1,4 @@
-import { localizeMessage } from '@motionharness/core/i18n';
+import { localizeMessage, type Locale } from '@motionharness/core/i18n';
 import type { ProjectType } from '@motionharness/studio/template-community';
 
 export type Copy = (zh: string, en: string) => string;
@@ -58,9 +58,12 @@ export function createHomeRequest(base: string, fetcher = fetch): HomeRequest {
     });
     const value = await response.json();
     if (!response.ok || value?.ok === false) {
-      const message = value?.message ?? value?.hint ?? value?.error?.message ?? (typeof value?.error === 'string' ? value.error : undefined) ?? 'Studio request failed ('+response.status+')';
+      const message = value?.message ?? value?.hint ?? value?.error?.message ?? (typeof value?.error === 'string' ? value.error : undefined) ?? `Studio request failed (${response.status})`;
       const code = typeof value?.errorCode === 'string' ? value.errorCode : /^([a-z][a-z0-9_]+):/.exec(message)?.[1];
-      throw new HomeRequestError(message,code,response.status);
+      // Older daemons put the device authorization code in the diagnostic string.
+      const prefix = `${code}: `;
+      const text = action.startsWith('account/') && code && message.startsWith(prefix) ? message.slice(prefix.length) : message;
+      throw new HomeRequestError(text,code,response.status);
     }
     return value;
   };
@@ -87,8 +90,15 @@ export function readStored<T>(key: string, fallback: T): T {
 export function writeStored(key: string, value: unknown) {
   try {sessionStorage.setItem(key, JSON.stringify(value));} catch {/* Storage is optional. */}
 }
-/** Host and service errors arrive in English; show them in the current language when the catalog knows them. */
-export function errorText(error: unknown) {return localizeMessage(error instanceof Error ? error.message : String(error));}
+export function errorMessage(error: unknown) {
+  return error == null ? '' : error instanceof Error ? error.message : String(error);
+}
+export function errorText(error: unknown, locale?: Locale) { return localizeMessage(errorMessage(error), locale); }
+export function authorizationEnded(error: unknown) {
+  return error instanceof HomeRequestError && (
+    error.code === 'access_denied' || error.code === 'expired_token' || error.code === 'invalid_grant'
+  );
+}
 
 /** Messages for coded service and CLI errors shown while preparing, previewing and submitting templates. */
 const codedErrors: Record<string, [string, string]> = {

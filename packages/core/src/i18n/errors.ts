@@ -224,4 +224,5 @@ export const errorCauseIndexes: Partial<Record<keyof typeof errorMessages, numbe
   '{0} 运行失败（{1}）：{2}{3}': 3,
   '更新子进程失败（{0}）：{1}': 1,
   '无法随新 CLI 一起更新达芬奇组件：{0}': 0,
+  '{0}。备用目录 {1} 也无法写入。': 0,
 };

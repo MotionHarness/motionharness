@@ -49,6 +49,11 @@ pub fn response(error: &anyhow::Error) -> serde_json::Value {
         return json!(failure);
     }
     let mut value = kernel_response(error);
+    #[cfg(feature = "auth")]
+    if let Some(failure) = error.downcast_ref::<crate::auth::Failure>() {
+        value["errorCode"] = json!(failure.code);
+        value["message"] = json!(failure.studio_message());
+    }
     if let Some(code) = super::preview::error_code(error) {
         value["errorCode"] = serde_json::json!(code);
     }

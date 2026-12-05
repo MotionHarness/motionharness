@@ -439,6 +439,16 @@ impl std::fmt::Display for AdministratorsOwner {
 
 impl std::error::Error for AdministratorsOwner {}
 
+#[cfg(test)]
+#[test]
+fn studio_response_preserves_the_administrators_owner_diagnostic() {
+    let error = AdministratorsOwner.into();
+    assert_eq!(
+        crate::host::errors::response(&error)["error"],
+        "MotionHarness storage must be private and owned by this user (owner is Administrators)"
+    );
+}
+
 /// Pre-consent telemetry used the token's default owner for its directory and
 /// upload lock. Never replace them: doing so would fork the queue or its lock.
 /// Only the default telemetry store opts in, and only after strict validation

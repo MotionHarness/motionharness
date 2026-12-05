@@ -2,7 +2,7 @@ import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, Check, Cloud, Copy as CopyIcon, FolderCheck, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
-import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, type Locale } from '@motionharness/core/i18n';
+import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t, type Locale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff, useStudioTheme } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
@@ -18,7 +18,7 @@ import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, C
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
-  createHomeRequest, emptyHandoff, errorText, localUrl, readStored, updateAccountScope, webUrl, writeStored,
+  authorizationEnded, createHomeRequest, emptyHandoff, errorMessage, errorText, localUrl, readStored, updateAccountScope, webUrl, writeStored,
   type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState, type RecentProject,
 } from './studio-home-client.js';
 import { Publishing } from './studio-home-publish.js';
@@ -85,7 +85,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [authLoaded,setAuthLoaded] = useState(false);
   const [templateImport,setTemplateImport] = useState<LocalTemplateIntent>();
   const [pendingTemplateImport,setPendingTemplateImport] = useState<LocalTemplateIntent>();
-  const [importRecovery,setImportRecovery] = useState<{directory:string;instructions:string;reason:string}>();
+  const [importRecovery,setImportRecovery] = useState<{directory:string;instructions:string;reason?:string}>();
   const authLive = useRef<Auth>(signedOut);
   const [scope,setScope] = useState<AccountScope>({generation:0});
   const liveScope = useRef<AccountScope>(scope);
@@ -93,7 +93,9 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const site = state?.hubUrl ?? 'https://motionharness.top/';
   const client = useMemo(() => createStudioCommunityClient({request,scopeNow,site,apiOrigin:state?.hubApiOrigin??undefined}), [request,scopeNow,site,state?.hubApiOrigin]);
   const [accountOpen,setAccountOpen] = useState(false);
-  const [accountError,setAccountError] = useState('');
+  const [accountStatusError,setAccountStatusError] = useState('');
+  const [accountActionError,setAccountActionError] = useState('');
+  const accountError = errorText(accountActionError || accountStatusError,locale);
   const [accountAction,setAccountAction] = useState(false);
   const authRequest = useRef(0), changingAccount = useRef(false);
 
@@ -102,15 +104,17 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const updated = updateAccountScope(liveScope.current, authLive.current, next);
     if (updated !== liveScope.current) {liveScope.current=updated;setScope(updated);}
     authLive.current=next;setAuth(next);setAuthLoaded(true);
-    if (next.status==='signed_in') setAccountOpen(false);
+    if (next.status==='signed_in') {
+      setAccountStatusError('');setAccountActionError('');setAccountOpen(false);
+    }
   },[]);
   const refreshAuth = useCallback(async (signal?:AbortSignal) => {
     if(changingAccount.current||authLive.current.status==='authorization_pending')return;
     const id=++authRequest.current;
     try {
       const next=await request<Auth>('account/status',{},signal);
-      if(!signal?.aborted&&id===authRequest.current){publishAuth(next);setAccountError('');}
-    } catch(cause) {if(!signal?.aborted&&id===authRequest.current){setAccountError(errorText(cause));setAuthLoaded(true);}}
+      if(!signal?.aborted&&id===authRequest.current){publishAuth(next);setAccountStatusError('');}
+    } catch(cause) {if(!signal?.aborted&&id===authRequest.current){setAccountStatusError(errorMessage(cause));setAuthLoaded(true);}}
   },[request,publishAuth]);
   useEffect(() => {
     const controller=new AbortController();
@@ -146,12 +150,13 @@ export function StudioHome({request}: {request:HomeRequest}) {
       try{
         const next=await request<Auth>('account/wait',{},controller.signal);
         if(controller.signal.aborted||generation!==authRequest.current)return;
-        if(next.status!=='authorization_pending'){publishAuth(next);setAccountError('');return;}
+        setAccountActionError('');
+        if(next.status!=='authorization_pending'){publishAuth(next);return;}
         publishAuth({...authLive.current,...next});schedule();
       }catch(cause){
         if(!controller.signal.aborted&&generation===authRequest.current){
-          setAccountError(errorText(cause));
-          if (authLive.current.expiresAt && Date.now() >= authLive.current.expiresAt * (authLive.current.expiresAt < 1e12 ? 1000 : 1)) {
+          setAccountActionError(errorMessage(cause));
+          if (authorizationEnded(cause) || (authLive.current.expiresAt && Date.now() >= authLive.current.expiresAt * (authLive.current.expiresAt < 1e12 ? 1000 : 1))) {
             publishAuth(signedOut);return;
           }
           schedule();
@@ -211,7 +216,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     // Serialize writes; an earlier selection cannot arrive after the latest.
     handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...clean})).catch(()=>{});
   };
-  const accountClick=()=>{setAccountOpen(true);};
+  const accountClick=()=>{setAccountActionError('');setAccountOpen(true);};
   const communityHref=(path:string)=>{
     const url=new URL(path,site);
     if(url.origin!==new URL(site).origin)return url.href;
@@ -248,8 +253,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(scopeNow().generation!==original.generation)throw new Error(copy('授权已改变，请重新检查当前账户。','Authorization changed. Check the active account.'));
     const instructions=existingProjectAgentPrompt(copy,templateImport.link,result.directory);
     if(!result.studioUrl){
-      const reason=result.openError??copy('工程已创建，但无法自动打开。','The project was created but could not be opened automatically.');
-      setImportRecovery({directory:result.directory,instructions,reason});
+      setImportRecovery({directory:result.directory,instructions,reason:result.openError});
       setTemplateImport(undefined);
       return {url:'',directory:result.directory};
     }
@@ -259,15 +263,15 @@ export function StudioHome({request}: {request:HomeRequest}) {
   };
   const changeAccount=async(action:'login'|'logout')=>{
     if(changingAccount.current)return;
-    changingAccount.current=true;setAccountAction(true);setAccountError('');
+    changingAccount.current=true;setAccountAction(true);setAccountActionError('');
     const id=++authRequest.current;
     if(action==='logout'){
       liveScope.current={generation:liveScope.current.generation+1};setScope(liveScope.current);
     }
     try{
       const next=await request<Auth>('account/'+action);
-      if(id===authRequest.current)publishAuth(next);
-    }catch(cause){if(id===authRequest.current){setAccountError(errorText(cause));if(action==='logout'){changingAccount.current=false;void refreshAuth();}}}
+      if(id===authRequest.current){publishAuth(next);setAccountStatusError('');}
+    }catch(cause){if(id===authRequest.current){setAccountActionError(errorMessage(cause));if(action==='logout'){changingAccount.current=false;void refreshAuth();}}}
     finally{changingAccount.current=false;setAccountAction(false);}
   };
   const openRecent=async(directory:string)=>{
@@ -434,7 +438,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
       pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={launchTemplate} navigate={url=>{if(url)openLocal(url);}}
       template={{initialDirectory:handoff.directory,onDirectoryChange:directory=>saveHandoff({...handoff,directory})}}/>}
-    {importRecovery && <ImportRecoveryDialog recovery={importRecovery} copy={copy} close={()=>setImportRecovery(undefined)}/>}
+    {importRecovery && <ImportRecoveryDialog recovery={importRecovery} copy={copy} locale={locale} close={()=>setImportRecovery(undefined)}/>}
     <ProjectLaunchDialog key={launch??'closed'} mode={launch} returnFocusTo={launchOpener.current} close={()=>setLaunch(null)}
       pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={body=>request('project/launch',body)} navigate={openLocal}/>
@@ -442,7 +446,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
 }
 
 /** The project exists but could not open: hand the author the Agent instructions to finish the import. */
-function ImportRecoveryDialog({recovery,copy,close}:{recovery:{directory:string;instructions:string;reason:string};copy:Copy;close():void}) {
+function ImportRecoveryDialog({recovery,copy,locale,close}:{recovery:{directory:string;instructions:string;reason?:string};copy:Copy;locale:Locale;close():void}) {
   const [copied,setCopied] = useState<'idle'|'copied'|'failed'>('idle');
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
@@ -453,7 +457,8 @@ function ImportRecoveryDialog({recovery,copy,close}:{recovery:{directory:string;
   };
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
     <CornerFrame asChild tone="neutral" surface><DialogContent className="home-import-recovery" closeLabel={copy('关闭','Close')}>
-      <DialogHeading icon={<FolderCheck size={20}/>} title={copy('工程已创建','Project created')} description={recovery.reason}/>
+      <DialogHeading icon={<FolderCheck size={20}/>} title={copy('工程已创建','Project created')}
+        description={errorText(recovery.reason,locale) || t('工程已创建，但无法自动打开。',[],locale)}/>
       <p className="home-path">{recovery.directory}</p>
       <Textarea data-telemetry-id="studio.home.template.recovery-instructions" readOnly rows={6} aria-label={copy('交给 Agent 的指令','Agent instructions')} value={recovery.instructions} onFocus={event=>event.target.select()}/>
       {copied==='failed' && <p role="alert">{copy('复制失败，请选择上方文字复制','Copy failed. Select and copy the text above.')}</p>}

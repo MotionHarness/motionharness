@@ -39,6 +39,20 @@ impl std::fmt::Display for Failure {
     }
 }
 impl std::error::Error for Failure {}
+
+impl Failure {
+    pub(crate) fn studio_message(&self) -> &'static str {
+        match self.code {
+            "access_denied" => "Authorization was refused. Start sign-in again in Studio.",
+            "expired_token" => "The authorization code expired. Start sign-in again in Studio.",
+            "invalid_grant" => "Authorization is no longer available. Start sign-in again in Studio.",
+            "invalid_token" => "The device authorization was revoked or expired. Sign in again in Studio.",
+            "login_required" => "This action needs a MotionHarness account. Sign in to Studio first.",
+            _ => self.message,
+        }
+    }
+}
+
 fn failure(code: &str, status: u16) -> Failure {
     let (code, message) = match code {
         "authorization_pending" => (
@@ -753,6 +767,20 @@ pub(crate) fn token_identity(server: &Url, token: &str) -> Result<(String,String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_response_exposes_device_error_message_and_code() {
+        let error = failure("access_denied", 400);
+        assert_eq!(
+            crate::host::errors::response(&error.into()),
+            json!({
+                "error": "access_denied: Authorization was refused. Run mh auth login to start again.",
+                "errorCode": "access_denied",
+                "message": "Authorization was refused. Start sign-in again in Studio."
+            })
+        );
+    }
+
     #[test]
     fn origins_reject_credentials_paths_and_insecure_remote_servers() {
         for value in [

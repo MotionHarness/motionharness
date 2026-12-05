@@ -9,7 +9,7 @@ import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharn
 import {Popover, PopoverContent, PopoverTrigger} from '@motionharness/ui/popover';
 import {openTemplateCommunity} from './open-template-community.js';
 import {createStudioCommunityClient, type ReviewReceipt} from './studio-community-client.js';
-import {createHomeRequest, errorText, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
+import {authorizationEnded, createHomeRequest, errorMessage, errorText, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
 import panelStyle from './studio-hub-panel.css?inline';
 
 type PendingIntent = 'publish' | 'cloud' | null;
@@ -52,6 +52,8 @@ export function StudioHubAccount({
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const actionErrorMessage = errorText(actionError, locale);
+  const loginErrorMessage = errorText(loginError, locale);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [pendingIntent, setPendingIntent] = useState<PendingIntent>(null);
   const scope = useRef<AccountScope>({generation: 0});
@@ -139,8 +141,8 @@ export function StudioHubAccount({
         schedule();
       } catch (cause) {
         if (!controller.signal.aborted) {
-          setLoginError(errorText(cause));
-          if (liveAuth.current?.expiresAt && Date.now() >= liveAuth.current.expiresAt * (liveAuth.current.expiresAt < 1e12 ? 1000 : 1)) {
+          setLoginError(errorMessage(cause));
+          if (authorizationEnded(cause) || (liveAuth.current?.expiresAt && Date.now() >= liveAuth.current.expiresAt * (liveAuth.current.expiresAt < 1e12 ? 1000 : 1))) {
             const signedOut: Auth = {status: 'signed_out'};
             liveAuth.current = signedOut;
             setAuth(signedOut);
@@ -184,7 +186,7 @@ export function StudioHubAccount({
       setAuth(next);
       onAuthChange?.(next);
     } catch (cause) {
-      const message = errorText(cause);
+      const message = errorMessage(cause);
       if (loginOpen) setLoginError(message);
       else setActionError(message);
     } finally {
@@ -235,7 +237,7 @@ export function StudioHubAccount({
       await cloudReview();
       setOpen(false);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
+      setActionError(errorMessage(cause));
     } finally {
       setActionBusy(null);
     }
@@ -254,7 +256,7 @@ export function StudioHubAccount({
         await publishProject();
         setOpen(false);
       } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : String(cause));
+        setActionError(errorMessage(cause));
       } finally {
         setActionBusy(null);
       }
@@ -556,7 +558,7 @@ export function StudioHubAccount({
         )}
       </section>
 
-      {actionError && <p className="studio-hub-panel-error" role="alert">{actionError}</p>}
+      {actionErrorMessage && <p className="studio-hub-panel-error" role="alert">{actionErrorMessage}</p>}
     </PopoverContent>
     {!onOpenAccount && <Dialog open={loginOpen} onOpenChange={next => { setLoginOpen(next); if (!next) { setPendingIntent(null); setLoginError(''); } }}>
       <DialogContent className="studio-hub-login-dialog">
@@ -605,7 +607,7 @@ export function StudioHubAccount({
             </Button>
           </div>
         )}
-        {loginError && <p className="studio-hub-login-error" role="alert">{loginError}</p>}
+        {loginErrorMessage && <p className="studio-hub-login-error" role="alert">{loginErrorMessage}</p>}
       </DialogContent>
     </Dialog>}
   </Popover>;

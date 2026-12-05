@@ -8,7 +8,7 @@ function walk(directory,extensions,out=[]){
   if(skip.has(name))continue;
   const path=join(directory,name),stat=statSync(path);
   if(stat.isDirectory())walk(path,extensions,out);
-  else if(extensions.some(extension=>name.endsWith(extension))&&!/\.test\.|\.d\.ts$/.test(name))out.push(path);
+  else if(extensions.some(extension=>name.endsWith(extension))&&!/\.test\.|\.d\.ts$|_tests\.rs$/.test(name))out.push(path);
  }
  return out;
 }
@@ -27,9 +27,14 @@ export function scanErrorMessages(root){
  };
  for(const file of walk(join(root,'products/cli/src'),['.rs'])){
   const source=readFileSync(file,'utf8');
-  for(const match of source.matchAll(/(bail!|anyhow!|\.context|ensure!\([^,]*,)\s*\(?\s*"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[2]);
-  for(const match of source.matchAll(/with_context\(\|\|\s*format!\("((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[1]);
+  for(const match of source.matchAll(/(bail!|anyhow!|\.context|\.write_str|ensure!\([^,]*,)\s*\(?\s*"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[2]);
+  for(const match of source.matchAll(/with_context\(\|\|\s*format!\(\s*"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[1]);
   for(const match of source.matchAll(/"message"\s*:\s*(?:format!\()?"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[1]);
+  if(file===join(root,'products/cli/src/auth.rs')) {
+   // The device authorization tables pair each code with its CLI or Studio text.
+   for(const match of source.matchAll(/(?:=>\s*\(|\{\s*\()\s*"[a-z][a-z0-9_]*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,?\s*\)/g))add(file,source,match.index,match[1]);
+   for(const match of source.matchAll(/^\s*"[a-z][a-z0-9_]*"\s*=>\s*"((?:[^"\\]|\\.)*)",/gm))add(file,source,match.index,match[1]);
+  }
  }
  for(const entry of ['products/cli/release/software-update.mjs','products/cli/node','packages/studio/src','packages/bridge/davinci/src']){
   const path=join(root,entry),files=statSync(path).isDirectory()?walk(path,['.ts','.tsx','.mjs','.js']):[path];
