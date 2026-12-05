@@ -26,7 +26,7 @@ export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivE
   const top=Math.max(16,obstacle?(obstacle.bottom-(bounds?.top??0))/sy+12:16);
   const edge=toolbar?.getBoundingClientRect();
   const alignBottom=edge?.height?(edge.bottom-(bounds?.top??0))/sy:undefined;
-  note.style.width=`${Math.min(520,Math.max(1,areaWidth-32))}px`;
+  note.style.width=`${Math.min(440,Math.max(1,areaWidth-32))}px`;
   const width=note.offsetWidth,height=note.offsetHeight;
   const centre=source?(source.from.left+source.from.right)/2:undefined;
   const layout=markerNoteLayout({x,y,width,height,areaWidth,areaHeight,top,alignBottom,...(centre===undefined?{}:{centre:(centre-(bounds?.left??0))/sx})});
