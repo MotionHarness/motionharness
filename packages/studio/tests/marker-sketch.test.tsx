@@ -365,7 +365,8 @@ describe('AgentInput unified base bar & floating upper tray', () => {
   expect(document.querySelector('.studio-agent-pair')).toBe(bar);
   expect(bar.getAttribute('data-mode')).toBe('composing');
   expect(screen.getByRole('textbox', { name: 'AI 标记评论' })).toBeTruthy();
-  expect(screen.getByText('画于 00:03.25')).toBeTruthy();
+  const drawnTime = screen.getByText('00:03.25');
+  expect(drawnTime.getAttribute('title')).toBe('笔迹画在这一刻，保存时标记也落在这里');
   expect((screen.getByRole('button', { name: '画笔颜色' }) as HTMLButtonElement).disabled).toBe(false);
   expect((screen.getByRole('button', { name: '粗细：中' }) as HTMLButtonElement).disabled).toBe(false);
 
