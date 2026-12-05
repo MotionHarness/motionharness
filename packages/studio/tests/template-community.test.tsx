@@ -3,7 +3,7 @@ import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/
 import {afterEach, expect, it, vi} from 'vitest';
 import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
 import {createNetworkBall} from '@motionharness/ui/network-ball';
-import {CatalogPage, CommunityProvider, DetailPage, Experience, SubmissionFields, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateDetail} from '../src/template-community/index.js';
+import {CatalogPage, CommunityProvider, DetailPage, Experience, SubmissionFields, TemplateTile, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateDetail} from '../src/template-community/index.js';
 
 vi.mock('@motionharness/core/template-preview', () => ({createTemplateExperience: vi.fn()}));
 vi.mock('@motionharness/ui/network-ball', () => ({createNetworkBall: vi.fn()}));
@@ -14,7 +14,7 @@ const detail: TemplateDetail = {
   sourceSha256: 'a'.repeat(64), runtimeManifestSha256: 'b'.repeat(64),
 };
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it('keeps one mask through the runtime fetch and first frame, then leaves it off while seeking and restores it on retry', async () => {
   const settings = {width: 800, height: 450, fps: 30, duration: 2};
@@ -274,4 +274,216 @@ it('waits for home before showing catalog sections and keeps previous cards whil
   await act(async () => resolveSecondCatalog({items: [{...detail, id: 'Lm4kP2qa', versionId: 'P2qaR9ip', title: 'Pro sample', projectType: 'pro'}], nextCursor: null}));
   await screen.findByText('Pro sample');
   expect(document.querySelector('.hub-grid--refreshing')).toBeNull();
+});
+
+it('loads hover preview video only after 250ms dwell, waits for ready frame, cancels stale loads, and keeps one active instance', async () => {
+  vi.useFakeTimers();
+  let resolvePlay!: () => void;
+  const playMock = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(resolve => { resolvePlay = resolve; }));
+  const pauseMock = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const loadMock = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+
+  const previewCard = {
+    ...detail,
+    coverUrl: 'https://preview.example/published/R9ipT3mn/cover.png',
+    previewVideoUrl: 'https://preview.example/published/R9ipT3mn/preview.mp4',
+  };
+  const {container} = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <div>
+      <TemplateTile template={previewCard}/>
+      <TemplateTile template={previewCard}/>
+    </div>
+  </CommunityProvider>);
+
+  const cards = container.querySelectorAll<HTMLAnchorElement>('.hub-template-card');
+  expect(cards).toHaveLength(2);
+  expect(container.querySelectorAll('video')).toHaveLength(0);
+
+  // Brief hover (< 250ms) does not mount a video.
+  fireEvent.pointerEnter(cards[0], {pointerType: 'mouse'});
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  fireEvent.pointerLeave(cards[0]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(container.querySelectorAll('video')).toHaveLength(0);
+
+  // Dwell >= 250ms mounts muted looping video on card 0 only; waits for first frame + playback before showing.
+  fireEvent.pointerEnter(cards[0], {pointerType: 'mouse'});
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(cards[0].querySelectorAll('video')).toHaveLength(1);
+  expect(cards[1].querySelectorAll('video')).toHaveLength(0);
+  const video0 = cards[0].querySelector<HTMLVideoElement>('video')!;
+  expect(video0.getAttribute('src')).toBe(previewCard.previewVideoUrl);
+  expect(video0.muted).toBe(true);
+  expect(video0.loop).toBe(true);
+  expect(video0.className).not.toContain('hub-cover-video--ready');
+  expect(playMock).toHaveBeenCalledTimes(1);
+
+  fireEvent.loadedData(video0);
+  expect(video0.className).not.toContain('hub-cover-video--ready');
+  await act(async () => { resolvePlay(); });
+  expect(video0.className).toContain('hub-cover-video--ready');
+  expect(cards[0].querySelector('.hub-cover')?.getAttribute('data-hover-preview')).toBe('playing');
+
+  // Hovering a second card instance (even for the same template ID) immediately stops the first.
+  fireEvent.pointerEnter(cards[1], {pointerType: 'mouse'});
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(cards[0].querySelectorAll('video')).toHaveLength(0);
+  expect(cards[1].querySelectorAll('video')).toHaveLength(1);
+  expect(pauseMock).toHaveBeenCalled();
+  expect(loadMock).toHaveBeenCalled();
+
+  // Leaving before play() resolves tears down video and ignores stale play completion.
+  fireEvent.pointerLeave(cards[1]);
+  expect(cards[1].querySelectorAll('video')).toHaveLength(0);
+  await act(async () => { resolvePlay(); });
+  expect(cards[1].querySelectorAll('video')).toHaveLength(0);
+});
+
+it('skips or stops hover preview for touch, reduced motion, visibility/blur, and video errors', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+
+  const previewCard = {
+    ...detail,
+    coverUrl: 'https://preview.example/published/R9ipT3mn/cover.png',
+    previewVideoUrl: 'https://preview.example/published/R9ipT3mn/preview.mp4',
+  };
+  const {container} = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <TemplateTile template={previewCard}/>
+  </CommunityProvider>);
+  const card = container.querySelector<HTMLAnchorElement>('.hub-template-card')!;
+
+  // Touch never starts hover preview (including compatibility mouseEnter after touchStart).
+  fireEvent.touchStart(card);
+  fireEvent.pointerDown(card, {pointerType: 'touch'});
+  fireEvent.pointerEnter(card, {pointerType: 'touch'});
+  fireEvent.mouseEnter(card);
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector('video')).toBeNull();
+
+  // Subsequent mouse interaction re-enables hover preview, unless reduced motion is requested.
+  const mouseEnter = () => {
+    const event = new MouseEvent('pointerover', {bubbles: true});
+    Object.defineProperty(event, 'pointerType', {value: 'mouse'});
+    fireEvent(card, event);
+  };
+  const matchMediaSpy = vi.fn().mockReturnValue({matches: true});
+  vi.stubGlobal('matchMedia', matchMediaSpy);
+  mouseEnter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector('video')).toBeNull();
+  matchMediaSpy.mockReturnValue({matches: false});
+
+  // Window blur stops active hover preview.
+  mouseEnter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(container.querySelector('video')).not.toBeNull();
+  act(() => { window.dispatchEvent(new Event('blur')); });
+  expect(container.querySelector('video')).toBeNull();
+
+  // Document hidden via visibilitychange stops active hover preview.
+  mouseEnter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(container.querySelector('video')).not.toBeNull();
+  Object.defineProperty(document, 'hidden', {value: true, configurable: true});
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(container.querySelector('video')).toBeNull();
+  Object.defineProperty(document, 'hidden', {value: false, configurable: true});
+
+  // Video error falls back cleanly to static cover and does not retry the failed URL.
+  mouseEnter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  const video = container.querySelector('video')!;
+  fireEvent.error(video);
+  expect(container.querySelector('video')).toBeNull();
+  fireEvent.pointerLeave(card);
+  mouseEnter();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector('video')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
+it('autoplays detail preview video once on entry, shows start experience after ended, and falls back on error or reduced motion', async () => {
+  let resolvePlay!: () => void;
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(resolve => { resolvePlay = resolve; }));
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+
+  const withVideo: TemplateDetail = {
+    ...detail,
+    coverUrl: 'https://preview.example/published/R9ipT3mn/cover.png',
+    previewVideoUrl: 'https://preview.example/published/R9ipT3mn/preview.mp4',
+  };
+  const experienceRuntime = vi.fn();
+  const client = {
+    template: async () => withVideo,
+    catalog: async () => ({items: [], nextCursor: null}),
+    favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []}),
+    experienceRuntime,
+  } as unknown as CommunityClient;
+
+  const {container, unmount} = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>
+  </CommunityProvider>);
+
+  await screen.findByRole('heading', {name: 'Motion sample'});
+  const video = container.querySelector<HTMLVideoElement>('.hub-experience-cover video.hub-experience-intro-video')!;
+  expect(video).not.toBeNull();
+  expect(video.getAttribute('src')).toBe(withVideo.previewVideoUrl);
+  expect(video.muted).toBe(true);
+  expect(video.loop).toBe(false);
+  expect(screen.queryByRole('button', {name: '开始体验'})).toBeNull();
+  expect(experienceRuntime).not.toHaveBeenCalled();
+
+  fireEvent.loadedData(video);
+  await act(async () => { resolvePlay(); });
+  expect(video.className).toContain('hub-experience-intro-video--ready');
+
+  fireEvent.ended(video);
+  expect(container.querySelector('.hub-experience-cover video')).toBeNull();
+  expect(screen.getByRole('button', {name: '开始体验'})).toBeTruthy();
+  const replay = screen.getByRole('button', {name: '重播预览'});
+  expect(replay).toBeTruthy();
+
+  // Clicking replay starts the intro video again and hides both buttons until it finishes.
+  fireEvent.click(replay);
+  const replayed = container.querySelector<HTMLVideoElement>('.hub-experience-cover video.hub-experience-intro-video')!;
+  expect(replayed).not.toBeNull();
+  expect(screen.queryByRole('button', {name: '开始体验'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '重播预览'})).toBeNull();
+  fireEvent.loadedData(replayed);
+  await act(async () => { resolvePlay(); });
+  expect(replayed.className).toContain('hub-experience-intro-video--ready');
+  fireEvent.ended(replayed);
+  expect(screen.getByRole('button', {name: '开始体验'})).toBeTruthy();
+  expect(screen.getByRole('button', {name: '重播预览'})).toBeTruthy();
+
+  // A media error hides the replay button while keeping start experience available.
+  fireEvent.click(screen.getByRole('button', {name: '重播预览'}));
+  fireEvent.error(container.querySelector<HTMLVideoElement>('.hub-experience-cover video')!);
+  expect(screen.getByRole('button', {name: '开始体验'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name: '重播预览'})).toBeNull();
+
+  unmount();
+
+  // Autoplay block falls back immediately to showing start experience and keeps replay available.
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValueOnce(new Error('NotAllowedError'));
+  const view2 = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>
+  </CommunityProvider>);
+  await screen.findByRole('button', {name: '开始体验'});
+  expect(screen.getByRole('button', {name: '重播预览'})).toBeTruthy();
+  expect(view2.container.querySelector('.hub-experience-cover video')).toBeNull();
+  view2.unmount();
+
+  // Reduced motion skips initial autoplay and shows both start experience and explicit replay.
+  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({matches: true}));
+  const view3 = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
+    <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>
+  </CommunityProvider>);
+  await screen.findByRole('button', {name: '开始体验'});
+  expect(screen.getByRole('button', {name: '重播预览'})).toBeTruthy();
+  expect(view3.container.querySelector('.hub-experience-cover video')).toBeNull();
+  vi.unstubAllGlobals();
 });

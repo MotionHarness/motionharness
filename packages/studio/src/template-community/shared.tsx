@@ -2,7 +2,7 @@ import {ArrowRight, ArrowUpRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sp
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import type {ReactNode} from 'react';
+import {useCallback, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
 import {templateLink} from './routes.js';
@@ -29,6 +29,8 @@ const errors: Record<string, CommunityMessage> = {
   experience_rate_limited: '此账户本小时的使用次数已达上限，请稍后再试。',
   download_rate_limited: '此账户本小时的使用次数已达上限，请稍后再试。',
   capability_expired: '访问授权已过期，请重新开始。',
+  preview_video_required: '当前服务要求新投稿附带卡片预览视频，请升级 MotionHarness 后重试。',
+  preview_video_invalid: '卡片预览视频校验未通过，请重新编译后重试。',
 };
 
 export function errorCode(error: unknown): string {
@@ -81,13 +83,263 @@ export function CoreCreatorApplicationLink() {
   </a></Button>;
 }
 
+const HOVER_PREVIEW_DELAY_MS = 250;
+
+/** Ensures at most one card instance plays a hover preview per page, and pauses on blur/hide. */
+const hoverPreviewCoordinator = (() => {
+  let active: {id: string; stop: () => void} | null = null;
+  let globalBound = false;
+
+  const stopActive = () => {
+    const current = active;
+    active = null;
+    unbindGlobal();
+    current?.stop();
+  };
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) stopActive();
+  };
+  const onBlur = () => {
+    stopActive();
+  };
+  const bindGlobal = () => {
+    if (globalBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+    globalBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onBlur);
+  };
+  const unbindGlobal = () => {
+    if (!globalBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+    globalBound = false;
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('blur', onBlur);
+  };
+
+  return {
+    activate(id: string, stop: () => void) {
+      if (active && active.id !== id) {
+        const previous = active;
+        active = null;
+        previous.stop();
+      }
+      active = {id, stop};
+      bindGlobal();
+    },
+    release(id: string) {
+      if (active?.id === id) {
+        active = null;
+        unbindGlobal();
+      }
+    },
+  };
+})();
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
   const {t, href} = useCommunity();
+  const instanceId = useId();
+  const previewVideoUrl = template.previewVideoUrl;
+  const [playing, setPlaying] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const hoveringRef = useRef(false);
+  const touchRef = useRef(false);
+  const sessionRef = useRef(0);
+  const frameReadyRef = useRef(false);
+  const playStartedRef = useRef(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const teardownVideo = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    } catch {
+      /* Ignore media teardown errors in non-media environments. */
+    }
+  }, []);
+
+  const stopPreview = useCallback((releaseHover = true) => {
+    clearTimer();
+    if (releaseHover) hoveringRef.current = false;
+    sessionRef.current += 1;
+    frameReadyRef.current = false;
+    playStartedRef.current = false;
+    hoverPreviewCoordinator.release(instanceId);
+    teardownVideo();
+    setPlaying(false);
+    setVideoReady(false);
+  }, [clearTimer, instanceId, teardownVideo]);
+
+  const stopFromCoordinator = useCallback(() => {
+    stopPreview(true);
+  }, [stopPreview]);
+
+  const schedulePreview = useCallback(() => {
+    if (!previewVideoUrl || failedUrl === previewVideoUrl || prefersReducedMotion()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (hoveringRef.current) return;
+    hoveringRef.current = true;
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (!hoveringRef.current || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) return;
+      hoverPreviewCoordinator.activate(instanceId, stopFromCoordinator);
+      sessionRef.current += 1;
+      frameReadyRef.current = false;
+      playStartedRef.current = false;
+      setVideoReady(false);
+      setPlaying(true);
+    }, HOVER_PREVIEW_DELAY_MS);
+  }, [clearTimer, failedUrl, instanceId, previewVideoUrl, stopFromCoordinator]);
+
+  const onTouchStart = useCallback(() => {
+    touchRef.current = true;
+    stopPreview(true);
+  }, [stopPreview]);
+
+  const onPointerDown = useCallback((event: PointerEvent<HTMLAnchorElement>) => {
+    if (event.pointerType === 'touch') {
+      touchRef.current = true;
+      stopPreview(true);
+    } else if (event.pointerType === 'mouse' || event.pointerType === 'pen') {
+      touchRef.current = false;
+    }
+  }, [stopPreview]);
+
+  const onPointerEnter = useCallback((event: PointerEvent<HTMLAnchorElement>) => {
+    if (event.pointerType === 'touch') {
+      touchRef.current = true;
+      stopPreview(true);
+      return;
+    }
+    if (event.pointerType === 'mouse' || event.pointerType === 'pen') {
+      touchRef.current = false;
+    } else if (touchRef.current) {
+      return;
+    }
+    schedulePreview();
+  }, [schedulePreview, stopPreview]);
+
+  const onMouseEnter = useCallback(() => {
+    if (touchRef.current) return;
+    schedulePreview();
+  }, [schedulePreview]);
+
+  const onLeave = useCallback(() => {
+    stopPreview(true);
+  }, [stopPreview]);
+
+  useEffect(() => {
+    if (!playing || !previewVideoUrl) return;
+    const video = videoRef.current;
+    if (!video) return;
+    const session = sessionRef.current;
+    video.muted = true;
+    video.defaultMuted = true;
+    try {
+      video.currentTime = 0;
+    } catch {
+      /* Seeking before metadata is optional. */
+    }
+    const maybeShow = () => {
+      if (sessionRef.current !== session || !hoveringRef.current) return;
+      if (frameReadyRef.current && playStartedRef.current) setVideoReady(true);
+    };
+    const promise = video.play?.();
+    if (promise && typeof promise.then === 'function') {
+      promise.then(() => {
+        if (sessionRef.current !== session || !hoveringRef.current) {
+          teardownVideo();
+          return;
+        }
+        playStartedRef.current = true;
+        if (video.readyState >= 2) frameReadyRef.current = true;
+        maybeShow();
+      }).catch((cause: unknown) => {
+        if (sessionRef.current !== session) return;
+        const name = cause instanceof Error ? cause.name : '';
+        if (name !== 'AbortError') stopPreview(false);
+      });
+    } else {
+      playStartedRef.current = true;
+      if (video.readyState >= 2) frameReadyRef.current = true;
+      maybeShow();
+    }
+  }, [playing, previewVideoUrl, stopPreview, teardownVideo]);
+
+  useEffect(() => () => {
+    stopPreview(true);
+  }, [previewVideoUrl, stopPreview]);
+
+  const activeSession = sessionRef.current;
+  const markFrameReady = () => {
+    if (sessionRef.current !== activeSession || !hoveringRef.current) return;
+    frameReadyRef.current = true;
+    if (playStartedRef.current) setVideoReady(true);
+  };
+  const markPlaying = () => {
+    if (sessionRef.current !== activeSession || !hoveringRef.current) return;
+    playStartedRef.current = true;
+    const video = videoRef.current;
+    if (video && video.readyState >= 2) frameReadyRef.current = true;
+    if (frameReadyRef.current) setVideoReady(true);
+  };
+  const handleVideoError = () => {
+    if (sessionRef.current !== activeSession) return;
+    if (previewVideoUrl) setFailedUrl(previewVideoUrl);
+    stopPreview(false);
+  };
+
   return <CornerFrame asChild tone="neutral">
     <article className="hub-template-tile">
-      <a className="hub-template-card" href={href(templateLink(template.id, template.versionNumber))}>
-        <div className="hub-cover">
+      <a
+        className="hub-template-card"
+        href={href(templateLink(template.id, template.versionNumber))}
+        onTouchStart={onTouchStart}
+        onPointerDown={onPointerDown}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onLeave}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onLeave}
+      >
+        <div className="hub-cover" data-hover-preview={videoReady ? 'playing' : undefined}>
           <img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/>
+          {playing && previewVideoUrl && (
+            <video
+              ref={videoRef}
+              className={videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
+              src={previewVideoUrl}
+              muted
+              loop
+              playsInline
+              autoPlay
+              preload="auto"
+              aria-hidden="true"
+              tabIndex={-1}
+              disablePictureInPicture
+              controlsList="nodownload noplaybackrate noremoteplayback"
+              onLoadedData={markFrameReady}
+              onCanPlay={markFrameReady}
+              onPlaying={markPlaying}
+              onError={handleVideoError}
+            />
+          )}
           {template.featured && <span className="hub-featured-badge"><Sparkles size={11} aria-hidden="true"/>{t('精选')}</span>}
         </div>
         <div className="hub-card-body">

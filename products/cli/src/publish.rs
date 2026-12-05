@@ -346,28 +346,33 @@ fn working_package(draft: &Draft, build: bool) -> Result<Package> {
     Ok(package)
 }
 
-fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(PathBuf, u64, String)> {
+fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(PathBuf, u64, String, String)> {
     let archive = folder.join("local-upload.zip");
     let receipt_path = folder.join("compiled.json");
-    if archive.is_file() && receipt_path.is_file() {
+    let runtime = folder.join("local-runtime");
+    if archive.is_file() && receipt_path.is_file() && runtime.join(crate::hub_preview_video::PREVIEW_VIDEO_FILE).is_file() {
         if let Ok(cached) = files::json(&receipt_path) {
             if cached["key"] == key {
-                if let (Some(bytes), Some(sha256)) = (cached["uploadBytes"].as_u64(), cached["uploadSha256"].as_str()) {
+                if let (Some(bytes), Some(sha256), Some(preview_sha)) = (
+                    cached["uploadBytes"].as_u64(),
+                    cached["uploadSha256"].as_str(),
+                    cached["previewVideoSha256"].as_str(),
+                ) {
                     if let Ok((actual_bytes, actual_sha)) = hub::file_digest(&archive) {
                         if actual_bytes == bytes && actual_sha == sha256 {
-                            return Ok((archive, bytes, sha256.to_owned()));
+                            return Ok((archive, bytes, sha256.to_owned(), preview_sha.to_owned()));
                         }
                     }
                 }
             }
         }
     }
-    let runtime = folder.join("local-runtime");
     if runtime.exists() {
         let _ = fs::remove_dir_all(&runtime);
     }
     hub::build_runtime(package, &runtime, None)?;
-    let temporary = hub::package_local(package, &runtime)?;
+    let preview = crate::hub_preview_video::ensure_preview_video(&runtime)?;
+    let temporary = hub::package_local(package, &runtime, true)?;
     let staged = tempfile::NamedTempFile::new_in(folder)?;
     fs::copy(temporary.path(), staged.path())?;
     staged.as_file().sync_all()?;
@@ -377,9 +382,10 @@ fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(
         "key": key,
         "uploadBytes": bytes,
         "uploadSha256": sha256,
+        "previewVideoSha256": preview.sha256,
         "builtAt": now(),
     }))?;
-    Ok((archive, bytes, sha256))
+    Ok((archive, bytes, sha256, preview.sha256))
 }
 
 fn compile(draft: &mut Draft, input: &Value) -> Result<Value> {
@@ -390,11 +396,13 @@ fn compile(draft: &mut Draft, input: &Value) -> Result<Value> {
     package.set_inspection(draft);
     let folder = Package::folder(&draft.base, &package.key);
     let package_path = package.path(&draft.base);
-    let (_, upload_bytes, upload_sha256) = ensure_compiled_archive(&folder, &package_path, &package.key)?;
+    let (_, upload_bytes, upload_sha256, preview_video_sha256) =
+        ensure_compiled_archive(&folder, &package_path, &package.key)?;
     draft.value["compiled"] = json!({
         "key": package.key,
         "uploadBytes": upload_bytes,
         "uploadSha256": upload_sha256,
+        "previewVideoSha256": preview_video_sha256,
         "builtAt": now(),
     });
     draft.save()?;
@@ -676,10 +684,12 @@ fn prepare_local_archive(
     if !runtime.join("manifest.json").is_file() || !runtime.join("files").is_dir() {
         hub::build_runtime(package, &runtime, None)?;
     }
+    // Render or reuse preview.mp4 before applying a custom cover so cover updates never re-render the clip.
+    crate::hub_preview_video::ensure_preview_video(&runtime)?;
     if let Some(cover_path) = cover {
         hub::apply_cover_to_runtime(&runtime, cover_path)?;
     }
-    let temporary = hub::package_local(package, &runtime)?;
+    let temporary = hub::package_local(package, &runtime, true)?;
     let staged = tempfile::NamedTempFile::new_in(base)?;
     fs::copy(temporary.path(), staged.path())?;
     staged.as_file().sync_all()?;
@@ -787,6 +797,8 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
                             // The chosen template can no longer take versions; pick another target.
                             | "template_withdrawn"
                             | "template_not_found"
+                            | "preview_video_required"
+                            | "preview_video_invalid"
                     )
                 }) {
                     draft.value["attempt"]["state"] = json!("invalid");

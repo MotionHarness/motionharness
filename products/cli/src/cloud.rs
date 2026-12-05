@@ -242,7 +242,7 @@ struct Project<'a> {
 fn local_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
     let artifacts = tempfile::tempdir()?;
     hub::build_runtime(source, artifacts.path(), None)?;
-    hub::package_local(source, artifacts.path())
+    hub::package_local(source, artifacts.path(), false)
 }
 
 fn wait_build(api: &dyn Api, mut build: Value, wait: Wait) -> Result<Value> {

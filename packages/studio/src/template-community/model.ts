@@ -15,6 +15,8 @@ export interface TemplateCard {
   author: string;
   projectType: ProjectType;
   coverUrl: string;
+  /** Optional silent short MP4 for card hover preview; absent when not yet generated. */
+  previewVideoUrl?: string;
   /** Curation the host's catalog may report; tiles and the detail page show what is present. */
   purpose?: TemplatePurpose;
   styles?: TemplateStyle[];

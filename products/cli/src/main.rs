@@ -6,6 +6,8 @@ mod hub;
 #[cfg(feature = "auth")]
 mod hub_preview;
 #[cfg(feature = "auth")]
+mod hub_preview_video;
+#[cfg(feature = "auth")]
 mod publish;
 #[cfg(feature = "auth")]
 mod cloud;

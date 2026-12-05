@@ -93,7 +93,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   return <><a className="hub-text-link hub-back" href={href('/templates/')}><ArrowLeft size={14}/>{t('全部模板')}</a>
     <div className="hub-detail-layout">
       <div className="hub-detail-stage">
-        <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
+        <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} previewVideoUrl={template.previewVideoUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
       </div>
       <div className="hub-detail-sidebar">
       <CornerFrame asChild tone="neutral" surface><aside className="hub-detail-info">

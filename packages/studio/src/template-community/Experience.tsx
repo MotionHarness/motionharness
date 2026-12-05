@@ -1,13 +1,13 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {TemplateExperience, TemplatePreviewState} from '@motionharness/core/template-preview';
-import {Pause, Play, RefreshCw, Square} from 'lucide-react';
+import {Pause, Play, RefreshCw, RotateCcw, Square} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {createNetworkBall} from '@motionharness/ui/network-ball';
 import {RangeInput} from '@motionharness/ui/slider';
 import {useCommunity} from './context.js';
 import {useResource} from './hooks.js';
 import type {RuntimePreview} from './model.js';
-import {ErrorNotice, formatTime} from './shared.js';
+import {ErrorNotice, formatTime, prefersReducedMotion} from './shared.js';
 
 const initialState: TemplatePreviewState = {ready: false, playing: false, time: 0, revision: 0};
 const noSubscription = () => () => {};
@@ -106,12 +106,150 @@ function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop
 }
 
 /** No runtime request or iframe is created until the visitor asks to experience it. With `login`, the start button asks the visitor to sign in instead. */
-export function Experience<Preview extends RuntimePreview>({coverUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
+export function Experience<Preview extends RuntimePreview>({coverUrl, previewVideoUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; previewVideoUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
   const {t} = useCommunity();
   const [active, setActive] = useState(false);
+  const [introPlaying, setIntroPlaying] = useState(() => Boolean(previewVideoUrl) && !prefersReducedMotion());
+  const [introReady, setIntroReady] = useState(false);
+  const [introFailed, setIntroFailed] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const introFrameReadyRef = useRef(false);
+  const introPlayStartedRef = useRef(false);
+
+  useEffect(() => {
+    const shouldPlay = Boolean(previewVideoUrl) && !prefersReducedMotion();
+    introFrameReadyRef.current = false;
+    introPlayStartedRef.current = false;
+    setIntroReady(false);
+    setIntroFailed(false);
+    setIntroPlaying(shouldPlay);
+  }, [previewVideoUrl]);
+
+  useEffect(() => {
+    if (!introPlaying || pageVisible || typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (!document.hidden) setPageVisible(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [introPlaying, pageVisible]);
+
+  const finishIntro = useCallback(() => {
+    const video = introVideoRef.current;
+    if (video) {
+      try {
+        video.pause();
+      } catch {
+        /* Ignore media teardown errors in non-media environments. */
+      }
+    }
+    introFrameReadyRef.current = false;
+    introPlayStartedRef.current = false;
+    setIntroReady(false);
+    setIntroPlaying(false);
+  }, []);
+
+  useEffect(() => {
+    if (active || !introPlaying || !pageVisible || !previewVideoUrl) return;
+    const video = introVideoRef.current;
+    if (!video) return;
+    let cancelled = false;
+    video.muted = true;
+    video.defaultMuted = true;
+    if (video.getAttribute('src') !== previewVideoUrl) {
+      video.src = previewVideoUrl;
+    }
+    try {
+      video.currentTime = 0;
+    } catch {
+      /* Seeking before metadata is optional. */
+    }
+    const maybeShow = () => {
+      if (cancelled) return;
+      if (introFrameReadyRef.current && introPlayStartedRef.current) setIntroReady(true);
+    };
+    const promise = video.play?.();
+    if (promise && typeof promise.then === 'function') {
+      promise.then(() => {
+        if (cancelled) return;
+        introPlayStartedRef.current = true;
+        if (video.readyState >= 2) introFrameReadyRef.current = true;
+        maybeShow();
+      }).catch((cause: unknown) => {
+        if (cancelled) return;
+        const name = cause instanceof Error ? cause.name : '';
+        if (name !== 'AbortError') finishIntro();
+      });
+    } else {
+      introPlayStartedRef.current = true;
+      if (video.readyState >= 2) introFrameReadyRef.current = true;
+      maybeShow();
+    }
+    return () => {
+      cancelled = true;
+      try {
+        video.pause();
+      } catch {
+        /* Ignore media teardown errors in non-media environments. */
+      }
+    };
+  }, [active, finishIntro, introPlaying, pageVisible, previewVideoUrl]);
+
+  const handleIntroError = useCallback(() => {
+    setIntroFailed(true);
+    finishIntro();
+  }, [finishIntro]);
+
+  const replayIntro = useCallback(() => {
+    if (!previewVideoUrl || introFailed) return;
+    introFrameReadyRef.current = false;
+    introPlayStartedRef.current = false;
+    setIntroReady(false);
+    setPageVisible(true);
+    setIntroPlaying(true);
+  }, [introFailed, previewVideoUrl]);
+
+  const markIntroFrameReady = () => {
+    introFrameReadyRef.current = true;
+    if (introPlayStartedRef.current) setIntroReady(true);
+  };
+  const markIntroPlaying = () => {
+    introPlayStartedRef.current = true;
+    const video = introVideoRef.current;
+    if (video && video.readyState >= 2) introFrameReadyRef.current = true;
+    if (introFrameReadyRef.current) setIntroReady(true);
+  };
+  const showIntroVideo = !active && introPlaying && pageVisible && Boolean(previewVideoUrl);
+
   return <section className="hub-experience" aria-label={t('模板在线体验')}>
     {active ? <ActiveExperience load={load} onRuntime={onRuntime} stop={() => setActive(false)}/>
-      : <div className="hub-experience-cover">{coverUrl && <img src={coverUrl} alt={title} referrerPolicy="no-referrer"/>}
-        <Button variant="framed" size="lg" data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t('开始体验')}</Button></div>}
+      : <div className="hub-experience-cover" data-intro-preview={showIntroVideo ? (introReady ? 'playing' : 'loading') : undefined}>
+        {coverUrl && <img src={coverUrl} alt={title} referrerPolicy="no-referrer"/>}
+        {showIntroVideo && previewVideoUrl && (
+          <video
+            ref={introVideoRef}
+            className={introReady ? 'hub-experience-intro-video hub-experience-intro-video--ready' : 'hub-experience-intro-video'}
+            src={previewVideoUrl}
+            muted
+            playsInline
+            autoPlay
+            preload="auto"
+            aria-hidden="true"
+            tabIndex={-1}
+            disablePictureInPicture
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            onLoadedData={markIntroFrameReady}
+            onCanPlay={markIntroFrameReady}
+            onPlaying={markIntroPlaying}
+            onEnded={finishIntro}
+            onError={handleIntroError}
+          />
+        )}
+        {!introPlaying && <div className="hub-experience-cover-actions">
+          {previewVideoUrl && !introFailed && <Button variant="framed" size="icon-lg" data-telemetry-id="studio.community.experience.replay-preview" className="hub-replay-preview" aria-label={t('重播预览')} title={t('重播预览')} onClick={replayIntro}><RotateCcw size={16} aria-hidden="true"/></Button>}
+          <Button variant="framed" size="lg" data-telemetry-id="studio.community.experience.start" className="hub-start" disabled={disabled} onClick={() => login ? login() : setActive(true)}><Play size={20}/>{t('开始体验')}</Button>
+        </div>}
+      </div>}
   </section>;
 }

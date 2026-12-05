@@ -43,7 +43,7 @@ try {
       directory: compiledRoot,
       config,
       hostEntries: {
-        frame: await hostEntry('standard/frame'),
+        frame: await hostEntry('hub/standard-scene'),
         'studio/runtime': await hostEntry('hub/standard-studio'),
       },
       sceneEntries: ['frame', 'studio/runtime'],

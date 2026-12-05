@@ -25,7 +25,7 @@ export type Draft = {
   id:string;revision:number;source:string;directory:string;metadata:Metadata;
   preparationStatus?:Preparation;
   inspection?:{key?:string;packageBytes:number;limitBytes:number;limitConfirmed?:boolean};
-  compiled?:{key?:string;uploadBytes:number;uploadSha256:string;builtAt?:number};
+  compiled?:{key?:string;uploadBytes:number;uploadSha256:string;previewVideoSha256?:string;builtAt?:number};
   verification?:{key?:string;revision:number;packageBytes:number;sha256:string;previewedAt?:number};
   cover?:{key?:string;time:number;sha256:string};coverUrl?:string;
   frozen?:{key?:string;revision:number;packageBytes:number;sha256:string};
@@ -71,7 +71,7 @@ function PublicationProgress({copy, preparing, compiling, compileFailed, uploadi
   const current = remote?.step ?? (preparing ? 0 : compiling ? 1 : readyToUpload ? 3 : 2);
   const failed = remote?.failed || (compiling && compileFailed);
   const message = remote ? copy(...remote.message)
-    : compiling ? (compileFailed ? copy('模板编译失败。请查看下方错误，修改工程后重试。','Template compilation failed. Review the error below and retry.') : copy('正在本地编译模板发布产物，完成后将自动进入预览。','Compiling the template runtime locally. Preview opens automatically when finished.'))
+    : compiling ? (compileFailed ? copy('模板编译或卡片预览视频生成失败。草稿已保留，请查看下方错误后重试。','Template compilation or card preview video generation failed. Your draft is preserved; review the error below and retry.') : copy('正在本地编译模板并生成卡片预览视频，完成后将自动进入预览。','Compiling the template and generating the card preview video locally. Preview opens automatically when finished.'))
     : uploading ? copy('正在上传投稿包。','Uploading the submission package.')
     : resuming ? copy(...submissionProgress.uploading.message) : undefined;
   return <Stepper className="publish-progress" label={copy('投稿流程','Submission progress')} completedLabel={copy('已完成','Completed')}
@@ -483,7 +483,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     </section></CornerFrame> : needsCompile ? <CornerFrame asChild tone="neutral" surface><section className="home-panel home-stack publish-compile-page">
       {progress}
       <div className="publish-compile-body">
-        <h2>{compileError ? copy('模板编译失败','Template compilation failed') : copy('正在编译模板…','Compiling template…')}</h2>
+        <h2>{compileError ? copy('模板编译或预览生成失败','Compilation or preview generation failed') : copy('正在编译模板并生成卡片预览…','Compiling template and generating card preview…')}</h2>
         {compileError ? <>
           <p className="home-band home-error" role="alert">{compileError}</p>
           <div className="home-actions">
@@ -491,8 +491,8 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
             <Button data-telemetry-id="studio.home.publish.compile-back-to-project" variant="outline" disabled={Boolean(pending)||missingProject} onClick={returnToProject}><ArrowLeft size={15}/>{copy('回到工程修改','Back to project')}</Button>
           </div>
         </> : <>
-          <p className="hub-muted" role="status">{copy('正在本地打包源码并编译模板运行产物，校验通过后会自动进入「核对资料与预览」。','Packing source and building the template runtime locally. Preview will open automatically once finished.')}</p>
-          <ProgressRail size="md" label={copy('模板编译进度','Template compilation progress')}/>
+          <p className="hub-muted" role="status">{copy('正在本地打包源码、编译模板运行产物并自动渲染卡片预览视频，完成后会自动进入「核对资料与预览」。','Packing source, building the template runtime, and rendering the card preview video locally. Preview will open automatically once finished.')}</p>
+          <ProgressRail size="md" label={copy('模板编译与预览视频进度','Template compilation and preview video progress')}/>
         </>}
       </div>
     </section></CornerFrame> : <>

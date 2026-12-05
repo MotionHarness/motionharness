@@ -277,13 +277,28 @@ pub(crate) fn apply_cover_to_runtime(artifacts: &Path, cover_path: &Path) -> Res
     Ok(())
 }
 
-pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<tempfile::NamedTempFile> {
+pub(crate) fn package_local(
+    source_path: &Path,
+    artifacts: &Path,
+    include_preview_video: bool,
+) -> Result<tempfile::NamedTempFile> {
     let metadata = fs::metadata(artifacts).with_context(|| format!("Cannot read {}", artifacts.display()))?;
     ensure!(metadata.is_dir(), "--artifacts must be a directory");
     let manifest = artifacts.join("manifest.json");
     let cover = artifacts.join("cover.png");
+    let preview_video = artifacts.join(crate::hub_preview_video::PREVIEW_VIDEO_FILE);
     let files = artifacts.join("files");
     ensure!(manifest.is_file() && cover.is_file() && files.is_dir(), "Artifacts must contain manifest.json, cover.png and files/");
+    if include_preview_video {
+        ensure!(
+            preview_video.is_file(),
+            failure(
+                "preview_video_failed",
+                "Card hover preview video (preview.mp4) is missing from the local build artifacts.",
+                0
+            )
+        );
+    }
     let mut entries = Vec::new();
     fn collect_directory(root: &Path, directory: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
         for entry in fs::read_dir(directory)? {
@@ -298,6 +313,7 @@ pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<temp
                 ensure!(
                     name != "cover.png"
                         && name != "manifest.json"
+                        && name != crate::hub_preview_video::PREVIEW_VIDEO_FILE
                         && (!name.starts_with("platform/") || valid_platform_path(&name)),
                     "Artifacts contain reserved or invalid path: {name}"
                 );
@@ -316,6 +332,9 @@ pub(crate) fn package_local(source_path: &Path, artifacts: &Path) -> Result<temp
         add_artifact_file(&mut writer, source_path, "source.vmg")?;
         add_artifact_file(&mut writer, &manifest, "runtime/manifest.json")?;
         add_artifact_file(&mut writer, &cover, "runtime/cover.png")?;
+        if include_preview_video {
+            add_artifact_file(&mut writer, &preview_video, "runtime/preview.mp4")?;
+        }
         for (name, path) in &entries {
             add_artifact_file(&mut writer, path, &format!("runtime/files/{name}"))?;
         }
@@ -452,7 +471,11 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     let (source_bytes, source_sha256) = source(source_path)?;
     let local_archive = matches
         .get_one::<String>("artifacts")
-        .map(|path| package_local(source_path, Path::new(path)))
+        .map(|path| -> Result<tempfile::NamedTempFile> {
+            let dir = Path::new(path);
+            crate::hub_preview_video::ensure_preview_video(dir)?;
+            package_local(source_path, dir, true)
+        })
         .transpose()?;
     let upload_path = local_archive
         .as_ref()
@@ -764,11 +787,16 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
 }
 
 fn build(matches: &ArgMatches) -> Result<()> {
-    let result = build_runtime(
+    let output = Path::new(matches.get_one::<String>("output").unwrap());
+    let mut result = build_runtime(
         Path::new(matches.get_one::<String>("input").unwrap()),
-        Path::new(matches.get_one::<String>("output").unwrap()),
+        output,
         matches.get_one::<String>("toolchain-digest").map(String::as_str),
     )?;
+    let preview_video = crate::hub_preview_video::ensure_preview_video(output)?;
+    if let Some(fields) = result.as_object_mut() {
+        fields.insert("previewVideo".into(), serde_json::to_value(&preview_video)?);
+    }
     crate::cli::output(&result)
 }
 
@@ -945,6 +973,9 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
             "coverUrl": cover_url,
             "fixedLink": link,
         });
+        if let Some(preview_video_url) = item["previewVideoUrl"].as_str().filter(|s| !s.is_empty()) {
+            entry["previewVideoUrl"] = json!(preview_video_url);
+        }
         if let (Some(dir), false) = (&covers_dir, cover_url.is_empty()) {
             let stem = format!("{:02}-{id}", index + 1);
             match download_cover(cover_url, dir, &stem) {
@@ -1133,10 +1164,11 @@ mod tests {
         std::fs::create_dir_all(artifacts.join("files/chunks")).unwrap();
         std::fs::write(artifacts.join("manifest.json"), b"manifest").unwrap();
         std::fs::write(artifacts.join("cover.png"), b"cover").unwrap();
+        std::fs::write(artifacts.join("preview.mp4"), b"mp4").unwrap();
         std::fs::write(artifacts.join("files/experience.html"), b"html").unwrap();
         std::fs::write(artifacts.join("files/chunks/app.js"), b"js").unwrap();
-        let archive = package_local(&source, &artifacts).unwrap();
-        let second = package_local(&source, &artifacts).unwrap();
+        let archive = package_local(&source, &artifacts, true).unwrap();
+        let second = package_local(&source, &artifacts, true).unwrap();
         assert_eq!(file_digest(archive.path()).unwrap(), file_digest(second.path()).unwrap());
         let file = File::open(archive.path()).unwrap();
         let mut zip = zip::ZipArchive::new(file).unwrap();
@@ -1145,12 +1177,17 @@ mod tests {
             "source.vmg",
             "runtime/manifest.json",
             "runtime/cover.png",
+            "runtime/preview.mp4",
             "runtime/files/chunks/app.js",
             "runtime/files/experience.html",
         ]);
+        let cloud_archive = package_local(&source, &artifacts, false).unwrap();
+        let mut cloud_zip = zip::ZipArchive::new(File::open(cloud_archive.path()).unwrap()).unwrap();
+        let cloud_names = (0..cloud_zip.len()).map(|index| cloud_zip.by_index(index).unwrap().name().to_owned()).collect::<Vec<_>>();
+        assert!(!cloud_names.iter().any(|name| name == "runtime/preview.mp4"));
         std::fs::create_dir_all(artifacts.join("files/platform/deadbeef")).unwrap();
         std::fs::write(artifacts.join("files/platform/deadbeef/host.js"), b"x").unwrap();
-        assert!(package_local(&source, &artifacts).is_err());
+        assert!(package_local(&source, &artifacts, true).is_err());
     }
 
     #[test]

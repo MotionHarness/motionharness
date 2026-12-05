@@ -45,6 +45,7 @@ export const runtimeFiles = new Map([
   ['standard/export.ts', 'standard/export.js'],
   ['standard/preview.ts', 'standard/preview.js'],
   ['hub/pro-scene.tsx', 'hub/pro-scene.js'],
+  ['hub/standard-scene.ts', 'hub/standard-scene.js'],
   ['hub/standard-studio.ts', 'hub/standard-studio.js'],
   ['hub/wire.ts', 'hub/wire.js'],
   ['hub/audio.ts', 'hub/audio.js'],

@@ -103,6 +103,7 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
     if (templateId !== selected.templateId || versionId !== selected.id) return invalid();
     return {id:templateId, versionId, versionNumber:selected.versionNumber, title:selected.title,
       author:row.authorName == null ? '' : text(row.authorName,200), projectType:selected.projectType, coverUrl:url(row.coverUrl),
+      ...(row.previewVideoUrl == null ? {} : {previewVideoUrl:url(row.previewVideoUrl)}),
       ...curation(row)};
   }
   // Curation is optional: an older service simply leaves it out.
@@ -157,7 +158,8 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       return {...latest, ...details(historical), latestVersionId:latest.versionId, studioAvailable,
         author:historical.authorName == null ? '' : text(historical.authorName,200),
         versionId:selected.id, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
-        coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl)};
+        coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl),
+        ...(historical.previewVideoUrl == null ? {} : {previewVideoUrl:url(historical.previewVideoUrl)})};
     },
     async experienceRuntime({templateId, versionId, sourceSha256, manifestSha256, signal}): Promise<RuntimePreview> {
       const row = await get('hub/preview', {templateId,versionId}, signal, true);
