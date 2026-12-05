@@ -1,5 +1,5 @@
 import {useState,type CSSProperties} from 'react';
-import {ArrowUpRight,ChevronUp,Circle,Eraser,Minus,Pencil,Square,Trash2,Type,X} from 'lucide-react';
+import {ArrowUpRight,ChevronUp,Circle,Eraser,Minus,Pencil,Square,Type,X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {Popover,PopoverContent,PopoverTrigger} from '@motionharness/ui/popover';
 import {SwatchGroup} from '@motionharness/ui/swatch-group';
@@ -64,7 +64,7 @@ export function MarkerSketchToolbar({
     variant="ghost"
     size="icon-sm"
     className="studio-sketch-tool-btn studio-stagger-item"
-    style={stagger(0)}
+    style={stagger(1)}
     data-telemetry-id="markers.tool.pen"
     data-active={sketch.tool === 'pen' || undefined}
     aria-pressed={sketch.tool === 'pen'}
@@ -87,7 +87,7 @@ export function MarkerSketchToolbar({
       variant="ghost"
       size="sm"
       className="studio-sketch-tool-btn studio-sketch-more-btn studio-stagger-item"
-      style={stagger(1)}
+      style={stagger(2)}
       data-telemetry-id="markers.tool.more"
       data-active={companionActive || undefined}
       data-open={toolsOpen || undefined}
@@ -139,8 +139,8 @@ export function MarkerSketchToolbar({
    </Popover>
   </div>
 
-  <span className="studio-sketch-divider studio-stagger-item" style={stagger(2)} aria-hidden="true"/>
-  <div className="studio-sketch-group studio-sketch-colors studio-stagger-item" style={stagger(2)} role="group" aria-label={text('画笔颜色')} data-disabled={!styled || undefined}>
+  <span className="studio-sketch-divider studio-stagger-item" style={stagger(3)} aria-hidden="true"/>
+  <div className="studio-sketch-group studio-sketch-colors studio-stagger-item" style={stagger(3)} role="group" aria-label={text('画笔颜色')} data-disabled={!styled || undefined}>
    <SwatchGroup
     className="studio-sketch-swatches"
     label={text('画笔颜色')}
@@ -155,7 +155,7 @@ export function MarkerSketchToolbar({
    />
   </div>
 
-  <div className="studio-sketch-group studio-sketch-sizes studio-stagger-item" style={stagger(3)} role="group" aria-label={text('粗细')} data-disabled={!styled || undefined}>
+  <div className="studio-sketch-group studio-sketch-sizes studio-stagger-item" style={stagger(4)} role="group" aria-label={text('粗细')} data-disabled={!styled || undefined}>
    <Popover open={sizeOpen && !locked && styled} onOpenChange={setSizeOpen}>
     <PopoverTrigger asChild>
      <button
@@ -195,17 +195,10 @@ export function MarkerSketchToolbar({
    </Popover>
   </div>
 
-  {sketch.items.length > 0 && <>
-   <span className="studio-sketch-divider studio-sketch-clear-enter" aria-hidden="true"/>
-   <Button type="button" variant="ghost" size="icon-sm" className="studio-sketch-tool-btn studio-sketch-clear-enter" data-telemetry-id="markers.sketch.clear"
-    aria-label={text('清空笔迹')} title={text('清空笔迹')} disabled={locked} onClick={sketch.clear}>
-    <Trash2 size={15}/>
-   </Button>
-  </>}
  </div>;
 }
 
-/** Leaving marking: sits at the far right of the upper floating tray. */
+/** Leaving marking: sits at the far left of the upper sketch row, directly above [点选标记]. */
 export function SketchExitButton({ locked, onExit }: { locked: boolean; onExit(): void }) {
  const { text } = useStudioI18n();
  return <Button
@@ -213,11 +206,12 @@ export function SketchExitButton({ locked, onExit }: { locked: boolean; onExit()
   variant="ghost"
   size="icon-sm"
   className="studio-sketch-tool-btn studio-sketch-exit-btn studio-stagger-item"
-  style={stagger(6)}
+  style={stagger(0)}
   data-telemetry-id="markers.tool.exit"
   aria-label={text('退出标记')}
   title={text('退出（Esc）')}
   disabled={locked}
+  onMouseDown={event => event.preventDefault()}
   onClick={onExit}
  >
   <X size={15}/>
