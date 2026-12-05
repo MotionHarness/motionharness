@@ -20,6 +20,7 @@ import {createProjectSession,type HostProjectState,type ProjectSession,type Proj
 import {createProjectRecovery} from '../studio/project-recovery.js';
 import {createStudioTransport,createStudioCommands,type StudioRequest} from '../studio/transport.js';
 import {createPlaybackController,type PlaybackOperation} from '../studio/playback.js';
+import {nativeVideoExperimentEnabled,readFramePlaybackPreference} from '../studio/preview-playback.js';
 import {readPreviewSettings,savePreviewSettings} from '../studio/preview-settings.js';
 import {deferExportTask} from '../studio/export-task-loader.js';
 import {requestProjectDownload} from '../studio/project-download.js';
@@ -128,6 +129,13 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   let shown:StandardState|undefined,time=playback.read().view.time,displayedTime=0,seekVersion=0,closed=false;
   const displayKey=()=>[screen.width,screen.height,devicePixelRatio].join(':');
   let previewSettings=readPreviewSettings();
+  const nativeVideoExperiment = Boolean(local) && nativeVideoExperimentEnabled();
+  let exactFramePending = false;
+  let nativeVideoPlaying = false;
+  const shouldPlayNativeVideo = () => {
+    const view = playback.read().view;
+    return nativeVideoExperiment && view.playing && !view.starting && !previewSettings.doubleBuffered && !readFramePlaybackPreference();
+  };
   type Preview={generation:string;display:string;resolution:number;doubleBuffered:boolean;failed:boolean;layer:HTMLElement;renderer:StandardPreview};
   let activePreview:Preview|undefined,layer:HTMLElement|undefined;
   let previewRetried=false,resumeAfterPreview=false;
@@ -184,7 +192,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   };
   const resize=new ResizeObserver(fit);resize.observe(area);resize.observe(clear);
   const updateReceipt=()=>{
-    main.dataset.previewCurrent=String(Boolean(project.getSnapshot().connection==='connected'&&shown&&activePreview&&displayedTime===time&&!activePreview?.failed&&!main.dataset.previewRecovering&&!main.dataset.previewError&&state.sourceCurrent&&shown.buildId===state.buildId&&shown.document.revision===state.document.revision));
+    main.dataset.previewCurrent=String(Boolean(project.getSnapshot().connection==='connected'&&shown&&activePreview&&displayedTime===time&&(!nativeVideoExperiment||!exactFramePending&&!nativeVideoPlaying)&&!activePreview?.failed&&!main.dataset.previewRecovering&&!main.dataset.previewError&&state.sourceCurrent&&shown.buildId===state.buildId&&shown.document.revision===state.document.revision));
     main.dataset.previewBuildId=shown?.buildId??'';main.dataset.previewRevision=String(shown?.document.revision??-1);main.dataset.previewTime=String(displayedTime);
   };
   const retire=(preview:Preview|undefined)=>{if(preview){void preview.renderer.dispose().catch(()=>{});preview.layer.remove();}};
@@ -214,10 +222,12 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
           layer=candidateLayer;candidateLayer.style.opacity='1';
           if(!firstFrame){firstFrame=true;emitStudioTelemetry(main,'preview.ready',{duration_ms:Math.round(performance.now()-telemetryStarted)});}
           if(recoveryStarted){emitStudioTelemetry(main,'preview.recovery_completed',{duration_ms:Math.round(performance.now()-recoveryStarted)});recoveryStarted=0;}
+          if (nativeVideoExperiment && Boolean(frame.nativeVideoPlaying) !== nativeVideoPlaying) return;
+          if (!frame.nativeVideoPlaying) exactFramePending = false;
           shown=state;displayedTime=frame.time;setPreviewError('');delete main.dataset.previewError;delete main.dataset.previewRecovering;
-          displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:false};
+          displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:false,nativeVideoPlaying:frame.nativeVideoPlaying};
           displayedAt.current=performance.now();fit();updateReceipt();
-          void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
+          if (!frame.nativeVideoPlaying) void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
           if(resumeAfterPreview){resumeAfterPreview=false;playback.dispatch({type:'play'});}
         },
         failed(error){
@@ -249,7 +259,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       candidate={generation:state.generation,display,resolution:previewSettings.resolution,doubleBuffered:previewSettings.doubleBuffered,failed:false,layer:candidateLayer,renderer};
       activePreview=candidate;
     }
-    activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision});
+    activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision, ...(nativeVideoExperiment ? {nativeVideoPlaying} : {})});
   };
   // Reinitialize only the preview's compositor when the display changes. A normal
   // window resize keeps its renderer; a missed move is also caught on the next target.
@@ -278,8 +288,15 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     }
   };
   const unsubscribePlayback=playback.subscribe(()=>{
-    const previous=time;time=playback.read().view.time;updatePlayback();updateReceipt();
-    if(time!==previous)requestFrame();
+    const previous=time, wasNative = nativeVideoPlaying;
+    time=playback.read().view.time;nativeVideoPlaying=shouldPlayNativeVideo();updatePlayback();updateReceipt();
+    if (wasNative && !nativeVideoPlaying) {
+      exactFramePending = true;
+      displayed.current = undefined;
+      activePreview?.renderer.invalidate(++seekVersion);
+      updateReceipt();
+    }
+    if(time!==previous || wasNative!==nativeVideoPlaying)requestFrame();
   });
   const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
   const mutate=commands.mutate;
@@ -331,7 +348,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       const sameVisualDocument=JSON.stringify({...next.document,audio:undefined,revision:undefined,timeMarkers:undefined})===JSON.stringify({...state.document,audio:undefined,revision:undefined,timeMarkers:undefined});
       const retain=audioChanged&&next.buildId===state.buildId&&next.generation===state.generation&&next.standardAudioMutable===true&&sameVisualDocument
         &&next.sourceCurrent&&!next.preparing&&!next.error&&shown?.document.revision===state.document.revision&&shown.generation===next.generation
-        &&activePreview&&!activePreview.failed&&displayedTime===time;
+        &&activePreview&&!activePreview.failed&&displayedTime===time&&!nativeVideoPlaying&&!exactFramePending;
       if(next.generation!==state.generation||audioChanged){audioCancellation.abort();audioCancellation=new AbortController();audio=undefined;}
       state=next;
       if(changed){
@@ -436,7 +453,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     setZoom:value=>{const clear=safe();changeViewport({type:'zoom',scale:fitScale()*value,anchor:{x:clear.x+clear.width/2,y:clear.y+clear.height/2},limits:viewLimits()});},fit:()=>{zoom=1;pan={x:0,y:0};fit();updateWorkspace();},hand:()=>{hand=!hand;pointMode=false;fit();updateWorkspace();},fail:failure,
   },{playback,displayed,displayedAt});
   main=workspace.element;
-  const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:displayed.current,error:main.dataset.previewError},standardView:{zoom,pan,monitorMuted}});
+  const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:nativeVideoPlaying||exactFramePending ? undefined : displayed.current,error:main.dataset.previewError},standardView:{zoom,pan,monitorMuted}});
   const detachView=project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:async command=>{
     const op=command.operation;
     if(op.type==='project-transition'){

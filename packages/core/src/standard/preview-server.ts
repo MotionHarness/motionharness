@@ -4,7 +4,8 @@ import { validPreviewTarget, type PreviewReceipt, type PreviewReply } from './pr
  * the current one; invalidation drops queued work and fences running work. */
 export function servePreviewTargets(port: MessagePort, options: {
   buildId: string; generation: string; duration: number;
-  prepareFrame(time: number, current: () => boolean): Promise<boolean>;
+  prepareFrame(time: number, current: () => boolean, nativeVideoPlaying?: boolean): Promise<boolean>;
+  stopNativeVideo?(): void;
   dispose(): void;
 }) {
   let pending: PreviewReceipt | undefined, activeEpoch = 0, latestId = -1, busy = false, closed = false;
@@ -17,7 +18,7 @@ export function servePreviewTargets(port: MessagePort, options: {
         const request = pending; pending = undefined;
         const current = () => !closed && request.epoch === activeEpoch;
         try {
-          const presented = await options.prepareFrame(request.time, current);
+          const presented = await options.prepareFrame(request.time, current, request.nativeVideoPlaying);
           send({ type: 'frame', frame: request, presented });
         } catch (error) {
           if (current()) send({ type: 'error', frame: request, message: error instanceof Error ? error.message : String(error) });
@@ -26,18 +27,19 @@ export function servePreviewTargets(port: MessagePort, options: {
       }
     } finally { busy = false; }
   }
-  const close = () => { if (closed) return; closed = true; port.close(); options.dispose(); };
+  const close = () => { if (closed) return; closed = true; port.close(); options.stopNativeVideo?.(); options.dispose(); };
   port.onmessage = event => {
     const message = event.data;
     if (closed) return;
     if (message?.type === 'dispose') { close(); return; }
     if (message?.type === 'invalidate' && Number.isSafeInteger(message.epoch) && message.epoch >= activeEpoch) {
-      activeEpoch = message.epoch; pending = undefined; return;
+      activeEpoch = message.epoch; pending = undefined; options.stopNativeVideo?.(); return;
     }
     const target = message?.target as PreviewReceipt;
     if (message?.type !== 'target' || !validPreviewTarget(target) || target.id <= latestId
       || target.epoch < activeEpoch || target.time > options.duration
       || target.buildId !== options.buildId || target.generation !== options.generation) return;
+    if (target.epoch > activeEpoch) options.stopNativeVideo?.();
     latestId = target.id; activeEpoch = target.epoch; pending = target;
     void drain();
   };

@@ -11,7 +11,7 @@ export interface StandardState {
   sourceCurrent: boolean; preparing?: boolean; error?: string; export?: any; history?: any; historyOperation?: any;
   [key: string]: any;
 }
-type FrameWindow = Window & { __mhMount?: Promise<unknown>; __mhStandard?: {prepareFrame(time:number):Promise<void>;dispose():Promise<void>} };
+type FrameWindow = Window & { __mhMount?: Promise<unknown>; __mhStandard?: {prepareFrame(time:number,nativeVideoPlaying?:boolean):Promise<void>;stopNativeVideo():void;dispose():Promise<void>} };
 function bounded<T>(work:Promise<T>,milliseconds:number,message:string):Promise<T> {
   let timer:ReturnType<typeof setTimeout>;
   return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),milliseconds);})]).finally(()=>clearTimeout(timer));
@@ -52,14 +52,18 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
   };
   return {
     element:surface,
-    async prepareFrame(time:number, current:()=>boolean = ()=>true) {
+    stopNativeVideo() {
+      for (const buffer of buffers) (buffer?.element.contentWindow as FrameWindow | null)?.__mhStandard?.stopNativeVideo?.();
+    },
+    async prepareFrame(time:number, current:()=>boolean = ()=>true, nativeVideoPlaying = false) {
       if(disposed) throw new Error('Viewport was disposed');
       if(busy) throw new Error('Viewport preparation must be serialized');
       busy=true;
       const back = doubleBuffered&&front===0?1:0, buffer=buffers[back]??create(back);
       try {
         const frame=await buffer.ready;
-        await bounded(frame.__mhStandard!.prepareFrame(time),20000,'Scene frame preparation timed out');
+        if (disposed || !current()) return false;
+        await bounded(frame.__mhStandard!.prepareFrame(time, nativeVideoPlaying && !doubleBuffered),20000,'Scene frame preparation timed out');
         if(disposed || !current()) return false;
         // Double buffering reveals only completed scenes; a single scene may
         // already be visible while preparing. Receipts still wait for completion.

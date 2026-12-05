@@ -32,6 +32,7 @@ export function createCompositionPlaybackFrame<Parameters extends ParameterMap>(
   };
   const renderer = {
     update(next: ViewportFrameInput) {
+      if (input?.nativeVideoPlaying && !next.nativeVideoPlaying) frames.stopNativeVideo?.();
       input = next;
       const ticket = ++serial;
       preparing.add(next);
@@ -40,14 +41,14 @@ export function createCompositionPlaybackFrame<Parameters extends ParameterMap>(
         await resources.prepare(compositionAssetReferences(next.document, options.schema, next.source.assets), options.schema.fonts);
         if (controller.signal.aborted || ticket !== serial) return;
         latestSubmitted = next.document; submitted.add(next.document);
-        root.render(<CompositionSurface frame={{composition: options.composition, schema: options.schema, document: next.document, time: next.time, frames, resources}}
+        root.render(<CompositionSurface frame={{composition: options.composition, schema: options.schema, document: next.document, time: next.time, frames, resources, nativeVideoPlaying: next.nativeVideoPlaying}}
           generation={next.generation} buildId={next.buildId} draft={next.draft} requestId={next.requestId}
           retainedDocuments={documents => {
             retainedDocuments = documents;
             if (latestSubmitted && documents.includes(latestSubmitted)) submitted.clear();
             retain();
           }}
-          transparent={next.transparent} drawingPixelRatio={next.pixelRatio} doubleBuffered={next.doubleBuffered} ready={options.ready} failed={options.failed} />);
+          transparent={next.transparent} drawingPixelRatio={next.pixelRatio} doubleBuffered={next.doubleBuffered} ready={receipt => {if (!receipt.nativeVideoPlaying || input?.nativeVideoPlaying) options.ready(receipt);}} failed={options.failed} />);
       })().catch(error => {if (!controller.signal.aborted && ticket === serial) options.failed(String(error));}).finally(() => {preparing.delete(next); retain();});
     },
     async dispose() {

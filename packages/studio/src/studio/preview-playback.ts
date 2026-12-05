@@ -3,7 +3,7 @@ import { nextPreviewFrameTime } from '@motionharness/core/composition-audio-play
 /** Automatic playback may replace only the frame whose work has completed.
  * Seeks coalesce behind active work; content edits invalidate obsolete pixels. */
 export function previewMayAdvance(receipt: DisplayedFrame | undefined, target: Omit<DisplayedFrame, 'draft'>) {
-  return Boolean(receipt && !receipt.draft && receipt.time === target.time &&
+  return Boolean(receipt && !receipt.draft && !receipt.nativeVideoPlaying && receipt.time === target.time &&
     receipt.buildId === target.buildId && receipt.generation === target.generation &&
     receipt.revision === target.revision);
 }
@@ -39,6 +39,10 @@ export function createPreviewRate(fps: number) {
     if (rate > .995) rate = 1;
     return rate;
   };
+}
+
+export function nativeVideoExperimentEnabled() {
+  return new URLSearchParams(window.location.search).get('mh-native-video') === '1';
 }
 
 export const framePlaybackPreference = 'mh.studio.frame-playback';

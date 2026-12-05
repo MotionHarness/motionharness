@@ -16,6 +16,7 @@ export interface DisplayedFrame {
   time: number;
   draft: boolean;
   requestId?: number;
+  nativeVideoPlaying?: boolean;
 }
 type Frame = ComponentProps<typeof CompositionView>;
 class FrameBoundary extends Component<
@@ -138,11 +139,11 @@ function PreviewSurface({
     });
   }, [backScope, frame.frames]);
   const drawingDocument=animationDocument(frame.document,frame.schema);
-  const content = useMemo(() => ({}), [frame.composition, frame.schema, drawingDocument, frame.resources, frame.frames, buildId, generation, draft, pixelRatio]);
+  const content = useMemo(() => ({}), [frame.composition, frame.schema, drawingDocument, frame.resources, frame.frames, buildId, generation, draft, pixelRatio, frame.nativeVideoPlaying]);
   const request = useMemo(() => ({
     frame, content,
     plan: { width: logical?.width, height: logical?.height, pixelRatio },
-    receipt: { buildId, generation, revision: frame.document.revision, time: frame.time, draft, requestId },
+    receipt: { buildId, generation, revision: frame.document.revision, time: frame.time, draft, requestId, ...(frame.nativeVideoPlaying ? {nativeVideoPlaying:true} : {}) },
     version: randomUuid(),
   }), [content, frame.time, frame.document.revision, requestId]);
   type Candidate = { request: typeof request; frame: Frame };

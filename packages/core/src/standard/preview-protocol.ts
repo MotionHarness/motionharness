@@ -7,6 +7,7 @@ export interface PreviewTarget {
   epoch: number;
   revision: number;
   time: number;
+  nativeVideoPlaying?: boolean;
 }
 export interface PreviewReceipt extends PreviewTarget {
   buildId: string;
@@ -28,7 +29,8 @@ export function validPreviewTarget(value: unknown): value is PreviewTarget {
   return Number.isSafeInteger(target.id) && target.id >= 0
     && Number.isSafeInteger(target.epoch) && target.epoch >= 0
     && Number.isSafeInteger(target.revision) && target.revision >= 0
-    && Number.isFinite(target.time) && target.time >= 0;
+    && Number.isFinite(target.time) && target.time >= 0
+    && (target.nativeVideoPlaying === undefined || typeof target.nativeVideoPlaying === 'boolean');
 }
 
 /** Replies from a preview are untrusted: only well-formed frame receipts pass. */
@@ -36,7 +38,8 @@ export function readPreviewReply(value: unknown): PreviewReply | undefined {
   if (!value || typeof value !== 'object') return;
   const reply = value as Record<string, unknown>, frame = reply.frame as Record<string, unknown> | undefined;
   if (!validPreviewTarget(frame) || typeof frame.buildId !== 'string' || typeof frame.generation !== 'string') return;
-  const receipt: PreviewReceipt = { id: frame.id as number, epoch: frame.epoch as number, revision: frame.revision as number, time: frame.time as number, buildId: frame.buildId, generation: frame.generation };
+  const receipt: PreviewReceipt = { id: frame.id as number, epoch: frame.epoch as number, revision: frame.revision as number, time: frame.time as number, buildId: frame.buildId, generation: frame.generation,
+    ...(typeof frame.nativeVideoPlaying === 'boolean' ? {nativeVideoPlaying: frame.nativeVideoPlaying} : {}) };
   if (reply.type === 'frame' && typeof reply.presented === 'boolean') return { type: 'frame', frame: receipt, presented: reply.presented };
   if (reply.type === 'error' && typeof reply.message === 'string') return { type: 'error', frame: receipt, message: reply.message.slice(0, 4096) };
 }

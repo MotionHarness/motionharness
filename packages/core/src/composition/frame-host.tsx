@@ -15,6 +15,7 @@ export function mountCompositionFrame<Parameters extends ParameterMap>(options: 
       const input = current();
       const scene = options.root.querySelector<HTMLElement>('[data-mh-preview-buffer="visible"] [data-mh-scene]');
       if (!scene || !input) throw new Error('No snapshot scene');
+      if (input.nativeVideoPlaying) throw new Error('Pause playback before capturing the frame');
       return captureCompositionSnapshot(scene, {instanceId, rootInstanceId: input.document.rootInstanceId, revision: input.document.revision, time: input.time, width, height, signal, fontCss: resources.fontCss});
     },
   };
