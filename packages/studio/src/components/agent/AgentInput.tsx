@@ -531,9 +531,11 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const mode=!sketchPanel||!sketch?(noteOpen?'open':'note'):sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
  const trayOpen=Boolean(sketchPanel||noteOpen);
  const activeTrayKind:'confirm'|'sketch'|'note'|undefined=sketchPanel?(sketch?.exitRequest?'confirm':'sketch'):noteOpen?'note':undefined;
- // Keep the last rendered tray kind alive during its close transition so folding down is silky.
+ // Keep the last rendered tray kind alive during its close transition so folding down is silky,
+ // while synchronously reflecting any active tray kind on the very first render (preventing 1-frame unmounts of shared controls).
  const [renderedTray,setRenderedTray]=useState<'confirm'|'sketch'|'note'|undefined>(activeTrayKind);
  useLayoutEffect(()=>{if(activeTrayKind)setRenderedTray(activeTrayKind);},[activeTrayKind]);
+ const displayTray=activeTrayKind??renderedTray;
  // Fallback clear for reduced-motion environments where transitionend does not fire.
  useEffect(()=>{
   if(trayOpen||!renderedTray)return;
@@ -621,7 +623,9 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  if(!wasTrayOpenRef.current&&trayOpen)metaStaggerOffsetRef.current=sketchPanel?5:0;
  const metaStaggerOffset=metaStaggerOffsetRef.current;
 
- const trayContent=renderedTray==='confirm'&&sketch
+ const showTrayOptions=Boolean(!isPro&&(displayTray==='sketch'||own||(!trayOpen&&displayTray==='note')));
+
+ const trayContent=displayTray==='confirm'&&sketch
   ?<div key="tray-confirm" className="studio-agent-tray-row studio-agent-tray-confirm">
     <ConfirmStrip
      className="studio-sketch-confirm"
@@ -634,15 +638,15 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
      onConfirm={()=>sketch.resolveExit(true)}
     />
    </div>
-  :renderedTray==='sketch'||renderedTray==='note'
+  :displayTray==='sketch'||displayTray==='note'
    ?<>
     <div
-     className={`studio-agent-tray-row ${renderedTray==='sketch'?'studio-agent-tray-sketch':'studio-agent-tray-note'}`}
-     data-marker-note-area={renderedTray==='sketch'?'':undefined}
-     data-studio-draft={renderedTray==='sketch'&&sketch&&(sketch.dirty||!composer.empty)?'true':undefined}
+     className={`studio-agent-tray-row ${displayTray==='sketch'?'studio-agent-tray-sketch':'studio-agent-tray-note'}`}
+     data-marker-note-area={displayTray==='sketch'?'':undefined}
+     data-studio-draft={displayTray==='sketch'&&sketch&&(sketch.dirty||!composer.empty)?'true':undefined}
     >
      <div className="studio-agent-tray-lead">
-      {renderedTray==='sketch'&&sketch
+      {displayTray==='sketch'&&sketch
        ?<>
         <SketchExitButton locked={locked} onExit={requestExitSketch}/>
         <span className="studio-sketch-divider studio-stagger-item" style={stagger(0)} aria-hidden="true"/>
@@ -651,12 +655,12 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
        :<span className="studio-agent-to-spacer" aria-hidden="true"/>}
      </div>
      <div className="studio-agent-tray-meta">
-      <span className="studio-agent-time studio-meta-reveal" style={stagger(metaStaggerOffset)} title={renderedTray==='sketch'&&sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>
-       {renderedTray==='sketch'&&sketchTime?sketchTime:timeLabel}
+      <span className="studio-agent-time studio-meta-reveal" style={stagger(metaStaggerOffset)} title={displayTray==='sketch'&&sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>
+       {displayTray==='sketch'&&sketchTime?sketchTime:timeLabel}
       </span>
-      {!isPro&&(renderedTray==='sketch'||own)&&<NoteOptions composer={composer} locked={locked} timed={timed} staggerStart={metaStaggerOffset+1}/>}
-      <span className="studio-meta-reveal" style={stagger(metaStaggerOffset+(!isPro&&(renderedTray==='sketch'||own)?(timed?1:0)+(!comments?1:0)+1:1))}>
-       {renderedTray==='sketch'&&sketch
+      {showTrayOptions&&<NoteOptions composer={composer} locked={locked} timed={timed} staggerStart={metaStaggerOffset+1}/>}
+      <span className="studio-meta-reveal" style={stagger(metaStaggerOffset+(showTrayOptions?(timed?1:0)+(!comments?1:0)+1:1))}>
+       {displayTray==='sketch'&&sketch
         ?<Button
           type="button"
           variant="ghost"
@@ -688,9 +692,9 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
      </div>
     </div>
     {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
-    {renderedTray==='sketch'&&isPro&&<div className="studio-agent-tray-sub"><ProControlOptions controls={proControls} onChange={setProControls} disabled={locked||busy}/></div>}
-    {!isPro&&composer.ranged&&(renderedTray==='sketch'||own)&&<div className="studio-agent-tray-sub"><NoteRange composer={composer} locked={locked}/></div>}
-    {renderedTray==='sketch'&&sketch
+    {displayTray==='sketch'&&isPro&&<div className="studio-agent-tray-sub"><ProControlOptions controls={proControls} onChange={setProControls} disabled={locked||busy}/></div>}
+    {!isPro&&composer.ranged&&(displayTray==='sketch'||own)&&<div className="studio-agent-tray-sub"><NoteRange composer={composer} locked={locked}/></div>}
+    {displayTray==='sketch'&&sketch
      ?((sketch.limitNotice||composer.error||composer.preparing||composer.attachmentState.error)&&(
        sketch.limitNotice&&!composer.error&&!composer.attachmentState.error
         ?<p className="studio-agent-status" role="status">{text(sketch.limitNotice)}</p>
@@ -700,7 +704,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    </>
   :null;
 
- const toAgentPos=elsewhere||renderedTray==='confirm'||sketchPanel?'hidden':trayOpen?'top':'rest';
+ const toAgentPos=elsewhere||displayTray==='confirm'||sketchPanel?'hidden':trayOpen?'top':'rest';
  const showTextField=!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing));
  const showAnimatedPh=showTextField&&!composer.value;
 
@@ -723,7 +727,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   <span className="studio-agent-to studio-agent-to-glide" data-pos={toAgentPos} aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>
 
   {/* Row 1 (inside the SAME expanding glass box): smoothly expands upward via grid-template-rows 0fr -> 1fr. */}
-  <div className="studio-agent-expand" data-open={trayOpen||undefined} data-already-open={alreadyOpen||undefined} data-tray-kind={renderedTray} inert={!trayOpen||undefined}>
+  <div className="studio-agent-expand" data-open={trayOpen||undefined} data-already-open={alreadyOpen||undefined} data-tray-kind={displayTray} inert={!trayOpen||undefined}>
    <div className="studio-agent-expand-body">
     {trayContent}
    </div>

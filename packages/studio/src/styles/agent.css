@@ -320,9 +320,12 @@
     When switching modes while already open, left tools enter smoothly at 45ms. */
  .studio-agent-expand[data-open]{--stagger-base:210ms}
  .studio-agent-expand[data-open][data-already-open]{--stagger-base:45ms}
- .studio-agent-expand[data-open] .studio-stagger-item,
- .studio-agent-expand[data-open] .studio-meta-reveal{
+ .studio-agent-expand[data-open] .studio-stagger-item{
   animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(var(--stagger-base,210ms) + var(--stagger-i,0) * 52ms) backwards;
+ }
+ /* Persistent right-side meta (timecode, Range, Keep, Delete) always uses fixed 210ms base so switching To Agent <-> Marking never alters its animation timing */
+ .studio-agent-expand[data-open] .studio-meta-reveal{
+  animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(210ms + var(--stagger-i,0) * 52ms) backwards;
  }
  .studio-point-note-body .studio-meta-reveal{
   animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(220ms + var(--stagger-i,0) * 52ms) backwards;

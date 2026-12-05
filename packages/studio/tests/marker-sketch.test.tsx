@@ -324,14 +324,18 @@ describe('AgentInput unified base bar & floating upper tray', () => {
    expect(document.querySelector('.studio-agent-expand')?.hasAttribute('data-open')).toBe(true);
    expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
    expect(document.querySelector('.studio-agent-text')).toBe(textarea);
+   const rangeCheckbox = screen.getByRole('checkbox', { name: '范围' });
+   const keepCheckbox = screen.getByRole('checkbox', { name: '保留' });
 
-   // Clicking "点选标记" while To Agent is open switches directly into marking (does NOT dismiss!)
+   // Clicking "点选标记" while To Agent is open switches directly into marking without remounting Range/Keep
    fireEvent.mouseDown(pickBtn);
    fireEvent.click(pickBtn);
    expect(pickBtn.getAttribute('aria-pressed')).toBe('true');
    expect(document.querySelector('.studio-agent-pair')?.hasAttribute('data-sketch-panel')).toBe(true);
    expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
    expect(document.querySelector('.studio-agent-text')).toBe(textarea);
+   expect(screen.getByRole('checkbox', { name: '范围' })).toBe(rangeCheckbox);
+   expect(screen.getByRole('checkbox', { name: '保留' })).toBe(keepCheckbox);
 
    // Clicking "点选标记" a second time toggles marking OFF cleanly
    fireEvent.mouseDown(pickBtn);
