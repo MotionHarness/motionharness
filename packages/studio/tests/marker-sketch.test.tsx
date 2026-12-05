@@ -319,9 +319,9 @@ describe('AgentInput unified base bar & floating upper tray', () => {
    const textarea = document.querySelector('.studio-agent-text')!;
    expect(animate).not.toHaveBeenCalled();
 
-   // Open To Agent by focusing input -> upper tray opens with Range/Keep directly visible
+   // Open To Agent by focusing input -> single glass box expands upward with Range/Keep visible
    fireEvent.focus(textarea);
-   expect(document.querySelector('.studio-agent-tray')?.hasAttribute('data-open')).toBe(true);
+   expect(document.querySelector('.studio-agent-expand')?.hasAttribute('data-open')).toBe(true);
    expect(document.querySelector('.studio-agent-point')).toBe(pickBtn);
    expect(document.querySelector('.studio-agent-text')).toBe(textarea);
 

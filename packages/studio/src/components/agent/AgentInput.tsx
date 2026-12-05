@@ -270,10 +270,12 @@ const leaveEmpty=(composer:Composer,pending:PendingAnchor|undefined,cancel:()=>v
 };
 
 /** Unified To Agent dock under the picture:
- * - Fixed base row: [点选标记 M] on the left (fixed size, never stretches or moves; click to toggle on/off),
- *   and the text input + send slot on the right (always in place, never unmounts or jumps rows).
- * - Upper floating tray: glides smoothly above the fixed bar on pure GPU transform/opacity for
- *   To Agent options, Pick/Sketch tools & options, or unsaved discard confirmation. */
+ * One single glass bar that smoothly expands upward (grid-template-rows: 0fr -> 1fr) and widens
+ * cleanly when writing or marking:
+ * - Bottom row (always anchored): fixed-size [点选标记 M] toggle on the left, then [01] + tag color
+ *   swatch right beside it, the text input, attachment picker at the input's end, and Send.
+ * - Top row (revealed inside the expanding glass box): timestamp + Range/Keep + Delete when writing,
+ *   or progressive-disclosure drawing tools + timestamp + Range/Keep + Exit when marking. */
 export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPending,onActivate,submit,timeLabel,currentTime=0,access,showPointShortcut=true,upcoming,focusRequest,types,onTypeChange,sketch,sketchTime,proSplit=false,onSubmitSketch,onCancelSketch}:ComposerProps&TypeProps&{
  /** Changing the value focuses the row (a note started from the toolbar or a shortcut). */
  focusRequest?:number;
@@ -467,7 +469,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   :(comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布')):(own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方')));
 
  const trayContent=renderedTray==='confirm'&&sketch
-  ?<div className="studio-agent-tray-row studio-agent-tray-confirm">
+  ?<div key="tray-confirm" className="studio-agent-tray-row studio-agent-tray-confirm">
     <ConfirmStrip
      className="studio-sketch-confirm"
      message={editing?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的笔迹，继续将清空')}
@@ -485,18 +487,8 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
     <div key="tray-sketch" className="studio-agent-tray-row studio-agent-tray-sketch" data-marker-note-area="" data-studio-draft={sketch.dirty||!composer.empty?'true':undefined}>
      <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!editing}/>
      <div className="studio-agent-tray-meta">
-      {!isPro&&types&&onTypeChange&&<span className="studio-stagger-item" style={stagger(4)}>
-       <MarkerTypePicker
-        color={activeTagColor}
-        types={types}
-        disabled={locked||busy}
-        onChange={next=>{if(editing)setEditColor(next);else onTypeChange(next);}}
-        telemetry="markers.compose.type"
-       />
-      </span>}
-      {!isPro&&<span className="studio-stagger-item" style={stagger(4)}><NoteOptions composer={composer} locked={locked} timed={timed}/></span>}
-      <span className="studio-agent-time studio-stagger-item" style={stagger(5)} title={sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>{sketchTime?text('画于 {0}',[sketchTime]):timeLabel}</span>
-      {!comments&&<span className="studio-stagger-item" style={stagger(5)}><MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)} label={isPro?text('选择拆分参考附件'):undefined}/></span>}
+      <span className="studio-agent-time studio-stagger-item" style={stagger(4)} title={sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>{sketchTime?text('画于 {0}',[sketchTime]):timeLabel}</span>
+      {!isPro&&<span className="studio-stagger-item" style={stagger(5)}><NoteOptions composer={composer} locked={locked} timed={timed}/></span>}
       <SketchExitButton locked={locked} onExit={requestExitSketch}/>
      </div>
     </div>
@@ -512,14 +504,10 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    ?<>
     {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
     <div key="tray-note" className="studio-agent-tray-row studio-agent-tray-note">
-     <div className="studio-agent-tray-meta-left">
-      {own&&types&&onTypeChange&&<span className="studio-stagger-item" style={stagger(0)}><MarkerTypePicker color={own.color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/></span>}
-      <span className="studio-agent-time studio-stagger-item" style={stagger(1)}>{timeLabel}</span>
-     </div>
+     <span className="studio-agent-time studio-stagger-item" style={stagger(0)}>{timeLabel}</span>
      <div className="studio-agent-tray-meta">
-      {own&&<span className="studio-stagger-item" style={stagger(2)}><NoteOptions composer={composer} locked={locked}/></span>}
-      {!comments&&<span className="studio-stagger-item" style={stagger(3)}><MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)}/></span>}
-      <span className="studio-stagger-item" style={stagger(4)}>
+      {own&&<span className="studio-stagger-item" style={stagger(1)}><NoteOptions composer={composer} locked={locked}/></span>}
+      <span className="studio-stagger-item" style={stagger(2)}>
        <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id="markers.compose.delete" aria-label={text(comments?'删除评论':'删除 AI 标记')} title={text(comments?'删除评论':'删除 AI 标记')}
         disabled={locked||busy||composer.preparing} onClick={()=>void composer.remove(()=>{onCancelPending();composer.discard();setFocused(false);})}><Trash2/></Button>
       </span>
@@ -542,20 +530,16 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   onBlur={event=>{if(!sketchPanel)leaveEmpty(composer,own,onCancelPending)(event);}}
   onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
   onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!sketchPanel&&!own)onActivate();void add(Array.from(event.dataTransfer.files));}}
+  onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
  >
-  {/* Upper floating tray: glides out smoothly above the fixed base bar without changing base height or width. */}
-  <div
-   className="studio-agent-tray"
-   data-mh-ui-glass="default"
-   data-open={trayOpen||undefined}
-   data-tray-kind={renderedTray}
-   inert={!trayOpen||undefined}
-   onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
-  >
-   {trayContent}
+  {/* Row 1 (inside the SAME expanding glass box): smoothly expands upward via grid-template-rows 0fr -> 1fr. */}
+  <div className="studio-agent-expand" data-open={trayOpen||undefined} data-tray-kind={renderedTray} inert={!trayOpen||undefined}>
+   <div className="studio-agent-expand-body">
+    {trayContent}
+   </div>
   </div>
 
-  {/* Fixed base row: [点选标记 M] stays locked in size & position; right side is always the text input. */}
+  {/* Row 2 (anchored bottom row): fixed-size [点选标记 M] on left; [01] + [tag color] + input + [attach] + [send] on right. */}
   <div className="studio-agent-base" onMouseDown={writeHere}>
    <Button
     type="button"
@@ -586,7 +570,16 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
 
    <div className="studio-agent-input" data-quick-start-anchor="write" data-state={trayOpen?'open':'rest'} data-pending={own||sketchPanel?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}>
     {!trayOpen&&!elsewhere&&<span className="studio-agent-to" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>}
-    {trayOpen&&!elsewhere&&activeNumber!==undefined&&<span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={activeNumber} color={activeBadgeColor}/></span>}
+    {trayOpen&&!elsewhere&&activeNumber!==undefined&&<span className="studio-agent-tag-pair">
+     <span className="studio-agent-draft" aria-hidden="true"><MarkerCard size="lane" number={activeNumber} color={activeBadgeColor}/></span>
+     {!isPro&&types&&onTypeChange&&<MarkerTypePicker
+      color={activeTagColor}
+      types={types}
+      disabled={locked||busy}
+      onChange={next=>{if(sketchPanel&&editing)setEditColor(next);else onTypeChange(next);}}
+      telemetry="markers.compose.type"
+     />}
+    </span>}
     <div className="studio-agent-field" data-rest-hint={!trayOpen&&!elsewhere?text(comments?'写评论':'写下要改的地方'):undefined}>
      {!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<NoteField
       composer={composer}
@@ -608,17 +601,19 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
      {elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing)&&<span className="studio-agent-elsewhere">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>}
      <i className="studio-agent-caret" data-agent-caret="" data-hidden={trayOpen||!empty||focused||elsewhere||undefined} aria-hidden="true"/>
     </div>
-    {trayOpen&&!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<Button
-     type="button"
-     size="icon"
-     className="studio-agent-send studio-stagger-item"
-     style={stagger(0)}
-     data-telemetry-id={isPro?'pro.save-choice':'markers.compose.save'}
-     aria-label={text(saveLabel)}
-     title={text(isPro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
-     disabled={!canSend}
-     onClick={()=>void composer.send()}
-    ><CornerDownLeft/></Button>}
+    {trayOpen&&!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<span className="studio-agent-end-actions">
+     {!comments&&<MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)} label={isPro?text('选择拆分参考附件'):undefined}/>}
+     <Button
+      type="button"
+      size="icon"
+      className="studio-agent-send"
+      data-telemetry-id={isPro?'pro.save-choice':'markers.compose.save'}
+      aria-label={text(saveLabel)}
+      title={text(isPro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
+      disabled={!canSend}
+      onClick={()=>void composer.send()}
+     ><CornerDownLeft/></Button>
+    </span>}
    </div>
   </div>
  </div>;
