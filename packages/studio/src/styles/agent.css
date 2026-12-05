@@ -74,8 +74,10 @@
  .studio-agent-tag-pair{display:inline-flex;align-items:center;gap:6px;flex:none;height:30px}
  .studio-agent-tag-pair .studio-quick-types{display:inline-flex;align-items:center;height:24px}
  .studio-agent-end-actions{display:inline-flex;align-items:center;gap:4px;flex:none;height:30px}
+ .studio-end-reveal{display:inline-flex;align-items:center;animation:studio-stagger-reveal .4s cubic-bezier(.16,1,.3,1) calc(var(--end-stagger-base,200ms) + var(--stagger-i,0) * 60ms) backwards}
+ .studio-point-note-body .studio-end-reveal{--end-stagger-base:260ms}
  @keyframes studio-agent-arrive{from{opacity:0;transform:translateY(4px)}}
- @keyframes studio-stagger-reveal{from{opacity:0;transform:translate3d(0,5px,0) scale(.94)}to{transform:translate3d(0,0,0) scale(1)}}
+ @keyframes studio-stagger-reveal{from{opacity:0;transform:translate3d(0,6px,0) scale(.92)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
 
  /* Fixed-size [点选标记 M] toggle button: identical dimensions in rest, open, and marking */
  .studio-agent-point[data-slot="button"]{
@@ -147,7 +149,8 @@
  .studio-tag-picker-custom[data-active] .studio-tag-picker-wheel{box-shadow:0 0 0 1.5px var(--studio-highlight),inset 0 0 0 1px rgb(0 0 0 / .24)}
  .studio-tag-picker-caption{margin-top:5px;padding:0 2px;font:500 10.5px/1.2 var(--studio-sans);color:var(--studio-glass-caption);text-align:center;letter-spacing:.02em}
  @keyframes studio-draft-pop{from{opacity:0;transform:scale(.6)}}
- .studio-agent-elsewhere{display:block;padding:2px 0;font:13px/20px var(--studio-sans);color:var(--studio-glass-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .studio-agent-elsewhere{display:inline-flex;align-items:center;padding:2px 0;font:13px/20px var(--studio-sans);color:var(--studio-glass-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .studio-elsewhere-kbd{margin:0 5px;animation:studio-stagger-reveal .38s cubic-bezier(.16,1,.3,1) .14s backwards}
  .studio-agent-to{align-self:center;display:inline-flex;align-items:center;font:500 10px/1 var(--studio-mono);letter-spacing:.16em;color:var(--studio-glass-caption);white-space:nowrap}
  /* the site's prompt head: a lit dot before the address */
  .studio-agent-to::before{content:"";width:6px;height:6px;margin-right:9px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
@@ -312,13 +315,17 @@
  .studio-agent-input>.studio-quick-types>[data-slot="swatch-group-name"]{display:none}
  .studio-quick-types>[data-slot="swatch-group-name"]{color:var(--studio-glass-caption)}
 
- /* Staggered reveal for expanded row items: waits until upward box expansion completes (~185ms),
-    then blooms controls left-to-right. When switching modes while already open, left tools enter immediately. */
- .studio-agent-expand[data-open]{--stagger-base:185ms}
- .studio-agent-expand[data-open][data-already-open]{--stagger-base:24ms}
+ /* Staggered reveal for expanded row items: waits until upward box expansion completes (~210ms),
+    then blooms controls unhurriedly left-to-right (420ms ease, 52ms step).
+    When switching modes while already open, left tools enter smoothly at 45ms. */
+ .studio-agent-expand[data-open]{--stagger-base:210ms}
+ .studio-agent-expand[data-open][data-already-open]{--stagger-base:45ms}
  .studio-agent-expand[data-open] .studio-stagger-item,
  .studio-agent-expand[data-open] .studio-meta-reveal{
-  animation:studio-stagger-reveal .26s cubic-bezier(.16,1,.3,1) calc(var(--stagger-base,185ms) + var(--stagger-i,0) * 26ms) backwards;
+  animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(var(--stagger-base,210ms) + var(--stagger-i,0) * 52ms) backwards;
+ }
+ .studio-point-note-body .studio-meta-reveal{
+  animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(220ms + var(--stagger-i,0) * 52ms) backwards;
  }
  .studio-sketch-confirm{flex:1 1 0;padding-left:2px}
  .studio-sketch-toolbar{display:flex;align-items:center;gap:4px;flex:0 0 auto;flex-wrap:nowrap}
@@ -389,7 +396,7 @@
   .studio-sketch-pick-btn>span{display:none}
  }
  @media (prefers-reduced-motion: reduce){
-  .studio-agent-pair-sketch,.studio-agent-pair[data-settled-from-sketch],.studio-stagger-item,.studio-sketch-hint-bar,.studio-sketch-popover,.studio-sketch-popover *,.studio-sketch-clear-enter{animation:none!important}
+  .studio-agent-pair-sketch,.studio-agent-pair[data-settled-from-sketch],.studio-stagger-item,.studio-meta-reveal,.studio-end-reveal,.studio-elsewhere-kbd,.studio-sketch-hint-bar,.studio-sketch-popover,.studio-sketch-popover *,.studio-sketch-clear-enter{animation:none!important}
  }
  .studio-sketch-composer{display:flex;flex-direction:column;gap:6px;min-width:0;animation:studio-sketch-swap .18s var(--studio-ease) both}
  .studio-sketch-composer-main{display:flex;align-items:flex-start;gap:8px;min-width:0}
