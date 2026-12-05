@@ -578,7 +578,7 @@ describe('one question at a time, answered before anything goes on', () => {
      sketch.endPointer();
     }}>Draw at 3.25</button>
     <button type="button" onClick={() => {
-     sketch.loadMarker({
+     sketch.startEditing({
       id: 'm-range', timeSpace: 'project', start: 3.25, end: 5.25, label: 'AI 标记', notes: 'keep range',
       stale: false, occurrences: [{ start: 3.25, end: 5.25 }],
       sketch: { items: [{ kind: 'line', color: '#ff3b30', strokeWidth: 4, from: [10, 10], to: [90, 60] }] },
