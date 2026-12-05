@@ -17,6 +17,8 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
  const {text}=useStudioI18n();
  const [open,setOpen]=useState(false);
  const [hovered,setHovered]=useState<string>();
+ const openedByKeyboard=useRef(false);
+ const rowRef=useRef<HTMLDivElement>(null);
  const customInput=useRef<HTMLInputElement>(null);
  const preset=(value:string)=>MARKER_COLORS.find(item=>item.value.toLowerCase()===value.toLowerCase());
  const name=(value:string)=>types[value]||text(preset(value)?.label??'自定义颜色');
@@ -42,8 +44,17 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
  }
 
  const isCustom=!preset(color);
+ const chosenIndex=MARKER_COLORS.findIndex(item=>item.value.toLowerCase()===color.toLowerCase());
  const currentLabel=name(hovered??color);
  const hexValue=/^#[0-9a-f]{6}$/i.test(color)?color:'#3b82f6';
+ const moveOption=(event:React.KeyboardEvent<HTMLButtonElement>,index:number)=>{
+  const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
+  if(!step)return;
+  event.preventDefault();
+  const next=(index+step+MARKER_COLORS.length)%MARKER_COLORS.length;
+  onChange(MARKER_COLORS[next].value);
+  rowRef.current?.querySelectorAll<HTMLButtonElement>('.studio-tag-picker-option')[next]?.focus();
+ };
 
  return <Popover open={open&&!disabled} onOpenChange={next=>{setOpen(next);if(!next)setHovered(undefined);}}>
   <PopoverTrigger asChild>
@@ -55,7 +66,9 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
     aria-label={`${text('标记颜色')}：${name(color)}`}
     title={text('标记颜色：{0}（点击切换）',[name(color)])}
     disabled={disabled}
+    onPointerDown={()=>{openedByKeyboard.current=false;}}
     onMouseDown={event=>event.preventDefault()}
+    onKeyDown={event=>{if(['Enter',' ','ArrowDown','ArrowUp'].includes(event.key))openedByKeyboard.current=true;}}
    >
     <MarkerCard size="lane" number={number} color={markerTone(color)}/>
    </button>
@@ -67,10 +80,20 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
    className="studio-sketch-popover studio-tag-picker-popover"
    data-swatch-popover=""
    data-mh-ui-glass="dense"
-   onOpenAutoFocus={event=>event.preventDefault()}
-   onCloseAutoFocus={event=>event.preventDefault()}
+   onOpenAutoFocus={event=>{
+    if(!openedByKeyboard.current){event.preventDefault();return;}
+    event.preventDefault();
+    const target=rowRef.current?.querySelector<HTMLButtonElement>('.studio-tag-picker-option[aria-checked="true"]')
+     ??rowRef.current?.querySelector<HTMLButtonElement>('.studio-tag-picker-option');
+    target?.focus();
+   }}
+   onCloseAutoFocus={event=>{
+    const fromKeyboard=openedByKeyboard.current;
+    openedByKeyboard.current=false;
+    if(!fromKeyboard)event.preventDefault();
+   }}
   >
-   <div className="studio-tag-picker-row" role="radiogroup" aria-label={text('标记颜色')}>
+   <div ref={rowRef} className="studio-tag-picker-row" role="radiogroup" aria-label={text('标记颜色')}>
     {MARKER_COLORS.map((item,index)=>{
      const selected=item.value.toLowerCase()===color.toLowerCase();
      return <button
@@ -78,6 +101,7 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={index===(chosenIndex<0?0:chosenIndex)?0:-1}
       className="studio-tag-picker-option studio-tag-chip"
       style={stagger(index)}
       data-telemetry-id={telemetry}
@@ -86,6 +110,7 @@ export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number
       title={name(item.value)}
       disabled={disabled}
       onMouseDown={event=>event.preventDefault()}
+      onKeyDown={event=>moveOption(event,index)}
       onMouseEnter={()=>setHovered(item.value)}
       onMouseLeave={()=>setHovered(undefined)}
       onClick={()=>{onChange(item.value);setOpen(false);setHovered(undefined);}}

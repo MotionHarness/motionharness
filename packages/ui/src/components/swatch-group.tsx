@@ -57,7 +57,7 @@ export function SwatchGroup({value,options,onValueChange,label,size='md',shape='
  const inline=useRef<HTMLDivElement>(null),popover=useRef<HTMLDivElement>(null);
  return <div {...props} data-slot="swatch-group" data-size={size} data-shape={shape} data-ring={ring} data-disabled={disabled||undefined} data-collapsed={isCollapsed?'':undefined}>
   {!isCollapsed&&<div ref={inline} role="radiogroup" aria-label={label} aria-disabled={disabled||undefined} data-slot="swatch-group-items">{items(undefined,inline,false)}</div>}
-  {collapse&&<Popover open={open&&!disabled} onOpenChange={next=>{setOpen(next);if(!next)openedByKeyboard.current=false;}}>
+  {collapse&&<Popover open={open&&!disabled} onOpenChange={setOpen}>
    <PopoverTrigger asChild>
     <button type="button" data-slot="swatch-group-trigger" data-open={open||undefined} aria-label={collapse.label} title={collapse.label} disabled={disabled}
      data-telemetry-id={collapse.telemetryId} style={{'--mh-ui-swatch':triggerColor} as CSSProperties}
@@ -69,11 +69,14 @@ export function SwatchGroup({value,options,onValueChange,label,size='md',shape='
     onOpenAutoFocus={event=>{
      if(keepFocus&&!openedByKeyboard.current){event.preventDefault();return;}
      event.preventDefault();
-     const target=popover.current?.querySelector<HTMLButtonElement>('[data-slot="swatch"][aria-checked="true"],[data-slot="swatch"]');
+     const target=popover.current?.querySelector<HTMLButtonElement>('[data-slot="swatch"][aria-checked="true"]')
+      ??popover.current?.querySelector<HTMLButtonElement>('[data-slot="swatch"]');
      target?.focus();
     }}
     onCloseAutoFocus={event=>{
-     if(keepFocus&&!openedByKeyboard.current)event.preventDefault();
+     const fromKeyboard=openedByKeyboard.current;
+     openedByKeyboard.current=false;
+     if(keepFocus&&!fromKeyboard)event.preventDefault();
     }}>
     <div ref={popover} role="radiogroup" aria-label={label} data-slot="swatch-group-items" data-size="md" data-shape={shape} data-ring={ring}>{items(()=>setOpen(false),popover,true)}</div>
    </PopoverContent>

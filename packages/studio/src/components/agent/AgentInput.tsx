@@ -224,15 +224,16 @@ type Composer=PointNoteComposer;
  * context menu would otherwise be focused while the closing menu still returns focus to
  * where it was opened, lose the focus at once and, still empty, be dropped. */
 function focusNote(node:HTMLTextAreaElement|null){
- let frames=0,menu=false;
+ let frames=0,menu=false,raf=0,cancelled=false;
  const attempt=()=>{
-  if(!node?.isConnected)return;
-  if(node.ownerDocument.querySelector('[role="menu"]')&&frames++<40){menu=true;requestAnimationFrame(attempt);return;}
+  if(cancelled||!node?.isConnected)return;
+  if(node.ownerDocument.querySelector('[role="menu"]')&&frames++<40){menu=true;raf=requestAnimationFrame(attempt);return;}
   // the menu's last act, returning the focus, follows its removal: one frame more
-  if(menu){menu=false;requestAnimationFrame(attempt);return;}
+  if(menu){menu=false;raf=requestAnimationFrame(attempt);return;}
   node.focus();const end=node.value.length;node.setSelectionRange(end,end);
  };
  attempt();
+ return()=>{cancelled=true;if(raf)cancelAnimationFrame(raf);};
 }
 
 const DISCRETE_INPUT_TYPES=new Set(['insertFromPaste','insertFromPasteAsQuotation','insertFromDrop','insertReplacementText','deleteByCut','deleteByDrag','insertLineBreak','insertParagraph']);
@@ -242,7 +243,9 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
  const prevSelection=useRef<readonly [number,number]>([value.length,value.length]);
  const pendingDiscrete=useRef(false);
  const lastAppliedNonce=useRef(sketchHistory?.historyNonce??0);
- useLayoutEffect(()=>{if(autoFocus)focusNote(field.current);},[]);
+ const sketchHistoryRef=useRef(sketchHistory);
+ sketchHistoryRef.current=sketchHistory;
+ useLayoutEffect(()=>{if(autoFocus)return focusNote(field.current);},[]);
  // Restore caret position after chronological sketch undo/redo.
  useLayoutEffect(()=>{
   if(!sketchNotes||!sketchHistory||sketchHistory.historyNonce===lastAppliedNonce.current)return;
@@ -261,6 +264,20 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
   const node=field.current;
   if(node)prevSelection.current=[node.selectionStart??node.value.length,node.selectionEnd??node.value.length];
  };
+ // Attach native beforeinput listener so cut (deleteByCut), paste, and browser native historyUndo/historyRedo are reliably captured.
+ useEffect(()=>{
+  const node=field.current;
+  if(!sketchNotes||!node)return;
+  const onNativeBeforeInput=(event:InputEvent)=>{
+   const inputType=event.inputType;
+   if(inputType==='historyUndo'){event.preventDefault();sketchHistoryRef.current?.undo();return;}
+   if(inputType==='historyRedo'){event.preventDefault();sketchHistoryRef.current?.redo();return;}
+   prevSelection.current=[node.selectionStart??node.value.length,node.selectionEnd??node.value.length];
+   pendingDiscrete.current=DISCRETE_INPUT_TYPES.has(inputType);
+  };
+  node.addEventListener('beforeinput',onNativeBeforeInput as EventListener);
+  return()=>node.removeEventListener('beforeinput',onNativeBeforeInput as EventListener);
+ },[sketchNotes]);
  return <textarea ref={field} rows={1} className="studio-agent-text" data-telemetry-id="markers.compose" data-sketch-notes={sketchNotes?'':undefined} aria-label={text(label)}
   placeholder={placeholder} value={value} disabled={locked||busy} spellCheck={false}
   onFocus={()=>{captureSelection();onFocus?.();}}
@@ -268,13 +285,6 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
   onSelect={sketchNotes?captureSelection:undefined}
   onCompositionStart={()=>{composing.current=true;captureSelection();sketchHistory?.sealNotesBurst();}}
   onCompositionEnd={()=>{composing.current=false;sketchHistory?.sealNotesBurst();}}
-  onBeforeInput={sketchNotes?(event)=>{
-   const inputType=(event.nativeEvent as InputEvent).inputType;
-   if(inputType==='historyUndo'){event.preventDefault();sketchHistory?.undo();return;}
-   if(inputType==='historyRedo'){event.preventDefault();sketchHistory?.redo();return;}
-   captureSelection();
-   pendingDiscrete.current=DISCRETE_INPUT_TYPES.has(inputType);
-  }:undefined}
   onInput={sketchNotes?undefined:collapseUndoSelection}
   onChange={event=>{
    const nextSel:[number,number]=[event.target.selectionStart??event.target.value.length,event.target.selectionEnd??event.target.value.length];
@@ -437,8 +447,9 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const [editColor,setEditColor]=useState(()=>(editing?markerColor(editing):upcoming.color));
  const [proControls,setProControls]=useState<ProControlKey[]>(()=>editing?.intent?.kind==='pro-edit'?[...(editing.intent.controls??[])]:[]);
 
+ const editingDuration=editing&&editing.start!==undefined&&editing.end!==undefined&&editing.end>editing.start?editing.end-editing.start:undefined;
  const rangeConfig=sketchPanel
-  ?(isPro?undefined:editing?(editing.start!==undefined?{id:editing.id,start:editing.start}:undefined):{start:sketch?.startedAt??currentTime})
+  ?(isPro?undefined:editing?(editing.start!==undefined?{id:editing.id,start:editing.start,duration:editingDuration}:undefined):{start:sketch?.startedAt??currentTime})
   :(own?{start:own.time}:undefined);
 
  const composer=useComposer({
@@ -448,6 +459,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   range:rangeConfig,
   externalValue:sketchPanel&&sketch?{value:notesSnapshot.value,setValue:sketch.setNotes}:undefined,
   submit:async note=>{
+   if(sketch?.exitRequest)return;
    const node=pair.current,active=node?.ownerDocument.activeElement;
    if(active instanceof HTMLElement&&node?.contains(active))active.blur();
    if(sketchPanel&&sketch&&onSubmitSketch){
@@ -470,7 +482,29 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  });
  const {text,attachments,setAttachments,drafts,busy,empty,add}=composer;
 
+ const hasExtraSketchDirty=(()=>{
+  if(!sketchPanel)return false;
+  if(composer.preparing)return true;
+  if(!editing)return attachments.length>0;
+  if(editColor.toLowerCase()!==markerColor(editing).toLowerCase())return true;
+  if(!isPro&&composer.keep!==((editing.onResolve??'keep')==='keep'))return true;
+  if(isPro){
+   const baseline=editing.intent?.kind==='pro-edit'?(editing.intent.controls??[]):[];
+   if(proControls.length!==baseline.length||proControls.some((item,i)=>item!==baseline[i]))return true;
+  }
+  const savedAttachments=savedMarkerAttachments(editing.attachments);
+  if(attachments.length!==savedAttachments.length||attachments.some((item,i)=>item.reference!==savedAttachments[i]?.reference))return true;
+  if(!isPro&&editing.start!==undefined){
+   const hadRange=Boolean(editingDuration&&editingDuration>0);
+   if(composer.range?.changedStart)return true;
+   if(composer.ranged!==hadRange)return true;
+   if(composer.ranged&&Math.abs((composer.range?.duration??0)-(editingDuration??0))>1e-4)return true;
+  }
+  return false;
+ })();
+
  const doExitSketch=()=>{
+  const fromConfirm=Boolean(sketch?.exitRequest);
   const node=pair.current,active=node?.ownerDocument.activeElement;
   if(active instanceof HTMLElement&&node?.contains(active))active.blur();
   setFocused(false);
@@ -478,10 +512,14 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   composer.discard();
   if(onCancelSketch)onCancelSketch();
   else{sketch?.reset('pick');onPointingChange(false);}
+  // Hand focus to the toggle button on discard confirmation so ConfirmStrip's unmount focus restore never re-focuses the textarea.
+  if(fromConfirm){
+   node?.querySelector<HTMLButtonElement>('.studio-agent-point')?.focus({preventScroll:true});
+  }
  };
  const requestExitSketch=()=>{
   if(sketch?.textEditor){sketch.cancelText();return;}
-  sketch?.requestExit(doExitSketch);
+  sketch?.requestExit(doExitSketch,hasExtraSketchDirty);
  };
 
  // Sync existing marker fields when entering edit-sketch mode.
@@ -520,7 +558,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   prevSketchPanel.current=sketchPanel;
  },[sketchPanel,editing]);
 
- useEffect(()=>{if(focusRequest)focusNote(composer.field.current);},[focusRequest]);
+ useEffect(()=>{if(focusRequest)return focusNote(composer.field.current);},[focusRequest]);
  // A note for a place on the picture is written there; the row stays at rest.
  const elsewhere=Boolean(pending&&(pending.x!==undefined||pending.timelineAnchor));
  useEffect(()=>{if(!sketchPanel){composer.setKeep(false);composer.range?.reset();}},[own?.number,own?.time,sketchPanel]);
@@ -547,8 +585,14 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  // Distinguish opening from rest (wait until box finishes expanding before staggering Row 1)
  // vs switching modes while already open (immediate left-side wave; right-side stays mounted & still).
  const wasTrayOpenRef=useRef(trayOpen);
- const alreadyOpen=wasTrayOpenRef.current&&trayOpen;
- useLayoutEffect(()=>{wasTrayOpenRef.current=trayOpen;},[trayOpen]);
+ const [settledOpen,setSettledOpen]=useState(trayOpen);
+ useLayoutEffect(()=>{
+  wasTrayOpenRef.current=trayOpen;
+  if(!trayOpen){setSettledOpen(false);return;}
+  const timer=window.setTimeout(()=>setSettledOpen(true),240);
+  return()=>clearTimeout(timer);
+ },[trayOpen]);
+ const alreadyOpen=settledOpen&&trayOpen;
 
  // Flowing timeline thread: connects from a lit dot under the bar down to the draft or edited marker on the timeline,
  // both when writing a To Agent note and when picking/drawing on the canvas.
@@ -561,8 +605,10 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
   const onKeyDown=(event:KeyboardEvent)=>{
-   if(event.defaultPrevented||event.isComposing||event.key!=='Enter'||event.shiftKey)return;
+   if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.key!=='Enter'||event.shiftKey||sketch.exitRequest)return;
    const target=event.target instanceof Element?event.target:null;
+   const shell=pair.current?.closest('[data-studio-shell]');
+   if(shell&&target&&target!==pair.current?.ownerDocument.body&&!shell.contains(target)&&!target.closest('[data-studio-portal]'))return;
    if(target?.closest('.studio-sketch-text-editor,textarea,input,button,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    if(!sketch.hasContent&&!editing)return;
    event.preventDefault();
@@ -570,17 +616,19 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   };
   window.addEventListener('keydown',onKeyDown);
   return()=>window.removeEventListener('keydown',onKeyDown);
- },[sketchPanel,sketch?.hasContent,editing]);
+ },[sketchPanel,sketch?.hasContent,sketch?.exitRequest,editing]);
 
  // Handle Escape globally while the marking/sketch tray is active.
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
   const onKeyDown=(event:KeyboardEvent)=>{
-   if(event.defaultPrevented||event.key!=='Escape')return;
+   if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.key!=='Escape')return;
+   const target=event.target instanceof Element?event.target:null;
+   const shell=pair.current?.closest('[data-studio-shell]');
+   if(shell&&target&&target!==pair.current?.ownerDocument.body&&!shell.contains(target)&&!target.closest('[data-studio-portal]'))return;
    if(sketch.exitRequest){event.preventDefault();event.stopPropagation();sketch.resolveExit(false);return;}
    // Let any open tool/colour/size popover consume Escape first.
    if(pair.current?.ownerDocument.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
-   const target=event.target instanceof Element?event.target:null;
    if(target?.closest('.studio-sketch-text-editor,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    if(elsewhere&&sketch.tool==='pick'&&!editing)return;
    event.preventDefault();
@@ -589,7 +637,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   };
   window.addEventListener('keydown',onKeyDown,true);
   return()=>window.removeEventListener('keydown',onKeyDown,true);
- },[sketchPanel,sketch?.dirty,sketch?.tool,editing,sketch?.textEditor,sketch?.exitRequest,elsewhere]);
+ },[sketchPanel,sketch?.dirty,hasExtraSketchDirty,sketch?.tool,editing,sketch?.textEditor,sketch?.exitRequest,elsewhere]);
 
  const writeHere=(event:React.MouseEvent<HTMLDivElement>)=>{
   if(event.button!==0||locked||elsewhere)return;
@@ -631,7 +679,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   ?<div key="tray-confirm" className="studio-agent-tray-row studio-agent-tray-confirm">
     <ConfirmStrip
      className="studio-sketch-confirm"
-     message={editing?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的笔迹，继续将清空')}
+     message={editing?text('放弃对这条标记的修改？'):strokes>0?text('还有 {0} 处笔迹未保存，继续将清空',[String(strokes)]):text('还有未保存的标记内容，继续将清空')}
      cancelLabel={text('继续编辑')}
      confirmLabel={text('放弃')}
      cancelTelemetryId="markers.sketch.discard.keep"
@@ -735,8 +783,8 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    </div>
   </div>
 
-  {/* Row 2 (anchored bottom row): fixed-size [点选标记 M] on left; [01] + [tag color] + input + [attach] + [send] on right. */}
-  <div className="studio-agent-base" onMouseDown={writeHere}>
+  {/* Row 2 (anchored bottom row): inert while discard confirmation is active so Tab/Enter cannot submit behind the prompt. */}
+  <div className="studio-agent-base" onMouseDown={writeHere} inert={Boolean(sketch?.exitRequest)||undefined}>
    <Button
     type="button"
     variant="ghost"

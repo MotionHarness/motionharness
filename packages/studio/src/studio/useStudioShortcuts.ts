@@ -147,16 +147,18 @@ export function useStudioShortcuts(commands:StudioShortcuts){
     const nativeText=textEntry&&(!(textEntry instanceof HTMLInputElement)||!['button','checkbox','color','file','hidden','image','radio','range','reset','submit'].includes(textEntry.type));
     if(draft){if(nativeHistory&&!nativeText)event.preventDefault();return;}
     if(nativeText&&(!field||!nativeHistory))return;
+    const inSketchPanel=Boolean(root.querySelector('[data-sketch-panel]'));
+    const markerDraftLocked=inSketchPanel
+     ?Boolean(handlers.hasMarkerDraft?.())
+     :Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"]'));
     if(history&&action==='redo'){
      event.preventDefault();
-     const markerDraftLocked=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"]'));
      runUnifiedRedo(handlers,!markerDraftLocked);
      return;
     }
     if(history&&action==='undo'){
      if(Boolean(handlers.draftUndo?.())){event.preventDefault();recordUndo('draft');return;}
     }
-    const markerDraftLocked=Boolean(handlers.hasMarkerDraft?.()||root.querySelector('[data-marker-note-area],[data-studio-draft="true"],.studio-agent-pair[data-state="open"]'));
     if(markerDraftLocked){
      event.preventDefault();
      return;

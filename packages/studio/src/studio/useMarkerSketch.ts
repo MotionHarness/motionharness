@@ -679,11 +679,11 @@ export function useMarkerSketch({ compositionSize, now }: {
 
  dirtyRef.current = dirty;
 
- /** Every way out of marking passes here: with unsaved drawings the user is asked first.
+ /** Every way out of marking passes here: with unsaved drawings or metadata the user is asked first.
   * Resolves true once `proceed` has run, false if the user kept the sketch. While one
   * question is open, later requests are declined rather than replacing what was asked. */
- const requestExit = useCallback((proceed: () => void): Promise<boolean> => {
-  if (!dirtyRef.current) { proceed(); return Promise.resolve(true); }
+ const requestExit = useCallback((proceed: () => void, force = false): Promise<boolean> => {
+  if (!dirtyRef.current && !force) { proceed(); return Promise.resolve(true); }
   if (exitRef.current) return Promise.resolve(false);
   return new Promise<boolean>(settle => {
    exitRef.current = { proceed, settle };

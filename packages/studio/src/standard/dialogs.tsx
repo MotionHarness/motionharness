@@ -66,7 +66,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const sketch=useMarkerSketch({compositionSize:state.document.settings,now:getTime});
  const wasActive=useRef(active);
  useEffect(()=>{
-  if(active&&!wasActive.current&&!sketch.editingMarker)sketch.reset('pick');
+  if(active&&!wasActive.current&&!sketch.editingMarker)sketch.setTool('pick');
   if(!active&&wasActive.current&&!sketch.editingMarker)sketch.reset('pick');
   wasActive.current=active;
  },[active,sketch.editingMarker]);

@@ -2,6 +2,7 @@ import {Fragment,memo,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type
 import {arrowHeadGeometry,estimateSketchTextBox} from '@motionharness/core/composition-markers';
 import type {MarkerSketch,MarkerSketchItem,MarkerSketchPoint} from '@motionharness/sdk';
 import {StudioChrome} from '../../lib/theme.js';
+import {useStudioI18n} from '../../lib/i18n.js';
 import type {ViewportState} from '../../studio/viewport.js';
 import type {MarkerSketchController} from '../../studio/useMarkerSketch.js';
 
@@ -152,17 +153,34 @@ export function MarkerSketchEditorOverlay({
  locked: boolean;
  active?: boolean;
 }) {
+ const { text } = useStudioI18n();
  const layerRef = useRef<HTMLDivElement>(null);
  const textRef = useRef<HTMLTextAreaElement>(null);
  const spaceHeld = useRef(false);
  const activePointer = useRef<number | null>(null);
  // Cache bounding rect for the duration of a pointer gesture; invalidate if viewport or stage resizes mid-drag.
  const gestureBoxRef = useRef<DOMRect | null>(null);
+ const lastRawPointRef = useRef<MarkerSketchPoint | null>(null);
  useLayoutEffect(() => {
   gestureBoxRef.current = null;
  }, [viewport.x, viewport.y, viewport.scale, compositionSize.width, compositionSize.height]);
  const active = panelActive && sketch.tool !== 'pick';
  const live = useSyncExternalStore(sketch.subscribeLive, sketch.getLiveSnapshot);
+
+ // Re-snap line/shape preview immediately when pressing or releasing Shift mid-drag without moving the mouse.
+ useEffect(() => {
+  if (!active) return;
+  const onShift = (event: KeyboardEvent) => {
+   if (event.key !== 'Shift' || activePointer.current === null || !lastRawPointRef.current) return;
+   sketch.movePointer(lastRawPointRef.current, viewport.scale, event.shiftKey);
+  };
+  window.addEventListener('keydown', onShift);
+  window.addEventListener('keyup', onShift);
+  return () => {
+   window.removeEventListener('keydown', onShift);
+   window.removeEventListener('keyup', onShift);
+  };
+ }, [active, sketch, viewport.scale]);
 
  useEffect(() => {
   if (!active) return;
@@ -212,9 +230,15 @@ export function MarkerSketchEditorOverlay({
   if (!pt) return;
   event.preventDefault();
   event.stopPropagation();
+  // Blur any focused toolbar button so pressing Enter after finishing a stroke submits instead of re-activating the button.
+  if (sketch.tool !== 'text') {
+   const focused = event.currentTarget.ownerDocument.activeElement;
+   if (focused instanceof HTMLButtonElement) focused.blur();
+  }
   if (sketch.beginPointer(pt, viewport.scale) && sketch.tool !== 'text') {
    activePointer.current = event.pointerId;
    gestureBoxRef.current = box;
+   lastRawPointRef.current = pt;
    event.currentTarget.setPointerCapture?.(event.pointerId);
   }
  };
@@ -227,6 +251,7 @@ export function MarkerSketchEditorOverlay({
    if (!pt) return;
    event.preventDefault();
    event.stopPropagation();
+   lastRawPointRef.current = pt;
    sketch.movePointer(pt, viewport.scale, event.shiftKey);
   } else if (activePointer.current === null && sketch.tool === 'eraser') {
    const pt = toCompPoint(event.clientX, event.clientY);
@@ -241,6 +266,7 @@ export function MarkerSketchEditorOverlay({
   const pt = toCompPoint(event.clientX, event.clientY, box);
   activePointer.current = null;
   gestureBoxRef.current = null;
+  lastRawPointRef.current = null;
   if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   sketch.endPointer(pt, viewport.scale, event.shiftKey);
  };
@@ -249,6 +275,7 @@ export function MarkerSketchEditorOverlay({
   if (activePointer.current !== event.pointerId) return;
   activePointer.current = null;
   gestureBoxRef.current = null;
+  lastRawPointRef.current = null;
   if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   sketch.cancelPointer();
  };
@@ -301,8 +328,8 @@ export function MarkerSketchEditorOverlay({
     ref={textRef}
     className="studio-sketch-text-editor"
     data-telemetry-id="markers.sketch.text"
-    aria-label="画面标注文字"
-    placeholder="输入文字…"
+    aria-label={text('画面标注文字')}
+    placeholder={text('输入文字…')}
     rows={1}
     spellCheck={false}
     value={sketch.textEditor.text}

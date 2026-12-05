@@ -345,7 +345,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         sequential={sequential} canMuteAudio={Boolean(playbackAudio)}
         saveDismissal={()=>actions.preferences({previewPerformanceNoticeDismissed:true})} onSaveError={actions.fail}/>}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
-        <ViewportControls scale={view.zoom} hand={view.hand} onHand={actions.hand} onFit={actions.fit} onScale={actions.setZoom}
+        <ViewportControls scale={view.zoom} hand={view.hand} onHand={()=>void dialogs.sketch.requestExit(()=>actions.hand())} onFit={actions.fit} onScale={actions.setZoom}
           settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}
             sequential={sequential} changeSequential={changeSequential} locked={locked} canMuteAudio={Boolean(playbackAudio)}/>}/>
       </StudioChrome>}

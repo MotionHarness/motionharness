@@ -62,23 +62,52 @@ export function defaultMarkerRangeDuration(view:TimelineGeometry,start:number,ma
 type RangeOptions={id?:string;start:number;maximum?:number;duration?:number};
 export function useMarkerRangeEditor(options?:RangeOptions){
  const context=useContext(Context),owner=useId();
- const initialStart=options?.start??0,initialEnd=initialStart+(options?.duration??0);
+ const active=Boolean(options);
+ const initialStart=options?.start??0,initialDuration=options?.duration??0,initialEnd=initialStart+initialDuration;
  const [start,setStart]=useState(String(initialStart)),[end,setEnd]=useState(String(initialEnd));
- const [enabled,setEnabled]=useState((options?.duration??0)>0),[error,setError]=useState('');
+ const [enabled,setEnabled]=useState(initialDuration>0),[error,setError]=useState('');
+ const [dirtyStart,setDirtyStart]=useState(false),[dirtyEnd,setDirtyEnd]=useState(false);
+ const prevInit=useRef({active,id:options?.id,start:initialStart,duration:initialDuration});
+ // Re-sync range state when opening a draft, switching edited marker, or moving anchor time before user edits.
+ useEffect(()=>{
+  const prev=prevInit.current;
+  prevInit.current={active,id:options?.id,start:initialStart,duration:initialDuration};
+  const identityChanged=prev.active!==active||prev.id!==options?.id;
+  if(identityChanged){
+   setStart(String(initialStart));
+   setEnd(String(initialEnd));
+   setEnabled(initialDuration>0);
+   setDirtyStart(false);
+   setDirtyEnd(false);
+   setError('');
+   return;
+  }
+  if(!active)return;
+  if(!dirtyStart&&prev.start!==initialStart){
+   setStart(String(initialStart));
+   if(!dirtyEnd){
+    setEnd(String(enabled?initialStart+initialDuration:initialStart));
+   }
+  }else if(!dirtyEnd&&prev.duration!==initialDuration){
+   setEnd(String(initialEnd));
+   setEnabled(initialDuration>0);
+  }
+ },[active,options?.id,initialStart,initialDuration,initialEnd,dirtyStart,dirtyEnd,enabled]);
  const maximum=options?.maximum??context?.read().duration??Infinity;
  const at=Number(start),until=Number(end);
- const changedStart=start!==String(initialStart),changedEnd=end!==String(initialEnd);
+ const changedStart=dirtyStart&&start!==String(initialStart),changedEnd=dirtyEnd&&end!==String(initialEnd);
  const validStart=start.trim()!==''&&Number.isFinite(at)&&(!changedStart||at>=0&&at<=maximum);
  const valid=validStart&&(!enabled||end.trim()!==''&&Number.isFinite(until)&&until>at&&(!changedStart&&!changedEnd||until<=maximum));
  const publish=context?.publish;
- const resize=useMemo(()=>(value:number)=>{setEnd(String(Math.max(Number(start),Math.min(maximum,value))));setEnabled(value>Number(start));setError('');},[start,maximum]);
+ const resize=useMemo(()=>(value:number)=>{setEnd(String(Math.max(Number(start),Math.min(maximum,value))));setEnabled(value>Number(start));setDirtyEnd(true);setError('');},[start,maximum]);
  useEffect(()=>{
   if(options&&publish&&valid)publish(owner,{id:options.id,start:at,...(enabled?{end:until}:{})},resize);
- },[publish,owner,Boolean(options),options?.id,at,until,enabled,valid,resize]);
- useEffect(()=>{if(options&&publish)return()=>publish(owner);},[publish,owner,Boolean(options),options?.id]);
- const reset=()=>{setStart(String(initialStart));setEnd(String(initialStart));setEnabled(false);setError('');};
+ },[publish,owner,active,options?.id,at,until,enabled,valid,resize]);
+ useEffect(()=>{if(options&&publish)return()=>publish(owner);},[publish,owner,active,options?.id]);
+ const reset=()=>{setStart(String(initialStart));setEnd(String(initialStart));setEnabled(false);setDirtyStart(false);setDirtyEnd(false);setError('');};
  const setRanged=(next:boolean)=>{
   setError('');
+  setDirtyEnd(true);
   if(!next){setEnabled(false);return;}
   if(!validStart){setError('请输入有效的标记起止时间，结束时间应晚于开始时间且不超过工程末尾。');return;}
   const duration=context?defaultMarkerRangeDuration(context.read(),at,maximum):Math.max(0,Math.min(5,maximum-at));
@@ -91,6 +120,6 @@ export function useMarkerRangeEditor(options?:RangeOptions){
   setError('请输入有效的标记起止时间，结束时间应晚于开始时间且不超过工程末尾。');return false;
  };
  return {owner,start,end,maximum,enabled,error,valid,at,duration:enabled?until-at:0,changedStart,setRanged,reset,validate,
-  setStart:(value:string)=>{setError('');setStart(value);},setEnd:(value:string)=>{setError('');setEnd(value);}};
+  setStart:(value:string)=>{setError('');setDirtyStart(true);setStart(value);},setEnd:(value:string)=>{setError('');setDirtyEnd(true);setEnd(value);}};
 }
 export type MarkerRangeEditor=ReturnType<typeof useMarkerRangeEditor>;

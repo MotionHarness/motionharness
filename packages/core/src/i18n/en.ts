@@ -3472,4 +3472,9 @@ export default {
   "补充要求（可选），回车保存": "Add note (optional), Enter to save",
   "写下要改的地方，回车保存": "Write what to change, Enter to save",
   "希望拆成哪些可编辑图层？": "Which layers should be editable?",
+  "{0}（回车）": "{0} (Enter)",
+  "发布评论": "Post comment",
+  "画面标注文字": "Canvas annotation text",
+  "输入文字…": "Type text…",
+  "还有未保存的标记内容，继续将清空": "Unsaved marker changes will be cleared",
 } as const;

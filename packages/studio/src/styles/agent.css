@@ -121,7 +121,7 @@
  }
  .studio-tag-picker-trigger:disabled{cursor:default;opacity:.6}
  .studio-tag-picker-popover[data-slot="popover-content"]{padding:7px 8px 6px}
- .studio-tag-picker-row{display:flex;align-items:center;gap:4px}
+ .studio-tag-picker-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:calc(100vw - 24px)}
  .studio-tag-picker-option{
   display:inline-flex;align-items:center;justify-content:center;width:30px;height:24px;padding:0;
   border:0;border-radius:7px;background:transparent;cursor:pointer;flex:none;
@@ -199,10 +199,13 @@
  .studio-agent-input>.studio-agent-status{grid-row:auto}
  .studio-agent-status{position:absolute;left:12px;bottom:calc(100% + 6px);margin:0;padding:5px 9px;border-radius:7px;background:var(--studio-glass-dense);box-shadow:0 0 0 1px var(--studio-line-2);font-size:11.5px;color:var(--studio-ink-2)}
  .studio-agent-status[role="alert"]{color:var(--studio-error-text)}
- /* Compact responsive fallback: hide M keycap & TO AGENT label only on narrow containers */
+ /* Compact responsive fallback: hide M keycap & TO AGENT label on narrow containers, and allow Row 1 to wrap under 420px */
  @container studio-workspace (max-width:520px){
   .studio-agent-to-glide,.studio-agent-point>kbd{display:none}
   .studio-agent-pair{--agent-to-w:0px}
+ }
+ @container studio-workspace (max-width:420px){
+  .studio-agent-tray-row{flex-wrap:wrap;row-gap:4px}
  }
 
  /* Pointing: a guide on the picture and a frame that follows the cursor. */
@@ -258,7 +261,7 @@
   to{transform:none;clip-path:inset(0 round 12px)}}
  .studio-point-note-tip{animation:studio-leader-in .18s ease .4s both}
  @keyframes studio-leader-in{from{opacity:0}}
- @media (prefers-reduced-motion: reduce){.studio-point-note-body,.studio-point-note-tip,.studio-pending-point::before,.studio-pointing-reticle,.studio-agent-draft{animation:none}}
+ @media (prefers-reduced-motion: reduce){.studio-point-note-body[data-slot="marker-note-surface"],.studio-point-note-body::before,.studio-point-note-tip,.studio-pending-point::before,.studio-pointing-reticle,.studio-agent-draft,.studio-tag-picker-trigger{animation:none!important}}
  .studio-gather-mote{position:absolute;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:light-dark(#c78957,white);box-shadow:0 0 5px light-dark(rgb(185 112 60 / .20),rgba(255,255,255,.8));pointer-events:none}
  .studio-gather-mote[data-warm]{background:var(--studio-orange);box-shadow:0 0 7px light-dark(rgb(204 113 49 / .30),var(--studio-orange))}
 }
@@ -371,10 +374,11 @@
   width:auto;padding:6px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.22);
  }
  .studio-sketch-popover[data-state="open"]{animation:studio-capsule-in .24s cubic-bezier(.16,1,.3,1) both}
- .studio-sketch-popover[data-state="closed"]{animation:studio-capsule-out .15s cubic-bezier(.32,0,.67,0) both}
+ .studio-sketch-popover[data-state="closed"]{animation:studio-capsule-out .15s cubic-bezier(.32,0,.67,0) both;pointer-events:none}
+ .studio-sketch-popover[data-state="closed"] *{pointer-events:none}
  @keyframes studio-capsule-in{from{opacity:0;transform:translate3d(0,8px,0) scale(.94)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
  @keyframes studio-capsule-out{from{opacity:1;transform:translate3d(0,0,0) scale(1)}to{opacity:0;transform:translate3d(0,5px,0) scale(.96)}}
- .studio-sketch-tool-grid{display:flex;align-items:center;gap:2px}
+ .studio-sketch-tool-grid{display:flex;align-items:center;flex-wrap:wrap;gap:2px;max-width:calc(100vw - 24px)}
  .studio-sketch-popover-tool,.studio-sketch-popover-size{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:42px;height:42px;padding:4px 6px;
   border:0;border-radius:8px;background:transparent;color:var(--studio-ink-2);font-size:10.5px;line-height:1;cursor:pointer;

@@ -564,4 +564,72 @@ describe('one question at a time, answered before anything goes on', () => {
   expect(reset).toHaveBeenCalledOnce(); expect(time).toBe(7);
   stop();
  });
+
+ it('preserves non-zero sketch start time, preserves existing range on edit, and makes base row inert during discard confirm', async () => {
+  const submitSketch = vi.fn(async (_note: AgentNote) => {});
+  function RangeHarness() {
+   const [pointing, setPointing] = useState(false);
+   const sketch = useMarkerSketch({ compositionSize: { width: 1280, height: 720 }, now: () => 3.25 });
+   return <StudioThemeProvider>
+    <button type="button" onClick={() => {
+     sketch.setTool('pen');
+     sketch.beginPointer([10, 10], 1);
+     sketch.movePointer([80, 60], 1);
+     sketch.endPointer();
+    }}>Draw at 3.25</button>
+    <button type="button" onClick={() => {
+     sketch.loadMarker({
+      id: 'm-range', timeSpace: 'project', start: 3.25, end: 5.25, label: 'AI 标记', notes: 'keep range',
+      stale: false, occurrences: [{ start: 3.25, end: 5.25 }],
+      sketch: { items: [{ kind: 'line', color: '#ff3b30', strokeWidth: 4, from: [10, 10], to: [90, 60] }] },
+     });
+     setPointing(true);
+    }}>Edit range marker</button>
+    <AgentInput
+     locked={false}
+     pointing={pointing}
+     onPointingChange={setPointing}
+     onCancelPending={() => {}}
+     onActivate={() => {}}
+     submit={async () => {}}
+     timeLabel="00:03.25"
+     currentTime={3.25}
+     upcoming={{ number: 2, color: '#169cff' }}
+     types={{}}
+     onTypeChange={() => {}}
+     sketch={sketch}
+     sketchTime={sketch.startedAt === undefined ? undefined : `00:0${sketch.startedAt.toFixed(2)}`}
+     onSubmitSketch={submitSketch}
+     onCancelSketch={() => { sketch.reset('pick'); setPointing(false); }}
+    />
+   </StudioThemeProvider>;
+  }
+
+  render(<RangeHarness/>);
+  // Enter marking from rest at 3.25s, draw, and verify submitted start is NOT 0.
+  fireEvent.click(document.querySelector('.studio-agent-point')!);
+  fireEvent.click(screen.getByRole('button', { name: 'Draw at 3.25' }));
+  // Verify discard confirm sets base row inert and blocks Enter submit.
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(document.querySelector('.studio-agent-base')?.hasAttribute('inert')).toBe(true);
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(submitSketch).not.toHaveBeenCalled();
+  // Cancel discard confirm and save -> start should not be overwritten to 0.
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  await act(async () => {
+   fireEvent.click(screen.getByRole('button', { name: '保存为 AI 标记' }));
+  });
+  expect(submitSketch).toHaveBeenCalledTimes(1);
+  expect(submitSketch.mock.calls[0]![0].start).toBeUndefined();
+  expect(submitSketch.mock.calls[0]![0].duration).toBe(0);
+
+  // Edit an existing 3.25-5.25s range marker and save -> range (duration=2) preserved, start NOT 0.
+  fireEvent.click(screen.getByRole('button', { name: 'Edit range marker' }));
+  await act(async () => {
+   fireEvent.click(screen.getByRole('button', { name: '保存为 AI 标记' }));
+  });
+  expect(submitSketch).toHaveBeenCalledTimes(2);
+  expect(submitSketch.mock.calls[1]![0].start).toBeUndefined();
+  expect(submitSketch.mock.calls[1]![0].duration).toBe(2);
+ });
 });
