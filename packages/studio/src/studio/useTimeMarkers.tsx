@@ -23,8 +23,8 @@ type Options = {
   reveal?(target:ProDestination,time?:number):void;
   pause():void; seek(time:number):void; error(message:string):void;
   command(body:Record<string,unknown>):Promise<{document:CompositionDocument}>;
-  /** A To Agent note being written, shown on the project lane until it is sent. */
-  draft?:{time:number;number:number;color:string};
+  /** A To Agent note or active sketch being written, shown on the project lane until it is sent. */
+  draft?:{time:number;number:number;color?:string};
   pendingMarkers?:readonly import('@motionharness/core/composition-markers').ListedTimeMarker[];
   /** Opens a clicked marker; by default the shared marker editor. */
   open?:AiMarkerServices['open'];
@@ -56,8 +56,9 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
     read:()=>session.read().timeline,
     dispatch:operation=>{session.dispatch({type:'timeline',operation});},
   }),[session]);
+  const resolvedDraft=draft?{...draft,color:draft.color??marker.creationColor}:undefined;
   const renderMarkers=(markers:typeof timeMarkers,view:TimelineGeometry,resolveOverlaps:boolean,timeline?:typeof timelineSource)=>
-    enabled?<TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?draft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
+    enabled?<TimeMarkerLane visible={showTimeline} draft={resolveOverlaps?resolvedDraft:undefined} fps={document.settings.fps} markers={markers} view={view} selected={displaySelection}
       layerNames={layerNames} revealLayer={reveal} timeline={timeline}
       select={selectMarker} open={open??showMarker} leave={leaveMarker} drag={drag} locked={locked||moving||Boolean(markerCreation)} resolveOverlaps={resolveOverlaps}
       revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>:null;

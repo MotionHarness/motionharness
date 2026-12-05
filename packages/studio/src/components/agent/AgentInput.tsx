@@ -1,4 +1,4 @@
-import {MarkerNoteNumber,MarkerNoteSurface} from '@motionharness/ui/marker';
+import {MarkerNoteSurface} from '@motionharness/ui/marker';
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type Ref} from 'react';
 import {Button} from '@motionharness/ui/button';
 import {Checkbox} from '@motionharness/ui/checkbox';
@@ -19,7 +19,7 @@ import {MarkerSketchToolbar,PickReticleGlyph,SketchExitButton} from '../markers/
 import {ConfirmStrip} from '@motionharness/ui/confirm';
 import {Kbd} from '@motionharness/ui/kbd';
 import type {MarkerSketchController,MarkerSketchNotesSnapshot} from '../../studio/useMarkerSketch.js';
-import {useTimelineLink,draftMark} from './useTimelineLink.js';
+import {useTimelineLink,draftMark,timelineMarkOf} from './useTimelineLink.js';
 import {MarkerNote,type MarkerNoteHandle} from '../markers/MarkerNote.js';
 import {useMarkerRangeEditor,type MarkerRangeEditor} from '../../studio/marker-range.js';
 import {Input} from '@motionharness/ui/input';
@@ -31,6 +31,86 @@ const NOOP_SUBSCRIBE = () => () => {};
 const EMPTY_NOTES_SNAPSHOT: MarkerSketchNotesSnapshot = { value: '', historyNonce: 0 };
 const GET_EMPTY_NOTES = () => EMPTY_NOTES_SNAPSHOT;
 const stagger = (index: number): CSSProperties => ({ '--stagger-i': index } as CSSProperties);
+
+const PH_DECODE_POOL = {
+ zh: '帧驭动态导演万千由你镜头图层时间曲线关键标记画笔',
+ en: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+};
+const PH_STATIC_CHAR = /^[\s，,。…·/（）()\-—]$/;
+
+/** Slogan-style rolling character decode overlay for placeholder transitions.
+ * Updates span textContent inside a single rAF loop (zero React re-renders per frame). */
+function AnimatedPlaceholder({ text, visible, rest = false }: { text: string; visible: boolean; rest?: boolean }) {
+ const { locale } = useStudioI18n();
+ const root = useRef<HTMLSpanElement>(null);
+ const prevText = useRef(text);
+ const chars = Array.from(text);
+
+ useLayoutEffect(() => {
+  const el = root.current;
+  const changed = prevText.current !== text;
+  prevText.current = text;
+  if (!el || !changed || !visible) {
+   if (el) {
+    el.querySelectorAll<HTMLElement>('.studio-ph-char').forEach(node => {
+     node.textContent = node.dataset.c ?? '';
+     delete node.dataset.state;
+    });
+   }
+   return;
+  }
+  const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) return;
+
+  const nodes = Array.from(el.querySelectorAll<HTMLElement>('.studio-ph-char'));
+  const pool = locale === 'en' ? PH_DECODE_POOL.en : PH_DECODE_POOL.zh;
+  const started = performance.now();
+  const stepMs = 34;
+  const steps = 3;
+  const staggerMs = 14;
+  const totalDuration = nodes.length * staggerMs + steps * stepMs + 20;
+  let frame = 0;
+
+  const tick = (now: number) => {
+   const elapsed = now - started;
+   let allDone = true;
+   for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const finalChar = node.dataset.c ?? '';
+    const charAt = i * staggerMs;
+    if (PH_STATIC_CHAR.test(finalChar)) {
+     node.textContent = finalChar;
+     node.dataset.state = 'set';
+     continue;
+    }
+    if (elapsed < charAt) {
+     allDone = false;
+     node.dataset.state = 'pending';
+     node.textContent = pool[(i * 7 + 3) % pool.length];
+    } else if (elapsed < charAt + steps * stepMs) {
+     allDone = false;
+     const step = Math.floor((elapsed - charAt) / stepMs);
+     node.dataset.state = 'scramble';
+     node.textContent = pool[(i * 11 + step * 5 + finalChar.charCodeAt(0)) % pool.length];
+    } else {
+     if (node.dataset.state !== 'set') {
+      node.textContent = finalChar;
+      node.dataset.state = 'set';
+     }
+    }
+   }
+   if (!allDone && elapsed < totalDuration) {
+    frame = requestAnimationFrame(tick);
+   }
+  };
+  frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
+ }, [text, visible, locale]);
+
+ return <span ref={root} className="studio-ph-overlay" data-hidden={!visible || undefined} data-rest={rest || undefined} aria-hidden="true">
+  {chars.map((char, index) => <span key={index} className="studio-ph-char" data-c={char}>{char}</span>)}
+ </span>;
+}
 
 /** Review comments: who wrote one, shown where the comment is read or edited. */
 export function CommentAuthor({author}:{author?:StudioCommentAuthor}){
@@ -187,18 +267,6 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onCancel();field.current?.blur();}
   }}/>;
 }
-function NoteActions({composer,locked,onDelete,deleteLabel,pro=false,deleteDisabled=false,deleteLocked=locked,hideDelete=false}:{composer:Composer;locked:boolean;onDelete():void|Promise<void>;deleteLabel?:string;pro?:boolean;deleteDisabled?:boolean;deleteLocked?:boolean;hideDelete?:boolean}){
- const {text,busy,preparing,empty,editing,add,send,attachmentState}=composer,comments=Boolean(useStudioFeatures().comments);
- deleteLabel??=comments?'删除评论':'删除 AI 标记';
- const saveLabel=pro?'确定拆分选择':comments?'发布评论':'保存为 AI 标记';
- return <>
-  {!comments&&<MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>}
-  {!hideDelete&&<Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(deleteLabel)} title={text(deleteLabel)}
-   disabled={deleteLocked||busy||preparing||deleteDisabled} onClick={()=>void composer.remove(onDelete)}><Trash2/></Button>}
-  <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(saveLabel)} title={text(pro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
-   disabled={locked||busy||preparing||attachmentState.hasFailed||!editing&&empty} onClick={()=>void send()}><CornerDownLeft/></Button>
- </>;
-}
 function NoteStatus({composer,locked}:{composer:Composer;locked:boolean}){
  const {text,error,preparing}=composer;
  if(composer.attachmentState.error)return <MarkerAttachmentFeedback state={composer.attachmentState} locked={locked} busy={composer.busy} className="studio-agent-status"/>;
@@ -226,29 +294,47 @@ function NoteRange({composer,locked}:{composer:Composer;locked:boolean}){
  </div>;
 }
 
-/** New and saved point notes share their fields, layout and attachment controls. */
+/** New and saved point notes share the same compact 440px glass language as the bottom dock:
+ * - Top row: raised TO AGENT / custom header on left; Range / Keep + Delete on right (no horizontal divider)
+ * - Bottom row: clickable vertically-centered [01] tag color picker + input + Attach + Send */
 export function PointNoteBody({composer,number,color,types,onTypeChange,locked,onCancel,onDelete,access,bodyRef,children,timed=true,deleteLabel,policyLocked=false,pro=false,header,options,deleteDisabled=false,deleteLocked=locked}:TypeProps&{
  composer:Composer;number?:number;color:string;locked:boolean;onCancel():void;onDelete?():void|Promise<void>;access?:MarkerAttachmentAccess;bodyRef?:Ref<HTMLDivElement>;children?:ReactNode;timed?:boolean;deleteLabel?:string;policyLocked?:boolean;pro?:boolean;header?:ReactNode;options?:ReactNode;deleteDisabled?:boolean;
  /** Deleting can stay open when the text cannot be changed (a product owner removing a comment). */
  deleteLocked?:boolean;
 }){
- const {attachments,setAttachments,drafts,busy}=composer,comments=Boolean(useStudioFeatures().comments);
+ const {text,attachments,setAttachments,drafts,busy,preparing,empty,editing,add,send,attachmentState}=composer,comments=Boolean(useStudioFeatures().comments);
+ const resolvedDeleteLabel=deleteLabel??(comments?'删除评论':'删除 AI 标记');
+ const saveLabel=pro?'确定拆分选择':comments?'发布评论':'保存为 AI 标记';
+ const removeAction=onDelete??(()=>{onCancel();composer.discard();});
  return <><MarkerNoteSurface ref={bodyRef} className="studio-point-note-body"
   onDragOver={event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
-  onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();void composer.add(Array.from(event.dataTransfer.files));}}>
+  onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();void add(Array.from(event.dataTransfer.files));}}>
   {children}
-  <MarkerNoteNumber className="studio-point-note-number" number={number}/>
-  <div className="studio-agent-field">
-   {header}
-   {attachments.length>0&&<MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/>}
-   <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':comments?'评论':'AI 标记评论'} placeholder={composer.text(pro?'希望将这里拆成哪些可编辑图层？':comments?'写下对这里的评论，回车发布':'写下这里要改的地方，回车保存')}/>
+  <div className="studio-point-note-head">
+   <div className="studio-point-note-lead">
+    {header??<span className="studio-agent-to studio-point-note-to" aria-hidden="true">{pro?'PRO SPLIT':comments?'COMMENT':'TO AGENT'}</span>}
+   </div>
+   <div className="studio-point-note-meta">
+    {!pro&&<NoteOptions composer={composer} locked={locked} timed={timed} policyLocked={policyLocked}/>}
+    <Button type="button" variant="ghost" size="icon-sm" className="studio-agent-delete" data-telemetry-id={pro?'pro.remove-choice':'markers.compose.delete'} aria-label={text(resolvedDeleteLabel)} title={text(resolvedDeleteLabel)}
+     disabled={deleteLocked||busy||preparing||deleteDisabled} onMouseDown={event=>event.preventDefault()} onClick={()=>void composer.remove(removeAction)}><Trash2/></Button>
+   </div>
   </div>
-  <div className="studio-point-note-controls">
-   {types&&onTypeChange&&<MarkerTypePicker color={color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/>}
-   {options}
-   {!pro&&<NoteOptions composer={composer} locked={locked} timed={timed} policyLocked={policyLocked}/>}
-   <span className="studio-note-tools"><NoteActions composer={composer} locked={locked} deleteLocked={deleteLocked} pro={pro} deleteDisabled={deleteDisabled} deleteLabel={deleteLabel} onDelete={onDelete??(()=>{onCancel();composer.discard();})}/></span>
+  {attachments.length>0&&<div className="studio-point-note-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
+  <div className="studio-point-note-main">
+   {number!==undefined&&(types&&onTypeChange&&!pro
+    ?<MarkerTypePicker number={number} color={color} types={types} disabled={locked||busy} onChange={onTypeChange} telemetry="markers.compose.type"/>
+    :<span className="studio-agent-draft studio-tag-chip" aria-hidden="true"><MarkerCard size="lane" number={number} color={color}/></span>)}
+   <div className="studio-agent-field">
+    <NoteField composer={composer} locked={locked} onCancel={onCancel} autoFocus label={pro?'拆分需求':comments?'评论':'AI 标记评论'} placeholder={composer.text(pro?'希望拆成哪些可编辑图层？':comments?'写下对这里的评论，回车发布':'写下这里要改的地方，回车保存')}/>
+   </div>
+   <span className="studio-agent-end-actions">
+    {!comments&&<MarkerAttachmentPicker disabled={locked||busy||preparing} add={files=>void add(files)} label={pro?text('选择拆分参考附件'):undefined}/>}
+    <Button type="button" size="icon" className="studio-agent-send" data-telemetry-id={pro?'pro.save-choice':'markers.compose.save'} aria-label={text(saveLabel)} title={text(pro?'确定（回车）':'{0}（回车）',[text(saveLabel)])}
+     disabled={locked||busy||preparing||attachmentState.hasFailed||!editing&&empty} onClick={()=>void send()}><CornerDownLeft/></Button>
+   </span>
   </div>
+  {options&&<div className="studio-point-note-extra">{options}</div>}
   {!pro&&<NoteRange composer={composer} locked={locked}/>}
  </MarkerNoteSurface><NoteStatus composer={composer} locked={locked}/></>;
 }
@@ -406,12 +492,26 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const mode=!sketchPanel||!sketch?(noteOpen?'open':'note'):sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
  const trayOpen=Boolean(sketchPanel||noteOpen);
  const activeTrayKind:'confirm'|'sketch'|'note'|undefined=sketchPanel?(sketch?.exitRequest?'confirm':'sketch'):noteOpen?'note':undefined;
- // Keep the last rendered tray kind alive during its 180ms GPU close transition so folding down is silky.
+ // Keep the last rendered tray kind alive during its close transition so folding down is silky.
  const [renderedTray,setRenderedTray]=useState<'confirm'|'sketch'|'note'|undefined>(activeTrayKind);
  useLayoutEffect(()=>{if(activeTrayKind)setRenderedTray(activeTrayKind);},[activeTrayKind]);
+ // Fallback clear for reduced-motion environments where transitionend does not fire.
+ useEffect(()=>{
+  if(trayOpen||!renderedTray)return;
+  const timer=window.setTimeout(()=>setRenderedTray(undefined),320);
+  return()=>clearTimeout(timer);
+ },[trayOpen,renderedTray]);
+ // Distinguish opening from rest (wait until box finishes expanding before staggering Row 1)
+ // vs switching modes while already open (immediate left-side wave; right-side stays mounted & still).
+ const wasTrayOpenRef=useRef(trayOpen);
+ const alreadyOpen=wasTrayOpenRef.current&&trayOpen;
+ useLayoutEffect(()=>{wasTrayOpenRef.current=trayOpen;},[trayOpen]);
 
- // a moment with no place on the picture: its thread leaves from a lit dot under the bar
- useTimelineLink(Boolean(own)&&!locked&&!sketchPanel,pair,draftMark,{under:true,delay:.08});
+ // Flowing timeline thread: connects from a lit dot under the bar down to the draft or edited marker on the timeline,
+ // both when writing a To Agent note and when picking/drawing on the canvas.
+ const linkTarget=sketchPanel&&editing?timelineMarkOf(editing.id):draftMark;
+ const linkEnabled=Boolean(!locked&&!isPro&&(own||(sketchPanel&&!elsewhere&&(!editing||editing.start!==undefined))));
+ useTimelineLink(linkEnabled,pair,linkTarget,{under:true,delay:.08});
 
  // Allow pressing Enter right after finishing a stroke (even without clicking into the textarea).
  const saveLatest=useRef(composer.send); saveLatest.current=composer.send;
@@ -468,15 +568,19 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const inputPlaceholder=sketchPanel
   ?(isPro?text('补充拆分说明（可选），回车确认')
    :sketch?.tool==='pick'&&!sketch.hasContent&&!editing
-    ?text(comments?'点选/框选画面，或直接写下评论':'点选/框选画面，或用上方工具绘制')
+    ?text(comments?'点选画面，或直接写下评论':'点选画面，或用上方工具绘制')
     :sketch?.tool==='text'
-     ?text('点击画面输入文字，或在此补充要求')
+     ?text('点画面写字，或在此补充要求')
      :sketch?.tool==='eraser'
-      ?text('划过笔迹擦除，或在此补充要求')
-      :text(comments?'补充说明（可选），回车发布':'补充修改要求（可选），回车保存'))
-  :(comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布')):(own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方')));
+      ?text('划过擦除，或在此补充要求')
+      :text(comments?'补充说明（可选），回车发布':'补充要求（可选），回车保存'))
+  :(comments?(own?text('写下评论，回车发布'):text('写评论')):(own?text('写下要改的地方，回车保存'):text('写下要改的地方')));
 
  const hasSketchClearable=Boolean(sketch&&(sketch.items.length>0||Boolean(sketch.textEditor?.text.trim())||Boolean(composer.value.trim())||attachments.length>0));
+ // Lock the initial meta stagger index on rest -> open so switching note <-> sketch never changes animation-delay on the persistent right cluster.
+ const metaStaggerOffsetRef=useRef(0);
+ if(!wasTrayOpenRef.current&&trayOpen)metaStaggerOffsetRef.current=sketchPanel?5:0;
+ const metaStaggerOffset=metaStaggerOffsetRef.current;
 
  const trayContent=renderedTray==='confirm'&&sketch
   ?<div key="tray-confirm" className="studio-agent-tray-row studio-agent-tray-confirm">
@@ -493,7 +597,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    </div>
   :renderedTray==='sketch'||renderedTray==='note'
    ?<>
-    {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
     <div
      className={`studio-agent-tray-row ${renderedTray==='sketch'?'studio-agent-tray-sketch':'studio-agent-tray-note'}`}
      data-marker-note-area={renderedTray==='sketch'?'':undefined}
@@ -506,43 +609,46 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
         <span className="studio-sketch-divider studio-stagger-item" style={stagger(0)} aria-hidden="true"/>
         <MarkerSketchToolbar sketch={sketch} locked={locked} allowPick={!editing}/>
        </>
-       :<span className="studio-agent-to studio-agent-to-raised" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>}
+       :<span className="studio-agent-to-spacer" aria-hidden="true"/>}
      </div>
      <div className="studio-agent-tray-meta">
-      <span className="studio-agent-time" title={renderedTray==='sketch'&&sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>
-       {renderedTray==='sketch'&&sketchTime?text('画于 {0}',[sketchTime]):timeLabel}
+      <span className="studio-agent-time studio-meta-reveal" style={stagger(metaStaggerOffset)} title={renderedTray==='sketch'&&sketchTime?text('笔迹画在这一刻，保存时标记也落在这里'):undefined}>
+       {renderedTray==='sketch'&&sketchTime?sketchTime:timeLabel}
       </span>
-      {!isPro&&(renderedTray==='sketch'||own)&&<NoteOptions composer={composer} locked={locked} timed={timed}/>}
-      {renderedTray==='sketch'&&sketch
-       ?<Button
-         type="button"
-         variant="ghost"
-         size="icon-sm"
-         className="studio-agent-delete"
-         data-telemetry-id={sketch.items.length>0?'markers.sketch.clear':'markers.compose.delete'}
-         aria-label={sketch.items.length>0?text('清空笔迹'):text(comments?'清空评论':'清空内容')}
-         title={sketch.items.length>0?text('清空笔迹'):text(comments?'清空评论':'清空内容')}
-         disabled={locked||busy||composer.preparing||!hasSketchClearable}
-         onMouseDown={event=>event.preventDefault()}
-         onClick={()=>{
-          if(sketch.items.length>0||sketch.textEditor?.text.trim())sketch.clear();
-          else{sketch.setNotes('',{discrete:true});setAttachments([]);composer.attachmentState.reset();}
-         }}
-        ><Trash2/></Button>
-       :<Button
-         type="button"
-         variant="ghost"
-         size="icon-sm"
-         className="studio-agent-delete"
-         data-telemetry-id="markers.compose.delete"
-         aria-label={text(comments?'删除评论':'删除 AI 标记')}
-         title={text(comments?'删除评论':'删除 AI 标记')}
-         disabled={locked||busy||composer.preparing}
-         onMouseDown={event=>event.preventDefault()}
-         onClick={()=>void composer.remove(()=>{onCancelPending();composer.discard();setFocused(false);})}
-        ><Trash2/></Button>}
+      {!isPro&&(renderedTray==='sketch'||own)&&<span className="studio-meta-reveal" style={stagger(metaStaggerOffset+1)}><NoteOptions composer={composer} locked={locked} timed={timed}/></span>}
+      <span className="studio-meta-reveal" style={stagger(metaStaggerOffset+2)}>
+       {renderedTray==='sketch'&&sketch
+        ?<Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="studio-agent-delete"
+          data-telemetry-id={sketch.items.length>0?'markers.sketch.clear':'markers.compose.delete'}
+          aria-label={sketch.items.length>0?text('清空笔迹'):text(comments?'清空评论':'清空内容')}
+          title={sketch.items.length>0?text('清空笔迹'):text(comments?'清空评论':'清空内容')}
+          disabled={locked||busy||composer.preparing||!hasSketchClearable}
+          onMouseDown={event=>event.preventDefault()}
+          onClick={()=>{
+           if(sketch.items.length>0||sketch.textEditor?.text.trim())sketch.clear();
+           else{sketch.setNotes('',{discrete:true});setAttachments([]);composer.attachmentState.reset();}
+          }}
+         ><Trash2/></Button>
+        :<Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="studio-agent-delete"
+          data-telemetry-id="markers.compose.delete"
+          aria-label={text(comments?'删除评论':'删除 AI 标记')}
+          title={text(comments?'删除评论':'删除 AI 标记')}
+          disabled={locked||busy||composer.preparing}
+          onMouseDown={event=>event.preventDefault()}
+          onClick={()=>void composer.remove(()=>{onCancelPending();composer.discard();setFocused(false);})}
+         ><Trash2/></Button>}
+      </span>
      </div>
     </div>
+    {attachments.length>0&&<div className="studio-agent-tray-attachments"><MarkerAttachmentStrip items={attachments} {...access} disabled={busy} remove={index=>setAttachments(drafts.current.filter((_,at)=>at!==index))}/></div>}
     {renderedTray==='sketch'&&isPro&&<div className="studio-agent-tray-sub"><ProControlOptions controls={proControls} onChange={setProControls} disabled={locked||busy}/></div>}
     {!isPro&&composer.ranged&&(renderedTray==='sketch'||own)&&<div className="studio-agent-tray-sub"><NoteRange composer={composer} locked={locked}/></div>}
     {renderedTray==='sketch'&&sketch
@@ -555,11 +661,16 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    </>
   :null;
 
+ const toAgentPos=elsewhere||renderedTray==='confirm'||sketchPanel?'hidden':trayOpen?'top':'rest';
+ const showTextField=!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing));
+ const showAnimatedPh=showTextField&&!composer.value;
+
  return <div
   ref={pair}
   className="studio-agent-pair"
   data-mh-ui-glass="default"
   data-state={trayOpen?'open':'rest'}
+  data-comments={comments||undefined}
   data-pointing={sketchPanel||held||undefined}
   data-sketch-panel={sketchPanel||undefined}
   data-mode={mode}
@@ -569,8 +680,11 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!sketchPanel&&!own)onActivate();void add(Array.from(event.dataTransfer.files));}}
   onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
  >
+  {/* Single persistent TO AGENT badge: glides smoothly via GPU transform from Row 2 up into Row 1 on open. */}
+  <span className="studio-agent-to studio-agent-to-glide" data-pos={toAgentPos} aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>
+
   {/* Row 1 (inside the SAME expanding glass box): smoothly expands upward via grid-template-rows 0fr -> 1fr. */}
-  <div className="studio-agent-expand" data-open={trayOpen||undefined} data-tray-kind={renderedTray} inert={!trayOpen||undefined}>
+  <div className="studio-agent-expand" data-open={trayOpen||undefined} data-already-open={alreadyOpen||undefined} data-tray-kind={renderedTray} inert={!trayOpen||undefined}>
    <div className="studio-agent-expand-body">
     {trayContent}
    </div>
@@ -615,8 +729,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
     {showPointShortcut&&<Kbd>{pointKey}</Kbd>}
    </Button>
 
-   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={trayOpen?'open':'rest'} data-pending={own||sketchPanel?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}>
-    {!trayOpen&&!elsewhere&&<span className="studio-agent-to" aria-hidden="true">{comments?'COMMENT':'TO AGENT'}</span>}
+   <div className="studio-agent-input" data-quick-start-anchor="write" data-state={trayOpen?'open':'rest'} data-elsewhere={elsewhere||undefined} data-pending={own||sketchPanel?'':undefined} data-focused={focused||undefined} data-busy={busy||undefined}>
     {trayOpen&&!elsewhere&&activeNumber!==undefined&&<span className="studio-agent-tag-pair">
      {!isPro&&types&&onTypeChange
       ?<MarkerTypePicker
@@ -629,8 +742,8 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
        />
       :<span className="studio-agent-draft studio-tag-chip" aria-hidden="true"><MarkerCard size="lane" number={activeNumber} color={activeBadgeColor}/></span>}
     </span>}
-    <div className="studio-agent-field" data-rest-hint={!trayOpen&&!elsewhere?text(comments?'写评论':'写下要改的地方'):undefined}>
-     {!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<NoteField
+    <div className="studio-agent-field" data-animated-ph="">
+     {showTextField&&<NoteField
       composer={composer}
       locked={locked}
       sketchNotes={sketchPanel}
@@ -647,10 +760,11 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
       onFocus={()=>{setFocused(true);if(!sketchPanel&&!own&&!locked)onActivate();}}
       onBlur={()=>setFocused(false)}
      />}
-     {elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing)&&<span className="studio-agent-elsewhere">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>}
+     {showTextField&&<AnimatedPlaceholder text={inputPlaceholder} visible={showAnimatedPh} rest={!trayOpen}/>}
+     {!showTextField&&<span className="studio-agent-elsewhere">{elsewhereText}<Kbd tone="accent">Esc</Kbd>{text('取消')}</span>}
      <i className="studio-agent-caret" data-agent-caret="" data-hidden={trayOpen||!empty||focused||elsewhere||undefined} aria-hidden="true"/>
     </div>
-    {trayOpen&&!(elsewhere&&(!sketchPanel||sketch?.tool==='pick'&&!editing))&&<span className="studio-agent-end-actions">
+    {trayOpen&&showTextField&&<span className="studio-agent-end-actions">
      {!comments&&<MarkerAttachmentPicker disabled={locked||busy||composer.preparing} add={files=>void add(files)} label={isPro?text('选择拆分参考附件'):undefined}/>}
      <Button
       type="button"

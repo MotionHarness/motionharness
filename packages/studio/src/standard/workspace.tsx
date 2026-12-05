@@ -376,13 +376,20 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       monitor={view.state.document.audio.length>0?<AudioMonitor player={view.player} muted={view.monitorMuted} onMutedChange={actions.monitorMute}/>:undefined}/>;
   }
   function Timeline({view,dialogs,audio,editor}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>;audio:StandardTimelineAudio;editor:StandardAudioEditor}){
+    const sketchDraftTime=useSyncExternalStore(
+      subscribeClock,
+      ()=>(view.pointMode&&!dialogs.pending&&!view.proMode&&!dialogs.sketch.editingMarker?(dialogs.sketch.startedAt??readClock().time):undefined),
+      ()=>undefined,
+    );
+    const laneDraft=dialogs.pending??(sketchDraftTime!==undefined?{time:sketchDraftTime,number:dialogs.upcoming.number,color:dialogs.upcoming.color}:undefined);
     return <TimelineView source={timelineSource} centerPlayheadOnShow followPlayback rememberPosition>{timelineView=><SceneTimeline audioLayout={audioLayout} editor={editor} audio={audio} state={view.state} view={timelineView} locked={view.locked} operation={timelineOperation} seek={time=>actions.playback({type:'seek',time})}
-      markers={<SceneMarkerLane draft={dialogs.pending} state={view.state} view={timelineView} timeline={timelineSource} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
+      markers={<SceneMarkerLane draft={laneDraft} state={view.state} view={timelineView} timeline={timelineSource} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>}</TimelineView>;
   }
   function CompactTimeline({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
     const clock=useSyncExternalStore(subscribeClock,readClock,readClock);
+    const laneDraft=dialogs.pending??(view.pointMode&&!view.proMode&&!dialogs.sketch.editingMarker?{time:dialogs.sketch.startedAt??clock.time,number:dialogs.upcoming.number,color:dialogs.upcoming.color}:undefined);
     return <PlaybackProgress state={{...clock,starting:clock.starting?true:undefined,duration:view.state.document.settings.duration}} fps={view.state.document.settings.fps} locked={view.locked} playback={actions.playback}
-      renderMarkers={geometry=><SceneMarkerLane draft={dialogs.pending} state={view.state} view={geometry} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>;
+      renderMarkers={geometry=><SceneMarkerLane draft={laneDraft} state={view.state} view={geometry} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>;
   }
   /** Gate marks, picture markers, the pointing guide and the point waiting for its note. */
   function CanvasOverlay({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){

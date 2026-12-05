@@ -1261,8 +1261,10 @@ function StudioView({
   const [quick,setQuick]=useState<QuickEditAnchor&{n:number}>(),quickCount=useRef(0);
   const openMarkerPort=useRef<AiMarkerServices['open']>(()=>{});
   const openMarker=useRef<AiMarkerServices['open']>((...args)=>openMarkerPort.current(...args)).current;
+  const sketchDraftNumber=Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...Object.values(state.document.timeMarkers??{}).map(item=>item.number??0),...markerNotes.markers.map(item=>item.number??0))+1;
+  const sketchTimelineDraft=!agentDraft&&aiMarkerActive&&!proMarking&&!markerSketch.editingMarker?{time:markerSketch.startedAt??time,number:sketchDraftNumber}:undefined;
   const {data:markerData,savePending:saveMarkerDetails,saveDetailsForArchive,creationColor,setCreationColor,markerEditor,markerCreation,hasActiveGesture:markerGestureActive,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkers({
-    enabled:markersOn,draft:agentDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
+    enabled:markersOn,draft:agentDraft??sketchTimelineDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
     hiddenTimelineInstances:studioView.hiddenTimelineInstances,
     reveal:revealMarkerLayer,
     locked:sessionLocked,label:text('AI 标记'),pause:()=>setPlaying(false),seek:setTime,error:setError,
