@@ -460,11 +460,11 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  const inputPlaceholder=sketchPanel
   ?(isPro?text('补充拆分说明（可选），回车确认')
    :sketch?.tool==='pick'&&!sketch.hasContent&&!editing
-    ?text(comments?'点击/框选画面，或写下评论，回车发布':'点击/框选画面，或用上方工具写画，也可直接输入…')
+    ?text(comments?'点选/框选画面，或直接写下评论':'点选/框选画面，或用上方工具绘制')
     :sketch?.tool==='text'
-     ?text('点击画面输入文字，或在此补充要求（回车保存）')
+     ?text('点击画面输入文字，或在此补充要求')
      :sketch?.tool==='eraser'
-      ?text('点击或划过笔迹擦除（⌘Z 撤销），或在此补充要求')
+      ?text('划过笔迹擦除，或在此补充要求')
       :text(comments?'补充说明（可选），回车发布':'补充修改要求（可选），回车保存'))
   :(comments?(own?text('写下对这一刻的评论，回车发布'):text('写下评论，回车发布')):(own?text('写下这一刻要改的地方，回车保存'):text('写下要改的地方')));
 

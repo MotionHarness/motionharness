@@ -3462,8 +3462,8 @@ export default {
   "点击关闭点选标记（Esc）": "Click to close Pick Marker (Esc)",
   "画笔（再点切回点选/框选）": "Pen (click again to return to Pick/Box)",
   "点选": "Pick",
-  "点击/框选画面，或用上方工具写画，也可直接输入…": "Click or drag on canvas, use tools above, or type a note…",
-  "点击/框选画面，或写下评论，回车发布": "Click or drag on canvas, or write a comment (Enter to post)",
-  "点击画面输入文字，或在此补充要求（回车保存）": "Click canvas to place text, or add a note here (Enter to save)",
-  "点击或划过笔迹擦除（⌘Z 撤销），或在此补充要求": "Click or drag strokes to erase (⌘Z to undo), or add a note here",
+  "点选/框选画面，或用上方工具绘制": "Click or drag on canvas, or use tools above",
+  "点选/框选画面，或直接写下评论": "Click or drag on canvas, or write a comment",
+  "点击画面输入文字，或在此补充要求": "Click canvas to place text, or add a note here",
+  "划过笔迹擦除，或在此补充要求": "Drag strokes to erase, or add a note here",
 } as const;
