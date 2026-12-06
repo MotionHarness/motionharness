@@ -5,10 +5,10 @@
 ```mermaid
 flowchart TD
     A["本地工作区<br/>同步全部版本并提交"] --> B["推送 annotated tag：vX.Y.Z"]
-    B --> C["ubuntu-24.04 / Node.js 22.15.0<br/>校验 tag 与源码版本<br/>查询 darwin-x64 媒体缓存"]
+    B --> C["ubuntu-24.04 / Node.js 22.15.0<br/>校验 tag 与源码版本"]
     B --> TC["ubuntu-24.04<br/>CLI 依赖类型检查"]
     TC --> M["macos-15 / arm64<br/>构建、审计"]
-    C --> I["darwin-x64：缓存命中时 macos-15 交叉编译<br/>（x64 Node 经 Rosetta 运行审计）<br/>未命中时 macos-15-intel 原生构建"]
+    C --> I["macos-15-intel / x64<br/>原生构建、审计、启动 Chrome 自检"]
     TC --> W["windows-2022 / x64 + MSVC<br/>构建、审计"]
     TC --> A64["ubuntu-24.04-arm / arm64<br/>原生构建、审计、浏览器导出交付"]
     TC --> U["ubuntu-24.04 / x64<br/>构建、审计"]
@@ -46,7 +46,7 @@ flowchart TD
 
 `.github/workflows/media-cache.yml` 在 `main` 上媒体配方、构建工具准备动作或该工作流变动时运行，也可手动执行。它只为 Apple Silicon、Intel Mac 和 Windows 构建并审计 FFmpeg／ffprobe，写入供 tag 发布读取的共享缓存，不构建安装包，也不运行导出检查。安装包与导出链路的媒体验收在本地进行：构建候选包后运行 `node products/cli/tests/verify-bundled-media.mjs <候选包可执行文件> <验收目录>`。
 
-Mac 两种架构和 Windows 按媒体配方摘要复用已审计的 FFmpeg／ffprobe。preflight 任务只查询 darwin-x64 缓存是否存在：存在时 darwin-x64 在 Apple Silicon（macos-15）上构建，Rust 以原生 arm64 编译器交叉编译 `x86_64-apple-darwin`，发布脚本和审计由 Rosetta 下的 x64 Node 执行，因此平台判断、媒体审计、`--version` 与 `doctor` 自检都针对实际的 x64 二进制；缓存缺失时退回 macos-15-intel 原生构建并重建媒体工具，避免在 arm64 主机上交叉构建 FFmpeg。缓存命中后仍校验配方、平台、二进制摘要与许可证，且跳过安装 CMake、Ninja、Meson、MSYS2 等仅用于重建媒体工具的软件。媒体缓存工作流在 main 写入共享缓存，tag 发布从默认分支读取；不能依赖上一个版本 tag 的缓存，因为 GitHub 不同 tag 相互隔离。缓存不代替发行审计，首次运行或配方变化时正常重建。JavaScript 构建统一走 Turbo，复用同一任务中类型检查阶段的构建结果，并排除仅测试所用的浏览器 Renderer。本次不引入没有默认分支来源的 Rust/Turbo 跨版本缓存。
+Mac 两种架构和 Windows 按媒体配方摘要复用已审计的 FFmpeg／ffprobe。`darwin-x64` 使用 `macos-15-intel` 原生构建，在 Intel macOS 上运行二进制审计、`--version` 和 `doctor` 的 Chrome 启动检查。缓存命中时仍校验媒体配方、平台、二进制摘要与许可证。缓存缺失时安装 CMake、Ninja、Meson、MSYS2 等所需工具，从锁定源码重建。媒体缓存工作流在 `main` 写入共享缓存，tag 发布从默认分支读取。JavaScript 构建统一走 Turbo，发行负载排除测试所用的浏览器 Renderer。
 
 各平台拉取 Git LFS 文件，按锁文件安装依赖，安装锁定的 Rust 工具链与 `wasm32-unknown-unknown`，预取 CLI 的 Rust 依赖。独立的 Ubuntu 任务在各平台构建之前，对 SDK、project-format、core、builder、ui、studio 执行类型检查；五个平台构建都等待它通过，类型错误会阻止全部包发布。所有平台构建均等待 preflight 和类型检查通过，构建脚本自身会再次校验 tag 与源码版本。各平台均复用 `build.mjs` 与 `packNpmRelease` 的正式构建、资源审计、原生二进制审计及 npm tarball 审计。入口包精确依赖五个平台的同一版本。正式发布任务不运行全仓测试；新 Linux Arm64 任务额外用刚构建的发行二进制验证 Standard / Pro 的浏览器导出交付。Arm64 runner 没有预装 Chrome，因此使用工作区锁定的 Playwright 工具安装 Chromium，并通过 MH_BROWSER_PATH 指定；浏览器和 Playwright 都不进入发行负载。
 
