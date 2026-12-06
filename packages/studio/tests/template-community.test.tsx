@@ -389,7 +389,7 @@ it('shows a 250ms cover dwell bar, triggers hover preview only on the cover, fad
   expect(cards[1].querySelectorAll('video')).toHaveLength(0);
 });
 
-it('skips or stops hover dwell bar and preview for touch, reduced motion, visibility/blur, and video errors', async () => {
+it('skips or stops hover dwell bar and preview for touch, visibility/blur, and video errors, while keeping explicit mouse hover under reduced motion', async () => {
   vi.useFakeTimers();
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
@@ -414,7 +414,7 @@ it('skips or stops hover dwell bar and preview for touch, reduced motion, visibi
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(container.querySelector('video')).toBeNull();
 
-  // Subsequent mouse interaction on cover re-enables hover preview, unless reduced motion is requested.
+  // Subsequent explicit mouse hover on cover still shows the dwell bar and plays preview even under reduced motion.
   const mouseEnter = () => {
     const event = new MouseEvent('pointerover', {bubbles: true});
     Object.defineProperty(event, 'pointerType', {value: 'mouse'});
@@ -423,9 +423,12 @@ it('skips or stops hover dwell bar and preview for touch, reduced motion, visibi
   const matchMediaSpy = vi.fn().mockReturnValue({matches: true});
   vi.stubGlobal('matchMedia', matchMediaSpy);
   mouseEnter();
-  expect(container.querySelector('.hub-cover-dwell')).toBeNull();
-  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector('.hub-cover-dwell')?.getAttribute('data-state')).toBe('dwelling');
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(container.querySelector('video')).not.toBeNull();
+  fireEvent.pointerLeave(cover);
   expect(container.querySelector('video')).toBeNull();
+  expect(container.querySelector('.hub-cover-dwell')).toBeNull();
   matchMediaSpy.mockReturnValue({matches: false});
 
   // Window blur cancels pending dwell before 250ms and stops active hover preview.

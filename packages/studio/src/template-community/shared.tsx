@@ -184,7 +184,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
   }, [stopPreview]);
 
   const schedulePreview = useCallback(() => {
-    if (!previewVideoUrl || failedUrl === previewVideoUrl || prefersReducedMotion()) return;
+    if (!previewVideoUrl || failedUrl === previewVideoUrl) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (hoveringRef.current) return;
     hoveringRef.current = true;
@@ -193,7 +193,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     setDwelling(true);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      if (!hoveringRef.current || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) {
+      if (!hoveringRef.current || (typeof document !== 'undefined' && document.hidden)) {
         stopPreview(true);
         return;
       }

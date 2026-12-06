@@ -128,6 +128,8 @@
   left: 0;
   right: 0;
   z-index: 3;
+  display: block;
+  width: 100%;
   height: 2px;
   background: #ffffff1f;
   pointer-events: none;
@@ -149,7 +151,7 @@
   to { transform: scaleX(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hub-cover-dwell { display: none; }
+  .hub-cover-dwell, .hub-cover-video { transition: none; }
 }
 .hub-card-body { display: flex; flex: 1; flex-direction: column; gap: 9px; min-width: 0; padding: 13px 14px 15px; border-top: 1px solid var(--hub-line); }
 .hub-card-title { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
