@@ -4,19 +4,20 @@ import { afterEach,expect,it,vi } from "vitest";
 import { StudioThemeProvider } from '@motionharness/studio/local';
 import { CommunityDialog } from '../node/community-invite/CommunityDialog.js';
 const DEFAULT_COMMUNITY_CONFIG_URL = 'https://community.example.com/community/config.json';
+const DEFAULT_COMMUNITY_WEBSITE_URL = 'https://community.example.com/home/';
 const WEBSITE_LINK_NAME = '前往官网查看入群方式';
 const HASH_A="a".repeat(64),HASH_B="b".repeat(64),HASH_C="c".repeat(64);
 const config=(wechatQr:unknown,qqQr:unknown)=>({schemaVersion:1,wechat:{contactId:"RemoteWechat",qr:wechatQr},qq:{groupNumber:"555000111",qr:qqQr}});
 const qr=(hash:string,expiresAt:string|null=null)=>({imagePath:`images/${hash}.png`,expiresAt});
 const ok=(body:unknown)=>({ok:true,json:async()=>body});
 afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();});
-const open=(close=vi.fn())=>render(<CommunityDialog open={true} close={close} configUrl={DEFAULT_COMMUNITY_CONFIG_URL}/>,{wrapper:StudioThemeProvider});
-it('does not contact a service or expose contacts without a configured endpoint',()=>{
+const open=(close=vi.fn())=>render(<CommunityDialog open={true} close={close} configUrl={DEFAULT_COMMUNITY_CONFIG_URL} websiteUrl={DEFAULT_COMMUNITY_WEBSITE_URL}/>,{wrapper:StudioThemeProvider});
+it('does not contact a service, expose contacts, or link to a hardcoded website without configured endpoints',()=>{
  const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
  render(<CommunityDialog open={true} close={vi.fn()}/>,{wrapper:StudioThemeProvider});
  expect(fetcher).not.toHaveBeenCalled();
  expect(screen.getByText('暂时无法获取入群信息。')).toBeTruthy();
- expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME}).getAttribute('href')).toBe('https://motionharness.top/home/');
+ expect(screen.queryByRole('link',{name:WEBSITE_LINK_NAME})).toBeNull();
  expect(screen.queryByRole('button',{name:'重试'})).toBeNull();
  expect(screen.queryByRole('button',{name:'复制微信号'})).toBeNull();
 });
@@ -47,7 +48,7 @@ it('offers the official site and recovers on retry when fetching fails without c
  expect(screen.getByText('正在加载入群信息…')).toBeTruthy();
  expect(screen.queryByRole('link',{name:WEBSITE_LINK_NAME})).toBeNull();
  expect(await screen.findByText('暂时无法获取入群信息。')).toBeTruthy();
- expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME}).getAttribute('href')).toBe('https://motionharness.top/home/');
+ expect(screen.getByRole('link',{name:WEBSITE_LINK_NAME}).getAttribute('href')).toBe(DEFAULT_COMMUNITY_WEBSITE_URL);
  expect(screen.queryByRole('img')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'重试'}));
  expect(await screen.findByAltText('MotionHarness 微信内测群二维码')).toBeTruthy();
@@ -55,7 +56,7 @@ it('offers the official site and recovers on retry when fetching fails without c
 });
 it('offers retry on the website without linking back to the same site',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('offline')));
- render(<CommunityDialog open={true} close={vi.fn()} configUrl={DEFAULT_COMMUNITY_CONFIG_URL} showWebsiteLink={false}/>,{wrapper:StudioThemeProvider});
+ render(<CommunityDialog open={true} close={vi.fn()} configUrl={DEFAULT_COMMUNITY_CONFIG_URL} websiteUrl={DEFAULT_COMMUNITY_WEBSITE_URL} showWebsiteLink={false}/>,{wrapper:StudioThemeProvider});
  expect(await screen.findByRole('button',{name:'重试'})).toBeTruthy();
  expect(screen.queryByRole('link',{name:WEBSITE_LINK_NAME})).toBeNull();
 });

@@ -1,13 +1,19 @@
 MotionHarness
-Copyright 2026 MH contributors
+Copyright 2026 MotionHarness contributors
 
-The SDK is MIT. The local application and selected supporting source are
-GPL-3.0-only. LICENSE defines the scope in this checkout. Each package includes
-its complete applicable license and its own third-party notices.
+Licensing scope for this repository:
+- The MotionHarness-authored SDK in products/sdk is licensed under MIT
+  (products/sdk/LICENSE and licenses/MIT.txt).
+- All other MotionHarness-authored source, build, test and documentation files
+  in this repository are licensed under GPL-3.0-only (LICENSE and
+  licenses/GPL-3.0-only.txt), except material with its own explicit license.
+- The standalone media rebuild recipe in products/cli/release/media retains its
+  scoped 0BSD grant (products/cli/release/media/LICENSE).
 
-Third-party code, fonts, assets and adapted components retain their licenses.
-Keep all third-party notices, including OpenFX, shadcn/ui and font notices.
-The media rebuild materials retain their scoped 0BSD license.
+Each package includes its complete applicable license and third-party notices.
+Third-party code, fonts, assets and adapted components retain their original
+licenses. Keep all third-party notices, including OpenFX, shadcn/ui and font
+notices.
 
 Rights already granted for previously distributed versions, including under
 the Apache License, Version 2.0, are unaffected.

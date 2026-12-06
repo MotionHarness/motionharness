@@ -94,7 +94,7 @@ the scene before export motion blur.
 
 PNG captures a complete browser frame without FFmpeg. MP4 sends complete PNG
 frames directly to native FFmpeg for H.264 or H.265 encoding. Released CLI
-binaries include standalone LGPL FFmpeg and ffprobe; no separate installation
+binaries on macOS and Windows include standalone GPL FFmpeg and ffprobe (GPL-2.0-or-later); no separate installation
 is needed. Set `MH_FFMPEG` / `MH_FFPROBE` to use compatible external programs.
 Development hosts may use PATH. ProRes needs FFmpeg 7 or newer. `mh doctor`
 reports actual encoder availability. Inspect the saved video with video-capable

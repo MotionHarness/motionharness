@@ -2,49 +2,36 @@
 
 ## Standard browser scenes
 
-Standard uses a default factory returning `prepareFrame(time)` and `dispose()`, without a React dependency. Optional TypeScript contracts are exported from `@motionharness/sdk/standard`. See the [Standard authoring guide](../cli/skills/mh-author/SKILL.md). The component and parameter APIs below belong to Pro projects.
+Standard uses a default factory returning `prepareFrame(time)` and `dispose()`, without a React dependency. Optional TypeScript contracts are exported from `@motionharness/sdk/standard`. See the [Standard authoring guide](https://github.com/MotionHarness/motionharness/blob/main/products/cli/skills/mh-author/SKILL.md). The component and parameter APIs below belong to Pro projects.
 
 ## Pro React components
 
-单个公开 React 创作包 `@motionharness/sdk`。提供 `defineComponent`、`field`、`defineComposition`、`Instance`、`Layer`、`useTime`、`Image`、`Video`、`Canvas`、`useFrame` 和字体/素材接口。
+`@motionharness/sdk` is the public React authoring package for MotionHarness. It exports `defineComponent`, `field`, `defineComposition`, `Instance`, `Layer`, `useTime`, `Image`, `Video`, `Canvas`, `useFrame`, and font/asset APIs.
 
-组件拥有参数契约，普通 React 组件保持 props 和 Hooks 用法。持久实例由宿主初始化与管理，已有值不随源码默认值改变。动画完全依赖 MotionHarness 时间，异步绘制通过帧准备接口完成。
+Components declare parameter contracts while keeping standard React props and Hooks semantics. Persistent instances are initialized and owned by the host, and saved values are never overwritten by source default changes. Animations are driven exclusively by MotionHarness absolute seconds; asynchronous drawing coordinates through the frame-readiness API.
 
-`Image` 自动识别 GIF，并按原件帧时长在 MotionHarness 时间中求帧，不依赖浏览器自动播放。它与 `Video` 共用 `startFrom`、`playbackRate`、`holdAt` 和 `loop`；`loop` 默认关闭，播放结束后保持最后一帧。原件仍以 GIF 保存，解码帧只是 Scene 内缓存。`useAsset` 和素材缩略图返回静态海报；需要动画时使用 `Image`。
+`Image` automatically detects GIF assets and evaluates frames from original frame durations in MotionHarness time rather than relying on browser autoplay. It shares `startFrom`, `playbackRate`, `holdAt`, and `loop` with `Video`; `loop` defaults to `false` and holds the final frame after playback ends. Original GIF files remain untouched while decoded frames stay in scene-local cache. `useAsset` and asset thumbnails return a static poster; use `Image` for animated playback.
 
 ```tsx
 <Image asset={gif} startFrom={0} playbackRate={1} loop />
 <Image asset={gif} holdAt={0.35} />
 ```
 
-标准动效函数 `spring`、`inertia`、`oscillate` 和带种子的 `noise` 直接接受 MotionHarness 秒数。刚度、阻尼等可声明为组件参数；每次按当前输入计算完整轨迹，不积累隐藏模拟状态。完全由计算决定的 `Layer` 使用 `editable={false}`；需要保留基础变换编辑时，将物理偏移放到 `Layer offset`，由宿主处理选框与写回。
+Standard motion helpers `spring`, `inertia`, `oscillate`, and seeded `noise` take MotionHarness seconds directly. Parameters such as stiffness and damping can be exposed as component fields; each evaluation computes the full trajectory from current inputs without hidden simulation state. Use `editable={false}` for purely computed `Layer`s, or place physics offsets in `Layer offset` to preserve base transform editing while the host handles selection bounds and write-back.
 
-需要让倾角或拖曳效果跟随已有运动时，使用 `sampleVelocity(time, source)` 和
-`dampedFollow(time, source, { from, damping })`。`source` 是 `(localSeconds) => number`；
-速度单位为源参数单位/秒，阻尼为每秒响应速率。`start` 默认 0，`step` 默认 1/60 秒，
-与作品 FPS 无关。阻尼响应按固定网格重建，每段使用终点的源值，任意定位得到同一结果。
-起点前速度为零、响应保持初值；未指定 `from` 时初值为 `source(start)`。
+To follow existing motion for tilt or drag effects, use `sampleVelocity(time, source)` and `dampedFollow(time, source, { from, damping })`, where `source` is `(localSeconds) => number`. Velocity is in source units per second and `damping` is the per-second response rate. `start` defaults to `0` and `step` defaults to `1/60` s, independent of output FPS. Damped responses rebuild on a fixed grid so seeking to any timestamp is deterministic. Before `start`, velocity is zero and response stays at the initial value (`from ?? source(start)`).
 
-需要停止后回弹时，使用 `springFollow(time, source, { from, stiffness, damping, mass })`，
-或返回位置和速度的 `springFollowState`。弹簧保留速度，欠阻尼时会越过目标后逐渐稳定；
-`dampedFollow` 是单调回稳，不产生这种回弹。弹簧每个固定区间使用起点目标和解析解，
-末段沿用同一目标，位置、速度在采样边界连续。`start`、`step` 和初值遵循上述秒制语义。
+For overshoot and settle behavior, use `springFollow(time, source, { from, stiffness, damping, mass })` or `springFollowState` (which also returns velocity). Springs preserve momentum and overshoot when underdamped; `dampedFollow` settles monotonically. Each fixed interval solves analytically against its interval target so position and velocity remain continuous across sample boundaries.
 
-在组件 `computed` 中，通过 `context.sampleNumber(name, localSeconds)` 读取已列入
-`dependencies` 的数值参数，包含关键帧、循环和上游计算结果。只求值所需的上游依赖，
-不允许时间反馈循环；普通参数、预览、导出和显式烘焙继续使用相同的数据契约。
-响应配置描述当前输入决定的完整轨迹，与现有 `spring` 语义一致；随时间变化的驱动力
-放在被取样的源轨迹里。宿主缓存取样结果，修改输入后失效，不生成密集关键帧。
-完整用法见 CLI 创作说明的 Standard motion functions。这里提供轻量轨迹响应，
-不包含碰撞或刚体模拟。
+Inside component `computed` callbacks, call `context.sampleNumber(name, localSeconds)` to read numeric parameters listed in `dependencies` (including keyframes, loops, and upstream computed outputs). Only required upstream dependencies are evaluated, and temporal feedback cycles are rejected. Host caching invalidates automatically when inputs change without emitting dense keyframes. These helpers provide lightweight trajectory responses rather than rigid-body or collision physics.
 
-SDK 不包含 Builder、Studio、数据引擎或导出 Renderer。根入口包含公开 JavaScript 和类型；内部协议通过 host/values 子路径连接。旧节点和旧工程格式接口已移除。
+The SDK contains no Builder, Studio, data engine, or export Renderer. The root entrypoint ships public JavaScript and TypeScript declarations; host protocols are exposed via `/host` and `/values` subpaths.
 
-`pnpm install && pnpm build && pnpm test` 验证 SDK。独立 TSX 类型示例见 `tests/authoring-consumer.tsx`。SDK 与 CLI 统一需要 Node.js 22.15+；仓库使用 pnpm 10.33.0。
+Run `pnpm install && pnpm build && pnpm test` from the repository root to verify the SDK. A standalone TSX consumer example is maintained in [tests/authoring-consumer.tsx](https://github.com/MotionHarness/motionharness/blob/main/products/sdk/tests/authoring-consumer.tsx). Both the SDK and CLI require Node.js 22.15+; the workspace uses pnpm 10.33.0.
 
-## 反馈与交流
+## Feedback & Issues
 
-可通过内测群反馈问题和建议。Studio 的「加入内测群」会读取最新入群信息，也可在 [MotionHarness 官网](https://motionharness.top/home/) 顶栏打开同一入口。
+Report bugs and feature requests on [GitHub Issues](https://github.com/MotionHarness/motionharness/issues). For security vulnerabilities, see [SECURITY.md](https://github.com/MotionHarness/motionharness/blob/main/SECURITY.md).
 
 ### Pro quick controls
 
@@ -621,11 +608,9 @@ included in this first integration.
 
 ## Audio-driven editable scenes
 
-默认由 Studio/CLI 直接向内容组添加原生声音，以便复制、裁剪、删除和换组。只有声音属于组件契约（例如模板固定配乐）时才使用 `defineAudioComponent({id, asset})`。源码声明的声音可以编辑普通参数和开放的时间窗口，但不支持原生声音的复制、删除和换组操作；结构变化需通过组件列表或源码契约完成。
-音量、声像与静音等参数参与同一实例和关键帧模型，宿主负责解码、试听和带声导出。
-自定义媒体组件可声明 `audio` / `video` 字段绑定；`Video` 本身继续静音，原声必须显式启用。
+By default, add native audio clips to content groups through Studio or the CLI so users can duplicate, trim, delete, and reparent them. Use `defineAudioComponent({id, asset})` only when audio is part of a component contract (for example, a template's fixed soundtrack). Source-declared audio still supports ordinary parameter edits and open timing windows, while structural edits go through component lists or source contracts. Volume, pan, and mute participate in the same instance and keyframe model; the host handles decoding, monitoring, and mixed export. Custom media components may declare `audio` / `video` field bindings; `Video` remains muted by default unless its embedded audio is explicitly enabled.
 
-根据声音生成动画时，在第一版源码中同时声明需要独立编辑的画面实例和参数。Studio 直接读取这些声明；普通 JSX 包装元素不会自动变成图层。下例从首次创建就提供独立的标题和旁白，标题文字、位置与透明度都可编辑：
+When authoring audio-driven motion, declare independently editable visual instances and parameters from the first draft—Studio reads declared components directly rather than promoting plain JSX wrappers into layers:
 
 ```tsx
 import {
@@ -638,7 +623,7 @@ const Voice = defineAudioComponent({id: 'voice', asset: voice});
 const Title = defineComponent({
   id: 'title',
   parameters: {
-    text: field.text({label: '文字', default: '把想法变成画面'}),
+    text: field.text({label: 'Title', default: 'Turn ideas into motion'}),
     ...basicTransformParameters({animations: {
       y: {keyframes: [{time: 0, value: 24}, {time: 0.4, value: 0}]},
       opacity: {keyframes: [{time: 0, value: 0}, {time: 0.4, value: 1}]},
@@ -651,8 +636,8 @@ const Title = defineComponent({
 const Scene = defineComponent({
   id: 'scene',
   parameters: {
-    title: field.component({label: '标题', component: Title, timing: {start: 0.6}}),
-    voice: field.component({label: '旁白', component: Voice}),
+    title: field.component({label: 'Title', component: Title, timing: {start: 0.6}}),
+    voice: field.component({label: 'Voiceover', component: Voice}),
   },
   component: ({title, voice}) => <div style={{width: '100%', height: '100%', display: 'grid', placeItems: 'center'}}>
     <Instance value={title}/><Instance value={voice}/>
@@ -661,29 +646,20 @@ const Scene = defineComponent({
 export default defineComposition({id: 'narration', component: Scene, width: 800, height: 450, fps: 30, duration: 3});
 ```
 
-时长与标题起点是示例输入，应来自实际原件及 Agent/用户提供的时间点。默认保留原声音节奏，将画面实例的窗口或关键帧安排到语句/拍点上；对标题调速只影响标题。需要共同变速时，将相关对象置于同一时间组。根组重映射会影响整个声画内容，不用于代替单个画面事件的调整。
+Duration and cue offsets should come from actual source media and cues supplied by the user or agent. Keep original audio pacing by default and align visual windows or keyframes to speech/beat markers. Place jointly retimed elements in the same time group; reserve root-group remapping for whole-composition speed changes rather than individual cues.
 
-所有组和实例均可设置共享时间重映射，`useTime()` 读取映射后的内容秒数。
-原生曲线的输入秒数、普通参数的内容秒数和工程出现位置有明确区分；
-公开类型包括 `TimeRemap`、`TimeRemapKeyframe`、`TimeMarker` 和 `MarkerUpdate`。
-曲线首尾以外保持边界值；冻结的声音输出静音。`resample` 随速度改变音高，支持倒放和非线性时间；`preserve` 支持正向分段线性变速与静音停顿，其他时间变化明确报不支持。
+All groups and instances support shared time remapping, and `useTime()` reads the remapped content seconds. Public types include `TimeRemap`, `TimeRemapKeyframe`, `TimeMarker`, and `MarkerUpdate`. Curves clamp to endpoints outside their range, and frozen audio outputs silence. `resample` varies pitch with speed and supports reverse/nonlinear curves; `preserve` supports forward piecewise-linear speed changes and silent holds and explicitly rejects unsupported curves.
 
-AI 标记沿用 `TimeMarker` / `MarkerUpdate` 契约：除工程与素材源时间外，`timeSpace: "none"` 表示没有时间、对象、画面位置或截图的普通备注；`timeSpace: "object"` 表示无时间关联的对象备注，并提供稳定的 `target`，包括实例、组件、参数以及原生 `timing` / `time-remap` 通道；画面标记使用工程时间与全局画布像素坐标 `anchor`，Agent 优先依据时间、位置和备注，自动命中的 `target` 及其上下文仅作辅助参考；无画面锚点的显式对象或参数标记仍以目标为准。列表中的 `context` 是添加时的原始信息，`targetInfo` 是当前信息。`requestVersion`、原始上下文、Agent 批注和完成状态由共享编辑内核管理，创作代码不直接写入。Agent 验证修改后通过 CLI `marker complete` 显式确认；`onResolve: "delete"` 默认确认后删除；如果用户本机开启 Agent 留删模式，普通标记由 Agent 决定。未完成且需要停下来时，可用 `marker edit` 的 `progress` 操作留下有用的进展，完成时仍执行保存的保留或删除规则。具体参数与例子见[AI 标记接口](../../docs/architecture/audio-and-time.md#ai-标记接口)。
+AI markers follow the `TimeMarker` / `MarkerUpdate` contract. Beyond project and source times, `timeSpace: "none"` represents a general note without a timestamp, target, anchor, or screenshot, and `timeSpace: "object"` represents an untimed note bound to a stable `target` (instance, component, parameter, or native `timing` / `time-remap` track). Canvas markers record project time and global canvas pixel coordinates in `anchor`. `requestVersion`, original `context`, agent progress notes, and completion state are owned by the shared edit kernel—authoring code does not write them directly. After verifying edits, an agent confirms completion via `mh marker complete` (`onResolve: "delete"` removes the marker on confirmation unless retained), or records intermediate status with `mh marker edit --json '{"operation":"progress",...}'`. See the [AI marker contract](https://github.com/MotionHarness/motionharness/blob/main/docs/architecture/audio-and-time.md#ai-标记接口) for full schemas and examples.
 
-标记上下文中的值是保存数据，不一定是该帧计算后的值；CLI 列表顶层的 `revision/buildId` 不能代替每条标记的 `requestVersion`。部分完成不确认，旧版本确认被拒绝后应重新读取并处理新要求，不能只替换版本号重试。设置自动删除策略不会立即删除，确认成功才执行；完成记录表示 Agent 确认，不代表用户验收。安装后的完整流程可通过 `mh skill --reference audio --section "Reading and editing markers"` 读取。
+Values in marker `context` reflect stored data rather than evaluated frame values, and list-level `revision`/`buildId` never replace per-marker `requestVersion`. Reject stale-version completions by re-reading the marker and handling updated instructions. After installing the CLI, read the full workflow via `mh skill --reference audio --section "Reading and editing markers"`.
 
-词句分析与音乐拍点由 Agent 提供；SDK/CLI 不包含声音理解模型。CLI 的 `audio context` 返回原件、片段与时间路径，`marker edit/list` 读写标记、备注与工程内共享的颜色—类型对应关系。Agent 读取标记和 Studio 选择上下文后，通过普通片段时间或关键帧接口安排动画。标记不自动改写后续画面。安装 CLI 随附的 `mh-author` skill 包含完整工作流程及 `pro/assets/narrated-scene.tsx`，后者提供分句、画面组、进度条和可编辑读数的组合示例。
+Speech transcription and beat analysis are supplied by the agent; the SDK and CLI include no audio-analysis models. Use `mh audio context` to inspect source audio, clips, and time paths, and `mh marker edit/list` to read and update markers. The bundled `mh-author` skill includes `pro/assets/narrated-scene.tsx` as a complete narrated scene example.
 
+When generating project schemas, the host reserves component ID `mh.audio` (even in projects without audio); authored components must not use this ID. Native audio contracts are exposed only through `@motionharness/sdk/host`. Documents upgrade to version 2 when using audio or time-remap curves, and version 3 when using `curveSlice`; the schema version intentionally stays upgraded after removing those features so older readers do not misinterpret newer data.
 
-宿主生成作品 schema 时会注册保留组件 ID `mh.audio`，包括没有声音的工程；
-创作组件不得使用这个 ID。原生声音契约只从 SDK 的 `/host` 入口提供给宿主。
-作品使用声音／时间曲线时升至 v2，使用 curveSlice 时升至 v3；删除这些功能后
-版本有意保持不变，避免旧读取器误读仍可能存在的新版数据。
+Pro split requests use AI markers with `intent: {kind: "pro-edit", controls?: ["content", "transform", "appearance", "animation"]}`. `controls` expresses the requested editing capabilities rather than parameter names or automatic conversion directives; free-form notes stay in `notes`. Follow the [Pro conversion guide](https://github.com/MotionHarness/motionharness/blob/main/products/cli/skills/mh-author/pro/conversion.md) to adapt and verify source code, then complete the marker via `mh marker complete` with the host `handoff` result. Local inter-project paths stay under `.mh` and never enter SDK animation data or portable `.vmg` archives.
 
+## License
 
-Pro 拆分请求仍使用 AI 标记：`intent: {kind: "pro-edit", controls?: ["content", "transform", "appearance", "animation"]}`。
-`controls` 只表达用户想开放的编辑能力，不是参数名称、组件结构或自动转换指令；自由说明仍放在 `notes`。
-意图或选项变化会更新 `requestVersion`，普通标记不会隐式变成 Pro 请求。
-Agent 按[转换文档](../cli/skills/mh-author/pro/conversion.md)完成源码适配与验证，再通过 CLI 的 `marker complete` 和宿主 `handoff` 结果发布工程入口。
-宿主检查目标为已准备的 Pro 工程和图层 ID 存在，不替代画面、编辑和导出验证。
-工程间本机路径保存在 `.mh`，不进入 SDK 的动画数据或便携工程包。
+`@motionharness/sdk` is licensed under [MIT](https://github.com/MotionHarness/motionharness/blob/main/products/sdk/LICENSE). See `LICENSE`, `NOTICE`, and `THIRD_PARTY_NOTICES.md` included with this package.

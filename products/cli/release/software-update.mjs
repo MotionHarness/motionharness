@@ -612,7 +612,7 @@ function createNetworkBall(canvas,options={}){
  /** @typedef {{x:number,y:number,z:number}} Vector */
  /** @typedef {{x:number,y:number,width:number,height:number}} Point */
  const quiet={update(){},destroy(){}};
- /** The Studio and website start from the same closed network of nodes. */
+ /** Shared initial closed-network node geometry. */
  const ball=()=>{
   let seed=0x2b1e;
   const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/0xffffffff;};

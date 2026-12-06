@@ -16,9 +16,9 @@ if (!output.startsWith(resolve(repo, '.tmp') + sep)) {
 if (process.platform !== 'darwin') {
   throw new Error('The native bridge, window and OFX currently support macOS only.');
 }
-const sdk = process.env.HOTION_OFX_SDK ?? '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/OpenFX';
+const sdk = process.env.MH_OFX_SDK ?? process.env.HOTION_OFX_SDK ?? '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/OpenFX';
 const include = resolve(sdk, 'OpenFX-1.4/include');
-if (!existsSync(resolve(include, 'ofxImageEffect.h'))) throw new Error('OFX headers are missing. Set HOTION_OFX_SDK to the installed Resolve developer SDK directory.');
+if (!existsSync(resolve(include, 'ofxImageEffect.h'))) throw new Error('OFX headers are missing. Set MH_OFX_SDK (or legacy HOTION_OFX_SDK) to the installed Resolve developer SDK directory.');
 mkdirSync(output, { recursive: true });
 const catalog = JSON.parse(readFileSync(resolve(source, '../src/i18n/en.json'), 'utf8'));
 writeFileSync(resolve(output, 'localization_catalog.hpp'), `#pragma once\ninline constexpr const char* bridgeEnglishCatalog = R"MH_I18N(${JSON.stringify(catalog)})MH_I18N";\n`);

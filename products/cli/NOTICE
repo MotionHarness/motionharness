@@ -1,11 +1,14 @@
 MotionHarness (@motionharness/cli)
-Copyright 2026 MH contributors
+Copyright 2026 MotionHarness contributors
 
-MotionHarness-authored material included in public distributions is licensed
-under GPL-3.0-only. Internal templates, examples and vendor archives are outside
-this grant. The repository root LICENSE defines the source checkout scope.
-The complete license is included in LICENSE.
+MotionHarness-authored source and binaries distributed in @motionharness/cli
+and its platform packages are licensed under GPL-3.0-only. The complete license
+text is included in LICENSE.
 
-Third-party material retains its original licenses and notices.
+Third-party libraries, bundled standalone FFmpeg/ffprobe binaries (GPL-2.0-or-later
+on macOS and Windows, with corresponding sources and rebuild scripts under
+licenses/media), fonts, assets and adapted components retain their original
+licenses and notices.
+
 Rights already granted for previously distributed versions, including under
 the Apache License, Version 2.0, are unaffected.

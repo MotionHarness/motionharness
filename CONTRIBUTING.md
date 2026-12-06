@@ -18,7 +18,7 @@
 - 计划需要原生 CLI 或 WASM 构建时，安装 Rust 和 rustup。现有 CI 使用 Rust 1.99.0，并安装 `wasm32-unknown-unknown` 目标。
 - 计划需要浏览器验证或你要手动预览、导出时，安装 Chrome 或 Chromium。CLI 自动查找已安装的浏览器（Chrome/Chromium 优先，找不到时回退到 Microsoft Edge），也可通过 `MH_BROWSER_PATH` 指定可执行文件路径或 PATH 中的命令名。
 
-Windows 原生构建还需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。涉及视频编码的验收按[开发说明](README.md#开发)准备 FFmpeg；单帧 PNG 与贡献检查的原生冒烟验证不需要 FFmpeg。
+Windows 原生构建还需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。涉及视频编码的验收按[开发说明](README.zh-CN.md#开发)准备 FFmpeg；单帧 PNG 与贡献检查的原生冒烟验证不需要 FFmpeg。
 
 1. 在 GitHub Fork 公开仓库。将下方 `YOUR-USERNAME` 替换为你的 GitHub 用户名，再克隆 Fork。
 
@@ -92,7 +92,7 @@ products/cli/target/debug/MotionHarness new .tmp/contributor-demo
 products/cli/target/debug/MotionHarness open .tmp/contributor-demo
 ```
 
-Windows 使用 `products/cli/target/debug/MotionHarness.exe`。如果设置了 `CARGO_TARGET_DIR`，将可执行文件路径改为该目录下的 `debug/MotionHarness`，Windows 文件名带 `.exe`。Pro 工程的创建和本地 SDK 用法见[源码开发示例](README.md#linux-源码开发)。
+Windows 使用 `products/cli/target/debug/MotionHarness.exe`。如果设置了 `CARGO_TARGET_DIR`，将可执行文件路径改为该目录下的 `debug/MotionHarness`，Windows 文件名带 `.exe`。Pro 工程的创建和本地 SDK 用法见[源码开发示例](README.zh-CN.md#源码构建运行示例)。
 
 临时工程、脚本、日志、截图和验收记录统一放在仓库根目录 `.tmp/`，不要提交。先完成构建，再运行依赖构建产物的验证，避免并行任务清理同一份产物。
 

@@ -3,7 +3,12 @@ description: Install the pinned package, Rust/WASM and media toolchains for CLI 
 inputs:
   target:
     description: Native Rust target whose locked dependencies are fetched
-    required: true
+    required: false
+    default: ''
+  rust:
+    description: Install pnpm and Rust/WASM toolchains (set false for media-only builds)
+    required: false
+    default: 'true'
   media-tools:
     description: Install the macOS/Windows FFmpeg build tools; pass false when audited media was restored from cache
     required: false
@@ -12,11 +17,13 @@ runs:
   using: composite
   steps:
     - name: Install pinned pnpm
+      if: inputs.rust == 'true'
       shell: bash
       run: |
         npm install --global --ignore-scripts pnpm@10.33.0
         pnpm --version
     - name: Prepare Rust and WASM target
+      if: inputs.rust == 'true'
       shell: bash
       env:
         RUST_TARGET: ${{ inputs.target }}

@@ -1,6 +1,6 @@
 # @motionharness/ui
 
-Private workspace package for MotionHarness's shared React controls and current
+Workspace package (`GPL-3.0-only`) for MotionHarness's shared React controls and current
 dark/light visual system: neutral planes, fine borders, orange emphasis and glass
 overlays. It has no dependency on Studio, the authoring SDK,
 or the animation runtime.
@@ -39,15 +39,15 @@ article or form. The page supplies padding and layout.
 
 `Button` uses the same orange outline and tinted fill for a primary action in
 Studio and the standalone UI examples. `variant="solid"` supplies the filled
-orange action used by the website's community entry. Use `variant="outline"`
+orange action for high-emphasis entries. Use `variant="outline"`
 for a neutral action, `ghost` for a quiet action, and `destructive` for deletion.
 
-The gallery's “白底按钮” section in “交互状态” shows the daylight treatments in use.
-Template Community examples use its own stylesheet for neutral actions, icon
-controls, and the selected state of a filter. Website navigation triggers and
-login cards use the shared `data-mh-ui-button="navigation"` and
-`data-mh-ui-button="card"` treatments on native buttons or links. Hosts
-provide their spacing, border width, and native semantics.
+The UI fixtures (`packages/ui/fixtures/`) include a light-surface button showcase
+in the interactive states tab. Template Community examples use its own stylesheet
+for neutral actions, icon controls, and selected filter states. Host navigation
+triggers and login cards can use the shared `data-mh-ui-button="navigation"` and
+`data-mh-ui-button="card"` treatments on native buttons or links while providing
+their own spacing, border width, and native semantics.
 
 ## Glass and drawing details
 
@@ -102,18 +102,18 @@ an ordinary SVG `d`, `viewBox` and optional
 then a warm highlight follows it. `pulse={false}` keeps a plain line. Glass rim
 and connector motion follow `prefers-reduced-motion`.
 
-The gallery opens on “材质与线条” with Studio’s canvas and timeline marker cards,
-the To Agent row and an orange corner action. Studio's own `NotesPanel` shows
-neutral gray corners alongside the selected card's orange corners and left
-selection rail. The gallery keeps the gray corners visible for comparison.
-The neutral submission panel uses the template community's own fields.
-“Studio 实例” shows the monitor notice, export status and marker settings with
-Studio's stylesheet.
+The fixtures open on the materials and lines tab with Studio's canvas and timeline
+marker cards, the To Agent row, and an orange corner action. Studio's own `NotesPanel`
+shows neutral gray corners alongside the selected card's orange corners and left
+selection rail; the fixture keeps the gray corners visible for comparison.
+The neutral submission panel uses the template community's own fields, and the
+Studio examples tab shows the monitor notice, export status, and marker settings
+with Studio's stylesheet.
 
 ## Composite controls
 
-`LanguageMenu` from `@motionharness/ui/language-menu` is the navigation language
-control shared by the website and Studio. It pairs a compact trigger with a
+`LanguageMenu` from `@motionharness/ui/language-menu` is a shared navigation language
+control. It pairs a compact trigger with a
 same-width radio menu, marks the current language and takes both colors from
 `UiProvider`. Pass the translated `label`, current `value` and `onValueChange`.
 Locale persistence stays with the host.
@@ -123,14 +123,14 @@ corner radii and press/focus feedback without increasing button dimensions. It a
 direct children. Use `variant="separated"` for spaced actions and
 `orientation="vertical"` for a stacked presentation. A group retains each
 child's native tab order; it does not turn actions into tabs or a radio group.
-The primary button uses the website's orange palette. Standalone secondary
+The primary button uses MotionHarness's orange accent palette. Standalone secondary
 actions that need stronger emphasis use a light fill on graphite and a dark fill
 on daylight. Opt into that fill with `variant="secondary"`. Use
 `variant="outline"` for neutral outlined actions and editor tools, including
 buttons with text and toggles with `aria-pressed`.
-`variant="solid"` adds a soft glow for the promotional action within the same
-size scale. “交互状态” shows the primary button at rest, on hover and while
-pressed, alongside the selected outline and the theme-aware secondary action.
+`variant="solid"` adds a soft glow for high-emphasis actions within the same
+size scale. The interactive states tab shows the primary button at rest, on hover,
+and while pressed, alongside the selected outline and theme-aware secondary action.
 Hosts own placement and available width; avoid overriding child borders or shadows.
 The enclosure preserves native button dimensions, and a grouped `Fader` stretches
 to those buttons' height instead of introducing its own toolbar height.
@@ -247,10 +247,10 @@ import { Notice, NoticeDescription, NoticeStack } from '@motionharness/ui/notice
 
 <NoticeStack style={{ maxHeight: 'calc(100% - 72px)' }}>
   <Preview />
-  <Notice portal tone="warning" onDismiss={dismiss} dismissLabel="关闭">
-    <p>此元素未开放拖动。</p>
-    <NoticeDescription>建议：让这个元素的位置可以拖动调整。</NoticeDescription>
-    <Button type="button" onClick={copySuggestion}>复制建议</Button>
+  <Notice portal tone="warning" onDismiss={dismiss} dismissLabel="Close">
+    <p>Dragging is not enabled for this element.</p>
+    <NoticeDescription>Suggestion: expose draggable positioning for this layer.</NoticeDescription>
+    <Button type="button" onClick={copySuggestion}>Copy suggestion</Button>
   </Notice>
 </NoticeStack>
 ```

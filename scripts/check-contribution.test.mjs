@@ -366,6 +366,6 @@ function checkRelativeLinks(source, markdown) {
 }
 
 test('contributor entry documents link only to existing relative targets', () => {
-  for (const path of ['CONTRIBUTING.md', 'SECURITY.md', 'README.md']) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
+  for (const path of ['CONTRIBUTING.md', 'SECURITY.md', 'README.md', 'README.zh-CN.md', 'AGENTS.md']) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
   assert.throws(() => checkRelativeLinks('README.md', '[missing](does-not-exist.md)'), /missing link/);
 });

@@ -110,7 +110,7 @@ pnpm --filter @motionharness/bridge-davinci test
 
 用 `pnpm --filter @motionharness/bridge-davinci package` 在根目录 `.tmp/` 制作独立安装包，不发布。构建生成自包含的 `dist/runner.mjs` 和文件摘要清单。公开包只带 runner、受支持的 Resolve 脚本和入口资源，不包含验证日志、机器路径、编辑器或另一套渲染器。临时验收文件统一放在仓库根 `.tmp/`；自动测试与真实 Resolve 验收分别记录。
 
-macOS 原生构建使用 `node packages/bridge/davinci/native/build.mjs`，生成通用 arm64/x86_64 的 `MotionHarnessBridge.app`、`HotionHarness.ofx.bundle` 和权限准备程序 `MotionHarnessInstall`。需要 Apple 命令行构建工具和 Resolve OpenFX 开发 SDK；`HOTION_OFX_SDK` 可指定 SDK 目录。二进制只输出到 `.tmp/`，不写入源码目录。
+macOS 原生构建使用 `node packages/bridge/davinci/native/build.mjs`，生成通用 arm64/x86_64 的 `MotionHarnessBridge.app`、`HotionHarness.ofx.bundle` 和权限准备程序 `MotionHarnessInstall`。需要 Apple 命令行构建工具和 Resolve OpenFX 开发 SDK；`MH_OFX_SDK`（兼容旧别名 `HOTION_OFX_SDK`）可指定 SDK 目录。二进制只输出到 `.tmp/`，不写入源码目录。
 
 默认 `package` 自动构建这些原生资源，也可设置 `MH_BRIDGE_NATIVE_BUILD=<完整构建目录>` 复用构建。缺少任一原生组件会停止打包。旧 `--experimental-ofx` 参数兼容保留，但不再改变包内容。开发机需要 SDK 和编译工具，用户安装发布包无需这些构建依赖。
 
@@ -127,3 +127,7 @@ macOS 原生构建使用 `node packages/bridge/davinci/native/build.mjs`，生�
 组件在中文界面显示为 **MotionHarness 桥接组件**，英文显示为 **MotionHarness Bridge Component**。原生侧栏与小窗口跟随 macOS 首选中英文，固定菜单在安装或修复时使用同一语言；Studio 的图文帮助跟随 Studio 当前语言。`MH_UI_LOCALE=zh-CN` 或 `MH_UI_LOCALE=en` 可显式指定原生入口语言。更改系统语言后，重新安装组件并重启 Resolve 即可刷新菜单及侧栏名称。
 
 旧版本误拼写对应的 OFX 插件 ID、参数键、二进制文件名、通知标识和 `Application Support/Hotion Harness` 配置路径继续保留，以兼容已有工程、入口和安装记录。`legacy-inspector-v1.lua` 是旧入口逐字节识别所需的原始模板，不用于生成新的界面。升级只移除已登记且未修改的旧菜单，保留用户定制内容。
+
+## License / 许可
+
+`@motionharness/bridge-davinci` 的自有代码采用 **GPL-3.0-only**（见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）。OpenFX 1.4 头文件许可见 [OPENFX_LICENSE](OPENFX_LICENSE)，打包的第三方依赖声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

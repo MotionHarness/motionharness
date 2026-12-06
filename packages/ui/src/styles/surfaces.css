@@ -1,5 +1,5 @@
 /* Current UI surfaces: graphite or daylight planes, hairlines, orange emphasis.
-   Shared by standalone controls, Studio, the website and their portals. */
+   Shared by standalone controls, Studio, external hosts and their portals. */
 [data-mh-ui-panel]:not(:where([data-mh-scene],[data-mh-scene] *)){
  position:relative;min-width:0;
  background:light-dark(#fffffff2,var(--mh-ui-panel,#1d1e21));
@@ -97,7 +97,7 @@
  [data-slot="tooltip-content"]{border:1px solid rgb(var(--mh-ui-neutral) / .12);border-radius:7px;background:var(--mh-ui-tooltip-fill);color:var(--mh-ui-foreground);font-size:12px;line-height:1.5;padding:6px 9px;box-shadow:var(--mh-ui-shadow)}
  [data-slot="tooltip-arrow"]{display:none}
 
- /* Language toggle shared by the website and Studio navigation. */
+ /* Shared navigation language toggle. */
  :where(:scope[data-mh-ui-language-switcher],[data-mh-ui-language-switcher]){display:inline-flex;flex:none}
  [data-mh-ui-language-trigger]{
   box-sizing:border-box;

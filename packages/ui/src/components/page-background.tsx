@@ -43,7 +43,7 @@ export type ThreadsProps = Omit<ComponentProps<'div'>, 'children'> & {
 };
 
 /**
- * Thin threads that gather on a focus and fan out again, as at the end of the website's opening.
+ * Thin threads that gather on a focus and fan out again.
  * Fills its positioned box like `object-fit: cover`; lines take `currentColor`, the accents `--mh-ui-threads-accent`.
  */
 export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed = 3, ...props}: ThreadsProps) {

@@ -1,4 +1,4 @@
-/* Community presentation shared by Studio and the website. */
+/* Shared template community presentation for Studio and external hosts. */
 .mh-home,
 .mh-hub-studio,
 .hub-website {
@@ -402,7 +402,7 @@
   .hub-navigation > [data-slot="button"], .hub-navigation > [data-slot="button"]::before { transition: none; }
 }
 
-/* Catalog sections, curation marks and related templates, the same in Studio and on the website. */
+/* Catalog sections, curation marks and related templates. */
 .hub-home-section{margin-bottom:36px}
 .hub-catalog-section{margin-bottom:0}
 .hub-section-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
@@ -445,7 +445,7 @@
 .hub-related-section { margin-top: 44px; padding-top: 28px; border-top: 1px solid var(--hub-line); }
 .hub-community-views{margin-bottom:14px}
 .hub-favorites-note{margin:0 0 16px;font-size:13px}
-/* Cloud review cards mark password-protected shares the same way in Studio and on the website. */
+/* Cloud review cards mark password-protected shares consistently across hosts. */
 .cloud-lock-badge {
   display: inline-flex;
   align-items: center;
@@ -459,7 +459,7 @@
   white-space: nowrap;
 }
 
-/* Submission cards: My submissions in Studio and on the website. */
+/* Submission cards: My submissions view. */
 .hub-submissions { display: grid; gap: 20px; max-width: 960px; }
 .hub-submission { padding: 26px 28px; scroll-margin-top: 100px; }
 .hub-submission-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }

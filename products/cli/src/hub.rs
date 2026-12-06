@@ -558,11 +558,40 @@ pub(crate) fn upload_limit(server: Option<String>) -> Option<u64> {
     hub.get("capabilities").ok()?["maxUploadBytes"].as_u64().filter(|bytes|*bytes>0)
 }
 
+fn resolve_site(runtime: Option<&str>, default: &str, api_server: Option<&Url>) -> Result<Option<Url>> {
+    let explicit = match runtime {
+        Some(value) => value.trim(),
+        None => default.trim(),
+    };
+    if !explicit.is_empty() {
+        let url = upload_url(explicit)?;
+        ensure!(url.path() == "/" && url.query().is_none() && url.fragment().is_none(), "Template site must be an origin");
+        return Ok(Some(url));
+    }
+    if runtime.is_some() {
+        return Ok(None);
+    }
+    if let Some(api) = api_server {
+        if let Some(host) = api.host_str().and_then(|value| value.strip_prefix("api.")).filter(|value| value.contains('.')) {
+            let mut derived = api.clone();
+            derived.set_host(Some(host))?;
+            derived.set_path("/");
+            derived.set_query(None);
+            derived.set_fragment(None);
+            return Ok(Some(derived));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn configured_site() -> Result<Option<Url>> {
+    let runtime = std::env::var("MH_HUB_SITE_URL").ok();
+    let api = crate::auth::configured_server(None).ok();
+    resolve_site(runtime.as_deref(), option_env!("MH_HUB_DEFAULT_SITE_URL").unwrap_or(""), api.as_ref())
+}
+
 pub(crate) fn site() -> Result<Url> {
-    let value = std::env::var("MH_HUB_SITE_URL").unwrap_or_else(|_| "https://motionharness.top".into());
-    let url = upload_url(&value)?;
-    ensure!(url.path() == "/" && url.query().is_none() && url.fragment().is_none(), "Template site must be an origin");
-    Ok(url)
+    configured_site()?.context("No Motion Hub site URL is configured. Set MH_HUB_SITE_URL or MH_API_BASE_URL.")
 }
 
 pub(crate) fn template_path(template: &str, version: Option<&str>) -> Result<String> {
@@ -1102,6 +1131,23 @@ mod tests {
         assert_eq!(summarize_text("  hello \n  world  ", 20), "hello world");
         assert_eq!(summarize_text("abcdef", 4), "abcd…");
     }
+    #[test]
+    fn site_url_stays_unconfigured_without_explicit_or_api_config() {
+        assert_eq!(resolve_site(None, "", None).unwrap(), None);
+        assert_eq!(resolve_site(Some(""), "https://hub.example.com", None).unwrap(), None);
+        assert_eq!(
+            resolve_site(None, "https://hub.example.com", None).unwrap().unwrap().as_str(),
+            "https://hub.example.com/"
+        );
+        let api = Url::parse("https://api.example.com/").unwrap();
+        assert_eq!(
+            resolve_site(None, "", Some(&api)).unwrap().unwrap().as_str(),
+            "https://example.com/"
+        );
+        let non_api = Url::parse("https://selfhosted.example.com/").unwrap();
+        assert_eq!(resolve_site(None, "", Some(&non_api)).unwrap(), None);
+    }
+
     #[test]
     fn fixed_link_builds_canonical_version_url() {
         let origin = Url::parse("https://motionharness.top/").unwrap();

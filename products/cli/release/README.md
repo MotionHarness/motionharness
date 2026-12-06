@@ -3,7 +3,7 @@
 Supported targets are macOS arm64 (Apple Silicon), macOS x64 (Intel), Windows 10/11 x64, and Ubuntu 24.04 x64 or arm64. The destination environment
 provides Node.js 22.15+ and Chrome/Chromium. pnpm 10 or later is needed only when
 installing project dependencies. The executable contains the Rust daemon
-and embeds Studio, Core and transient Builder tooling. macOS and Windows also embed standalone LGPL FFmpeg/ffprobe.
+and embeds Studio, Core and transient Builder tooling. macOS and Windows also embed standalone GPL FFmpeg/ffprobe (GPL-2.0-or-later with libx264 and libx265).
 Linux uses FFmpeg/ffprobe on PATH. CDP uses chromiumoxide.
 
 Builds have no default service addresses. Set `MH_TELEMETRY_ENDPOINT` to an

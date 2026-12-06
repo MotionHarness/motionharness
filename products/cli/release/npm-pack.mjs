@@ -33,7 +33,8 @@ function normalizePublishRegistry(value = DEFAULT_PUBLIC_REGISTRY) {
 export async function packNpmRelease(output, { platforms: platformIds, registry } = {}) {
   output = resolve(output);
   const targetRegistry = normalizePublishRegistry(registry);
-  const notices = await releaseNoticeFiles(workspace);
+  const cliRoot = join(workspace, 'products/cli');
+  const notices = await releaseNoticeFiles(cliRoot);
   const { version } = await assertPublishedPackageVersions(workspace);
   const report = await json(join(output, 'build-report.json'));
   const source = await json(new URL('../package.json', import.meta.url));
@@ -52,6 +53,10 @@ export async function packNpmRelease(output, { platforms: platformIds, registry 
   const artifacts = [];
   try {
     const shared = { version: source.version, license: source.license, type: 'module', engines: source.engines,
+      author: 'MotionHarness contributors',
+      homepage: 'https://github.com/MotionHarness/motionharness#readme',
+      bugs: { url: 'https://github.com/MotionHarness/motionharness/issues' },
+      keywords: ['motion-graphics', 'animation', 'video', 'cli', 'motionharness'],
       repository: { type: 'git', url: repositoryUrl, directory: 'products/cli' },
       publishConfig: { access: 'public', registry: targetRegistry } };
     const platformName = platforms[`${platform.os}-${platform.cpu}`];
@@ -67,7 +72,7 @@ export async function packNpmRelease(output, { platforms: platformIds, registry 
     for (const [index, manifest] of manifests.entries()) {
       const root = join(stage, String(index)); await mkdir(join(root, 'bin'), { recursive: true });
       await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
-      for (const name of notices) await cp(join(name === 'LICENSE' ? join(workspace, 'products/cli') : workspace, name), join(root, name));
+      for (const name of notices) await cp(join(cliRoot, name), join(root, name));
       await cp(new URL('./npm-README.md', import.meta.url), join(root, 'README.md'));
       const program = index===0?`bin/${platform.binary}`:'bin/mh';
       await cp(index === 0 ? binary : new URL('./npm-entry.mjs', import.meta.url), join(root, program));

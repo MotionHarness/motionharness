@@ -7,7 +7,11 @@
   "description": "Internal MotionHarness Studio for React compositions",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "sideEffects": ["./dist/studio.css", "./dist/view.css", "./dist/template-community.css"],
+  "sideEffects": [
+    "./dist/studio.css",
+    "./dist/view.css",
+    "./dist/template-community.css"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -75,7 +79,6 @@
   },
   "files": [
     "dist",
-    "editor.css",
     "README.md",
     "LICENSE",
     "NOTICE",
@@ -120,5 +123,10 @@
     "type": "git",
     "url": "git+https://github.com/MotionHarness/motionharness.git",
     "directory": "packages/studio"
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
   }
 }

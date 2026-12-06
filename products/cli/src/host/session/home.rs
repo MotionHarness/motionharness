@@ -323,9 +323,9 @@ impl Manager {
         let mut output = match action {
             "state" => {
                 #[cfg(feature = "auth")]
-                let site = crate::hub::site()?.to_string();
+                let site = crate::hub::configured_site()?.map(|url| url.to_string()).unwrap_or_default();
                 #[cfg(not(feature = "auth"))]
-                let site = "https://motionharness.top/".to_owned();
+                let site = String::new();
                 #[cfg(feature = "auth")]
                 let api = crate::auth::configured_server(None).ok().map(|url|url.origin().ascii_serialization());
                 #[cfg(not(feature = "auth"))]

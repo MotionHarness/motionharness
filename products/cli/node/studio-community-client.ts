@@ -75,7 +75,8 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
 export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}: {
   request: HomeRequest; scopeNow(): AccountScope; site: string; apiOrigin?: string;
 }): StudioCommunityClient {
-  const siteOrigin = new URL(site).origin;
+  let siteOrigin = '';
+  try { siteOrigin = site ? new URL(site).origin : ''; } catch { siteOrigin = ''; }
   const allowLoopback = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(siteOrigin);
   function url(value: unknown, external = false): string {
     const raw = text(value, external ? 2048 : 8192);

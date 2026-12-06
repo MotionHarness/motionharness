@@ -1,4 +1,4 @@
-/** Copy for the CLI product's public invitation dialog, also used by the website. */
+/** Copy for the public community invitation dialog. */
 export const communityMessages = {
  '复制群聊二维码图片':'Copy group QR image',
  '复制二维码图片':'Copy QR image',

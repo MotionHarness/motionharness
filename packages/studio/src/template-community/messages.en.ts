@@ -1,5 +1,4 @@
 export default {
-  '核心模板创作者申请': 'Apply to be a core template creator',
   '重新开始体验可更新播放控件的语言。': 'Restart the preview to update the playback language.',
   '在此播放、暂停或定位。想修改这个模板，可以复制给 Agent。': 'Play, pause, or seek here. To make changes, copy the template instructions for your agent.',
   '登录服务暂未开放，请稍后再试。': 'Sign-in is not available yet. Please try again later.',

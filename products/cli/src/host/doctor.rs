@@ -211,16 +211,29 @@ fn loopback() -> Value {
     }
 }
 
-fn online(host: &'static str) -> Value {
+#[cfg(feature = "auth")]
+fn online(host: &str) -> Value {
     use std::net::ToSocketAddrs;
+    let host_owned = host.to_owned();
     let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || { let _ = sender.send((host, 443).to_socket_addrs().map(|mut addresses| addresses.next().is_some())); });
+    std::thread::spawn(move || { let _ = sender.send((host_owned.as_str(), 443).to_socket_addrs().map(|mut addresses| addresses.next().is_some())); });
     match receiver.recv_timeout(Duration::from_secs(3)) {
         Ok(Ok(true)) => json!({"ok":true,"host":host}),
         Ok(Ok(false)) => json!({"ok":false,"host":host,"error":"No address"}),
         Ok(Err(error)) => json!({"ok":false,"host":host,"error":error.to_string()}),
         Err(_) => json!({"ok":false,"host":host,"error":"DNS lookup timed out"}),
     }
+}
+
+fn online_probe() -> Value {
+    #[cfg(feature = "auth")]
+    if let Some(host) = crate::auth::configured_server(None)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+    {
+        return online(&host);
+    }
+    json!({"configured":false})
 }
 
 fn daemon() -> Value {
@@ -346,7 +359,13 @@ fn capabilities(assessment: &Assessment, value: &Value) -> Value {
     let preview = [&base[..], &["state.daemon", "network.loopback", "network.daemon", "browser"]].concat();
     let mut export = capability(&[&preview[..], &["export.mp4"]].concat());
     export["formats"] = value["exportCapabilities"]["formats"].clone();
-    let online = if value["network"]["online"]["ok"] == true { "ready" } else { "blocked" };
+    let online = if value["network"]["online"]["ok"] == true {
+        "ready"
+    } else if value["network"]["online"]["configured"] == false {
+        "unconfigured"
+    } else {
+        "blocked"
+    };
     json!({
         "projects": capability(&base),
         "preview": capability(&preview),
@@ -437,7 +456,7 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
         // The DevTools connection itself needs loopback.
         value["browser"]["launch"] = if loopback["ok"] == true { runtime.block_on(browser_launch()) } else { json!({"skipped":"network.loopback"}) };
     }
-    value["network"] = json!({"loopback":loopback,"daemon":daemon(),"online":online("api.motionharness.top")});
+    value["network"] = json!({"loopback":loopback,"daemon":daemon(),"online":online_probe()});
     value["sandbox"] = json!(sandbox);
     value["state"] = json!(state);
     value["cli"] = json!({"version":env!("CARGO_PKG_VERSION"),"executable":std::env::current_exe()?});
@@ -516,7 +535,7 @@ mod tests {
         json!({"installOk":true,"environment":{"node":"24.0.0"},"browser":{"executable":"/chrome","launch":{"ok":true}},
             "exportCapabilities":{"mp4":true,"formats":["png","mp4"]},
             "state":[{"purpose":"daemon","source":"default","writable":true}],
-            "network":{"loopback":{"ok":true},"daemon":{"running":false},"online":{"ok":true,"host":"api.motionharness.top"}}})
+            "network":{"loopback":{"ok":true},"daemon":{"running":false},"online":{"ok":true,"host":"api.example.com"}}})
     }
     fn judge(value: &Value, sandbox: &crate::sandbox::Detection) -> (&'static str, Value, Value) {
         let assessment = assess(value, sandbox);
@@ -586,7 +605,7 @@ mod tests {
         let mut value = healthy();
         value["exportCapabilities"] = json!({"mp4":false,"mp4Issue":"MP4 export requires FFmpeg with an H.264 encoder"});
         value["state"].as_array_mut().unwrap().push(json!({"purpose":"auth","writable":false,"denied":true,"error":"denied","affects":"mh auth login"}));
-        value["network"]["online"] = json!({"ok":false,"host":"api.motionharness.top","error":"lookup failed"});
+        value["network"]["online"] = json!({"ok":false,"host":"api.example.com","error":"lookup failed"});
         let assessment = assess(&value, &crate::sandbox::Detection::default());
         assert!(assessment.install.is_empty() && assessment.blocked.is_empty());
         let ids = assessment.warnings.iter().map(|warning| warning["id"].as_str().unwrap()).collect::<Vec<_>>();
@@ -596,5 +615,16 @@ mod tests {
         let fallback = assess(&value, &crate::sandbox::Detection::default());
         let mp4_warning = fallback.warnings.iter().find(|warning| warning["id"] == "export.mp4").unwrap();
         assert!(mp4_warning["message"].as_str().unwrap().contains("H.264 MP4 export is unavailable (MP4 falls back to H.265/HEVC)"));
+    }
+
+    #[test]
+    fn unconfigured_online_service_produces_no_warning_and_reports_unconfigured() {
+        let mut value = healthy();
+        value["network"]["online"] = json!({"configured":false});
+        let assessment = assess(&value, &crate::sandbox::Detection::default());
+        assert!(assessment.warnings.is_empty());
+        let (status, caps, _) = judge(&value, &crate::sandbox::Detection::default());
+        assert_eq!(status, "ready");
+        assert_eq!(caps["online"]["status"], "unconfigured");
     }
 }

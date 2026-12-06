@@ -56,7 +56,7 @@ Studio 可生成当前帧或最多 1 秒片段检查效果；它们使用同一�
 单帧效果预览保留所选透明设置；动图按对应格式预览，PNG 序列用 APNG，WAV 可以试听。ProRes 片段预览仍为不透明 MP4。
 MP4 保留 sRGB 明暗曲线，使用 BT.709 YUV 矩阵与视频范围，并同步写入码流和容器颜色标记。ProRes 需要 FFmpeg 7 或更新版；macOS 使用 Apple VideoToolbox 编码器，其他宿主使用 `prores_ks`，保留音频为 PCM，
 从浏览器 sRGB 画面转换为 Rec.709 并写入颜色标记。浏览器捕获源仍是 8-bit RGBA，
-高规格容器不会增加原始画面的精度。正式 CLI 已内置独立的 LGPL FFmpeg 和 ffprobe，首次运行自动解包，无需额外安装。
+高规格容器不会增加原始画面的精度。正式 CLI 在 macOS 和 Windows 上已内置独立的 GPL FFmpeg 和 ffprobe（GPL-2.0-or-later，含 libx264/libx265），首次运行自动解包，无需额外安装。
 可在启动宿主前用 `MH_FFMPEG`／`MH_FFPROBE` 指定兼容的外部程序；开发宿主也可使用 PATH。
 对应源码、许可和重建脚本位于 `mh doctor` 报告的资源目录下 `licenses/media`。
 本机 Studio 仅在编码器能力检查通过后显示 ProRes 选项。

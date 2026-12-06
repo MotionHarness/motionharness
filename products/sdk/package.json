@@ -133,5 +133,18 @@
       "three",
       "@react-three/fiber"
     ]
-  }
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  },
+  "keywords": [
+    "motion-graphics",
+    "animation",
+    "react",
+    "video",
+    "sdk",
+    "motionharness"
+  ]
 }

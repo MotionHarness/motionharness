@@ -44,5 +44,17 @@
     "@types/node": "22.19.19",
     "@types/proper-lockfile": "4.1.4",
     "typescript": "5.9.3"
-  }
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  },
+  "keywords": [
+    "davinci-resolve",
+    "motion-graphics",
+    "openfx",
+    "bridge",
+    "motionharness"
+  ]
 }

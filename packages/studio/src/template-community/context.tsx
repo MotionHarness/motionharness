@@ -20,6 +20,7 @@ export interface CommunityOptions {
   renderLogin?: (returnTo: string) => ReactNode;
   requestLogin?: () => void;
   createLocal?: (intent: LocalTemplateIntent) => void;
+  headingAction?: ReactNode;
 }
 
 const context = createContext<CommunityOptions | null>(null);

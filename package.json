@@ -112,5 +112,10 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MotionHarness/motionharness.git"
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
   }
 }

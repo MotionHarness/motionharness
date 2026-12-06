@@ -439,7 +439,7 @@ export function CloudReview({
     }
   };
 
-  const cloudProjectsUrl = new URL('/projects/', site).href;
+  const cloudProjectsUrl = site ? new URL('/projects/', site).href : '';
 
   if (!draftId) return <section className="home-stack cloud-review-workspace">
     <header className="hub-heading">
@@ -491,7 +491,7 @@ export function CloudReview({
           ) : (
             <div className="cloud-projects-grid">
               {cloudProjects.map(item => {
-                const projectUrl = item.url || new URL(`/projects/${encodeURIComponent(item.id)}/`, site).href;
+                const projectUrl = item.url || (site ? new URL(`/projects/${encodeURIComponent(item.id)}/`, site).href : '');
                 const confirming = confirmDeleteId === item.id;
                 const deleting = deletingProjectId === item.id;
                 return <CornerFrame key={item.id} asChild tone="neutral" surface>
@@ -503,11 +503,11 @@ export function CloudReview({
                         {item.share?.passwordProtected && <span className="cloud-lock-badge"><Lock size={11}/>{copy('需密码', 'Password')}</span>}
                       </div>
                       <div className="home-actions">
-                        <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+                        {projectUrl && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
                           <a href={projectUrl} target="_blank" rel="noopener noreferrer">
                             <ExternalLink size={14}/>{copy('在线审阅', 'Open review')}
                           </a>
-                        </Button>
+                        </Button>}
                         <Button
                           data-telemetry-id="studio.home.cloud.delete-project"
                           variant="ghost"
@@ -743,11 +743,11 @@ export function CloudReview({
             )}
           </strong>
         </div>
-        <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
+        {(status?.project?.url || cloudProjectsUrl) && <Button data-telemetry-id="studio.home.cloud.open-online" variant="outline" size="sm" asChild>
           <a href={status?.project?.url || cloudProjectsUrl} target="_blank" rel="noopener noreferrer">
             <ExternalLink size={14}/>{copy('在线审阅页', 'Open online review')}
           </a>
-        </Button>
+        </Button>}
       </div>
     </CornerFrame>}
 

@@ -1,4 +1,4 @@
-import {ArrowRight, ArrowUpRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from 'lucide-react';
+import {ArrowRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
@@ -73,14 +73,6 @@ export function PageHeading({title, description, action}: {title: ReactNode; des
   return <header className="hub-heading"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{action}</header>;
 }
 
-export function CoreCreatorApplicationLink() {
-  const {t} = useCommunity();
-  return <Button variant="secondary" data-telemetry-id="studio.community.apply-core-creator" asChild><a className="hub-button" target="_blank" rel="noopener noreferrer"
-    href="https://ecnm69st746d.feishu.cn/share/base/form/shrcnPfKRgKSP0gy8clsnizlOVg">
-    {t('核心模板创作者申请')}<ArrowUpRight size={15} aria-hidden="true"/>
-  </a></Button>;
-}
-
 export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
   const {t, href} = useCommunity();
   return <CornerFrame asChild tone="neutral">
@@ -105,9 +97,9 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
   </CornerFrame>;
 }
 /** The Motion Hub heading shared by the catalog and the favourites. */
-export function CommunityHeading() {
-  const {t} = useCommunity();
-  return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={<CoreCreatorApplicationLink/>}/>;
+export function CommunityHeading({action}: {action?: ReactNode} = {}) {
+  const {t, headingAction} = useCommunity();
+  return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={action ?? headingAction}/>;
 }
 
 type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};
