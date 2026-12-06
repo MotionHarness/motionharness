@@ -2,7 +2,7 @@
 
 The source files in this directory reproduce the existing Studio artwork.
 They are maintained in this repository; generating Studio's brand module and
-texture CSS does not require a website checkout, installed fonts or image tools.
+texture CSS does not require external asset checkouts, installed fonts or image tools.
 
 ```sh
 node packages/studio/scripts/build-brand.mjs
@@ -15,12 +15,12 @@ geometric Latin wordmark outlines, placement and animation guides.
 artwork. `motion-hub-wordmark.svg` is the vector wordmark for Motion Hub. See
 the font attribution and trademark notice below.
 
-The four WebP texture files are the exact downsampled image bytes previously
-embedded in Studio CSS. They originate from generated texture assets for the
-MotionHarness introduction prototype: light stone, dark rock, grunge and sun.
-The source artwork records describe these as generated assets, not downloaded
-stock photographs. The generator embeds these approved bytes without resizing
-or re-encoding; they are the maintained inputs for Studio.
+The four WebP texture files (`textures/stone.webp`, `textures/rock.webp`,
+`textures/grunge.webp`, and `textures/sun.webp`) are MotionHarness-authored
+generated texture assets (light stone, dark rock, grunge, and sun), not
+third-party stock photographs. They are maintained directly in this repository
+under the package's `GPL-3.0-only` license; `scripts/build-brand.mjs` embeds
+these bytes into `src/styles/textures.css` without resizing or re-encoding.
 
 ## Chinese lettering
 
