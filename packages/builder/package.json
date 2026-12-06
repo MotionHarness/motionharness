@@ -28,16 +28,16 @@
   "dependencies": {
     "@motionharness/sdk": "workspace:*",
     "@motionharness/project-format": "workspace:*",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "@types/three": "0.180.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
     "@motionharness/core": "workspace:*",
-    "postcss": "8.5.26",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "three": "0.180.0",
+    "postcss": "8.5.34",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
     "typescript": "5.9.3",
-    "vite": "8.2.2"
+    "vite": "8.4.1"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

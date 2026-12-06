@@ -82,12 +82,12 @@
     "prepack": "pnpm run build"
   },
   "peerDependencies": {
-    "@react-three/fiber": "9.8.1",
+    "@react-three/fiber": "9.8.2",
     "@types/react": ">=19 <20",
-    "@types/three": "0.180.0",
+    "@types/three": "0.187.0",
     "react": ">=19 <20",
     "react-dom": ">=19 <19.4",
-    "three": "0.180.0"
+    "three": "0.187.0"
   },
   "peerDependenciesMeta": {
     "@types/react": {
@@ -110,12 +110,12 @@
     "node": ">=22.15.0"
   },
   "devDependencies": {
-    "@react-three/fiber": "9.8.1",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "@types/three": "0.180.0",
-    "react-dom": "19.2.8",
-    "three": "0.180.0",
+    "@react-three/fiber": "9.8.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
     "typescript": "5.9.3"
   },
   "packageManager": "pnpm@10.33.0",
@@ -125,7 +125,7 @@
   },
   "main": "./dist/index.js",
   "dependencies": {
-    "@webgpu/types": "0.1.72",
+    "@webgpu/types": "0.1.74",
     "its-fine": "2.1.1"
   },
   "mhOptionalEntries": {

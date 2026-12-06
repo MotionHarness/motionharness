@@ -185,19 +185,19 @@
   },
   "dependencies": {
     "@motionharness/sdk": "workspace:*",
-    "@noble/hashes": "2.0.1",
+    "@noble/hashes": "2.4.0",
     "@soundtouchjs/core": "2.1.1",
-    "mediabunny": "1.60.0",
+    "mediabunny": "1.66.5",
     "@motionharness/project-format": "workspace:*"
   },
   "devDependencies": {
-    "@testing-library/react": "16.3.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "22.19.19",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "jsdom": "26.1.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "vitest": "4.1.11"
   },
