@@ -201,12 +201,17 @@ fn entry() -> Result<PathBuf> {
     )?;
     Ok(path)
 }
+fn is_supported_platform(os: &str, arch: &str, env: &str) -> bool {
+    match os {
+        "macos" => matches!(arch, "aarch64" | "x86_64"),
+        "windows" => arch == "x86_64",
+        "linux" => matches!(arch, "x86_64" | "aarch64") && env == "gnu",
+        _ => false,
+    }
+}
 pub fn resolve_binary(package_json: &Path) -> Result<PathBuf> {
-    if !cfg!(any(
-        all(target_os = "macos", any(target_arch = "aarch64", target_arch = "x86_64")),
-        all(windows, target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")
-    )) {
+    let target_env = if cfg!(target_env = "gnu") { "gnu" } else { "" };
+    if !is_supported_platform(std::env::consts::OS, std::env::consts::ARCH, target_env) {
         bail!("This platform is not supported by MotionHarness");
     }
     let entry = files::json(package_json)?;
@@ -758,5 +763,25 @@ mod tests {
         );
         assert!(options(&["update", "--timeout-seconds", "0"].map(str::to_owned)).is_err());
         Ok(())
+    }
+    #[test]
+    fn supported_platforms_include_linux_arm64() {
+        for (os, arch, env) in [
+            ("macos", "aarch64", ""),
+            ("macos", "x86_64", ""),
+            ("windows", "x86_64", ""),
+            ("linux", "x86_64", "gnu"),
+            ("linux", "aarch64", "gnu"),
+        ] {
+            assert!(is_supported_platform(os, arch, env), "{os}-{arch}-{env}");
+        }
+        for (os, arch, env) in [
+            ("linux", "aarch64", "musl"),
+            ("linux", "x86_64", ""),
+            ("windows", "aarch64", ""),
+            ("freebsd", "x86_64", ""),
+        ] {
+            assert!(!is_supported_platform(os, arch, env), "{os}-{arch}-{env}");
+        }
     }
 }

@@ -27,7 +27,7 @@ mh bridge davinci uninstall
 
 修复或升级时，未重新指定工作目录便继续使用原目录。入口文件先完整暂存，再与组件激活记录一同登记；中断后重新安装会核对并恢复，外部修改保留且明确报错。损坏的组件版本会保留到组件目录内的 `quarantine`，再从已核对的安装包重建；不会删除源工程、关联记录或用户修改。
 
-组件需 Node.js 22.18+、Resolve Studio 的本机外部脚本访问，以及 FFmpeg/ffprobe；透明 ProRes 导出需要 FFmpeg 7 或更新版本。MotionHarness 启动桥接时传入内置工具路径；独立运行此组件时可用 `MH_FFMPEG`、`MH_FFPROBE` 指定已有可执行文件。安装和 `doctor` 不把依赖存在等同于实机验收通过。
+组件需 Node.js 22.15+、Resolve Studio 的本机外部脚本访问，以及 FFmpeg/ffprobe；透明 ProRes 导出需要 FFmpeg 7 或更新版本。MotionHarness 启动桥接时传入内置工具路径；独立运行此组件时可用 `MH_FFMPEG`、`MH_FFPROBE` 指定已有可执行文件。安装和 `doctor` 不把依赖存在等同于实机验收通过。
 
 安装器只保存已解析的 Node、pnpm、FFmpeg、ffprobe 位置，供达芬奇菜单与后台进程启动时使用；不会复制终端中的凭据或完整环境。移动这些工具后重新运行安装命令修复。通过 MotionHarness 使用时，缺少内置工具应修复应用安装；独立运行组件时应指定兼容的工具，然后运行 `doctor` 检查。
 

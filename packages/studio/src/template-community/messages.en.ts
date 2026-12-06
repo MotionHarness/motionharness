@@ -37,8 +37,6 @@ export default {
   "我的收藏": "My favorites",
   "外部来源链接": "External source link",
   "收藏已满。请移除一个模板后再试。": "Your favorites list is full. Remove a template and try again.",
-  "请输入不含登录凭据的公开 HTTPS 链接，或留空。": "Enter a public HTTPS link without credentials, or leave the field blank.",
-  "外部链接由运营配置。投稿资料已保留，请重试。": "External links are managed by template administrators. Your submission details are saved. Please try again.",
   '登录后继续': 'Sign in to continue',
   '登录你的 MotionHarness 账户以继续操作。': 'Sign in to your MotionHarness account to continue.',
   '关闭': 'Close',

@@ -1088,7 +1088,7 @@ mod tests {
         std::io::copy(&mut fs::File::open(source)?, archive.as_file_mut())?;
         Ok(archive)
     }
-    fn site() -> Url { Url::parse("https://motionharness.top/").unwrap() }
+    fn site() -> Url { Url::parse("https://cloud.example.com/").unwrap() }
     fn build(state: &str, number: u64) -> Value {
         json!({"id":BUILD,"projectId":PROJECT,"number":number,"state":state,"closedComments":2,"job":{"state":"running","phase":"build","attempt":1,"retryable":false}})
     }
@@ -1097,11 +1097,11 @@ mod tests {
     fn link_round_trips_and_omits_empty_fields() {
         let directory = tempfile::tempdir().unwrap();
         assert!(Link::read(directory.path()).unwrap().is_none());
-        let link = Link { server: "https://api.motionharness.top".into(), project_id: Some(PROJECT.into()), last_build_number: Some(4),
+        let link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), last_build_number: Some(4),
             last_source_sha256: Some("a".repeat(64)), ..Link::default() };
         link.save(directory.path()).unwrap();
         let saved = files::json(&directory.path().join(LINK_FILE)).unwrap();
-        assert_eq!(saved, json!({"server":"https://api.motionharness.top","projectId":PROJECT,"lastBuildNumber":4,"lastSourceSha256":"a".repeat(64)}));
+        assert_eq!(saved, json!({"server":"https://api.example.com","projectId":PROJECT,"lastBuildNumber":4,"lastSourceSha256":"a".repeat(64)}));
         assert_eq!(Link::read(directory.path()).unwrap(), Some(link));
         fs::write(directory.path().join(LINK_FILE), b"{").unwrap();
         assert!(format!("{:#}", Link::read(directory.path()).unwrap_err()).contains("Delete it"));
@@ -1214,7 +1214,7 @@ mod tests {
     fn push_returns_early_for_unchanged_source() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"same");
-        let mut link = Link { server: "https://api.motionharness.top".into(), project_id: Some(PROJECT.into()), last_build_number: Some(3),
+        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), last_build_number: Some(3),
             last_source_sha256: Some(source.sha256.clone()), ..Link::default() };
         let site = site();
         let project = Project { root: directory.path(), title: "Demo", project_type: "standard", site: &site };
@@ -1244,7 +1244,7 @@ mod tests {
     fn first_push_creates_uploads_completes_and_records_the_build() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"project bytes");
-        let mut link = Link { server: "https://api.motionharness.top".into(), ..Link::default() };
+        let mut link = Link { server: "https://api.example.com".into(), ..Link::default() };
         let site = site();
         let project = Project { root: directory.path(), title: "Demo", project_type: "pro", site: &site };
         let api = Mock::new(|method, path, body, count| Ok(match (method, path) {
@@ -1252,7 +1252,7 @@ mod tests {
                 assert_eq!(body.unwrap(), &json!({"title":"Demo","projectType":"pro"}));
                 json!({"id":PROJECT})
             }
-            ("POST", "projects/R9ipT3mn/builds") => json!({"build":build("uploading", 1),"upload":{"method":"PUT","url":"https://cos.example/x","expiresAt":9,"maxBytes":100,"headers":{}}}),
+            ("POST", "projects/R9ipT3mn/builds") => json!({"build":build("uploading", 1),"upload":{"method":"PUT","url":"https://uploads.example.com/x","expiresAt":9,"maxBytes":100,"headers":{}}}),
             ("POST", "projects/builds/qXD96Wq4/complete") => build("processing", 1),
             ("GET", "projects/builds/qXD96Wq4") => build(if count == 0 { "processing" } else { "succeeded" }, 1),
             _ => unreachable!("{method} {path}"),
@@ -1261,7 +1261,7 @@ mod tests {
         let result = push_with(&api, &project, &mut link, &source, &notes, FAST, source_archive).unwrap();
         assert_eq!(result["status"], "succeeded");
         assert_eq!(result["closedComments"], 2);
-        assert_eq!(result["project"]["url"], "https://motionharness.top/projects/R9ipT3mn/");
+        assert_eq!(result["project"]["url"], "https://cloud.example.com/projects/R9ipT3mn/");
         assert_eq!(*api.uploads.borrow(), vec![source.bytes]);
         let calls = api.calls.borrow();
         assert!(calls[0].3.is_some(), "project creation is idempotent");
@@ -1278,7 +1278,7 @@ mod tests {
     fn failed_builds_keep_markers_report_diagnostics_and_allow_a_fresh_retry() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"pro project");
-        let mut link = Link { server: "https://api.motionharness.top".into(), project_id: Some(PROJECT.into()), last_build_number: Some(1),
+        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), last_build_number: Some(1),
             last_source_sha256: Some("0".repeat(64)), ..Link::default() };
         let site = site();
         let project = Project { root: directory.path(), title: "Demo", project_type: "pro", site: &site };
@@ -1303,7 +1303,7 @@ mod tests {
     fn interrupted_builds_resume_with_the_same_key() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"slow");
-        let mut link = Link { server: "https://api.motionharness.top".into(), project_id: Some(PROJECT.into()), ..Link::default() };
+        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), ..Link::default() };
         let site = site();
         let project = Project { root: directory.path(), title: "Demo", project_type: "standard", site: &site };
         let api = Mock::new(|method, path, _, _| Ok(match (method, path) {
@@ -1324,7 +1324,7 @@ mod tests {
     fn errors_carry_a_next_step() {
         let error = hinted(hub::failure("project_limit", "limit", 429), &site());
         let failure = error.downcast_ref::<hub::Failure>().unwrap();
-        assert!(failure.next.as_deref().unwrap().contains("https://motionharness.top/projects/"));
+        assert!(failure.next.as_deref().unwrap().contains("https://cloud.example.com/projects/"));
         let login = hinted(hub::failure("invalid_token", "x", 401), &site());
         assert!(login.downcast_ref::<hub::Failure>().unwrap().next.as_deref().unwrap().contains("mh auth login"));
         assert!(hinted(anyhow::anyhow!("other"), &site()).downcast_ref::<hub::Failure>().is_none());

@@ -3,7 +3,7 @@ import type { ProjectType } from '@motionharness/studio/template-community';
 
 export type Copy = (zh: string, en: string) => string;
 
-export type Account = {accountId: string; name?: string; externalSourceLinksAllowed?: boolean};
+export type Account = {accountId: string; name?: string};
 export type Auth = {status: 'signed_out' | 'signed_in' | 'authorization_pending'; user?: {id:string; displayName?:string|null; username?:string|null; avatarUrl?:string|null}; verificationUri?:string; verificationUriComplete?:string; userCode?:string; expiresAt?:number; interval?:number; browserOpened?:boolean; authorizationEpoch?:string|number; credential?:{id?:string}};
 export type AccountScope = {accountId?: string; credentialId?:string; generation: number};
 export function updateAccountScope(scope: AccountScope, previous: Auth | undefined, next: Auth | undefined): AccountScope {
@@ -119,8 +119,6 @@ const codedErrors: Record<string, [string, string]> = {
   rate_limited: ['操作过于频繁，请稍后再试。', 'Too many requests. Try again later.'],
   submission_limit: ['进行中的投稿已达上限。请等待已有投稿处理完成后再试。', 'You reached the limit of active submissions. Wait for one to finish, then try again.'],
   daily_upload_limit: ['今日上传量已达上限，请明天再试。', 'You reached today’s upload limit. Try again tomorrow.'],
-  external_source_links_disabled: ['外部链接由运营在投稿后设置，请清空该项后重试。', 'External links are set by the operators after submission. Clear the field and retry.'],
-  invalid_external_source_url: ['请输入不含登录凭据的公开 HTTPS 链接，或留空。', 'Enter a public HTTPS link without credentials, or leave it blank.'],
   invalid_purpose: ['请选择支持的模板用途。', 'Choose a supported template purpose.'],
   invalid_styles: ['请选择 1 到 3 个支持的模板风格。', 'Choose one to three supported template styles.'],
   invalid_title: ['模板标题无效，请修改后重试。', 'The template title is invalid. Edit it and retry.'],

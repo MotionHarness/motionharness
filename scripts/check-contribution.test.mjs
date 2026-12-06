@@ -303,8 +303,24 @@ test('fork workflow checks the merge tree with pinned tools and read-only permis
       existing.find(step => step.uses?.startsWith(`actions/${name}@`)).uses);
   }
   assert.equal(steps.find(step => step.uses?.startsWith('actions/setup-node@')).with['node-version'], '22.15.0');
-  assert(steps.filter(step => step.uses).every(step => /@[a-f0-9]{40}$/.test(step.uses)));
-  assert(steps.filter(step => step.run).every(step => !step.run.includes('${{')));
+  assert(workflow.jobs['platform-plan'] && workflow.jobs['macos-check'] && workflow.jobs['windows-check']);
+  assert.equal(workflow.jobs['macos-check'].needs, 'platform-plan');
+  assert.equal(workflow.jobs['windows-check'].needs, 'platform-plan');
+  for (const [jobName, current] of Object.entries(workflow.jobs)) {
+    const jobSteps = current.steps ?? [];
+    assert(jobSteps.filter(step => step.uses).every(step => /@[a-f0-9]{40}$/.test(step.uses)), `${jobName}: unpinned action`);
+    assert(jobSteps.filter(step => step.run).every(step => !step.run.includes('${{')), `${jobName}: expression in run`);
+    for (const step of jobSteps.filter(step => step.uses?.startsWith('actions/checkout@'))) {
+      assert.equal(step.with?.['persist-credentials'], false, `${jobName}: checkout must disable persist-credentials`);
+    }
+  }
+  for (const file of ['.github/workflows/release.yml', '.github/workflows/media-cache.yml']) {
+    for (const [jobName, current] of Object.entries(yamlDocument(file).jobs)) {
+      for (const step of (current.steps ?? []).filter(step => step.uses?.startsWith('actions/checkout@'))) {
+        assert.equal(step.with?.['persist-credentials'], false, `${file} ${jobName}: checkout must disable persist-credentials`);
+      }
+    }
+  }
   const source = readFileSync(join(root, '.github/workflows/contributions.yml'), 'utf8');
   assert.doesNotMatch(source, /secrets\.|pull_request_target|publish|deploy/);
   assert(source.includes(readJson(join(root, 'package.json')).packageManager));
@@ -365,7 +381,11 @@ function checkRelativeLinks(source, markdown) {
   }
 }
 
-test('contributor entry documents link only to existing relative targets', () => {
-  for (const path of ['CONTRIBUTING.md', 'SECURITY.md', 'README.md', 'README.zh-CN.md', 'AGENTS.md']) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
+test('repository markdown documents link only to existing relative targets', () => {
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  assert(tracked.includes('README.md') && tracked.includes('SECURITY.md') && tracked.length >= 10);
+  for (const path of tracked) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
   assert.throws(() => checkRelativeLinks('README.md', '[missing](does-not-exist.md)'), /missing link/);
 });

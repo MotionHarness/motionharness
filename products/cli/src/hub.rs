@@ -1102,7 +1102,7 @@ mod tests {
     use super::*;
     #[test]
     fn upload_grants_require_tls_outside_loopback() {
-        assert!(upload_url("https://bucket.cos.ap-shanghai.myqcloud.com/staging/x?sign=1").is_ok());
+        assert!(upload_url("https://uploads.example.com/staging/x?sign=1").is_ok());
         assert!(upload_url("http://localhost:8787/v1/hub/uploads/abc").is_ok());
         assert!(upload_url("http://127.0.0.1:8787/v1/hub/uploads/abc").is_ok());
         assert!(upload_url("http://example.com/upload").is_err());
@@ -1112,7 +1112,7 @@ mod tests {
     #[test]
     fn submission_ids_cannot_escape_the_route() {
         assert!(submission_path("R9ipT3mn").is_ok());
-        for id in ["", "../reviews", "a/b", "a?b", "a%2fb", "6f1c2a4e-0d7b-4c11-9a9e-1b2c3d4e5f60", "12345678", "abcd0efg"] {
+        for id in ["", "../other", "a/b", "a?b", "a%2fb", "6f1c2a4e-0d7b-4c11-9a9e-1b2c3d4e5f60", "12345678", "abcd0efg"] {
             assert!(submission_path(id).is_err(), "{id}");
         }
     }
@@ -1150,9 +1150,9 @@ mod tests {
 
     #[test]
     fn fixed_link_builds_canonical_version_url() {
-        let origin = Url::parse("https://motionharness.top/").unwrap();
+        let origin = Url::parse("https://hub.example.com/").unwrap();
         let link = fixed_link(&origin, "qXD96Wq4", "R9ipT3mn");
-        assert_eq!(link, "https://motionharness.top/templates/t/qXD96Wq4?version=R9ipT3mn");
+        assert_eq!(link, "https://hub.example.com/templates/t/qXD96Wq4?version=R9ipT3mn");
         assert_eq!(fixed_path(&link, &origin).unwrap(), "templates/qXD96Wq4/versions/R9ipT3mn");
     }
     #[test]

@@ -105,7 +105,7 @@ fn parse_command(command: &str, agent: &str) -> Option<(Program, bool)> {
 fn owned(agent: &str, command: &str, known: &[&str]) -> bool {
     !command.is_empty() && (known.contains(&command) || matches!(parse_command(command, agent),
         Some((Program::Path(path), _)) if path.file_name().and_then(|name| name.to_str()).is_some_and(|name|
-            matches!(name, "MotionHarness" | "MotionHarness.exe" | "MotionHarness-darwin-arm64" | "MotionHarness-darwin-x64" | "MotionHarness-linux-x64" | "mh-darwin-arm64"))))
+            matches!(name, "MotionHarness" | "MotionHarness.exe" | "MotionHarness-darwin-arm64" | "MotionHarness-darwin-x64" | "MotionHarness-linux-x64" | "MotionHarness-linux-arm64" | "mh-darwin-arm64"))))
 }
 
 /// Only remove MotionHarness commands; preserve other events, matchers and hooks.

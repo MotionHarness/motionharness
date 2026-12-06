@@ -132,7 +132,7 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"hub draft inspect", command:"publish", prefix:"inspect", fields:&["@"], about:"Check the actual size of the publication package" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, purpose, styles, template ID or external link" },
+    Spec { path:"hub draft metadata", command:"publish", prefix:"metadata", fields:&["@"], about:"Save draft title, description, license, attribution, purpose, styles or target template ID" },
     #[cfg(feature = "auth")]
     Spec { path:"hub draft preview", command:"publish", prefix:"preview", fields:&["@"], about:"Reopen the exact package and verify rendered frames" },
     #[cfg(feature = "auth")]

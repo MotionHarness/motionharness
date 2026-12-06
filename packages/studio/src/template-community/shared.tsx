@@ -19,8 +19,6 @@ const errors: Record<string, CommunityMessage> = {
   login_required: '登录已过期，请刷新页面后重新登录。',
   auth_not_configured: '登录服务暂未开放，请稍后再试。',
   public_name_required: '请在账户页设置公开作者名，然后继续投稿。',
-  external_source_links_disabled: '外部链接由运营配置。投稿资料已保留，请重试。',
-  invalid_external_source_url: '请输入不含登录凭据的公开 HTTPS 链接，或留空。',
   favorites_limit: '收藏已满。请移除一个模板后再试。',
   not_found: '此内容不存在或已停止公开。',
   template_withdrawn: '此内容不存在或已停止公开。',
