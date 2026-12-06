@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="292" height="180" viewBox="0 0 292 180" role="img" aria-labelledby="mh-title mh-description">
+  <title id="mh-title">MotionHarness — symbol</title>
+  <desc id="mh-description">Vector reconstruction of the supplied MotionHarness reference. Transparent background. All lettering is outlined. Symbol, wordmark and slogans are grouped separately. No embedded raster images or font files.</desc>
+  <defs>
+    <linearGradient id="mh-stroke-1" gradientUnits="userSpaceOnUse" x1="210" y1="184" x2="170" y2="320">
+      <stop offset="0" stop-color="#30312f"/><stop offset="0.55" stop-color="#222321"/><stop offset="1" stop-color="#111211"/>
+    </linearGradient>
+    <linearGradient id="mh-stroke-2" gradientUnits="userSpaceOnUse" x1="255" y1="199" x2="226" y2="320">
+      <stop offset="0" stop-color="#9a9996"/><stop offset="0.44" stop-color="#686966"/><stop offset="1" stop-color="#272927"/>
+    </linearGradient>
+    <linearGradient id="mh-stroke-3" gradientUnits="userSpaceOnUse" x1="312" y1="204" x2="277" y2="318">
+      <stop offset="0" stop-color="#aca9a2" stop-opacity="0"/>
+      <stop offset="0.2" stop-color="#aaa8a2" stop-opacity="0.12"/>
+      <stop offset="0.48" stop-color="#a5a49f" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#868783"/>
+    </linearGradient>
+    <linearGradient id="mh-orange" gradientUnits="userSpaceOnUse" x1="352" y1="190" x2="380" y2="241">
+      <stop offset="0" stop-color="#ff6b1b"/><stop offset="0.55" stop-color="#ff6113"/><stop offset="1" stop-color="#f15105"/>
+    </linearGradient>
+    <linearGradient id="mh-trail-1" gradientUnits="userSpaceOnUse" x1="224" y1="211" x2="224" y2="290">
+      <stop offset="0" stop-color="#272826" stop-opacity="0.34"/><stop offset="1" stop-color="#272826" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mh-trail-2" gradientUnits="userSpaceOnUse" x1="271" y1="224" x2="271" y2="296">
+      <stop offset="0" stop-color="#777873" stop-opacity="0.22"/><stop offset="1" stop-color="#777873" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mh-m-fade" gradientUnits="userSpaceOnUse" x1="0" y1="201" x2="0" y2="241"><stop offset="0" stop-color="white" stop-opacity="0.972"/><stop offset="0.1" stop-color="white" stop-opacity="0.931"/><stop offset="0.2" stop-color="white" stop-opacity="0.889"/><stop offset="0.3" stop-color="white" stop-opacity="0.76"/><stop offset="0.4" stop-color="white" stop-opacity="0.587"/><stop offset="0.5" stop-color="white" stop-opacity="0.416"/><stop offset="0.6" stop-color="white" stop-opacity="0.238"/><stop offset="0.7" stop-color="white" stop-opacity="0.117"/><stop offset="0.8" stop-color="white" stop-opacity="0.046"/><stop offset="0.9" stop-color="white" stop-opacity="0.015"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+    <linearGradient id="mh-n-fade" gradientUnits="userSpaceOnUse" x1="0" y1="285" x2="0" y2="313"><stop offset="0" stop-color="white" stop-opacity="1"/><stop offset="0.107" stop-color="white" stop-opacity="0.965"/><stop offset="0.214" stop-color="white" stop-opacity="0.829"/><stop offset="0.321" stop-color="white" stop-opacity="0.665"/><stop offset="0.429" stop-color="white" stop-opacity="0.521"/><stop offset="0.536" stop-color="white" stop-opacity="0.372"/><stop offset="0.643" stop-color="white" stop-opacity="0.229"/><stop offset="0.75" stop-color="white" stop-opacity="0.114"/><stop offset="0.857" stop-color="white" stop-opacity="0.045"/><stop offset="0.964" stop-color="white" stop-opacity="0.002"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+    <linearGradient id="mh-e-fade" gradientUnits="userSpaceOnUse" x1="662" y1="0" x2="677" y2="0">
+      <stop offset="0" stop-color="white"/><stop offset="0.2" stop-color="white" stop-opacity="0.85"/><stop offset="0.4" stop-color="white" stop-opacity="0.59"/><stop offset="0.6" stop-color="white" stop-opacity="0.32"/><stop offset="0.8" stop-color="white" stop-opacity="0.09"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="mh-wordmark-fades" maskUnits="userSpaceOnUse" x="430" y="165" width="370" height="160" style="mask-type:alpha">
+      <path d="M430 165H800V325H430Z M496 201H511V242H496Z M617 285H633V314H617Z M662 298H678V315H662Z" fill="white" fill-rule="evenodd"/>
+      <rect x="496" y="201" width="15" height="41" fill="url(#mh-m-fade)"/>
+      <rect x="617" y="285" width="16" height="29" fill="url(#mh-n-fade)"/>
+      <rect x="662" y="298" width="16" height="17" fill="url(#mh-e-fade)"/>
+    </mask>
+  </defs>
+  <g id="mh-artwork" transform="translate(-125 -166)">
+    <g id="mh-symbol" aria-label="MotionHarness symbol">
+    <g id="mh-motion-trails">
+      <path d="M220 200H227V292H220Z" fill="url(#mh-trail-1)"/>
+      <path d="M267 215H274V296H267Z" fill="url(#mh-trail-2)"/>
+    </g>
+    <path id="mh-first-stroke" d="M189.222 305.761 L226.322 213.161 C230.554 202.6 225.422 190.609 214.861 186.378 C204.3 182.146 192.309 187.278 188.078 197.839 L150.978 290.439 C146.746 301 151.878 312.991 162.439 317.222 C173 321.454 184.991 316.322 189.222 305.761 Z" fill="url(#mh-stroke-1)"/>
+    <path id="mh-second-stroke" d="M244.072 306.436 L273.172 224.636 C276.782 214.489 271.482 203.338 261.336 199.728 C251.189 196.118 240.038 201.418 236.428 211.564 L207.328 293.364 C203.718 303.511 209.018 314.662 219.164 318.272 C229.311 321.882 240.462 316.582 244.072 306.436 Z" fill="url(#mh-stroke-2)"/>
+    <path id="mh-third-stroke" d="M294.844 306.031 L327.744 233.431 C332.234 223.521 327.841 211.847 317.931 207.356 C308.021 202.866 296.347 207.259 291.856 217.169 L258.956 289.769 C254.466 299.679 258.859 311.353 268.769 315.844 C278.679 320.334 290.353 315.941 294.844 306.031 Z" fill="url(#mh-stroke-3)"/>
+    <circle id="mh-orange-dot" cx="365.8" cy="214.5" r="27.5" fill="url(#mh-orange)"/>
+  </g>
+  </g>
+</svg>

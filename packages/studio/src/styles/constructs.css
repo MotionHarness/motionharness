@@ -1,0 +1,53 @@
+/* The constructivist layer: guide annotations, the sun, stone and rock planes cut at
+   the logo's 22° lean, and the threads of the opening. Decoration only — nothing
+   here is a control, and textures stay out of the places where work is done. */
+@scope ([data-studio-chrome],[data-studio-shell]) to ([data-mh-scene]) {
+ /* Guide annotations are set in the other language, small and quiet. */
+ .studio-annot{color:var(--studio-annot)}
+
+ /* The logo's orange dot, as a small light. */
+ .studio-sun-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--studio-tex-sun) center/124% no-repeat,var(--studio-orange);box-shadow:0 0 0 1px rgba(0,0,0,.35),0 0 8px rgba(255,106,26,.45)}
+
+ /* An empty place gets a small poster: the logo's three strokes become a rock
+    strip and a stone plane leaning 22°, its dot becomes the sun. */
+ .studio-poster{display:grid;gap:10px;padding:18px 16px 22px;text-align:left}
+ .studio-poster-art{position:relative;height:136px;overflow:hidden;border-radius:2px;background:#141517;box-shadow:inset 0 0 0 1px var(--studio-line)}
+ .studio-poster-art::after{content:"";position:absolute;inset:0;z-index:4;background:var(--studio-tex-grunge) 0 0/220px;mix-blend-mode:screen;opacity:.22;pointer-events:none}
+ .studio-poster-slab,.studio-poster-strip{position:absolute;top:0;bottom:0;transform:skewX(-22deg);transform-origin:0 100%}
+ .studio-poster-slab{left:47%;width:80%;background:var(--studio-tex-stone) 24% 30%/250px;filter:brightness(.34) contrast(1.15);box-shadow:inset 1px 0 rgba(255,255,255,.26)}
+ .studio-poster-strip{left:31%;width:15px;background:var(--studio-tex-rock) 50% 40%/150px;filter:brightness(.52) contrast(1.15)}
+ .studio-poster-sun{position:absolute;z-index:2;left:43%;top:20%;width:40px;height:40px;border-radius:50%;background:var(--studio-tex-sun) center/122% no-repeat,var(--studio-orange);box-shadow:0 0 28px rgba(255,106,26,.32)}
+ .studio-poster-line{position:absolute;z-index:3;background:rgb(var(--studio-neutral) / .2)}
+ .studio-poster-line[data-line="level"]{left:0;right:0;top:73%;height:1px}
+ .studio-poster-line[data-line="lean"]{left:15%;top:-12%;width:1px;height:124%;transform:rotate(22deg);background:rgb(var(--studio-neutral) / .13)}
+ .studio-poster-annot{position:absolute;z-index:5;left:10px;top:10px}
+ .studio-poster-title{display:block;font:600 13px/1.45 var(--studio-sans);color:var(--studio-ink)}
+ .studio-poster-text{font-size:12px;line-height:1.65;color:var(--studio-dim)}
+ .studio-poster-text>p{margin:0}
+ .studio-poster .studio-poster-title .studio-history-empty{display:block;margin:0;padding:0;border:0;border-radius:0;text-align:left;font:400 12px/1.65 var(--studio-sans);color:var(--studio-dim)}
+ .studio-notes-empty:has(>.studio-poster){display:block;padding:0}
+
+ /* The project canvas, drawn with its measures. */
+ .studio-drawing{display:grid;grid-template-columns:24px minmax(0,1fr);grid-template-rows:24px auto;width:min(100%,calc(var(--ratio,1.78) * 168px + 24px));margin:4px auto 2px;transform:translateX(-12px)}
+ .studio-drawing-dim{position:relative;display:flex;align-items:center;justify-content:center;color:var(--studio-ink-2);font:500 10px/1 var(--studio-mono);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+ .studio-drawing-dim::before{content:"";position:absolute;background:var(--studio-line-3)}
+ .studio-drawing-dim::after{content:"";position:absolute;border:0 solid var(--studio-line-3)}
+ .studio-drawing-dim>b{position:relative;z-index:1;font-weight:500;background:light-dark(var(--studio-plane),#1b1c1f)}
+ .studio-drawing-dim[data-axis="x"]{grid-column:2;grid-row:1}
+ .studio-drawing-dim[data-axis="x"]::before{left:0;right:0;top:50%;height:1px}
+ .studio-drawing-dim[data-axis="x"]::after{left:0;right:0;top:7px;bottom:7px;border-inline-width:1px}
+ .studio-drawing-dim[data-axis="x"]>b{padding:0 8px}
+ .studio-drawing-dim[data-axis="y"]{grid-column:1;grid-row:2}
+ .studio-drawing-dim[data-axis="y"]::before{top:0;bottom:0;left:50%;width:1px}
+ .studio-drawing-dim[data-axis="y"]::after{top:0;bottom:0;left:7px;right:7px;border-block-width:1px}
+ .studio-drawing-dim[data-axis="y"]>b{padding:8px 0;writing-mode:vertical-rl;transform:rotate(180deg)}
+ .studio-drawing-frame{position:relative;grid-column:2;grid-row:2;overflow:hidden;aspect-ratio:var(--aspect);background:var(--studio-void);box-shadow:inset 0 0 0 1px rgb(var(--studio-neutral) / .42)}
+ .studio-drawing-frame::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:linear-gradient(90deg,transparent calc(50% - .5px),rgb(var(--studio-neutral) / .1) 0 calc(50% + .5px),transparent 0),linear-gradient(0deg,transparent calc(50% - .5px),rgb(var(--studio-neutral) / .1) 0 calc(50% + .5px),transparent 0)}
+ .studio-drawing-slab{position:absolute;left:54%;top:0;bottom:0;width:80%;background:var(--studio-tex-stone) 30% 20%/260px;filter:var(--studio-stone-filter);transform:skewX(-22deg);transform-origin:0 100%;box-shadow:inset 1px 0 rgba(255,255,255,.24)}
+ .studio-drawing-sun{position:absolute;z-index:2;left:46%;top:18%;width:17%;aspect-ratio:1;border-radius:50%;background:var(--studio-tex-sun) center/122% no-repeat,var(--studio-orange);box-shadow:0 0 22px rgba(255,106,26,.3)}
+ .studio-drawing-annot{position:absolute;z-index:4}
+ .studio-drawing-annot[data-at="tl"]{left:9px;top:9px}
+ .studio-drawing-annot[data-at="br"]{right:9px;bottom:9px;color:var(--studio-ink-2)}
+
+}

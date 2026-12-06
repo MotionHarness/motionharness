@@ -1,0 +1,489 @@
+import {restoreTutorialHandoff} from '../tutorial-handoff.js';
+import type {StandardState} from '@motionharness/core/standard-viewport';
+import type {PreviewReceipt} from '@motionharness/core/standard-preview';
+import {createCompositionAudioPlayer,createStandardAudio,resolveStandardAudioTracks} from '@motionharness/core/standard-audio';
+import {readMonitorMuted,restoreMonitorVolume,writeMonitorMuted} from '../studio/monitor-storage.js';
+import {initializeBrowserI18n,t} from '@motionharness/core/i18n';
+import type {StandardConfig} from '@motionharness/project-format';
+import type {MarkerAnchor} from '@motionharness/sdk';
+import type {ReactNode} from 'react';
+import {flushSync} from 'react-dom';
+import {createCanvasMarkerPicker,isCanvasOverlay} from '../studio/canvas-marker-picker.js';
+import {blurLeftPage} from '../studio/window-blur.js';
+import uiStyle from '@motionharness/ui/styles.css?inline';
+import studioStyle from '@motionharness/studio/styles.css?inline';
+import {standardWorkspaceStyle} from './workspace-style.js';
+import {mountStandardWorkspace} from './workspace.js';
+import {markersEnabled,studioFeatures,type StudioFeatures} from '../studio/studio-features.js';
+import type {StudioTopbarActions} from '../components/workspace/WorkspaceTopbar.js';
+import {createProjectSession,type HostProjectState,type ProjectSession,type ProjectView,type StandardViewState} from '../studio/project-session.js';
+import {createProjectRecovery} from '../studio/project-recovery.js';
+import {createStudioTransport,createStudioCommands,type StudioRequest} from '../studio/transport.js';
+import {createPlaybackController,type PlaybackOperation} from '../studio/playback.js';
+import {nativeVideoExperimentEnabled,readFramePlaybackPreference} from '../studio/preview-playback.js';
+import {readPreviewSettings,savePreviewSettings} from '../studio/preview-settings.js';
+import {deferExportTask} from '../studio/export-task-loader.js';
+import {requestProjectDownload} from '../studio/project-download.js';
+import type {DisplayedFrame} from '../studio/CompositionPreview.js';
+import {createViewportGestures} from '../studio/viewport-gestures.js';
+import {domWorkScene} from '../studio/work-scene-dom.js';
+import {applyViewportOperation,type ViewportOperation} from '../studio/viewport.js';
+import {installStudioTelemetry,emitStudioTelemetry} from '../studio/ui-telemetry.js';
+import {createStudioTelemetryController,type StudioTelemetryController} from '../studio/telemetry-controller.js';
+import type {StandardWorkRuntime,StandardPreview} from './runtime.js';
+import type {StandardStudioUrls} from './dialogs.js';
+import {createDirectStandardRuntime} from './runtime-direct.js';
+
+export type {StandardWorkRuntime,StandardWorkRuntimeCapabilities,StandardPreview,StandardPreviewCallbacks,StandardPreviewOptions,StandardExportPreviewProps} from './runtime.js';
+export {createDirectStandardRuntime} from './runtime-direct.js';
+export {createIsolatedStandardRuntime,standardRuntimePage} from './runtime-isolated.js';
+export type {StandardStudioUrls} from './dialogs.js';
+
+/** An embedding host for Standard Studio (for example the web template Studio). */
+export interface StandardStudioOptions {
+  /** Element the workspace renders into. */
+  root:HTMLElement;
+  /** The authoritative project (local HTTP host or `createBrowserProjectSession`). */
+  project:ProjectSession<any,any>;
+  /** The only access to the template's code. */
+  runtime:StandardWorkRuntime;
+  clientId:string;
+  urls:StandardStudioUrls;
+  /** Optional editing capabilities. Omitted flags are enabled. */
+  features?:Partial<StudioFeatures>;
+  notice?:string;
+  hostActions?:ReactNode;
+  topbarActions?:StudioTopbarActions;
+}
+
+type Local={
+  api:string;base:string;stableEntry?:string;telemetry?:StudioTelemetryController;stopTelemetry():void;
+  renderTopbarActions?(context:{busy:boolean;publishProject?():Promise<void>;cloudReviewProject?():Promise<void>}):ReactNode;
+  renderHostActions?:(options:{request:StudioRequest;currentVersion:string;clientId:string;navigate(url:string):void;prepare():Promise<void>})=>ReactNode;
+  createPublisher?:(request:StudioRequest,navigate:(url:string)=>void)=>((prepare:()=>Promise<void>)=>Promise<void>)|undefined;
+  createCloudReviewer?:(request:StudioRequest,navigate:(url:string)=>void)=>((prepare:()=>Promise<void>)=>Promise<void>)|undefined;
+};
+
+function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
+
+/** Local CLI entry: the page's project host, direct runtime and full feature set. */
+export async function mountStandardStudio(options:{config:StandardConfig;buildId:string;topbarActions?:Local['renderTopbarActions']}&Pick<StandardStudioOptions,'features'|'notice'>,renderHostActions?:Local['renderHostActions'],createPublisher?:Local['createPublisher'],createCloudReviewer?:Local['createCloudReviewer']){
+  initializeBrowserI18n();
+  const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
+  const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
+  const practice = Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));
+  const publication = Boolean(document.querySelector('meta[name="mh-studio-publication-preview"][content="true"]'));
+  const telemetry=practice||publication?undefined:createStudioTelemetryController(api);
+  const stopCollecting=telemetry?installStudioTelemetry(telemetry):undefined;
+  const stopTelemetry=()=>{stopCollecting?.();telemetry?.dispose();};
+  const entry=document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content;
+  const stableEntry=entry?.startsWith('/projects/')?entry:undefined;
+  const transport=createStudioTransport(api);
+  let state:StandardState;
+  try{state=await transport.request<StandardState>('state');}
+  catch(error){
+    stopTelemetry();
+    if(!stableEntry)throw error;
+    const query=new URLSearchParams(location.search);query.set('recover','1');
+    location.replace(stableEntry+'/?'+query+location.hash);return;
+  }
+  const project=createProjectSession({id:base,transport,content:{},initialState:state,clientId:client,pollInterval:400});
+  const previewOrigin=document.querySelector<HTMLMetaElement>('meta[name="mh-standard-preview-origin"]')?.content;
+  const studio=start({root:document.getElementById('root')!,project,runtime:createDirectStandardRuntime({base,previewOrigin}),clientId:client,
+    urls:{storageKey:base,asset:reference=>`${api}/assets/${reference.$asset}`,exportArtifact:id=>`${api}/exports/${id}/artifact`},
+    features:options.features,notice:options.notice},{api,base,stableEntry,telemetry,stopTelemetry,renderHostActions,renderTopbarActions:options.topbarActions,createPublisher,createCloudReviewer});
+  addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+  addEventListener('pagehide',()=>studio.dispose(),{once:true});
+}
+
+/** Mount Standard Studio for an embedding host. The host owns the project session's lifetime. */
+export function mountStandardWorkStudio(options:StandardStudioOptions):{dispose():void} {
+  initializeBrowserI18n();
+  return start(options);
+}
+
+function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
+  const {project,runtime,clientId:client}=host,features=studioFeatures(host.features);
+  const telemetryStarted=performance.now();let firstFrame=false,recoveryStarted=0;
+  const stableEntry=local?.stableEntry;
+  let state=project.getSnapshot().state as StandardState&HostProjectState;
+  if(!state)throw new Error('Project session has no state');
+  const restoreKey='mh-standard-project-recovery:'+(stableEntry?.split('/').at(-1)??local?.base);
+  type ViewState=Partial<StandardViewState>&{time?:number};
+  let restored:ViewState|undefined;
+  if(local){
+    try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{/* Optional view state. */}
+    if(location.hash.startsWith('#mh-resume=')&&location.hash.length<512*1024){
+      try{
+        const view=JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))) as {playback?:{time?:number};standardView?:StandardViewState}|null;
+        restored={...view?.standardView,time:view?.playback?.time};
+      }catch{/* A malformed resume fragment cannot change project data. */}
+      history.replaceState(null,'',location.pathname+location.search);
+    }
+  }
+  const call=project.request,playback=createPlaybackController({duration:state.document.settings.duration,time:Number.isFinite(restored?.time)?restored!.time:0});
+  const player=createCompositionAudioPlayer();
+  restoreMonitorVolume(player);
+  const displayed:{current:DisplayedFrame|undefined}={current:undefined},displayedAt={current:0};
+  let audio:ReturnType<typeof createStandardAudio>|undefined,audioCancellation=new AbortController();
+  let shown:StandardState|undefined,time=playback.read().view.time,displayedTime=0,seekVersion=0,closed=false;
+  const displayKey=()=>[screen.width,screen.height,devicePixelRatio].join(':');
+  let previewSettings=readPreviewSettings();
+  const nativeVideoExperiment = Boolean(local) && nativeVideoExperimentEnabled();
+  let exactFramePending = false;
+  let nativeVideoPlaying = false;
+  const shouldPlayNativeVideo = () => {
+    const view = playback.read().view;
+    return nativeVideoExperiment && view.playing && !view.starting && !previewSettings.doubleBuffered && !readFramePlaybackPreference();
+  };
+  type Preview={generation:string;display:string;resolution:number;doubleBuffered:boolean;failed:boolean;layer:HTMLElement;renderer:StandardPreview};
+  let activePreview:Preview|undefined,layer:HTMLElement|undefined;
+  let previewRetried=false,resumeAfterPreview=false;
+  let workspace:ReturnType<typeof mountStandardWorkspace>|undefined;
+  let recovery:ReturnType<typeof createProjectRecovery>|undefined;
+  let main:HTMLElement=el('main');
+  const css=el('style');css.textContent=uiStyle+'\n'+studioStyle+'\n'+standardWorkspaceStyle;document.head.append(css);
+  const area=el('section','standard-monitor'),stage=el('div','standard-stage');
+  area.tabIndex=0;let viewGestures:ReturnType<typeof createViewportGestures>|undefined;
+  // The monitor's clear area, laid out by the stylesheet's insets (floating controls,
+  // the side panel); measuring it refits the picture whenever any of those change.
+  const clear=el('div','standard-clear-area');clear.setAttribute('aria-hidden','true');
+  stage.dataset.testid='composition-stage';area.append(clear,stage);
+  let zoom=Number.isFinite(restored?.zoom)?Math.max(.5,Math.min(2.5,restored!.zoom!)):1,hand=false;
+  let pan=restored?.pan&&[restored.pan.x,restored.pan.y].every(Number.isFinite)?restored.pan:{x:0,y:0};
+  let monitorMuted=typeof restored?.monitorMuted==='boolean'?restored.monitorMuted:readMonitorMuted(),pointMode=false,proMode=false,previewError='',operationError='';
+  let projectTransition=false;
+  const locked=()=>projectTransition||Boolean(state.historyOperation);
+  const preconditions=()=>({expectedRevision:state.document.revision,expectedBuildId:state.buildId});
+  const updateWorkspace=()=>{
+    const snapshot=project.getSnapshot();
+    workspace?.update({state,locked:locked(),disconnected:snapshot.connection==='disconnected',connectionError:snapshot,recovery:recovery?.getSnapshot(),save:snapshot.save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings});
+  };
+  const updatePlayback=()=>{const value=playback.read().view;workspace?.updatePlayback({time:value.time,playing:value.playing||resumeAfterPreview,starting:Boolean(value.starting)});};
+  const setPreviewError=(value:string)=>{if(value!==previewError){previewError=value;updateWorkspace();}};
+  const failure=(error:unknown)=>{operationError=error===undefined?'':error instanceof Error?error.message:String(error);updateWorkspace();};
+  const pause=()=>{resumeAfterPreview=false;playback.dispatch({type:'pause'});player.stop();};
+  recovery=local&&stableEntry?createProjectRecovery({project,entry:stableEntry,sessionUrl:new URL(local.base,location.href).href,events:window,
+    beforeReload:async manual=>{
+      pause();
+      try{await workspace?.prepareProjectReopen();}
+      catch(error){
+        if(!manual||!await workspace?.confirmDiscardInput())throw error;
+        await workspace?.prepareProjectReopen({discardDraft:true});
+      }
+      try{sessionStorage.setItem(restoreKey,JSON.stringify({time,zoom,pan,monitorMuted}));}catch{/* Optional view restoration. */}
+    },
+    reload:()=>location.replace(stableEntry+'/'+location.search+location.hash),
+  }):undefined;
+  const unsubscribeRecovery=recovery?.subscribe(updateWorkspace);
+  // The monitor runs to the board's edges; the fitted picture sits in the clear area
+  // the floating controls, gate marks and guide annotations leave (shared with Pro).
+  const safe=()=>clear.offsetWidth>0&&clear.offsetHeight>0?{x:clear.offsetLeft,y:clear.offsetTop,width:clear.offsetWidth,height:clear.offsetHeight}:{x:0,y:0,width:Math.max(1,area.clientWidth),height:Math.max(1,area.clientHeight)};
+  const fitScale=()=>{if(!shown)return 1;const {width,height}=shown.document.settings,box=safe();return Math.max(.01,Math.min(box.width/width,box.height/height));};
+  const readViewport=()=>{
+    if(!shown)return;const {width,height}=shown.document.settings,scale=fitScale()*zoom,box=safe();
+    return {x:box.x+(box.width-width*scale)/2+pan.x,y:box.y+(box.height-height*scale)/2+pan.y,scale};
+  };
+  const fit=()=>{
+    const view=readViewport();if(!shown||!view)return;const {width,height}=shown.document.settings,{x,y,scale}=view;
+    Object.assign(stage.style,{width:`${width*scale}px`,height:`${height*scale}px`,left:`${x}px`,top:`${y}px`});area.dataset.hand=String(hand);
+    if(layer)layer.style.transform=`scale(${scale})`;
+    workspace?.updateCanvas({document:shown.document,generation:shown.generation,time:displayedTime,viewport:view});
+  };
+  const resize=new ResizeObserver(fit);resize.observe(area);resize.observe(clear);
+  const updateReceipt=()=>{
+    main.dataset.previewCurrent=String(Boolean(project.getSnapshot().connection==='connected'&&shown&&activePreview&&displayedTime===time&&(!nativeVideoExperiment||!exactFramePending&&!nativeVideoPlaying)&&!activePreview?.failed&&!main.dataset.previewRecovering&&!main.dataset.previewError&&state.sourceCurrent&&shown.buildId===state.buildId&&shown.document.revision===state.document.revision));
+    main.dataset.previewBuildId=shown?.buildId??'';main.dataset.previewRevision=String(shown?.document.revision??-1);main.dataset.previewTime=String(displayedTime);
+  };
+  const retire=(preview:Preview|undefined)=>{if(preview){void preview.renderer.dispose().catch(()=>{});preview.layer.remove();}};
+  const clearPreview=()=>{
+    const old=activePreview;activePreview=undefined;shown=undefined;layer=undefined;
+    displayed.current=undefined;displayedAt.current=0;workspace?.updateCanvas(undefined);
+    retire(old);updateReceipt();
+  };
+  const rebuilding=()=>Boolean(state.preparing||!state.sourceCurrent||state.error||state.historyOperation?.kind==='restore');
+  const requestFrame=()=>{
+    if(closed)return;
+    if(rebuilding()){if(activePreview)clearPreview();return;}
+    if(locked()||project.getSnapshot().connection==='disconnected')return;
+    const display=displayKey();
+    const environmentChanged=activePreview&&(activePreview.generation!==state.generation||activePreview.display!==display||activePreview.resolution!==previewSettings.resolution||activePreview.doubleBuffered!==previewSettings.doubleBuffered);
+    if(environmentChanged)previewRetried=false;
+    if(!activePreview||activePreview.failed||environmentChanged){
+      clearPreview();
+      const candidateLayer=el('div','standard-scene-layer');
+      // Cross-site hidden frames can defer Image.decode() indefinitely. Keep
+      // the replacement laid out and transparent until its first complete frame.
+      candidateLayer.style.opacity='0';stage.append(candidateLayer);
+      let candidate:Preview;
+      const renderer=runtime.createPreview(candidateLayer,state,{
+        presented(frame:PreviewReceipt){
+          if(closed||activePreview!==candidate||candidate.failed||locked()||frame.epoch!==seekVersion||frame.revision!==state.document.revision)return;
+          layer=candidateLayer;candidateLayer.style.opacity='1';
+          if(!firstFrame){firstFrame=true;emitStudioTelemetry(main,'preview.ready',{duration_ms:Math.round(performance.now()-telemetryStarted)});}
+          if(recoveryStarted){emitStudioTelemetry(main,'preview.recovery_completed',{duration_ms:Math.round(performance.now()-recoveryStarted)});recoveryStarted=0;}
+          if (nativeVideoExperiment && Boolean(frame.nativeVideoPlaying) !== nativeVideoPlaying) return;
+          if (!frame.nativeVideoPlaying) exactFramePending = false;
+          shown=state;displayedTime=frame.time;setPreviewError('');delete main.dataset.previewError;delete main.dataset.previewRecovering;
+          displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:false,nativeVideoPlaying:frame.nativeVideoPlaying};
+          displayedAt.current=performance.now();fit();updateReceipt();
+          if (!frame.nativeVideoPlaying) void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
+          if(resumeAfterPreview){resumeAfterPreview=false;playback.dispatch({type:'play'});}
+        },
+        failed(error){
+          if(closed||activePreview!==candidate||candidate.failed)return;
+          candidate.failed=true;
+          emitStudioTelemetry(main,'preview.runtime_failed',{error_code:'preview_error',error_stage:'frame'});
+          const resume=playback.read().view.playing||resumeAfterPreview;pause();
+          // Project recovery owns a lost host/session. Reloading the same dead
+          // preview URL cannot repair it or consume the renderer's retry budget.
+          if(project.getSnapshot().connection==='disconnected'){
+            delete main.dataset.previewRecovering;updateReceipt();return;
+          }
+          // One automatic replacement per explicit play/seek or environment
+          // change. Clock ticks and successful frames must not create a retry loop.
+          if(!previewRetried){
+            recoveryStarted=performance.now();emitStudioTelemetry(main,'preview.recovery_started');
+            previewRetried=true;resumeAfterPreview=resume;
+            if(resumeAfterPreview)playback.preparing();
+            delete main.dataset.previewError;main.dataset.previewRecovering='true';
+            setPreviewError('');updateReceipt();requestFrame();
+          }else{
+            emitStudioTelemetry(main,'preview.recovery_failed',{error_code:'preview_error',error_stage:'recovery'});recoveryStarted=0;
+            delete main.dataset.previewRecovering;
+            setPreviewError(error.message);
+            main.dataset.previewError=previewError;updateReceipt();
+          }
+        },
+      },{doubleBuffered:previewSettings.doubleBuffered,drawingPixelRatio:previewSettings.resolution});
+      candidate={generation:state.generation,display,resolution:previewSettings.resolution,doubleBuffered:previewSettings.doubleBuffered,failed:false,layer:candidateLayer,renderer};
+      activePreview=candidate;
+    }
+    activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision, ...(nativeVideoExperiment ? {nativeVideoPlaying} : {})});
+  };
+  // Reinitialize only the preview's compositor when the display changes. A normal
+  // window resize keeps its renderer; a missed move is also caught on the next target.
+  let resolution:MediaQueryList|undefined;
+  const displayChanged=()=>{
+    resolution?.removeEventListener('change',displayChanged);
+    resolution=window.matchMedia?.(`(resolution: ${devicePixelRatio}dppx)`);
+    resolution?.addEventListener('change',displayChanged);
+    if(activePreview&&activePreview.display!==displayKey())requestFrame();
+  };
+  addEventListener('resize',displayChanged);displayChanged();
+  const setTime=(value:number)=>{
+    if(!Number.isFinite(value)||locked())return;
+    previewRetried=false;pause();seekVersion++;delete main.dataset.previewError;setPreviewError('');const previous=time;playback.dispatch({type:'seek',time:value});updateReceipt();if(time===previous)requestFrame();
+  };
+  const controlPlayback=(operation:PlaybackOperation)=>{
+    if(locked())return;
+    if(operation.type==='play'&&project.getSnapshot().connection==='disconnected'){
+      if(recovery)void recovery.reopen().catch(()=>{});return;
+    }
+    if(operation.type==='seek')setTime(operation.time);
+    else if(operation.type==='pause')pause();
+    else if(operation.type==='play'){
+      if(playback.read().view.starting)pause();
+      else{previewRetried=false;resumeAfterPreview=false;delete main.dataset.previewError;setPreviewError('');requestFrame();playback.dispatch(operation);}
+    }
+  };
+  const unsubscribePlayback=playback.subscribe(()=>{
+    const previous=time, wasNative = nativeVideoPlaying;
+    time=playback.read().view.time;nativeVideoPlaying=shouldPlayNativeVideo();updatePlayback();updateReceipt();
+    if (wasNative && !nativeVideoPlaying) {
+      exactFramePending = true;
+      displayed.current = undefined;
+      activePreview?.renderer.invalidate(++seekVersion);
+      updateReceipt();
+    }
+    if(time!==previous || wasNative!==nativeVideoPlaying)requestFrame();
+  });
+  const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
+  const mutate=commands.mutate;
+  function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(markersEnabled(features)&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
+  const markerPicker=markersEnabled(features)?createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor)):undefined;
+  const cancelPoint=()=>markerPicker?.cancel();
+  const blurPoint=(event:Event)=>{if(blurLeftPage(event))cancelPoint();};
+  if(markerPicker){
+    // Outside pointing, a click on the picture or around it clears the marker selection.
+    area.addEventListener('click',event=>{if(pointMode||isCanvasOverlay(event.target))return;workspace?.clearSelection();});
+    let skipMarkerClick=false,pointVersion='';
+    const pointAt=(event:PointerEvent)=>{const rect=stage.getBoundingClientRect();return {x:Math.max(0,Math.min(shown!.document.settings.width,(event.clientX-rect.left)*shown!.document.settings.width/rect.width)),y:Math.max(0,Math.min(shown!.document.settings.height,(event.clientY-rect.top)*shown!.document.settings.height/rect.height))};};
+    const pointContext=()=>JSON.stringify([state.buildId,state.generation,state.document.revision]);
+    stage.addEventListener('pointerdown',event=>{
+      if(!pointMode||locked()||!shown||event.button!==0||isCanvasOverlay(event.target))return;
+      event.preventDefault();event.stopImmediatePropagation();skipMarkerClick=true;pointVersion=pointContext();
+      markerPicker.begin(event,stage,{time:shown.time,anchor:pointAt(event)});
+    },true);
+    stage.addEventListener('pointermove',event=>{if(markerPicker.active){event.preventDefault();markerPicker.move(event,pointAt(event));}});
+    stage.addEventListener('pointerup',event=>{
+      if(!markerPicker.active)return;event.preventDefault();event.stopPropagation();
+      if(locked()||pointVersion!==pointContext()){markerPicker.cancel();return;}
+      const location=markerPicker.finish(event,pointAt(event));if(!location)return;
+      if(!proMode)pointMode=false;updateWorkspace();editMarker(undefined,location.anchor);
+    });
+    stage.addEventListener('pointercancel',cancelPoint);
+    stage.addEventListener('lostpointercapture',()=>{if(markerPicker.active)markerPicker.cancel();});
+    stage.addEventListener('click',event=>{if(isCanvasOverlay(event.target))return;if(pointMode||skipMarkerClick){skipMarkerClick=false;event.preventDefault();event.stopImmediatePropagation();}},true);
+    addEventListener('blur',blurPoint);
+  }
+  let wasLocked=false,wasRebuilding=false;
+  function refresh(){
+    const resume=wasLocked&&!locked();
+    const readyAgain=wasRebuilding&&!rebuilding();wasRebuilding=rebuilding();
+    if(!wasLocked&&locked()){seekVersion++;activePreview?.renderer.invalidate(seekVersion);}
+    wasLocked=locked();
+    if(local)document.title=`${state.document.title??'MotionHarness'} · Standard`;
+    if(locked())pause();
+    viewGestures?.update();
+    if(rebuilding()&&activePreview)clearPreview();
+    updateReceipt();if(resume||readyAgain)requestFrame();updatePlayback();updateWorkspace();
+  }
+  let disconnected=false;
+  const unsubscribeProject=project.subscribe(()=>{
+    const next=project.getSnapshot().state as typeof state|null;
+    if(next&&next!==state){
+      const changed=next.generation!==state.generation||next.document.revision!==state.document.revision;
+      const audioChanged=JSON.stringify(next.document.audio)!==JSON.stringify(state.document.audio);
+      const sameVisualDocument=JSON.stringify({...next.document,audio:undefined,revision:undefined,timeMarkers:undefined})===JSON.stringify({...state.document,audio:undefined,revision:undefined,timeMarkers:undefined});
+      const retain=audioChanged&&next.buildId===state.buildId&&next.generation===state.generation&&next.standardAudioMutable===true&&sameVisualDocument
+        &&next.sourceCurrent&&!next.preparing&&!next.error&&shown?.document.revision===state.document.revision&&shown.generation===next.generation
+        &&activePreview&&!activePreview.failed&&displayedTime===time&&!nativeVideoPlaying&&!exactFramePending;
+      if(next.generation!==state.generation||audioChanged){audioCancellation.abort();audioCancellation=new AbortController();audio=undefined;}
+      state=next;
+      if(changed){
+        pause();previewRetried=false;setPreviewError('');delete main.dataset.previewError;seekVersion++;playback.dispatch({type:'configure',duration:state.document.settings.duration});
+        if(retain){
+          // This complete frame has identical visual inputs. Advance only its
+          // document receipt, fencing any late work from the previous revision.
+          activePreview!.renderer.invalidate(seekVersion);shown=state;
+          displayed.current={buildId:state.buildId,generation:state.generation,revision:state.document.revision,time:displayedTime,draft:false};
+          fit();updateReceipt();
+          void call('preview/ack',{...displayed.current}).catch(()=>{});
+        }else requestFrame();
+      }
+    }
+    const wasDisconnected=disconnected;disconnected=project.getSnapshot().connection==='disconnected';
+    if(disconnected)pause();
+    else if(wasDisconnected){previewRetried=false;requestFrame();}
+    refresh();
+  });
+  const viewLimits=()=>({min:fitScale()*.5,max:fitScale()*2.5});
+  const changeViewport=(operation:ViewportOperation)=>{
+    const current=readViewport();if(!shown||!current)return;
+    const next=applyViewportOperation(current,operation),box=safe(),{width,height}=shown.document.settings;
+    zoom=next.scale/fitScale();
+    pan={x:next.x-box.x-(box.width-width*next.scale)/2,y:next.y-box.y-(box.height-height*next.scale)/2};
+    fit();updateWorkspace();
+  };
+  let spacePan=false;
+  const onSpaceDown=(event:KeyboardEvent)=>{if(event.code==='Space'&&!(event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLInputElement))spacePan=true;};
+  const onSpaceUp=(event:KeyboardEvent)=>{if(event.code==='Space')spacePan=false;};
+  const onSpaceBlur=()=>{spacePan=false;};
+  addEventListener('keydown',onSpaceDown,true);addEventListener('keyup',onSpaceUp,true);addEventListener('blur',onSpaceBlur);
+  viewGestures=createViewportGestures(area,{
+    read:()=>({viewport:readViewport(),enabled:!closed&&Boolean(shown)&&!locked(),hand:hand||spacePan,limits:viewLimits()}),
+    change:changeViewport,cancelEdit:()=>{},ownsKeyboard:event=>main.contains(event.target as Node),
+    // The Standard monitor holds no author DOM (its frames are cross-origin), so
+    // gestures query Studio's own page.
+    scene:domWorkScene,
+  });
+  area.addEventListener('pointerdown',event=>{if(!pointMode||event.button===1||spacePan||hand)viewGestures!.pointerDown(event);});
+  area.addEventListener('pointermove',event=>viewGestures!.pointerMove(event));
+  area.addEventListener('pointerup',event=>viewGestures!.pointerUp(event));
+  area.addEventListener('pointercancel',()=>viewGestures!.cancel());
+  area.addEventListener('lostpointercapture',()=>viewGestures!.cancel());
+  const sourceAction=async(path:string,body:Record<string,unknown>)=>{pause();await project.transport.flush();await call(path,{...preconditions(),...body});await project.refresh();};
+  const exports=features.export?deferExportTask({request:call,transport:project.transport,read:()=>state,refresh:()=>project.refresh() as Promise<typeof state>,owner:client,artifactUrl:host.urls.exportArtifact}):undefined;
+  // The built scene's audio tracks (resolved sources), shared by playback and the waveform.
+  const audioTracks=()=>runtime.audioSources(state.generation).then(sources=>resolveStandardAudioTracks(state.document.audio as Parameters<typeof resolveStandardAudioTracks>[0],sources));
+  const loadAudio=async()=>{
+    if(monitorMuted||!state.document.audio.length)return;
+    if(audio)return audio;
+    const generation=state.generation,signal=audioCancellation.signal;
+    const tracks=await audioTracks();
+    if(signal.aborted||state.generation!==generation)return;
+    return audio=createStandardAudio(tracks,signal);
+  };
+  const managedTutorial = !!local && !!document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]');
+  const homeValue=local&&document.querySelector<HTMLMetaElement>('meta[name="mh-studio-home"]')?.content;
+  const home=homeValue?new URL(homeValue,location.href):undefined;
+  const tutorialUrl=home?.origin===location.origin?new URL('?tutorial=1',home):undefined;
+  const openHome=async(url:URL)=>{pause();await workspace?.prepareProjectReopen();location.assign(url);};
+  const navigate=(url:string)=>{recovery?.dispose();location.assign(url);};
+  const publisher=features.projectFiles&&!managedTutorial?local?.createPublisher?.(call,navigate):undefined;
+  const cloudReviewer=features.projectFiles&&!managedTutorial?local?.createCloudReviewer?.(call,navigate):undefined;
+  const publishProject=publisher?()=>publisher(async()=>{pause();await workspace?.prepareArchive();}):undefined;
+  const renderTopbarActions=local?.renderTopbarActions;
+  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
+    request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
+    opening:features.agent&&!managedTutorial&&!restored&&(!local||new URLSearchParams(location.search).get('telemetry')!=='preview'),
+    hostActions:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},navigate}):host.hostActions,
+    topbarActions:renderTopbarActions?({busy})=>renderTopbarActions({busy,publishProject,cloudReviewProject:cloudReviewer?()=>cloudReviewer(async()=>{pause();await workspace?.prepareArchive();}):undefined}):host.topbarActions,notice:host.notice,managedTutorial,
+    onStartQuickStart:features.projectFiles&&!managedTutorial&&tutorialUrl?()=>void openHome(tutorialUrl).catch(failure):undefined,
+    publishProject,
+    acknowledgeWelcome:local&&document.querySelector('meta[name="mh-studio-welcome"][content="pending"]')?async()=>{
+      const result=await call<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
+      if(managedTutorial){
+        const destination=new URL(result.homeUrl??'?tab=community',home);
+        if(destination.origin!==location.origin||destination.pathname!==home?.pathname)throw new Error('Invalid Studio homepage address');
+        restoreTutorialHandoff(destination);
+        location.replace(destination);
+      }
+    }:undefined,
+    annotate:(x,y)=>{const bounds=stage.getBoundingClientRect();const inside=x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom;editMarker(undefined,inside?{x:(x-bounds.left)*state.document.settings.width/bounds.width,y:(y-bounds.top)*state.document.settings.height/bounds.height}:undefined);},
+    playback:controlPlayback,loadAudio,audioTracks,
+    proMarker:active=>{if(active&&!features.agent)return;proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},
+    pointMarker:active=>{if(active&&!markersEnabled(features))return;cancelPoint();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
+    rename:async title=>{pause();await mutate('rename',{title});},undoRedo:async operation=>{pause();await mutate(operation,{});},
+    checkpoint:label=>sourceAction('checkpoints/create',{label}),restore:id=>sourceAction('checkpoints/restore',{id}),seekHistory:id=>sourceAction('history/seek',{id}),
+    preferences:async preferences=>{await call('studio/preferences',preferences);await project.refresh();},
+    launch:async value=>{pause();await project.transport.flush();return call('project/launch',value);},
+    downloadProject:()=>local?requestProjectDownload(`${local.api}/project/download`):Promise.reject(new Error('Project download is unavailable')),
+    exportVideo:()=>{if(!features.export)return;pause();workspace?.openExport();},addMarker:()=>{proMode=false;pointMode=false;updateWorkspace();editMarker(undefined,undefined,false);},
+    reopen:()=>recovery?recovery.reopen():local?Promise.resolve(location.assign(document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content??local.base)):project.reconnect(),
+    monitorMute:value=>{monitorMuted=value;writeMonitorMuted(value);updateWorkspace();},
+    previewSettings:value=>{
+      if(locked())return;
+      const changed=value.doubleBuffered!==previewSettings.doubleBuffered||value.resolution!==previewSettings.resolution;
+      previewSettings=value;savePreviewSettings(value);
+      if(changed){previewRetried=false;seekVersion++;delete main.dataset.previewError;setPreviewError('');requestFrame();}
+      updateWorkspace();
+    },
+    setZoom:value=>{const clear=safe();changeViewport({type:'zoom',scale:fitScale()*value,anchor:{x:clear.x+clear.width/2,y:clear.y+clear.height/2},limits:viewLimits()});},fit:()=>{zoom=1;pan={x:0,y:0};fit();updateWorkspace();},hand:()=>{hand=!hand;pointMode=false;fit();updateWorkspace();},fail:failure,
+  },{playback,displayed,displayedAt});
+  main=workspace.element;
+  const readView:ProjectView['read']=()=>({revision:playback.read().revision,buildId:state.buildId,documentRevision:state.document.revision,generation:state.generation,projectType:'standard',locked:locked(),playback:playback.read().view,preview:{displayed:nativeVideoPlaying||exactFramePending ? undefined : displayed.current,error:main.dataset.previewError},standardView:{zoom,pan,monitorMuted}});
+  const detachView=project.attachView({clientId:client,read:readView,cancelPlayback:pause,playbackFailed:error=>playback.failed(error),dispatch:async command=>{
+    const op=command.operation;
+    if(op.type==='project-transition'){
+      if(op.phase==='prepare'){
+        flushSync(()=>{(document.activeElement as HTMLElement|null)?.blur();});
+        await workspace!.prepareProjectReopen();
+        if(closed)return;
+        if(locked())throw new Error(t('当前操作进行中，请完成后再切换工程。'));
+        projectTransition=true;
+      }else projectTransition=false;
+      refresh();return;
+    }
+    if(locked()&&(op.type==='playback'||op.type==='timeline'))throw new Error('Studio controls are locked');
+    if(op.type==='playback')controlPlayback(op.operation);
+    else if(op.type==='timeline')workspace!.timelineOperation(op.operation);
+    else throw new Error('This control requires Pro');
+  }});
+  refresh();requestFrame();
+  const keydown=(event:KeyboardEvent)=>{
+    if(event.defaultPrevented||event.isComposing||event.altKey||locked()||closed||!main.isConnected)return;
+    if(event.target instanceof Element&&event.target.closest('dialog,[role="dialog"],[role="menu"],[role="listbox"]'))return;
+    if(event.ctrlKey||event.metaKey||workspace?.dialogsOpen())return;
+    if(event.key==='Escape'&&markerPicker){markerPicker.cancel();if(proMode)return;if(pointMode){pointMode=false;updateWorkspace();}else workspace?.cancelPending();return;}
+  };
+  addEventListener('keydown',keydown);
+  return {dispose(){
+    if(closed)return;
+    closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',blurPoint);removeEventListener('keydown',onSpaceDown,true);removeEventListener('keyup',onSpaceUp,true);removeEventListener('blur',onSpaceBlur);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
+    // The local page owns its session; an embedding host keeps its own.
+    if(local)project.dispose();
+    workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;
+  }};
+}

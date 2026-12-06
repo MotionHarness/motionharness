@@ -1,0 +1,75 @@
+@scope ([data-studio-shell]) to ([data-mh-scene]) {
+ /* Keep the renderer and saved layout in place while the surrounding UI folds away. */
+ :scope[data-pro-workflow]{grid-template-rows:minmax(0,1fr)}
+ :scope[data-pro-workflow]>.studio-topbar{display:none}
+ :scope[data-pro-workflow][data-mode][data-compact]>.studio-workspace-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ :scope[data-pro-workflow] :is(.studio-toolrail,.studio-right-dock,.studio-dock-handle-slot,.studio-author-toolbar,.studio-author-overlay,.studio-timeline-toggle){display:none}
+ :scope[data-pro-workflow]:not([data-pro-selecting="true"]) .studio-stage-float{display:none}
+ :scope[data-pro-workflow][data-pro-selecting="true"] .studio-stage-view{display:none}
+ :scope[data-pro-workflow] .studio-transport>:not(.studio-transport-play,.studio-transport-divider,.studio-transport-time){display:none}
+ :scope[data-pro-workflow][data-mode][data-compact] .studio-board-shell{grid-column:1;grid-row:1;--studio-monitor-top:96px;--studio-monitor-right:24px;--studio-monitor-bottom:108px;--studio-monitor-left:24px}
+ :scope[data-pro-workflow][data-mode][data-compact] .studio-timeline-panel{grid-column:1;grid-row:2;grid-template-rows:auto auto}
+ :scope[data-pro-workflow] .studio-timeline-body{display:none}
+ .studio-pro-workflow.studio-point-note-body{position:absolute;z-index:35;left:16px;right:16px;top:12px;max-width:740px;margin:auto;display:flex;align-items:center;gap:12px;padding:12px 14px;color:var(--studio-foreground);pointer-events:auto}
+ .studio-pro-workflow.is-active{max-width:none}
+ .studio-pro-workflow-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;color:var(--studio-orange-label)}
+ .studio-pro-workflow-copy{min-width:0;flex:1}
+ .studio-pro-workflow-copy>div{display:flex;align-items:center;gap:8px}
+ .studio-pro-workflow-copy strong{font-size:13px;line-height:1.5}
+ .studio-pro-workflow p{margin:3px 0 0;font-size:11px;line-height:1.6;color:var(--studio-ink-2)}
+ .studio-pro-workflow-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+ .studio-pro-count{font-size:11px;color:var(--studio-ink-2)}
+ .studio-pro-workflow .studio-pro-error{color:var(--studio-error-text)}
+ @container studio-workspace (max-width:900px){.studio-pro-workflow.studio-point-note-body{align-items:flex-start;gap:8px;flex-wrap:wrap}.studio-pro-workflow-actions{margin-left:auto}.studio-pro-workflow-copy{flex-basis:65%}:scope[data-pro-workflow][data-mode][data-compact] .studio-board-shell{--studio-monitor-top:132px}}
+}
+@scope ([data-studio-chrome]) to ([data-mh-scene]) {
+ .studio-pro-tag{font:600 10px/1.5 var(--studio-mono);letter-spacing:.1em;color:var(--studio-orange-label);flex:none}
+ /* A modal dims the existing picture; it never takes space from the monitor. */
+ [data-slot="dialog-overlay"]:has(+.studio-pro-prompt){background:rgba(0,0,0,.5)}
+ .studio-pro-prompt[data-slot="dialog-content"]{position:fixed;top:50%;left:50%;translate:-50% -50%;z-index:50;width:min(620px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 48px);padding:24px;gap:20px;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:var(--studio-radius-float);background:transparent;box-shadow:var(--studio-glass-lift);color:var(--studio-glass-caption);clip-path:none}
+ .studio-pro-prompt[data-slot="dialog-content"][data-state="open"]{animation:studio-pro-prompt-enter .22s var(--studio-ease) both}
+ .studio-pro-prompt[data-slot="dialog-content"][data-state="closed"]{animation:studio-pro-prompt-exit .12s ease both}
+ @keyframes studio-pro-prompt-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+ @keyframes studio-pro-prompt-exit{to{opacity:0;transform:translateY(4px)}}
+ .studio-pro-prompt-heading{display:grid;gap:8px}
+ .studio-pro-prompt-heading>[data-slot="dialog-title"]{font-size:18px;line-height:1.45}
+ .studio-pro-prompt-heading>[data-slot="dialog-description"]{line-height:1.7}
+ .studio-pro-steps{display:grid;gap:16px;margin:0;padding:0;list-style:none}
+ .studio-pro-steps>li{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:12px}
+ .studio-pro-step-number{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--studio-line-2);border-radius:50%;font:600 12px var(--studio-mono);color:var(--studio-ink-2)}
+ .studio-pro-steps>li[aria-current="step"] .studio-pro-step-number{border-color:var(--studio-orange);background:rgb(255 106 26 / .1);color:var(--studio-orange-label)}
+ .studio-pro-steps>li[data-done] .studio-pro-step-number{color:var(--studio-orange-label)}
+ .studio-pro-steps strong{font-size:13px;line-height:1.6}
+ .studio-pro-steps p{margin:3px 0 0;font-size:12px;line-height:1.7;color:var(--studio-ink-2)}
+ .studio-pro-prompt-code{padding:12px 14px;border:1px solid var(--studio-line-2);border-radius:8px;background:rgb(var(--studio-neutral) / .035)}
+ .studio-pro-prompt-code>small{font-size:11px;color:var(--studio-ink-2)}
+ .studio-pro-prompt-text{margin:7px 0 0;font-size:13px;line-height:1.75;user-select:text}
+ .studio-pro-prompt-actions{display:grid;gap:12px}
+ .studio-pro-prompt-actions>p{margin:0;font-size:11px;line-height:1.6;color:var(--studio-ink-2)}
+ .studio-pro-prompt-actions>div{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+ @media(max-width:600px){.studio-pro-prompt[data-slot="dialog-content"]{padding:18px;gap:16px}.studio-pro-steps{gap:12px}}
+ @media(prefers-reduced-motion:reduce){.studio-pro-prompt[data-slot="dialog-content"][data-state]{animation:none}}
+ .studio-pro-canvas,.studio-pro-canvas-area{position:absolute;inset:0;pointer-events:none}
+ .studio-pro-canvas{z-index:23}
+ /* Pro uses the ordinary point note's glass, rim, number plate, text and keys. */
+ .studio-pro-choice{pointer-events:auto;color:var(--studio-glass-caption)}
+ .studio-pro-choice.studio-canvas-marker{width:96px;height:44px;transform:translate(-48px,-44px)}
+ /* The dot is part of the same hit target, including its pixels below the plate. */
+ .studio-pro-choice.studio-canvas-marker::after{content:"";position:absolute;left:40px;bottom:-8px;width:16px;height:16px}
+ .studio-pro-choice.studio-canvas-marker[data-below]{transform:translate(-48px,0)}
+ .studio-pro-choice.studio-canvas-marker[data-below]::after{top:-8px;bottom:auto}
+ .studio-pro-choice.studio-canvas-marker[data-below]>.studio-mark{top:0;bottom:auto}
+ .studio-pro-choice.studio-canvas-marker[data-below] .studio-mark-body{top:var(--tip-h);bottom:auto}
+ .studio-pro-choice.studio-canvas-marker[data-below] .studio-mark-tip{top:0;bottom:auto;transform:scaleY(-1)}
+ .studio-pro-choice[data-editing]{z-index:2}
+ .studio-pro-choice:hover,.studio-pro-choice:focus-within{z-index:3}
+ .studio-pro-note-heading{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+ .studio-pro-note-heading strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400}
+ .studio-pro-note-heading [data-slot="button"]{padding:0 4px;height:22px;flex:none;font:11px var(--studio-mono);color:var(--studio-glass-caption)}
+ .studio-pro-editor [data-slot="button"][data-variant="ghost"]{border:1px solid var(--studio-line-2)}
+ .studio-pro-editor .studio-pro-options{width:100%;margin:0 0 4px}
+ .studio-pro-options{margin:0 0 4px;padding:0;border:0;min-width:0}
+ .studio-pro-options legend{font-size:12px;margin-bottom:8px}
+ .studio-pro-options-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .studio-pro-options-grid label{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer}
+}

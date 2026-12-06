@@ -1,0 +1,3 @@
+import {defineComponent,defineComposition,field,EffectStack} from '@motionharness/sdk';
+const Root=defineComponent({id:'mixed',parameters:{gain:field.number({label:'Gain',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:1}]}}),fx:field.effects({label:'Effects',initial:[{type:'blur'}]})},component:({gain,fx})=><div style={{width:128,height:128,background:'#000'}}><EffectStack effects={fx} width={128} height={128}><div style={{position:'absolute',left:32,top:32,width:64,height:64,background:'#ff0000',opacity:gain}}/></EffectStack></div>});
+export default defineComposition({id:'mixed',component:Root,width:128,height:128,duration:2,fps:30});

@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {readFile, realpath} from 'node:fs/promises';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {chromium} from 'playwright-core';
+import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture} from './native-harness.mjs';
+
+test('Recent project cards show the full path on hover and reuse a saved preview',{timeout:120000},async t=>{
+ const fixture=await nativeFixture(t,'studio-recent-thumbnail');
+ const directory=join(fixture.root,'a-long-project-name-'.repeat(5));
+ await fixture.run('new',directory);
+ const editor=await fixture.run('open',directory);
+ await fixture.run('close',directory);
+ const home=await fixture.run('studio','home','--no-browser');
+ const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:320,height:780}});
+ await page.goto(home.url+'?lang=en');
+ const tile=page.locator('.home-project-grid > li');
+ await tile.locator('.home-project-thumbnail svg').waitFor();
+ assert.equal(await tile.getAttribute('data-mh-ui-corners'),'neutral');
+ assert.equal(await tile.locator('.hub-type[data-type="standard"]').textContent(),'Standard');
+ const path=tile.locator('.home-project-path');
+ const fullPath=await realpath(directory);
+ assert.equal(await path.textContent(),fullPath);
+ assert.equal(await path.evaluate(element=>element.scrollWidth>element.clientWidth),true);
+ await path.hover();
+ const tooltip=page.getByRole('tooltip');
+ await tooltip.waitFor();
+ assert.equal(await tooltip.textContent(),fullPath);
+ await page.keyboard.press('Escape');
+ const open=tile.getByRole('button',{name:/^Open /});
+ const bounds=await open.boundingBox();
+ assert.ok(bounds && bounds.x+bounds.width<=320);
+
+ await open.press('Enter');
+ const editorPath=new URL(editor.url).pathname.replace(/\/$/,'');
+ await page.waitForURL(url=>url.pathname.replace(/\/$/,'')===editorPath);
+ const token=editorPath.split('/').at(-1);
+ const thumbnail=await fixture.until(async()=>readFile(join(fixture.env.MH_DAEMON_DIR,'recent-previews',token+'.png')).catch(()=>null),'editor thumbnail is saved');
+ await page.goto(home.url+'?lang=en');
+ await fixture.run('close',directory);
+ await page.reload();
+ await page.waitForFunction(()=>document.querySelector('.home-project-thumbnail img')?.naturalWidth>0);
+ const response=await fetch(new URL(editorPath+'/thumbnail',home.url));
+ assert.equal(response.headers.get('content-type'),'image/png');
+ assert.deepEqual(Buffer.from(await response.arrayBuffer()),thumbnail);
+});

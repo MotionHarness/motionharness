@@ -1,0 +1,21 @@
+/* Page backgrounds also load outside the scoped UI container so light host pages can draw threads. */
+[data-slot="threads"]{position:absolute;inset:0;pointer-events:none;container-type:size}
+[data-slot="threads"]>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+[data-slot="threads"] path{fill:none;stroke:currentColor;stroke-width:.8;vector-effect:non-scaling-stroke}
+[data-slot="threads"] path[data-accent]{stroke:var(--mh-ui-threads-accent,#ed5a1a);stroke-width:1}
+/* The 1600 × 900 picture, covering the box like the svg's "slice"; each pulse is a box of that size moved by its own
+   percentage, so a point of the path is a percentage of the picture. */
+[data-slot="threads-pulses"]{position:absolute;left:50%;top:50%;width:max(100cqw,177.78cqh);aspect-ratio:16/9;transform:translate(-50%,-50%);overflow:hidden}
+[data-slot="threads-pulses"]>i{position:absolute;inset:0;transform-origin:0 0;will-change:transform,opacity}
+[data-slot="threads-pulses"]>i::before{content:"";position:absolute;left:0;top:0;width:max(48px,4.5cqw);height:1.6px;transform:translate(-100%,-50%);border-radius:1px;
+ background:linear-gradient(90deg,transparent,#ffb27a99 60%,#ffd2b0);box-shadow:0 0 6px #ff8a3d80}
+@media (prefers-reduced-motion:reduce){[data-slot="threads-pulses"]{display:none}}
+
+[data-slot="page-background"]{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+[data-slot="page-background"][data-pattern="threads"]{color:#fff}
+[data-slot="page-background"][data-pattern="threads"]>[data-slot="threads"]{opacity:.24}
+[data-slot="page-background"][data-pattern="grid"]{
+ background:
+  radial-gradient(ellipse 60% 340px at 76% 0,#ffffff08,transparent),
+  linear-gradient(90deg,#ffffff04 1px,transparent 1px) 0 0/48px 48px,
+  linear-gradient(#ffffff04 1px,transparent 1px) 0 0/48px 48px}

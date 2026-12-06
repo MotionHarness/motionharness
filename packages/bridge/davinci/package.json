@@ -1,0 +1,64 @@
+{
+  "name": "@motionharness/bridge-davinci",
+  "version": "0.2.2",
+  "private": false,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "packages/bridge/davinci"
+  },
+  "description": "MotionHarness Bridge Component for DaVinci Resolve",
+  "exports": {
+    ".": "./dist/runner.mjs"
+  },
+  "files": [
+    "dist/runner.mjs",
+    "dist/*.py",
+    "bridge-manifest.json",
+    "resources",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "OPENFX_LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/build-bundle.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && node --test --import ./tests/default-locale.mjs tests/*.test.mjs",
+    "test:python": "python3 -B -m unittest discover -s tests -p '*_test.py'",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "fflate": "0.8.3",
+    "proper-lockfile": "4.1.2",
+    "smol-toml": "1.9.1",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/proper-lockfile": "4.1.4",
+    "typescript": "5.9.3"
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  },
+  "keywords": [
+    "davinci-resolve",
+    "motion-graphics",
+    "openfx",
+    "bridge",
+    "motionharness"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

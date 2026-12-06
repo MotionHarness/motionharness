@@ -1,0 +1,21 @@
+.style-library { min-height: 100vh; padding: clamp(12px, 3vw, 32px); background: var(--mh-ui-background); }
+.style-library-examples { container: style-library / inline-size; display: grid; gap: 18px; min-width: 0; padding: clamp(12px, 2.5vw, 24px); border: 1px solid var(--mh-ui-border); border-radius: 8px; background: var(--mh-ui-panel); }
+.style-library-tabs, .style-library-buttons { flex-wrap: wrap; }
+.style-library-buttons { display: flex; align-items: center; gap: 8px; }
+.style-library-button-examples, .style-library-button-grid { display: grid; gap: 16px; }
+.style-library-button-examples h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.style-library-button-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); padding: 14px; border: 1px solid var(--mh-ui-line); border-radius: 8px; }
+.style-library-button-grid h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--mh-ui-muted); }
+.style-library-framed-controls { grid-column: 1 / -1; }
+.style-library-marker-color { width: min(100%, 296px); }
+.style-library-white-buttons { min-width: 0; padding: 16px; }
+.style-library-white-buttons h2 { margin-bottom: 16px; font-size: 14px; }
+.style-library-white-buttons dl { display: grid; gap: 16px; margin: 0; }
+.style-library-white-buttons dl > div { display: grid; gap: 8px; min-width: 0; }
+.style-library-white-buttons dt { font-size: 12px; color: var(--mh-ui-muted); }
+.style-library-white-buttons dd { margin: 0; min-width: 0; }
+.style-library-toggle { display: inline-flex; align-items: center; gap: 8px; width: fit-content; }
+.style-library-frame { display: block; width: 100%; height: 424px; border: 0; margin-top: 18px; color-scheme: inherit; }
+@container style-library (max-width: 560px) {
+  .style-library-frame { height: 560px; }
+}

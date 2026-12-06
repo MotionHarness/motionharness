@@ -1,0 +1,487 @@
+.studio-workspace-shell {
+  --studio-rail-width: 56px;
+  --studio-expanded-rail-width: 380px;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--studio-bg);
+  color: var(--studio-ink);
+  font-family: var(--studio-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.studio-workspace-shell svg.lucide { stroke-width: 1.6; }
+
+/* ---------- top bar ---------- */
+.studio-topbar {
+  position: relative;
+  z-index: 30;
+  min-width: 0;
+  height: 44px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 8px;
+  border-bottom: 1px solid var(--studio-line);
+  background: var(--studio-bg);
+}
+.studio-brand { display: flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; }
+.studio-brand > .studio-brand-menu:is([data-slot],[data-mh-button]) {
+  height: 36px;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  border-radius: 8px;
+  color: var(--studio-dim);
+}
+.studio-brand > .studio-brand-menu:is([data-slot],[data-mh-button]):is(:hover, [data-state="open"]) { background: rgb(var(--studio-neutral) / .06); color: var(--studio-ink); }
+/* Beat the kit's 15 px icon size for button glyphs: the mark is the brand, not an icon. */
+.studio-brand > .studio-brand-menu:is([data-slot],[data-mh-button]) > svg.studio-brand-symbol { width: 44px; height: 27px; flex: none; }
+.studio-brand-chevron { width: 12px !important; height: 12px !important; transition: transform var(--studio-base) var(--studio-ease); }
+.studio-brand-menu[data-state="open"] .studio-brand-chevron { transform: rotate(180deg); }
+.studio-brand > .studio-software-update-trigger { flex: none; gap: 6px; height: 28px; padding: 0 9px; font-size: 11.5px; }
+@container studio-workspace (max-width: 760px) {
+  .studio-brand > .studio-software-update-trigger { width: 28px; padding: 0; }
+  .studio-brand > .studio-software-update-trigger > span { display: none; }
+}
+.studio-project-identity { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.studio-project-title {
+  min-width: 0;
+  max-width: min(360px, 40cqw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--studio-ink);
+  font: 500 13px/1.4 var(--studio-sans);
+  letter-spacing: .01em;
+  text-align: left;
+}
+button.studio-project-title { cursor: text; }
+button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05); }
+.studio-project-title-input { width: 240px; outline: 0; background: rgb(var(--studio-neutral) / .06); box-shadow: inset 0 0 0 1px rgba(255,106,26,.6); }
+.studio-save-indicator { min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; font: 12px/1 var(--studio-sans); color: var(--studio-dim); }
+.studio-save-indicator > span, .studio-save-indicator > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.studio-save-indicator small { font-size: 11px; color: var(--studio-warn); }
+.studio-top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* Standalone actions use the shared skin. Keep icon shortcuts quiet, let labeled actions size naturally. */
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]) { height: var(--mh-ui-control-height); white-space: nowrap; flex: none; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-size="icon"] { width: var(--mh-ui-control-height); padding: 0; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]):not([data-size="icon"]):not([data-variant="default"]):not([data-variant="solid"]) { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"] { border-color: var(--studio-line-2); background: rgb(var(--studio-neutral) / .035); color: var(--studio-ink-2); }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"]:hover:not(:disabled) { border-color: var(--studio-line-3); background: rgb(var(--studio-neutral) / .07); color: var(--studio-ink); }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button])[data-variant="ghost"]:disabled { opacity: .55; border-color: var(--studio-line); background: transparent; color: var(--studio-faint); }
+.studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; }
+.studio-top-actions > :is([data-slot="button"], [data-mh-button]):is([data-variant="default"], [data-variant="solid"]) { width: auto; padding: 0 12px; gap: 6px; font-size: 12px; }
+.studio-top-actions .studio-action-label { display: none; }
+.studio-top-actions > [data-slot="button"][data-variant="default"] .studio-action-label { display: inline; }
+@container studio-workspace (max-width: 760px) {
+  .studio-topbar { gap: 8px; }
+  .studio-top-actions > [data-slot="button"][data-telemetry-id="performance.open"] { width: var(--mh-ui-control-height); padding: 0; }
+  .studio-performance-label { display: none; }
+  .studio-save-indicator > span:first-child:not([data-source-refresh]) .studio-save-label { display: none; }
+  .studio-mode-switch > [data-telemetry-id="mode.standard"] { display: none; }
+}
+@container studio-workspace (max-width: 520px) {
+  .studio-workspace-shell { grid-template-rows: 72px minmax(0, 1fr); }
+  .studio-topbar { height: 72px; grid-template-columns: auto minmax(0,1fr); grid-template-rows: 38px 34px; row-gap: 0; }
+  .studio-top-actions { grid-column: 1/-1; justify-content: flex-end; }
+}
+
+/* ---------- grid ---------- */
+.studio-workspace-grid {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--studio-rail-width) minmax(0, 1fr) var(--studio-dock-width);
+  grid-template-rows: minmax(0, 1fr) var(--studio-timeline-row);
+}
+
+/* ---------- Pro tool rail ---------- */
+.studio-toolrail {
+  position: relative;
+  z-index: 25;
+  grid-column: 1;
+  grid-row: 1/3;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border-right: 1px solid var(--studio-line);
+  background: var(--studio-bg);
+}
+.studio-toolrail-buttons { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-x: hidden; overflow-y: auto; max-height: 100%; scrollbar-width: none; }
+.studio-tool-panel {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 10px;
+  bottom: 10px;
+  width: 330px;
+  max-width: calc(100cqw - 78px);
+}
+.studio-tool-panel[data-mh-ui-backdrop] { background: color-mix(in srgb, var(--mh-ui-panel) 92%, transparent); }
+
+/* ---------- stage ---------- */
+.studio-board-shell {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--studio-void);
+  overflow: hidden;
+  /* The monitor runs to the board's edges. A fitted picture sits inside these
+     insets, clear of the floating controls and of the gate corners drawn 12px
+     outside it, plus one fixed row for feedback above the floating controls
+     (read by both Standard and Pro). */
+  --studio-monitor-top: 24px;
+  --studio-monitor-right: 24px;
+  --studio-monitor-bottom: 102px;
+  --studio-monitor-left: 24px;
+}
+.studio-workspace-shell[data-mode="standard"] .studio-board-shell {
+  --studio-monitor-top: 40px;
+  --studio-monitor-right: 36px;
+  --studio-monitor-bottom: 122px;
+  --studio-monitor-left: 36px;
+}
+.studio-board-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 70% 60% at 50% 42%, rgb(var(--studio-neutral) / .028), transparent 70%);
+}
+.studio-stage { position: absolute; inset: 0; }
+.studio-preview-tour-area {
+  position: absolute;
+  inset: 8px 10px;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The desktop board continues under the glass dock; the tour frames the visible panel. */
+.studio-workspace-shell:not([data-compact="true"]):not([data-dock-collapsed="true"]) .studio-preview-tour-area {
+  right: calc(var(--studio-dock-width) + 10px);
+}
+.studio-monitor-clear-area {
+  position: absolute;
+  inset: var(--studio-monitor-top) var(--studio-monitor-right) var(--studio-monitor-bottom) var(--studio-monitor-left);
+  visibility: hidden;
+  pointer-events: none;
+}
+.studio-canvas-mount { position: relative; width: 100%; height: 100%; overflow: visible; color: initial; color-scheme: normal; }
+.studio-canvas-mount > fieldset > [data-studio-canvas-tools] { position: absolute; bottom: 10px; right: 10px; z-index: 15; }
+/* Floating under the picture, inside the monitor's own margins: the To Agent row
+   centred on the picture (the two outer columns share what is left equally), the
+   view controls at the right edge. */
+.studio-stage-float {
+  position: absolute;
+  z-index: 45;
+  left: var(--studio-monitor-left);
+  right: var(--studio-monitor-right);
+  bottom: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, auto) minmax(max-content, 1fr);
+  align-items: end;
+  gap: 10px;
+  pointer-events: none;
+  /* the open To Agent bar fits itself to what this row leaves it */
+  container: studio-float / inline-size;
+}
+/* Keep the stage controls above the inspector glass and under an open Pro tool panel. */
+.studio-workspace-grid:has(> .studio-toolrail > .studio-tool-panel) .studio-stage-float { z-index: 24; }
+.studio-stage-float > * { pointer-events: auto; }
+.studio-stage-float > .studio-agent-row { grid-column: 2; grid-row: 1; position: relative; min-width: 0; }
+.studio-stage-view { grid-column: 3; grid-row: 1; justify-self: end; position: relative; }
+.studio-stage-view > .studio-playback-notice {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 6px);
+  width: max(100%, 224px);
+  max-width: 100cqw;
+  border-radius: var(--studio-radius-float);
+}
+.studio-board-shell:has(.studio-monitor-notices [role="alert"]) .studio-stage-view > .studio-playback-notice { display: none; }
+.studio-stage-view .studio-playback-notice > [data-slot="notice"] {
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-color: transparent;
+  border-radius: inherit;
+  line-height: 1.45;
+  text-shadow: none;
+}
+.studio-stage-view .studio-playback-notice [data-slot="notice-icon"] { margin-block-start: 0; }
+.studio-stage-hud {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* the same box as the To Agent row beside it: one height, one edge, the Studio's glass */
+  min-height: 46px;
+  padding: 0 9px;
+  border-radius: var(--studio-radius-float);
+  isolation: isolate;
+  box-shadow: var(--studio-glass-lift);
+  font: 500 10px/1 var(--studio-mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--studio-glass-caption);
+  text-shadow: var(--studio-glass-text-shadow);
+}
+.studio-stage-hud:has(> .studio-stage-info:empty):has(> .studio-stage-controls:empty) { display: none; }
+.studio-stage-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
+.studio-stage-info:empty { display: none; }
+.studio-stage-controls { display: flex; align-items: center; gap: 4px; letter-spacing: .04em; }
+.studio-author-toolbar, .studio-author-overlay { position: absolute; z-index: 8; max-width: calc(100% - 24px); max-height: calc(100% - 90px); overflow: auto; pointer-events: auto; }
+.studio-author-toolbar { top: 12px; left: 12px; }
+.studio-author-overlay { right: 12px; top: 12px; }
+.studio-author-toolbar .studio-component-editor, .studio-author-overlay .studio-component-editor { margin: 0; padding: 8px; border: 1px solid var(--studio-line-2); border-radius: 10px; background: var(--studio-glass-dense); box-shadow: var(--studio-shadow); }
+
+
+/* ---------- right dock ---------- */
+.studio-right-dock {
+  position: relative;
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  background: var(--studio-plane);
+  border-left: 1px solid var(--studio-line);
+}
+/* Both project types float the dock over the monitor as the same frosted glass.
+   The fitted picture stays clear; a zoomed picture continues under the glass. */
+/* Keep the picture below the dock and the floating controls above it. Flattening
+   both into the board's stacking context makes the dock filter the controls a
+   second time, leaving rectangular damage at their shared edge on repaint. */
+.studio-workspace-shell:not([data-compact="true"]) .studio-board-shell { grid-column: 2 / 4; }
+.studio-workspace-shell:not([data-compact="true"]) .studio-stage { z-index: 0; }
+.studio-workspace-shell:not([data-compact="true"]) .studio-right-dock {
+  z-index: 6;
+  --studio-dim: var(--studio-glass-caption);
+  --studio-faint: var(--studio-glass-caption);
+  text-shadow: var(--studio-glass-text-shadow);
+  background: radial-gradient(560px 320px at 0 0, rgb(var(--studio-neutral) / .035), rgb(var(--studio-neutral) / 0)), var(--studio-glass);
+  /* its one edge catches the light at the top and lets it go down the side */
+  border-left: 1px solid transparent;
+  border-image: linear-gradient(180deg, rgb(var(--studio-neutral) / .24), rgb(var(--studio-neutral) / .07) 30%, rgb(var(--studio-neutral) / .05) 75%, rgb(var(--studio-neutral) / .08)) 1;
+  box-shadow: -18px 0 40px light-dark(#24282e12,rgba(0,0,0,.25));
+}
+.studio-workspace-shell:not([data-compact="true"]):not([data-dock-collapsed="true"]) .studio-board-shell { --studio-monitor-right: calc(var(--studio-dock-width) + 24px); }
+.studio-dock-tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; padding: 0 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--studio-line); }
+.studio-workspace-shell .studio-dock-tabs { border-bottom-color: rgb(var(--studio-neutral) / .08); }
+.studio-dock-tabs > button {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--studio-dim);
+  font: 500 12.5px/1 var(--studio-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .2s, background .2s;
+}
+.studio-dock-tabs > button[hidden] { display: none; }
+.studio-dock-tabs > button:hover:not(:disabled) { color: var(--studio-ink); background: linear-gradient(0deg, rgb(var(--studio-neutral) / .04), transparent 80%); }
+.studio-dock-tabs > button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--studio-orange);
+  box-shadow: 0 0 10px var(--studio-orange);
+  transform: translateX(-50%);
+  transition: width .28s var(--studio-ease);
+}
+.studio-dock-tabs > button[aria-pressed="true"] {
+  color: var(--studio-highlight);
+  background: linear-gradient(0deg, rgba(255, 106, 26, .10), transparent 85%);
+}
+.studio-dock-tabs > button[aria-pressed="true"]::after { width: calc(100% - 16px); }
+@media (prefers-reduced-motion: reduce) { .studio-dock-tabs > button::after { transition: none; } }
+.studio-dock-tabs > button:disabled { opacity: .35; cursor: not-allowed; }
+.studio-dock-tabs > button:focus-visible { outline: 1.5px solid var(--studio-focus); outline-offset: 4px; border-radius: 3px; }
+.studio-inspector-scroll { min-height: 0; overflow: auto; padding: 14px 16px; scrollbar-width: thin; scrollbar-color: rgb(var(--studio-neutral) / .14) transparent; }
+.studio-inspector-scroll[data-tab="notes"] { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+/* ---------- timeline panel ---------- */
+.studio-timeline-panel {
+  position: relative;
+  isolation: isolate;
+  grid-column: 2/4;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  border-top: 1px solid var(--studio-line);
+  background: var(--studio-bg);
+}
+.studio-transport {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px 6px 14px;
+  overflow: visible;
+  border-bottom: 1px solid var(--studio-line);
+  background: var(--studio-bg);
+}
+.studio-timeline-toggle { margin-left: auto; white-space: nowrap; flex: none; }
+.studio-timeline-scroll { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--studio-neutral) / .14) transparent; }
+.studio-divider { position: absolute; z-index: 20; touch-action: none; outline: none; transition: background-color var(--studio-fast); }
+.studio-divider:hover, .studio-divider:focus-visible { background: rgba(255,106,26,.5); }
+.studio-divider-x { width: 5px; cursor: col-resize; }
+.studio-right-dock > .studio-divider-x { left: -3px; right: auto; top: 0; bottom: 0; }
+.studio-divider-y { left: 0; right: 0; top: -3px; height: 5px; cursor: row-resize; }
+.studio-workspace-shell[data-timeline-collapsed="true"] .studio-timeline-body { display: none; }
+
+/* ---------- presence of the dock and the rail ---------- */
+.studio-workspace-shell[data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr) 0; }
+.studio-workspace-shell[data-dock-collapsed="true"] .studio-right-dock { display: none; }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-workspace-grid { grid-template-columns: var(--studio-expanded-rail-width) minmax(0, 1fr) var(--studio-dock-width); }
+.studio-workspace-shell[data-rail-expanded="true"][data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: var(--studio-expanded-rail-width) minmax(0, 1fr) 0; }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail {
+  display: grid;
+  grid-template-columns: calc(var(--studio-rail-width) - 1px) minmax(0, 1fr);
+  grid-template-rows: 8px 36px minmax(0, 1fr) 44px 8px;
+  gap: 0;
+  padding: 0;
+  align-items: start;
+  background: var(--studio-plane);
+}
+.studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail-buttons { grid-column: 1; grid-row: 3; justify-self: center; margin-top: 4px; max-height: calc(100% - 4px); }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail > button { grid-column: 1; grid-row: 2; justify-self: center; }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail > .studio-toolrail-delete { grid-row: 4; }
+.studio-workspace-shell[data-rail-expanded="true"] .studio-tool-panel {
+  position: relative; grid-column: 2; grid-row: 1/-1; inset: auto; width: auto; height: 100%; min-height: 0; max-height: none; margin: 0;
+  border: 0; border-left: 1px solid var(--mh-ui-line);
+}
+.studio-workspace-shell[data-rail-expanded="true"] .studio-tool-panel::after { display: none; }
+
+/* ---------- Standard ---------- */
+.studio-workspace-shell[data-mode="standard"] .studio-toolrail,
+.studio-workspace-shell[data-mode="standard"] .studio-timeline-scroll,
+.studio-workspace-shell[data-mode="standard"] .studio-add-keyframe { display: none !important; }
+.studio-workspace-shell[data-mode="standard"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) var(--studio-dock-width); }
+.studio-workspace-shell[data-mode="standard"][data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.studio-workspace-shell[data-mode="standard"] .studio-timeline-panel { grid-template-rows: auto auto minmax(0, 1fr); }
+/* the open Standard timeline takes all the panel's height under the transport */
+.studio-workspace-shell[data-mode="standard"] .studio-timeline-panel:has(> .studio-standard-timeline) { grid-template-rows: auto minmax(0, 1fr) auto; }
+.studio-workspace-shell[data-mode="standard"]:not([data-compact="true"]):not([data-dock-collapsed="true"]) .studio-board-shell { --studio-monitor-right: calc(var(--studio-dock-width) + 36px); }
+/* dragging the edge past the panel's minimum: it fades, and is put away on release */
+.studio-right-dock:has(> .studio-divider[data-collapsing]) { opacity: .4; transition: opacity .15s; }
+
+/* Anchor to the canvas grid row: the collapsed timeline has an auto-sized row. */
+.studio-dock-handle-slot { position: absolute; grid-column: 1 / -1; grid-row: 1 / 2; z-index: 28; right: 0; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.studio-workspace-shell[data-compact="true"]:not([data-mode="standard"]) .studio-dock-handle-slot[data-open] { right: min(340px, calc(100cqw - 70px)); }
+.studio-dock-handle {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 16px;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px 0 0 9px;
+  background: var(--studio-glass);
+  box-shadow: inset 0 0 0 1px var(--studio-glass-edge), var(--studio-glass-lift);
+  color: var(--studio-ink-2);
+  cursor: pointer;
+  transition: width var(--studio-base) var(--studio-ease), color var(--studio-fast), box-shadow var(--studio-base);
+}
+.studio-dock-handle:hover { width: 22px; color:var(--studio-highlight); box-shadow: inset 0 0 0 1px rgb(var(--studio-neutral) / .2), var(--studio-glass-lift); }
+.studio-dock-handle:focus-visible { outline: 1.5px solid var(--studio-focus); outline-offset: 2px; }
+.studio-dock-handle > i { width: 1px; height: 14px; background: currentColor; opacity: .55; }
+.studio-dock-handle > i + i { display: none; }
+.studio-dock-handle > b { position: absolute; top: -8px; left: -6px; min-width: 16px; height: 16px; padding: 0 4px; display: grid; place-items: center; border-radius: 8px; background: var(--studio-orange); color: var(--studio-orange-ink); font: 650 9.5px/1 var(--studio-mono); box-shadow: 0 0 10px rgba(255,106,26,.45); }
+
+/* ---------- compact ---------- */
+@container studio-workspace (max-width: 1180px) {
+  .studio-workspace-shell { --studio-rail-width: 46px; --studio-expanded-rail-width: 352px; }
+}
+@container studio-workspace (max-width: 900px) {
+  .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .studio-right-dock { position: absolute; right: 0; top: 0; bottom: 0; width: min(340px, calc(100cqw - 70px)); z-index: 26; box-shadow: var(--studio-shadow); }
+  .studio-workspace-shell[data-dock-collapsed="true"] .studio-right-dock { display: none; }
+  .studio-divider-x { display: none; }
+  .studio-board-shell { grid-column: 2; grid-row: 1; }
+  .studio-workspace-shell[data-rail-expanded="true"] .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr); }
+  .studio-workspace-shell[data-rail-expanded="true"] .studio-toolrail { width: min(var(--studio-expanded-rail-width), calc(100cqw - 24px)); }
+  .studio-workspace-shell[data-mode="standard"] .studio-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .studio-workspace-shell[data-mode="standard"] .studio-board-shell { grid-column: 1; }
+  .studio-board-shell { --studio-monitor-top: 18px; --studio-monitor-right: 14px; --studio-monitor-bottom: 80px; --studio-monitor-left: 14px; }
+  .studio-workspace-shell[data-mode="standard"] .studio-board-shell { --studio-monitor-top: 34px; --studio-monitor-right: 22px; --studio-monitor-bottom: 114px; --studio-monitor-left: 22px; }
+  .studio-stage-float { left: 10px; right: 10px; bottom: 10px; }
+}
+/* Too narrow for one row: the view controls ride above the To Agent row. */
+@container studio-workspace (max-width: 640px) {
+  .studio-stage-float { grid-template-columns: minmax(0, 1fr); }
+  .studio-stage-view { grid-column: 1; grid-row: 1; }
+  .studio-stage-float > .studio-agent-row { grid-column: 1; grid-row: 2; }
+  .studio-workspace-shell[data-mode="standard"] .studio-board-shell { --studio-monitor-bottom: 154px; }
+}
+.studio-workspace-shell[data-compact="true"] .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) var(--studio-timeline-row); }
+.studio-workspace-shell[data-compact="true"] .studio-toolrail { grid-row: 1; }
+.studio-workspace-shell[data-compact="true"] .studio-right-dock { display: grid; position: relative; grid-column: 2; grid-row: 1; justify-self: end; inset: auto; }
+.studio-workspace-shell[data-compact="true"][data-dock-collapsed="true"] .studio-right-dock { display: none; }
+/* The narrow Pro drawer overlaps the stage, so its controls and close handle sit over To Agent. */
+.studio-workspace-shell[data-compact="true"][data-mode="pro"] .studio-right-dock { z-index: 46; }
+.studio-workspace-shell[data-compact="true"][data-mode="pro"][data-dock-collapsed="false"] .studio-dock-handle-slot { z-index: 47; }
+.studio-workspace-shell[data-compact="true"] .studio-timeline-panel { display: grid; position: relative; grid-column: 1 / -1; grid-row: 2; inset: auto; height: auto; z-index: 27; }
+.studio-workspace-shell[data-compact="true"][data-mode="standard"] .studio-workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) fit-content(40%) var(--studio-timeline-row); overflow: hidden; }
+.studio-workspace-shell[data-compact="true"][data-mode="standard"] .studio-right-dock { grid-column: 1; grid-row: 2; justify-self: stretch; width: auto; border-left: 0; border-top: 1px solid var(--studio-line); overflow: hidden; }
+.studio-workspace-shell[data-compact="true"][data-mode="standard"] .studio-timeline-panel { grid-row: 3; }
+.studio-workspace-shell[data-compact="true"][data-mode="standard"][data-dock-collapsed="true"] .studio-workspace-grid { grid-template-rows: minmax(0, 1fr) var(--studio-timeline-row); }
+.studio-workspace-shell[data-compact="true"][data-mode="standard"][data-dock-collapsed="true"] .studio-timeline-panel { grid-row: 2; }
+@container studio-workspace (max-width: 899px) and (max-height: 500px) {
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr) var(--studio-timeline-row); }
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-toolrail { grid-column: 1; grid-row: 1; display: flex; flex-direction: row; width: 100%; padding: 4px 8px; align-items: center; border-right: 0; border-bottom: 1px solid var(--studio-line); }
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-toolrail-buttons { flex-direction: row; min-width: 0; max-height: none; overflow: auto; }
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-board-shell { grid-column: 1; grid-row: 2; }
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-dock-handle-slot { grid-row: 2 / 3; }
+  .studio-workspace-shell[data-compact="true"]:not([data-mode="standard"]) .studio-timeline-panel { grid-row: 3; left: 0; }
+  .studio-workspace-shell[data-compact="true"]:not([data-mode="standard"]) .studio-right-dock { grid-column: 1; grid-row: 2; top: 0; }
+  .studio-workspace-shell:not([data-mode="standard"]) .studio-tool-panel { position: absolute; left: 0; top: 48px; bottom: auto; width: min(360px, 100%); height: calc(100cqh - 160px); max-height: calc(100cqh - 160px); grid-column: auto; grid-row: auto; }
+}
+
+/* ---------- leftovers shared with Pro panels ---------- */
+.studio-timeline-scroll [aria-label="Timeline"] { max-width: none !important; padding-top: 0 !important; }
+.studio-timeline-scroll [aria-label="Timeline"] > label { display: flex; align-items: center; gap: 8px; padding: 7px 12px; color: var(--studio-dim); font-size: 11px; }
+.studio-timeline-scroll input[type="range"] { accent-color: var(--studio-orange); }
+.studio-project-settings { padding: 12px; }
+.studio-project-settings h2 { font-size: 13px; margin: 0 0 10px; }
+.studio-project-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.studio-settings-field { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 100px); align-items: center; gap: 8px; margin: 10px 0; font-size: 12px; }
+.studio-settings-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+/* ---------- review layout: no tool rail, picture and comments only ---------- */
+.studio-workspace-shell[data-layout="review"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) var(--studio-dock-width); }
+.studio-workspace-shell[data-layout="review"][data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: 0 minmax(0, 1fr) 0; }

@@ -1,0 +1,30 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@source "../components";
+@custom-variant dark (&:is([data-mh-ui-theme="dark"] *));
+@theme inline {
+ --color-background:var(--mh-ui-background);
+ --color-foreground:var(--mh-ui-foreground);
+ --color-card:var(--mh-ui-panel);
+ --color-card-foreground:var(--mh-ui-foreground);
+ --color-popover:var(--mh-ui-popover);
+ --color-popover-foreground:var(--mh-ui-foreground);
+ --color-primary:var(--mh-ui-primary);
+ --color-primary-foreground:var(--mh-ui-primary-foreground);
+ --color-secondary:var(--mh-ui-raised);
+ --color-secondary-foreground:var(--mh-ui-foreground);
+ --color-muted:var(--mh-ui-raised);
+ --color-muted-foreground:var(--mh-ui-muted);
+ --color-accent:var(--mh-ui-hover);
+ --color-accent-foreground:var(--mh-ui-foreground);
+ --color-destructive:var(--mh-ui-danger);
+ --color-border:var(--mh-ui-border);
+ --color-input:var(--mh-ui-border);
+ --color-ring:var(--mh-ui-focus);
+ --radius-sm:3px;
+ --radius-md:5px;
+ --radius-lg:8px;
+ --radius-xl:10px;
+}

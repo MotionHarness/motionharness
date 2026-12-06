@@ -1,0 +1,460 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { platforms } from './npm-launcher.mjs';
+import { compareVersions } from './software-update.mjs';
+import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
+import { command } from './process.mjs';
+import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/published-package-versions.mjs';
+
+export const registry = 'https://registry.npmjs.org/';
+export { repositoryUrl } from './platform.mjs';
+export const npmVersion = '11.21.0';
+export const bridgePackageName = '@motionharness/bridge-davinci';
+const entryPackageName = '@motionharness/cli';
+const sdkPackageName = '@motionharness/sdk';
+const platformIds = Object.keys(releasePlatforms);
+const sharedBuildPlatform = 'darwin-arm64';
+const cliPackagesFor = platform => platform === sharedBuildPlatform ? [platforms[platform], entryPackageName] : [platforms[platform]];
+export const packageNames = [sdkPackageName, ...platformIds.map(id => platforms[id]), entryPackageName, bridgePackageName];
+export const bridgeNativeFiles = ['resources/MotionHarnessBridge.app/Contents/MacOS/MotionHarnessBridge',
+  'resources/HotionHarness.ofx.bundle/Contents/MacOS/HotionHarness.ofx', 'resources/MotionHarnessInstall'];
+const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const digest = (bytes, algorithm = 'sha256') => createHash(algorithm).update(bytes).digest(algorithm === 'sha512' ? 'base64' : 'hex');
+const filename = (name, version) => `${name.replace('@', '').replace('/', '-')}-${version}.tgz`;
+const json = async path => JSON.parse(await readFile(path, 'utf8'));
+const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot, encoding: 'utf8' }).trim();
+const temporary = path => {
+  const target = resolve(path), within = relative(resolve(workspaceRoot, '.tmp'), target);
+  if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('CI outputs must be inside the workspace .tmp directory');
+  return target;
+};
+
+export function tagVersion(tag) {
+  if (typeof tag !== 'string' || !tag.startsWith('v') || !stable.test(tag.slice(1))) throw new Error('Release tag must be a stable vMAJOR.MINOR.PATCH version');
+  return tag.slice(1);
+}
+
+export async function checkVersion(tag, root = workspaceRoot) {
+  const version = tagVersion(tag);
+  assert.equal((await assertPublishedPackageVersions(root)).version, version, 'Tag and source versions differ');
+  const lock = await readFile(join(root, 'products/cli/Cargo.lock'), 'utf8');
+  const locked = /\[\[package\]\]\r?\nname = "mh-cli"\r?\nversion = "([^"]+)"/.exec(lock)?.[1];
+  assert.equal(locked, version, 'Tag and Cargo.lock mh-cli version differ');
+  return version;
+}
+
+/** Read the actual npm payload without extracting paths into the checkout. */
+export async function inspectArchive(path) {
+  const bytes = await readFile(path), tar = gunzipSync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
+  const text = (header, offset, length) => header.subarray(offset, offset + length).toString().split('\0')[0];
+  let ended = false;
+  for (let offset = 0; offset + 512 <= tar.length;) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every(byte => byte === 0)) { ended = true; break; }
+    const size = Number.parseInt(text(header, 124, 12).trim(), 8);
+    const checksum = Number.parseInt(text(header, 148, 8).trim(), 8);
+    assert.equal(header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0), checksum, 'Invalid tar header checksum');
+    const prefix = text(header, 345, 155), name = `${prefix ? prefix + '/' : ''}${text(header, 0, 100)}`;
+    if (!Number.isSafeInteger(size) || size < 0 || offset + 512 + size > tar.length) throw new Error('Truncated npm archive');
+    const directory = header[156] === 53, normalized = directory ? name.replace(/\/$/, '') : name;
+    if (normalized === 'package' && directory && size === 0) { offset += 512; continue; }
+    if (!normalized.startsWith('package/') || /[\\:\0]/.test(normalized) || normalized.slice(8).split('/').some(part => part === '..' || part === '.' || part === '')) throw new Error('Unsafe npm archive path');
+    if (directory) assert.equal(size, 0, 'Directory entries cannot contain payloads');
+    if (header[156] === 0 || header[156] === 48) {
+      const path = name.slice(8);
+      if (files.has(path)) throw new Error(`Duplicate archive file: ${path}`);
+      files.set(path, { bytes: tar.subarray(offset + 512, offset + 512 + size), mode: Number.parseInt(text(header, 100, 8).trim(), 8) });
+    } else if (header[156] !== 53) throw new Error('Only regular files and directories are allowed in npm artifacts');
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  if (!ended || !files.has('package.json')) throw new Error('Incomplete npm archive');
+  return { manifest: JSON.parse(files.get('package.json').bytes), files, sha256: digest(bytes), integrity: `sha512-${digest(bytes, 'sha512')}` };
+}
+
+async function describePackage(output, info) {
+  const path = join(output, info.filename), actual = await inspectArchive(path);
+  return { name: actual.manifest.name, version: actual.manifest.version, filename: info.filename, sha256: actual.sha256, integrity: actual.integrity, manifest: actual.manifest, files: [...actual.files.keys()].sort() };
+}
+
+export async function buildArtifacts(tag, output) {
+  const version = await checkVersion(tag), commit = head(), platform = `${process.platform}-${process.arch}`;
+  if (!platformIds.includes(platform)) throw new Error(`Build on a supported platform: ${platformIds.join(', ')}`);
+  output = temporary(output);
+  await mkdir(dirname(output), { recursive: true }); await mkdir(output);
+  const native = join(output, 'native');
+  await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), '--out', native], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
+  // Always assemble the complete entry locally. Registry filtering belongs to
+  // the final Linux job, after all platforms have finished their builds.
+  const { packNpmRelease } = await import('./npm-pack.mjs');
+  const packed = await packNpmRelease(native);
+  const packages = [];
+  for (const name of cliPackagesFor(platform)) {
+    const item = packed.packages.find(item => item.manifest.name === name);
+    assert(item, `Missing assembled package ${name}`);
+    await copyFile(join(native, item.filename), join(output, item.filename));
+    packages.push(await describePackage(output, item));
+  }
+  if (platform === sharedBuildPlatform) {
+    const sdk = JSON.parse((await command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', output], { cwd: join(workspaceRoot, 'products/sdk'), capture: true })).stdout);
+    assert.equal(sdk.length, 1); packages.push(await describePackage(output, sdk[0]));
+    const bridge = JSON.parse((await command(process.execPath, ['packages/bridge/davinci/scripts/package.mjs'], {
+      cwd: workspaceRoot, capture: true, timeoutMs: 10 * 60 * 1000,
+    })).stdout);
+    const name = basename(bridge.tarball);
+    assert.equal(name, filename(bridgePackageName, version));
+    await copyFile(bridge.tarball, join(output, name));
+    const ready = await describePackage(output, { filename: name });
+    validateBridgePackage(await inspectArchive(join(output, name)), version);
+    packages.push(ready);
+  }
+  for (const item of packages) await writeFile(join(output, item.filename + '.sha256'), `${item.sha256}  ${item.filename}\n`);
+  const build = await json(join(native, 'build-report.json'));
+  await writeFile(join(output, 'release-artifact.json'), JSON.stringify({ format: 'mh-ci-release', tag, version, commit, platform, build, packages }, null, 2) + '\n');
+  console.log(`Prepared ${platform}: ${packages.map(item => item.name).join(', ')}`);
+}
+
+/** The optional component stays self-contained, with all three universal native entries. */
+export function validateBridgePackage({ manifest, files }, version) {
+  assert.equal(manifest.name, bridgePackageName); assert.equal(manifest.version, version);
+  assert.deepEqual(manifest.os, ['darwin']); assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
+  assert.equal(manifest.exports?.['.'], './dist/runner.mjs');
+  for (const key of ['scripts', 'dependencies', 'devDependencies']) assert.equal(Object.keys(manifest[key] ?? {}).length, 0, `Bridge must not ship ${key}`);
+  const required = ['bridge-manifest.json', 'dist/runner.mjs', 'resources/menu-entry.py', 'OPENFX_LICENSE',
+    ...['resolve_rpc', 'inspector_runtime', 'intrinsic_runtime', 'instance_runtime', 'legacy_conversion', 'runtime_io'].map(name => `dist/${name}.py`),
+    ...bridgeNativeFiles, 'resources/MotionHarnessBridge.app/Contents/Info.plist', 'resources/HotionHarness.ofx.bundle/Contents/Info.plist'];
+  for (const path of required) assert(files.get(path)?.bytes.length, `Missing bridge resource: ${path}`);
+  const record = JSON.parse(files.get('bridge-manifest.json').bytes);
+  assert.equal(record.schemaVersion, 1); assert.equal(record.protocol, 1);
+  assert.equal(record.name, bridgePackageName); assert.equal(record.version, version); assert.equal(record.cliVersion, version);
+  // A component accepts a range of CLIs so routine updates keep it; the range must hold its own CLI.
+  assert.deepEqual(Object.keys(record.cliRange ?? {}).sort(), ['maxExclusive', 'minInclusive'], 'Bridge must declare cliRange');
+  assert(compareVersions(record.cliRange.minInclusive, version) <= 0 && compareVersions(version, record.cliRange.maxExclusive) < 0, 'Bridge cliRange must include its own CLI version');
+  assert.equal(new Set(record.files.map(file => file.path)).size, record.files.length, 'Duplicate bridge resources');
+  assert.deepEqual([...files.keys()].sort(), ['package.json', 'bridge-manifest.json', ...record.files.map(file => file.path)].sort(), 'Bridge inventory differs');
+  for (const file of record.files) {
+    assert(!/(?:^|\/)(?:node_modules|\.tmp|tests|src|__pycache__)(?:\/|$)|\.(?:log|jsonl|map|pyc)$/.test(file.path), `Development artifact in bridge: ${file.path}`);
+    const actual = files.get(file.path);
+    assert.equal(digest(actual.bytes), file.sha256, `Bridge resource digest differs: ${file.path}`);
+    if (file.executable) assert(actual.mode & 0o111, `Bridge resource lost executable mode: ${file.path}`);
+    assert(!actual.bytes.includes(Buffer.from(workspaceRoot)), `Bridge resource contains checkout path: ${file.path}`);
+  }
+  for (const path of bridgeNativeFiles) {
+    const { bytes, mode } = files.get(path);
+    assert(mode & 0o111, `Bridge native entry lost executable mode: ${path}`);
+    assert(bytes.length >= 48 && bytes.readUInt32BE(0) === 0xcafebabe && bytes.readUInt32BE(4) === 2, `Expected universal Mach-O: ${path}`);
+    const architectures = [];
+    for (const index of [0, 1]) {
+      const at = 8 + index * 20, cpu = bytes.readUInt32BE(at), offset = bytes.readUInt32BE(at + 8), size = bytes.readUInt32BE(at + 12);
+      assert(offset >= 48 && size >= 8 && offset + size <= bytes.length, `Invalid Mach-O slice: ${path}`);
+      assert(bytes.readUInt32LE(offset) === 0xfeedfacf && bytes.readUInt32LE(offset + 4) === cpu, `Mach-O slice architecture differs: ${path}`);
+      architectures.push(cpu);
+    }
+    assert.deepEqual(architectures.sort(), [0x01000007, 0x0100000c], `Missing bridge architecture: ${path}`);
+  }
+}
+
+function validatePackage(actual, item, build, platform) {
+  const { manifest, files } = actual;
+  assert.deepEqual(manifest, item.manifest, `Archive manifest differs: ${item.name}`);
+  assert.deepEqual([...files.keys()].sort(), item.files, `Archive file list differs: ${item.name}`);
+  assert.equal(actual.sha256, item.sha256, `Archive checksum differs: ${item.name}`);
+  assert.equal(actual.integrity, item.integrity, `Archive integrity differs: ${item.name}`);
+  assert.equal(manifest.name, item.name); assert.equal(manifest.version, item.version);
+  assert.equal(manifest.repository?.type, 'git'); assert.equal(manifest.repository?.url, repositoryUrl, 'Package repository must match the trusted publisher');
+  assert.equal(manifest.license, item.name === sdkPackageName ? 'MIT' : 'GPL-3.0-only'); assert(files.has('LICENSE'), 'Missing package license');
+  assert(!manifest.private, 'Cannot publish a private workspace manifest');
+  if (item.name === sdkPackageName) {
+    assert(files.has('dist/index.js') && files.has('dist/index.d.ts'), 'SDK runtime or declarations missing');
+    for (const entry of Object.values(manifest.exports ?? {})) for (const path of Object.values(entry)) {
+      assert(typeof path === 'string' && path.startsWith('./dist/') && files.has(path.slice(2)), 'Missing SDK export');
+    }
+    for (const path of files.keys()) assert(path.startsWith('dist/') || ['package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'].includes(path), `Unexpected SDK payload: ${path}`);
+  } else if (item.name === bridgePackageName) {
+    validateBridgePackage(actual, item.version);
+  } else {
+    if (item.name === entryPackageName) {
+      assert.deepEqual(manifest.scripts, { postinstall: 'node bin/install-studio.mjs' }, 'Unexpected CLI lifecycle scripts');
+      assert.deepEqual(manifest.optionalDependencies, Object.fromEntries(platformIds.map(id => [platforms[id], item.version])));
+      assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']); assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
+      assert.equal(manifest.bin.mh, 'bin/mh');
+      for (const path of ['bin/mh', 'bin/install-studio.mjs', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) assert(files.has(path), `Missing entry file ${path}`);
+      assert(files.get('bin/mh').mode & 0o111, 'CLI entry lost executable mode');
+    } else {
+      assert.equal(Object.keys(manifest.scripts ?? {}).length, 0, 'Native packages must not execute lifecycle scripts');
+      const binary = `bin/${platform.binary}`;
+      assert.deepEqual(manifest.os, [platform.os]); assert.deepEqual(manifest.cpu, [platform.cpu]);
+      assert.deepEqual(manifest.libc, platform.libc ? [platform.libc] : undefined);
+      assert(files.has(binary), 'Native binary missing');
+      const bytes = files.get(binary).bytes;
+      assert.equal(digest(bytes), build.sha256, 'Native payload differs from the audited binary');
+      assert.equal(bytes.length, build.bytes, 'Native binary size differs');
+      assertNativeArchitecture(bytes, platform);
+      if (platform.os !== 'win32') assert(files.get(binary).mode & 0o111, 'Native binary lost executable mode');
+    }
+    assert.deepEqual([...files.keys()].sort(), ['package.json', ...manifest.files].sort(), 'Unexpected CLI package payload');
+  }
+}
+
+export async function verifyArtifacts(directory, { tag, commit, platforms = platformIds }) {
+  const version = tagVersion(tag), packages = [];
+  assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
+  assert(platforms.length && platforms.every(id => platformIds.includes(id)) && new Set(platforms).size === platforms.length, 'Invalid release platform selection');
+  for (const platform of platforms) {
+    const root = join(resolve(directory), platform), report = await json(join(root, 'release-artifact.json'));
+    assert.equal(report.format, 'mh-ci-release'); assert.equal(report.platform, platform);
+    assert.equal(report.tag, tag); assert.equal(report.version, version); assert.equal(report.commit, commit, 'Artifact commit differs');
+    assert.equal(report.build.format, 'mh-cli-binary'); assert.equal(report.build.formatVersion, 1);
+    assert.equal(report.build.candidate, false, 'Candidate artifacts cannot be published');
+    assert.equal(report.build.authEnabled, true, 'Official releases must include authentication and Hub commands');
+    assert.equal(report.build.cliVersion, version);
+    assert.equal(report.build.pnpm, '10.33.0'); assert.equal(report.build.nodeBundled, false);
+    assert.deepEqual([report.build.platform.os, report.build.platform.cpu], platform.split('-'));
+    const expected = cliPackagesFor(platform);
+    if (platform === sharedBuildPlatform) expected.push(sdkPackageName, bridgePackageName);
+    assert.deepEqual(report.packages.map(item => item.name).sort(), expected.sort(), 'Incorrect platform artifact packages');
+    for (const item of report.packages) {
+      assert.equal(item.version, version); assert.equal(item.filename, filename(item.name, version));
+      const path = join(root, item.filename), actual = await inspectArchive(path);
+      validatePackage(actual, item, report.build, releasePlatforms[platform]);
+      assert.equal((await readFile(path + '.sha256', 'utf8')).trim(), `${actual.sha256}  ${item.filename}`, 'Checksum file differs');
+      packages.push({ ...item, path });
+    }
+  }
+  const expected = platforms.flatMap(platform => [...cliPackagesFor(platform), ...(platform === sharedBuildPlatform ? [sdkPackageName, bridgePackageName] : [])]);
+  assert.deepEqual(packages.map(item => item.name).sort(), expected.sort());
+  return { format: 'mh-ci-publication', tag, version, commit, packages };
+}
+
+function compareRegistryLatestToRelease(a, b) {
+  const parsed = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/.exec(a);
+  const numeric = /^(0|[1-9]\d*)$/;
+  const identifiers = (value, prerelease) => !value || value.split('.').every(part =>
+    /^[0-9A-Za-z-]+$/.test(part) && (!prerelease || !/^\d+$/.test(part) || numeric.test(part)));
+  if (!stable.test(b) || !parsed || !parsed.slice(1, 4).every(part => numeric.test(part)) ||
+    !identifiers(parsed[4], true) || !identifiers(parsed[5], false)) throw new Error('Registry latest must be a valid SemVer');
+  const left = parsed.slice(1, 4).map(BigInt), right = b.split('.').map(BigInt);
+  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
+  return parsed[4] ? -1 : 0;
+}
+
+async function registryVersion(name, version, { registryUrl, fetcher, timeoutMs = 30000 }) {
+  let response;
+  try {
+    response = await fetcher(new URL(`${encodeURIComponent(name)}/${version}`, registryUrl), {
+      headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) { throw new Error(`Registry query failed for ${name}@${version}: ${error.cause?.code ?? error.message}`, { cause: error }); }
+  if (response.status === 404) { await response.body?.cancel(); return undefined; }
+  if (!response.ok) throw new Error(`Registry query failed for ${name}@${version}: HTTP ${response.status}`);
+  const value = await response.json();
+  assert.equal(value.name, name); assert(typeof value.version === 'string', 'Invalid registry version');
+  return value;
+}
+
+export async function planPublication(artifacts, { registryUrl = registry, fetcher = fetch } = {}) {
+  const view = (name, version) => registryVersion(name, version, { registryUrl, fetcher });
+  const packages = await Promise.all(artifacts.packages.map(async item => {
+    const [published, latest] = await Promise.all([view(item.name, item.version), view(item.name, 'latest')]);
+    if (published) {
+      assert.equal(published.version, item.version);
+      assert.equal(published.dist?.integrity, item.integrity, `Published content conflicts: ${item.name}`);
+    } else if (latest && compareRegistryLatestToRelease(latest.version, item.version) > 0) throw new Error(`Refusing to downgrade latest for ${item.name}`);
+    return { ...item, status: published ? 'already-published' : 'pending' };
+  }));
+  return { ...artifacts, packages };
+}
+
+/** Metadata may appear before the install URL serves the archive. */
+export async function verifyRegistryTarball(item, dist, request) {
+  assert.equal(typeof dist?.tarball, 'string', `Missing registry tarball: ${item.name}`);
+  const response = await request(new URL(dist.tarball));
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 404) return false;
+    throw new Error(`Registry tarball download failed for ${item.name}: HTTP ${response.status}`);
+  }
+  assert(response.body, `Empty registry tarball: ${item.name}`);
+  const hash = createHash('sha512');
+  for await (const chunk of response.body) hash.update(chunk);
+  assert.equal(`sha512-${hash.digest('base64')}`, item.integrity, `Downloaded tarball integrity conflict: ${item.name}`);
+  return true;
+}
+
+async function waitForDownloads(items, { registryUrl, fetcher, availabilityTimeoutMs, availabilityPollMs, log }) {
+  const deadline = Date.now() + availabilityTimeoutMs;
+  const requestTimeout = max => Math.max(1, Math.min(max, deadline - Date.now()));
+  const pending = new Set(items);
+  while (Date.now() < deadline) {
+    const checks = await Promise.allSettled([...pending].map(async item => {
+      const published = await registryVersion(item.name, item.version, { registryUrl, fetcher, timeoutMs: requestTimeout(30000) });
+      if (!published) return;
+      assert.equal(published.version, item.version, `Registry version differs: ${item.name}`);
+      assert.equal(published.dist?.integrity, item.integrity, `Registry integrity conflict: ${item.name}`);
+      const verified = await verifyRegistryTarball(item, published.dist, url => {
+        assert.equal(url.origin, new URL(registryUrl).origin, `Unexpected tarball registry: ${item.name}`);
+        return fetcher(url, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(requestTimeout(180000)) });
+      });
+      if (verified) {
+        pending.delete(item);
+        log(`[${item.name}] registry tarball verified`);
+      }
+    }));
+    const failure = checks.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    if (!pending.size) return;
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await delay(Math.min(availabilityPollMs, remaining));
+  }
+  throw new Error(`Timed out waiting for npm downloads: ${[...pending].map(item => `${item.name}@${item.version}`).join(', ')}`);
+}
+
+export const publicationStages = ['all', 'prerequisites', 'entry'];
+
+// npm can attest provenance only for public source repositories; a private
+// repository still publishes through the trusted publisher without it.
+export function provenanceArgument(env = process.env) {
+  const visibility = env.MH_RELEASE_REPOSITORY_VISIBILITY;
+  assert(['public', 'private', 'internal'].includes(visibility), 'MH_RELEASE_REPOSITORY_VISIBILITY must name the source repository visibility');
+  return visibility === 'public' ? '--provenance' : '--provenance=false';
+}
+
+/**
+ * Publish prerequisites in parallel and keep the CLI entry back until they can be installed.
+ * `prerequisites` publishes one platform's non-entry packages as soon as that platform is built,
+ * so npm scanning overlaps the remaining builds. `entry` publishes nothing else: it waits until
+ * every prerequisite downloads with the audited integrity, then publishes the CLI entry.
+ */
+export async function publishPackages(plan, output, { stage = 'all', env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
+  run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
+  assert(publicationStages.includes(stage), 'Invalid publication stage');
+  assert.equal(plan.format, 'mh-ci-publication');
+  assert.equal(plan.version, tagVersion(plan.tag));
+  assert(Number.isSafeInteger(availabilityTimeoutMs) && availabilityTimeoutMs > 0
+    && Number.isSafeInteger(availabilityPollMs) && availabilityPollMs > 0, 'Invalid registry download wait');
+  const names = plan.packages.map(item => item.name);
+  if (stage === 'prerequisites') {
+    assert(names.length && new Set(names).size === names.length && names.every(name => name !== entryPackageName && packageNames.includes(name)), 'Invalid prerequisite publication plan');
+  } else assert.deepEqual([...names].sort(), [...packageNames].sort());
+  for (const item of plan.packages) {
+    assert.equal(item.version, plan.version);
+    assert(['pending', 'already-published'].includes(item.status), 'Invalid publication state');
+    assert.equal(basename(item.path), filename(item.name, plan.version));
+  }
+  output = temporary(output);
+  const entry = plan.packages.find(item => item.name === entryPackageName);
+  const prerequisites = plan.packages.filter(item => item !== entry);
+  const publishable = stage === 'entry' ? [entry] : plan.packages;
+  if (publishable.some(item => item.status === 'pending')) {
+    assert.equal(env.GITHUB_ACTIONS, 'true', 'Publication requires GitHub Actions OIDC');
+    assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable; grant id-token: write to the publication job');
+    assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
+    npmCli = resolve(npmCli);
+    const installed = await json(resolve(dirname(npmCli), '../package.json'));
+    assert.equal(installed.name, 'npm'); assert.equal(installed.version, npmVersion, 'Publication requires the pinned npm OIDC CLI');
+    await readFile(npmCli);
+  }
+  const provenance = publishable.some(item => item.status === 'pending') ? provenanceArgument(env) : undefined;
+  // Recheck every tarball before starting even the first irreversible publish.
+  await Promise.all(plan.packages.map(async item => {
+    const bytes = await readFile(item.path);
+    assert.equal(digest(bytes), item.sha256, `Artifact changed before publication: ${item.name}`);
+    assert.equal(`sha512-${digest(bytes, 'sha512')}`, item.integrity);
+  }));
+  await mkdir(output, { recursive: true });
+  const npmrc = join(output, 'npmrc'), globalconfig = join(output, 'global-npmrc');
+  await writeFile(npmrc, '', { mode: 0o600 }); await writeFile(globalconfig, '', { mode: 0o600 });
+  const redact = value => {
+    let text = String(value ?? '');
+    for (const secret of [env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, env.NPM_ID_TOKEN, env.NPM_TOKEN, env.NODE_AUTH_TOKEN].filter(Boolean)) text = text.replaceAll(secret, '[REDACTED]');
+    return text.replace(/\bnpm_[A-Za-z0-9_-]+\b/g, '[REDACTED]').replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED]');
+  };
+  const publish = async item => {
+    if (item.status === 'already-published') return { name: item.name, status: item.status };
+    assert.equal(item.status, 'pending');
+    const cache = join(output, item.name.replace(/[@/]/g, '_'), 'cache'); await mkdir(cache, { recursive: true });
+    const childEnv = { ...env };
+    for (const key of Object.keys(childEnv)) if (/^(?:NPM_TOKEN|NODE_AUTH_TOKEN|NPM_ID_TOKEN|NPM_CONFIG_)/i.test(key)) delete childEnv[key];
+    Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
+    try {
+      log(`[${item.name}] publishing`);
+      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
+      const outputText = redact(`${result.stdout}\n${result.stderr}`);
+      await writeFile(join(dirname(cache), 'publish.log'), outputText);
+      log(`[${item.name}] published\n${outputText}`);
+      return { name: item.name, status: 'published' };
+    } catch (error) {
+      const detail = redact(error.message);
+      await writeFile(join(dirname(cache), 'publish.log'), detail);
+      log(`[${item.name}] failed\n${detail}`);
+      throw new Error(detail);
+    }
+  };
+  const publishResult = async item => {
+    try { return await publish(item); }
+    catch (error) { return { name: item.name, status: 'failed', error: redact(error.message) }; }
+  };
+  let first, entryResult;
+  if (stage === 'entry') {
+    // Platform jobs published these; registry metadata may still lag, so only
+    // a verified download proves a pending item was published.
+    first = prerequisites.map(item => item.status === 'already-published' ? { name: item.name, status: item.status }
+      : { name: item.name, status: 'failed', error: 'Not yet verified as downloadable' });
+  } else first = await Promise.all(prerequisites.map(publishResult));
+  if (stage !== 'prerequisites') {
+    const failed = first.filter(item => item.status === 'failed');
+    try {
+      if (stage === 'all' && failed.length) throw new Error(`Prerequisite publication failed: ${failed.map(item => item.name).join(', ')}`);
+      log(`[${entry.name}] waiting for all ${prerequisites.length} prerequisite downloads`);
+      await waitForDownloads(prerequisites, { registryUrl, fetcher, availabilityTimeoutMs, availabilityPollMs, log });
+      if (stage === 'entry') first = first.map(item => item.status === 'failed' ? { name: item.name, status: 'published' } : item);
+      entryResult = await publishResult(entry);
+    } catch (error) {
+      const detail = redact(error.message);
+      log(`[${entry.name}] publication gate failed: ${detail}`);
+      entryResult = { name: entry.name, status: 'failed', error: `CLI entry publication gate failed: ${detail}` };
+    }
+  }
+  const byName = new Map([...first, ...(entryResult ? [entryResult] : [])].map(item => [item.name, item]));
+  const results = plan.packages.map(item => ({ ...byName.get(item.name), integrity: item.integrity }));
+  const report = { tag: plan.tag, commit: plan.commit, version: plan.version, passed: results.every(item => item.status !== 'failed'), packages: results };
+  await writeFile(join(output, 'publication-report.json'), JSON.stringify(report, null, 2) + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY, `## npm ${plan.version}\n\n| Package | Result |\n| --- | --- |\n${results.map(item => `| ${item.name} | ${item.status} |`).join('\n')}\n`, { flag: 'a' });
+  return report;
+}
+
+/** Verify the downloaded artifacts, record the registry plan, then publish one stage. */
+async function verifyAndPublish(tag, artifactsDirectory, output, { platform, stage }) {
+  await checkVersion(tag);
+  const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit: head(), ...(platform ? { platforms: [platform] } : {}) });
+  if (stage === 'prerequisites') artifacts.packages = artifacts.packages.filter(item => item.name !== entryPackageName);
+  const plan = await planPublication(artifacts), directory = temporary(output); await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'publication-plan.json'), JSON.stringify(plan, null, 2) + '\n');
+  console.log(`Verified ${plan.packages.length} packages for ${tag}${platform ? ` (${platform})` : ''}`);
+  const report = await publishPackages(plan, directory, { stage });
+  if (!report.passed) process.exitCode = 1;
+}
+
+async function main([operation, ...args]) {
+  const [tag] = args, arity = { check: 1, build: 2, 'publish-platform': 4, 'publish-entry': 3 }[operation];
+  if (!arity || args.length !== arity || args.some(value => !value)) {
+    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output>');
+  }
+  if (operation === 'check') { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
+  if (operation === 'build') { await buildArtifacts(tag, args[1]); return; }
+  if (operation === 'publish-platform') {
+    const [, platform, artifactsDirectory, output] = args;
+    if (!platformIds.includes(platform)) throw new Error(`Unknown release platform: ${platform}`);
+    await verifyAndPublish(tag, artifactsDirectory, output, { platform, stage: 'prerequisites' }); return;
+  }
+  await verifyAndPublish(tag, args[1], args[2], { stage: 'entry' });
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try { await main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

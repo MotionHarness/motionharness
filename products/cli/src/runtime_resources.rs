@@ -1,0 +1,657 @@
+//! The release executable owns its immutable host payload. Only development
+//! builds may load workspace implementations or MH_CLI_BRIDGE.
+#[cfg(any(mh_embedded, test))]
+use anyhow::bail;
+use anyhow::{Context, Result};
+#[cfg(any(mh_embedded, test))]
+use serde::Deserialize;
+use serde::Serialize;
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Location {
+    pub source: &'static str,
+    pub root: PathBuf,
+    pub payload_sha256: Option<&'static str>,
+    pub cache_path: Option<PathBuf>,
+}
+
+#[cfg(mh_embedded)]
+static LOCATION: std::sync::OnceLock<Location> = std::sync::OnceLock::new();
+
+pub fn locate(deadline: Instant) -> Result<Location> {
+    crate::check_cancel(deadline)?;
+    #[cfg(mh_embedded)]
+    {
+        if let Some(location) = LOCATION.get() {
+            return Ok(location.clone());
+        }
+        let base = cache_base()?;
+        let root = materialize(
+            &base,
+            include_bytes!(concat!(env!("OUT_DIR"), "/runtime.tar.gz")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/runtime-index.json")),
+            env!("MH_RESOURCE_SHA256"),
+            deadline,
+        )?;
+        let location = Location {
+            source: "embedded",
+            cache_path: Some(root.clone()),
+            root,
+            payload_sha256: Some(env!("MH_RESOURCE_SHA256")),
+        };
+        let _ = LOCATION.set(location.clone());
+        Ok(location)
+    }
+    #[cfg(not(mh_embedded))]
+    {
+        let bridge = development_bridge()?;
+        let root = bridge
+            .parent()
+            .and_then(Path::parent)
+            .context("Cannot locate development resources")?
+            .to_owned();
+        Ok(Location {
+            source: "development",
+            root,
+            payload_sha256: None,
+            cache_path: None,
+        })
+    }
+}
+
+pub fn bridge(deadline: Instant) -> Result<PathBuf> {
+    crate::check_cancel(deadline)?;
+    #[cfg(mh_embedded)]
+    {
+        Ok(locate(deadline)?.root.join("node/build-tool.mjs"))
+    }
+    #[cfg(not(mh_embedded))]
+    {
+        development_bridge()
+    }
+}
+
+#[cfg(not(mh_embedded))]
+fn development_bridge() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("MH_CLI_BRIDGE") {
+        return std::fs::canonicalize(path).context("Invalid MH_CLI_BRIDGE host installation");
+    }
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("node/build-tool.mjs");
+    std::fs::canonicalize(path).context("The development CLI is missing its transient build tool")
+}
+
+#[cfg(any(mh_embedded, test))]
+fn configured_cache_base(override_path: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(path) = override_path {
+        if !path.is_absolute() {
+            bail!("MH_CACHE_DIR must be an absolute path");
+        }
+        return Ok(path);
+    }
+    let home =
+        home.context("HOME is unavailable; set MH_CACHE_DIR to an absolute writable directory")?;
+    if !home.is_absolute() {
+        bail!("HOME must be absolute; set MH_CACHE_DIR");
+    }
+    #[cfg(windows)]
+    // The old default could leave a group-owned cache after a failed start.
+    // Start in a fresh namespace without taking ownership of existing data.
+    return Ok(home.join("mh/cache-v2"));
+    #[cfg(unix)]
+    Ok(home.join("Library/Caches/mh"))
+}
+
+#[cfg(mh_embedded)]
+fn cache_base() -> Result<PathBuf> {
+    Ok(cache_directory()?.path)
+}
+
+/// The runtime cache is content-addressed and rebuilt from the executable, so a
+/// sandboxed process may use a temporary copy. Development builds have none.
+#[cfg(mh_embedded)]
+pub fn cache_directory() -> Result<crate::platform::StateDirectory> {
+    crate::platform::state_directory("cache", "MH_CACHE_DIR", || {
+        configured_cache_base(
+            None,
+            std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(PathBuf::from),
+        )
+    })
+}
+
+#[cfg(any(mh_embedded, test))]
+use {
+    flate2::read::GzDecoder,
+    sha2::{Digest, Sha256},
+    std::{
+        collections::{BTreeMap, BTreeSet},
+        fs::{self, File, OpenOptions},
+        io::{Read, Write},
+        thread,
+        time::Duration,
+    },
+};
+
+#[cfg(any(mh_embedded, test))]
+#[derive(Deserialize)]
+struct Index {
+    files: Vec<IndexedFile>,
+}
+#[cfg(any(mh_embedded, test))]
+#[derive(Deserialize)]
+struct IndexedFile {
+    path: String,
+    size: u64,
+    mode: u32,
+    sha256: String,
+}
+
+#[cfg(any(mh_embedded, test))]
+fn canonical_relative(path: &str) -> Result<()> {
+    crate::platform::validate_relative(path)?;
+    if path.is_empty()
+        || path.contains(['\\', '\0', ':'])
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        bail!("Invalid embedded resource path: {path}");
+    }
+    Ok(())
+}
+
+#[cfg(any(mh_embedded, test))]
+fn private_directory(path: &Path) -> Result<()> {
+    crate::platform::private_directory(path).with_context(|| format!("Prepare private runtime directory {}", path.display()))
+}
+
+#[cfg(any(mh_embedded, test))]
+fn acquire_lock(path: &Path, deadline: Instant) -> Result<File> {
+    use fs2::FileExt;
+    let file = crate::platform::lock_file_in_private_directory(path)
+        .with_context(|| format!("Open runtime lock {}", path.display()))?;
+    loop {
+        crate::check_cancel(deadline)?;
+        match file.try_lock_exclusive() { Ok(())=>return Ok(file), Err(error) if crate::platform::lock_contended(&error) || error.kind()==std::io::ErrorKind::Interrupted=>{}, Err(error)=>return Err(error.into()) }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(any(mh_embedded, test))]
+fn digest(reader: &mut impl Read, deadline: Instant) -> Result<(u64, String)> {
+    let mut hash = Sha256::new();
+    let mut size = 0;
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        crate::check_cancel(deadline)?;
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        size += count as u64;
+        hash.update(&buffer[..count]);
+    }
+    Ok((size, format!("{:x}", hash.finalize())))
+}
+
+#[cfg(any(mh_embedded, test))]
+fn validate(root: &Path, files: &BTreeMap<&str, &IndexedFile>, deadline: Instant) -> Result<()> {
+    private_directory(root)?;
+    let mut seen = BTreeSet::new();
+    fn walk(
+        root: &Path,
+        folder: &Path,
+        files: &BTreeMap<&str, &IndexedFile>,
+        seen: &mut BTreeSet<String>,
+        deadline: Instant,
+    ) -> Result<()> {
+        for entry in fs::read_dir(folder)? {
+            crate::check_cancel(deadline)?;
+            let entry = entry?;
+            let path = entry.path();
+            let stat = fs::symlink_metadata(&path)?;
+            let relative = crate::platform::portable_path(path.strip_prefix(root)?)?;
+            if stat.is_dir() {
+                crate::platform::resource_metadata(&path,&stat,None)?;
+                if !files
+                        .keys()
+                        .any(|name| name.starts_with(&format!("{relative}/")))
+                {
+                    bail!("Unexpected cache directory: {relative}");
+                }
+                walk(root, &path, files, seen, deadline)?;
+            } else {
+                let expected = files
+                    .get(relative.as_str())
+                    .with_context(|| format!("Unexpected cache file: {relative}"))?;
+                if !stat.is_file()
+                    || stat.len() != expected.size
+                {
+                    bail!("Cached resource type, size or permissions differ: {relative}");
+                }
+                crate::platform::resource_metadata(&path,&stat,Some(expected.mode))?;
+                let mut options=OpenOptions::new(); options.read(true); crate::platform::resource_options(&mut options);
+                let mut file = options.open(path)?;
+                let (size, hash) = digest(&mut file, deadline)?;
+                if size != expected.size || hash != expected.sha256 {
+                    bail!("Cached resource digest differs: {relative}");
+                }
+                seen.insert(relative);
+            }
+        }
+        Ok(())
+    }
+    walk(root, root, files, &mut seen, deadline)?;
+    if seen.len() != files.len() {
+        bail!("Cached resource files are missing");
+    }
+    Ok(())
+}
+
+#[cfg(any(mh_embedded, test))]
+fn materialize(
+    base: &Path,
+    payload: &[u8],
+    index: &[u8],
+    hash: &str,
+    deadline: Instant,
+) -> Result<PathBuf> {
+    crate::check_cancel(deadline)?;
+    if hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        bail!("Invalid embedded payload hash");
+    }
+    let index: Index = serde_json::from_slice(index).context("Invalid embedded resource index")?;
+    let mut files = BTreeMap::new();
+    for file in &index.files {
+        canonical_relative(&file.path)?;
+        if file.mode & !0o777 != 0
+            || file.mode & 0o022 != 0
+            || file.sha256.len() != 64
+            || files.insert(file.path.as_str(), file).is_some()
+        {
+            bail!("Invalid or duplicate embedded resource index entry");
+        }
+    }
+    if files.is_empty() {
+        bail!("Empty embedded resource index");
+    }
+    private_directory(base)
+        .context("Cannot prepare MH_CACHE_DIR; choose an absolute writable private directory")?;
+    let base = fs::canonicalize(base)?;
+    let runtime = base.join("runtime");
+    private_directory(&runtime)?;
+    let root = runtime.join(hash);
+    let _lock = acquire_lock(&runtime.join(format!("{hash}.lock")), deadline)?;
+    match fs::symlink_metadata(&root) {
+        Ok(_) => {
+            validate(&root, &files, deadline).with_context(|| format!("Runtime cache is invalid at {}. Stop MotionHarness processes using this cache, then remove this directory and retry", root.display()))?;
+            return Ok(root);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    if digest(&mut &payload[..], deadline)?.1 != hash {
+        bail!("Embedded resource archive digest differs");
+    }
+    let prefix = format!(".{hash}-");
+    #[cfg(unix)]
+    let temporary = {
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new()
+            .prefix(&prefix)
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(&runtime)?
+    };
+    #[cfg(windows)]
+    let security = crate::platform::windows::PrivateSecurity::new()?;
+    #[cfg(windows)]
+    let temporary = security.temp_directory(&runtime, &prefix)?;
+    private_directory(temporary.path())?;
+    let mut archive = tar::Archive::new(GzDecoder::new(payload));
+    let mut seen = BTreeSet::new();
+    // Raw entries reject extension headers too. The producer writes only ustar
+    // regular files; parents are created by us, never by archive metadata.
+    for entry in archive.entries()?.raw(true) {
+        crate::check_cancel(deadline)?;
+        let mut entry = entry?;
+        if !entry.header().entry_type().is_file() {
+            bail!("Non-regular embedded archive entry");
+        }
+        let name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
+        canonical_relative(&name)?;
+        let expected = files
+            .get(name.as_str())
+            .with_context(|| format!("Unexpected embedded archive entry: {name}"))?;
+        if !seen.insert(name.clone()) {
+            bail!("Duplicate embedded archive entry: {name}");
+        }
+        if entry.size() != expected.size || entry.header().mode()? != expected.mode {
+            bail!("Embedded archive metadata differs: {name}");
+        }
+        let path = temporary.path().join(&name);
+        #[cfg(unix)]
+        private_directory(path.parent().unwrap())?;
+        #[cfg(windows)]
+        security.prepare_resource_parent(temporary.path(), path.parent().unwrap())?;
+        #[cfg(unix)]
+        let mut output = {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            crate::platform::resource_options(&mut options);
+            options.open(&path)?
+        };
+        #[cfg(windows)]
+        let mut output = security.create_file(&path)?;
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            crate::check_cancel(deadline)?;
+            let count = entry.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            output.write_all(&buffer[..count])?;
+        }
+        crate::platform::resource_mode(&output,expected.mode)?;
+    }
+    // Consume the decoder through EOF, validating gzip's trailer/checksum.
+    let mut decoder = archive.into_inner();
+    let mut trailing = [0; 64 * 1024];
+    loop {
+        crate::check_cancel(deadline)?;
+        let count = decoder.read(&mut trailing)?;
+        if count == 0 {
+            break;
+        }
+        if trailing[..count].iter().any(|byte| *byte != 0) {
+            bail!("Unexpected bytes after embedded archive");
+        }
+    }
+    if seen.len() != files.len() {
+        bail!("Embedded archive files are missing");
+    }
+    validate(temporary.path(), &files, deadline)?;
+    crate::check_cancel(deadline)?;
+    let parent = cap_std::fs::Dir::open_ambient_dir(&runtime, cap_std::ambient_authority()).context("Open runtime cache parent for publication")?;
+    crate::atomic_directory::rename_new(
+        &parent,
+        temporary.path().file_name().unwrap(),
+        std::ffi::OsStr::new(hash),
+    ).context("Publish complete runtime cache")?;
+    Ok(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{write::GzEncoder, Compression};
+    use serde_json::json;
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+
+    #[cfg(unix)]
+    fn private_tempdir() -> Result<tempfile::TempDir> {
+        Ok(tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()?)
+    }
+
+    #[cfg(windows)]
+    fn private_tempdir() -> Result<crate::platform::windows::PrivateTempDir> {
+        let security = crate::platform::windows::PrivateSecurity::new()?;
+        Ok(security.temp_directory(&std::env::temp_dir(), "mh-runtime-test-")?)
+    }
+
+    fn deadline() -> Instant {
+        Instant::now() + Duration::from_secs(10)
+    }
+    fn archive(entries: &[(&str, u8, &[u8], u32)]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for (name, kind, bytes, mode) in entries {
+            let mut header = tar::Header::new_ustar();
+            // Write raw names so malformed-path fixtures exercise our reader.
+            header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_entry_type(tar::EntryType::new(*kind));
+            header.set_size(bytes.len() as u64);
+            header.set_mode(*mode);
+            header.set_cksum();
+            tar.append(&header, *bytes).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+    fn fixture(bytes: &[u8]) -> (Vec<u8>, Vec<u8>, String) {
+        let payload = archive(&[
+            ("node/build-tool.mjs", b'0', bytes, 0o644),
+            ("native/tools/tool", b'0', b"executable", 0o755),
+        ]);
+        let index = serde_json::to_vec(&json!({"files":[
+            {"path":"node/build-tool.mjs","size":bytes.len(),"mode":0o644,"sha256":format!("{:x}",Sha256::digest(bytes))},
+            {"path":"native/tools/tool","size":10,"mode":0o755,"sha256":format!("{:x}",Sha256::digest(b"executable"))}
+        ]})).unwrap();
+        let hash = format!("{:x}", Sha256::digest(&payload));
+        (payload, index, hash)
+    }
+    #[test]
+    fn extract_reuse_permissions_and_version_isolation() -> Result<()> {
+        let base = private_tempdir()?;
+        let (payload, index, hash) = fixture(b"original");
+        let root = materialize(base.path(), &payload, &index, &hash, deadline())?;
+        #[cfg(unix)]
+        let inode = fs::metadata(root.join("node/build-tool.mjs"))?.ino();
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(root.join("native/tools/tool"))?.mode() & 0o777,
+            0o755
+        );
+        assert_eq!(
+            root,
+            materialize(base.path(), &payload, &index, &hash, deadline())?
+        );
+        #[cfg(unix)]
+        assert_eq!(inode, fs::metadata(root.join("node/build-tool.mjs"))?.ino());
+        let (payload, index, hash) = fixture(b"updated");
+        let next = materialize(base.path(), &payload, &index, &hash, deadline())?;
+        assert_ne!(root, next);
+        assert_eq!(fs::read(root.join("node/build-tool.mjs"))?, b"original");
+        Ok(())
+    }
+    #[test]
+    fn concurrent_first_starts_publish_one_complete_directory() -> Result<()> {
+        let base = private_tempdir()?;
+        let (payload, index, hash) = fixture(&vec![42; 1024 * 1024]);
+        let roots = thread::scope(|scope| {
+            let tasks: Vec<_> = (0..6)
+                .map(|_| {
+                    scope.spawn(|| materialize(base.path(), &payload, &index, &hash, deadline()))
+                })
+                .collect();
+            tasks
+                .into_iter()
+                .map(|task| task.join().unwrap())
+                .collect::<Result<Vec<_>>>()
+        })?;
+        assert!(roots.iter().all(|root| root == &roots[0]));
+        assert_eq!(fs::read_dir(base.path().join("runtime"))?.count(), 2);
+        Ok(())
+    }
+    #[test]
+    fn corrupt_cache_is_not_replaced() -> Result<()> {
+        for mutation in [
+            "bytes",
+            "missing",
+            "extra",
+            "permissions",
+            "symlink",
+            "directory",
+        ] {
+            #[cfg(windows)]
+            if ["permissions", "symlink"].contains(&mutation) { continue; }
+            let base = private_tempdir()?;
+            let (payload, index, hash) = fixture(b"original");
+            let root = materialize(base.path(), &payload, &index, &hash, deadline())?;
+            let file = root.join("node/build-tool.mjs");
+            match mutation {
+                "bytes" => fs::write(&file, b"modified").context("Mutate cached bytes")?,
+                "missing" => fs::remove_file(&file).context("Remove cached file")?,
+                "extra" => fs::write(root.join("extra"), b"extra").context("Add unexpected cache file")?,
+                #[cfg(unix)]
+                "permissions" => fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?,
+                #[cfg(unix)]
+                "symlink" => {
+                    fs::remove_file(&file)?;
+                    symlink("../native/tools/tool", &file)?;
+                }
+                _ => fs::create_dir(root.join("unexpected"))?,
+            }
+            let error = materialize(base.path(), &payload, &index, &hash, deadline()).unwrap_err();
+            assert!(
+                error.to_string().contains("Stop MotionHarness processes"),
+                "{error:#}"
+            );
+            assert!(root.exists());
+            if mutation == "bytes" {
+                assert_eq!(fs::read(file)?, b"modified");
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn rejects_invalid_archive_entries_without_publishing() -> Result<()> {
+        let (_, index, _) = fixture(b"original");
+        let valid = ("node/build-tool.mjs", b'0', b"original".as_slice(), 0o644);
+        for entries in [
+            vec![("../escape", b'0', b"".as_slice(), 0o644)],
+            vec![("/absolute", b'0', b"".as_slice(), 0o644)],
+            vec![("node/../escape", b'0', b"".as_slice(), 0o644)],
+            vec![("node//bridge.mjs", b'0', b"original".as_slice(), 0o644)],
+            vec![("node/build-tool.mjs", b'2', b"".as_slice(), 0o644)],
+            vec![("node/build-tool.mjs", b'1', b"".as_slice(), 0o644)],
+            vec![("node/build-tool.mjs", b'6', b"".as_slice(), 0o644)],
+            vec![("node/build-tool.mjs", b'x', b"".as_slice(), 0o644)],
+            vec![valid, valid],
+            vec![("node/build-tool.mjs", b'0', b"wrong".as_slice(), 0o644)],
+            vec![valid],
+        ] {
+            let base = private_tempdir()?;
+            let payload = archive(&entries);
+            let hash = format!("{:x}", Sha256::digest(&payload));
+            assert!(materialize(base.path(), &payload, &index, &hash, deadline()).is_err());
+            let names =
+                fs::read_dir(base.path().join("runtime"))?.collect::<std::io::Result<Vec<_>>>()?;
+            assert_eq!(names.len(), 1, "only the lock should remain");
+            assert!(names[0].file_name().to_string_lossy().ends_with(".lock"));
+        }
+        Ok(())
+    }
+    #[test]
+    fn corrupt_archive_and_index_fail_closed() -> Result<()> {
+        let base = private_tempdir()?;
+        let (mut payload, index, hash) = fixture(b"original");
+        payload[12] ^= 1;
+        assert!(materialize(base.path(), &payload, &index, &hash, deadline()).is_err());
+        let hash = format!("{:x}", Sha256::digest(&payload));
+        assert!(materialize(base.path(), &payload, &index, &hash, deadline()).is_err());
+        let (payload, _, hash) = fixture(b"original");
+        assert!(materialize(base.path(), &payload, b"{}", &hash, deadline()).is_err());
+        Ok(())
+    }
+    #[test]
+    fn deadline_and_lock_wait_do_not_publish() -> Result<()> {
+        let base = private_tempdir()?;
+        let (payload, index, hash) = fixture(b"original");
+        assert!(materialize(base.path(), &payload, &index, &hash, Instant::now()).is_err());
+        let runtime = base.path().join("runtime");
+        private_directory(&runtime)?;
+        let lock = acquire_lock(&runtime.join(format!("{hash}.lock")), deadline())?;
+        let started = Instant::now();
+        let error = materialize(
+            base.path(),
+            &payload,
+            &index,
+            &hash,
+            started + Duration::from_millis(60),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("timed out"));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(!runtime.join(&hash).exists());
+        drop(lock);
+        materialize(base.path(), &payload, &index, &hash, deadline())?;
+        Ok(())
+    }
+    #[test]
+    fn cancellation_while_extracting_cleans_partial_directory() -> Result<()> {
+        // A subprocess isolates the global signal flag from other parallel tests.
+        const CHILD: &str = "MH_TEST_RESOURCE_CANCEL";
+        if std::env::var_os(CHILD).is_some() {
+            let base = private_tempdir()?;
+            let (payload, index, hash) = fixture(&vec![7; 32 * 1024 * 1024]);
+            let runtime = base.path().join("runtime");
+            let watch = runtime.clone();
+            let signal = thread::spawn(move || {
+                let end = deadline();
+                while Instant::now() < end {
+                    if fs::read_dir(&watch).ok().is_some_and(|entries| {
+                        entries
+                            .flatten()
+                            .any(|entry| entry.file_name().to_string_lossy().starts_with('.'))
+                    }) {
+                        crate::INTERRUPTED
+                            .store(libc::SIGTERM, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let error = materialize(base.path(), &payload, &index, &hash, deadline()).unwrap_err();
+            signal.join().unwrap();
+            assert!(format!("{error:#}").contains("cancelled"));
+            assert_eq!(fs::read_dir(runtime)?.count(), 1);
+            return Ok(());
+        }
+        let result = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "runtime_resources::tests::cancellation_while_extracting_cleans_partial_directory",
+            ])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        Ok(())
+    }
+    #[test]
+    #[cfg(unix)]
+    fn cache_configuration_and_unwritable_or_linked_directories() -> Result<()> {
+        assert!(configured_cache_base(Some("relative".into()), None).is_err());
+        assert_eq!(
+            configured_cache_base(None, Some("/home/user".into()))?,
+            PathBuf::from("/home/user/Library/Caches/mh")
+        );
+        assert!(configured_cache_base(None, None).is_err());
+        let parent = tempfile::tempdir()?;
+        let base = parent.path().join("cache");
+        private_directory(&base)?;
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o500))?;
+        let (payload, index, hash) = fixture(b"original");
+        let result = materialize(&base, &payload, &index, &hash, deadline());
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700))?;
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(result.is_err());
+        }
+        let link = parent.path().join("linked");
+        symlink(&base, &link)?;
+        assert!(materialize(&link, &payload, &index, &hash, deadline()).is_err());
+        Ok(())
+    }
+}

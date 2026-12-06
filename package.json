@@ -1,0 +1,121 @@
+{
+  "name": "motionharness-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/workspace.mjs build",
+    "typecheck": "node scripts/workspace.mjs typecheck",
+    "test": "node scripts/workspace.mjs test",
+    "test:integration": "node scripts/workspace.mjs test:integration",
+    "check": "node scripts/workspace.mjs check",
+    "check:pr": "node scripts/check-contribution.mjs",
+    "release:cli": "node scripts/workspace.mjs release:cli",
+    "release:cli:npm": "node scripts/workspace.mjs release:cli:npm"
+  },
+  "engines": {
+    "node": ">=22.15.0",
+    "pnpm": "10.33.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.28.1",
+    "fflate": "0.8.3",
+    "jpeg-js": "0.4.4",
+    "playwright-core": "1.62.1",
+    "pngjs": "7.0.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "turbo": "2.10.12",
+    "typescript": "5.9.3",
+    "vite": "8.2.2",
+    "vitest": "4.1.11",
+    "yaml": "2.8.2"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "motionharnessWorkspace": {
+    "members": [
+      "products/sdk",
+      "products/cli",
+      "packages/builder",
+      "packages/core",
+      "packages/project-format",
+      "packages/renderer",
+      "packages/studio",
+      "packages/ui",
+      "packages/bridge/davinci"
+    ],
+    "tests": [
+      {
+        "path": "scripts/check-contribution.test.mjs"
+      },
+      {
+        "path": "scripts/workspace.test.mjs"
+      },
+      {
+        "path": "scripts/processes.test.mjs"
+      },
+      {
+        "path": "scripts/build-candidate.test.mjs"
+      },
+      {
+        "path": "scripts/turbo.test.mjs"
+      },
+      {
+        "path": "scripts/browser-executable.test.mjs"
+      },
+      {
+        "path": "scripts/published-package-versions.test.mjs"
+      }
+    ],
+    "browser": [
+      {
+        "id": "browser:composition",
+        "path": "products/cli/tests/verify-composition.mjs",
+        "args": [
+          "--animation",
+          "--lists",
+          "--canvas"
+        ]
+      },
+      {
+        "id": "browser:composition-updates",
+        "path": "products/cli/tests/verify-composition-updates.mjs"
+      },
+      {
+        "id": "browser:history-seek",
+        "path": "products/cli/tests/verify-history-seek.mjs"
+      },
+      {
+        "id": "browser:three",
+        "path": "scripts/verify-three.mjs"
+      },
+      {
+        "id": "browser:studio-embedding",
+        "path": "scripts/verify-studio-embedding.mjs"
+      },
+      {
+        "id": "browser:studio-controls",
+        "path": "scripts/verify-studio-controls.mjs"
+      }
+    ],
+    "capture": [
+      {
+        "id": "capture:composition",
+        "path": "products/cli/tests/verify-composition-exports.mjs"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git"
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  }
+}

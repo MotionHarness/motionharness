@@ -1,0 +1,34 @@
+MotionHarness
+Copyright 2026 MotionHarness contributors
+
+Licensing scope for this repository:
+- The MotionHarness-authored SDK in products/sdk is licensed under MIT
+  (products/sdk/LICENSE and licenses/MIT.txt).
+- All other MotionHarness-authored source, build, test and documentation files
+  in this repository are licensed under GPL-3.0-only (LICENSE and
+  licenses/GPL-3.0-only.txt), except material with its own explicit license.
+- The standalone media rebuild recipe in products/cli/release/media retains its
+  scoped 0BSD grant (products/cli/release/media/LICENSE).
+
+Patent grants for GPL-3.0-only covered code are governed directly by Section 11
+of the GNU General Public License, Version 3, without additional restrictions.
+
+Trademarks and brand assets (GPL-3.0-only Section 7(e)):
+The open-source licenses for this repository do not grant permission to use the
+MotionHarness or Motion Hub trade names, trademarks, service marks, logos, or
+brand artwork (including packages/studio/branding/symbol.svg, wordmark-data.json,
+wordmark-chinese.json, motion-hub-wordmark.svg, and the fixed OPPO Sans 4.0
+brand letterform outlines), except as required for reasonable and customary use
+in describing the origin of the work and reproducing this notice.
+
+Third-party trademarks (including DaVinci Resolve, Blackmagic Design, OpenFX,
+Apple, and ProRes) belong to their respective owners. MotionHarness is an
+independent project and is not affiliated with or endorsed by those owners.
+
+Each package includes its complete applicable license and third-party notices.
+Third-party code, fonts, assets and adapted components retain their original
+licenses. Keep all third-party notices, including OpenFX, shadcn/ui and font
+notices.
+
+Rights already granted for previously distributed versions, including under
+the Apache License, Version 2.0, are unaffected.

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="650" viewBox="0 0 1280 650">
+<title>三种保存动作，各自解决不同问题</title><desc>持续保存保护过程；Checkpoint 保留本地历史；工程文件只携带当前工作所需材料。</desc>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="650" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">05</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">三种保存动作，各自解决不同问题</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">持续保存保护过程；Checkpoint 保留本地历史；工程文件只携带当前工作所需材料。</text>
+<rect x="56" y="245" width="330" height="148" rx="16" fill="#EEF2F7" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="261" width="5" height="116" rx="2" fill="#617189" stroke="none" stroke-width="1.5"/>
+<text x="78" y="282" font-size="23" fill="#617189" font-weight="650" text-anchor="start">当前工作区</text>
+<text x="78" y="317" font-size="20" fill="#182840" font-weight="400" text-anchor="start">正在编辑的源码与数据</text>
+<text x="78" y="346" font-size="20" fill="#182840" font-weight="400" text-anchor="start">允许暂时无法运行</text>
+<rect x="690" y="121" width="534" height="111" rx="16" fill="#EEF2FF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="690" y="137" width="5" height="79" rx="2" fill="#4263DB" stroke="none" stroke-width="1.5"/>
+<text x="712" y="158" font-size="23" fill="#4263DB" font-weight="650" text-anchor="start">持续保存 / 恢复</text>
+<text x="712" y="193" font-size="20" fill="#182840" font-weight="400" text-anchor="start">自动保护未完成工作</text>
+<rect x="690" y="292" width="534" height="126" rx="16" fill="#EAF7EF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="690" y="308" width="5" height="94" rx="2" fill="#287B49" stroke="none" stroke-width="1.5"/>
+<text x="712" y="329" font-size="23" fill="#287B49" font-weight="650" text-anchor="start">Checkpoint</text>
+<text x="712" y="364" font-size="20" fill="#182840" font-weight="400" text-anchor="start">Agent 按指导或用户主动创建</text>
+<text x="712" y="393" font-size="20" fill="#182840" font-weight="400" text-anchor="start">目标必须可运行、可预览</text>
+<rect x="690" y="478" width="534" height="148" rx="16" fill="#FFF4DF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="690" y="494" width="5" height="116" rx="2" fill="#A76A17" stroke="none" stroke-width="1.5"/>
+<text x="712" y="515" font-size="23" fill="#A76A17" font-weight="650" text-anchor="start">导出可编辑工程</text>
+<text x="712" y="550" font-size="20" fill="#182840" font-weight="400" text-anchor="start">当前工作 + 所需源码、数据与原件</text>
+<text x="712" y="579" font-size="20" fill="#182840" font-weight="400" text-anchor="start">不携带历史；本地 Checkpoint 仍保留</text>
+<text x="712" y="608" font-size="20" fill="#182840" font-weight="400" text-anchor="start">当前代码暂不可运行，也保留并标明</text>
+<path d="M 386 315 L 510 315 L 510 177 L 690 177 M 677 167 L 690 177 L 677 187" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M 510 315 L 510 355 L 690 355 M 677 345 L 690 355 L 677 365" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M 510 355 L 510 538 L 690 538 M 677 528 L 690 538 L 677 548" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="548" y="162" font-size="18" fill="#516176" font-weight="400" text-anchor="start">自动</text>
+<text x="548" y="340" font-size="18" fill="#516176" font-weight="400" text-anchor="start">明确创建</text>
+<text x="548" y="523" font-size="18" fill="#516176" font-weight="400" text-anchor="start">打包分享</text>
+</svg>

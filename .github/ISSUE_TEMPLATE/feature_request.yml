@@ -1,0 +1,38 @@
+name: Feature Request / 提出功能建议
+description: Propose a new capability or workflow improvement for MotionHarness. / 说明希望 MotionHarness 支持的新能力或改进。
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. See [CONTRIBUTING.md](https://github.com/MotionHarness/motionharness/blob/main/CONTRIBUTING.md) for the public contribution scope.
+
+        请先搜索已有 Issue。公开贡献范围见 [贡献指南](https://github.com/MotionHarness/motionharness/blob/main/CONTRIBUTING.md)。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem & Goal / 要完成的任务与当前障碍
+      description: Describe the real workflow you want to complete and the limitation you hit today. / 描述实际使用场景和当前遇到的限制。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version, Platform & Project Type / 版本、平台与工程类型
+      description: Include your MotionHarness version/commit, OS, CPU architecture, browser, and whether this applies to Standard, Pro, or both. / 填写版本或提交、操作系统、CPU 架构、浏览器及适用的工程类型。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior / 希望增加的行为
+      description: Describe the desired behavior concretely; include API or CLI examples if applicable. / 用具体操作或 API/CLI 示例说明期望行为。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Tried & Verification / 已尝试的替代方案与验证
+      description: Describe workarounds you tried and their limits, or state if none apply. / 说明已尝试的替代方案及其局限；无替代方案可直接说明。
+    validations:
+      required: true

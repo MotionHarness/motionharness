@@ -1,0 +1,56 @@
+/* Picture markers carry their type colour around the glass; timeline flags stay compact.
+   Numbered chips remain in notes and the To Agent row. */
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
+ .studio-marker-option{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:24px;color:var(--studio-ink-2);font:11px/1 var(--studio-sans);white-space:nowrap;cursor:pointer}
+ .studio-marker-option>[data-slot="checkbox"]{width:14px;height:14px}
+ .studio-marker-option>[data-slot="checkbox"] svg{width:12px;height:12px}
+ .studio-marker-option[data-disabled]{cursor:default}
+ .studio-marker-option[data-disabled]>span{opacity:.5}
+ .studio-marker-option-help{max-width:232px;font-size:11px;line-height:1.6;text-wrap:pretty}
+ .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-body{width:var(--marker-plate-width,320px)}
+ .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-note{display:-webkit-box;-webkit-line-clamp:4;white-space:normal}
+ /* picture markers: the card's tip is the anchor */
+ .studio-canvas-markers{position:absolute;inset:0;z-index:10;pointer-events:none;transition:opacity var(--studio-base)}
+ .studio-canvas-marker[data-temporal-preview],.studio-canvas-marker[data-temporal-preview] *{pointer-events:none!important}
+ .studio-canvas-marker[data-marker-motion] .studio-mark-body{scale:var(--marker-glass,1);translate:0 var(--marker-rise,0px);rotate:var(--marker-tilt,0deg);opacity:var(--marker-opacity,1);transform-origin:50% 100%}
+ .studio-canvas-marker[data-marker-motion] .studio-mark-tip::before{scale:1 var(--marker-stem,1);opacity:var(--marker-opacity,1);transform-origin:50% 100%}
+ .studio-canvas-marker[data-marker-motion] .studio-mark-tip::after{scale:var(--marker-dot,1);opacity:var(--marker-opacity,1);transform-origin:50% 50%}
+ .studio-marker-withdraw,.studio-marker-withdraw *{pointer-events:none!important}
+ .studio-marker-withdraw .studio-mark-body{animation:studio-marker-glass-withdraw .22s cubic-bezier(.5,0,.8,.3) both}
+ .studio-marker-withdraw .studio-mark-tip::before{animation:studio-marker-line-withdraw .18s ease-in both}
+ .studio-marker-withdraw .studio-mark-tip::after{animation:studio-marker-dot-withdraw .14s ease-in both}
+ @keyframes studio-marker-glass-withdraw{from{scale:var(--marker-glass,1);opacity:var(--marker-opacity,1)}to{scale:0;translate:0 6px;rotate:-5deg;opacity:0}}
+ @keyframes studio-marker-line-withdraw{from{scale:1 var(--marker-stem,1);opacity:var(--marker-opacity,1)}to{scale:1 0;opacity:0}}
+ @keyframes studio-marker-dot-withdraw{from{scale:var(--marker-dot,1);opacity:var(--marker-opacity,1)}to{scale:0;opacity:0}}
+ .studio-marker-leaving,.studio-marker-leaving *{pointer-events:none!important}
+ .studio-marker-leaving{animation:studio-marker-leave 600ms ease-out both}
+ .studio-marker-leaving .studio-mark{animation:studio-marker-close 600ms ease-out both;transform-origin:50% 100%}
+ @keyframes studio-marker-leave{0%,25%{opacity:.8}100%{opacity:0}}
+ @keyframes studio-marker-close{0%{transform:scale(1.1)}35%{transform:scale(1)}100%{transform:scale(.65)}}
+ @media(prefers-reduced-motion:reduce){.studio-marker-leaving{display:none}}
+
+ /* the picture's gate: four corner marks just outside the frame, read by small annotations */
+ .studio-canvas-gate{position:absolute;pointer-events:none;z-index:1}
+ .studio-canvas-gate>i{position:absolute;width:14px;height:14px;border:0 solid rgb(var(--studio-neutral) / .3)}
+ .studio-canvas-gate>i:nth-child(1){left:-12px;top:-12px;border-left-width:1px;border-top-width:1px}
+ .studio-canvas-gate>i:nth-child(2){right:-12px;top:-12px;border-right-width:1px;border-top-width:1px}
+ .studio-canvas-gate>i:nth-child(3){right:-12px;bottom:-12px;border-right-width:1px;border-bottom-width:1px}
+ .studio-canvas-gate>i:nth-child(4){left:-12px;bottom:-12px;border-left-width:1px;border-bottom-width:1px}
+ .studio-gate-annot{position:absolute;display:flex;align-items:baseline;gap:9px;white-space:nowrap;font:var(--studio-gate-label-font);letter-spacing:var(--studio-gate-label-tracking);color:var(--studio-dim);font-variant-numeric:tabular-nums}
+ .studio-gate-annot>b{font-weight:500}
+ .studio-gate-annot[data-at="tl"]{left:var(--studio-gate-label-inset);bottom:calc(100% + var(--studio-gate-label-inset))}
+ .studio-gate-annot[data-at="tr"]{right:var(--studio-gate-label-inset);bottom:calc(100% + var(--studio-gate-label-inset))}
+ .studio-gate-annot[data-at="bl"]{left:var(--studio-gate-label-inset);top:calc(100% + var(--studio-gate-label-inset))}
+ .studio-gate-annot[data-at="br"]{right:var(--studio-gate-label-inset);top:calc(100% + var(--studio-gate-label-inset))}
+ .studio-gate-annot[data-at="tr"]>.studio-annot{margin-right:-.18em}
+
+ /* timeline markers: the same card, small; ranges are a frosted band */
+ .studio-time-marker-lane{position:absolute;inset:0;bottom:auto;height:19px;z-index:4;pointer-events:none;overflow:hidden}
+ .studio-time-marker-draft .studio-mark-body{box-shadow:inset 0 0 0 1px var(--mark)}
+ .studio-time-marker-draft{pointer-events:none;z-index:4}
+ .studio-time-marker-draft>.studio-mark{animation:studio-draft-in .32s var(--studio-spring) both}
+ @keyframes studio-draft-in{from{opacity:0;transform:translateY(-5px) scale(.8)}}
+ .studio-timeline-ruler-wrap>.studio-time-marker-lane,.studio-standard-ruler-wrap>.studio-time-marker-lane{top:auto;bottom:2px;height:18px}
+ @media(prefers-reduced-motion:reduce){.studio-time-marker,.studio-time-marker *{animation:none!important;transition:none!important}}
+ .studio-color-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
+}

@@ -1,0 +1,198 @@
+import { RotateCw } from "lucide-react";
+import { useStudioI18n } from "../lib/i18n.js";
+import {
+  useLayoutEffect,
+  useState,
+  type RefObject,
+  type PointerEvent,
+} from "react";
+import { Canvas3DTransformError, parentLinear, gestureDisabledReason, vector, layoutSize } from "./canvas-geometry.js";
+import {canvasEditVisible,canvasElementOwner,canvasOwnerSelector,canvasSurfaceSelector,canvasTransformTarget} from './canvas-menu.js';
+import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
+import {useWorkScene} from './work-runtime.js';
+export interface SelectionOutline {
+  element: HTMLElement;
+  points: { x: number; y: number }[];
+  readonly: boolean;
+  restriction?: 'spatial' | 'webgl' | 'surface' | 'computed' | 'unsupported';
+  disabled: Partial<Record<"scale" | "rotate" | "resize" | "anchor", string>>;
+}
+export function SelectionOverlay({
+  stage,
+  selection,
+  version,
+  enabled,
+  handles = true,
+  onHandle,
+  label,
+}: {
+  label(element: HTMLElement): string;
+  stage: RefObject<HTMLDivElement | null>;
+  selection: readonly string[];
+  version: string;
+  enabled: boolean;
+  /** Off: outlines only, as for computed elements. */
+  handles?: boolean;
+  onHandle(
+    event: PointerEvent<HTMLElement>,
+    target: HTMLElement,
+    kind: "scale" | "rotate" | "resize" | "anchor",
+    corner?: { x: 0 | 1; y: 0 | 1 },
+  ): void;
+}) {
+  const {text}=useStudioI18n();
+  const scene=useWorkScene();
+  const [outlines, setOutlines] = useState<SelectionOutline[]>([]);
+  useLayoutEffect(() => {
+    const root = stage.current;
+    if (!root || !enabled || !selection.length) {
+      setOutlines(current => current.length ? [] : current);
+      return;
+    }
+    const selectedElements = () => scene.elements<HTMLElement>(root, canvasOwnerSelector).flatMap(element => {
+      const owner = canvasElementOwner(element);
+      return owner && selection.includes(owner) ? [{element, owner}] : [];
+    });
+    const measure = () => {
+      const bounds = root.getBoundingClientRect(),
+        cssScale = (root.clientWidth && bounds.width / root.clientWidth) || 1;
+      const next: SelectionOutline[] = [];
+      // A zero-scale box still has a layout rect; display:none does not.
+      const visible = selectedElements().filter(({element})=>canvasEditVisible(scene,element,root) && scene.layout(element).rendered);
+      const boxes = new Set(visible.map(({element})=>element));
+      const surfaces = new Set(visible.filter(({element})=>element.matches(canvasSurfaceSelector)).map(({owner})=>owner));
+      for (const {element, owner} of visible) {
+        const surface = element.matches(canvasSurfaceSelector);
+        const transform = canvasTransformTarget(element,owner,root);
+        // A bound Layer keeps its handles. A surface only supplies a fallback
+        // outline when it has no visible, same-owner transform boundary.
+        if (surface && transform && boxes.has(transform)) continue;
+        if (!surface && surfaces.has(owner) && transform !== element) continue;
+        const rect = scene.bounds(element);
+        const fallback = (restriction:SelectionOutline['restriction']) => next.push({element,readonly:true,restriction,disabled:{},points:[
+          {x:rect.left,y:rect.top},{x:rect.right,y:rect.top},{x:rect.right,y:rect.bottom},{x:rect.left,y:rect.bottom},
+        ].map(point=>({x:(point.x-bounds.x)/cssScale,y:(point.y-bounds.y)/cssScale}))});
+        try {
+          if(surface){fallback(element.dataset.mhCanvas==='three'||element.dataset.mhCanvas==='webgl2'?'webgl':'surface');continue;}
+          const matrix = scene.style(element).transform;
+          const parent = parentLinear(scene, element),
+            own = new DOMMatrixReadOnly(matrix === "none" ? undefined : matrix);
+          if (!own.is2D) {fallback('spatial');continue;}
+          const size=layoutSize(scene,element);
+          const points = [
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [0.5, 0.5],
+            [-0.5, 0.5],
+          ].map(([x, y]) => {
+            const local = vector(
+                own,
+                x * size.width,
+                y * size.height,
+              ),
+              screen = vector(parent, local.x, local.y);
+            return {
+              x:
+                (rect.x + rect.width / 2 + screen.x - bounds.x) / cssScale,
+              y:
+                (rect.y + rect.height / 2 + screen.y - bounds.y) / cssScale,
+            };
+          });
+          const computed = element.hasAttribute('data-mh-readonly'), readonly = computed || !handles;
+          next.push({
+            element,
+            points,
+            readonly,
+            restriction: computed ? 'computed' : undefined,
+            disabled: Object.fromEntries((["scale", "rotate", "resize", "anchor"] as const).map(kind => [kind, gestureDisabledReason(parent, own, kind)])),
+          });
+        } catch (error) {
+          // Show a screen-space selection boundary even when 2D transform
+          // handles cannot describe the projected object.
+          fallback(error instanceof Canvas3DTransformError ? 'spatial' : 'unsupported');
+        }
+      }
+      setOutlines(next);
+    };
+    measure();
+    return scene.observe(root, selectedElements().map(({element}) => element), measure);
+  }, [stage, selection, version, enabled, handles, scene]);
+  const messages = {
+    spatial:text('这是 3D 图层，虚线框表示选中范围。暂不支持 3D 拖动，请在右侧属性面板调整。'),
+    webgl:text('这是 3D / WebGL 绘图画布，虚线框表示整体选中。暂不支持直接拖动，请在右侧属性面板调整。'),
+    surface:text('这是绘图画布，虚线框表示整体选中。暂不支持直接拖动，请在右侧属性面板调整。'),
+    computed:text('虚线框表示已选中，但此对象的变换由代码计算或未开放拖动。可在属性面板调整已开放的参数。'),
+    unsupported:text('虚线框表示选中范围。此对象的变换暂不支持直接拖动，请在右侧属性面板调整。'),
+  };
+  const restrictions=[...new Set(outlines.flatMap(outline=>outline.restriction?[outline.restriction]:[]))];
+  return (
+    <div data-studio-canvas-overlay="" className="studio-selection-overlay" aria-label={text("画布选框")}>
+      {restrictions.length>0&&<MonitorNotice tone="warning">{restrictions.map(reason=><p key={reason}>{messages[reason]}</p>)}</MonitorNotice>}
+      {outlines.map(({ element, points, readonly, disabled }, index) => {
+        const size = layoutSize(scene, element);
+        const anchorX = (Number(element.dataset.mhAnchorX) || 0) / (size.width || 1);
+        const anchorY = (Number(element.dataset.mhAnchorY) || 0) / (size.height || 1);
+        const center = {
+            x: points.reduce((sum, p) => sum + p.x, 0) / 4,
+            y: points.reduce((sum, p) => sum + p.y, 0) / 4,
+          },
+          top = {
+            x: (points[0].x + points[1].x) / 2,
+            y: (points[0].y + points[1].y) / 2,
+          },
+          length = Math.hypot(top.x - center.x, top.y - center.y) || 1,
+          rotate = {
+            x: top.x + ((top.x - center.x) / length) * 24,
+            y: top.y + (top.x === center.x && top.y === center.y ? -24 : ((top.y - center.y) / length) * 24),
+          };
+        return (
+          <div key={index}>
+            <svg className="studio-selection-outline">
+              <polygon
+                points={points.map((p) => `${p.x},${p.y}`).join(" ")}
+                fill="none"
+                stroke="var(--studio-primary,#b45b4e)"
+                strokeWidth="1"
+                strokeDasharray={readonly ? "3 3" : undefined}
+              />
+            </svg>
+            {!readonly && (
+              <>
+                {element.hasAttribute('data-mh-basic')&&<button data-telemetry-id="studio.selection-overlay.button.003" className="studio-selection-handle studio-selection-anchor" aria-label={text("调整{0}锚点",[label(element)])} disabled={!!disabled.anchor} title={disabled.anchor ?? text("拖动锚点，同时补偿位置")} style={{left:points[0].x+(points[1].x-points[0].x)*anchorX+(points[3].x-points[0].x)*anchorY,top:points[0].y+(points[1].y-points[0].y)*anchorX+(points[3].y-points[0].y)*anchorY}} onPointerDown={event=>onHandle(event,element,'anchor')}>＋</button>}
+                {points.map((point, i) => (
+                  <button data-telemetry-id="studio.selection-overlay.button.001"
+                    disabled={!!disabled[(element.hasAttribute("data-mh-geometry") || element.getAttribute("data-mh-basic")?.includes('"width"')) ? "resize" : "scale"]}
+                    title={disabled[(element.hasAttribute("data-mh-geometry") || element.getAttribute("data-mh-basic")?.includes('"width"')) ? "resize" : "scale"]}
+                    key={i}
+                    className="studio-selection-handle"
+                    aria-label={text("调整{0}角点 {1}",[label(element),i+1])}
+                    style={{ left: point.x, top: point.y }}
+                    onPointerDown={(event) =>
+                      onHandle(
+                        event,
+                        element,
+                        (element.hasAttribute("data-mh-geometry")||element.getAttribute("data-mh-basic")?.includes('"width"'))
+                          ? "resize"
+                          : "scale",
+                        { x: i === 1 || i === 2 ? 1 : 0, y: i >= 2 ? 1 : 0 },
+                      )
+                    }
+                  />
+                ))}
+                <button data-telemetry-id="studio.selection-overlay.button.002"
+                  className="studio-selection-handle rotate"
+                  disabled={!!disabled.rotate} title={disabled.rotate}
+                  aria-label={text("旋转{0}",[label(element)])}
+                  style={{ left: rotate.x, top: rotate.y }}
+                  onPointerDown={(event) => onHandle(event, element, "rotate")}
+                >
+                  <RotateCw size={12} strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

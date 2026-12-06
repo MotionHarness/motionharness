@@ -1,0 +1,10 @@
+import runtimeCss from '@motionharness/studio/runtime.css?inline';
+import {captureExportStyleEnvironment,mountExportStyleEnvironment,prepareExportInlineStyles} from '../../../dev-client/export-style-snapshot.mjs';
+const factory={styleUrls:['/snapshot.css'],fonts:[{assetId:'title-font',family:'Title',cssVariable:'--mh-font-title'}]};
+document.querySelector('.scene-stage').style.setProperty('--mh-font-title','"preview-font-alias"');
+const parent=document.querySelector('#capture'),shadow=parent.attachShadow({mode:'open'}),environment=captureExportStyleEnvironment(factory,runtimeCss);
+const styles=await environment.prepare(new AbortController().signal);
+const target=mountExportStyleEnvironment(shadow,environment,styles,{family:()=> 'export-font-alias',getState:()=>({cssVariables:{'--mh-font-title':'"export-font-alias"'}})});
+const runtime=document.createElement('div');runtime.dataset.mhRuntime='true';runtime.innerHTML='<span class="probe" style="font-family:var(--mh-font-title)">Root/Body/Font</span>';target.append(runtime);
+const read=()=>{prepareExportInlineStyles(shadow,environment);const node=shadow.querySelector('.probe'),style=getComputedStyle(node);return {hostDecorations:[...shadow.querySelectorAll(".react-workspace > .board-shell")].filter(el=>getComputedStyle(el,"::after").content!=="none").length,authorAfter:getComputedStyle(node,"::after").content,color:style.color,background:style.backgroundColor,font:style.fontFamily,size:style.fontSize,border:style.borderTopWidth,transform:getComputedStyle(shadow.querySelector('#root')).transform,display:getComputedStyle(shadow.querySelector('#root')).display}};
+window.proof={before:read(),styles:styles.map(({sha256})=>sha256),change(){const css=document.createElement('style');css.textContent=':root{font-size:30px;--not-yet:rgb(255,0,0);--tone:red}body{color:red}#root .probe{font-size:5rem;color:red!important}';document.head.append(css);document.querySelector('.scene-stage').style.setProperty('--mh-font-title','"new-preview-alias"');return read();}};

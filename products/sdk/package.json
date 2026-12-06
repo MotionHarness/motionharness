@@ -1,0 +1,150 @@
+{
+  "name": "@motionharness/sdk",
+  "version": "0.2.2",
+  "description": "MotionHarness React authoring SDK: component contracts, editable instances and MotionHarness time",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotionHarness/motionharness.git",
+    "directory": "products/sdk"
+  },
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./values": {
+      "types": "./dist/authoring-values.d.ts",
+      "import": "./dist/authoring-values.js"
+    },
+    "./easing": {
+      "types": "./dist/easing.d.ts",
+      "import": "./dist/easing.js"
+    },
+    "./loop": {
+      "types": "./dist/loop.d.ts",
+      "import": "./dist/loop.js"
+    },
+    "./motion": {
+      "types": "./dist/motion.d.ts",
+      "import": "./dist/motion.js"
+    },
+    "./sequence": {
+      "types": "./dist/sequence.d.ts",
+      "import": "./dist/sequence.js"
+    },
+    "./fonts": {
+      "types": "./dist/fonts.d.ts",
+      "import": "./dist/fonts.js"
+    },
+    "./effects": {
+      "types": "./dist/effects.d.ts",
+      "import": "./dist/effects.js"
+    },
+    "./geometry": {
+      "types": "./dist/geometry.d.ts",
+      "import": "./dist/geometry.js"
+    },
+    "./basic-properties": {
+      "types": "./dist/basic-properties.d.ts",
+      "import": "./dist/basic-properties.js"
+    },
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js"
+    },
+    "./host/render": {
+      "types": "./dist/render.d.ts"
+    },
+    "./three": {
+      "types": "./dist/three.d.ts",
+      "import": "./dist/three.js"
+    },
+    "./standard": {
+      "types": "./dist/standard.d.ts",
+      "import": "./dist/standard.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && pnpm run test:run",
+    "test:run": "node --test tests/*.test.mjs",
+    "prepack": "pnpm run build"
+  },
+  "peerDependencies": {
+    "@react-three/fiber": "9.8.1",
+    "@types/react": ">=19 <20",
+    "@types/three": "0.180.0",
+    "react": ">=19 <20",
+    "react-dom": ">=19 <19.4",
+    "three": "0.180.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    },
+    "@react-three/fiber": {
+      "optional": true
+    },
+    "three": {
+      "optional": true
+    },
+    "@types/three": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "devDependencies": {
+    "@react-three/fiber": "9.8.1",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.180.0",
+    "react-dom": "19.2.8",
+    "three": "0.180.0",
+    "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "main": "./dist/index.js",
+  "dependencies": {
+    "@webgpu/types": "0.1.72",
+    "its-fine": "2.1.1"
+  },
+  "mhOptionalEntries": {
+    "./three": [
+      "three",
+      "@react-three/fiber"
+    ]
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  },
+  "keywords": [
+    "motion-graphics",
+    "animation",
+    "react",
+    "video",
+    "sdk",
+    "motionharness"
+  ]
+}

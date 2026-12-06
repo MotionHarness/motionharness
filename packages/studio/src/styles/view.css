@@ -1,0 +1,150 @@
+/* The read-only viewer. The build prepends the UI library sheet, so the root's
+ * data-mh-ui-theme supplies the MotionHarness tokens; the fallbacks keep the
+ * player legible if it is ever loaded without them. */
+[data-mh-studio-viewer] {
+  --mh-viewer-background: var(--mh-ui-background, #17181a);
+  --mh-viewer-ink: var(--mh-ui-foreground, #e8e8e6);
+  --mh-viewer-muted: var(--mh-ui-muted, #a5a6aa);
+  --mh-viewer-line: var(--mh-ui-line, rgba(255,255,255,.075));
+  --mh-viewer-edge: var(--mh-ui-border, rgba(255,255,255,.1));
+  --mh-viewer-hover: var(--mh-ui-hover, rgba(255,255,255,.06));
+  --mh-viewer-accent: var(--mh-ui-primary, #ff6a1a);
+  --mh-viewer-focus: var(--mh-ui-focus, #ff8a3d);
+  --mh-viewer-track: rgba(255,255,255,.1);
+  --mh-viewer-thumb: #f2f2f0;
+  --mh-viewer-veil: rgba(23,24,26,.72);
+  --mh-viewer-ease: var(--mh-ui-ease, cubic-bezier(.2,.8,.2,1));
+  --mh-viewer-radius: 6px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--mh-viewer-background);
+  color: var(--mh-viewer-ink);
+  color-scheme: dark;
+  font: 500 13px/1.4 var(--mh-ui-sans, "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+[data-mh-studio-viewer][data-theme="light"] {
+  --mh-viewer-background: var(--mh-ui-background, #f7f7f6);
+  --mh-viewer-ink: var(--mh-ui-foreground, #24262a);
+  --mh-viewer-muted: var(--mh-ui-muted, #555a61);
+  --mh-viewer-line: var(--mh-ui-line, rgb(30 34 40 / .13));
+  --mh-viewer-edge: var(--mh-ui-border, rgb(30 34 40 / .2));
+  --mh-viewer-hover: var(--mh-ui-hover, rgb(30 34 40 / .065));
+  --mh-viewer-accent: var(--mh-ui-primary, #e8621d);
+  --mh-viewer-focus: var(--mh-ui-focus, #993b0a);
+  --mh-viewer-track: rgb(30 34 40 / .14);
+  --mh-viewer-thumb: #fff;
+  --mh-viewer-veil: rgba(247,247,246,.8);
+  color-scheme: light;
+}
+.mh-viewer-monitor { position: relative; display: grid; place-items: center; overflow: hidden; }
+.mh-viewer-frame { position: relative; overflow: hidden; }
+.mh-viewer-scene { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+
+/* Loading and failure: a quiet pill over the monitor. */
+.mh-viewer-status {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--mh-viewer-line);
+  border-radius: 999px;
+  background: var(--mh-viewer-veil);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  color: var(--mh-viewer-muted);
+  font-size: 12px;
+  animation: mh-viewer-fade .24s var(--mh-viewer-ease) both;
+}
+.mh-viewer-status[role="alert"] { color: var(--mh-viewer-ink); border-radius: var(--mh-viewer-radius); }
+
+/* Transport. */
+.mh-viewer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--mh-viewer-line); }
+.mh-viewer-controls button, .mh-viewer-status button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid var(--mh-viewer-edge);
+  border-radius: var(--mh-viewer-radius);
+  cursor: pointer;
+  transition: background-color .16s var(--mh-viewer-ease), border-color .16s var(--mh-viewer-ease), color .16s var(--mh-viewer-ease), transform .16s var(--mh-viewer-ease);
+}
+.mh-viewer-status button { height: 26px; font-size: 12px; color: var(--mh-viewer-ink); }
+.mh-viewer-controls button:not(:disabled):hover, .mh-viewer-status button:not(:disabled):hover { background: var(--mh-viewer-hover); border-color: var(--mh-viewer-accent); color: var(--mh-viewer-ink); }
+.mh-viewer-controls button:not(:disabled):active, .mh-viewer-status button:not(:disabled):active { transform: scale(.96); }
+.mh-viewer-controls button:focus-visible, .mh-viewer-status button:focus-visible { outline: 2px solid var(--mh-viewer-focus); outline-offset: 2px; }
+.mh-viewer-controls button:disabled, .mh-viewer-status button:disabled { opacity: .45; cursor: default; }
+.mh-viewer-controls small { color: var(--mh-viewer-muted); font: 500 11.5px/1 var(--mh-ui-mono, "SF Mono", ui-monospace, Menlo, Consolas, monospace); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.mh-viewer-volume { display: flex; align-items: center; gap: 6px; color: var(--mh-viewer-muted); }
+.mh-viewer-volume .mh-viewer-range { width: 64px; flex: none; }
+.mh-viewer-progress { flex: 1 1 110px; min-width: 0; }
+
+/* Range: a thin track with the played part in orange, a round thumb. */
+.mh-viewer-controls .mh-viewer-range {
+  --mh-viewer-fill: 0%;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.mh-viewer-controls .mh-viewer-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--mh-viewer-accent) var(--mh-viewer-fill), var(--mh-viewer-track) var(--mh-viewer-fill));
+}
+.mh-viewer-controls .mh-viewer-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--mh-viewer-track); }
+.mh-viewer-controls .mh-viewer-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--mh-viewer-accent); }
+.mh-viewer-controls .mh-viewer-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mh-viewer-thumb);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .3);
+  transition: transform .16s var(--mh-viewer-ease), box-shadow .16s var(--mh-viewer-ease);
+}
+.mh-viewer-controls .mh-viewer-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mh-viewer-thumb);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .3);
+  transition: transform .16s var(--mh-viewer-ease), box-shadow .16s var(--mh-viewer-ease);
+}
+.mh-viewer-controls .mh-viewer-range:not(:disabled):is(:hover, :active)::-webkit-slider-thumb { transform: scale(1.2); box-shadow: 0 0 0 1px rgb(0 0 0 / .18), 0 0 0 5px color-mix(in srgb, var(--mh-viewer-accent) 22%, transparent); }
+.mh-viewer-controls .mh-viewer-range:not(:disabled):is(:hover, :active)::-moz-range-thumb { transform: scale(1.2); box-shadow: 0 0 0 1px rgb(0 0 0 / .18), 0 0 0 5px color-mix(in srgb, var(--mh-viewer-accent) 22%, transparent); }
+.mh-viewer-controls .mh-viewer-range:focus-visible { outline: 2px solid var(--mh-viewer-focus); outline-offset: 2px; border-radius: 4px; }
+.mh-viewer-controls .mh-viewer-range:disabled { opacity: .45; cursor: default; }
+
+@keyframes mh-viewer-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mh-viewer-status { animation: none; }
+    .mh-viewer-controls button, .mh-viewer-status button,
+  .mh-viewer-controls .mh-viewer-range::-webkit-slider-thumb,
+  .mh-viewer-controls .mh-viewer-range::-moz-range-thumb { transition: none; }
+}

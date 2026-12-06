@@ -1,0 +1,5 @@
+.studio-project-type-explanation {
+  max-width: min(340px, calc(100vw - 24px));
+  line-height: 1.6;
+}
+.studio-project-type-explanation p { margin: 6px 0 0; }

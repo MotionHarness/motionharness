@@ -1,0 +1,87 @@
+[data-mh-ui]{
+ --mh-ui-timeline-accent:#ff6a1a;--mh-ui-timeline-fast:120ms;--mh-ui-wave-ink:233 235 239;
+ --mh-ui-timeline-highlight:#9aa6b4;--mh-ui-timeline-hover:#c1cad5;
+ --mh-ui-timeline-prominent:#59636f;--mh-ui-timeline-recessive:#414b57;--mh-ui-timeline-edge:#8b99a9;
+}
+[data-mh-ui][data-mh-ui-theme="light"]{
+ --mh-ui-timeline-accent:#df5916;--mh-ui-wave-ink:70 80 94;
+ --mh-ui-timeline-highlight:#b3b9c1;--mh-ui-timeline-hover:#a2a9b2;
+ --mh-ui-timeline-prominent:#c1c6cc;--mh-ui-timeline-recessive:#d4d8dc;--mh-ui-timeline-edge:#9299a2;
+}
+@scope ([data-mh-ui]) to ([data-mh-scene]) {
+ [data-slot="timeline-ruler"]{position:relative;height:32px;overflow:hidden;touch-action:none;cursor:ew-resize;outline:none;background:var(--mh-ui-background)}
+ [data-slot="timeline-ruler"]::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:var(--mh-ui-line);pointer-events:none}
+ [data-slot="timeline-ruler"][aria-disabled="true"]{cursor:default}
+ [data-slot="timeline-ruler"]>[data-slot="timeline-tick"]{position:absolute;bottom:0;height:32px;padding:1px 0 0 5px;border-left:1px solid var(--mh-ui-line-strong);white-space:nowrap;pointer-events:none;font:500 10px/12px var(--mh-ui-mono);letter-spacing:.04em;color:var(--mh-ui-faint)}
+ [data-slot="timeline-ruler"]>[data-slot="timeline-tick"][data-end]{transform:translateX(-100%);padding:1px 5px 0 0;border-left:0;border-right:1px solid var(--mh-ui-line-strong)}
+ [data-slot="timeline-subticks"],[data-slot="timeline-grid"]{position:absolute;left:0;right:0;pointer-events:none;background-image:linear-gradient(90deg,rgb(var(--mh-ui-neutral) / .035) 1px,transparent 1px)}
+ [data-slot="timeline-subticks"]{bottom:0;height:5px;background-image:linear-gradient(90deg,rgb(var(--mh-ui-neutral) / .14) 1px,transparent 1px)}
+ [data-slot="timeline-grid"]{top:0;bottom:0}
+ [data-slot="timeline-track"]{background-color:var(--mh-ui-background)}
+
+ [data-slot="timeline-playhead"]{position:absolute;top:0;bottom:0;width:1px;background:var(--mh-ui-timeline-accent);pointer-events:none;box-shadow:var(--mh-ui-playhead-shadow,none)}
+ [data-slot="timeline-playhead"][data-variant="line"]{z-index:2}
+ [data-slot="timeline-playhead"][data-variant="overlay"]{z-index:7;--mh-ui-playhead-shadow:0 0 8px rgba(255,106,26,.8)}
+ [data-slot="timeline-playhead"][data-variant="cap"]::before{content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);width:11px;height:11px;background:inherit;clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%)}
+ [data-slot="timeline-ruler"]:focus-visible>[data-slot="timeline-playhead"]{filter:drop-shadow(0 0 2px var(--mh-ui-focus))}
+
+ /* Both timeline modes share this face; selection and hit geometry stay separate. */
+ :is([data-slot="timeline-range-fill"],[data-slot="timeline-range-visible"]){--clip-tone:var(--range-fill);border-radius:4px;background:var(--clip-tone);box-shadow:inset 0 0 0 1px var(--mh-ui-timeline-edge);transition:filter 140ms ease,box-shadow 140ms ease,opacity 140ms ease}
+ [data-slot="timeline-range"]{position:absolute;top:6px;height:34px;min-width:2px;z-index:1;touch-action:none;--range-fill:color-mix(in srgb,var(--mh-ui-timeline-recessive) var(--range-depth-weight,0%),var(--mh-ui-timeline-prominent))}
+ [data-slot="timeline-range-fill"],[data-slot="timeline-range-visible"]{position:absolute;top:3px;height:28px;pointer-events:none}
+ [data-slot="timeline-range-fill"]{inset-inline:0;opacity:.22}
+ [data-slot="timeline-range-visible"]{opacity:1}
+ [data-slot="timeline-range"]:hover>[data-slot="timeline-range-visible"]{--clip-tone:color-mix(in srgb,var(--range-fill) 83%,var(--mh-ui-timeline-highlight));box-shadow:inset 0 0 0 1px var(--mh-ui-timeline-hover)}
+ [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-visible"]{--clip-tone:color-mix(in srgb,var(--range-fill) 66%,var(--mh-ui-timeline-highlight));box-shadow:inset 0 0 0 2px var(--mh-ui-timeline-accent),0 0 0 1px #00000026;animation:mh-ui-timeline-range-select 170ms ease-out}
+ [data-slot="timeline-range"][data-selected]>[data-slot="timeline-range-fill"]{opacity:.42}
+ [data-slot="timeline-range"][data-dragging]>[data-slot="timeline-range-visible"]{box-shadow:inset 0 0 0 2px var(--mh-ui-timeline-accent),0 2px 5px #0006;filter:brightness(1.08)}
+ [data-slot="timeline-range-edge"]::after{content:"";position:absolute;left:5px;top:11px;width:2px;height:12px;border-radius:1px;background:var(--mh-ui-timeline-accent);opacity:0;transition:opacity 120ms ease;pointer-events:none}
+ [data-slot="timeline-range"]:is(:hover,[data-selected],[data-dragging])>[data-slot="timeline-range-edge"]:not(:disabled)::after{opacity:1}
+ [data-slot="timeline-range-edge"]:focus-visible::after{background:var(--mh-ui-foreground);opacity:1}
+ @keyframes mh-ui-timeline-range-select{from{filter:brightness(1.16)}to{filter:brightness(1)}}
+ @media(prefers-reduced-motion:reduce){[data-slot="timeline-range-visible"],[data-slot="timeline-range-fill"],[data-slot="timeline-range-edge"]::after{animation:none!important;transition:none!important}}
+
+ [data-slot="timeline-range"][data-locked] button{cursor:default}
+ [data-slot="timeline-range"] button{position:absolute;top:0;height:34px;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none}
+ [data-slot="timeline-range"] button:hover,[data-slot="timeline-range"] button:active{background:transparent;transform:none}
+ [data-slot="timeline-range-move"]{left:0;right:0;cursor:grab}
+ [data-slot="timeline-range-move"]:active{cursor:grabbing}
+ [data-slot="timeline-range-edge"]{width:12px;cursor:ew-resize;z-index:1}
+ [data-slot="timeline-range-edge"][data-edge="start"]{left:-4px}
+ [data-slot="timeline-range-edge"][data-edge="end"]{right:-4px}
+ @media(prefers-reduced-motion:reduce){[data-slot="timeline-range"] *{transition:none}}
+ /* A single box and frame for both audio presentations. All children fill the
+    shared clip height; borders never change its content or waveform geometry. */
+ [data-slot="audio-clip"]{position:absolute;min-width:0;border:0;padding:0;border-radius:4px;touch-action:none;z-index:1}
+ /* Side borders and rounded corners mark the real audio endpoints. */
+ [data-slot="audio-clip"][data-clipped-start]{border-top-left-radius:0;border-bottom-left-radius:0}
+ [data-slot="audio-clip"][data-clipped-end]{border-top-right-radius:0;border-bottom-right-radius:0}
+ [data-slot="audio-clip-frame"]{position:absolute;inset:0;box-sizing:border-box;border:1px solid var(--mh-ui-line);border-radius:inherit;background:rgb(var(--mh-ui-neutral) / .025);pointer-events:none}
+ [data-slot="audio-clip"][data-clipped-start]>[data-slot="audio-clip-frame"]{border-left-width:0}
+ [data-slot="audio-clip"][data-clipped-end]>[data-slot="audio-clip-frame"]{border-right-width:0}
+ [data-slot="audio-clip"]:hover>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-hover)}
+ /* Selected clips share the layer range outline: a 2px accent frame, no corner marks. */
+ [data-slot="audio-clip"][data-selected]>[data-slot="audio-clip-frame"]{border-width:2px;border-color:var(--mh-ui-timeline-accent);background:color-mix(in srgb,var(--mh-ui-timeline-prominent) 18%,var(--mh-ui-background));box-shadow:0 0 0 1px #00000026}
+ [data-slot="audio-clip"][data-selected][data-clipped-start]>[data-slot="audio-clip-frame"]{border-left-width:0}
+ [data-slot="audio-clip"][data-selected][data-clipped-end]>[data-slot="audio-clip-frame"]{border-right-width:0}
+ [data-slot="audio-clip"][data-dragging]>[data-slot="audio-clip-frame"]{border-color:var(--mh-ui-timeline-accent)}
+ [data-slot="audio-clip-content"]{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
+ [data-slot="audio-clip"]>[data-slot="audio-clip-move"],[data-slot="audio-clip"]>[data-slot="audio-clip-edge"]{position:absolute;top:0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;transform:none}
+ [data-slot="audio-clip-move"]{left:0;right:0;cursor:grab;z-index:1}
+ [data-slot="audio-clip-move"]:active{cursor:grabbing}
+ [data-slot="audio-clip-edge"]{width:12px;cursor:ew-resize;z-index:3}
+ [data-slot="audio-clip-edge"][data-edge="start"]{left:-4px}
+ [data-slot="audio-clip-edge"][data-edge="end"]{right:-4px}
+ [data-slot="audio-clip-edge"]::after{content:"";position:absolute;left:5px;top:50%;width:2px;height:12px;transform:translateY(-50%);border-radius:1px;background:var(--mh-ui-faint);opacity:0;transition:opacity var(--mh-ui-timeline-fast),background-color var(--mh-ui-timeline-fast);pointer-events:none}
+ [data-slot="audio-clip"]:is(:hover,[data-selected])>[data-slot="audio-clip-edge"]:not(:disabled)::after,
+ [data-slot="audio-clip-edge"]:focus-visible::after{opacity:1}
+ [data-slot="audio-clip-edge"]:is(:hover,:active,:focus-visible)::after{background:var(--mh-ui-foreground)}
+ [data-slot="audio-clip"] button:disabled{cursor:default}
+ @media(prefers-reduced-motion:reduce){[data-slot="audio-clip-edge"]::after{transition:none}}
+
+ /* The visible clip carries the cue for its keyboard-focused move control. */
+ :is([data-slot="timeline-range-move"],[data-slot="audio-clip-move"]):focus-visible{outline:none}
+ [data-slot="timeline-range"]:has(>[data-slot="timeline-range-move"]:focus-visible)>[data-slot="timeline-range-visible"],
+ [data-slot="audio-clip"]:has(>[data-slot="audio-clip-move"]:focus-visible)>[data-slot="audio-clip-frame"]{outline:1px solid var(--mh-ui-foreground);outline-offset:1px}
+
+}

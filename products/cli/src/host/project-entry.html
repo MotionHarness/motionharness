@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="STUDIO_THEME"><title>MotionHarness Studio</title>
+<style>
+/* STUDIO_RECOVERY_STYLES */
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100dvh;
+  padding:clamp(16px,4vw,28px);
+  display:grid;
+  place-items:center;
+  background-color:var(--studio-void);
+  background-image:
+    radial-gradient(ellipse 68% 46% at 50% 0%,light-dark(rgba(237,90,26,.07),rgba(255,106,26,.09)),transparent 72%),
+    radial-gradient(circle at 50% 100%,light-dark(rgba(20,20,25,.035),rgba(255,255,255,.025)),transparent 65%);
+}
+</style></head><body data-studio-chrome data-studio-theme="STUDIO_THEME" data-mh-ui data-mh-ui-theme="STUDIO_THEME">
+<main class="studio-reconnect-card" id="card" data-state="loading" data-mh-ui-corners="accent" data-mh-ui-corner-surface data-active aria-live="polite">
+  <header class="studio-reconnect-header">
+    <div class="studio-reconnect-brand" aria-label="MotionHarness"><!-- STUDIO_BRAND_LOCKUP --></div>
+    <span class="studio-reconnect-status"><span class="studio-reconnect-dot" aria-hidden="true"></span><span id="status">正在连接</span></span>
+  </header>
+  <div class="studio-reconnect-body">
+    <h1 id="title">正在打开工程…</h1>
+    <p id="description">工程准备完成后，将自动回到编辑页面。</p>
+    <ol class="studio-reconnect-steps" id="steps" hidden></ol>
+  </div>
+  <div class="studio-reconnect-actions">
+    <button class="studio-reconnect-button" id="reopen" type="button" data-slot="button" data-variant="default" data-size="default" disabled>正在打开工程…</button>
+    <a class="studio-reconnect-home" id="home" hidden>返回 Studio 首页</a>
+  </div>
+  <details id="details" hidden>
+    <summary id="summary">诊断详情</summary>
+    <pre id="error"></pre>
+    <div class="studio-reconnect-copy-row">
+      <button class="studio-reconnect-copy" id="copy" type="button" data-slot="button" data-variant="ghost" data-size="xs">复制诊断</button>
+      <span class="studio-reconnect-copy-status" id="copy-status" role="status"></span>
+    </div>
+  </details>
+</main>
+<script>
+(() => {
+  const entry = location.pathname.replace(/\/$/, '');
+  const clientId = 'STUDIO_PAGE_ID';
+  const rawHome = 'STUDIO_HOME_URL';
+  const page = released => fetch(entry + '/page', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({clientId,released}), keepalive:released, signal:AbortSignal.timeout(10000)}).catch(() => {});
+  page(false);
+  const heartbeat = setInterval(() => page(false), 30000);
+  window.addEventListener('pagehide', () => { clearInterval(heartbeat); page(true); }, {once:true});
+  const card = document.getElementById('card');
+  const statusEl = document.getElementById('status');
+  const titleEl = document.getElementById('title');
+  const descEl = document.getElementById('description');
+  const stepsEl = document.getElementById('steps');
+  const button = document.getElementById('reopen');
+  const homeLink = document.getElementById('home');
+  const detailsEl = document.getElementById('details');
+  const errorEl = document.getElementById('error');
+  const copyButton = document.getElementById('copy');
+  const copyStatus = document.getElementById('copy-status');
+  // The person's saved language, then the browser's; Chinese only when neither decides.
+  const english = (() => {
+    const saved = 'STUDIO_LOCALE';
+    if (saved === 'en' || saved === 'zh-CN') return saved === 'en';
+    for (const language of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+      const primary = String(language).split('-')[0].toLowerCase();
+      if (primary === 'en') return true;
+      if (primary === 'zh') return false;
+    }
+    return false;
+  })();
+  const label = (zh,en) => english ? en : zh;
+  let pending = false;
+  let lastDiagnostic = '';
+  const homeUrl = (() => {
+    if (!rawHome || rawHome.startsWith('STUDIO_')) return '';
+    try { const target = new URL(rawHome, location.href); return target.origin === location.origin ? target.href : ''; } catch { return ''; }
+  })();
+  document.documentElement.lang = english ? 'en' : 'zh-CN';
+  document.getElementById('summary').textContent = label('诊断详情','Diagnostic details');
+  copyButton.textContent = label('复制诊断','Copy diagnostics');
+  homeLink.textContent = label('返回 Studio 首页','Back to Studio Home');
+  if (homeUrl) homeLink.href = homeUrl;
+  copyButton.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(lastDiagnostic);
+      copyStatus.textContent = label('已复制','Copied');
+    } catch {
+      copyStatus.textContent = label('无法自动复制，请手动选择上方诊断文本。','Could not copy automatically. Select the text above manually.');
+    }
+  });
+  function setSteps(items) {
+    stepsEl.replaceChildren();
+    if (!items || !items.length) { stepsEl.hidden = true; return; }
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.textContent = item;
+      stepsEl.append(li);
+    }
+    stepsEl.hidden = false;
+  }
+  async function open() {
+    if (pending) return;
+    pending = true; button.disabled = true;
+    card.dataset.state = 'loading';
+    statusEl.textContent = label('正在连接','Connecting');
+    descEl.textContent = label('工程准备完成后，将自动回到编辑页面。','The editor will return when the project is ready.');
+    button.textContent = label('正在打开工程…','Opening project…');
+    titleEl.textContent = button.textContent;
+    setSteps(null);
+    homeLink.hidden = true;
+    detailsEl.hidden = true;
+    copyStatus.textContent = '';
+    try {
+      const response = await fetch(entry + '/open', {method:'POST', signal:AbortSignal.timeout(180000)});
+      const result = await response.json();
+      if (!response.ok) {
+        const error = new Error(result.error || 'Could not open project');
+        error.reachable = true;
+        throw error;
+      }
+      const query = new URLSearchParams(location.search); query.delete('recover');
+      location.replace(entry + '/' + (query.size ? '?' + query : '') + location.hash);
+    } catch (error) {
+      card.dataset.state = 'error';
+      const reachable = Boolean(error && error.reachable);
+      statusEl.textContent = reachable ? label('启动受阻','Startup failed') : label('连接已断开','Disconnected');
+      titleEl.textContent = reachable
+        ? label('暂时无法打开工程','Unable to open project')
+        : label('Studio 连不上本机工程','Studio could not connect to the local project');
+      descEl.textContent = reachable
+        ? label('请确认工程目录仍可访问；若 Agent 已完成源码修改，可把诊断发给它排查。','Make sure the project folder is accessible. If the agent has finished editing, share the diagnostics with it.')
+        : label('如果重新打开仍失败，请尝试以下操作：','If reopening still fails, try the following:');
+      setSteps(reachable ? null : [
+        label('回到此前制作该项目的 Agent 对话，发送「请启动该工程，并打开 Studio」。','Return to the agent chat where you created this project and send “Please start this project and open Studio.”'),
+        label('如果仍无法启动，请向 Agent 发送「请在该工程目录运行 mh doctor，根据诊断结果修复问题。如果找不到 mh，请检查并修复 MotionHarness CLI 的本机全局安装。修复后请启动该工程并打开 Studio。」','If the project still won’t start, send the agent “Run mh doctor in the project folder and fix the issues it reports. If mh can’t be found, check and repair the global MotionHarness CLI installation on this computer. Then start the project and open Studio.”'),
+      ]);
+      homeLink.hidden = !(reachable && homeUrl);
+      lastDiagnostic = String(error);
+      errorEl.textContent = lastDiagnostic;
+      detailsEl.hidden = false;
+      button.textContent = label('重新打开工程','Reopen project');
+      button.disabled = false; pending = false;
+    }
+  }
+  button.addEventListener('click', open);
+  window.addEventListener('online', open);
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { page(false); open(); } });
+  open();
+})();
+</script></body></html>

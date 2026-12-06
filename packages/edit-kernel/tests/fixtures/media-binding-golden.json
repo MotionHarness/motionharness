@@ -1,0 +1,889 @@
+{
+  "parameters": {
+    "asset": {
+      "kind": "asset",
+      "label": "Asset",
+      "accept": [
+        "audio",
+        "video"
+      ],
+      "default": {
+        "$asset": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "video",
+        "name": "clip.mp4"
+      }
+    },
+    "number": {
+      "kind": "number",
+      "label": "Number",
+      "default": 0
+    },
+    "boolean": {
+      "kind": "boolean",
+      "label": "Boolean",
+      "default": false
+    },
+    "select": {
+      "kind": "select",
+      "label": "Mode",
+      "default": "resample",
+      "options": [
+        {
+          "label": "Resample",
+          "value": "resample"
+        },
+        {
+          "label": "Preserve",
+          "value": "preserve"
+        }
+      ]
+    },
+    "text": {
+      "kind": "text",
+      "label": "Text",
+      "default": "text"
+    }
+  },
+  "cases": [
+    {
+      "binding": "audio",
+      "role": "asset",
+      "kind": "asset",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "asset",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "asset",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "asset",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "asset",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "volume",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "volume",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "volume",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "volume",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "volume",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pan",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pan",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "pan",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pan",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pan",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "muted",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "muted",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "muted",
+      "kind": "boolean",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "muted",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "muted",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "startFrom",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "startFrom",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "startFrom",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "startFrom",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "startFrom",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeIn",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeIn",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "fadeIn",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeIn",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeIn",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeOut",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeOut",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "fadeOut",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeOut",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "fadeOut",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pitchMode",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pitchMode",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pitchMode",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "pitchMode",
+      "kind": "select",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "pitchMode",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "stream",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "stream",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "stream",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "stream",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "stream",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "playbackRate",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "playbackRate",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "playbackRate",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "playbackRate",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "playbackRate",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "loop",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "loop",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "loop",
+      "kind": "boolean",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "loop",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "loop",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "hold",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "hold",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "hold",
+      "kind": "boolean",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "hold",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "hold",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "holdAt",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "holdAt",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "audio",
+      "role": "holdAt",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "holdAt",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "holdAt",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "unknown",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "unknown",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "unknown",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "unknown",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "audio",
+      "role": "unknown",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "asset",
+      "kind": "asset",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "asset",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "asset",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "asset",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "asset",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "volume",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "volume",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "volume",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "volume",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "volume",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pan",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pan",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pan",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pan",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pan",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "muted",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "muted",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "muted",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "muted",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "muted",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "startFrom",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "startFrom",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "startFrom",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "startFrom",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "startFrom",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeIn",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeIn",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeIn",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeIn",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeIn",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeOut",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeOut",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeOut",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeOut",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "fadeOut",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pitchMode",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pitchMode",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pitchMode",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pitchMode",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "pitchMode",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "stream",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "stream",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "stream",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "stream",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "stream",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "playbackRate",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "playbackRate",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "playbackRate",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "playbackRate",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "playbackRate",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "loop",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "loop",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "loop",
+      "kind": "boolean",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "loop",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "loop",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "hold",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "hold",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "hold",
+      "kind": "boolean",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "hold",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "hold",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "holdAt",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "holdAt",
+      "kind": "number",
+      "valid": true
+    },
+    {
+      "binding": "video",
+      "role": "holdAt",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "holdAt",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "holdAt",
+      "kind": "text",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "unknown",
+      "kind": "asset",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "unknown",
+      "kind": "number",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "unknown",
+      "kind": "boolean",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "unknown",
+      "kind": "select",
+      "valid": false
+    },
+    {
+      "binding": "video",
+      "role": "unknown",
+      "kind": "text",
+      "valid": false
+    }
+  ]
+}

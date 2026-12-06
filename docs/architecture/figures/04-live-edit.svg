@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="730" viewBox="0 0 1280 730">
+<title>两条修改通路，共用一个有效预览</title><desc>调参数不需要重新编译源码；修改代码需要先准备匹配的数据与运行实现。</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#71829A" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="730" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">04</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">两条修改通路，共用一个有效预览</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">调参数不需要重新编译源码；修改代码需要先准备匹配的数据与运行实现。</text>
+<rect x="56" y="154" width="294" height="121" rx="16" fill="#E8F7F3" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="170" width="5" height="89" rx="2" fill="#087F79" stroke="none" stroke-width="1.5"/>
+<text x="78" y="191" font-size="23" fill="#087F79" font-weight="650" text-anchor="start">用户 / Agent 调参数</text>
+<text x="78" y="226" font-size="20" fill="#182840" font-weight="400" text-anchor="start">改文字、颜色、关键帧</text>
+<rect x="426" y="154" width="300" height="121" rx="16" fill="#E8F7F3" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="426" y="170" width="5" height="89" rx="2" fill="#087F79" stroke="none" stroke-width="1.5"/>
+<text x="448" y="191" font-size="23" fill="#087F79" font-weight="650" text-anchor="start">校验并更新作品数据</text>
+<text x="448" y="226" font-size="20" fill="#182840" font-weight="400" text-anchor="start">保留实例身份</text>
+<text x="448" y="255" font-size="20" fill="#182840" font-weight="400" text-anchor="start">使用最新参数</text>
+<path d="M 350 215 L 426 215" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="56" y="424" width="294" height="121" rx="16" fill="#EEF2FF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="56" y="440" width="5" height="89" rx="2" fill="#4263DB" stroke="none" stroke-width="1.5"/>
+<text x="78" y="461" font-size="23" fill="#4263DB" font-weight="650" text-anchor="start">Agent 修改源码</text>
+<text x="78" y="496" font-size="20" fill="#182840" font-weight="400" text-anchor="start">改组件实现或参数契约</text>
+<rect x="426" y="424" width="300" height="121" rx="16" fill="#EEF2FF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="426" y="440" width="5" height="89" rx="2" fill="#4263DB" stroke="none" stroke-width="1.5"/>
+<text x="448" y="461" font-size="23" fill="#4263DB" font-weight="650" text-anchor="start">构建并检查新契约</text>
+<text x="448" y="496" font-size="20" fill="#182840" font-weight="400" text-anchor="start">必要时准备数据迁移</text>
+<text x="448" y="525" font-size="20" fill="#182840" font-weight="400" text-anchor="start">不覆盖用户刚改的内容</text>
+<path d="M 350 485 L 426 485" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="902" y="278" width="322" height="150" rx="16" fill="#F2ECFA" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="902" y="294" width="5" height="118" rx="2" fill="#7650B1" stroke="none" stroke-width="1.5"/>
+<text x="924" y="315" font-size="23" fill="#7650B1" font-weight="650" text-anchor="start">更新有效预览</text>
+<text x="924" y="350" font-size="20" fill="#182840" font-weight="400" text-anchor="start">代码、契约、数据相匹配</text>
+<text x="924" y="379" font-size="20" fill="#182840" font-weight="400" text-anchor="start">不等待 Checkpoint</text>
+<path d="M 726 215 L 816 215 L 816 318 L 902 318" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 726 485 L 816 485 L 816 390 L 902 390" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 576 545 L 576 585" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+<rect x="426" y="591" width="798" height="57" rx="12" fill="#FFF0EE" stroke="#F1D6D3" stroke-width="1.5"/>
+<text x="451" y="627" font-size="21" fill="#B44544" font-weight="550" text-anchor="start">构建失败：保留上一有效画面，标明版本并报告问题</text>
+<text x="56" y="693" font-size="21" fill="#516176" font-weight="400" text-anchor="start">文件持续保存；参数和源码修改都进入同一份作品。</text>
+</svg>

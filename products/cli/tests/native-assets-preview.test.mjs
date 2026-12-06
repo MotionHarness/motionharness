@@ -1,0 +1,52 @@
+import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { nativeFixture } from './native-harness.mjs';
+
+const svg=color=>`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="${color}"/></svg>`;
+const source=`import {defineComponent,defineComposition,field,Image} from '@motionharness/sdk';import original from './original.svg';
+const Scene=defineComponent({id:'scene',parameters:{image:field.asset({label:'Image',accept:'image',default:original})},component({image}){return <div style={{width:64,height:48,background:'#000'}}><Image asset={image} style={{width:64,height:48,objectFit:'fill'}}/></div>;}});
+export default defineComposition({id:'assets',component:Scene,width:64,height:48,fps:10,duration:1});`;
+
+test('native assets validate originals, preserve references and produce preview/thumbnail pixels', {timeout:180000},async t=>{
+  const f=await nativeFixture(t,'assets');const project=await f.project('project',source,{'src/original.svg':svg('#00ff00')});
+  const state=await f.run("inspect", "--view", "full", "--project", project.directory),id=state.document.rootInstanceId,green=state.document.instances[id].values.image.$asset;
+  const info=await f.run("asset", 'info', green, "--project", project.directory);assert.equal(info.width,32);assert.equal(info.height,24);assert.equal(info.mime,'image/svg+xml');
+  const thumbnail=join(f.root,'thumbnail.png');await f.run("asset", 'thumbnail', green, "--output", thumbnail, "--project", project.directory);
+  const thumb=await readFile(thumbnail);assert.equal(thumb.readUInt32BE(16),256);assert.equal(thumb.readUInt32BE(20),192);
+  const preview=join(f.root,'preview.png');const receipt=await f.run("preview", "--time", '.2', "--output", preview, "--project", project.directory);assert.equal(receipt.time,.2);assert.equal(receipt.displayed,true);
+  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());const page=await browser.newPage();
+  async function pixel(file){const bytes=await readFile(file);return page.evaluate(async data=>{const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');context.drawImage(image,0,0);return [...context.getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height/2),1,1).data];},bytes.toString('base64'));}
+  assert.deepEqual(await pixel(thumbnail),[0,255,0,255]);assert.deepEqual(await pixel(preview),[0,255,0,255]);
+  const blue=join(f.root,'blue.svg');await writeFile(blue,svg('#0000ff'));
+  const imported=await f.run("asset", 'import', blue, "--label", 'Blue label', "--project", project.directory);const hash=imported.reference.$asset;
+  await f.run("asset", 'tags', hash, "--json", '["test"]', "--project", project.directory);
+  const listed=await f.run("asset", 'list', "--json", '{"tag":"test"}', "--project", project.directory);assert.equal(listed.items.length,1);assert.equal(listed.items[0].label,'Blue label');
+  await f.run("asset", "bind", id, 'image', blue, "--project", project.directory);
+  const changed=join(f.root,'blue-preview.png');await f.run("preview", "--time", '.7', "--output", changed, "--project", project.directory);assert.deepEqual(await pixel(changed),[0,0,255,255]);
+  const usage=await f.run("asset", 'usage', green, "--project", project.directory);assert(usage.usages.some(usage=>usage.kind==='source'));assert(!usage.usages.some(usage=>usage.kind==='parameter'));
+  const bad=join(f.root,'bad.svg');await writeFile(bad,'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  const before=await readFile(join(project.directory,'document.json'),'utf8');await assert.rejects(f.run("asset", 'import', bad, "--project", project.directory));assert.equal(await readFile(join(project.directory,'document.json'),'utf8'),before);
+  await assert.rejects(f.run("asset", 'remove', hash, "--project", project.directory),/referenced/);
+  const gif=join(f.root,'one.gif');await writeFile(gif,Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64'));
+  const gifRef=(await f.run("asset", 'import', gif, "--project", project.directory)).reference;
+  const gifInfo=await f.run("asset", 'info', gifRef.$asset, "--project", project.directory);assert.equal(gifInfo.frameCount,1);assert.equal(gifInfo.duration,0);
+  const fontRef=(await f.run("asset", 'import', fileURLToPath(new URL('./fixtures/fonts/BarlowCondensed-Medium.ttf',import.meta.url)), "--project", project.directory)).reference;
+  const fontThumb=join(f.root,'font.png');const fontInfo=await f.run("asset", 'thumbnail', fontRef.$asset, "--output", fontThumb, "--project", project.directory);assert.equal(fontInfo.kind,'font');assert.equal((await readFile(fontThumb)).readUInt32BE(16),256);
+  const movie=join(f.root,'original.mp4');await f.run("render", movie, "--json", '{"duration":0.2}', "--project", project.directory);
+  const videoRef=(await f.run("asset", 'import', movie, "--project", project.directory)).reference;
+  const videoThumb=join(f.root,'video.png');const videoInfo=await f.run("asset", 'thumbnail', videoRef.$asset, "--output", videoThumb, "--project", project.directory);assert.equal(videoInfo.kind,'video');assert.equal(videoInfo.width,64);assert.equal(videoInfo.height,48);
+  const videoPixel=await pixel(videoThumb);assert(videoPixel[2]>245&&videoPixel[0]<10&&videoPixel[1]<10,videoPixel.toString());
+  await f.run("asset", 'favorite', hash, "--project", project.directory);
+  await f.run("asset", 'device-update', hash, "--json", '{"label":"Shared blue","tags":["shared"]}', "--project", project.directory);
+  const other=await f.project('other');
+  const favorites=await f.run("asset", 'device', "--project", other.directory);assert.equal(favorites.items.find(item=>item.reference.$asset===hash).label,'Shared blue');
+  await f.run("asset", 'use-device', hash, "--project", other.directory);
+  await f.run("asset", 'unfavorite', hash, "--project", project.directory);
+  assert.equal((await f.run("asset", 'device', "--project", other.directory)).items.length,0);
+  const copied=await f.run("asset", 'info', hash, "--project", other.directory);assert.equal(copied.width,32);assert.equal(copied.height,24);
+});

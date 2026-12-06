@@ -1,0 +1,21 @@
+.publish-preview-monitor { min-width: 0; min-height: 132px; }
+.publish-preview-monitor:has(> p) {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: var(--hub-well);
+}
+.publish-preview-monitor iframe { display: block; width: 100%; border: 0; }
+.publish-preview-actions, .publish-freeze { padding-block: 4px; }
+.publish-captured-frame {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-block: 4px;
+}
+.publish-captured-frame > img { width: 44px; max-height: 33px; object-fit: contain; }
+.publish-captured-frame :is(b,small) { display: block; }
+.publish-captured-frame b { font-size: 13px; }
+.publish-captured-frame small { font-size: 11px; }

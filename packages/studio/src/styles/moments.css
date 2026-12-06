@@ -1,0 +1,89 @@
+/* MotionHarness monitor feedback and marker confirmation. */
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
+ :scope.studio-opening-curtain{position:absolute;inset:0;z-index:60;overflow:hidden}
+ :scope.studio-opening-curtain[data-state="revealing"]{pointer-events:none}
+ .studio-opening-curtain-backdrop{
+  position:absolute;inset:0;
+  background-color:var(--studio-void);
+  background-image:
+   radial-gradient(ellipse 68% 46% at 50% 0%,light-dark(rgba(237,90,26,.07),rgba(255,106,26,.09)),transparent 72%),
+   radial-gradient(circle at 50% 100%,light-dark(rgba(20,20,25,.035),rgba(255,255,255,.025)),transparent 65%);
+  opacity:1;
+  transition:opacity .46s cubic-bezier(.22,1,.36,1);
+ }
+ :scope.studio-opening-curtain[data-state="revealing"] .studio-opening-curtain-backdrop{opacity:0}
+ :scope.studio-opening-curtain[data-tone="error"] .studio-opening-curtain-backdrop{transition-duration:.22s}
+ :scope.studio-opening-curtain[data-skipped] .studio-opening-curtain-backdrop{transition:none}
+ .studio-opening-ball{position:absolute;inset:0;width:100%;height:100%;z-index:47;pointer-events:none}
+ .studio-opening-caret{position:absolute;z-index:47}
+ .studio-opening-ball[data-monitor-motion="idle"]{visibility:hidden}
+ [data-monitor-morphing]{visibility:hidden}
+
+ /* a confirmed request: a light runs to its marker, the tick draws in */
+ .studio-confirm-dot{position:absolute;z-index:41;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff1e4;box-shadow:0 0 6px 2px rgba(255,106,26,.9),0 0 20px 6px rgba(255,106,26,.35);pointer-events:none}
+ .studio-marker-token-check path{stroke-dasharray:12;stroke-dashoffset:0;animation:studio-tick .5s var(--studio-ease) .1s both}
+ @keyframes studio-tick{from{stroke-dashoffset:12}}
+ @media (prefers-reduced-motion: reduce){
+  .studio-opening-curtain-backdrop{transition:none}
+  .studio-marker-token-check path{animation:none!important}
+ }
+}
+
+@scope ([data-studio-shell]) to ([data-mh-scene]) {
+ /* The background covers the monitor while the shared artwork tracks the clear area. */
+ .studio-preview-loading{position:absolute;inset:0;z-index:44;pointer-events:none;background:var(--studio-bg)}
+ .studio-topbar-export{appearance:none;border:0;background:transparent;color:var(--studio-orange-label);cursor:pointer;display:grid;gap:2px;padding:4px 10px;min-width:0;max-width:min(320px,30cqw);text-align:left;font:500 11px/1.35 var(--studio-sans)}
+ .studio-topbar-export>span,.studio-topbar-export>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .studio-topbar-export>small{font-size:10px;color:var(--studio-ink-2)}
+ .studio-topbar-export:focus-visible{outline:2px solid var(--studio-orange);outline-offset:-2px}
+ /* the rail rides the button's bottom edge */
+ .studio-export-line[data-slot="progress-rail"]{position:absolute;left:0;right:0;bottom:0;width:auto;pointer-events:none}
+ .studio-project-export-status{position:relative;cursor:default;align-content:center}
+}
+
+@scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
+ .studio-monitor-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+ .studio-monitor-feedback{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px);z-index:44;pointer-events:none;container-type:size}
+ /* Match the fitted picture's lower right even as the canvas pans, zooms, or is rebuilding. */
+ .studio-monitor-status{
+  --fitted-width:min(100cqw,var(--studio-feedback-fit-width,100cqw));
+  --fitted-height:min(100cqh,var(--studio-feedback-fit-height,100cqh));
+  --feedback-row-height:24px;
+  --feedback-right:calc((100cqw - var(--fitted-width)) / 2 + var(--studio-gate-label-inset));
+  /* Keep the 24px button centered on the historical gate annotation's line. */
+  --feedback-line-end:calc(var(--studio-gate-label-inset) + (var(--studio-gate-label-height) + var(--feedback-row-height)) / 2);
+  --feedback-bottom:calc((100cqh - var(--fitted-height)) / 2 - var(--feedback-line-end));
+  position:absolute;right:var(--feedback-right);bottom:var(--feedback-bottom);z-index:46;width:max-content;max-width:min(360px,calc(100cqw - var(--feedback-right) - 12px));color:var(--studio-ink-2);font:500 11px/1.4 var(--studio-sans);pointer-events:auto
+ }
+ .studio-monitor-status[role="status"],.studio-monitor-status [data-slot="notice-toggle"][aria-expanded="false"]{
+  height:var(--feedback-row-height);padding:0;font:var(--studio-gate-label-font);letter-spacing:var(--studio-gate-label-tracking);font-variant-numeric:tabular-nums
+ }
+ .studio-monitor-status[role="status"]{display:flex;align-items:center;pointer-events:none}
+ .studio-monitor-status [data-slot="notice-toggle"][aria-expanded="false"]{gap:6px}
+ .studio-monitor-status [data-slot="notice-toggle"][aria-expanded="false"]>svg{width:10px;height:10px}
+ .studio-monitor-status[data-updated]{gap:6px;color:var(--studio-orange-hot)}
+ .studio-monitor-status[data-updated]::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
+ .studio-monitor-status:has([data-slot="notice"]){max-height:calc(100cqh - var(--feedback-bottom) - 8px);overflow:auto;overscroll-behavior:contain}
+ .studio-monitor-feedback[data-error-placement="center"]{display:grid;place-items:center}
+ .studio-monitor-feedback[data-error-placement="center"] .studio-monitor-status{position:relative;right:auto;bottom:auto;width:min(360px,100%);max-width:100%;max-height:100cqh}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice"]{
+  display:grid;justify-items:center;gap:7px;padding:16px;margin:0;border-radius:var(--studio-radius-float);text-align:center
+ }
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-content"]{width:100%;min-width:0;align-items:center;gap:6px}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-content"]>strong{font-size:14px}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-description"]{font-size:12px}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-actions"]{justify-content:center;margin-top:4px}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-content"]>details{text-align:start}
+ .studio-monitor-feedback[data-error-placement="center"] [data-slot="notice-content"]>details:not([open]){width:auto}
+ .studio-monitor-feedback[data-monitor-state="error"] [data-slot="notice-content"] summary{color:var(--studio-ink-2)}
+ .studio-monitor-glyph{
+  position:relative;display:block;flex:none;width:24px;height:24px;border-radius:50%;
+  color:var(--studio-orange-hot);background:var(--studio-orange-soft);font-size:0
+ }
+ .studio-monitor-glyph::before,.studio-monitor-glyph::after{content:"";position:absolute;left:50%;transform:translateX(-50%);background:currentColor;border-radius:99px}
+ .studio-monitor-glyph::before{top:5px;width:2px;height:9px}
+ .studio-monitor-glyph::after{top:17px;width:3px;height:3px}
+ .studio-monitor-status [data-slot="notice-toggle"][aria-expanded="false"] .studio-monitor-glyph{transform:scale(.64);width:20px;background:transparent}
+ .studio-monitor-asset-name{color:var(--studio-ink);font-weight:500;overflow-wrap:anywhere}
+ .studio-monitor-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--studio-ink-2);font:12px var(--studio-sans);pointer-events:none}
+}

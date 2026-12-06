@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="625" viewBox="0 0 1280 625">
+<title>Checkpoint 只保留一条历史线</title><desc>回到 B 后创建 D，D 保存成功时替换旧尾部；不保留 C 分支。</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#71829A" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}</style>
+<rect width="1280" height="625" fill="#F7F9FC" rx="24"/>
+<text x="56" y="49" font-size="18" fill="#4263DB" font-weight="700" text-anchor="start">06</text>
+<text x="106" y="51" font-size="30" fill="#182840" font-weight="650" text-anchor="start">Checkpoint 只保留一条历史线</text>
+<text x="56" y="87" font-size="18" fill="#516176" font-weight="400" text-anchor="start">回到 B 后创建 D，D 保存成功时替换旧尾部；不保留 C 分支。</text>
+<text x="56" y="141" font-size="21" fill="#516176" font-weight="600" text-anchor="start">原历史</text>
+<rect x="100" y="164" width="265" height="107" rx="16" fill="#EEF2F7" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="100" y="180" width="5" height="75" rx="2" fill="#617189" stroke="none" stroke-width="1.5"/>
+<text x="122" y="201" font-size="23" fill="#617189" font-weight="650" text-anchor="start">A</text>
+<text x="122" y="236" font-size="20" fill="#182840" font-weight="400" text-anchor="start">基础标题</text>
+<rect x="445" y="164" width="265" height="107" rx="16" fill="#EAF7EF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="445" y="180" width="5" height="75" rx="2" fill="#287B49" stroke="none" stroke-width="1.5"/>
+<text x="467" y="201" font-size="23" fill="#287B49" font-weight="650" text-anchor="start">B</text>
+<text x="467" y="236" font-size="20" fill="#182840" font-weight="400" text-anchor="start">逐字入场</text>
+<rect x="790" y="164" width="265" height="107" rx="16" fill="#EEF2F7" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="790" y="180" width="5" height="75" rx="2" fill="#617189" stroke="none" stroke-width="1.5"/>
+<text x="812" y="201" font-size="23" fill="#617189" font-weight="650" text-anchor="start">C</text>
+<text x="812" y="236" font-size="20" fill="#182840" font-weight="400" text-anchor="start">增加发光</text>
+<path d="M 365 218 L 445 218" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 710 218 L 790 218" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="303" width="1050" height="65" rx="12" fill="#FFF4DF" stroke="#E8D8B9" stroke-width="1.5"/>
+<text x="625" y="343" font-size="23" fill="#A76A17" font-weight="600" text-anchor="middle">恢复 B → 继续修改 → 新建并成功保存 D</text>
+<text x="56" y="407" font-size="21" fill="#516176" font-weight="600" text-anchor="start">新历史</text>
+<rect x="100" y="430" width="265" height="107" rx="16" fill="#EEF2F7" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="100" y="446" width="5" height="75" rx="2" fill="#617189" stroke="none" stroke-width="1.5"/>
+<text x="122" y="467" font-size="23" fill="#617189" font-weight="650" text-anchor="start">A</text>
+<text x="122" y="502" font-size="20" fill="#182840" font-weight="400" text-anchor="start">基础标题</text>
+<rect x="445" y="430" width="265" height="107" rx="16" fill="#EAF7EF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="445" y="446" width="5" height="75" rx="2" fill="#287B49" stroke="none" stroke-width="1.5"/>
+<text x="467" y="467" font-size="23" fill="#287B49" font-weight="650" text-anchor="start">B</text>
+<text x="467" y="502" font-size="20" fill="#182840" font-weight="400" text-anchor="start">逐字入场</text>
+<rect x="790" y="430" width="265" height="107" rx="16" fill="#EAF7EF" stroke="#DCE4ED" stroke-width="1.5"/>
+<rect x="790" y="446" width="5" height="75" rx="2" fill="#287B49" stroke="none" stroke-width="1.5"/>
+<text x="812" y="467" font-size="23" fill="#287B49" font-weight="650" text-anchor="start">D</text>
+<text x="812" y="502" font-size="20" fill="#182840" font-weight="400" text-anchor="start">新的字号与配色</text>
+<path d="M 365 484 L 445 484" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 710 484 L 790 484" fill="none" stroke="#71829A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="100" y="585" font-size="21" fill="#516176" font-weight="400" text-anchor="start">仅恢复 B 时先保留旧尾部；若 D 保存失败，C 不会先丢失。</text>
+</svg>

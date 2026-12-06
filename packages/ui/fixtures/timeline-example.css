@@ -1,0 +1,12 @@
+.style-library-timeline-example{display:grid;gap:12px;padding-top:16px;min-width:0}
+.style-library-timeline-example h2{font-size:14px;font-weight:600}
+.style-library-timeline-tracks{border:1px solid var(--mh-ui-line-strong);overflow:hidden}
+.style-library-timeline-track{position:relative;height:46px;min-width:0;overflow:hidden;border-top:1px solid var(--mh-ui-line)}
+.style-library-timeline-tracks [data-slot="audio-clip"]{top:3px}
+.style-library-timeline-tracks [data-slot="audio-clip"] canvas{width:100%;height:100%;display:block}
+.style-library-timeline-marker{margin-top:11px}
+.style-library-timeline-clip-label{
+ position:absolute;top:3px;inset-inline-start:8px;max-width:calc(100% - 16px);padding:0 3px;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:2px;
+ background:var(--mh-ui-panel);color:var(--mh-ui-foreground);font:10px/13px var(--mh-ui-mono)
+}

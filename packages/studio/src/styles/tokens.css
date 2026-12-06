@@ -1,0 +1,224 @@
+/* MotionHarness Studio design tokens. Neutral graphite zones (the picture's surround is the
+   darkest and quietest), ivory ink, orange as light for what is happening or about
+   to happen. Small mono annotations decorate in the other language. 4px grid. */
+[data-studio-shell], [data-studio-chrome] {
+  color-scheme: dark;
+  --studio-neutral: 255 255 255;
+  --studio-highlight: #fff;
+  --studio-marker-tint: 55%;
+  --studio-marker-ink: #f4f3ee;
+  --studio-orange-label: #ffb187;
+  --studio-accent-text: var(--studio-orange);
+  --studio-error-text: #ff8a7c;
+  --studio-input-well: rgba(0,0,0,.28);
+  --studio-stone-filter: brightness(.3) contrast(1.25);
+  --studio-picture-shadow: 0 0 0 1px #ffffff0f, 0 30px 90px #0000008c;
+  --studio-void: #121315;
+  --studio-bg: #17181a;
+  --studio-plane: #1d1e21;
+  --studio-raised-2: #25262a;
+  --studio-raised-3: #2d2e33;
+  --studio-line: rgba(255, 255, 255, .075);
+  --studio-line-2: rgba(255, 255, 255, .11);
+  --studio-line-3: rgba(255, 255, 255, .18);
+  --studio-ink: #e8e8e6;
+  --studio-ink-2: #a5a6aa;
+  --studio-dim: #7f8085;
+  --studio-faint: #5f6065;
+  --studio-annot: #696a70;
+  --studio-orange: #ff6a1a;
+  --studio-orange-hot: #ff8a3d;
+  --studio-orange-soft: rgba(255, 106, 26, .14);
+  --studio-orange-ink: #150a04;
+  --studio-ok: #4fd18b;
+  --studio-warn: #f2b84b;
+  --studio-sans: "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --studio-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  --studio-gate-label-inset: 7px;
+  --studio-gate-label-height: 9.5px;
+  --studio-gate-label-font: 500 var(--studio-gate-label-height)/1 var(--studio-mono);
+  --studio-gate-label-tracking: .06em;
+  --studio-ease: cubic-bezier(.2, .8, .2, 1);
+  --studio-ease-io: cubic-bezier(.7, 0, .2, 1);
+  --studio-spring: cubic-bezier(.3, 1.4, .5, 1);
+  --studio-fast: 120ms;
+  --studio-base: 200ms;
+  --studio-slow: 380ms;
+  --studio-radius: 6px;
+  --studio-radius-inner: 4px;
+  /* Corners follow the role of a thing. Whatever floats over the work (bubbles,
+     popovers, menus, dialogs, hints) is soft; controls you press or type into are
+     moderately round; marks drawn on the work (marker plates, numbered chips,
+     corner brackets, the gate) are square, as is a mark opened into its note;
+     list rows run edge to edge without corners. */
+  --studio-radius-float: 12px;
+  --studio-radius-control: 6px;
+  --studio-radius-tag: 4px;
+  /* One frosted glass for everything that floats over the monitor: the 修改单 dock,
+     To Agent, the view controls, notes opened on the picture and the marks on it.
+     Light falls from the top left: the glass carries a faint glow in that corner and a
+     fainter one at the bottom right, and its rim (drawn by the shared UI) catches the light
+     at those two corners and fades away along the sides. */
+  --studio-glass:var(--mh-ui-glass);
+  /* the same glass, denser, for what is drawn on the picture itself, so a note reads on a bright frame */
+  --studio-glass-dense:var(--mh-ui-glass-dense);
+  --studio-glass-caption:var(--mh-ui-glass-caption);
+  --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
+  --studio-marker-edge-ink: #f5f8ff;
+  --studio-glass-edge:var(--mh-ui-glass-edge);
+  --studio-thread:var(--mh-ui-thread);
+  --studio-marker-confirm-light: drop-shadow(0 0 9px rgb(255 106 26 / .9));
+  --studio-glass-sheen:var(--mh-ui-glass-sheen);
+  --studio-glass-lift:var(--mh-ui-glass-lift);
+}
+/* Shared names used across Studio stylesheets resolve to the palette above. */
+[data-studio-chrome], [data-studio-shell] {
+  --studio-action-bottom: var(--mh-ui-action-bottom);
+  --studio-action-edge: var(--mh-ui-action-edge);
+  --studio-action-highlight: var(--mh-ui-action-highlight);
+  --studio-action-top: var(--mh-ui-action-top);
+  --studio-background: var(--studio-bg);
+  --studio-border: var(--studio-line-2);
+  --studio-control-bottom: var(--mh-ui-control-bottom);
+  --studio-control-edge: var(--mh-ui-control-edge);
+  --studio-control-highlight: var(--mh-ui-control-highlight);
+  --studio-control-hover-bottom: var(--mh-ui-control-hover-bottom);
+  --studio-control-hover-edge: var(--mh-ui-control-hover-edge);
+  --studio-control-hover-top: var(--mh-ui-control-hover-top);
+  --studio-control-shadow: var(--mh-ui-control-shadow);
+  --studio-control-top: var(--mh-ui-control-top);
+  --studio-danger: var(--mh-ui-danger);
+  --studio-focus: var(--studio-orange-hot);
+  --studio-foreground: var(--studio-ink);
+  --studio-hover: rgba(255, 255, 255, .055);
+  --studio-knob-bottom: var(--mh-ui-knob-bottom);
+  --studio-knob-edge: var(--mh-ui-knob-edge);
+  --studio-knob-top: var(--mh-ui-knob-top);
+  --studio-muted: var(--studio-dim);
+  --studio-panel: var(--studio-plane);
+  --studio-popover: #222327;
+  --studio-primary: var(--studio-orange);
+  --studio-primary-foreground: var(--studio-orange-ink);
+  --studio-raised: var(--studio-raised-2);
+  --studio-recess: rgba(255, 255, 255, .035);
+  --studio-recess-edge: var(--studio-line-2);
+  --studio-recess-shadow: transparent;
+  --studio-segment: rgba(255, 255, 255, .1);
+  --studio-segment-text: #fff;
+  --studio-shadow: 0 24px 64px rgba(0, 0, 0, .6);
+  --studio-title: #f3f4f6;
+  --studio-selected-row: rgba(255, 106, 26, .09);
+  --studio-export-edge: var(--studio-line-2);
+  --studio-export-shadow: rgba(0, 0, 0, .7);
+  --studio-export-header: transparent;
+  --studio-monitor-background: var(--studio-void);
+  --studio-preview-background: var(--studio-void);
+  --studio-progress: var(--studio-orange);
+  --studio-property-surface: var(--studio-plane);
+  --studio-track-background: rgba(255, 255, 255, .03);
+  --studio-track-edge: var(--studio-line);
+  --studio-row-edge: var(--studio-line);
+  /* A key stays orange in every lane; the brighter face is the selection. */
+  --studio-key-color: #cb722f;
+  --studio-key-edge: #f3b47a;
+  --studio-key-active: #ffad66;
+  --studio-key-active-edge: #ffdfb5;
+  --studio-curve-edge: var(--studio-line-2);
+  --studio-curve-background: #141517;
+  --studio-creation-surface: var(--studio-raised-2);
+  --studio-chrome-warm: var(--studio-ink-2);
+  --studio-chrome-tool: var(--studio-ink-2);
+  --studio-chrome-tool-label: var(--studio-dim);
+  --studio-chrome-time: var(--studio-dim);
+  --studio-chrome-view: var(--studio-dim);
+  --studio-chrome-key: var(--studio-orange-hot);
+  --studio-chrome-hint: var(--studio-faint);
+  --studio-chrome-zoom: var(--studio-dim);
+  --studio-chrome-control-bg: rgba(255, 255, 255, .035);
+  --studio-chrome-control-edge: var(--studio-line-2);
+  --studio-range-selection: var(--studio-orange);
+  --studio-range-highlight: #9aa6b4;
+  --studio-range-hover: #c1cad5;
+  --studio-range-prominent: #59636f;
+  --studio-range-recessive: #414b57;
+  --studio-range-edge: #8b99a9;
+  --studio-marker-selected-stroke: var(--studio-orange);
+  --studio-adjust-accent: var(--studio-orange);
+  --studio-adjust-glow: rgba(255, 106, 26, .35);
+  --studio-adjust-grip: var(--studio-faint);
+  --studio-wave-ink: 233 235 239;
+  --studio-waveform: rgb(var(--studio-wave-ink) / .38);
+  --studio-meter-safe: var(--studio-ok);
+  --studio-meter-caution: var(--studio-warn);
+  --studio-meter-clip: var(--studio-danger);
+}
+
+/* The same surfaces in daylight: paper for tools, a grey surround for the picture,
+   orange for time and selection. Glass over arbitrary footage needs a denser fill. */
+:is([data-studio-shell],[data-studio-chrome])[data-studio-theme="light"] {
+  color-scheme: light;
+  --studio-neutral: 30 34 40;
+  --studio-chrome-grain: none;
+  --studio-picture-shadow: 0 0 0 1px #24282e24, 0 12px 30px -8px #24282e38;
+  --studio-void: #e6e7e9;
+  --studio-bg: #f7f7f6;
+  --studio-plane: #fff;
+  --studio-raised-2: #eff0f1;
+  --studio-raised-3: #e1e3e5;
+  --studio-line: rgb(var(--studio-neutral) / .13);
+  --studio-line-2: rgb(var(--studio-neutral) / .19);
+  --studio-line-3: rgb(var(--studio-neutral) / .32);
+  --studio-highlight: #17191c;
+  --studio-marker-tint: 35%;
+  --studio-marker-ink: var(--studio-highlight);
+  --studio-ink: #24262a;
+  --studio-ink-2: #464a51;
+  --studio-dim: #555a61;
+  --studio-faint: #62666d;
+  --studio-annot: #5e6268;
+  --studio-orange: #df5916;
+  --studio-orange-hot: #993b0a;
+  --studio-orange-label: #923807;
+  --studio-accent-text: #a33f08;
+  --studio-primary: var(--studio-accent-text);
+  --studio-primary-foreground: white;
+  --studio-orange-ink: #220e03;
+  --studio-orange-soft: #fae6da;
+  --studio-ok: #247044;
+  --studio-warn: #855800;
+  --studio-error-text: #aa392d;
+  --studio-glass:var(--mh-ui-glass);
+  --studio-glass-dense:var(--mh-ui-glass-dense);
+  --studio-glass-caption:var(--mh-ui-glass-caption);
+  --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
+  --studio-marker-edge-ink: #101923;
+  --studio-glass-edge:var(--mh-ui-glass-edge);
+  --studio-thread:var(--mh-ui-thread);
+  --studio-marker-confirm-light: drop-shadow(0 0 3px rgb(184 95 39 / .45));
+  --studio-glass-sheen:var(--mh-ui-glass-sheen);
+  --studio-glass-lift:var(--mh-ui-glass-lift);
+  --studio-input-well: #f4f4f3;
+  --studio-stone-filter: grayscale(1) contrast(.25) brightness(1.55);
+  --studio-hover: rgb(var(--studio-neutral) / .06);
+  --studio-popover: #fff;
+  --studio-recess: var(--studio-input-well);
+  --studio-segment: #dfe1e3;
+  --studio-segment-text: var(--studio-ink);
+  --studio-shadow: 0 16px 42px #20242a29;
+  --studio-title: var(--studio-highlight);
+  --studio-export-shadow: #24282e24;
+  --studio-track-background: #eeeff0;
+  --studio-curve-background: #f6f6f5;
+  --studio-key-color: #d66a23;
+  --studio-key-edge: #99400d;
+  --studio-key-active: #ff9c48;
+  --studio-key-active-edge: #732e08;
+  --studio-chrome-control-bg: var(--studio-recess);
+  --studio-range-highlight: #b3b9c1;
+  --studio-range-hover: #a2a9b2;
+  --studio-range-prominent: #c1c6cc;
+  --studio-range-recessive: #d4d8dc;
+  --studio-range-edge: #9299a2;
+  --studio-wave-ink: 70 80 94;
+  --studio-waveform: rgb(var(--studio-wave-ink) / .8);
+}
