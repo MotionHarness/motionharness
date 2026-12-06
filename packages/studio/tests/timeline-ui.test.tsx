@@ -304,25 +304,85 @@ it('keeps sibling-only reordering when hidden groups put unrelated leaves at the
  const handle=row(a1).querySelector('.studio-layer-drag-handle')!;
  Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
  try{
-  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});expect(row(a2).dataset.layerDropAllowed).toBe('true');expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);
-  fireEvent.pointerMove(handle,{clientX:40,clientY:30});expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');
+  // Pressing without moving past the 4px threshold does not flash drag states.
+  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});
+  expect(row(a2).hasAttribute('data-layer-drop-allowed')).toBe(false);
+  fireEvent.pointerMove(handle,{clientX:40,clientY:30});
+  expect(row(a2).dataset.layerDropAllowed).toBe('true');expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);
+  expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');
+  expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.pointerUp(handle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();
  }finally{delete(window.document as any).elementFromPoint;}
 });
 
-it('only advertises sibling drop targets and rejects cross-group drops before a command',async()=>{
+it('only advertises sibling drop targets, rejects cross-group drops, and treats expanded sibling subtrees smoothly',async()=>{
  const Leaf=defineComponent({id:'drop-leaf',parameters:{},component:()=>null});
- const Group=defineComponent({id:'drop-group',parameters:{child:field.component({label:'内部',component:Leaf})},component:()=>null});
+ const Group=defineComponent({id:'drop-group',parameters:{items:field.componentList({label:'内部',component:Leaf,initialItems:[{},{}]})},component:()=>null});
  const Root=defineComponent({id:'drop-root',parameters:{a:field.component({label:'A组',component:Group}),b:field.component({label:'B组',component:Group})},component:()=>null});
  const schema=discoverComposition(defineComposition({id:'拖动',component:Root,width:200,height:100,fps:30,duration:3}));
- const document=createCompositionDocument(schema),reorder=vi.fn(async()=>{});
+ const document=createCompositionDocument(schema),root=document.rootInstanceId,values=document.instances[root].values;
+ const a=(values.a as {$instance:string}).$instance,b=(values.b as {$instance:string}).$instance;
+ const [a1]=(document.instances[a].values.items as {$instance:string}[]).map(ref=>ref.$instance);
+ const [b1]=(document.instances[b].values.items as {$instance:string}[]).map(ref=>ref.$instance);
+ const reorder=vi.fn(async()=>{});
  render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
- const handle=screen.getByRole('button',{name:'调整A组前后顺序'}),sibling=screen.getByRole('button',{name:'选择B组'}).closest('[data-timeline-instance]')!,child=screen.getAllByRole('button',{name:'选择内部'})[0].closest('[data-timeline-instance]')!;
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>child});
+ const row=(id:string)=>screen.getByTestId(`timeline-${id}`).closest<HTMLElement>('.studio-timeline-row')!;
+
+ // Dragging a child from A组 onto B组's child is cross-group and blocked cleanly without duplicate alert.
+ const childHandle=row(a1).querySelector('.studio-layer-drag-handle')!;
+ Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
  try {
-  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});expect(sibling.getAttribute('data-layer-drop-allowed')).toBe('true');expect(child.hasAttribute('data-layer-drop-allowed')).toBe(false);
-  fireEvent.pointerMove(handle,{clientX:40,clientY:30});expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');expect(child.hasAttribute('data-layer-drop')).toBe(false);
-  fireEvent.pointerUp(handle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();expect(screen.queryByRole('status')).toBeNull();
+  fireEvent.pointerDown(childHandle,{button:0,clientX:40,clientY:80});
+  fireEvent.pointerMove(childHandle,{clientX:40,clientY:30});
+  expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);
+  expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.pointerUp(childHandle,{clientX:40,clientY:30});
+  expect(reorder).not.toHaveBeenCalled();expect(screen.queryByRole('status')).toBeNull();
+ } finally {delete (window.document as any).elementFromPoint;}
+
+ // Dragging group A组 upward over expanded sibling group B组's subtree resolves to sibling B组 instead of false-blocking.
+ const groupHandle=screen.getByRole('button',{name:'调整A组前后顺序'});
+ Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
+ try {
+  fireEvent.pointerDown(groupHandle,{button:0,clientX:40,clientY:200});
+  fireEvent.pointerMove(groupHandle,{clientX:40,clientY:60});
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(row(b).getAttribute('data-layer-drop-allowed')).toBe('true');
+  expect(row(b1).getAttribute('data-layer-drop-scope')).toBe('true');
+  fireEvent.pointerUp(groupHandle,{clientX:40,clientY:60});
+  await waitFor(()=>expect(reorder).toHaveBeenCalledExactlyOnceWith(a,b,0));
+ } finally {delete (window.document as any).elementFromPoint;}
+});
+
+it('applies optimistic reorder immediately on drop, marks the settled row, and rolls back if commit fails',async()=>{
+ const Item=defineComponent({id:'opt-item',parameters:{},component:()=>null});
+ const Root=defineComponent({id:'opt-root',parameters:{a:field.component({label:'层A',component:Item}),b:field.component({label:'层B',component:Item}),c:field.component({label:'层C',component:Item})},component:()=>null});
+ const schema=discoverComposition(defineComposition({id:'乐观排序',component:Root,width:200,height:100,fps:30,duration:3}));
+ const document=createCompositionDocument(schema),values=document.instances[document.rootInstanceId].values;
+ const a=(values.a as {$instance:string}).$instance,b=(values.b as {$instance:string}).$instance,c=(values.c as {$instance:string}).$instance;
+ let rejectCommit!:(error:Error)=>void;
+ const reorder=vi.fn(()=>new Promise<void>((_resolve,reject)=>{rejectCommit=reject;}));
+ const view=render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
+ const ids=()=>Array.from(view.container.querySelectorAll<HTMLElement>('.studio-timeline-row')).map(el=>el.dataset.timelineInstance);
+ // Foreground-to-background order places 层C above 层B above 层A.
+ expect(ids()).toEqual([document.rootInstanceId,c,b,a]);
+ const handle=screen.getByRole('button',{name:'调整层A前后顺序'});
+ const targetC=screen.getByRole('button',{name:'选择层C'});
+ Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>targetC});
+ try {
+  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:160});
+  fireEvent.pointerMove(handle,{clientX:40,clientY:50});
+  expect(view.container.querySelector('.studio-layer-drag-ghost')).toBeTruthy();
+  expect(view.container.querySelector('.studio-layer-drop-beam')).toBeTruthy();
+  fireEvent.pointerUp(handle,{clientX:40,clientY:50});
+  // Before RPC settles, rows are already in the dropped order with landing confirmation.
+  expect(ids()).toEqual([document.rootInstanceId,a,c,b]);
+  expect(view.container.querySelector(`[data-timeline-instance="${a}"]`)?.hasAttribute('data-layer-settled')).toBe(true);
+  // If commit fails, order rolls back cleanly and surfaces the error.
+  await act(async()=>{rejectCommit(new Error('排序失败'));});
+  await waitFor(()=>expect(ids()).toEqual([document.rootInstanceId,c,b,a]));
+  expect(screen.getByRole('alert').textContent).toBe('排序失败');
  } finally {delete (window.document as any).elementFromPoint;}
 });
 
@@ -631,7 +691,7 @@ it('preserves an overlapping row DOM node when it becomes the first row after a 
   return <TimelineRowsView rows={rows} indexes={indexes} offsets={[0,46.44,92.88,139.32]} document={document} ports={ports}
    geometry={{width:200,scroll:0,pixelsPerSecond:40}} grid={40} selectedKeys={new Set()} selectedInstances={[]} expanded={new Set()}
    owners={new Map()} movableInstances={new Set()} labelsOnly={false} locked={false} orderDisabled={false} visibilityDisabled={false}
-   dropAfter={false} ranges={new Map()} rangeDisabled={false} rangeSelectionDisabled={false} keysDisabled={false}/>;
+   ranges={new Map()} rangeDisabled={false} rangeSelectionDisabled={false} keysDisabled={false}/>;
  }
  const ui=render(<Harness indexes={[0,1]}/>),kept=ui.container.querySelector('[data-timeline-row-id="kept"]');
  expect(kept).toBeTruthy();

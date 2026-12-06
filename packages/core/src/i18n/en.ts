@@ -58,6 +58,7 @@ export default {
   "文本暂时只能放在画布顶层，不能移入组件或组。": "Text can only be placed at the canvas root, outside components and groups.",
   "自由文本位于作品画面上方，当前只能调整自由文本之间的顺序。": "Canvas text appears above authored content. Reorder it among other canvas text.",
   "拖拽只调整顺序。要改变声音归属，请使用右键菜单“移动到…”。": "Dragging changes order. Use Move to in the context menu to change the sound owner.",
+  "拖拽只调整顺序。要改变声音归属，请使用右键菜单“更改所属组…”。": "Dragging changes order. Use Change group… in the context menu to move this audio.",
   "上次播放未成功：{0}": "Last playback failed: {0}",
   "当前源码未能运行，显示的是上一次成功的预览。": "The current source could not run. Showing the last successful preview.",
   "正在准备新预览…": "Preparing the new preview…",

@@ -15,7 +15,7 @@ import { KeyframeNavigation } from '../components/timeline/KeyframeNavigation.js
 import { keyframeSnapTargets, snapKeyframeDelta, navigationKeyframes } from './keyframe-interaction.js';
 import {audioMuteState} from './audio-state.js';
 import {useTimelinePointerDrag, useTimelineDragCommit, type TimelineCommitResult} from './timeline-drag.js';
-import { useStudioScope, inStudioScope } from './scope.js';
+import { useStudioScope } from './scope.js';
 import {useAiMarkers} from './ai-markers.js';
 import {TimelineMenuTime} from '../components/timeline/TimelineMenuTime.js';
 import {useSyncExternalStore} from 'react';
@@ -35,6 +35,7 @@ import { animationDocument } from './animation-document.js';
 import { studioTimeRanges } from './time-range-cache.js';
 import type { TimelineRangeMove } from './timeline-range-preview.js';
 import { useVirtualTimelineRows } from './useVirtualTimelineRows.js';
+import { useLayerReorder, type LayerReorderLayout } from './useLayerReorder.js';
 import { KeyframeContextMenu, type KeyframeMenuTarget } from '../components/timeline/KeyframeContextMenu.js';
 import type { CompositionOperation } from '@motionharness/core/composition-commands';
 import type { TimelineRow } from './timeline-rows.js';
@@ -304,19 +305,36 @@ export function CompositionTimeline({
   const [layerError, setLayerError] = useState("");
   const [pendingVisibility, setPendingVisibility] = useState<string>();
   const owners = useMemo(() => compositionInstanceOwners(savedAnimation, schema), [savedAnimation, schema]);
+  const reorderRowsRef = useRef<HTMLDivElement | null>(null);
+  const reorderLayoutRef = useRef<LayerReorderLayout>({ rows: [], offsets: [0], movableInstances: new Set() });
+  const layerOrder = useLayerReorder({
+    root,
+    rowsContainer: reorderRowsRef,
+    layoutRef: reorderLayoutRef,
+    studioScope,
+    document,
+    baseLayerOrder: shownAnimation.layerOrder,
+    schema,
+    owners,
+    headingWidth,
+    locked,
+    contextKey,
+    reorder,
+    onError: setLayerError,
+  });
   const curveDisplay = useTimelineCurves({ document:shownAnimation, schema, active:active&&curveMode, contextKey,
     search, hidden:hiddenInstances, owners, selectedInstances, selectedKeys:selectedReferences??[], locked });
   const hiddenSignature=JSON.stringify(hiddenInstances);
   const displayHidden = searching ? emptySelection : hiddenInstances;
   const temporaryInstances = useMemo(() => new Set(searching ? hiddenInstances : []), [searching, hiddenSignature]);
   const structuralRows = useMemo(() => {
-    const candidates = timelineRows(shownAnimation, schema, expanded, displayHidden, shownAnimation.layerOrder);
+    const candidates = timelineRows(shownAnimation, schema, expanded, displayHidden, layerOrder.effectiveLayerOrder);
     const displayed=audioResources&&!labelsOnly?candidates.filter(row=>!row.audio):candidates;
     if (!searching) return displayed;
     return displayed.filter(row => search.result.included.has(row.instanceId) && (!row.property ||
       search.result.matches.has(row.instanceId) && (!search.result.propertyMatches.has(row.instanceId) ||
         row.markers.some(marker => search.result.propertyMatches.get(row.instanceId)!.has(keyframeTrackIdentity(marker.members[0]))))));
-  }, [shownAnimation, schema, expanded, hiddenSignature, searching, search.result,audioResources,labelsOnly]);
+  }, [shownAnimation, schema, expanded, hiddenSignature, layerOrder.effectiveLayerOrder, searching, search.result,audioResources,labelsOnly]);
   const navigationKeys = navigationKeyframes(allKeys.filter(key => searching
     ? search.result.matches.has(key.instanceId) && (!search.result.propertyMatches.has(key.instanceId) || search.result.propertyMatches.get(key.instanceId)!.has(keyframeTrackIdentity(key)))
     : !hiddenInstances.includes(key.instanceId)), (selectedInstances.length ? [] : selectedReferences ?? allKeys.filter(key => selectedKeys?.includes(key.keyframeId))), selectedInstances, current.duration);
@@ -358,27 +376,6 @@ export function CompositionTimeline({
     if(previousRows.current?.length===next.length&&next.every((row,index)=>row===previousRows.current![index]))return previousRows.current;
     previousRows.current=next;return next;
   },[structuralRows,shown,schema,time,canToggleMuted,visibleRows,audioRows]);
-  const [layerDrag, setLayerDrag] = useState<{source: string; target?: string; blocked?: boolean}>();
-  const reorderDrag = useRef<{source: string; pointer: number; revision: number; context?: string; target?: string} | null>(null);
-  const [pendingOrder, setPendingOrder] = useState(false);
-  const clearOrder = () => { reorderDrag.current=null;setLayerDrag(undefined); };
-  useEffect(clearOrder,[document.revision,contextKey,locked]);
-  useEffect(()=>{const cancel=(event:KeyboardEvent)=>{ if (!inStudioScope(studioScope, event)) return;if(event.key==='Escape')clearOrder();};window.addEventListener('keydown',cancel);window.addEventListener('blur',clearOrder);return()=>{window.removeEventListener('keydown',cancel);window.removeEventListener('blur',clearOrder);};},[]);
-  const canReorder = (source: string, target: string) => source !== target && owners.has(source) && owners.has(target) && owners.get(source) === owners.get(target) && (document.instances[source].componentId==='mh.text') === (document.instances[target].componentId==='mh.text');
-  const belongsToGroup = (id: string, group = layerDrag?.source) => {
-    for (let current: string | undefined = id; current; current = owners.get(current))
-      if (current === group) return true;
-    return false;
-  };
-  const dropAfter = Boolean(layerDrag?.target && rows.findIndex(row=>row.instanceId===layerDrag.source) < rows.findIndex(row=>row.instanceId===layerDrag.target));
-  const dropLineRow = layerDrag?.target ? (dropAfter
-    ? rows.findLast(row=>belongsToGroup(row.instanceId,layerDrag.target))?.id
-    : rows.find(row=>row.instanceId===layerDrag.target)?.id) : undefined;
-  const commitOrder = (source:string,target:string,revision:number) => {
-    if(!reorder||locked||pendingOrder||!canReorder(source,target))return;
-    setPendingOrder(true);setLayerError("");
-    void reorder(source,target,revision).catch(cause=>setLayerError(cause instanceof Error?cause.message:String(cause))).finally(()=>setPendingOrder(false));
-  };
   const axis=timelineAxis(current),grid=axis.spacing;
   const { seekAt, keyNavigation } = navigation;
   const selectedKeyIds=useMemo(()=>new Set(selectedKeys),[selectedKeySignature]);
@@ -388,11 +385,12 @@ export function CompositionTimeline({
     for(const row of rows){
       if(row.property||!owners.has(row.instanceId))continue;
       const owner=owners.get(row.instanceId)!;
-      const group=siblings.get(owner)??[];group.push(row.instanceId);siblings.set(owner,group);
+      const bucketKey=`${owner}:${document.instances[row.instanceId]?.componentId==='mh.text'?'text':'layer'}`;
+      const group=siblings.get(bucketKey)??[];group.push(row.instanceId);siblings.set(bucketKey,group);
     }
     return new Set([...siblings.values()].filter(group=>group.length>1).flat());
-  },[rows,owners]);
-  const canMoveInstance=(instanceId:string)=>movableInstances.has(instanceId);
+  },[rows,owners,document.instances]);
+  reorderLayoutRef.current = { rows, offsets: virtualRows.offsets, movableInstances };
   // Rows depend on display state. All gestures use one port updated only after
   // commit, so time-only renders refresh commands without repainting controls.
   const keyPointer = useTimelinePointerDrag({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||!active,
@@ -428,20 +426,11 @@ export function CompositionTimeline({
     linkMedia: linked.linkVideo,
     effectOver(event) { if (!locked && dropEffect && event.dataTransfer.types.includes(effectDragType)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } },
     effectDrop(event, instanceId) { if (!event.dataTransfer.types.includes(effectDragType)) return; event.preventDefault(); event.stopPropagation(); if (!locked) dropEffect?.(instanceId, event.dataTransfer.getData(effectDragType)); },
-    reorderKey(event, instanceId) { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); event.stopPropagation(); const items = rows.filter(item => !item.property && owners.get(item.instanceId) === owners.get(instanceId)), index = items.findIndex(item => item.instanceId === instanceId), target = items[index + (event.key === 'ArrowUp' ? -1 : 1)]; if (target) commitOrder(instanceId, target.instanceId, document.revision); },
-    reorderStart(event, instanceId) { const canMove = canMoveInstance(instanceId); if (event.button !== 0 || locked || pendingOrder || !canMove || !reorder) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); setLayerError(""); reorderDrag.current = { source: instanceId, pointer: event.pointerId, revision: document.revision, context: contextKey }; setLayerDrag({ source: instanceId }); event.currentTarget.setPointerCapture(event.pointerId); },
-    reorderMove(event) {
-      const active = reorderDrag.current; if (!active || active.pointer !== event.pointerId) return;
-      const target = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-timeline-instance]');
-      const id = target && root.current?.contains(target) ? target.dataset.timelineInstance : undefined;
-      const allowed = Boolean(id && !target?.dataset.propertyRow && canReorder(active.source, id));
-      active.target = allowed ? id : undefined;
-      if(id&&id!==active.source&&!allowed)setLayerError(document.instances[active.source].componentId==='mh.text'?'文本暂时只能放在画布顶层；拖到其他自由文本处可调整顺序。':schema.components[document.instances[active.source].componentId].audio?'拖拽只调整顺序。要改变声音归属，请使用右键菜单“更改所属组…”。':'只能拖到同组图层，不能改变所属组');
-      else setLayerError('');
-      setLayerDrag({ source: active.source, target: active.target, blocked: Boolean(id && id !== active.source && !allowed) });
-    },
-    reorderEnd(event) { const active = reorderDrag.current; clearOrder(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); if (active?.target && active.revision === document.revision && active.context === contextKey) commitOrder(active.source, active.target, active.revision); },
-    reorderCancel: clearOrder,
+    reorderKey: layerOrder.reorderKey,
+    reorderStart: layerOrder.reorderStart,
+    reorderMove: layerOrder.reorderMove,
+    reorderEnd: layerOrder.reorderEnd,
+    reorderCancel: layerOrder.reorderCancel,
     toggleExpanded(instanceId) {
       if (searching) setSearchDisclosure(previous => new Map(previous).set(instanceId, !expanded.has(instanceId)));
       else setSavedExpanded(previous => { const next = new Set(previous); if (next.has(instanceId)) next.delete(instanceId); else next.add(instanceId); return next; });
@@ -610,11 +599,11 @@ export function CompositionTimeline({
       aria-label="Timeline"
       className="studio-timeline" data-labels-only={labelsOnly||undefined}
       data-curve-mode={curveMode||undefined}
+      data-layer-reordering={layerOrder.layerDrag ? '' : undefined}
       style={{"--timeline-heading-width":`${headingWidth}px`,"--timeline-viewport-height":`${viewportHeight}px`} as CSSProperties}
-      data-gesture-active={ghost || timing.active ? "true" : "false"}
+      data-gesture-active={ghost || timing.active || Boolean(layerOrder.layerDrag) ? "true" : "false"}
       aria-busy={commitPending || undefined}
     >
-      {layerDrag && <p className="studio-layer-drag-status" role="status" data-blocked={layerDrag.blocked||undefined}>{text(layerDrag.blocked?layerError||"只能拖到同组图层，不能改变所属组":"拖到高亮图层调整前后顺序；Esc 取消")}</p>}
       {timing.error&&<p role="alert" className="studio-field-error">{text(timing.error)}</p>}
       {timing.notice&&document.instances[timing.notice]&&(()=>{const lock=timingLockReason(document,schema,timing.notice);return <p role="status" className="studio-layer-drag-status studio-timing-lock-notice" data-telemetry-id="timeline.timing-lock.dismiss" onClick={timing.dismissNotice}>{text(lock.message,lock.values)}</p>;})()}
       {layerError&&<p role="alert" className="studio-field-error">{text(layerError)}</p>}
@@ -656,19 +645,40 @@ export function CompositionTimeline({
 
       <div className="studio-timeline-surfaces"><div className="studio-timeline-tracks">
       <div
-        ref={virtualRows.element}
+        ref={node => { virtualRows.element.current = node; reorderRowsRef.current = node; }}
         className="studio-timeline-rows" data-keyframe-interaction=""
         onFocusCapture={event=>virtualRows.focus(event.target)}
         onBlurCapture={virtualRows.blur}
 
       >
         {marquee.overlay}
+        {layerOrder.layerDrag && layerOrder.layerDrag.groupBottom > layerOrder.layerDrag.groupTop && (
+          <div
+            className="studio-layer-drop-scope"
+            aria-hidden="true"
+            style={{
+              top: layerOrder.layerDrag.groupTop,
+              height: layerOrder.layerDrag.groupBottom - layerOrder.layerDrag.groupTop,
+              '--timeline-depth': layerOrder.layerDrag.displayDepth,
+            } as CSSProperties}
+          />
+        )}
+        {layerOrder.layerDrag && layerOrder.layerDrag.dropY !== undefined && (
+          <div
+            className="studio-layer-drop-beam"
+            aria-hidden="true"
+            style={{
+              top: layerOrder.layerDrag.dropY,
+              '--timeline-depth': layerOrder.layerDrag.displayDepth,
+            } as CSSProperties}
+          />
+        )}
         <TimelineRowsView indexes={virtualRows.indexes} offsets={virtualRows.offsets} renderRetime={renderRetime} renderAudio={renderAudio} renderInstanceMarkers={renderVisibleMarkers} soloIds={soloIds} rows={rows} document={document} ports={rowPorts} geometry={geometry} grid={grid}
           selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={expanded} ghost={ghost}
           temporaryInstances={temporaryInstances} canAddToTimeline={Boolean(onTimelineDisplay)}
           labelsOnly={labelsOnly} curveCheckbox={curveMode?curveDisplay.checkbox:curveCheckbox} curveLegend={curveMode?curveDisplay.legend:curveLegend} owners={owners} movableInstances={movableInstances}
-          locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
-          layerDrag={layerDrag} dropLineRow={dropLineRow} dropAfter={dropAfter} ranges={shownRanges} rangeMove={rangeMove}
+          locked={locked} orderDisabled={layerOrder.pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
+          layerDrag={layerOrder.layerDrag} settledInstance={layerOrder.settledId} ranges={shownRanges} rangeMove={rangeMove}
           rangeDisabled={curveMode||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} rangeSelectionDisabled={curveMode||commitPending||timing.pending}
           draggingRange={timing.draggingId} linkedRange={linked.direction==='video'?linked.video:undefined} linkSources={linked.sources} timingLock={timingLock} keysDisabled={curveMode||timing.pending||timing.active||Boolean(previewDocument)}/>
         {!rows.length && (
@@ -687,13 +697,42 @@ export function CompositionTimeline({
         dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} linkedSounds={linked.sounds} savedLayout={savedAudioLayout}
         selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed} renderKeys={renderAudioKeys}
-        renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],shownAnimation.layerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}
+        renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],layerOrder.effectiveLayerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}
           document={document} ports={rowPorts} geometry={geometry} grid={grid} selectedKeys={displayedKeys} selectedInstances={displayedInstances} expanded={new Set([id])} ghost={ghost}
-          labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
-          dropAfter={false} ranges={shownRanges} rangeMove={rangeMove} rangeDisabled={commitPending||timing.pending||!commitTiming} rangeSelectionDisabled={commitPending||timing.pending} keysDisabled={timing.pending||timing.active||Boolean(previewDocument)}
+          labelsOnly={false} owners={owners} movableInstances={movableInstances} locked={locked} orderDisabled={layerOrder.pendingOrder||!reorder} visibilityDisabled={Boolean(pendingVisibility)||!setVisible}
+          ranges={shownRanges} rangeMove={rangeMove} rangeDisabled={commitPending||timing.pending||!commitTiming} rangeSelectionDisabled={commitPending||timing.pending} keysDisabled={timing.pending||timing.active||Boolean(previewDocument)}
           renderRetime={renderRetime} renderInstanceMarkers={renderVisibleMarkers} soloIds={soloIds} showClips={false}/>:null;}} />}
       {!labelsOnly&&<TimelinePlayheadLayer/>}
       </div>
+      {layerOrder.layerDrag && (
+        <div
+          className="studio-layer-drag-ghost"
+          data-state={layerOrder.layerDrag.blocked ? 'blocked' : layerOrder.layerDrag.target ? 'ready' : 'idle'}
+          style={{
+            left: layerOrder.layerDrag.ghost.left,
+            top: layerOrder.layerDrag.ghost.top,
+            width: layerOrder.layerDrag.ghost.width,
+          }}
+        >
+          <div className="studio-layer-drag-ghost-card" aria-hidden="true">
+            <svg className="studio-layer-drag-ghost-grip" viewBox="0 0 12 18">
+              {[4, 9, 14].flatMap(y => [3, 8].map(x => <circle key={`${x}:${y}`} cx={x} cy={y} r="1.15" />))}
+            </svg>
+            <div className="studio-layer-drag-ghost-meta">
+              <small>{layerOrder.layerDrag.ghost.typeLabel}</small>
+              <b>{layerOrder.layerDrag.ghost.label}</b>
+            </div>
+            {layerOrder.layerDrag.ghost.childCount > 0 && (
+              <span className="studio-layer-drag-ghost-count">+{layerOrder.layerDrag.ghost.childCount}</span>
+            )}
+          </div>
+          {layerOrder.layerDrag.blocked && layerOrder.layerDrag.blockedMessage && (
+            <p className="studio-layer-drag-ghost-reason" role="status">
+              {text(layerOrder.layerDrag.blockedMessage)}
+            </p>
+          )}
+        </div>
+      )}
       <PointerMenu keyframes point={surfaceMenu} close={()=>setSurfaceMenu(undefined)}>
         {surfaceMenu&&<TimelineMenuTime time={surfaceMenu.time} fps={document.settings.fps}/> }
         <DropdownMenuItem data-telemetry-id="timeline.context.1" disabled={locked} onSelect={()=>{seekTimeline(surfaceMenu!.time);setSurfaceMenu(undefined);}}>{text('播放头移到这里')}</DropdownMenuItem>

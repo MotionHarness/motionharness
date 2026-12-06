@@ -14,6 +14,7 @@ import {TimelineGrid} from './TimelineAxis.js';
 import type { TimelineRangeMove } from '../../studio/timeline-range-preview.js';
 import {pendingLayerDeletions} from '../../studio/pending-deletion.js';
 import {PendingDeletionHint} from '../layers/PendingDeletionHint.js';
+import {belongsToInstanceGroup,canReorderSibling} from '../../studio/useLayerReorder.js';
 
 type Marker = TimelineRow['markers'][number];
 export interface TimelineRowActions {
@@ -49,7 +50,7 @@ interface Props {
   curveCheckbox?(row: TimelineRow): ReactNode;
   curveLegend?(row: TimelineRow): ReactNode;
   locked: boolean; orderDisabled: boolean; canMove: boolean; visibilityDisabled: boolean;
-  layerDragging: boolean; dropAllowed: boolean; dropEdge?: 'before' | 'after';
+  layerDragging: boolean; dropAllowed: boolean; dropScope: boolean; layerSettled: boolean;
   range?: InstanceTimeRange; rangeDisabled: boolean; rangeSelectionDisabled: boolean; rangeDragging: boolean; rangeLinked?: boolean; rangeLinkSource?: boolean; showRange?: boolean; rangeLock?: TimingLock; keysDisabled: boolean;
   timeShift?: number;
 }
@@ -70,7 +71,7 @@ interface RowsProps extends Pick<Props, 'ports' | 'geometry' | 'grid' | 'selecte
   selectedInstances: readonly string[]; expanded: ReadonlySet<string>;
   owners: ReadonlyMap<string, string>; movableInstances: ReadonlySet<string>;
   layerDrag?: {source: string; target?: string; blocked?: boolean};
-  dropLineRow?: string; dropAfter: boolean;
+  settledInstance?: string;
   orderDisabled: boolean; visibilityDisabled: boolean;
   ranges: ReadonlyMap<string, InstanceTimeRange>; rangeDisabled: boolean;
   rangeSelectionDisabled: boolean; draggingRange?: string; keysDisabled: boolean;
@@ -88,13 +89,14 @@ interface RowsProps extends Pick<Props, 'ports' | 'geometry' | 'grid' | 'selecte
 /** Keep clock ticks out of both row mapping and row rendering. Display inputs
  * are explicit props; the playhead Context still reaches the moving leaves. */
 export const TimelineRowsView = memo(function TimelineRowsView({rows, indexes, offsets, document,temporaryInstances,canAddToTimeline,renderAudio,renderRetime,renderInstanceMarkers,soloIds, selectedInstances, expanded, owners,
-  movableInstances, layerDrag, dropLineRow, dropAfter, orderDisabled, visibilityDisabled, ranges, rangeDisabled,
+  movableInstances, layerDrag, settledInstance, orderDisabled, visibilityDisabled, ranges, rangeDisabled,
   rangeSelectionDisabled, draggingRange, keysDisabled, rangeMove, linkedRange, linkSources, showClips = true, timingLock, ...display}: RowsProps) {
   const deletions=pendingLayerDeletions(document,owners);
-  const belongsToDrag = (id: string) => {
+  const inDropScope = (id: string) => {
     if (!layerDrag) return false;
-    for (let current: string | undefined = id; current; current = owners.get(current))
-      if (current === layerDrag.source) return true;
+    for (let current: string | undefined = id; current; current = owners.get(current)) {
+      if (canReorderSibling(document, owners, layerDrag.source, current)) return true;
+    }
     return false;
   };
   let previousEnd = 0;
@@ -104,16 +106,17 @@ export const TimelineRowsView = memo(function TimelineRowsView({rows, indexes, o
     previousEnd = offsets?.[index+1] ?? 0;
     const id = row.instanceId, canMove = movableInstances.has(id);
     const deletion=deletions.get(id),inheritedDeletion=deletion?.target?.kind==='instance'&&deletion.target.instanceId!==id;
-    const dropAllowed = Boolean(layerDrag && !row.property && id !== layerDrag.source &&
-      owners.has(id) && owners.has(layerDrag.source) && owners.get(id) === owners.get(layerDrag.source));
+    const layerDragging = belongsToInstanceGroup(id, layerDrag?.source, owners);
+    const dropAllowed = Boolean(layerDrag && !row.property && canReorderSibling(document, owners, layerDrag.source, id));
+    const dropScope = Boolean(layerDrag && !layerDragging && !dropAllowed && inDropScope(id));
     const content = <TimelineRowView key={row.id} {...display} row={row} retime={!display.labelsOnly&&!row.property?renderRetime?.(id,display.geometry):undefined} solo={soloIds?.has(id)} waveform={showClips&&row.audio&&!row.property?renderAudio?.(id,display.geometry):undefined}
       markers={!display.labelsOnly&&!row.property?renderInstanceMarkers?.(id,display.geometry):undefined}
       temporary={temporaryInstances?.has(id)} canAddToTimeline={canAddToTimeline}
       root={id === document.rootInstanceId} camera={id === document.cameraInstanceId}
       visible={!deletions.has(id)&&document.instances[id].visible !== false} selected={selectedInstances.includes(id)} pendingDeletion={deletions.has(id)}
       expanded={expanded.has(id)} canMove={canMove} orderDisabled={orderDisabled || !canMove}
-      visibilityDisabled={visibilityDisabled||inheritedDeletion} layerDragging={belongsToDrag(id)} dropAllowed={dropAllowed}
-      dropEdge={row.id === dropLineRow ? (dropAfter ? 'after' : 'before') : undefined}
+      visibilityDisabled={visibilityDisabled||inheritedDeletion} layerDragging={layerDragging} dropAllowed={dropAllowed}
+      dropScope={dropScope} layerSettled={!row.property && settledInstance === id}
       range={ranges.get(id)} rangeLock={ranges.get(id)?.editable === false ? timingLock?.(id) : undefined} showRange={showClips} rangeDisabled={rangeDisabled} rangeSelectionDisabled={rangeSelectionDisabled}
       rangeDragging={draggingRange === id} rangeLinked={!row.property && linkedRange === id} rangeLinkSource={!row.property && Boolean(linkSources?.has(id))} keysDisabled={keysDisabled} timeShift={rangeMove?.instances.has(id) ? rangeMove.delta : 0}/>;
     return gap > 0 ? [<div key={`space:${row.id}`} aria-hidden="true" style={{height:gap,flexShrink:0}}/>,content] : [content];
@@ -168,7 +171,7 @@ export const TimelineKeyMarkers = memo(function TimelineKeyMarkers({ row, ports,
 export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,markers,solo,temporary,canAddToTimeline,row, ports, geometry, grid, selectedKeys, ghost,
   pendingDeletion=false,
   root, camera, visible, selected, expanded, labelsOnly, curveCheckbox, curveLegend, locked, orderDisabled, canMove, visibilityDisabled,
-  layerDragging, dropAllowed, dropEdge, range, showRange = true, rangeLock, rangeDisabled, rangeSelectionDisabled, rangeDragging, rangeLinked, rangeLinkSource, keysDisabled, timeShift = 0 }: Props) {
+  layerDragging, dropAllowed, dropScope, layerSettled, range, showRange = true, rangeLock, rangeDisabled, rangeSelectionDisabled, rangeDragging, rangeLinked, rangeLinkSource, keysDisabled, timeShift = 0 }: Props) {
   const { text } = useStudioI18n(), { instanceId, label, property } = row, { width } = geometry;
   const legend = curveLegend?.(row);
   const keyGeometry = timeShift ? {...geometry,scroll:geometry.scroll-timeShift*geometry.pixelsPerSecond} : geometry;
@@ -186,7 +189,8 @@ export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,m
       style={{ "--timeline-depth": row.displayDepth } as CSSProperties} data-node-depth={row.depth}
       data-group-row={!property && row.group || undefined}
       data-timeline-row-id={row.id} data-timeline-instance={instanceId} data-layer-dragging={layerDragging || undefined}
-      data-layer-drop-allowed={dropAllowed || undefined} data-layer-drop={Boolean(dropEdge) || undefined} data-layer-drop-edge={dropEdge} data-effect-drop-instance={instanceId}
+      data-layer-drop-allowed={dropAllowed || undefined} data-layer-drop-scope={dropScope || undefined}
+      data-layer-settled={layerSettled || undefined} data-effect-drop-instance={instanceId}
       onDragOver={event => ports.current.effectOver(event)}
       onDrop={event => ports.current.effectDrop(event, instanceId)}
       data-selected={selected || undefined}>

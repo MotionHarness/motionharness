@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {act,cleanup,fireEvent,render} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {OpeningCurtain} from '../src/components/moments/OpeningCurtain.js';
@@ -116,4 +118,32 @@ it('suppresses the monitor OpeningBall while the opening curtain owns the transi
  expect(view.container.querySelector('.studio-opening-ball')).toBeNull();
  view.rerender(<MonitorStatus state={state}/>);
  expect(view.container.querySelector('.studio-opening-ball')).toBeTruthy();
+});
+
+it('arms one opaque frame before revealing when mounted already ready',()=>{
+ const frames:FrameRequestCallback[]=[];
+ const raf=vi.spyOn(window,'requestAnimationFrame').mockImplementation(callback=>{frames.push(callback);return frames.length;});
+ const cancel=vi.spyOn(window,'cancelAnimationFrame').mockImplementation(()=>{});
+ try {
+  const onDone=vi.fn();
+  const view=render(
+   <StudioThemeProvider>
+    <OpeningCurtain phase="normal" opening firstFrame onDone={onDone}/>
+   </StudioThemeProvider>,
+  );
+  const curtain=view.container.querySelector('.studio-opening-curtain')!;
+  expect(curtain.getAttribute('data-state')).toBe('loading');
+  act(()=>{frames.shift()?.(16);});
+  expect(curtain.getAttribute('data-state')).toBe('revealing');
+ } finally {
+  raf.mockRestore();
+  cancel.mockRestore();
+ }
+});
+
+it('scopes curtain root selectors with :scope so direct StudioChrome mounts fade out in browsers',()=>{
+ const css=readFileSync(resolve(process.cwd(),'src/styles/moments.css'),'utf8');
+ expect(css).toContain(':scope.studio-opening-curtain{');
+ expect(css).toContain(':scope.studio-opening-curtain[data-state="revealing"] .studio-opening-curtain-backdrop{opacity:0}');
+ expect(css).not.toMatch(/^\s+\.studio-opening-curtain(?![-])/m);
 });

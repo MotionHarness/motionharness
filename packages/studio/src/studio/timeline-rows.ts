@@ -41,7 +41,7 @@ function timelineRowsImpl(document: CompositionDocument, schema: CompositionSche
     [...node.children].reverse().sort((a,b)=>{
       const textA=document.instances[a.id].componentId==='mh.text',textB=document.instances[b.id].componentId==='mh.text';
       if(textA!==textB)return textA?-1:1;
-      if(textA){const saved=document.layerOrder;return saved?saved.indexOf(a.id)-saved.indexOf(b.id):node.children.indexOf(a)-node.children.indexOf(b);}
+      if(textA){const saved=order.length?order:document.layerOrder;return saved?saved.indexOf(a.id)-saved.indexOf(b.id):node.children.indexOf(a)-node.children.indexOf(b);}
       return (rank.get(a.id)??order.length)-(rank.get(b.id)??order.length);
     })
       .forEach(child => visit(child, depth + 1, displayDepth + Number(visible), childGroups));

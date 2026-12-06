@@ -1,7 +1,7 @@
 /* MotionHarness monitor feedback and marker confirmation. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
- .studio-opening-curtain{position:absolute;inset:0;z-index:60;overflow:hidden}
- .studio-opening-curtain[data-state="revealing"]{pointer-events:none}
+ :scope.studio-opening-curtain{position:absolute;inset:0;z-index:60;overflow:hidden}
+ :scope.studio-opening-curtain[data-state="revealing"]{pointer-events:none}
  .studio-opening-curtain-backdrop{
   position:absolute;inset:0;
   background-color:var(--studio-void);
@@ -11,9 +11,9 @@
   opacity:1;
   transition:opacity .46s cubic-bezier(.22,1,.36,1);
  }
- .studio-opening-curtain[data-state="revealing"] .studio-opening-curtain-backdrop{opacity:0}
- .studio-opening-curtain[data-tone="error"] .studio-opening-curtain-backdrop{transition-duration:.22s}
- .studio-opening-curtain[data-skipped] .studio-opening-curtain-backdrop{transition:none}
+ :scope.studio-opening-curtain[data-state="revealing"] .studio-opening-curtain-backdrop{opacity:0}
+ :scope.studio-opening-curtain[data-tone="error"] .studio-opening-curtain-backdrop{transition-duration:.22s}
+ :scope.studio-opening-curtain[data-skipped] .studio-opening-curtain-backdrop{transition:none}
  .studio-opening-ball{position:absolute;inset:0;width:100%;height:100%;z-index:47;pointer-events:none}
  .studio-opening-caret{position:absolute;z-index:47}
  .studio-opening-ball[data-monitor-motion="idle"]{visibility:hidden}

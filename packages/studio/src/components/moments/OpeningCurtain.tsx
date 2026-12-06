@@ -17,12 +17,23 @@ export function OpeningCurtain({phase,opening,firstFrame,canComplete=true,onDone
 }){
  const waiting=phase==='loading'||(phase==='normal'&&!firstFrame);
  const revealing=!waiting;
+ const [armed,setArmed]=useState(()=>waiting||reducedMotion());
  const [ballSettled,setBallSettled]=useState(false);
  const [backdropDone,setBackdropDone]=useState(false);
  const [skipped,setSkipped]=useState(false);
  const curtainRef=useRef<HTMLDivElement>(null);
  const doneRef=useRef(onDone);
  doneRef.current=onDone;
+
+ // If the curtain mounts already ready (e.g. a cached first frame), paint one opaque frame
+ // first so the CSS opacity transition runs instead of popping straight to opacity: 0.
+ useEffect(()=>{
+  if(waiting){setArmed(true);return;}
+  if(armed)return;
+  const raf=requestAnimationFrame(()=>setArmed(true));
+  return ()=>cancelAnimationFrame(raf);
+ },[waiting,armed]);
+ const activeReveal=revealing&&armed;
 
  // Reset completion flags whenever loading resumes (e.g. retrying a stage-1 startup failure).
  useEffect(()=>{
@@ -35,7 +46,7 @@ export function OpeningCurtain({phase,opening,firstFrame,canComplete=true,onDone
 
  // Safety timers so reduced-motion, jsdom, or mocked OpeningBall never stall completion.
  useEffect(()=>{
-  if(!revealing)return;
+  if(!activeReveal)return;
   if(reducedMotion()){
    setBackdropDone(true);
    setBallSettled(true);
@@ -44,11 +55,11 @@ export function OpeningCurtain({phase,opening,firstFrame,canComplete=true,onDone
   const backdropTimer=setTimeout(()=>setBackdropDone(true),phase==='error'?280:520);
   const ballTimer=setTimeout(()=>setBallSettled(true),opening&&firstFrame?1250:420);
   return ()=>{clearTimeout(backdropTimer);clearTimeout(ballTimer);};
- },[revealing,phase,opening,firstFrame]);
+ },[activeReveal,phase,opening,firstFrame]);
 
  // Clicking or pressing a key while revealing cuts the curtain fade short alongside the ball.
  useEffect(()=>{
-  if(!revealing)return;
+  if(!activeReveal)return;
   const owner=curtainRef.current?.closest<HTMLElement>('[data-mh-studio],[data-studio-shell]')??curtainRef.current?.ownerDocument;
   if(!owner)return;
   const skip=()=>{setSkipped(true);setBackdropDone(true);};
@@ -58,28 +69,28 @@ export function OpeningCurtain({phase,opening,firstFrame,canComplete=true,onDone
    owner.removeEventListener('pointerdown',skip,true);
    owner.removeEventListener('keydown',skip,true);
   };
- },[revealing]);
+ },[activeReveal]);
 
  useEffect(()=>{
-  if(revealing&&canComplete&&ballSettled&&backdropDone){
+  if(activeReveal&&canComplete&&ballSettled&&backdropDone){
    doneRef.current();
   }
- },[revealing,canComplete,ballSettled,backdropDone]);
+ },[activeReveal,canComplete,ballSettled,backdropDone]);
 
  const handleSettled=useCallback(()=>setBallSettled(true),[]);
 
  return <StudioChrome
   className="studio-opening-curtain"
-  data-state={revealing?'revealing':'loading'}
+  data-state={activeReveal?'revealing':'loading'}
   data-tone={phase==='error'?'error':undefined}
   data-skipped={skipped?'':undefined}
-  aria-hidden={revealing||undefined}
+  aria-hidden={activeReveal||undefined}
  >
   <div
    ref={curtainRef}
    className="studio-opening-curtain-backdrop"
    onTransitionEnd={event=>{
-    if(event.target===event.currentTarget&&event.propertyName==='opacity'&&revealing){
+    if(event.target===event.currentTarget&&event.propertyName==='opacity'&&activeReveal){
      setBackdropDone(true);
     }
    }}
