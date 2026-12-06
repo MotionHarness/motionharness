@@ -422,7 +422,7 @@ export function useLayerReorder(options: {
       active.target = resolved.target;
       const sourceBlock = blocks[sourceIndex];
       const rootRect = root.current?.getBoundingClientRect();
-      const ghostHeight = 40;
+      const ghostHeight = 44;
       const rawTop = clientY - ghostHeight / 2;
       const clampedTop =
         rootRect && rootRect.height > ghostHeight
@@ -507,9 +507,9 @@ export function useLayerReorder(options: {
       const headingRect =
         event.currentTarget.closest<HTMLElement>('.studio-timeline-track-heading')?.getBoundingClientRect() ??
         root.current?.getBoundingClientRect();
-      const left = headingRect && headingRect.width > 0 ? headingRect.left + 4 : 0;
+      const left = headingRect && headingRect.width > 0 ? headingRect.left : 0;
       const width =
-        headingRect && headingRect.width > 0 ? Math.max(120, headingRect.width - 8) : Math.max(120, latest.current.headingWidth - 8);
+        headingRect && headingRect.width > 0 ? Math.max(120, headingRect.width) : Math.max(120, latest.current.headingWidth);
       dragRef.current = {
         source: instanceId,
         pointer: event.pointerId,
