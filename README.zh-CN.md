@@ -3,7 +3,7 @@
 <p align="center"><strong>万千动态，由你导演。</strong></p>
 
 <p align="center">
-  面向 AI Agent 的开源动效工作台。<strong>支持任意 Web 技术栈，创作约定很短。Agent 可以按想要的画面选工具，和你一起完成最后 10% 的精修。</strong>
+  面向 AI Agent 时代的开放式动效工作台——<strong>不限技术栈，以极短上下文释放模型审美，用人机协作完成最后 10% 的精修。</strong>
 </p>
 
 <p align="center">
@@ -29,18 +29,17 @@
 
 ## 为什么是 MotionHarness？
 
-我们做片时发现，Agent 已经能做出我们愿意剪进成片的动效。大多数时候，初稿和结构调整交给 Agent 就够了，我们真正想亲手调的，往往是最后几处细节。
+当下的 SOTA 模型已经具备极高的代码与动效审美，**90% 的动效创作，并不需要一套厚重的传统编辑器。**
 
-<p>
-  <img src="docs/readme/workflow.zh-CN.svg" width="640" alt="做片分工示意。约 90% 交给 Agent 出稿，最后约 10% 由你精修。"><br>
-  <sub>我们做片时的分工示意，具体比例随项目而变。</sub>
-</p>
+<img src="docs/readme/workflow.zh-CN.svg" width="640" alt="做片分工示意。约 90% 交给 Agent 出稿，最后约 10% 由你精修。">
 
-我们想让 Agent 按镜头选工具，也想省掉每次都要搭预览和导出的功夫。改稿时，能直接指着画面说哪儿要改，也能找回前一版。
+把 Agent 塞进封闭的编辑器和私有框架里，往往适得其反：冗长的 API 和脚手架不仅消耗大量 Token、拖慢生成速度，更会**污染上下文，拉低 SOTA 模型原本的审美上限**。而如果完全放任 Agent 从零裸写代码，又会陷入每次重复造轮子、难以精准描述画面修改位置、多轮迭代无法对比回溯的困境。
 
-- **Standard 支持任意 Web 技术栈。** Agent 可以按画面需要组合 Canvas、SVG、Three.js、GSAP 或 CSS。创作约定很短，场景通过 `prepareFrame(time)` 按绝对秒数准备画面，MotionHarness 负责逐帧定位、预览和导出。
-- **把上下文留给创作。** 我们拿实际创作任务测了上百轮，累计用了 50 多亿 token，也在一轮轮测试里精简了文档和 CLI。预览、导出和打包这些重复的活，Agent 可以用 `mh` 直接做，把上下文留给画面和你的修改意见。
-- **人随时可以接手。** 我们希望 Agent 放手去做，也希望人改起来顺手。AI 标记把时间、画面位置和备注一起交给 Agent。想反复手调的元素，可以在 Pro 工程里按需开放参数和关键帧，做完还能把工程留作模板。
+**MotionHarness 不做束缚 AI 的封闭编辑器，而是做 Agent 的轻量化跑道、人类的趁手导演台：**
+
+- **Standard 开放架构，不限任何技术栈**：不绑定特定动画库或专有 DSL，只保留极简的核心契约（`prepareFrame(time)`）。Canvas、SVG、Three.js、GSAP 或原生 CSS，Agent 擅长什么就用什么，把创意空间完整留给模型。
+- **极短上下文，守住模型审美**：Agent 并未针对我们的工具做过预训练。我们通过**上百轮真实场景、累计 50 亿+ Token 的实测与收束**，持续精简文档与 CLI 工具链——减少重复造轮子与无效试错，让上下文保持干净。**越复杂的动效，吐字越少、出片越快、审美越稳。**
+- **为人机高频协作而生**：Agent 也许不需要工具，但人始终需要。MotionHarness 用**确定性时空坐标的 AI 标记**和**按需拆分的 Pro 模式**，让人类把精力集中在最后 10% 的精准微调与商业复用上。
 
 ## MotionHarness 宣传片
 
@@ -48,21 +47,21 @@ https://github.com/user-attachments/assets/05584ca3-a0ae-46bf-bd94-65ea2654fbd6
 
 2 分 08 秒 · [在 B 站观看](https://www.bilibili.com/video/BV1uUW36kEpC/) · [看官网交互演示](https://motionharness.top/home/#act1)
 
-> 这支宣传片全部用 MotionHarness 制作。我们特意把风格差得很远的镜头放在一起，想让你看看 Agent 在同一套工作台里有多少发挥空间。
+> 这支风格跳脱的宣传片**全部使用 MotionHarness 制作**，用来直观证明：这套工具链几乎不会束缚或稀释 Agent 的审美。
 
 ## AI 做的动画，你也能上手改
 
 > 做一段 8 秒的像素城市开场，主角从左边走进来。
 
-这是官网演示里的第一条需求。Agent 可以用 Canvas 绘制街景、用 Three.js 搭三维镜头，或用 GSAP 编排动作。预览、标记、版本管理和导出都在 MotionHarness 里完成。 [看像素夜城演示](https://motionharness.top/home/#act1)
+这是官网演示里的第一条需求。Agent 可以自由选择 Canvas 绘制街景、Three.js 搭三维镜头，或 GSAP 编排动作；MotionHarness 接管预览、标记、版本与导出，让它少做重复的工程脏活。 [看像素夜城演示](https://motionharness.top/home/#act1)
 
-- **3.25 秒有一处画面想改？** 在 Studio 停到那一帧，点选或框住目标，写一句哪里要改。AI 标记会带上时间和画布坐标。在 Pro 工程里，也可以直接标记图层或参数。 [看 AI 标记演示](https://motionharness.top/home/#act2)
-- **想让主角晚半拍入场？** 用 AI 标记框住主角，让 Agent 在 Pro 工程里开放这段动作的参数和关键帧。你可以自己选中图层，拖动入场关键帧，再通过曲线调整速度。手调结果保存在作品数据里，绘制逻辑留在源码中。 [看 Pro 编辑演示](https://motionharness.top/home/#act5)
-- **想试一版剪纸风格，又怕改坏？** 可以先保存一个检查点，试完再恢复当时的源码、作品数据和素材。Studio 的「版本」也能查看你和 Agent 对作品数据做过的编辑，并撤销或重做。 [看版本管理演示](https://motionharness.top/home/#act3)
+- **3.25 秒画面不对，懒得写小作文描述？** 在 Studio 停到那一帧，直接点选或框住目标，写下一句话。**AI 标记**会自动附带精确的时间戳与像素坐标交给 Agent（Pro 模式下可进一步精确到具体图层或参数）。点一下，少费口舌，多留创意。 [看 AI 标记演示](https://motionharness.top/home/#act2)
+- **想让主角晚半拍入场，微调缓动曲线？** 不必把整个工程硬拆成上百个卡顿的图层。用 AI 标记框选要细调的元素，让 Agent 在 **Pro 模式**下按需开放关键帧与参数。图层管理、关键帧拖动、曲线调节、左右拖拽调参，传统动效软件用户零门槛上手。手调参数与绘制源码彻底隔离，互不冲突。 [看 Pro 编辑演示](https://motionharness.top/home/#act5)
+- **想试一版剪纸风格，又怕改坏？** 保存一个检查点即可放心实验，随时一键恢复当时的源码、作品数据和素材。Studio 的「版本」侧栏清晰记录每一轮修改，支持随时对比、撤销或重做。 [看版本管理演示](https://motionharness.top/home/#act3)
 
 ## 快速开始
 
-准备 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。本地创建、预览、导出和打包均免费，无需 MotionHarness 账号或模型 API Key。想和 Agent 一起做，可以直接用你已有的编程 Agent。
+准备 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。本地创建、预览、导出和打包完全免费，无需 MotionHarness 账号或模型 API Key。走 Agent 路线时，直接使用你已有的编程 Agent。
 
 | 你想先做什么 | 从这里开始 |
 | --- | --- |
@@ -128,34 +127,41 @@ mh render ./first-motion.mp4 --project ./my-motion
 
 ## Standard 与 Pro
 
-Standard 用来快速试画面、做初稿。想亲手打磨几个关键元素，或把这段动画留给后续项目复用，可以用 Pro。
+MotionHarness 拥有一体两面的架构设计：Standard 负责用最短上下文放飞 AI 审美，Pro 负责对核心元素做商业级精修与模板沉淀。
 
 <img src="docs/readme/standard-frame.zh-CN.svg" width="640" alt="Standard 通过 prepareFrame(time) 把 Web 场景接入 MotionHarness 的预览和导出。">
 
-| 工程类型 | 适合做什么 | 技术栈与编辑方式 |
+| 工程类型 | 核心定位 | 技术栈与编辑方式 |
 | --- | --- | --- |
-| **Standard**（默认） | 日常创作、试风格和做初稿 | 用任意 Web 技术栈编写浏览器场景，在 Studio 播放、定位、标注和导出 |
-| **Pro** | 对关键元素做精细手调，或做成可复用的模板 | 用 React 和 `@motionharness/sdk` 按需开放编辑控件，在 Studio 调图层、参数、音轨、关键帧和缓动曲线 |
+| **Standard**（默认） | 覆盖 90% 的日常创作与创意探索，最小化上下文开销 | 任意前端技术栈（HTML/CSS/JS、SVG、Canvas、WebGL、Three.js、GSAP 等），仅遵循极简核心契约；在 Studio 预览、时空标注、版本对比与导出 |
+| **Pro** | 解决最后 10% 的精细手调，以及商业项目模板复用 | 基于 React 与 `@motionharness/sdk` 按需开放编辑控件；在 Studio 手调图层、参数、音轨、关键帧和缓动曲线 |
 
-### 为什么先用 Standard，再按需做 Pro？
+### 为什么推荐「先 Standard，再按需进 Pro」？
 
-我们早期把一版宣传片拆成了 180 多个图层，几乎每层都有关键帧。预览慢了，真正改片时却常常只想调一个元素的入场或缓动。现在我们通常先用 Standard 出稿。需要手调时，点 Studio 顶栏的 **PRO**，框选想调整的元素，再把生成的提示词交给 Agent。Agent 会创建一份独立的 Pro 工程，按需开放所选元素的参数和关键帧。两份工程各自保存。
+在早期实践中，我们尝试过让 Agent 把整段动画的所有元素都拆成上百个带关键帧的图层——结果不仅运行效率低、消耗大量 Token，而且 90% 的结构性改动其实直接交给 Agent 更高效。
 
-### 源码与参数分开保存
+更科学的流程是：在 Standard 中快速出稿 -> 点击 Studio 顶栏的 **PRO** 并框选需要细调的关键元素 -> 将生成的提示词交给 Agent。Agent 会单独创建一份 Pro 工程，仅把你选中的元素拆解为专业级关键帧与参数，原 Standard 工程完整保留。
 
-两种工程都将源码、作品数据和素材原件分开保存。动画以绝对秒数驱动，预览和导出遵循同一套时间规则。在 Pro 里手调参数或关键帧，Studio 会把结果写入作品数据，Agent 可以接着改场景代码，减少双方互相覆盖的机会。常用的动画也可以留作模板，下次在 Studio 换文案、调参数就能继续用。 [Agent 创作指南](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [工程与创作语义](docs/architecture/authoring-semantics.md)
+### 源码与参数彻底隔离
 
-想直接试用 Pro，可以新建一个带编辑控件的示例。打开后选中标题图层，在参数面板换一行文字，再试着拖动它的入场关键帧。
+两种工程均将源码、作品数据与素材原件分开保存，且动画统一以绝对秒数驱动（预览与导出遵循同一套确定性时间规则）：
+
+- **告别编辑冲突**：在 Pro 中手调参数与关键帧无需写回源码，从底层避免人类微调与 Agent 修改代码互相覆盖。
+- **脱离 Agent 也能复用**：拆解好的工程可直接作为商业模板沉淀下来，后续交付只需修改参数与文案，无需再次调用 Agent。
+
+想直接体验 Pro 的参数与关键帧编辑，可以新建一个示例工程：
 
 ```sh
 mh new ./my-pro-motion --type pro
 mh open ./my-pro-motion --local-only
 ```
 
+[Agent 创作指南](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [工程与创作语义](docs/architecture/authoring-semantics.md)
+
 <details>
 <summary>看一个最小的 Standard 场景</summary>
 
-用下面的内容替换 `my-motion/src/scene.js`，标题会在一秒内淡入。`prepareFrame(time)` 接收从工程开头算起的秒数，所以直接跳到 0.5 秒也会看到同样的半透明标题。
+只需要实现一个接收绝对秒数 `time` 的 `prepareFrame(time)`，就能接入完整的预览、时空标注、帧级定位与视频导出。用下面的内容替换 `my-motion/src/scene.js`，标题会在一秒内淡入；直接跳到 0.5 秒也能确定性地看到半透明状态：
 
 ```js
 export default function ({ root }) {
@@ -181,7 +187,7 @@ export default function ({ root }) {
 
 ## 导出与交付
 
-在 Studio 右上角点「导出」，选 MP4，再点「开始导出」。还要交给同事或 Agent 继续改，就在工程菜单选「导出工程（.vmg）」。对方可以用 MotionHarness 打开这个包，接着编辑。
+在 Studio 右上角点「导出」，选 MP4，再点「开始导出」。还要交给同事或 Agent 继续改，就在工程菜单选「导出工程（.vmg）」，发给谁收到就能直接打开继续调。
 
 | 格式 | 用途 |
 | --- | --- |
@@ -220,7 +226,7 @@ mh open ./my-motion-copy --local-only
 
 ## 开源与贡献
 
-我们很想知道 MotionHarness 在你的实际项目里用起来怎么样。哪些地方顺手，哪些地方卡住了，都欢迎告诉我们。
+测试环境无法覆盖所有真实创作场景，非常需要你的真实反馈。
 
 本仓库包含创作 SDK、本地 CLI 和 Studio、共享编辑内核、项目格式和可选的 DaVinci Resolve 桥接组件。Motion Hub 目录、账户和云端审阅由官方在线服务提供，本仓库包含对应的客户端功能。
 
