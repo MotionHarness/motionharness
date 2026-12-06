@@ -389,7 +389,7 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
   const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': '${{ needs.preflight.outputs.darwin-x64-runner }}', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
   const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
-  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', ...platforms.map(id => `publish-${id}`), 'publish']);
+  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
   const buildSteps = workflow.jobs.build.steps;
   for (const platform of platforms) {
     const build = workflow.jobs.build, publish = workflow.jobs[`publish-${platform}`];
@@ -411,6 +411,12 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
   assert.deepEqual(publish.needs, platforms.map(id => `publish-${id}`));
   assert.deepEqual(publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), platforms);
   assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-entry')));
+  const githubRelease = workflow.jobs['github-release'];
+  assert.equal(githubRelease.needs, 'publish');
+  assert.equal(githubRelease['runs-on'], 'ubuntu-24.04');
+  assert.equal(githubRelease.permissions.contents, 'write');
+  assert.equal(githubRelease.permissions['id-token'], undefined);
+  assert(githubRelease.steps.some(step => step.run?.includes('gh release create')));
   const sdk = buildSteps.find(step => step.with?.repository === 'AcademySoftwareFoundation/openfx');
   assert.equal(sdk.if, "matrix.platform == 'darwin-arm64'");
   assert.match(sdk.with.ref, /^[a-f0-9]{40}$/); assert.equal(sdk.with['persist-credentials'], false);

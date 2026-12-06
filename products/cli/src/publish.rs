@@ -787,9 +787,7 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
                 if error.downcast_ref::<hub::Failure>().is_some_and(|error| {
                     matches!(
                         error.code.as_str(),
-                        "external_source_links_disabled"
-                            | "invalid_external_source_url"
-                            | "invalid_title"
+                        "invalid_title"
                             | "invalid_description"
                             | "invalid_license"
                             | "invalid_attribution"

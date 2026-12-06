@@ -3,8 +3,10 @@ name = "mh-cli"
 version = "0.2.2"
 edition = "2021"
 publish = false
+authors = ["MotionHarness contributors"]
 license = "GPL-3.0-only"
 repository = "https://github.com/MotionHarness/motionharness"
+readme = "README.md"
 description = "Native MotionHarness project tools using the user's Node installation"
 
 [[bin]]

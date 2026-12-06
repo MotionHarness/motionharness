@@ -35,8 +35,9 @@ Ordinary edits to the current work do not require rewriting source defaults or
 last saved edit. Change them only when the task includes new template/reset
 behavior; use Checkpoints for historical restoration.
 
-One source writer operates alongside user parameter edits. Export locks both;
-wait for completion or explicitly cancel with `mh render cancel`.
+One source writer operates alongside user parameter edits. Exports run against a
+frozen project snapshot so ordinary edits can continue; cancel an active export
+explicitly with `mh render cancel`.
 
 For related edits, write an array of operations to a JSON file under the project
 `.tmp/` directory, then call `mh batch --file <operations.json>`:
@@ -181,7 +182,7 @@ stagger again when the intended effect requires re-spacing all starts.
 ## Collections
 
 `mh table import --file <request.json>` replaces a data table or component list.
-Use `describe <directory> table <instance> <parameter>` to inspect column contracts.
+Use `mh describe table <instance> <parameter> --project <directory>` to inspect column contracts.
 A request contains `instanceId`, `parameter`, and exactly one of `rows` (an array of
 objects) or `text` (CSV/Excel clipboard TSV). Text requires unique headers; set
 `delimiter` to `","` or `"\t"`. Optional `columns` maps source headers to declared
@@ -201,7 +202,6 @@ use explicit keyframe editing instead of silently overwriting its driver.
 Example request: `{ "instanceId": "<inspect ID>", "parameter": "rows",
 "text": "code,amount\nA,30\nB,20" }`. The same request is a batch operation with
 `type: "table"`; the final combined state passes shared document validation before saving.
-No table grid or clipboard UI is shipped in this phase.
 
 `mh keyframe sequence --file <request.json>` generates missing item progress tracks
 for the standard SDK Sequence mapping. The request contains `instanceId`,
@@ -253,13 +253,12 @@ timing. Settings reset uses the current composition declaration. Unselected fiel
 settings and timing remain untouched. These are current source defaults, not a
 historical snapshot of when the instance was first created; use Checkpoint for a
 historical restoration. Source default changes alone still do not alter saved
-instance values. There is no reset button/UI in this phase.
+instance values.
 
 Ordinary undo/redo is a host-session history for Studio edits. `mh history undo`
 and `mh history redo` apply that history when explicitly requested; CLI/Agent
 mutations themselves never create ordinary undo records. Use Checkpoint for Agent
 code/data rollback. Inspect `undoHistory` or capabilities to see available steps.
-No undo buttons or shortcut bindings are added in this phase.
 
 Undo applies only the data paths changed by the user operation, with version and
 current-value checks plus final shared document validation. Disjoint Agent changes survive;
@@ -269,8 +268,8 @@ validation/save does not consume the prepared undo record. Histories retain need
 asset originals during garbage collection.
 
 Any activated contract change clears ordinary history (including rename/delete);
-Checkpoint restore, explicit external-document reload and closing/reopening do so
-as well. Pure code changes with an unchanged contract keep data records, but undo
+Checkpoint restore, explicit external-document reload and daemon restart do so
+as well (closing and reopening Studio within the active daemon preserves session undo). Pure code changes with an unchanged contract keep data records, but undo
 still validates against the currently active document schema. History is memory-only,
 bounded to 100 user steps, and never serialized into project packages/Checkpoints.
 The Studio HTTP adapter marks its writes as Studio-origin; the CLI always marks
@@ -278,7 +277,7 @@ writes as Agent-origin. This origin label is bookkeeping, not an authorization
 boundary. Atomic batch submission remains separate from undo policy.
 
 Use `mh keyframe bake --file <request.json>` for registered outputs. Inspect component
-`outputs` or `describe <directory> bake <instance>` to find their names. For example:
+`outputs` or `mh describe bake <instance> --project <directory>` to find their names. For example:
 
 ```json
 {
@@ -326,13 +325,13 @@ Managed effect images participate in original retention, packaging and undo.
 
 `mh component action <instance> <action-name> [--time <seconds>]` runs a declared component
 action in the current source Runtime (time defaults to project second 0). Inspect
-or `describe <directory> component.action <instance>` lists actual declarations.
+or `mh describe component.action <instance> --project <directory>` lists actual declarations.
 The host fixes source/data versions, evaluates the callback, checks owned scope,
 applies the candidate batch and validates it before one save. Errors or intervening
 source/data changes discard the proposal. Agent actions do not enter ordinary undo.
 
-`mh component control --file <request.json>` exercises the same backend used by future
-custom UI. Provide instanceId, control, time and operations. The named control must
+`mh component control --file <request.json>` exercises the same scoped backend used by
+custom component controls. Provide instanceId, control, time and operations. The named control must
 exist, and proposals may modify only its bound parameters/owned bound subtrees.
 Studio-origin submissions enter session undo; Agent/CLI submissions do not.
 
@@ -366,4 +365,4 @@ editing rules. Unit/aspect-lock are whole-parameter metadata operations. Mixed-u
 keys are rejected. Low-level full-value edits are explicit poses; use resize to
 apply the aspect-lock preference. All operations work in batch and scoped component
 commands with `type: "geometry"`, share document validation and reject computed
-outputs before baking. This adds no canvas handle UI.
+outputs before baking.

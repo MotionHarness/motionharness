@@ -1,9 +1,10 @@
-Scope: MotionHarness-authored build.mjs, sources.json, README.md and the changes
-authored by MotionHarness in patches/ in this directory. Upstream code and patch
-context retain their original licenses; modified FFmpeg remains LGPL-2.1-or-later.
+Scope: MotionHarness-authored build.mjs, sources.json and README.md in this
+directory (and any MotionHarness-authored patches if present). Upstream media
+sources retain their original licenses; the resulting FFmpeg/ffprobe binaries
+built with --enable-gpl, libx264 and libx265 are licensed under GPL-2.0-or-later.
 This grant does not cover other MotionHarness application or packaging code.
 
-Copyright 2026 MH contributors.
+Copyright 2026 MotionHarness contributors.
 SPDX-License-Identifier: 0BSD
 
 Permission to use, copy, modify, and/or distribute this software for

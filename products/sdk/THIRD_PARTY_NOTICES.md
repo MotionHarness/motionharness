@@ -1,9 +1,10 @@
 # SDK third-party notices
 
-This source package contains MH document types, component and extension
-contracts, examples and development tests. The package tarball contains public
-JavaScript, type declarations, package metadata, documentation and license notices. It does not vendor the
-private CLI, editor, engine, browser exporter or their runtime dependencies.
+This source package contains MotionHarness document types, component and extension
+contracts, and development tests. The package tarball contains public JavaScript,
+type declarations, package metadata, documentation, and license notices. It does
+not vendor the CLI, Studio editor, engine, browser exporter, or their runtime
+dependencies.
 
 The optional Three.js adapter uses `its-fine` for React context bridging. WebGPU
 types support the upstream Three.js declarations; they do not add a WebGPU renderer.

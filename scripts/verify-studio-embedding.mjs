@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = resolve(process.argv[2] ?? '/tmp/mh-studio-embedding-proof');
+const output = resolve(process.argv[2] ?? resolve(root, '.tmp/mh-studio-embedding-proof'));
 await mkdir(output, { recursive: true });
 await build({ entryPoints: [resolve(root, 'packages/studio/tests/fixtures/embedding.tsx')], bundle: true, format: 'esm', jsx: 'automatic', outfile: resolve(output, 'proof.js'),
   loader: { '.png': 'dataurl', '.jpg': 'dataurl' }, define: { 'process.env.NODE_ENV': JSON.stringify(process.argv.includes('--development') ? 'development' : 'production'), __MH_PERF__: 'false' } });

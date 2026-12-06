@@ -60,7 +60,7 @@ mh pack demo.vmg
 mh hub build demo.vmg --output /absolute/path/to/hub-runtime
 mh hub submit demo.vmg \
   --artifacts /absolute/path/to/hub-runtime \
-  --title "标题" \
+  --title "Title" \
   --license MIT \
   --description "..." \
   --attribution "..."

@@ -24,6 +24,7 @@ const globalNpmrc = join(output, 'global-npmrc'); await writeFile(globalNpmrc, '
 const env = { ...cleanEnvironment(), PATH: (process.platform==='win32'?prefix:join(prefix, 'bin')) + delimiter + process.env.PATH,
   npm_config_userconfig: npmrc, npm_config_globalconfig: globalNpmrc, npm_config_cache: join(output, 'npm-cache'),
   MH_DAEMON_DIR: join(output, 'daemon'), MH_DEVICE_LIBRARY_PATH: join(output, 'device-assets'), MH_TELEMETRY_DATA_DIR: join(output, 'telemetry'),
+  MH_TELEMETRY_ENDPOINT: '', MH_NO_UPDATE_NOTIFIER: '1',
   npm_config_prefix: prefix, npm_config_audit: 'false', npm_config_fund: 'false', MH_CACHE_DIR: join(output, 'runtime-cache') };
 const report = { status: 'running', release, output, version: manifest.version, steps: [] };
 const packages = new Map();

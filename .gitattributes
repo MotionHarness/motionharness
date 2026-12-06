@@ -1,3 +1,1 @@
-# Unified diff context represents an empty source line with a single space.
-products/cli/release/media/patches/*.patch text eol=lf whitespace=-blank-at-eol
-packages/bridge/davinci/resources/sidebar-help/*.png filter=lfs diff=lfs merge=lfs -text
+# Track large binary assets with Git LFS by adding explicit path patterns here.

@@ -14,7 +14,7 @@ const node = path => ['node', path];
  * package-consumer checks remain sequential, after all artifact writers finish. */
 export function createPlan(command, args = [], config = configuration) {
   const members = config.members.map(path => JSON.parse(readFileSync(join(root, path, 'package.json'), 'utf8')));
-  const shared = members.filter(pkg => pkg.name !== '@motionharness/cli' && pkg.name !== '@motionharness/website');
+  const shared = members.filter(pkg => pkg.name !== '@motionharness/cli');
   const hasTask = (pkg, task) => Object.hasOwn(pkg.scripts ?? {}, task);
   const releases = ['release:cli', 'release:cli:npm'];
   const commands = ['build', 'typecheck', 'test', 'test:integration', 'check', ...releases];

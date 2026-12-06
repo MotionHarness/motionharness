@@ -217,3 +217,25 @@ test('resource payload cannot contain the retired native/launcher bin layout', (
   await mkdir(join(root, 'NOTICE'));
   await assert.rejects(releaseNoticeFiles(root), /not a file/);
 }));
+
+test('collectRustCrateNotices deduplicates crates and synthesizes metadata when root license files are absent', () => temporary(async root => {
+  const { collectRustCrateNotices } = await import('./notices.mjs');
+  const withLicense = join(root, 'crates/foo-1.0.0');
+  const withoutLicense = join(root, 'crates/objc2-0.6.5');
+  await file(withLicense, 'Cargo.toml', '[package]\nname="foo"\n');
+  await file(withLicense, 'LICENSE-MIT', 'MIT text');
+  await file(withoutLicense, 'Cargo.toml', '[package]\nname="objc2"\n');
+  const out = join(root, 'out');
+  const recorded = await collectRustCrateNotices([
+    { name: 'local-crate', version: '0.1.0', source: null, manifest_path: join(root, 'Cargo.toml') },
+    { name: 'foo', version: '1.0.0', source: 'registry+https://github.com/rust-lang/crates.io-index', license: 'MIT', repository: 'https://example.invalid/foo', manifest_path: join(withLicense, 'Cargo.toml') },
+    { name: 'foo', version: '1.0.0', source: 'registry+https://github.com/rust-lang/crates.io-index', license: 'MIT', repository: 'https://example.invalid/foo', manifest_path: join(withLicense, 'Cargo.toml') },
+    { name: 'objc2', version: '0.6.5', source: 'registry+https://github.com/rust-lang/crates.io-index', license: 'MIT', authors: ['Example Author'], repository: 'https://example.invalid/objc2', manifest_path: join(withoutLicense, 'Cargo.toml') },
+  ], out);
+  assert.equal(recorded.length, 2);
+  assert.equal(await readFile(join(out, 'foo-1.0.0/LICENSE-MIT'), 'utf8'), 'MIT text');
+  const synthesized = await readFile(join(out, 'objc2-0.6.5/LICENSE-METADATA.txt'), 'utf8');
+  assert.match(synthesized, /Crate: objc2 0\.6\.5/);
+  assert.match(synthesized, /License: MIT/);
+  assert.match(synthesized, /Authors: Example Author/);
+}));

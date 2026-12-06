@@ -25,7 +25,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "build": "tsc && node scripts/build-bundle.mjs",
@@ -44,5 +44,21 @@
     "@types/node": "22.19.19",
     "@types/proper-lockfile": "4.1.4",
     "typescript": "5.9.3"
+  },
+  "author": "MotionHarness contributors",
+  "homepage": "https://github.com/MotionHarness/motionharness#readme",
+  "bugs": {
+    "url": "https://github.com/MotionHarness/motionharness/issues"
+  },
+  "keywords": [
+    "davinci-resolve",
+    "motion-graphics",
+    "openfx",
+    "bridge",
+    "motionharness"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

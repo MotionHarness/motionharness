@@ -1,5 +1,5 @@
 // @ts-check
-/* The loading ball shared by Studio, its standalone pages and the website: a closed
+/* Shared loading indicator for Studio and host pages: a closed
    network of nodes that turns while it waits, and folds into a caret (handing off to
    writing) or into an orange "!" (handing off to a warning). Plain JavaScript with no
    imports, so a page that loads nothing else can inline `createNetworkBall.toString()`. */
@@ -44,7 +44,7 @@ export function createNetworkBall(canvas,options={}){
  /** @typedef {{x:number,y:number,z:number}} Vector */
  /** @typedef {{x:number,y:number,width:number,height:number}} Point */
  const quiet={update(){},destroy(){}};
- /** The Studio and website start from the same closed network of nodes. */
+ /** Shared initial closed-network node geometry. */
  const ball=()=>{
   let seed=0x2b1e;
   const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/0xffffffff;};

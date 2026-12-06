@@ -1,1 +1,11 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability Report / 安全漏洞私密报告
+    url: https://github.com/MotionHarness/motionharness/security
+    about: Report security vulnerabilities privately via GitHub Security Advisories instead of public issues. / 请通过私密通道报告安全问题，不要在公开 Issue 中披露漏洞细节。
+  - name: Documentation & Architecture / 文档与架构说明
+    url: https://github.com/MotionHarness/motionharness#readme
+    about: Quick start, authoring concepts, and module documentation. / 快速开始、创作语义与模块文档。
+  - name: Contributing Guide / 贡献指南
+    url: https://github.com/MotionHarness/motionharness/blob/main/CONTRIBUTING.md
+    about: Development setup, scoped PR checks, and contribution rules. / 本地开发、PR 检查与贡献规范。

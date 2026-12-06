@@ -1,4 +1,4 @@
-import {ArrowRight, ArrowUpRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from 'lucide-react';
+import {ArrowRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
@@ -19,8 +19,6 @@ const errors: Record<string, CommunityMessage> = {
   login_required: '登录已过期，请刷新页面后重新登录。',
   auth_not_configured: '登录服务暂未开放，请稍后再试。',
   public_name_required: '请在账户页设置公开作者名，然后继续投稿。',
-  external_source_links_disabled: '外部链接由运营配置。投稿资料已保留，请重试。',
-  invalid_external_source_url: '请输入不含登录凭据的公开 HTTPS 链接，或留空。',
   favorites_limit: '收藏已满。请移除一个模板后再试。',
   not_found: '此内容不存在或已停止公开。',
   template_withdrawn: '此内容不存在或已停止公开。',
@@ -73,14 +71,6 @@ export const stateMessages: Record<SubmissionState, CommunityMessage> = {
 };
 export function PageHeading({title, description, action}: {title: ReactNode; description?: string; action?: ReactNode}) {
   return <header className="hub-heading"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{action}</header>;
-}
-
-export function CoreCreatorApplicationLink() {
-  const {t} = useCommunity();
-  return <Button variant="secondary" data-telemetry-id="studio.community.apply-core-creator" asChild><a className="hub-button" target="_blank" rel="noopener noreferrer"
-    href="https://ecnm69st746d.feishu.cn/share/base/form/shrcnPfKRgKSP0gy8clsnizlOVg">
-    {t('核心模板创作者申请')}<ArrowUpRight size={15} aria-hidden="true"/>
-  </a></Button>;
 }
 
 const HOVER_PREVIEW_DELAY_MS = 250;
@@ -357,9 +347,9 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
   </CornerFrame>;
 }
 /** The Motion Hub heading shared by the catalog and the favourites. */
-export function CommunityHeading() {
-  const {t} = useCommunity();
-  return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={<CoreCreatorApplicationLink/>}/>;
+export function CommunityHeading({action}: {action?: ReactNode} = {}) {
+  const {t, headingAction} = useCommunity();
+  return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={action ?? headingAction}/>;
 }
 
 type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};

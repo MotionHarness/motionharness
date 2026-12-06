@@ -1,4 +1,4 @@
-import { releaseNoticeFiles } from './notices.mjs';
+import { collectRustCrateNotices, releaseNoticeFiles } from './notices.mjs';
 import { parseBuildOptions } from './build-options.mjs';
 import { runtimeFiles } from './runtime-files.mjs';
 import { releasePlatform } from './platform.mjs';
@@ -66,19 +66,16 @@ try {
     await cp(join(candidateDir, packed), join(stage, 'node/sdk-candidate.tgz'));
   }
   for (const folder of ['skills']) await cp(join(cliRoot, folder), join(stage, folder), { recursive: true });
-  for (const name of await releaseNoticeFiles(workspace)) await cp(join(name === 'LICENSE' ? cliRoot : workspace, name), join(stage, name));
+  for (const name of await releaseNoticeFiles(cliRoot)) await cp(join(cliRoot, name), join(stage, name));
   const { sourceManifest } = graph, dependencies = Object.fromEntries([...graph.byName].map(([name, node]) => [name, node.manifest.version]));
   const manifest = { name: sourceManifest.name, version: sourceManifest.version, private: true, type: 'module', description: sourceManifest.description, license: sourceManifest.license,
     os: [platform.os], cpu: [platform.cpu], engines: sourceManifest.engines, dependencies };
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await cp(new URL('./README.md', import.meta.url), join(stage, 'README.md'));
   const cargoMetadata = JSON.parse((await command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env, capture: true })).stdout);
-  const rust = []; await mkdir(join(stage, 'licenses'), { recursive: true });
-  for (const pkg of cargoMetadata.packages.filter(pkg => pkg.source)) {
-    rust.push({ name: pkg.name, version: pkg.version, license: pkg.license, repository: pkg.repository });
-    const folder = dirname(pkg.manifest_path), target = join(stage, 'licenses/rust', `${pkg.name}-${pkg.version}`); await mkdir(target, { recursive: true });
-    for (const file of await readdir(folder)) if (/^(?:license|copying|notice)/i.test(file)) await cp(join(folder, file), join(target, file), { recursive: true });
-  }
+  const wasmMetadata = JSON.parse((await command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(workspace, 'packages/edit-kernel/Cargo.toml')], { cwd: workspace, env, capture: true })).stdout);
+  await mkdir(join(stage, 'licenses'), { recursive: true });
+  const rust = await collectRustCrateNotices([...cargoMetadata.packages, ...wasmMetadata.packages], join(stage, 'licenses/rust'));
   await writeFile(join(stage, 'licenses/dependencies.json'), JSON.stringify({ javascript: inventory, rust, omittedOptionalOrPeer: graph.omitted }, null, 2) + '\n');
   const forbiddenPaths = [workspace, homedir() + '/'];
   const resourceAuditOptions = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [homedir() + '/'] };

@@ -214,6 +214,14 @@ fn worker(path: &std::path::Path) -> Result<PathBuf> {
 fn node() -> String {
     std::env::var("MH_NODE_EXEC_PATH").unwrap_or_else(|_| "node".into())
 }
+fn background_updates_disabled_in(ci: Option<&std::ffi::OsStr>, no_notifier: Option<&str>) -> bool {
+    ci.is_some_and(|value| !value.is_empty()) || no_notifier == Some("1")
+}
+fn background_updates_disabled() -> bool {
+    let ci = std::env::var_os("CI");
+    let no_notifier = std::env::var("MH_NO_UPDATE_NOTIFIER").ok();
+    background_updates_disabled_in(ci.as_deref(), no_notifier.as_deref())
+}
 impl Service {
     pub fn is_running(&self) -> bool { self.busy.load(Ordering::SeqCst) }
     pub async fn status(&self) -> Result<Value> {
@@ -348,7 +356,7 @@ impl Service {
         result
     }
     pub async fn tick(self: &Arc<Self>, manager: &Arc<Manager>) {
-        if self.busy.load(Ordering::SeqCst) || std::env::var_os("CI").is_some_and(|value| !value.is_empty()) { return; }
+        if self.busy.load(Ordering::SeqCst) || background_updates_disabled() { return; }
         let Ok(path) = directory() else { return; };
         let Ok(file) = policy_file() else { return; };
         let preferences = policy(&file);
@@ -492,5 +500,12 @@ mod tests {
         assert!(is_eligible_update("0.1.8", "0.1.9-beta.1", &default)?);
         assert!(!is_eligible_update("0.1.7", "0.1.8", &default)?);
         Ok(())
+    }
+    #[test]
+    fn background_updates_respect_ci_and_no_update_notifier_env() {
+        assert!(!background_updates_disabled_in(None, None));
+        assert!(!background_updates_disabled_in(Some(std::ffi::OsStr::new("")), Some("0")));
+        assert!(background_updates_disabled_in(Some(std::ffi::OsStr::new("true")), None));
+        assert!(background_updates_disabled_in(None, Some("1")));
     }
 }

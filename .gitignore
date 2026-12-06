@@ -1,8 +1,5 @@
 node_modules/
 dist/
-.next/
-.vinext/
-.wrangler/
 *.tsbuildinfo
 .DS_Store
 *.log
@@ -13,6 +10,4 @@ release-local/
 release-public/
 .turbo/
 packages/core/src/generated/edit-kernel.ts
-scripts/community/out/
 /.tmp/
-/.local/

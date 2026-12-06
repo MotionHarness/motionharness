@@ -59,6 +59,7 @@ async function step(page,{name,heading,target,skip}){
 
 test('Studio home opens the full isolated tutorial, then returns to the community and remembers completion',{timeout:180000},async t=>{
  const fixture=await nativeFixture(t,'studio-welcome',{firstUse:true});
+ fixture.env.MH_HUB_SITE_URL='https://hub.example.test';
  const record=join(fixture.env.MH_SETTINGS_DIR,'studio-welcome.json');
  const empty=await fixture.run('studio','home','--no-browser','--first-install');
  const getState=async home=>await (await fetch(new URL('api/state',home))).json();
@@ -82,7 +83,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await page.route('**/api/hub/catalog*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
  await page.route('**/api/hub/template?*',route=>route.fulfill({json:{id:templateId,currentVersionId:versionId,ownerUserId:'creator',
   coverUrl:'https://static.example.org/cover.png',version}}));
- const pinned=await fixture.run('studio','home','--no-browser','--template','https://motionharness.top/templates/t/'+templateId+'/?version='+versionId);
+ const pinned=await fixture.run('studio','home','--no-browser','--template','https://hub.example.test/templates/t/'+templateId+'/?version='+versionId);
  const pinnedUrl=new URL(pinned.url);pinnedUrl.searchParams.set('lang','zh-CN');
  await page.goto(pinnedUrl.href);
  await ready(page);

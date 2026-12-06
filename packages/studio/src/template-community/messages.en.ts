@@ -1,5 +1,4 @@
 export default {
-  '核心模板创作者申请': 'Apply to be a core template creator',
   '重新开始体验可更新播放控件的语言。': 'Restart the preview to update the playback language.',
   '在此播放、暂停或定位。想修改这个模板，可以复制给 Agent。': 'Play, pause, or seek here. To make changes, copy the template instructions for your agent.',
   '登录服务暂未开放，请稍后再试。': 'Sign-in is not available yet. Please try again later.',
@@ -38,8 +37,6 @@ export default {
   "我的收藏": "My favorites",
   "外部来源链接": "External source link",
   "收藏已满。请移除一个模板后再试。": "Your favorites list is full. Remove a template and try again.",
-  "请输入不含登录凭据的公开 HTTPS 链接，或留空。": "Enter a public HTTPS link without credentials, or leave the field blank.",
-  "外部链接由运营配置。投稿资料已保留，请重试。": "External links are managed by template administrators. Your submission details are saved. Please try again.",
   '登录后继续': 'Sign in to continue',
   '登录你的 MotionHarness 账户以继续操作。': 'Sign in to your MotionHarness account to continue.',
   '关闭': 'Close',

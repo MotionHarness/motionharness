@@ -46,7 +46,7 @@ are unchanged; unfinished seeks still prepare and acknowledge the current target
 | Editable parameters and MotionHarness time | Retain and document | Required for timeline editing and deterministic export |
 | Multi-input GPU graph | Retain host scheduling | Named inputs and dependency graphs describe actual render dependencies |
 | Complete GLSL ES 3.00 fragment shaders | Implemented as the advanced interface | Keep `main`, declared uniforms, `sampler2D` and `texture` unchanged |
-| `effect` shorthand and separate graph component | Remove | The product is unreleased; one `GpuCanvas` interface and one execution path |
+| `effect` shorthand and separate graph component | Removed | One `GpuCanvas` interface and one execution path |
 | DOM-order backdrop inference | Removed | Direct-child/absolute/zero-z-index restrictions leak implementation details |
 | Explicit background ref | Use ordinary graph input | The author supplies the content to sample; normal React layout remains valid |
 | Mixed image/video asset field | Retain | Explicit accepted-type set, actual asset kind remains unchanged |

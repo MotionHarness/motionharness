@@ -15,6 +15,7 @@ concurrency:
 env:
   RELEASE_TAG: ${{ github.ref_name }}
   MH_API_BASE_URL: ${{ vars.MH_API_BASE_URL }}
+  MH_HUB_SITE_URL: ${{ vars.MH_HUB_SITE_URL }}
   MH_TELEMETRY_ENDPOINT: ${{ vars.MH_TELEMETRY_ENDPOINT }}
   MH_COMMUNITY_CONFIG_URL: ${{ vars.MH_COMMUNITY_CONFIG_URL }}
   # npm rejects --provenance from private repositories; publication reads this to decide.
@@ -31,6 +32,8 @@ jobs:
       darwin-x64-runner: ${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
@@ -54,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          lfs: true
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
@@ -103,7 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          lfs: true
+          persist-credentials: false
       - name: Ensure Rosetta for x64 Node on Apple Silicon
         if: runner.os == 'macOS' && runner.arch == 'ARM64' && matrix.node-arch == 'x64'
         run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
@@ -203,6 +206,8 @@ jobs:
         platform: [darwin-arm64]
     steps: &publish-platform-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
@@ -285,6 +290,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
@@ -323,3 +330,23 @@ jobs:
           retention-days: 30
           include-hidden-files: true
           if-no-files-found: ignore
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create GitHub Release for the published tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $RELEASE_TAG already exists."
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes
+          fi

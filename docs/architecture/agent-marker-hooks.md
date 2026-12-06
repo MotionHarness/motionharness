@@ -179,20 +179,8 @@ Studio 导出可编辑工程前，两种工程都先保存当前的标记编辑�
 这些文档说明接入契约；真实会话通过情况须以对应平台实际验收为准，不能由共享
 命令测试替代。
 
-## Pro editing requests and local continuation
+## Pro 编辑请求与本地续接
 
-Studio's PRO entry uses the existing marker workflow with `intent.kind=pro-edit`
-and optional intent shortcuts. It does not invoke an external Agent automatically.
-The Agent follows `pro/conversion.md`, then publishes the result through standalone
-`marker complete` with `handoff.project`, `handoff.instanceIds` and optional
-`handoff.time`. The host verifies a prepared Pro destination and existing instances;
-visual and editing verification remains the Agent's responsibility.
+Studio 的 PRO 入口沿用现有标记流程，使用 `intent.kind=pro-edit` 与可选的意图快捷项，不会自动拉起外部 Agent。Agent 按 `pro/conversion.md` 完成转换后，通过独立的 `marker complete` 提交 `handoff.project`、`handoff.instanceIds` 以及可选的 `handoff.time` 发布结果。宿主只校验目标 Pro 工程已就绪且对应实例存在；画面与编辑验收仍由 Agent 负责。
 
-The destination link is host-local (`.mh/pro-handoff.json`) and becomes active only
-when the source request versions are retained and completed. After the document
-commit, the continuation stays available even if completed annotations are cleaned
-up. Publishing a failed or outdated request cannot activate a new link. Packages do not
-carry absolute machine paths. Hook context follows the completed link, identifies
-the Pro working directory, and retains unfinished source requests separately. A
-missing destination is reported explicitly; no fallback is presented as the new
-project. Normal AI markers remain ordinary change requests.
+目标工程链接保存在本机（`.mh/pro-handoff.json`），仅当源请求版本保持一致并确认完成后才生效。文档提交后，即使已完成的批注被清理，续接入口仍保留可用。发布失败或过期请求不会激活新链接；工程打包不会携带本机绝对路径。Hook 上下文会沿已完成链接识别目标 Pro 工作目录，并单独保留尚未完成的源请求。目标缺失时直接报错，不静默回退为新建工程；普通 AI 标记仍按常规修改请求处理。

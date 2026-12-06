@@ -672,17 +672,24 @@ pub fn record_ui(root: &Path, session: &str, payload: &serde_json::Value) -> std
     Ok(collector.state.snapshot())
 }
 
-/// Available before extracting resources or starting Node.
-pub fn endpoint() -> Option<url::Url> {
-    let configured = env::var("MH_TELEMETRY_ENDPOINT")
+fn truthy_env(name: &str) -> bool {
+    env::var(name)
         .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            option_env!("MH_TELEMETRY_DEFAULT_ENDPOINT")
-                .unwrap_or("")
-                .to_string()
-        });
-    let url = url::Url::parse(&configured).ok()?;
+        .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+fn resolve_endpoint(runtime: Option<&str>, default: &str, disabled: bool) -> Option<url::Url> {
+    if disabled {
+        return None;
+    }
+    let configured = match runtime {
+        Some(value) => value.trim(),
+        None => default.trim(),
+    };
+    if configured.is_empty() {
+        return None;
+    }
+    let url = url::Url::parse(configured).ok()?;
     let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"));
     if url.host_str().is_none()
         || !url.username().is_empty()
@@ -693,6 +700,17 @@ pub fn endpoint() -> Option<url::Url> {
         return None;
     }
     Some(url)
+}
+
+/// Available before extracting resources or starting Node.
+pub fn endpoint() -> Option<url::Url> {
+    let runtime = env::var("MH_TELEMETRY_ENDPOINT").ok();
+    let disabled = truthy_env("MH_TELEMETRY_DISABLED") || truthy_env("DO_NOT_TRACK");
+    resolve_endpoint(
+        runtime.as_deref(),
+        option_env!("MH_TELEMETRY_DEFAULT_ENDPOINT").unwrap_or(""),
+        disabled,
+    )
 }
 
 /// Detached, bounded native worker: normal commands never wait for network I/O.
@@ -775,6 +793,21 @@ mod tests {
             .env("MH_TELEMETRY_PRODUCER_SCENARIO", scenario)
             .output().unwrap();
         assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+    }
+
+    #[test]
+    fn endpoint_respects_empty_override_and_opt_out_flags() {
+        let default = "https://telemetry.example.com/v1/events";
+        assert_eq!(resolve_endpoint(None, default, false).unwrap().as_str(), default);
+        assert!(resolve_endpoint(Some(""), default, false).is_none());
+        assert!(resolve_endpoint(Some("   "), default, false).is_none());
+        assert!(resolve_endpoint(None, default, true).is_none());
+        assert!(resolve_endpoint(Some("https://override.example.com/v1/events"), default, true).is_none());
+        assert_eq!(
+            resolve_endpoint(Some("http://127.0.0.1:9000/v1/events"), default, false).unwrap().as_str(),
+            "http://127.0.0.1:9000/v1/events"
+        );
+        assert!(resolve_endpoint(Some("http://telemetry.example.com/v1/events"), default, false).is_none());
     }
 
     #[test]

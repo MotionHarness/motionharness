@@ -1,4 +1,4 @@
-/* Page backgrounds load outside the UI scope as well: the website's light pages draw threads too. */
+/* Page backgrounds also load outside the scoped UI container so light host pages can draw threads. */
 [data-slot="threads"]{position:absolute;inset:0;pointer-events:none;container-type:size}
 [data-slot="threads"]>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 [data-slot="threads"] path{fill:none;stroke:currentColor;stroke-width:.8;vector-effect:non-scaling-stroke}

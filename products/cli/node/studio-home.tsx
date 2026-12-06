@@ -90,7 +90,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [scope,setScope] = useState<AccountScope>({generation:0});
   const liveScope = useRef<AccountScope>(scope);
   const scopeNow = useCallback(() => liveScope.current,[]);
-  const site = state?.hubUrl ?? 'https://motionharness.top/';
+  const site = state?.hubUrl ?? '';
+  const siteOrigin = useMemo(() => { try { return site ? new URL(site).origin : ''; } catch { return ''; } }, [site]);
   const client = useMemo(() => createStudioCommunityClient({request,scopeNow,site,apiOrigin:state?.hubApiOrigin??undefined}), [request,scopeNow,site,state?.hubApiOrigin]);
   const [accountOpen,setAccountOpen] = useState(false);
   const [accountStatusError,setAccountStatusError] = useState('');
@@ -218,8 +219,9 @@ export function StudioHome({request}: {request:HomeRequest}) {
   };
   const accountClick=()=>{setAccountActionError('');setAccountOpen(true);};
   const communityHref=(path:string)=>{
-    const url=new URL(path,site);
-    if(url.origin!==new URL(site).origin)return url.href;
+    const base=site||location.origin;
+    const url=new URL(path,base);
+    if(url.origin!==new URL(base).origin)return url.href;
     const detail=parseTemplateDetail(url);
     const view=detail?'detail':/^\/templates\/?$/.test(url.pathname)?'catalog':null;
     if(!view)return url.href;
@@ -370,7 +372,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         onStartTutorial={() => void runTutorial()}
         onBrowseCommunity={() => switchTab('community')}
       />}
-      {showingCommunity && <CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}
+      {showingCommunity && <CommunityProvider siteOrigin={siteOrigin} locale={locale} href={communityHref}
         requestLogin={accountClick} createLocal={beginTemplateImport}>
         <div className="mh-hub-studio"><div className="hub-main wrap">
           {(() => {
@@ -385,7 +387,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
             }
             if (!handoffLoaded&&(seedIntent||templateId)) return <Loading/>;
             if (templateId) return <DetailPage key={JSON.stringify([templateId,versionId])} client={client} templateId={templateId} versionId={versionId||undefined} account={account}
-              renderSecondary={template => template.studioAvailable ? <Button data-telemetry-id="studio.community.detail.open-cloud-studio" variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
+              renderSecondary={template => template.studioAvailable && site ? <Button data-telemetry-id="studio.community.detail.open-cloud-studio" variant="outline" asChild><a data-telemetry-id="studio.community.detail.open-cloud-studio" className="hub-button hub-studio-link"
                 href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
                 <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
               </a></Button> : null}/>;
@@ -393,7 +395,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           })()}
         </div></div>
       </CommunityProvider>}
-      {showingPublish&&<CommunityProvider siteOrigin={new URL(site).origin} locale={locale} href={communityHref}>
+      {showingPublish&&<CommunityProvider siteOrigin={siteOrigin} locale={locale} href={communityHref}>
         <Publishing
           request={request}
           client={client}

@@ -30,7 +30,7 @@ dependencies. Run `mh skill` for the authoring and Agent guide.
 
 Use `mh render ./clip.wav --project ./my-project` to export the audio mix, or
 `mh render ./frames.zip --project ./my-project` for a numbered PNG sequence.
-The macOS and Windows packages include standalone LGPL FFmpeg and ffprobe,
+The macOS and Windows packages include standalone GPL FFmpeg and ffprobe (GPL-2.0-or-later with libx264 and libx265),
 extracted automatically on first use. Corresponding
 sources, licenses and the rebuild recipe are included under licenses/media in
 the runtime resource directory reported by mh doctor. On Ubuntu, install
@@ -52,8 +52,8 @@ platform package. `@motionharness/cli-darwin-arm64` and
 `@motionharness/cli-linux-arm64` contain `MotionHarness`;
 `@motionharness/cli-win32-x64` contains `MotionHarness.exe`. The native process uses
 this full product name; the command remains `mh`. Install the main package
-for the command. The Linux packages target x64 and Arm64 with glibc. Keep optional dependencies enabled. Installation works with
-`--ignore-scripts`: installation still works; run `mh studio home` to open Studio and start the guide. The postinstall hook can open Studio on desktop installs and does not download another binary.
+for the command. The Linux packages target x64 and Arm64 with glibc. Keep optional dependencies enabled. Installation also works with
+`--ignore-scripts`; run `mh studio home` to open Studio and start the guide. The postinstall hook can open Studio on desktop installs and does not download another binary.
 
 For installations predating this native filename, update with
 `npm install -g @motionharness/cli@latest --include=optional`.
@@ -131,12 +131,21 @@ Upgrade with `mh update` (or `npm install -g @motionharness/cli@latest`); uninst
 `npm uninstall -g @motionharness/cli`. Cached runtime resources remain on disk.
 The independently distributed native binary continues to work without npm.
 
-The public CLI collects anonymous usage events by default: command and run
-outcomes, Studio control clicks and keys outside text editors, versions, system
-details, and the coding agent when identifiable. An installation uses a random
-local ID. Source code, projects, assets, paths, command arguments, and typed text
-are not uploaded. A bounded local queue retries failed uploads without changing
-command output or exit status.
+The public CLI collects anonymous usage events by default when built with a
+configured telemetry endpoint: command and run outcomes, Studio control clicks
+and keys outside text editors, versions, system details, and the coding agent
+when identifiable. An installation uses a random local ID. Source code,
+projects, assets, paths, command arguments, and typed text are not uploaded. A
+bounded local queue retries failed uploads without changing command output or
+exit status.
+
+To opt out at any time, run `mh telemetry disable` (or toggle usage telemetry
+in local Studio settings). CLI and Studio share this persistent preference,
+stopping collection/uploads and clearing queued events. You can also check the
+active setting with `mh telemetry status`, or disable uploads per process with
+`MH_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or `MH_TELEMETRY_ENDPOINT=""`.
+Full field and retention details are documented in
+[docs/telemetry.md](https://github.com/MotionHarness/motionharness/blob/main/docs/telemetry.md).
 
 ## Updates
 
@@ -206,3 +215,9 @@ successful exit status is 0 even when an update is available. Default JSON outpu
 `ok`, `currentVersion`, `latestVersion`, `updateAvailable` and `updated`; successful
 installation additionally includes `installedVersion`. Errors and unsupported
 installation attempts exit nonzero; npm logs never mix into JSON stdout.
+
+## License
+
+`@motionharness/cli` and its platform binaries are licensed under [GPL-3.0-only](https://github.com/MotionHarness/motionharness/blob/main/products/cli/LICENSE).
+Bundled macOS and Windows FFmpeg/ffprobe binaries are licensed under GPL-2.0-or-later, with corresponding sources and rebuild scripts included under `licenses/media`.
+See `LICENSE` and `NOTICE` in the package for details.

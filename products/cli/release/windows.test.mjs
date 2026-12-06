@@ -45,7 +45,7 @@ for (const selected of [undefined, ['win32-x64']]) test(`Windows npm tarballs de
   assert.deepEqual(manifest.os, selected ? ['win32'] : ['darwin', 'win32', 'linux']);
   assert.deepEqual(manifest.cpu, selected ? ['x64'] : ['arm64', 'x64']);
   assert.equal(manifest.engines.node, '>=22.15.0');
-  assert(report.packages.every(item => !item.manifest.scripts));
+  assert(!report.packages[0].manifest.scripts); assert.deepEqual(manifest.scripts, { postinstall: 'node bin/install-studio.mjs' });
   const publication = await readFile(join(root, 'PUBLISH.md'), 'utf8');
   assert.match(publication, /```powershell/);
   assert.match(publication, /\$LASTEXITCODE -ne 0/);

@@ -1,6 +1,6 @@
 # 使用统计
 
-MotionHarness 默认启用使用统计。配置了统计接收服务的发行版本会在首次使用时说明采集范围和关闭方式。所有源码构建均需显式设置 `MH_TELEMETRY_ENDPOINT` 才会上传数据；未设置或为空时不上传。官方发行流程从 GitHub 仓库变量读取接收地址。
+MotionHarness 默认启用使用统计。配置了统计接收服务的发行版本会在首次使用时说明采集范围和关闭方式。所有源码构建均需显式设置 `MH_TELEMETRY_ENDPOINT` 才会上传数据；未设置、显式设为空值（`MH_TELEMETRY_ENDPOINT=""`），或设置 `MH_TELEMETRY_DISABLED=1` / `DO_NOT_TRACK=1` 时不上传。官方发行流程从 GitHub 仓库变量读取接收地址。
 
 ## 查看与关闭
 

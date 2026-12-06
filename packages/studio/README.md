@@ -64,7 +64,7 @@ Ordinary builds include on-demand diagnostics. Reveal the Performance entry from
 
 `MH_EXPORT_PERFORMANCE_V1` reports include input fingerprints, CLI binary identity, SDK/browser/machine context, host phases and every frame's preparation, capture, ordered queue wait and encoder pipe submission. Native FFmpeg reports identify `environment.exportPipeline: "native-ffmpeg"`; pipe backpressure is not packet arrival latency and no packet metrics are invented. Retained browser renderers still report their decode/draw and packet callbacks. Total time includes browser startup, audio mixing, encoder drain, atomic file saving and cleanup; file selection and download are excluded. Parallel/nested timings must not be summed. Partial/cancelled reports retain collected frames. The panel rejects incomplete or mismatched comparisons, retains graph extrema and saves complete JSON reports.
 
-Private Studio implementation; the internal package name is @motionharness/studio.
+Workspace Studio implementation (`GPL-3.0-only`); the workspace package name is `@motionharness/studio`.
 The root and `./studio` exports expose the embeddable `Studio` component, its
 `StudioHandle`, and project-session interfaces and connection factories. Studio
 displays the host-owned composition, property panel, timeline, explicit Layer
@@ -404,10 +404,8 @@ cloud products can supply their own outer UI while retaining the same editing
 rules and Studio implementation.
 
 Authored React, custom controls and thumbnails currently execute in the browser
-document supplied to the build loader. This refactor does not implement the
-separate authored-code isolation or browser-export executor planned in the
-internal Web product design (`docs/design/web-agent-studio.md` in the
-development repository; not part of the public source).
+document supplied to the build loader, without separate authored-code isolation
+or a standalone browser-export executor.
 
 Verification: `pnpm check --capture` includes the embedded-workbench browser
 journey in addition to local editing, source updates, history and export checks.
@@ -428,8 +426,8 @@ Create one `createViewportController()` per viewing session. Its revision is
 independent of document revision, data undo and Checkpoints. Observer failures
 cannot roll back a committed view; hosts can supply an error reporter and must
 acknowledge actual display separately. Dispose a controller when its session
-closes. Production controls, gestures and session transport are deferred to the
-UI/control work; this entry does not automatically change the existing Studio.
+closes. Interactive Studio UI controls and session transport build on top of
+this pure controller entry.
 
 ## Timeline backend
 
@@ -442,8 +440,8 @@ stored seconds. Ticks are bounded and generated only for the visible interval.
 
 `createTimelineController()` owns one viewer's revision, playhead and projection.
 It does not own document data or run another playback clock. Hosts render the
-returned project time with the existing Runtime. Actual Studio controls,
-keyboard bindings and session transport remain separate UI/control work.
+returned project time with the existing Runtime; interactive Studio controls,
+keyboard bindings and session transport layer on top of this entry.
 
 Studio keyframes stay centered on their exact timeline time, including half-visible
 markers at viewport boundaries. Key dragging snaps within six CSS pixels to other
@@ -520,9 +518,8 @@ remain intact. Pending deletion requests keep their fixed automatic resolution.
 
 Every note composer has a delete key: drafts are discarded locally, while saved
 markers use the shared remove command. A failed removal retains the draft for retry.
-Configured Agent Hooks appear as compact logos in the topbar. A plain logo
-means the current Hook has run successfully in a MotionHarness project. Hover
-to see each Agent's status, or open the manager to set up or reconnect a Hook.
+Agent Hook status is surfaced through a compact topbar control button; open the
+manager dialog from it to inspect per-agent status, set up, or reconnect a Hook.
 
 The Standard audio timeline uses media duration, offset, explicit duration and loop
 settings to display the audible source extent. Non-overlapping clips reuse fixed
@@ -600,7 +597,6 @@ read the performance clock without an active capture; its branch calls still exi
 To verify after building packages:
 
 ```sh
-node scripts/verify-performance-build.mjs
 pnpm --filter @motionharness/core exec vitest run tests/performance.test.ts
 pnpm --filter @motionharness/studio exec vitest run tests/performance-panel.test.tsx
 ```

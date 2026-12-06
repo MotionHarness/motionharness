@@ -222,7 +222,7 @@ fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Va
     }
     command.arg(&runner).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
-    let mut child = command.spawn().context("Node.js 22.18+ is required by the optional DaVinci component")?;
+    let mut child = command.spawn().context("Node.js 22.15+ is required by the optional DaVinci component")?;
     #[cfg(unix)]
     let mut lease = { drop(reader); Some(writer) };
     let result = (|| -> Result<Value> {

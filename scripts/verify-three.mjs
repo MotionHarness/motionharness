@@ -7,7 +7,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root=fileURLToPath(new URL('../',import.meta.url)),output=resolve(process.argv[2]??'/tmp/mh-three-proof');
+const root=fileURLToPath(new URL('../',import.meta.url)),output=resolve(process.argv[2]??resolve(root,'.tmp/mh-three-proof'));
 await mkdir(output,{recursive:true});
 const sdk=JSON.parse(await readFile(resolve(root,'products/sdk/package.json'),'utf8'));
 const alias=Object.fromEntries(Object.entries(sdk.exports).filter(([,v])=>v.import).map(([k,v])=>['@motionharness/sdk'+(k==='.'?'':k.slice(1)),resolve(root,'products/sdk',v.import)]));

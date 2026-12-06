@@ -30,6 +30,10 @@ fn main() {
     let api = env::var("MH_API_BASE_URL").unwrap_or_default();
     assert!(!api.contains(['\r', '\n']), "Invalid API base URL");
     println!("cargo:rustc-env=MH_API_DEFAULT_BASE_URL={api}");
+    println!("cargo:rerun-if-env-changed=MH_HUB_SITE_URL");
+    let hub_site = env::var("MH_HUB_SITE_URL").unwrap_or_default();
+    assert!(!hub_site.contains(['\r', '\n']), "Invalid Hub site URL");
+    println!("cargo:rustc-env=MH_HUB_DEFAULT_SITE_URL={hub_site}");
     println!("cargo:rerun-if-env-changed=MH_COMMUNITY_CONFIG_URL");
     let community = env::var("MH_COMMUNITY_CONFIG_URL").unwrap_or_default();
     assert!(!community.contains(['\r', '\n']), "Invalid community config URL");

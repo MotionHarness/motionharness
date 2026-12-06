@@ -42,7 +42,7 @@ export function StudioHubAccount({
   const en = locale === 'en';
   const request = useMemo(() => createHomeRequest(new URL('api', home).href), [home]);
   const [open, setOpen] = useState(false);
-  const [site, setSite] = useState('https://motionharness.top/');
+  const [site, setSite] = useState('');
   const [auth, setAuth] = useState<Auth>();
   const [receipts, setReceipts] = useState<ReviewReceipt[]>([]);
   const [error, setError] = useState<'account' | 'receipts'>();
@@ -200,7 +200,7 @@ export function StudioHubAccount({
       return;
     }
     setOpen(false);
-    openTemplateCommunity(new URL('/account/', site));
+    if (site) openTemplateCommunity(new URL('/account/', site));
   }
 
   function openCloudProjects() {
@@ -310,8 +310,10 @@ export function StudioHubAccount({
     } else if (item.draftId) {
       url.searchParams.set('tab', 'publish');
       url.searchParams.set('draft', item.draftId);
-    } else {
+    } else if (site) {
       url.href = new URL('/templates/mine/#' + item.id, site).href;
+    } else {
+      url.searchParams.set('tab', 'submissions');
     }
     openTemplateCommunity(url);
     if (item.read) return;

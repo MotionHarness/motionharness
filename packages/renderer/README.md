@@ -1,6 +1,6 @@
 # MotionHarness Browser Renderer
 
-This private workspace package preserves the browser export implementation for a
+This workspace package (`GPL-3.0-only`, unpublished on npm) preserves the browser export implementation for a
 future browser product: Element Capture, screenshot/Canvas transports, WebCodecs
 video, MP4 muxing and the FFmpeg-based AAC WASM extension. Its source, package
 entries, fixtures, tests and license notices remain maintained together.

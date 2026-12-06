@@ -8,7 +8,7 @@ Upstream: https://github.com/shadcn-ui/ui (MIT license).
 
 Changes: relative ESM imports and local cn helper; configurable theme-aware
 portal containers and labels; MotionHarness visual tokens and density. Tailwind is
-compiled in this private package, without global preflight. Generated rules
+compiled in this workspace package, without global preflight. Generated rules
 are scoped to [data-mh-ui] and stop at [data-mh-scene].
 
 Copyright (c) 2023 shadcn

@@ -15,7 +15,7 @@ const detail: TemplateDetail = {
   sourceSha256: 'a'.repeat(64), runtimeManifestSha256: 'b'.repeat(64),
 };
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); history.replaceState(null, '', '/'); });
 
 it('keeps one mask through the runtime fetch and first frame, then leaves it off while seeking and restores it on retry', async () => {
   const settings = {width: 800, height: 450, fps: 30, duration: 2};
@@ -492,4 +492,23 @@ it('autoplays detail preview video once on entry, shows start experience after e
   expect(screen.getByRole('button', {name: '重播预览'})).toBeTruthy();
   expect(view3.container.querySelector('.hub-experience-cover video')).toBeNull();
   vi.unstubAllGlobals();
+});
+
+it('omits host-specific heading actions by default and renders a provided headingAction slot', async () => {
+  const client = {
+    home: vi.fn(async () => ({weeklyHot: [], featured: [], hasMoreFeatured: false})),
+    catalog: vi.fn(async () => ({items: [], nextCursor: null})),
+  } as unknown as CommunityClient;
+  const {rerender} = render(<CommunityProvider siteOrigin="https://example.com" locale="zh-CN">
+    <CatalogPage client={client}/>
+  </CommunityProvider>);
+  await screen.findByText('还没有公开模板');
+  expect(document.querySelector('.hub-heading a[target="_blank"]')).toBeNull();
+
+  rerender(<CommunityProvider siteOrigin="https://example.com" locale="zh-CN" headingAction={<a href="https://example.com/apply" target="_blank" rel="noopener noreferrer">Apply</a>}>
+    <CatalogPage client={client}/>
+  </CommunityProvider>);
+  const link = document.querySelector<HTMLAnchorElement>('.hub-heading a[target="_blank"]');
+  expect(link?.textContent).toBe('Apply');
+  expect(link?.href).toBe('https://example.com/apply');
 });

@@ -4,8 +4,8 @@ import type {CommunityMessage} from './context.js';
  * Template classification has two independent axes.
  * - Purpose answers "what is this template for": exactly one per template.
  * - Style answers "what does it look like": one to three per template.
- * Both lists are shared with the website, the backend and the CLI; keep them aligned with
- * `TEMPLATE_PURPOSES`/`TEMPLATE_STYLES` in products/backend/src/hub/domain.rs.
+ * Both lists are shared across Studio, the CLI and compatible template hub
+ * services; keep IDs aligned with your hub service schema.
  */
 export const TEMPLATE_PURPOSES = [
   {id: 'product', label: '产品展示'},

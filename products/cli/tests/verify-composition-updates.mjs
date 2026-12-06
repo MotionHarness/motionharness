@@ -6,9 +6,12 @@ import assert from 'node:assert/strict';
 import { spawn } from './verification-process.mjs';
 import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const root = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp('/tmp/mh-update-proof-');
+const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
+await mkdir(temporary, { recursive: true });
+const root = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(temporary, 'mh-update-proof-'));
 await mkdir(root, { recursive: true });
 const project = join(root, 'project'), cli = resolve('products/cli/tests/native-verification-driver.mjs');
 const report = { status: 'running', root, steps: [], errors: [], timingsMs: {} };

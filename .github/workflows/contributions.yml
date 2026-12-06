@@ -29,12 +29,12 @@ jobs:
       TURBO_TELEMETRY_DISABLED: '1'
       MH_NO_BROWSER: '1'
       MH_TELEMETRY_ENDPOINT: ''
+      MH_NO_UPDATE_NOTIFIER: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-          lfs: true
       - name: Prepare temporary directories
         run: |
           node --input-type=module <<'NODE'
@@ -140,3 +140,116 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  platform-plan:
+    name: Plan cross-platform checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      bridge_davinci: ${{ steps.plan.outputs.bridge_davinci }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+    env:
+      CONTRIBUTION_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      CONTRIBUTION_HEAD: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+          package-manager-cache: false
+      - name: Decide macOS and Windows check scope
+        id: plan
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { appendFileSync } from 'node:fs';
+          const args = ['scripts/check-contribution.mjs', '--base', process.env.CONTRIBUTION_BASE || '', '--head', process.env.CONTRIBUTION_HEAD, '--dry-run'];
+          const result = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+          if (result.error) throw result.error;
+          if (result.status !== 0) { process.stderr.write(result.stderr); process.exit(result.status ?? 1); }
+          const plan = JSON.parse(result.stdout);
+          const rust = Boolean(plan.requiresRust);
+          const bridge = Array.isArray(plan.selectedPackages) && plan.selectedPackages.includes('@motionharness/bridge-davinci');
+          appendFileSync(process.env.GITHUB_OUTPUT, [
+            `rust=${rust}`,
+            `bridge_davinci=${bridge}`,
+            `macos=${rust || bridge}`,
+            `windows=${rust}`,
+          ].join('\n') + '\n');
+          NODE
+
+  macos-check:
+    name: Contribution check (macOS)
+    needs: platform-plan
+    if: needs.platform-plan.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.tmp/contribution-checks/cargo-home
+      RUSTUP_HOME: ${{ github.workspace }}/.tmp/contribution-checks/rustup-home
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/contribution-checks/cargo-target-dir
+      npm_config_cache: ${{ github.workspace }}/.tmp/contribution-checks/npm
+      TURBO_TELEMETRY_DISABLED: '1'
+      MH_NO_BROWSER: '1'
+      MH_TELEMETRY_ENDPOINT: ''
+      MH_NO_UPDATE_NOTIFIER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: needs.platform-plan.outputs.bridge_davinci == 'true'
+        with:
+          node-version: '22.15.0'
+          package-manager-cache: false
+      - name: Check native CLI on macOS
+        if: needs.platform-plan.outputs.rust == 'true'
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+          cargo check --locked --manifest-path products/cli/Cargo.toml
+          cargo check --locked --no-default-features --manifest-path products/cli/Cargo.toml
+      - name: Test DaVinci Bridge on macOS
+        if: needs.platform-plan.outputs.bridge_davinci == 'true'
+        run: |
+          npm install --global --ignore-scripts --prefix .tmp/contribution-checks/tools pnpm@10.33.0
+          export PATH="$PWD/.tmp/contribution-checks/tools/bin:$PATH"
+          pnpm install --frozen-lockfile --ignore-scripts --store-dir .tmp/contribution-checks/pnpm-store
+          pnpm --filter @motionharness/bridge-davinci run test
+          pnpm --filter @motionharness/bridge-davinci run test:python
+
+  windows-check:
+    name: Contribution check (Windows)
+    needs: platform-plan
+    if: needs.platform-plan.outputs.windows == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.tmp/contribution-checks/cargo-home
+      RUSTUP_HOME: ${{ github.workspace }}/.tmp/contribution-checks/rustup-home
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/contribution-checks/cargo-target-dir
+      TURBO_TELEMETRY_DISABLED: '1'
+      MH_NO_BROWSER: '1'
+      MH_TELEMETRY_ENDPOINT: ''
+      MH_NO_UPDATE_NOTIFIER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check native CLI on Windows
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+          cargo check --locked --manifest-path products/cli/Cargo.toml
+          cargo check --locked --no-default-features --manifest-path products/cli/Cargo.toml

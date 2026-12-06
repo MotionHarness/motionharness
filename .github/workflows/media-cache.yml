@@ -39,11 +39,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
       - name: Restore audited standalone media
         id: media_cache
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tmp/media-build/${{ matrix.platform }}/result
@@ -51,7 +54,7 @@ jobs:
       - name: Prepare media toolchain
         uses: ./.github/actions/prepare-native-build
         with:
-          target: ${{ matrix.target }}
+          rust: 'false'
           media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
       - name: Build and audit standalone media
         env:
@@ -72,6 +75,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
@@ -85,7 +90,7 @@ jobs:
       - name: Prepare native build toolchains
         uses: ./.github/actions/prepare-native-build
         with:
-          target: x86_64-pc-windows-msvc
+          rust: 'false'
           media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
       - name: Build and audit standalone media
         run: node products/cli/release/media/build.mjs --work .tmp/media-build/win32-x64 --source-cache .tmp/media-sources
