@@ -1,94 +1,254 @@
-# MotionHarness
+<h1 align="center">MotionHarness</h1>
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+<p align="center"><strong>万千动态，由你导演。</strong></p>
 
-MotionHarness 面向视频后期与 AI 辅助动效创作：Standard 默认用普通浏览器场景创作、预览和导出，不要求 React 或可编辑图层；Pro 用 React 组件（`@motionharness/sdk`）开放图层、参数、音轨与关键帧编辑。两种工程独立保存，源码、作品数据与素材原件分离，动画由统一的绝对秒制时间驱动。
+<p align="center">
+  <a href="https://motionharness.top/"><strong>官网 motionharness.top</strong></a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#motionharness-宣传片">观看宣传片</a> ·
+  <a href="README.md" lang="en">English</a>
+</p>
 
-[架构与概念](docs/ARCHITECTURE.md) · [声音与共享时间](docs/architecture/audio-and-time.md) · [创作语义](docs/architecture/authoring-semantics.md) · [mh-author Skill](products/cli/skills/mh-author/SKILL.md)
+<p align="center">
+  <a href="https://motionharness.top/">
+    <img src="https://motionharness.top/bp/media/promo-film-poster.webp" width="100%" alt="帧驭 MotionHarness 官网">
+  </a>
+</p>
 
-参与开发请阅读[贡献指南](CONTRIBUTING.md)与[行为准则](CODE_OF_CONDUCT.md)。版本变更见[更新日志](CHANGELOG.md)，缺陷和改进建议使用仓库的 Issue 表单，安全问题按[私下报告说明](SECURITY.md)处理。
+帧驭 MotionHarness 是一套开源的 Agent 原生动效套件。让编程 Agent 做出初稿，在 Studio 点着画面提修改，或亲手调整图层、关键帧和曲线。做好后可以导出成片，也可以把工程交给同事接着改。
+
+[作品示例](#作品示例) · [Standard 与 Pro](#standard-与-pro) · [Motion Hub](#motion-hub-模板社区) · [开源与贡献](#开源与贡献)
+
+## MotionHarness 宣传片
+
+https://github.com/user-attachments/assets/05584ca3-a0ae-46bf-bd94-65ea2654fbd6
+
+2 分 08 秒 · [在 B 站观看](https://www.bilibili.com/video/BV1uUW36kEpC/) · [看官网交互演示](https://motionharness.top/home/#act1)
+
+## AI 做的动画，你也能上手改
+
+> 做一段 8 秒的像素城市开场，主角从左边走进来。
+
+这是官网演示里的第一条需求。Agent 可以用 Canvas 绘制街景、用 Three.js 搭三维镜头，或用 GSAP 编排动作。MotionHarness 负责预览、标记、版本和导出。 [看像素夜城演示](https://motionharness.top/home/#act1)
+
+- **想把主角换成橘猫？** 在 Studio 停到那一帧，框住主角，写下要求。AI 标记会把时间、画面位置和备注一起交给 Agent。在 Pro 中，也可以直接标记图层或参数。 [看 AI 标记演示](https://motionharness.top/home/#act2)
+- **想让主角晚半拍入场？** 让 Agent 在 Pro 工程里开放这段动作。你可以自己选图层、调角色大小、挪动入场关键帧，再用曲线调整速度。手调的参数写入作品数据，绘制逻辑保存在源码里。 [看 Pro 编辑演示](https://motionharness.top/home/#act5)
+- **想试一版剪纸风格？** 可以先保存一个检查点，试完再恢复当时的源码、作品数据和素材。Studio 的「版本」也能查看你和 Agent 对作品数据做过的编辑，并撤销或重做。 [看版本管理演示](https://motionharness.top/home/#act3)
 
 ## 快速开始
 
-使用 npm 全局安装 CLI（需要 Node.js 22.15+ 和 Chrome/Chromium；Linux 请通过包管理器安装 FFmpeg）：
+准备 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。本地创建、预览、导出和打包无需 MotionHarness 账号或模型 API Key。走 Agent 路线时，请使用你已有的编程 Agent。
+
+| 你想先做什么 | 从这里开始 |
+| --- | --- |
+| 让 Agent 做一段自己的动效 | [复制提示词发给 Agent](#让-agent-做第一段动画) |
+| 在本机跑通预览和导出 | [用终端生成第一段视频](#直接用终端体验) |
+| 先看看有哪些现成效果 | [浏览作品示例](#作品示例) |
+
+### 让 Agent 做第一段动画
+
+把这段发给能在本机运行命令、读写工程文件的编程 Agent，例如 Codex、Claude Code 或 Kimi Code。
+
+```text
+请用 npm install -g @motionharness/cli 安装 MotionHarness，运行 mh doctor 检查环境，再运行 mh skill 读取内置创作指南。
+在 ./weekend-plans 创建一个 Standard 工程，做一段 5 秒、16:9 的「周末计划」片头。深底浅字，让标题从下方轻轻滑入。
+确认预览后，用 mh open ./weekend-plans --local-only 打开 Studio，并把 Studio 地址发给我。
+```
+
+1. 在 Studio 播放初稿，把播放头拖到标题出现后的一帧。
+2. 在画面下方点「点选标记」，再点一下画面上的标题。写下「把背景改成浅色，文字改成黑色」，按回车保存。
+3. 在右侧「修改单」点击「复制读取提示词」。如果看到「本次手动读取」，先展开它。把提示词发给同一个 Agent，改完后回 Studio 查看结果。
+
+![Studio 中的「周末计划」示例，时间线与修改单显示了已完成的画面标记](https://motionharness.top/guide-media/studio-overview-zh.webp)
+
+想在修改完成后留着标记对照，可以在标记详情选「依然保留」。如果想在发送新消息时自动附上待处理标记，可从工程菜单接入「标记自动同步」。目前有 Codex、Claude Code 和 Kimi Code 的 Hook。 [图文教程](https://motionharness.top/guide/#agent) · [标记自动同步](https://motionharness.top/guide/#hook)
+
+### 直接用终端体验
+
+按顺序执行下面的命令。用 Ubuntu 的读者可以先运行 `sudo apt install ffmpeg`，为最后一步准备视频编码器。
 
 ```sh
 npm install -g @motionharness/cli
 mh doctor
-mh new ./my-project
-mh open ./my-project
+mh new ./my-motion
+mh open ./my-motion --local-only
+mh render ./first-motion.mp4 --project ./my-motion
 ```
 
-- `mh new <新目录>` 默认创建 Standard 工程；`--type pro` 创建独立 Pro React 工程。
-- `mh open <工程目录>` 打开指定工程的本地 Studio。
-- `mh studio home` 打开 Studio 首页，管理最近工程与工作区工具。
-- `mh render <输出文件> --project <工程目录>` 支持导出 PNG、APNG、PNG 序列（ZIP）、WAV 混音、MP4（H.264 / H.265）、ProRes MOV（422 / 422 HQ / 4444 / 4444 XQ）、GIF 与动态 WebP。
+`my-motion` 是一个自带标题入场动画的 Standard 工程，`first-motion.mp4` 是生成的视频。试着把 `./my-motion/src/scene.js` 里的 `title.textContent` 改成自己的标题，保存后回 Studio 看变化。`mh.json` 设置画布尺寸、帧率和时长。在终端可以用 `mh preview --time 1 --output frame.png --project ./my-motion` 检查 1 秒处的画面。
+
+`--local-only` 将运行中的 Studio 服务限制为本机访问。浏览器没有自动打开时，打开回执里 `urls` 列表的第一个地址。也可以运行 `mh studio home` 从首页管理最近工程。 [安装与打开问题](https://motionharness.top/guide/faq/) · [CLI 命令参考](products/cli/README.md)
+
+<details>
+<summary>支持的平台与依赖</summary>
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | macOS（Apple Silicon / Intel）、Windows 10/11 x64、Ubuntu 24.04（x64 / Arm64） |
+| Node.js | 22.15 或更新版本。Intel Mac 使用 x64 版 Node.js |
+| 浏览器 | 优先使用 Chrome 或 Chromium，也可使用 Microsoft Edge |
+| 工程依赖 | 需要安装工程依赖时（例如新建 Pro），使用 pnpm 10 或更新版本 |
+| 视频编码 | macOS 和 Windows 安装包附带 FFmpeg。Ubuntu 使用系统 FFmpeg |
+
+</details>
+
+## 作品示例
+
+| 品牌开场 | 调查叙事 | 原理讲解 |
+| --- | --- | --- |
+| [![小球跃上 MotionHarness 标志](https://preview.motionharness.top/published/7srrtyF9/thumbnail)](https://motionharness.top/templates/t/XGxyCrHd/?version=3) | [![软木板上的调查线索](https://preview.motionharness.top/published/gkQmsh6j/thumbnail)](https://motionharness.top/templates/t/Hi25BP4a/?version=1) | [![用软色三维结构展示磁轴原理](https://preview.motionharness.top/published/JXCixKDM/thumbnail)](https://motionharness.top/templates/t/7gCNgwYq/?version=1) |
+| **MotionHarness 品牌开场** · Standard<br>小球沿标志上行，最后一跳落成橙点。 | **线索板追踪 · 调查叙事模板** · Pro<br>镜头跟着线索移动，可替换照片和文字。 | **磁轴原理** · Pro<br>用三维结构讲清一个机械原理。 |
+
+点击封面可打开模板的固定版本，查看作者与许可。登录 MotionHarness 后可以在线体验或导入工程。 [浏览更多作品](https://motionharness.top/templates/)
+
+## Standard 与 Pro
+
+| 工程类型 | 适合做什么 | 怎么编辑 |
+| --- | --- | --- |
+| **Standard**（默认） | 用 HTML、CSS 和 JavaScript 起稿，按需使用 SVG、Canvas 或 WebGL | 自己或让 Agent 修改场景源码，在 Studio 播放、定位、标注和导出 |
+| **Pro** | 需要在 Studio 手调图层、参数、音轨、关键帧和曲线 | 用 React 和 `@motionharness/sdk` 显式开放要编辑的控件。Studio 将参数与关键帧保存在作品数据中 |
+
+想直接试用 Pro，可以新建一个带编辑控件的示例。打开后选中标题图层，在参数面板换一行文字，再试着拖动它的入场关键帧。
+
+```sh
+mh new ./my-pro-motion --type pro
+mh open ./my-pro-motion --local-only
+```
+
+已有 Standard 初稿时，可以点 Studio 顶栏的 **PRO**，框选想手调的内容，把生成的提示词交给 Agent。Agent 会单独创建一份 Pro 工程并开放所选内容的控件，完成后可以分别打开两份工程，各自保存。
+
+两种工程都将源码、作品数据和素材原件分开保存。动画以绝对秒数驱动，同一时刻可以直接定位，预览和导出遵循同一套时间规则。 [Agent 创作指南](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [工程与创作语义](docs/architecture/authoring-semantics.md)
+
+<details>
+<summary>看一个最小的 Standard 场景</summary>
+
+用下面的内容替换 `my-motion/src/scene.js`，标题会在一秒内淡入。`prepareFrame(time)` 接收从工程开头算起的秒数，所以直接跳到 0.5 秒也会看到同样的半透明标题。
+
+```js
+export default function ({ root }) {
+  root.style.cssText += ';display:grid;place-items:center;background:#141414;color:white;font:48px system-ui';
+  const title = document.createElement('h1');
+  title.textContent = 'Hello, MotionHarness';
+  root.append(title);
+
+  return {
+    prepareFrame(time) {
+      title.style.opacity = String(Math.min(1, time));
+    },
+    dispose() {
+      title.remove();
+    },
+  };
+}
+```
+
+[Standard 创作指南](products/cli/skills/mh-author/SKILL.md)
+
+</details>
+
+## 导出与交付
+
+在 Studio 右上角点「导出」，选 MP4，再点「开始导出」。还要交给同事或 Agent 继续改，就在工程菜单选「导出工程（.vmg）」。
+
+| 格式 | 用途 |
+| --- | --- |
+| MP4（H.264 或 H.265） | 播放或分享视频 |
+| ProRes MOV（422、422 HQ、4444、4444 XQ） | 用作剪辑素材，其中 4444 和 4444 XQ 支持透明叠加 |
+| PNG、PNG 序列（ZIP）、APNG、GIF、动态 WebP | 静帧、序列或循环动图 |
+| WAV（48 kHz、24 位立体声） | 声音混音 |
+| `.vmg` | 打包当前源码、作品数据和所用素材原件，方便接手编辑。检查点历史保存在本地原工程中 |
+
+可以在终端打包 `my-motion` 示例，再把 `.vmg` 解到新目录打开。
+
+```sh
+mh pack ./motion.vmg --project ./my-motion
+mh unpack ./motion.vmg ./my-motion-copy
+mh open ./my-motion-copy --local-only
+```
+
+使用 Linux 发行包导出 MP4、MOV、GIF 或 WebP 时，请安装系统 FFmpeg（Ubuntu 可用 `sudo apt install ffmpeg`）。ProRes 需要 FFmpeg 7 或更新版本。 [导出选项](products/cli/skills/mh-author/standard/rendering.md)
+
+## Motion Hub 模板社区
+
+想找一段合适的片头，可以在 Motion Hub 按用途和视觉风格筛选，先看看标题怎么入场、镜头怎么转，再决定是借用它的风格，还是基于这份工程继续做。 [浏览 Motion Hub](https://motionharness.top/templates/)
+
+1. **在线体验。** 公开目录可直接浏览。登录后就能在详情页播放、暂停和定位预构建的模板，无需下载工程。部分模板还可打开「云端 Studio 预览」，直接在浏览器里试调参数、查看画面。这些操作无需 Agent 参与。
+2. **借用风格。** 选「以该风格继续创作」，把提示词发给 Agent。它可以参考配色、材质、字体、版式和运动节奏，用你的内容做一份新工程。
+3. **从模板接着做。** 选「使用该模板建立工程」，把包含固定版本链接的提示词发给 Agent，或在本地 Studio 的模板社区创建工程。从这个版本开始换文案、素材，再编辑和导出。
+
+想请 Agent 找风格时，可以让它先读 `mh skill --name mh-style`。它从推荐模板中挑选匹配的参考，先看预构建画面抽取的参考帧，需要弄清复杂效果时再读取相关源码。模板导入与风格参考使用 MotionHarness 账户。 [风格指南](products/cli/skills/mh-style/SKILL.md) · [模板导入与投稿命令](products/cli/skills/mh-author/hub.md)
+
+也可以从 Studio 首页的「投稿工作台」提交自己的 Standard 或 Pro 工程，附上许可和素材署名。审核通过后，其他人可以预览并下载可编辑的工程。付费模板是后续规划。
+
+## 审阅与后期
+
+- **云端审阅。** 登录后可以把工程上传到自己的云端空间，生成审阅链接给客户或同事看画面、提评论。回到本地运行 `mh cloud pull`，把评论带回 Studio 成为 AI 标记，继续改稿。 [云端审阅教程](https://motionharness.top/guide/#review)
+- **DaVinci Resolve。** 可选桥接组件支持在 macOS 上把 MotionHarness 动效发送到 DaVinci Resolve Studio。在 MotionHarness 修改后，可以按原规格更新已关联的剪辑素材。 [桥接安装与支持范围](packages/bridge/davinci/README.md)
+
+## 开源与贡献
+
+本仓库包含创作 SDK、本地 CLI 和 Studio、共享编辑内核、项目格式和可选的 DaVinci Resolve 桥接组件。Motion Hub 目录、账户和云端审阅由官方在线服务提供，本仓库包含对应的客户端功能。
+
+- 报告缺陷、提出功能建议前，可以先查找已有问题。报告时附上 MotionHarness 版本、系统、复现步骤、预期结果和实际结果。 [GitHub Issues](https://github.com/MotionHarness/motionharness/issues)
+- 贡献代码、测试或文档。 [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md)
+- 安全漏洞请按文档私下报告。 [安全策略](SECURITY.md)
+- 查看发布记录。 [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/MotionHarness/motionharness/releases)
 
 ## 许可
 
-- SDK 自有代码（`products/sdk`）采用 **MIT**（见 [products/sdk/LICENSE](products/sdk/LICENSE) 与 [licenses/MIT.txt](licenses/MIT.txt)）。
-- CLI、Studio、编辑内核及本仓库其他 MotionHarness 自有模块采用 **GPL-3.0-only**（见 [LICENSE](LICENSE) 与 [licenses/GPL-3.0-only.txt](licenses/GPL-3.0-only.txt)）。
-- `products/cli/release/media` 下的媒体工具重建配方沿用其限定范围的 **0BSD** 授权（见 [products/cli/release/media/LICENSE](products/cli/release/media/LICENSE)）。
-- 第三方依赖、字体、素材及改编组件保留各自原有许可；各模块的 `NOTICE`、`THIRD_PARTY_NOTICES.md`、`OPENFX_LICENSE`、`SHADCN_PROVENANCE.md` 及字体许可须完整保留。此前已按 Apache-2.0 发布版本的既有授权不受影响。
-
-完整授权范围与声明见 [NOTICE](NOTICE) 及各包根目录下的 `LICENSE` / `NOTICE`。
+- SDK 自有代码（`products/sdk`）采用 **MIT**。 [SDK 许可](products/sdk/LICENSE) · [MIT 全文](licenses/MIT.txt)
+- CLI、Studio、编辑内核及本仓库其他 MotionHarness 自有模块采用 **GPL-3.0-only**，另有明确许可的材料按其声明。 [仓库许可](LICENSE) · [GPL-3.0-only 全文](licenses/GPL-3.0-only.txt)
+- `products/cli/release/media` 下的独立媒体工具重建配方沿用限定范围的 **0BSD** 授权。 [重建配方许可](products/cli/release/media/LICENSE)
+- 第三方依赖、字体、素材及改编组件保留各自的许可和来源声明。此前按 Apache-2.0 发布版本的既有授权继续有效。 [许可范围、商标与第三方声明](NOTICE)
 
 ## 开发
 
-SDK 与 CLI 的 Node.js 最低版本为 22.15，仓库使用 pnpm 10.33.0。开发构建还需要 Rust，并执行 `rustup target add wasm32-unknown-unknown`，用于生成浏览器共享编辑内核。CLI 发行目标为 macOS（Apple Silicon 和 Intel）、Windows 10/11 x64 和 Ubuntu 24.04（x64 / Arm64）；浏览器优先使用 Chrome/Chromium，找不到时回退到 Microsoft Edge。Windows Rust 构建需要 Visual Studio C++ Build Tools 和 Windows SDK。
-
-开发过程产生的临时数据与日志统一写入 Git 忽略的 `.tmp/`。
-
-Standard 和 Pro 均支持导出 MP4（H.264、H.265）、ProRes MOV（422、422 HQ、4444、4444 XQ）、GIF 和动态 WebP（具体选项取决于 FFmpeg 实测可用的编码器；ProRes 需要 FFmpeg 7+）。macOS 和 Windows 发行包内置独立的 **GPL** FFmpeg／ffprobe（`GPL-2.0-or-later`，含 `libx264` 与 `libx265`），对应上游源码、许可和重建脚本随包保存在 `licenses/media`。Linux 使用系统工具，可用 `sudo apt install ffmpeg` 安装。各平台均可用 `MH_FFMPEG`／`MH_FFPROBE` 指定兼容的替代程序。
-
-单帧 PNG、APNG、PNG 序列（ZIP）和 48 kHz / 24 位立体声 WAV 混音不需要 FFmpeg。
+在公开仓库的根目录准备 Node.js 22.15+ 和 pnpm 10.33.0。构建原生 CLI 和 WASM 编辑内核需要 Rust 工具链，用 `rustup target add wasm32-unknown-unknown` 安装 WASM 目标。Windows 原生构建需要 Visual Studio C++ Build Tools 和 Windows SDK。Linux 原生构建需要 C/C++ 编译和链接工具。
 
 ```sh
+git clone https://github.com/MotionHarness/motionharness.git
+cd motionharness
 pnpm install --frozen-lockfile
 pnpm check:pr --dry-run
 pnpm check:pr
 ```
 
-- `pnpm build`：构建共享包、WASM 编辑内核和开发版原生 CLI。
-- `pnpm check:pr`：根据 Git 变更选择公开模块及必要依赖方，执行构建、类型检查和相关测试。`--dry-run` 查看计划，`--base <引用>` 指定比较起点。PR CI 使用同一个入口，范围与限制见[贡献指南](CONTRIBUTING.md)。
-- `pnpm check`：构建、类型检查、常规测试、独立 SDK 消费及发行规则检查。
-- `pnpm check --browser`：增加 React 创作、编辑、实时修改和 Checkpoint 浏览器验收。
-- `pnpm check --capture`：再运行真实 PNG/MP4 输出、取消和故障恢复验收。
-- `pnpm release:cli:npm --candidate --out .tmp/mh-candidate`：构建当前平台的 npm 安装候选，不自动发布。
+- `pnpm build` 构建共享包、WASM 编辑内核和开发版原生 CLI。
+- `pnpm check:pr` 按 Git 变更选择构建、类型检查与测试，与 PR CI 共用入口。用 `--dry-run` 查看计划，`--base <引用>` 指定比较起点。 [贡献检查说明](CONTRIBUTING.md#按变更范围验证)
+- `pnpm check` 运行全仓构建、类型检查、常规测试、独立 SDK 消费与发行规则检查。加 `--browser` 可验证浏览器创作、编辑、热更新和检查点。加 `--capture` 可验证实际 PNG 和 MP4 输出、取消和故障恢复。
+- `pnpm release:cli:npm --candidate --out .tmp/mh-candidate` 在本地组装当前平台的 npm 安装候选。
 
-构建图由 Turbo 管理。浏览器验收、原生构建和独立消费顺序执行，避免多个进程同时清理共享产物。`pnpm check --dry-run` 可查看执行计划。
+临时工程、日志和验收产物统一放在 Git 忽略的 `.tmp/` 中。Turbo 管理构建顺序，`pnpm check --dry-run` 可查看任务计划。
 
 ### 源码构建运行示例
 
 ```sh
 pnpm build
 products/cli/target/debug/MotionHarness new .tmp/demo --type pro --sdk "file:$(pwd)/products/sdk"
-products/cli/target/debug/MotionHarness open .tmp/demo
+products/cli/target/debug/MotionHarness open .tmp/demo --local-only
 ```
 
-原生 CLI 和浏览器验收脚本优先使用 `MH_BROWSER_PATH` 指定的可执行文件或 PATH 命令名；未设置时自动查找 Chrome/Chromium（macOS 查找系统和用户 Applications 目录，Windows 查找 `LOCALAPPDATA` 和 `Program Files`），都找不到时按相同顺序查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告实际使用的浏览器及其来源。无效的显式设置会直接报错，不会静默换用其他浏览器。
+上面的路径示例适用于 macOS 和 Linux。Windows 原生程序名为 `MotionHarness.exe`。可用 `MH_BROWSER_PATH` 指定浏览器的可执行文件或 PATH 中的命令名，运行 `mh doctor` 查看实际选用的浏览器。
 
-容器需允许浏览器创建本地 Unix socket 并正常启动；代理网络可通过标准 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（及小写形式）或 `CARGO_HTTP_PROXY` 配置，Turbo 会将它们透传给 Rust 构建。
-
-## 使用统计
-
-源码构建默认**不**采集或上传使用统计，仅当显式配置 `MH_TELEMETRY_ENDPOINT` 时生效。配置了统计服务的发行版本默认启用匿名使用统计，并在首次使用时告知。
-
-可随时通过 `mh telemetry disable` 或本地 Studio 的使用统计设置永久关闭，也可通过 `MH_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` 或 `MH_TELEMETRY_ENDPOINT=""` 按进程禁用。CLI 与 Studio 共用持久选择，关闭会停止采集和后续上传并清理未发送队列。具体字段、稳定随机安装 ID 与数据保存方式见[使用统计说明](docs/telemetry.md)。
+macOS 和 Windows 发行包自带独立的 FFmpeg 和 ffprobe（**GPL-2.0-or-later**，含 `libx264` 与 `libx265`）。对应源码、许可与重建脚本随包放在 `licenses/media` 下。Linux 使用系统 FFmpeg 和 ffprobe。各平台均可用 `MH_FFMPEG` 和 `MH_FFPROBE` 指定兼容程序。单帧 PNG、APNG、PNG 序列和 WAV 由 MotionHarness 直接写出。
 
 ## 模块
 
 | 位置 | 职责 |
 | --- | --- |
-| `products/sdk` | 公开 Standard 场景类型、Pro React 组件契约与统一秒制时间接口（MIT） |
-| `products/cli` | 原生 Rust CLI、本地 daemon、工程保存/历史/交付及导出（GPL-3.0-only） |
-| `packages/edit-kernel` | 共享 Rust 编辑与校验内核，同时编译到原生 CLI 与浏览器 WASM（GPL-3.0-only） |
-| `packages/core` | 实例数据、关键帧、迁移、帧准备、音频时间映射与资源生命周期 |
-| `packages/studio` | Studio 编辑器界面与共享模板社区视图 |
-| `packages/ui` | 共享 React UI 控件、明暗主题与玻璃/表面视觉系统 |
-| `packages/builder` | TSX/Vite 构建工具与浏览器声明发现 |
-| `packages/project-format` | 工作工程包格式、ZIP 路径安全与完整性校验 |
-| `packages/bridge/davinci` | 可选 DaVinci Resolve 桥接组件（`@motionharness/bridge-davinci`） |
-| `packages/renderer` | 独立维护的浏览器 Element Capture、Canvas/WebCodecs 导出与输出契约（当前原生 CLI 发行包排除该包） |
+| `products/sdk` | Standard 场景类型、Pro React 组件契约与秒制时间接口（MIT） |
+| `products/cli` | 原生 Rust CLI、本地宿主、工程与检查点管理、打包及导出 |
+| `packages/edit-kernel` | 原生 CLI 与浏览器 WASM 共用的 Rust 编辑和校验内核 |
+| `packages/core` | 实例求值、关键帧、迁移、帧准备、音频时间映射与资源生命周期 |
+| `packages/studio` | Studio 编辑器和共享模板浏览界面 |
+| `packages/ui` | 共享 React 控件、主题与界面样式 |
+| `packages/builder` | TSX/Vite 构建与浏览器组件声明发现 |
+| `packages/project-format` | 可编辑工程包格式与完整性校验 |
+| `packages/bridge/davinci` | 可选 DaVinci Resolve 桥接组件 |
+| `packages/renderer` | 独立于原生 CLI 维护的浏览器渲染器，使用 Element Capture、Canvas 和 WebCodecs |
 
-SDK、npm CLI、平台 CLI 包、Rust CLI 与 DaVinci 桥接组件保持统一的公开版本序列；内部工作区包不单独发布。正式版本通过 tag 触发各平台的原生构建，在同一个 Ubuntu 任务中验证各包可下载后再通过 OIDC 发布 CLI 入口，配置与续跑说明见 [发布 CI](docs/release-ci.md)。
+SDK、CLI、平台安装包和 DaVinci 桥接组件采用统一版本号。版本标签触发跨平台构建和 npm 发布。 [架构与概念](docs/ARCHITECTURE.md) · [声音与共享时间](docs/architecture/audio-and-time.md) · [发布 CI](docs/release-ci.md)
+
+## 使用统计
+
+配置了统计接收服务的发行版默认启用匿名使用统计，并在首次使用时说明。源码构建只有显式配置 `MH_TELEMETRY_ENDPOINT` 才启用统计。CLI 和本地 Studio 共用一项持久选择，可用 `mh telemetry disable` 或 Studio 设置关闭。单进程也可通过 `MH_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` 或 `MH_TELEMETRY_ENDPOINT=""` 禁用。 [采集字段与保存方式](docs/telemetry.md)
