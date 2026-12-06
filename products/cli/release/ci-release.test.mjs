@@ -387,7 +387,7 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.env.MH_RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
-  const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': '${{ needs.preflight.outputs.darwin-x64-runner }}', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
+  const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': 'macos-15-intel', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
   const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
   assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
   const buildSteps = workflow.jobs.build.steps;
@@ -398,15 +398,12 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
     assert.equal(build['runs-on'], '${{ matrix.runner }}');
     assert.equal(build['timeout-minutes'], 90);
     assert.deepEqual(build.strategy.matrix.include.find(item => item.platform === platform),
-      { platform, runner: runners[platform], target: targets[platform], 'node-arch': platform === 'darwin-x64' ? 'x64' : '' });
+      { platform, runner: runners[platform], target: targets[platform] });
     assert.equal(build.permissions?.['id-token'], undefined);
     assert.equal(publish.needs, 'build'); assert.equal(publish['runs-on'], 'ubuntu-24.04');
     assert.deepEqual(publish.strategy.matrix.platform, [platform]); assert.equal(publish.permissions['id-token'], 'write');
     assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-platform')));
   }
-  // The Intel runner remains the fallback whenever main has no audited x64 media to reuse.
-  assert.equal(workflow.jobs.preflight.outputs['darwin-x64-runner'], "${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15' || 'macos-15-intel' }}");
-  assert.equal(workflow.jobs.preflight.steps.find(step => step.id === 'darwin_x64_media').with['lookup-only'], true);
   const publish = workflow.jobs.publish;
   assert.deepEqual(publish.needs, platforms.map(id => `publish-${id}`));
   assert.deepEqual(publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), platforms);

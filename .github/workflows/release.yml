@@ -25,11 +25,6 @@ jobs:
   preflight:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs:
-      # Cross-compiling darwin-x64 on Apple Silicon is much faster than the Intel
-      # runner, but it cannot rebuild media. Use it only when the audited media
-      # cache from main exists; otherwise build natively on Intel.
-      darwin-x64-runner: ${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,16 +34,6 @@ jobs:
           node-version: '22.15.0'
       - name: Check tag and source versions
         run: node products/cli/release/ci-release.mjs check "$RELEASE_TAG"
-      - name: Look up audited darwin-x64 media
-        id: darwin_x64_media
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tmp/media-build/darwin-x64/result
-          key: media-darwin-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
-          lookup-only: true
-      - name: Report the darwin-x64 build runner
-        run: echo "darwin-x64 builds on ${{ steps.darwin_x64_media.outputs.cache-hit == 'true' && 'macos-15 (cross-compiled)' || 'macos-15-intel (media cache missing)' }}"
 
   # Reject type errors before starting expensive native builds.
   typecheck:
@@ -83,23 +68,19 @@ jobs:
           - platform: darwin-arm64
             runner: macos-15
             target: aarch64-apple-darwin
-            node-arch: ''
+          # Run the Intel binary's real Chrome launch checks on Intel macOS.
           - platform: darwin-x64
-            runner: ${{ needs.preflight.outputs.darwin-x64-runner }}
+            runner: macos-15-intel
             target: x86_64-apple-darwin
-            node-arch: x64
           - platform: win32-x64
             runner: windows-2022
             target: x86_64-pc-windows-msvc
-            node-arch: ''
           - platform: linux-x64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            node-arch: ''
           - platform: linux-arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            node-arch: ''
     defaults:
       run:
         shell: bash
@@ -107,15 +88,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Ensure Rosetta for x64 Node on Apple Silicon
-        if: runner.os == 'macOS' && runner.arch == 'ARM64' && matrix.node-arch == 'x64'
-        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
-          # darwin-x64 may run on Apple Silicon: x64 Node keeps every release
-          # script and audit on the x64 platform while rustc cross-compiles natively.
-          architecture: ${{ matrix.node-arch }}
       - name: Restore audited standalone media
         if: runner.os != 'Linux'
         id: media_cache
