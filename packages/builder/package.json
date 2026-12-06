@@ -40,7 +40,7 @@
     "vite": "8.2.2"
   },
   "devDependencies": {
-    "@types/node": "22.19.19",
+    "@types/node": "26.6.11",
     "@motionharness/studio": "workspace:*",
     "vitest": "4.1.11"
   },
