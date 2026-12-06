@@ -122,6 +122,35 @@
   transition: opacity .12s ease;
 }
 .hub-cover-video--ready { opacity: 1; }
+.hub-cover-dwell {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 2px;
+  background: #ffffff1f;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .18s ease;
+}
+.hub-cover-dwell--done { opacity: 0; }
+.hub-cover-dwell-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--hub-accent), var(--hub-accent-hot));
+  transform-origin: left center;
+  will-change: transform;
+  animation: mh-hub-dwell var(--hub-dwell-duration, 250ms) linear forwards;
+}
+@keyframes mh-hub-dwell {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-cover-dwell { display: none; }
+}
 .hub-card-body { display: flex; flex: 1; flex-direction: column; gap: 9px; min-width: 0; padding: 13px 14px 15px; border-top: 1px solid var(--hub-line); }
 .hub-card-title { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .hub-card-title > :is(h2, h3, strong) { min-width: 0; font-size: clamp(13px, 1.25vw, 16px); font-weight: 580; line-height: 1.45; overflow-wrap: anywhere; }

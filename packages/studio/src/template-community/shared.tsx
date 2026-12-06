@@ -2,7 +2,7 @@ import {ArrowRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from '
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {useCallback, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode} from 'react';
+import {useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
 import {templateLink} from './routes.js';
@@ -134,6 +134,8 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
   const {t, href} = useCommunity();
   const instanceId = useId();
   const previewVideoUrl = template.previewVideoUrl;
+  const [dwelling, setDwelling] = useState(false);
+  const [dwellRun, setDwellRun] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -172,6 +174,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     playStartedRef.current = false;
     hoverPreviewCoordinator.release(instanceId);
     teardownVideo();
+    setDwelling(false);
     setPlaying(false);
     setVideoReady(false);
   }, [clearTimer, instanceId, teardownVideo]);
@@ -186,17 +189,23 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     if (hoveringRef.current) return;
     hoveringRef.current = true;
     clearTimer();
+    setDwellRun(run => run + 1);
+    setDwelling(true);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      if (!hoveringRef.current || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) return;
+      if (!hoveringRef.current || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) {
+        stopPreview(true);
+        return;
+      }
       hoverPreviewCoordinator.activate(instanceId, stopFromCoordinator);
       sessionRef.current += 1;
       frameReadyRef.current = false;
       playStartedRef.current = false;
+      setDwelling(false);
       setVideoReady(false);
       setPlaying(true);
     }, HOVER_PREVIEW_DELAY_MS);
-  }, [clearTimer, failedUrl, instanceId, previewVideoUrl, stopFromCoordinator]);
+  }, [clearTimer, failedUrl, instanceId, previewVideoUrl, stopFromCoordinator, stopPreview]);
 
   const onTouchStart = useCallback(() => {
     touchRef.current = true;
@@ -212,7 +221,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     }
   }, [stopPreview]);
 
-  const onPointerEnter = useCallback((event: PointerEvent<HTMLAnchorElement>) => {
+  const onCoverPointerEnter = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       touchRef.current = true;
       stopPreview(true);
@@ -226,14 +235,30 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     schedulePreview();
   }, [schedulePreview, stopPreview]);
 
-  const onMouseEnter = useCallback(() => {
+  const onCoverMouseEnter = useCallback(() => {
     if (touchRef.current) return;
     schedulePreview();
   }, [schedulePreview]);
 
-  const onLeave = useCallback(() => {
+  const onCoverLeave = useCallback(() => {
     stopPreview(true);
   }, [stopPreview]);
+
+  useEffect(() => {
+    if (!dwelling || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      if (document.hidden) stopPreview(true);
+    };
+    const onBlur = () => {
+      stopPreview(true);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [dwelling, stopPreview]);
 
   useEffect(() => {
     if (!playing || !previewVideoUrl) return;
@@ -296,6 +321,9 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     stopPreview(false);
   };
 
+  const hoverState = videoReady ? 'playing' : playing ? 'loading' : dwelling ? 'dwelling' : undefined;
+  const showDwellBar = Boolean(previewVideoUrl) && (dwelling || playing);
+
   return <CornerFrame asChild tone="neutral">
     <article className="hub-template-tile">
       <a
@@ -303,12 +331,15 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
         href={href(templateLink(template.id, template.versionNumber))}
         onTouchStart={onTouchStart}
         onPointerDown={onPointerDown}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onLeave}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onLeave}
       >
-        <div className="hub-cover" data-hover-preview={videoReady ? 'playing' : undefined}>
+        <div
+          className="hub-cover"
+          data-hover-preview={hoverState}
+          onPointerEnter={onCoverPointerEnter}
+          onPointerLeave={onCoverLeave}
+          onMouseEnter={onCoverMouseEnter}
+          onMouseLeave={onCoverLeave}
+        >
           <img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/>
           {playing && previewVideoUrl && (
             <video
@@ -329,6 +360,17 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
               onPlaying={markPlaying}
               onError={handleVideoError}
             />
+          )}
+          {showDwellBar && (
+            <span
+              key={dwellRun}
+              className={videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
+              data-state={videoReady ? 'done' : playing ? 'waiting' : 'dwelling'}
+              style={{'--hub-dwell-duration': `${HOVER_PREVIEW_DELAY_MS}ms`} as CSSProperties}
+              aria-hidden="true"
+            >
+              <span className="hub-cover-dwell-fill"/>
+            </span>
           )}
           {template.featured && <span className="hub-featured-badge"><Sparkles size={11} aria-hidden="true"/>{t('精选')}</span>}
         </div>
