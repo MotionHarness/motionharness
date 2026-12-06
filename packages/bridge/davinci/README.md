@@ -131,3 +131,7 @@ macOS 原生构建使用 `node packages/bridge/davinci/native/build.mjs`，生�
 ## License / 许可
 
 `@motionharness/bridge-davinci` 的自有代码采用 **GPL-3.0-only**（见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）。OpenFX 1.4 头文件许可见 [OPENFX_LICENSE](OPENFX_LICENSE)，打包的第三方依赖声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+### 商标声明
+
+DaVinci Resolve 和 Blackmagic Design 是 Blackmagic Design Pty. Ltd. 的注册商标；OpenFX 是 Academy Software Foundation / OpenFX Association 的商标；Apple 和 ProRes 是 Apple Inc. 的商标。MotionHarness 是独立开源项目，与上述商标持有人无隶属、赞助或官方背书关系。

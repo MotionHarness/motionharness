@@ -6,7 +6,7 @@ MotionHarness 面向视频后期与 AI 辅助动效创作：Standard 默认用�
 
 [架构与概念](docs/ARCHITECTURE.md) · [声音与共享时间](docs/architecture/audio-and-time.md) · [创作语义](docs/architecture/authoring-semantics.md) · [mh-author Skill](products/cli/skills/mh-author/SKILL.md)
 
-参与开发请阅读[贡献指南](CONTRIBUTING.md)。缺陷和改进建议使用仓库的 Issue 表单，安全问题按[私下报告说明](SECURITY.md)处理。
+参与开发请阅读[贡献指南](CONTRIBUTING.md)与[行为准则](CODE_OF_CONDUCT.md)。版本变更见[更新日志](CHANGELOG.md)，缺陷和改进建议使用仓库的 Issue 表单，安全问题按[私下报告说明](SECURITY.md)处理。
 
 ## 快速开始
 

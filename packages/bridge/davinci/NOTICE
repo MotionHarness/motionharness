@@ -12,3 +12,12 @@ retain their own licenses.
 
 The native bridge is built against OpenFX 1.4 headers. Their original copyright
 and BSD license are included in OPENFX_LICENSE.
+
+Trademarks (GPL-3.0-only Section 7(e)):
+This license does not grant permission to use MotionHarness trade names,
+trademarks, or logos except for reasonable and customary attribution.
+DaVinci Resolve and Blackmagic Design are registered trademarks of Blackmagic
+Design Pty. Ltd. OpenFX is a trademark of the Academy Software Foundation /
+OpenFX Association. Apple and ProRes are trademarks of Apple Inc. MotionHarness
+is an independent open-source project and is not affiliated with, endorsed by,
+or sponsored by any of these trademark owners.

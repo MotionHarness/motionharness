@@ -404,10 +404,8 @@ cloud products can supply their own outer UI while retaining the same editing
 rules and Studio implementation.
 
 Authored React, custom controls and thumbnails currently execute in the browser
-document supplied to the build loader. This refactor does not implement the
-separate authored-code isolation or browser-export executor planned in the
-internal Web product design (`docs/design/web-agent-studio.md` in the
-development repository; not part of the public source).
+document supplied to the build loader, without separate authored-code isolation
+or a standalone browser-export executor.
 
 Verification: `pnpm check --capture` includes the embedded-workbench browser
 journey in addition to local editing, source updates, history and export checks.

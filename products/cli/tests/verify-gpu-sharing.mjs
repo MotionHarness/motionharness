@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
 const root=resolve(process.argv[2]);await mkdir(root,{recursive:true});const out=join(root,'bundle');
-const report={capability:'F02',scope:'shared Scene GPU device, texture chaining and lifecycle',status:'running',steps:[]};let browser,server;
+const report={capability:'gpu-sharing',scope:'shared Scene GPU device, texture chaining and lifecycle',status:'running',steps:[]};let browser,server;
 try{
  await build({configFile:false,logLevel:'error',build:{outDir:out,emptyOutDir:true,minify:false,rollupOptions:{input:resolve('products/cli/tests/fixtures/composition-gpu.tsx'),output:{entryFileNames:'gpu.js'}}}});
  server=createServer(async(req,res)=>{try{if(req.url==='/'){res.writeHead(200,{'Content-Type':'text/html'});res.end('<body><div id="one"></div><div id="two" style="margin-top:20px"></div><script type="module" src="/gpu.js"></script>');}else if(req.url==='/gpu.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(await readFile(join(out,'gpu.js')));}else{res.writeHead(404);res.end();}}catch{res.writeHead(500);res.end();}});

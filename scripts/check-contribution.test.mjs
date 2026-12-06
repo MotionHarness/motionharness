@@ -66,7 +66,7 @@ test('UI changes select transitive consumers and public build prerequisites', ()
   assert(!result.selectedPackages.includes(sdk));
   assert(result.buildPackages.includes(sdk));
   assert(result.buildPackages.includes(bridge));
-  assert(!JSON.stringify(result.commands).includes('@motionharness/website'));
+  assert(!JSON.stringify(result.commands).includes('@motionharness/external-app'));
   assert(!result.commands.some(command => command.id === 'package:sdk'));
 });
 
@@ -75,13 +75,13 @@ test('graph reads manifest development and peer dependencies and ignores non-mem
   write(directory, 'package.json', readFileSync(join(root, 'package.json')));
   for (const path of members) {
     const manifest = readJson(join(root, path, 'package.json'));
-    if (manifest.name === bridge) manifest.peerDependencies = { '@motionharness/ui': 'workspace:*', '@motionharness/website': 'workspace:*' };
+    if (manifest.name === bridge) manifest.peerDependencies = { '@motionharness/ui': 'workspace:*', '@motionharness/external-app': 'workspace:*' };
     write(directory, `${path}/package.json`, JSON.stringify(manifest));
   }
   const result = createContributionPlan({ root: directory, changedFiles: ['packages/ui/src/changed.js'] });
   assert(result.selectedPackages.includes(bridge));
   assert(result.selectedPackages.includes('@motionharness/builder'), 'builder consumes studio through devDependencies');
-  assert(!result.buildPackages.includes('@motionharness/website'));
+  assert(!result.buildPackages.includes('@motionharness/external-app'));
 });
 
 test('Rust and optional bridge inputs reach the native CLI explicitly', () => {

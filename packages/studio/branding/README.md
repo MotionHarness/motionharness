@@ -12,7 +12,8 @@ node packages/studio/scripts/build-brand.mjs --check
 `symbol.svg` is MotionHarness's vector symbol. `wordmark-data.json` stores the
 geometric Latin wordmark outlines, placement and animation guides.
 `wordmark-chinese.json` stores the two outlined characters used in the brand
-artwork. See the font attribution below.
+artwork. `motion-hub-wordmark.svg` is the vector wordmark for Motion Hub. See
+the font attribution and trademark notice below.
 
 The four WebP texture files are the exact downsampled image bytes previously
 embedded in Studio CSS. They originate from generated texture assets for the
@@ -32,3 +33,11 @@ OPPO's [official font page](https://www.coloros.com/article/A00000074/)
 permits personal and commercial use and specifies restrictions on modifying,
 selling and redistributing the font. Obtain the font from that page if new
 lettering needs to be rendered. Preserve this attribution with the artwork.
+
+## Trademarks (GPL-3.0-only Section 7(e))
+
+The MotionHarness and Motion Hub names, logos, and brand artwork in this
+directory (`symbol.svg`, `wordmark-data.json`, `wordmark-chinese.json`,
+`motion-hub-wordmark.svg`, and the fixed OPPO Sans 4.0 letterform outlines) are
+not granted for trademark or endorsement use under the repository's code
+licenses, except as needed for reasonable and customary factual attribution.

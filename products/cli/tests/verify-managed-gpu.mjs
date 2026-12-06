@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright-core';
 const root=resolve(process.argv[2]);await mkdir(root,{recursive:true});const project=join(root,'project');
-let browser,page,session;const report={capability:'F02-export',scope:'managed GPU source, rendering and portability; new UI deferred',status:'running',steps:[],errors:[]};
+let browser,page,session;const report={capability:'managed-gpu-export',scope:'managed GPU source, rendering and portability; new UI deferred',status:'running',steps:[],errors:[]};
 const {command,run,prepareProject,until,launch: start,stop}=createVerifier();
 async function launch(directory){session=await start(directory);}
 try{

@@ -1,9 +1,8 @@
 /**
  * Shared community remote-config contract (schemaVersion 1). Pure module with
- * no browser or server dependencies: Studio and the maintenance scripts under
- * scripts/community/ validate configs with the exact same rules. Keep this
- * module free of imports so scripts can transpile it standalone with esbuild.
- * See docs/COMMUNITY_REMOTE_CONFIG_PLAN.md §4.
+ * no browser or server dependencies so Studio and external config publishers
+ * validate configs with the exact same rules. Keep this module free of imports
+ * so standalone tooling can transpile it directly with esbuild.
  */
 export interface CommunityQr{
  imagePath:string;

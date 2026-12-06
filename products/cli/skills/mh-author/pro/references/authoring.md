@@ -94,8 +94,8 @@ may render that composer, within the same MotionHarness frame barrier.
 
 Set shader uniform values with current props or actual material refs. Do not
 mutate a memoized uniforms props object and assume React detects its changes.
-The Green Lantern example demonstrates both JSX animation and deterministic
-instanced particles, plus a shader shield and standard bloom.
+You can combine JSX animation, deterministic instanced particles, custom shader
+materials, and standard post-processing bloom in the same scene.
 
 The first integration does not supply model-original import, video/GIF textures,
 physics, R3F pointer/raycast events, WebXR or Studio 3D manipulation handles.
@@ -798,8 +798,9 @@ project time, sRGB color space and an opaque snapshot version. Draw callback tim
 remains instance-local. The canvas is borrowed for that callback only: do not retain
 it for later frames or release it yourself. Runtime releases it after drawing and
 cancels obsolete work. For WebGL, upload the CanvasImageSource with your intended
-alpha convention; the raw context uses a premultiplied drawing buffer. Shared GPU
-resources/effect chaining are separate F02 work.
+alpha convention; the raw context uses a premultiplied drawing buffer. For
+shared GPU resources and multi-pass effect chaining, use `GpuCanvas` (see
+“Managed GPU effects and shared outputs” below).
 
 Stable draw callbacks refresh when source data changes even at a paused time.
 Generic asynchronous `useFrame` work is awaited conservatively; an optional third

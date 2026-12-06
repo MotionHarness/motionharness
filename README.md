@@ -102,6 +102,7 @@ The SDK, npm CLI, platform CLI packages, Rust CLI, and DaVinci bridge share one 
 
 ## Contributing & Security
 
-- Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before participating or opening a pull request.
 - Report bugs and feature requests using the repository's GitHub Issue forms.
 - Report security vulnerabilities privately following [SECURITY.md](SECURITY.md).
+- Release history is tracked in [CHANGELOG.md](CHANGELOG.md).
