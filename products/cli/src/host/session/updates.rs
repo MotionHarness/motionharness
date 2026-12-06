@@ -236,17 +236,22 @@ impl Session {
         for entry in build["assets"].as_array().context("Invalid build assets")? {
             let path = entry["file"].as_str().context("Invalid build asset path")?;
             workspace::relative_path(path)?;
-            let bytes = fs::read(directory.join(path))?;
-            self.validate_original(&bytes).await?;
-            let reference = self.assets.lock().await.import(
-                &bytes,
-                entry["reference"]["name"]
-                    .as_str()
-                    .context("Invalid asset name")?,
-            )?;
+            let path = directory.join(path);
+            let file = path.clone();
+            let (file, size, media, hash) = self.jobs.spawn_blocking(move || {
+                let mut file = fs::File::open(file)?;
+                let size = file.metadata()?.len();
+                let hash = files::hash_reader(&mut file)?;
+                let media = crate::host::assets::Media::from_file(&mut file)?;
+                Ok::<_, anyhow::Error>((file, size, media, hash))
+            }).await??;
+            let name = domain::string(&entry["reference"]["name"])?;
+            let reference = crate::host::assets::reference(name, media.kind, &hash);
             if reference["$asset"] != entry["reference"]["$asset"] {
                 bail!("Build asset identity differs");
             }
+            self.validate_original_file(&path, media, &hash).await?;
+            self.store_original(&reference, media, size, file).await?;
             source_assets.push(reference);
         }
         let mut state = json!({"projectType":project_type,"schema":schema,"buildId":build["buildId"],"styles":build["styles"],"hostStyles":build["hostStyles"],"sourceAssets":source_assets,"generation":generation,"sourceRevision":epoch,"sourceHash":snapshot.hash,"recovered":false});
@@ -364,7 +369,7 @@ impl Session {
                     &candidate.state["schema"],
                     candidate.state["sourceAssets"].as_array().unwrap(),
                 )? {
-                    assets.read(&reference)?;
+                    assets.verify(&reference)?;
                 }
             }
             let validated = match self

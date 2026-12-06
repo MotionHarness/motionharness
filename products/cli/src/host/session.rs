@@ -37,7 +37,7 @@ use super::{
 };
 use anyhow::{bail, Context, Result};
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     extract::Request,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -289,7 +289,8 @@ pub struct Session {
     builds: RwLock<HashMap<String, PathBuf>>,
     build_clients: Mutex<HashMap<String, (u64, HashSet<String>)>>,
     candidates: RwLock<HashMap<String, Value>>,
-    assets: Mutex<Assets>,
+    assets: Arc<Mutex<Assets>>,
+    browser_originals: std::sync::Mutex<HashMap<uuid::Uuid, assets::BrowserOriginal>>,
     decoded: Mutex<HashSet<String>>,
     active: RwLock<Option<Active>>,
     audio_layout: RwLock<Option<Value>>,
@@ -383,7 +384,8 @@ impl Session {
             builds: RwLock::new(HashMap::new()),
             build_clients: Mutex::new(HashMap::new()),
             candidates: RwLock::new(HashMap::new()),
-            assets: Mutex::new(assets),
+            assets: Arc::new(Mutex::new(assets)),
+            browser_originals: std::sync::Mutex::new(HashMap::new()),
             decoded: Mutex::new(HashSet::new()),
             active: RwLock::new(None),
             audio_layout: RwLock::new(audio_layout),
@@ -727,14 +729,7 @@ impl Session {
     }
 
     async fn original_asset(&self, hash: &str) -> Result<Response> {
-        let (bytes, mime) = self.assets.lock().await.read_hash(hash)?;
-        let mut response = content(mime, bytes);
-        response.headers_mut().insert("x-content-type-options", "nosniff".parse()?);
-        response.headers_mut().insert("content-security-policy", "sandbox".parse()?);
-        if mime == "application/octet-stream" {
-            response.headers_mut().insert(header::CONTENT_DISPOSITION, "attachment".parse()?);
-        }
-        Ok(response)
+        Ok(assets::file_response(self.open_original(hash).await?))
     }
 
     fn is_publication_preview(&self) -> bool {
@@ -868,6 +863,12 @@ impl Session {
                     "text/javascript",
                     tokio::fs::read(self.runtime.join("node/browser-assets.mjs")).await?,
                 ));
+            }
+            if let Some(id) = path.strip_prefix("/api/browser-original/") {
+                let id = uuid::Uuid::parse_str(id)?;
+                let original = self.browser_originals.lock().unwrap().get(&id).cloned()
+                    .context("Original validation has ended")?;
+                return original.response().await;
             }
             if path == "/api/image-tools" {
                 return Ok(content(
@@ -1050,14 +1051,9 @@ impl Session {
                 if query.get("metadata").is_some_and(|value| value == "true") {
                     return Ok(Json(self.assets.lock().await.info(query.get("hash").context("Asset hash required")?)?).into_response());
                 }
-                let (bytes, _) = self
-                    .assets
-                    .lock()
-                    .await
-                    .read_hash(query.get("hash").context("Asset hash required")?)?;
                 return Ok(Json(
-                    self.inspect_original(
-                        &bytes,
+                    self.inspect_stored_original(
+                        query.get("hash").context("Asset hash required")?,
                         query.get("thumbnail").is_some_and(|value| value == "true"),
                         query.get("thumbnailFit").is_some_and(|value| value == "source"),
                     )
@@ -1086,7 +1082,7 @@ impl Session {
                 .await?;
                 return Ok(Json(
                     self.inspect_original(
-                        &bytes,
+                        Bytes::from(bytes),
                         query.get("thumbnail").is_some_and(|value| value == "true"),
                         query.get("thumbnailFit").is_some_and(|value| value == "source"),
                     )
@@ -1099,11 +1095,16 @@ impl Session {
             }
         }
         if method == "POST" {
-            let bytes = tokio::select! {
-                result=to_bytes(request.into_body(),if matches!(path,"/api/markers"|"/api/batch"){96*1024*1024}else{32*1024*1024})=>result?,
-                _=self.cancel.cancelled()=>bail!("Session is closing"),
+            let (mut input, upload): (Value, _) = if assets::UPLOAD_ROUTES.contains(&path) && assets::is_multipart(&request) {
+                let (input, file) = assets::read_upload(request, self.scratch.path(), &self.cancel).await?;
+                (input, Some(file))
+            } else {
+                let bytes = tokio::select! {
+                    result=to_bytes(request.into_body(),if matches!(path,"/api/markers"|"/api/batch"){96*1024*1024}else{32*1024*1024})=>result?,
+                    _=self.cancel.cancelled()=>bail!("Session is closing"),
+                };
+                (serde_json::from_slice(&bytes)?, None)
             };
-            let mut input: Value = serde_json::from_slice(&bytes)?;
             domain::normalize_numbers(&mut input);
             if input.get("handoff").is_some() && (path != "/api/markers" || input["operation"] != "complete")
                 || path == "/api/batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item.get("handoff").is_some())) {
@@ -1176,7 +1177,8 @@ impl Session {
                     let (bytes, _) = assets.read(&reference)?;
                     (reference, bytes)
                 };
-                self.validate_original(&bytes).await?;
+                let bytes = Bytes::from(bytes);
+                self.validate_original(bytes.clone()).await?;
                 let active = self
                     .active
                     .read()
@@ -1401,7 +1403,7 @@ impl Session {
                             | "assets/library-replace"
                             | "assets/device/use"
                     ) {
-                        let (next, reference) = self.asset_edit(&active, operation, &input).await?;
+                        let (next, reference) = self.asset_edit(&active, operation, &input, upload).await?;
                         imported = reference;
                         next
                     } else {

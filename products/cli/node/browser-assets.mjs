@@ -1,24 +1,31 @@
 // Browser-only original validation and derived previews; called by the Rust host.
-export async function inspectOriginal({base64,kind,mime,imageTools,audioTools,thumbnail=false,thumbnailFit="contain"}) {
-      const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0)),tools=await import(imageTools);
-      if(mime==='image/svg+xml')tools.validateStaticSvg(bytes.buffer);
+async function readOriginal(source, signal) {
+  const response = await fetch(source, {signal});
+  if (!response.ok) throw new Error('Cannot read original for validation');
+  return response.arrayBuffer();
+}
+
+export async function inspectOriginal({source:original,kind,mime,imageTools,audioTools,thumbnail=false,thumbnailFit="contain"}) {
+      const signal=AbortSignal.timeout(15000);
       let url,video,image,face,timer;
       const work=(async()=>{
+        const bytes=await readOriginal(original,signal),tools=await import(imageTools);
+        if(mime==='image/svg+xml')tools.validateStaticSvg(bytes);
         const result={kind,mime,bytes:bytes.byteLength};let source;
         if(kind==='audio'){
-          const media=await import(audioTools),streams=await media.inspectAudioOriginal(bytes.buffer);
-          const decoded=await media.decodeAudioOriginal(bytes.buffer);
+          const media=await import(audioTools),streams=await media.inspectAudioOriginal(bytes);
+          const decoded=await media.decodeAudioOriginal(bytes,0,signal);
           Object.assign(result,{duration:decoded.duration,channels:streams[0].channels,sampleRate:streams[0].sampleRate,codec:streams[0].codec,streams});
           const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;const ctx=canvas.getContext('2d');ctx.fillStyle='#363d48';const samples=decoded.getChannelData(0);for(let x=0;x<256;x++){const a=Math.floor(x*samples.length/256),b=Math.floor((x+1)*samples.length/256);let peak=0;for(let n=a;n<b;n++)peak=Math.max(peak,Math.abs(samples[n]));ctx.fillRect(x,48-peak*44,1,Math.max(1,peak*88));}result.thumbnail=canvas.toDataURL('image/png').split(',')[1];
         }else if(kind==='font'){
-          face=new FontFace('mh-library-preview',bytes.buffer);await face.load();document.fonts.add(face);await document.fonts.ready;
+          face=new FontFace('mh-library-preview',bytes);await face.load();document.fonts.add(face);await document.fonts.ready;
         }else{
-          const blob=mime==='image/gif'?await tools.staticGifBlob(bytes.buffer,new AbortController().signal):new Blob([bytes],{type:mime});url=URL.createObjectURL(blob);
+          const blob=mime==='image/gif'?await tools.staticGifBlob(bytes,signal):new Blob([bytes],{type:mime});url=URL.createObjectURL(blob);
           if(kind==='video'){
             video=document.createElement('video');video.muted=true;video.preload='auto';video.style.cssText='position:fixed;left:0;top:0;width:128px;height:96px';document.body.append(video);
             await new Promise((resolve,reject)=>{let loaded=false,presented=false;const done=()=>{if(loaded&&presented)resolve();};video.requestVideoFrameCallback(()=>{presented=true;done();});video.onloadeddata=()=>{loaded=true;done();};video.onerror=()=>reject(new Error('Video cannot be decoded'));video.src=url;video.load();});
             video.pause();Object.assign(result,{width:video.videoWidth,height:video.videoHeight,duration:video.duration});
-            if(audioTools)result.streams=await(await import(audioTools)).inspectAudioOriginal(bytes.buffer);source=video;
+            if(audioTools)result.streams=await(await import(audioTools)).inspectAudioOriginal(bytes);source=video;
           }else{image=new Image();image.src=url;await image.decode();Object.assign(result,{width:image.naturalWidth,height:image.naturalHeight,...(mime==='image/gif'?{presentation:thumbnail?'static-first-frame':'mh-time'}:{})});source=image;}
         }
         if(thumbnail&&kind!=='audio'){
@@ -38,17 +45,32 @@ export async function inspectOriginal({base64,kind,mime,imageTools,audioTools,th
 
 }
 
-export async function validateOriginal({base64,kind,mime,imageTools,audioTools}) {
-        const bytes = Uint8Array.from(atob(base64), value => value.charCodeAt(0));
-        if (mime === 'image/svg+xml') (await import(imageTools)).validateStaticSvg(bytes.buffer);
-        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        let timer, image, video;
-        try {
-          const work = kind === 'audio' ? (await import(audioTools)).decodeAudioOriginal(bytes.buffer) : kind === 'font' ? new FontFace('mh-original-check', bytes.buffer).load()
-            : kind === 'video' ? new Promise((resolve, reject) => { video = document.createElement('video'); video.muted = true; video.preload = 'auto'; video.onloadeddata = () => video.videoWidth > 0 ? resolve() : reject(new Error('Original has no video frames')); video.onerror = () => reject(new Error('Video original cannot be decoded')); video.src = url; video.load(); })
-            : (image = new Image(), image.src = url, image.decode());
-          await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Original decoding timed out')), 10000); })]);
-        } finally { clearTimeout(timer); if (image) image.src = ''; if (video) { video.pause(); video.removeAttribute('src'); video.load(); } URL.revokeObjectURL(url); }
-
+export async function validateOriginal({source,kind,mime,imageTools,audioTools}) {
+  const signal=AbortSignal.timeout(10000);
+  let timer, image, video;
+  try {
+    const work = (async () => {
+      if (kind === 'audio' || kind === 'font' || mime === 'image/svg+xml') {
+        const bytes = await readOriginal(source,signal);
+        if (kind === 'audio') return (await import(audioTools)).decodeAudioOriginal(bytes,0,signal);
+        if (kind === 'font') return new FontFace('mh-original-check',bytes).load();
+        (await import(imageTools)).validateStaticSvg(bytes);
+      }
+      signal.throwIfAborted();
+      if (kind === 'video') return new Promise((resolve, reject) => {
+        video = document.createElement('video'); video.muted = true; video.preload = 'auto';
+        video.onloadeddata = () => video.videoWidth > 0 ? resolve() : reject(new Error('Original has no video frames'));
+        video.onerror = () => reject(new Error('Video original cannot be decoded'));
+        video.src = source; video.load();
+      });
+      image = new Image(); image.src = source;
+      return image.decode();
+    })();
+    await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Original decoding timed out')), 10000); })]);
+  } finally {
+    clearTimeout(timer);
+    if (image) image.src = '';
+    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+  }
   return true;
 }

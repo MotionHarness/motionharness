@@ -253,6 +253,17 @@ pub(crate) fn background_session(root: &Path) -> Result<Value> {
     open_project(root, false, false, false, false, None)
 }
 pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Result<Value> {
+    let preview_count = if route == "preview/capture" { body.as_ref().and_then(|body| body["times"].as_array()).map_or(0, Vec::len).min(32) } else { 0 };
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(180 + preview_count as u64 * 45));
+    let request = project_http(agent, session, route, body.is_some())?;
+    let response = match body {
+        Some(body) => request.set("Content-Type", "application/json").send_string(&serde_json::to_string(&body)?),
+        None => request.call(),
+    };
+    project_response(session, response)
+}
+
+fn project_http(agent: ureq::AgentBuilder, session: &Value, route: &str, post: bool) -> Result<ureq::Request> {
     let address = session["url"].as_str().context("Invalid project session")?;
     let url = url::Url::parse(address)?;
     if url.scheme() != "http"
@@ -267,23 +278,16 @@ pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Res
         .as_str()
         .filter(|path| path.starts_with('/'))
         .context("Invalid session API")?;
-    let preview_count = if route == "preview/capture" { body.as_ref().and_then(|body| body["times"].as_array()).map_or(0, Vec::len).min(32) } else { 0 };
-    let request = ureq::AgentBuilder::new()
+    Ok(agent
         .redirects(0)
-        .timeout(Duration::from_secs(180 + preview_count as u64 * 45))
         .build()
         .request(
-            if body.is_some() { "POST" } else { "GET" },
+            if post { "POST" } else { "GET" },
             &format!("{address}{api}/{route}"),
-        ).set("X-MH-Source", "cli").set("X-MH-Operation", &crate::telemetry::operation_id().to_string());
-    let response = match body {
-        Some(body) => request
-            .set("Content-Type", "application/json")
-            .set("X-MH-Source", "cli")
-            .set("X-MH-Operation", &crate::telemetry::operation_id().to_string())
-            .send_string(&serde_json::to_string(&body)?),
-        None => request.call(),
-    };
+        ).set("X-MH-Source", "cli").set("X-MH-Operation", &crate::telemetry::operation_id().to_string()))
+}
+
+fn project_response(session: &Value, response: std::result::Result<ureq::Response, ureq::Error>) -> Result<Value> {
     let (ok, response) = match response {
         Ok(response) => (true, response),
         Err(ureq::Error::Status(_, response)) => (false, response),
@@ -487,12 +491,12 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
     }
     if command == "asset" {
         let path = absolute(argument(args, 2)?)?;
-        return mutate(
+        return upload_original(
             &session,
             &state,
             "assets/replace",
-            json!({"instanceId":argument(args,0)?,"parameter":argument(args,1)?,"name":path,"base64":base64::engine::general_purpose::STANDARD.encode(fs::read(&path)?)}),
-            json!({}),
+            &path,
+            json!({"instanceId":argument(args,0)?,"parameter":argument(args,1)?}),
         );
     }
     if command == "render-status" {
@@ -742,19 +746,53 @@ fn mutate(
     state: &Value,
     route: &str,
     mut input: Value,
-    mut details: Value,
+    details: Value,
 ) -> Result<()> {
+    versioned_input(state, &mut input)?;
+    mutation_receipt(project_request(session, route, Some(input))?, details)
+}
+
+fn versioned_input(state: &Value, input: &mut Value) -> Result<()> {
     super::domain::object(&input)?;
     input["origin"] = json!("agent");
     input["expectedRevision"] = state["document"]["revision"].clone();
     input["expectedBuildId"] = state["buildId"].clone();
-    let result = project_request(session, route, Some(input))?;
+    Ok(())
+}
+
+fn mutation_receipt(result: Value, mut details: Value) -> Result<()> {
     details.as_object_mut().unwrap().extend(serde_json::from_value::<serde_json::Map<String,Value>>(json!({"applied":true,"saved":true,"displayed":result["displayed"]["buildId"]==result["buildId"]&&result["displayed"]["revision"]==result["document"]["revision"],"revision":result["document"]["revision"],"buildId":result["buildId"]}))?);
     if let Some(imported) = result.get("imported") {
         details["reference"] = imported.clone();
     }
     if let Some(retiming) = result.get("retiming") { details["retiming"] = retiming.clone(); }
     output(&details)
+}
+
+fn upload_original(session: &Value, state: &Value, route: &str, path: &Path, mut input: Value) -> Result<()> {
+    let file = fs::File::open(path).with_context(|| format!("Open original {}", path.display()))?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        bail!("Choose a regular original file");
+    }
+    let size = metadata.len();
+    versioned_input(state, &mut input)?;
+    input["name"] = json!(path.file_name().and_then(|name| name.to_str()).context("Invalid original name")?);
+    let boundary = uuid::Uuid::new_v4().simple().to_string();
+    let prefix = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"original\"\r\nContent-Type: application/octet-stream\r\n\r\n", serde_json::to_string(&input)?);
+    let suffix = format!("\r\n--{boundary}--\r\n");
+    let length = prefix.len() as u64 + size + suffix.len() as u64;
+    let body = std::io::Cursor::new(prefix.into_bytes())
+        .chain(file.take(size))
+        .chain(std::io::Cursor::new(suffix.into_bytes()));
+    let agent = ureq::AgentBuilder::new().timeout_read(Duration::from_secs(180)).timeout_write(Duration::from_secs(180));
+    let response = project_http(agent, session, route, true)?
+        .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
+        .set("Content-Length", &length.to_string())
+        .send(body);
+    mutation_receipt(project_response(session, response)?, json!({}))?;
+    crate::telemetry::asset_input(path, size as usize);
+    Ok(())
 }
 
 fn asset_command(session: &Value, state: &Value, args: &[String]) -> Result<()> {
@@ -873,8 +911,7 @@ fn asset_command(session: &Value, state: &Value, args: &[String]) -> Result<()> 
         }
         "import" | "replace-file" => {
             let path = absolute(argument(args, if operation == "import" { 1 } else { 2 })?)?;
-            let bytes = fs::read(&path)?;
-            let mut input = json!({"name":path.file_name().and_then(|name|name.to_str()).context("Invalid original name")?,"base64":base64::engine::general_purpose::STANDARD.encode(&bytes)});
+            let mut input = json!({});
             let route = if operation == "import" {
                 if let Some(label) = args.get(2) {
                     input["label"] = json!(label);
@@ -886,9 +923,7 @@ fn asset_command(session: &Value, state: &Value, args: &[String]) -> Result<()> 
                 input["assetId"] = json!(hash);
                 "assets/library-replace"
             };
-            mutate(session, state, route, input, json!({}))?;
-            crate::telemetry::asset_input(&path, bytes.len());
-            Ok(())
+            upload_original(session, state, route, &path, input)
         }
         "rename" | "tags" => {
             let reference = known(argument(args, 1)?)?;

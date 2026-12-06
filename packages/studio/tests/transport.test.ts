@@ -44,6 +44,27 @@ it('tracks actual pending writes while reads/preferences leave save status alone
  let flushed=false;const drain=transport.flush().then(()=>{flushed=true;});expect(flushed).toBe(false);resolve(json({document:{revision:2}}));await write;await drain;expect(transport.read()).toMatchObject({phase:'saved',pending:0,savedRevision:2});
  const previous=transport.read();const poll=transport.request('state');await Promise.resolve();resolve(json({document:{revision:3}}));await poll;expect(transport.read()).toBe(previous);
 });
+it('sends the selected original with edit versions and cancels the transfer when Studio closes',async()=>{
+ const fetcher=vi.fn((_input:RequestInfo|URL,init?:RequestInit)=>new Promise<Response>((_,reject)=>{
+  const signal=init!.signal!;
+  if(signal.aborted){reject(signal.reason);return;}
+  signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+ }));
+ const transport=createStudioTransport('/api',fetcher);
+ const commands=createStudioCommands({transport,read:()=>({document:{revision:3},buildId:'preview'}),publish:async()=>{},locked:()=>false});
+ const file=new File(['original bytes'],'声音.wav',{type:'audio/wav'});
+ const upload=commands.mutate('assets/import',{name:file.name,file});
+ const cancelled=expect(upload).rejects.toMatchObject({name:'AbortError'});
+ await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledOnce());
+ const init=fetcher.mock.calls[0][1]!;
+ expect(init.method).toBe('POST');
+ expect(init.headers).toBeUndefined();
+ const body=init.body as FormData;
+ expect(body.get('file')).toBe(file);
+ expect(JSON.parse(body.get('metadata') as string)).toEqual({name:file.name,expectedRevision:3,expectedBuildId:'preview',origin:'studio'});
+ transport.close();
+ await cancelled;
+});
 it('never retries uncertain errors and a concurrent success cannot erase a failed write',async()=>{
  const resolvers:Array<(value:Response)=>void>=[];const fetcher=vi.fn((_input:RequestInfo|URL,_init?:RequestInit)=>new Promise<Response>(resolve=>resolvers.push(resolve)));const transport=createStudioTransport('/api',fetcher as typeof fetch);
  const a=transport.request('batch',{}),b=transport.request('settings',{});await Promise.resolve();const rejected=expect(a).rejects.toThrow(/changed/);resolvers[0](json({error:'Document changed'},409));await rejected;resolvers[1](json({document:{revision:3}}));await b;

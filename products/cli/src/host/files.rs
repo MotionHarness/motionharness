@@ -4,7 +4,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::Write,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 #[cfg(unix)]
@@ -12,6 +12,12 @@ use std::os::unix::fs::MetadataExt;
 
 pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+pub fn hash_reader(mut source: impl Read) -> io::Result<String> {
+    let mut digest = Sha256::new();
+    io::copy(&mut source, &mut digest)?;
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 /// ctime detects same-size writes whose mtime was restored; replacing an
@@ -80,13 +86,16 @@ pub fn atomic_write_in(path: &Path, bytes: &[u8], temporary_directory: &Path) ->
     fs::create_dir_all(temporary_directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(temporary_directory)?;
     temporary.write_all(bytes)?;
+    publish_file(temporary, path)
+}
+
+pub fn publish_file(temporary: tempfile::NamedTempFile, path: &Path) -> Result<()> {
     temporary.as_file().sync_all()?;
     #[cfg(unix)]
     temporary.persist(path)?;
     #[cfg(windows)]
     crate::platform::windows::replace_file(temporary.path(),path)?;
-    crate::platform::sync_directory(parent)?;
-    Ok(())
+    crate::platform::sync_directory(path.parent().context("Output must have a parent directory")?)
 }
 
 pub fn atomic_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
