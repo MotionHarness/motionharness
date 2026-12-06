@@ -31,7 +31,7 @@
 
 Today's state-of-the-art models can write excellent code and have a strong eye for motion graphics. **For 90% of motion work, you can do without a heavyweight traditional editor.**
 
-<img src="docs/readme/workflow.svg" width="640" alt="Illustrative division of work. Roughly 90% is agent draft work and the final 10% is yours to refine.">
+<img src="docs/readme/workflow.svg" width="640" alt="Illustrative workflow. An agent creates about 90% and you refine the final 10%.">
 
 Putting an agent inside a closed editor or a proprietary framework often backfires. Long API references and boilerplate burn tokens and slow generation. They also **clutter the context and can dull the model's visual judgment**. Starting from scratch every time means rebuilding the same tools, struggling to describe exactly where a shot needs a change, and losing track of what changed from one round to the next.
 
@@ -140,7 +140,7 @@ MotionHarness has two sides. Standard gives AI room to explore a look with minim
 
 Early on, we had the agent split every element in an animation into hundreds of layers with keyframes. The project ran slowly, and it cost a lot of tokens. We found that for 90% of the structural changes, it was quicker to ask the agent directly.
 
-Here's the workflow we recommend. Draft in Standard, click **PRO** in the Studio toolbar and draw a box around the elements you want to fine-tune, then send the generated prompt to your agent. The agent creates a separate Pro project and exposes keyframes and parameters for just the elements you selected. Your original Standard project stays intact.
+Here's the workflow we recommend. Make the first version in Standard, click **PRO** in the Studio toolbar and draw a box around the elements you want to fine-tune, then send the generated prompt to your agent. The agent creates a separate Pro project and exposes keyframes and parameters for just the elements you selected. Your original Standard project stays intact.
 
 ### Source code and parameters stay separate
 
