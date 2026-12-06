@@ -20,7 +20,7 @@ auth = []
 [dependencies]
 mh-edit-kernel = { path = "../../packages/edit-kernel" }
 anyhow = "1"
-cap-std = "3"
+cap-std = "4"
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
