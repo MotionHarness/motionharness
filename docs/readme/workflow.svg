@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="120" viewBox="0 0 640 120" role="img" aria-labelledby="title">
+  <title id="title">Illustrative workflow: 90% agent draft, 10% your refinements</title>
+  <rect x="0.5" y="0.5" width="639" height="119" rx="8" fill="#151619" stroke="#303136"/>
+  <g font-family="SFMono-Regular, Consolas, monospace" font-size="34" font-weight="600">
+    <text x="28" y="53" fill="#f4f3f0">90%</text>
+    <text x="612" y="53" fill="#ff8a4a" text-anchor="end">10%</text>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="25" fill="#dbd9d4">
+    <text x="108" y="52">Agent draft</text>
+    <text x="532" y="52" text-anchor="end">Your refinements</text>
+  </g>
+  <path d="M28 73H553.6V88H28Z" fill="#c8c7c3"/>
+  <path d="M553.6 73H612V88H553.6Z" fill="#ff6a1a"/>
+  <path d="M28 94v8m58.4-8v5m58.4-5v5m58.4-5v5m58.4-5v5m58.4-5v8m58.4-8v5m58.4-5v5m58.4-5v5m116.8-5v8" fill="none" stroke="#73747a"/>
+  <path d="M553.6 94v8" stroke="#ff6a1a"/>
+</svg>

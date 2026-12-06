@@ -3,6 +3,10 @@
 <p align="center"><strong>万千动态，由你导演。</strong></p>
 
 <p align="center">
+  面向 AI Agent 的开源动效工作台。<strong>支持任意 Web 技术栈，创作约定很短。Agent 可以按想要的画面选工具，和你一起完成最后 10% 的精修。</strong>
+</p>
+
+<p align="center">
   <a href="https://motionharness.top/"><strong>官网 motionharness.top</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#motionharness-宣传片">观看宣传片</a> ·
@@ -15,9 +19,28 @@
   </a>
 </p>
 
-帧驭 MotionHarness 是一套开源的 Agent 原生动效套件。让编程 Agent 做出初稿，在 Studio 点着画面提修改，或亲手调整图层、关键帧和曲线。做好后可以导出成片，也可以把工程交给同事接着改。
+<p align="center">
+  <a href="#为什么是-motionharness">为什么是 MotionHarness</a> ·
+  <a href="#作品示例">作品示例</a> ·
+  <a href="#standard-与-pro">Standard 与 Pro</a> ·
+  <a href="#motion-hub-模板社区">Motion Hub</a> ·
+  <a href="#开源与贡献">开源与贡献</a>
+</p>
 
-[作品示例](#作品示例) · [Standard 与 Pro](#standard-与-pro) · [Motion Hub](#motion-hub-模板社区) · [开源与贡献](#开源与贡献)
+## 为什么是 MotionHarness？
+
+我们做片时发现，Agent 已经能做出我们愿意剪进成片的动效。大多数时候，初稿和结构调整交给 Agent 就够了，我们真正想亲手调的，往往是最后几处细节。
+
+<p>
+  <img src="docs/readme/workflow.zh-CN.svg" width="640" alt="做片分工示意。约 90% 交给 Agent 出稿，最后约 10% 由你精修。"><br>
+  <sub>我们做片时的分工示意，具体比例随项目而变。</sub>
+</p>
+
+我们想让 Agent 按镜头选工具，也想省掉每次都要搭预览和导出的功夫。改稿时，能直接指着画面说哪儿要改，也能找回前一版。
+
+- **Standard 支持任意 Web 技术栈。** Agent 可以按画面需要组合 Canvas、SVG、Three.js、GSAP 或 CSS。创作约定很短，场景通过 `prepareFrame(time)` 按绝对秒数准备画面，MotionHarness 负责逐帧定位、预览和导出。
+- **把上下文留给创作。** 我们拿实际创作任务测了上百轮，累计用了 50 多亿 token，也在一轮轮测试里精简了文档和 CLI。预览、导出和打包这些重复的活，Agent 可以用 `mh` 直接做，把上下文留给画面和你的修改意见。
+- **人随时可以接手。** 我们希望 Agent 放手去做，也希望人改起来顺手。AI 标记把时间、画面位置和备注一起交给 Agent。想反复手调的元素，可以在 Pro 工程里按需开放参数和关键帧，做完还能把工程留作模板。
 
 ## MotionHarness 宣传片
 
@@ -25,19 +48,21 @@ https://github.com/user-attachments/assets/05584ca3-a0ae-46bf-bd94-65ea2654fbd6
 
 2 分 08 秒 · [在 B 站观看](https://www.bilibili.com/video/BV1uUW36kEpC/) · [看官网交互演示](https://motionharness.top/home/#act1)
 
+> 这支宣传片全部用 MotionHarness 制作。我们特意把风格差得很远的镜头放在一起，想让你看看 Agent 在同一套工作台里有多少发挥空间。
+
 ## AI 做的动画，你也能上手改
 
 > 做一段 8 秒的像素城市开场，主角从左边走进来。
 
-这是官网演示里的第一条需求。Agent 可以用 Canvas 绘制街景、用 Three.js 搭三维镜头，或用 GSAP 编排动作。MotionHarness 负责预览、标记、版本和导出。 [看像素夜城演示](https://motionharness.top/home/#act1)
+这是官网演示里的第一条需求。Agent 可以用 Canvas 绘制街景、用 Three.js 搭三维镜头，或用 GSAP 编排动作。预览、标记、版本管理和导出都在 MotionHarness 里完成。 [看像素夜城演示](https://motionharness.top/home/#act1)
 
-- **想把主角换成橘猫？** 在 Studio 停到那一帧，框住主角，写下要求。AI 标记会把时间、画面位置和备注一起交给 Agent。在 Pro 中，也可以直接标记图层或参数。 [看 AI 标记演示](https://motionharness.top/home/#act2)
-- **想让主角晚半拍入场？** 让 Agent 在 Pro 工程里开放这段动作。你可以自己选图层、调角色大小、挪动入场关键帧，再用曲线调整速度。手调的参数写入作品数据，绘制逻辑保存在源码里。 [看 Pro 编辑演示](https://motionharness.top/home/#act5)
-- **想试一版剪纸风格？** 可以先保存一个检查点，试完再恢复当时的源码、作品数据和素材。Studio 的「版本」也能查看你和 Agent 对作品数据做过的编辑，并撤销或重做。 [看版本管理演示](https://motionharness.top/home/#act3)
+- **3.25 秒有一处画面想改？** 在 Studio 停到那一帧，点选或框住目标，写一句哪里要改。AI 标记会带上时间和画布坐标。在 Pro 工程里，也可以直接标记图层或参数。 [看 AI 标记演示](https://motionharness.top/home/#act2)
+- **想让主角晚半拍入场？** 用 AI 标记框住主角，让 Agent 在 Pro 工程里开放这段动作的参数和关键帧。你可以自己选中图层，拖动入场关键帧，再通过曲线调整速度。手调结果保存在作品数据里，绘制逻辑留在源码中。 [看 Pro 编辑演示](https://motionharness.top/home/#act5)
+- **想试一版剪纸风格，又怕改坏？** 可以先保存一个检查点，试完再恢复当时的源码、作品数据和素材。Studio 的「版本」也能查看你和 Agent 对作品数据做过的编辑，并撤销或重做。 [看版本管理演示](https://motionharness.top/home/#act3)
 
 ## 快速开始
 
-准备 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。本地创建、预览、导出和打包无需 MotionHarness 账号或模型 API Key。走 Agent 路线时，请使用你已有的编程 Agent。
+准备 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。本地创建、预览、导出和打包均免费，无需 MotionHarness 账号或模型 API Key。想和 Agent 一起做，可以直接用你已有的编程 Agent。
 
 | 你想先做什么 | 从这里开始 |
 | --- | --- |
@@ -103,10 +128,22 @@ mh render ./first-motion.mp4 --project ./my-motion
 
 ## Standard 与 Pro
 
-| 工程类型 | 适合做什么 | 怎么编辑 |
+Standard 用来快速试画面、做初稿。想亲手打磨几个关键元素，或把这段动画留给后续项目复用，可以用 Pro。
+
+<img src="docs/readme/standard-frame.zh-CN.svg" width="640" alt="Standard 通过 prepareFrame(time) 把 Web 场景接入 MotionHarness 的预览和导出。">
+
+| 工程类型 | 适合做什么 | 技术栈与编辑方式 |
 | --- | --- | --- |
-| **Standard**（默认） | 用 HTML、CSS 和 JavaScript 起稿，按需使用 SVG、Canvas 或 WebGL | 自己或让 Agent 修改场景源码，在 Studio 播放、定位、标注和导出 |
-| **Pro** | 需要在 Studio 手调图层、参数、音轨、关键帧和曲线 | 用 React 和 `@motionharness/sdk` 显式开放要编辑的控件。Studio 将参数与关键帧保存在作品数据中 |
+| **Standard**（默认） | 日常创作、试风格和做初稿 | 用任意 Web 技术栈编写浏览器场景，在 Studio 播放、定位、标注和导出 |
+| **Pro** | 对关键元素做精细手调，或做成可复用的模板 | 用 React 和 `@motionharness/sdk` 按需开放编辑控件，在 Studio 调图层、参数、音轨、关键帧和缓动曲线 |
+
+### 为什么先用 Standard，再按需做 Pro？
+
+我们早期把一版宣传片拆成了 180 多个图层，几乎每层都有关键帧。预览慢了，真正改片时却常常只想调一个元素的入场或缓动。现在我们通常先用 Standard 出稿。需要手调时，点 Studio 顶栏的 **PRO**，框选想调整的元素，再把生成的提示词交给 Agent。Agent 会创建一份独立的 Pro 工程，按需开放所选元素的参数和关键帧。两份工程各自保存。
+
+### 源码与参数分开保存
+
+两种工程都将源码、作品数据和素材原件分开保存。动画以绝对秒数驱动，预览和导出遵循同一套时间规则。在 Pro 里手调参数或关键帧，Studio 会把结果写入作品数据，Agent 可以接着改场景代码，减少双方互相覆盖的机会。常用的动画也可以留作模板，下次在 Studio 换文案、调参数就能继续用。 [Agent 创作指南](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [工程与创作语义](docs/architecture/authoring-semantics.md)
 
 想直接试用 Pro，可以新建一个带编辑控件的示例。打开后选中标题图层，在参数面板换一行文字，再试着拖动它的入场关键帧。
 
@@ -114,10 +151,6 @@ mh render ./first-motion.mp4 --project ./my-motion
 mh new ./my-pro-motion --type pro
 mh open ./my-pro-motion --local-only
 ```
-
-已有 Standard 初稿时，可以点 Studio 顶栏的 **PRO**，框选想手调的内容，把生成的提示词交给 Agent。Agent 会单独创建一份 Pro 工程并开放所选内容的控件，完成后可以分别打开两份工程，各自保存。
-
-两种工程都将源码、作品数据和素材原件分开保存。动画以绝对秒数驱动，同一时刻可以直接定位，预览和导出遵循同一套时间规则。 [Agent 创作指南](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [工程与创作语义](docs/architecture/authoring-semantics.md)
 
 <details>
 <summary>看一个最小的 Standard 场景</summary>
@@ -148,7 +181,7 @@ export default function ({ root }) {
 
 ## 导出与交付
 
-在 Studio 右上角点「导出」，选 MP4，再点「开始导出」。还要交给同事或 Agent 继续改，就在工程菜单选「导出工程（.vmg）」。
+在 Studio 右上角点「导出」，选 MP4，再点「开始导出」。还要交给同事或 Agent 继续改，就在工程菜单选「导出工程（.vmg）」。对方可以用 MotionHarness 打开这个包，接着编辑。
 
 | 格式 | 用途 |
 | --- | --- |
@@ -170,7 +203,7 @@ mh open ./my-motion-copy --local-only
 
 ## Motion Hub 模板社区
 
-想找一段合适的片头，可以在 Motion Hub 按用途和视觉风格筛选，先看看标题怎么入场、镜头怎么转，再决定是借用它的风格，还是基于这份工程继续做。 [浏览 Motion Hub](https://motionharness.top/templates/)
+让有价值的创意流动起来。你可以在 Motion Hub 按用途和视觉风格筛选，先看看标题怎么入场、镜头怎么转，再决定是借用它的风格，还是基于这份工程继续做。 [浏览 Motion Hub](https://motionharness.top/templates/)
 
 1. **在线体验。** 公开目录可直接浏览。登录后就能在详情页播放、暂停和定位预构建的模板，无需下载工程。部分模板还可打开「云端 Studio 预览」，直接在浏览器里试调参数、查看画面。这些操作无需 Agent 参与。
 2. **借用风格。** 选「以该风格继续创作」，把提示词发给 Agent。它可以参考配色、材质、字体、版式和运动节奏，用你的内容做一份新工程。
@@ -186,6 +219,8 @@ mh open ./my-motion-copy --local-only
 - **DaVinci Resolve。** 可选桥接组件支持在 macOS 上把 MotionHarness 动效发送到 DaVinci Resolve Studio。在 MotionHarness 修改后，可以按原规格更新已关联的剪辑素材。 [桥接安装与支持范围](packages/bridge/davinci/README.md)
 
 ## 开源与贡献
+
+我们很想知道 MotionHarness 在你的实际项目里用起来怎么样。哪些地方顺手，哪些地方卡住了，都欢迎告诉我们。
 
 本仓库包含创作 SDK、本地 CLI 和 Studio、共享编辑内核、项目格式和可选的 DaVinci Resolve 桥接组件。Motion Hub 目录、账户和云端审阅由官方在线服务提供，本仓库包含对应的客户端功能。
 

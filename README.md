@@ -3,6 +3,10 @@
 <p align="center"><strong>Horsepower by AI, Direction by you</strong></p>
 
 <p align="center">
+  An open-source motion graphics workspace for AI agents. <strong>Use any web stack with a small authoring contract. Give your agent room to find the right look, then work together on the final 10%.</strong>
+</p>
+
+<p align="center">
   <a href="https://motionharness.top/?lang=en"><strong>motionharness.top</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#motionharness-launch-film">Launch film</a> ·
@@ -15,9 +19,28 @@
   </a>
 </p>
 
-MotionHarness is an open-source, agent-native motion graphics suite. Have a coding agent make the first draft, mark changes on the picture in Studio, or adjust layers, keyframes, and curves by hand. Render a video when it's ready, or hand over the editable project so someone else can keep working on it.
+<p align="center">
+  <a href="#why-motionharness">Why MotionHarness</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="#standard-and-pro">Standard and Pro</a> ·
+  <a href="#motion-hub">Motion Hub</a> ·
+  <a href="#open-source-and-contributing">Open source and contributing</a>
+</p>
 
-[Examples](#examples) · [Standard and Pro](#standard-and-pro) · [Motion Hub](#motion-hub) · [Open source and contributing](#open-source-and-contributing)
+## Why MotionHarness?
+
+Working on our own films, we found that an agent could make shots we were happy to cut into the final edit. Most of the time we could leave the first draft and structural changes to the agent. The parts we wanted to adjust ourselves were usually a few details near the end.
+
+<p>
+  <img src="docs/readme/workflow.svg" width="640" alt="Illustrative division of work. The agent handles roughly 90% of the draft, and you refine the final 10%."><br>
+  <sub>This is how we think about the work on our films. The split varies by project.</sub>
+</p>
+
+We wanted the agent to pick its tools for each shot and reuse the same preview and export tools across projects. When a shot needed changes, we wanted to point at the exact spot in the frame and be able to return to an earlier version.
+
+- **Standard works with any web stack.** The agent can combine Canvas, SVG, Three.js, GSAP, or CSS according to what the shot calls for. The scene uses `prepareFrame(time)` to draw the frame at a given number of seconds from the start. MotionHarness handles frame-accurate seeking, preview, and export.
+- **More context for the work itself.** We ran over a hundred rounds of tests with real production tasks, used more than five billion tokens in the process, and kept trimming the docs and CLI as we went. With `mh`, the agent can preview, export, and package a project directly, leaving more context for the animation and your notes.
+- **Take over where you want to.** We want agents to have room to work and people to feel comfortable making changes. AI markers give the agent the time, the location in the frame, and your note. For elements you want to fine-tune by hand, expose their parameters and keyframes in a Pro project and save the finished work as a template.
 
 ## MotionHarness launch film
 
@@ -25,19 +48,21 @@ https://github.com/user-attachments/assets/05584ca3-a0ae-46bf-bd94-65ea2654fbd6
 
 2:08 · Mandarin · [Watch on Bilibili](https://www.bilibili.com/video/BV1uUW36kEpC/) · [Open the interactive walkthrough](https://motionharness.top/home/?lang=en#act1)
 
+> We made the entire film with MotionHarness. We put very different styles side by side so you could see how much room an agent has to work in the same workspace.
+
 ## Edit the animation AI made
 
 > Make an 8-second pixel city opening, with the character walking in from the left.
 
-That's the first prompt in the MotionHarness walkthrough. Your agent can draw the street in Canvas, build a 3D shot in Three.js, or choreograph the motion with GSAP. MotionHarness handles previews, markers, versions, and export. [Watch the pixel city walkthrough](https://motionharness.top/home/?lang=en#act1)
+That's the first prompt in the MotionHarness walkthrough. Your agent can draw the street in Canvas, build a 3D shot in Three.js, or choreograph the motion with GSAP. Preview, markers, version history, and export are all part of MotionHarness. [Watch the pixel city walkthrough](https://motionharness.top/home/?lang=en#act1)
 
-- **Want the character to be an orange cat?** Pause on the frame, draw a box around the character, and write your note. An AI marker gives your agent the time, the location on the canvas, and your request. In Pro you can also mark a layer or parameter directly. [See AI markers in action](https://motionharness.top/home/?lang=en#act2)
-- **Want the character to come in half a beat later?** Ask your agent to expose that part of the animation in a Pro project. Select the layer, adjust the character's size, move the entrance keyframes, and shape the easing curve in Studio. Your adjustments are saved in the project data, and the drawing logic lives in the source. [See Pro editing in action](https://motionharness.top/home/?lang=en#act5)
-- **Want to try a paper-cut look?** Save a Checkpoint first so you can restore the source, project data, and assets after trying it. The **History** tab also lets you review, undo, and redo changes you and your agent made to the project data. [See how versions work](https://motionharness.top/home/?lang=en#act3)
+- **See something you want to change at 3.25 seconds?** Pause on that frame in Studio, click the spot or draw a box around it, and write a sentence about what to change. The AI marker includes the time and canvas coordinates. In a Pro project, you can also mark a layer or parameter directly. [See AI markers in action](https://motionharness.top/home/?lang=en#act2)
+- **Want the character to come in half a beat later?** Mark the character and ask your agent to expose the parameters and keyframes for that move in a Pro project. Select the layer in Studio, move the entrance keyframes, and adjust the easing curve yourself. Studio saves your adjustments in the project data, and the drawing logic stays in the source. [See Pro editing in action](https://motionharness.top/home/?lang=en#act5)
+- **Want to try a paper-cut look without losing the current version?** Save a Checkpoint first so you can restore the source, project data, and assets after trying it. The **History** tab also lets you review, undo, and redo changes you and your agent made to the project data. [See how versions work](https://motionharness.top/home/?lang=en#act3)
 
 ## Quick start
 
-You'll need **Node.js 22.15 or later** and **Chrome or Chromium**. Creating, previewing, exporting, and packaging projects locally requires no MotionHarness account or model API key. For the agent workflow, use your own coding agent.
+You'll need **Node.js 22.15 or later** and **Chrome or Chromium**. Creating, previewing, exporting, and packaging projects locally is free and requires no MotionHarness account or model API key. If you want to work with an agent, use the coding agent you already have.
 
 | What you want to do | Start here |
 | --- | --- |
@@ -103,10 +128,22 @@ Select a cover to open the fixed template version and see its author and license
 
 ## Standard and Pro
 
-| Project type | When to use it | How you edit |
+Use Standard to try a look and make a first draft. Use Pro to fine-tune specific elements by hand or reuse the animation in another project.
+
+<img src="docs/readme/standard-frame.svg" width="640" alt="Standard connects web scenes to preview and export in MotionHarness through prepareFrame(time).">
+
+| Project type | When to use it | Stack and editing |
 | --- | --- | --- |
-| **Standard** (default) | Create a scene in HTML, CSS, and JavaScript, using SVG, Canvas, or WebGL as needed | Edit the scene source yourself or with an agent. Play, seek, mark up, and export it in Studio |
-| **Pro** | Adjust layers, parameters, audio tracks, keyframes, and easing curves in Studio | Use React and `@motionharness/sdk` to expose the controls you want. Studio saves parameter values and keyframes in the project data |
+| **Standard** (default) | Everyday creation, style exploration, and first drafts | Write a browser scene with any web stack. Play, seek, mark up, and export it in Studio |
+| **Pro** | Fine-tune selected elements or make a reusable template | Use React and `@motionharness/sdk` to expose controls as needed. Edit layers, parameters, audio tracks, keyframes, and easing curves in Studio |
+
+### Why start in Standard and use Pro where you need it?
+
+We once split an early version of our launch film into more than 180 layers, almost all with keyframes. Preview slowed down, and when it came time to revise the film, we often just wanted to adjust one entrance or easing curve. Now we usually draft in Standard. When you want to make a change by hand, click **PRO** in the Studio toolbar, select the elements you want to adjust, and send the generated prompt to your agent. The agent creates a separate Pro project and exposes the parameters and keyframes for the selected elements. Each project saves independently.
+
+### Source and parameters are saved separately
+
+Both types keep source, project data, and original media in separate files. Animation uses absolute time in seconds, with the same timing rules for preview and export. When you edit a parameter or keyframe by hand in Pro, Studio writes it to the project data. Your agent can keep working on the scene code with less chance of overwriting your edits. Keep a frequently used animation as a template, then change the copy and parameters in Studio the next time you need it. [Agent authoring guide](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [Authoring semantics](docs/architecture/authoring-semantics.md)
 
 To try Pro directly, create a project with sample editing controls. In Studio, select a title layer, change its text in the parameter panel, and move one of its entrance keyframes.
 
@@ -114,10 +151,6 @@ To try Pro directly, create a project with sample editing controls. In Studio, s
 mh new ./my-pro-motion --type pro
 mh open ./my-pro-motion --local-only
 ```
-
-If you already have a Standard draft, click **PRO** in the Studio toolbar and select the parts you want to edit by hand. Send the resulting prompt to your agent, which prepares a separate Pro project with controls for those parts. Each project opens and saves independently.
-
-Both types keep source, project data, and original media in separate files. Animation uses absolute time in seconds, so you can jump straight to a frame. Preview and export follow the same timing rules. [Agent authoring guide](products/cli/skills/mh-author/SKILL.md) · [SDK](products/sdk/README.md) · [Authoring semantics](docs/architecture/authoring-semantics.md)
 
 <details>
 <summary>See a minimal Standard scene</summary>
@@ -148,7 +181,7 @@ export default function ({ root }) {
 
 ## Export and delivery
 
-Click **Export** in the top-right corner of Studio, choose MP4, then click **Start export**. To hand the project to another person or agent for further editing, choose **Export project (.vmg)** in the project menu.
+Click **Export** in the top-right corner of Studio, choose MP4, then click **Start export**. To hand the project to another person or agent for further editing, choose **Export project (.vmg)** in the project menu. They can open the package in MotionHarness and keep editing.
 
 | Format | Use |
 | --- | --- |
@@ -170,7 +203,7 @@ On Linux, install system FFmpeg to export MP4, MOV, GIF, or WebP (`sudo apt inst
 
 ## Motion Hub
 
-Looking for an opening shot? Browse the Motion Hub template community by purpose or visual style. See how a title comes in or how a scene transitions before you decide to borrow the style or build on the project. [Browse Motion Hub](https://motionharness.top/templates/?lang=en)
+Motion Hub is a place to share work that others can build on. Browse by purpose or visual style and see how a title comes in or how a scene transitions before you decide to borrow the style or build on the project. [Browse Motion Hub](https://motionharness.top/templates/?lang=en)
 
 1. **Try it in the browser.** The catalog is public. Sign in to play, pause, and seek through a prebuilt preview without downloading the project. Some templates also offer a **Cloud Studio Preview** where you can adjust parameters in the browser and see the result. These previews run without an agent.
 2. **Use the style as a reference.** Select **Continue in this style** and send the copied prompt to your agent. The agent can draw on the palette, materials, typography, layout, and pacing to build a new project with your content.
@@ -186,6 +219,8 @@ Submit your own Standard or Pro project from the **Publishing workspace** in Stu
 - **DaVinci Resolve.** The optional bridge can send a MotionHarness animation to DaVinci Resolve Studio on macOS. After revising it in MotionHarness, you can update the linked media when its specifications match. [Bridge installation and support](packages/bridge/davinci/README.md)
 
 ## Open source and contributing
+
+We'd love to hear how MotionHarness holds up in your actual projects. Tell us what felt natural and where you got stuck.
 
 This repository contains the authoring SDK, the local CLI and Studio, shared components such as the editing kernel and project format, and the optional DaVinci Resolve bridge. The official MotionHarness online services provide the Motion Hub catalog, accounts, and cloud review. The repository includes the corresponding client features.
 

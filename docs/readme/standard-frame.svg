@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100" role="img" aria-labelledby="title">
+  <title id="title">A web scene uses prepareFrame(time) for MotionHarness preview and export</title>
+  <rect x="0.5" y="0.5" width="639" height="99" rx="8" fill="#151619" stroke="#303136"/>
+  <rect x="181.5" y="26.5" width="277" height="47" rx="4" fill="#24201d" stroke="#744122"/>
+  <g fill="#f4f3f0" font-family="system-ui, sans-serif" font-size="24" text-anchor="middle">
+    <text x="85" y="58">Web scene</text>
+    <text x="554" y="44">Preview</text>
+    <text x="554" y="72">Export</text>
+  </g>
+  <text x="320" y="58" fill="#ff8a4a" font-family="SFMono-Regular, Consolas, monospace" font-size="24" text-anchor="middle">prepareFrame(time)</text>
+  <path d="M148 50h20m-6-6 6 6-6 6m309-6h20m-6-6 6 6-6 6" fill="none" stroke="#99999c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
