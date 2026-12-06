@@ -3,6 +3,7 @@ import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/
 import {afterEach, expect, it, vi} from 'vitest';
 import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
 import {createNetworkBall} from '@motionharness/ui/network-ball';
+import {UiProvider} from '@motionharness/ui/provider';
 import {CatalogPage, CommunityProvider, DetailPage, Experience, SubmissionFields, TemplateTile, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateDetail} from '../src/template-community/index.js';
 
 vi.mock('@motionharness/core/template-preview', () => ({createTemplateExperience: vi.fn()}));
@@ -87,11 +88,12 @@ it('offers each template once at its newest title and leaves withdrawn templates
 it('shows the account author as read-only and preserves attribution on older drafts', () => {
   const value = {title:'Older draft',description:'',license:'MIT',attribution:'Existing source credit'};
   const change = vi.fn();
-  render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
+  render(<UiProvider><CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
     <SubmissionFields value={value} authorName="发布账户" onChange={change}/>
-  </CommunityProvider>);
+  </CommunityProvider></UiProvider>);
   expect(screen.getByText('发布账户').tagName).toBe('STRONG');
   expect(screen.queryByRole('textbox', {name:/署名/})).toBeNull();
+  expect(screen.getByRole('combobox', {name: '模板用途'}).textContent).toBe('请选择用途');
   fireEvent.change(screen.getByRole('textbox', {name:'模板标题'}), {target:{value:'New title'}});
   expect(change).toHaveBeenCalledWith('title','New title');
   expect(normalizeSubmissionMetadata({...value,title:'New title'}).attribution).toBe('Existing source credit');
@@ -108,10 +110,14 @@ it('asks the author for one purpose and one to three styles before the metadata 
   expect(submissionMetadataReady({...base, purpose: 'data', styles: ['dark', 'dark']})).toBe(false);
 
   const change = vi.fn();
-  render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
+  render(<UiProvider><CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
     <SubmissionFields value={{...base, purpose: 'data', styles: ['dark', 'tech', 'glow']}} onChange={change}/>
-  </CommunityProvider>);
-  fireEvent.change(screen.getByRole('combobox', {name: /模板用途/}), {target: {value: 'music'}});
+  </CommunityProvider></UiProvider>);
+  const purpose = screen.getByRole('combobox', {name: '模板用途'});
+  expect(purpose.textContent).toBe('数据图表');
+  expect(purpose.getAttribute('aria-required')).toBe('true');
+  fireEvent.keyDown(purpose, {key: 'ArrowDown'});
+  fireEvent.click(screen.getByRole('option', {name: '音乐节拍'}));
   expect(change).toHaveBeenCalledWith('purpose', 'music');
   // Three styles are chosen: the others wait until one is cleared.
   expect(screen.getByRole('checkbox', {name: '像素游戏'})).toHaveProperty('disabled', true);

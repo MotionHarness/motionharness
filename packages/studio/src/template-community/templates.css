@@ -307,6 +307,15 @@
 .hub-form { padding: clamp(16px, 2.2vw, 28px); }
 .hub-form fieldset { display: grid; gap: 17px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hub-form label, .hub-submission-preparation label { display: grid; gap: 6px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--hub-quiet); }
+.hub-purpose-field { display: grid; gap: 6px; min-width: 0; }
+.hub-purpose-field > [data-slot="select-trigger"] { width: 100%; }
+.hub-purpose-menu[data-slot="select-content"] {
+  box-sizing: border-box;
+  width: var(--radix-select-trigger-width);
+  min-width: 0;
+  border-radius: 0;
+}
+.hub-purpose-menu [data-radix-select-viewport] { min-width: 0; }
 .hub-form label > input, .hub-form select, .hub-form textarea,
 .hub-clipboard-fallback :is(textarea, input), .hub-submission-preparation textarea {
   width: 100%;
@@ -442,7 +451,6 @@
 .hub-section-actions{display:flex;align-items:center;gap:8px}
 .hub-section-more{color:var(--hub-quiet);font-size:13px}
 .hub-category-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.hub-purpose-select{display:block;width:100%;margin-top:6px}
 .hub-style-fields{margin:0;padding:0;border:0;min-width:0}
 .hub-style-fields>legend{padding:0 0 6px;color:var(--hub-quiet);font-size:12px}
 .hub-style-fields small{margin-left:6px;font-size:11px}

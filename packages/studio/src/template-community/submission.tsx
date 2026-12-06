@@ -4,6 +4,7 @@ import {autoUpdate, computePosition, flip, shift, size} from '@floating-ui/dom';
 import {Check, ChevronDown, ShieldAlert} from 'lucide-react';
 import {Input} from '@motionharness/ui/input';
 import {PanelSection} from '@motionharness/ui/panel-section';
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@motionharness/ui/select';
 import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {type SubmissionState} from './model.js';
@@ -137,13 +138,18 @@ export function SubmissionFields({value, onChange, disabled, authorName, showAut
   return <>
     <label>{t('模板标题')}<Input data-telemetry-id="studio.community.submission.title" value={value.title} maxLength={160} required disabled={disabled} onChange={event => onChange('title', event.target.value)}/></label>
     <label>{t('模板描述')}<Textarea data-telemetry-id="studio.community.submission.description" value={value.description} maxLength={4000} rows={4} disabled={disabled} onChange={event => onChange('description', event.target.value)}/></label>
-    <label htmlFor={purposeId}>{t('模板用途')}
-      <select id={purposeId} className="hub-purpose-select" data-slot="native-select" data-telemetry-id="studio.community.submission.purpose" value={value.purpose ?? ''} required disabled={disabled}
-        onChange={event => onChange('purpose', isTemplatePurpose(event.target.value) ? event.target.value : null)}>
-        <option value="" disabled>{t('请选择用途')}</option>
-        {TEMPLATE_PURPOSES.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
-      </select>
-    </label>
+    <div className="hub-purpose-field">
+      <label htmlFor={purposeId}>{t('模板用途')}</label>
+      <Select value={value.purpose ?? ''} required disabled={disabled}
+        onValueChange={purpose => onChange('purpose', isTemplatePurpose(purpose) ? purpose : null)}>
+        <SelectTrigger id={purposeId} data-telemetry-id="studio.community.submission.purpose">
+          <SelectValue placeholder={t('请选择用途')}/>
+        </SelectTrigger>
+        <SelectContent className="hub-purpose-menu" position="popper" align="start" collisionPadding={12}>
+          {TEMPLATE_PURPOSES.map(item => <SelectItem key={item.id} value={item.id}>{t(item.label)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
     <fieldset className="hub-style-fields" disabled={disabled}>
       <legend>{t('模板风格')}<small>{t('选 1 到 3 个')}</small></legend>
       <div className="hub-style-options">
