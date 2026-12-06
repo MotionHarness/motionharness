@@ -104,7 +104,7 @@ for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs pre
   assert.deepEqual(entry.manifest.optionalDependencies, selected ? { [intelPackage]: version } : { [platformName]: version, [intelPackage]: version, [platforms['win32-x64']]: version, '@motionharness/cli-linux-x64': version, '@motionharness/cli-linux-arm64': version });
   assert.deepEqual(entry.manifest.os, selected ? ['darwin'] : ['darwin', 'win32', 'linux']);
   assert.deepEqual(entry.manifest.cpu, selected ? ['x64'] : ['arm64', 'x64']);
-  assert(!entry.manifest.scripts); assert(!platform.manifest.scripts);
+  assert.deepEqual(entry.manifest.scripts, { postinstall: 'node bin/install-studio.mjs' }); assert(!platform.manifest.scripts);
   const instructions = await readFile(join(f.root, 'PUBLISH.md'), 'utf8');
   if (selected) { assert.match(instructions, /one matching machine/); assert(!instructions.includes('darwin-arm64')); assert(!instructions.includes('win32-x64')); }
   const script = instructions.match(/```sh\n([\s\S]*?)```/)[1];
