@@ -1,4 +1,4 @@
-# npm 发布 CI
+# npm 与 GitHub Release 发布 CI
 
 `.github/workflows/release.yml` 仅由正式版本 tag（`vMAJOR.MINOR.PATCH`）触发，没有手动入口。SDK、CLI、可选达芬奇桥接组件的包版本、桥接运行时版本，以及 CLI 的 Cargo.toml/Cargo.lock 版本必须先在本地同步并提交。CLI 按自身版本安装对应桥接组件。CI 校验版本，不改写源码；桥接组件从 `0.0.22` 起加入同一发布流程。
 
@@ -33,7 +33,10 @@ flowchart TD
     G --> PM & PI & PW & PA & PU
     T["GitHub Actions OIDC<br/>npm Trusted Publisher"] -. 短期凭证 .-> PM
     T -. 短期凭证 .-> E
+    E --> GH["同一 tag 发布 GitHub Release"]
     E --> OK["等待入口可下载<br/>核验全部 npm latest"]
+    GH --> Done["核验 GitHub Release 已公开<br/>记录两个渠道的发布结果"]
+    OK --> Done
     R --> FAIL["保留成功包<br/>报告失败包，续跑未完成包"]
 ```
 
@@ -102,7 +105,9 @@ node products/cli/release/maintainer-release.mjs prepare <version>
 node products/cli/release/maintainer-release.mjs wait v<version>
 ```
 
-`prepare` 更新 SDK、CLI、桥接组件的 package.json、CLI Cargo.toml 和桥接运行时版本，调用 pnpm 与 Cargo 更新锁文件，再校验版本及 Git 差异。`wait` 通过 GitHub REST API 匹配 tag 与提交，自行等待 Actions 和 npm 扫描，核对发布报告、各包的公开版本与 latest，并按 CI 的 SHA-512 逐个校验 npm 实际提供下载的压缩包；默认每 30 秒检查，最多等待 180 分钟，仅打印状态变化和最终汇总。发布报告包含每个包的预期 integrity，脚本只需下载这份小报告。读取私有仓库使用已有 GitHub CLI 登录或具有 Actions 读取权限的 `GH_TOKEN`，该凭证只用于读取 GitHub；npm 发布仍使用 CI OIDC。汇总存入 `.tmp/mh-release/v<version>/result.json`，仅全部验证通过退出 0。可用 `--run-id <id>` 等待指定的续跑，`--repo owner/repo` 指定仓库，`--timeout-minutes <n>` 调整超时。详见 [GitHub workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs)。
+`prepare` 更新 SDK、CLI、桥接组件的 package.json、CLI Cargo.toml 和桥接运行时版本，调用 pnpm 与 Cargo 更新锁文件，再校验版本及 Git 差异。`wait` 通过 GitHub REST API 匹配 tag 与提交，等待 Actions 和 npm 扫描，逐个核对公开 npm 版本、`latest` 和下载包的 SHA‑512。它还按同一 tag 核对 GitHub Release 已正式发布，并记录链接与发布时间。默认每 30 秒检查一次，最多等待 180 分钟，只打印状态变化和最终汇总。读取私有仓库使用已有 GitHub CLI 登录或具备 Actions 与 Contents 读取权限的 `GH_TOKEN`。npm 发布通过 CI OIDC 授权。核验结果保存在 `.tmp/mh-release/v<version>/result.json`，两个渠道都通过时退出 0。可用 `--run-id <id>` 等待指定的续跑，`--repo owner/repo` 指定仓库，`--timeout-minutes <n>` 调整超时。 [GitHub workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs) · [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
+
+npm 入口发布任务成功后，`github-release` 使用同一 tag 创建正式 GitHub Release，并由 GitHub 生成说明。如果仅 Release 创建任务失败，续跑该任务会复用已发布的 npm 包。若对应 Release 仍是草稿，先核对该 tag 的构建和 npm 发布结果，再发布草稿。
 
 同一时刻仅运行一个版本的发布工作流，运行中的任务不会因新 tag 被取消。GitHub concurrency 只保留一个待运行任务，新 tag 可能替换尚未开始的待运行任务，因此应等当前版本完成后再推下一版本。
 
