@@ -52,7 +52,7 @@ base64 = "0.22"
 notify = "8"
 serde_yaml = "0.9"
 toml_edit = "0.22"
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 png = "0.18"
 log = "0.4"
