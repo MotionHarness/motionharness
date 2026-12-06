@@ -22,6 +22,9 @@ test('every bundled media dependency has a pinned source and notice',async()=>{
     assert(source.notices.length>0);
   }
   assert(names.has('ffmpeg'));assert(names.has('x264'));assert(names.has('x265'));assert(!names.has('kvazaar'));
+  const freetype=sourceLock.sources.find(source=>source.name==='freetype');
+  assert.equal(freetype?.license,'GPL-2.0-or-later');
+  assert(freetype.notices.includes('docs/GPLv2.TXT')&&freetype.notices.includes('LICENSE.TXT')&&!freetype.notices.includes('docs/FTL.TXT'));
   const cli=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
   assert(cli.scripts['test:release'].includes('media.test.mjs'));
   const recipeLicense=await readFile(new URL('./media/LICENSE',import.meta.url),'utf8');

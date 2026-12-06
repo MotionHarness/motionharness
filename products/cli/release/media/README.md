@@ -12,9 +12,8 @@ listed external libraries are enabled. GPLv2+ (`--enable-gpl`) is enabled for
 `libx264` and `libx265` software H.264/HEVC encoding; nonfree, version3,
 networking and automatic dependency discovery are disabled. dav1d supplies
 software AV1 input decoding, so media inspection does not depend on an
-AV1-capable GPU. FreeType is used under the FTL.
-Parts of this software are copyright © The FreeType Project (www.freetype.org).
-All rights reserved.
+AV1-capable GPU. FreeType is used under its GPL-2.0-or-later license option
+(rather than the FTL) for compatibility with the GPLv2 FFmpeg build.
 
 Prerequisites: Node 22.15+, C/C++ compiler (Apple Clang on macOS; MinGW-w64 GCC on
 Windows via MSYS2), CMake 3.25+, Ninja, Meson and make. Intel macOS and Windows
