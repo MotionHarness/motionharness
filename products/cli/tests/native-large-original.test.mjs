@@ -120,7 +120,7 @@ test('Pro imports and replaces 81 MB WAV originals in CLI and Studio, and keeps 
   assert.deepEqual(await readFile(copied), rendered);
 });
 
-test('Pro accepts a large MP4 whose track metadata is near the end of the original', { timeout: 125000 }, async t => {
+test('Pro serves byte ranges and inspects a large MP4 whose track metadata is near the end', { timeout: 125000 }, async t => {
   const fixture = await nativeFixture(t, 'large-mp4');
   const project = await fixture.project('pro');
   const run = (...args) => fixture.run(...args, '--project', project.directory);
@@ -145,9 +145,35 @@ test('Pro accepts a large MP4 whose track metadata is near the end of the origin
   const reference = (await run('asset','import',path)).reference;
   assert.equal(reference.$asset, await hashFile(path));
   assert.equal(reference.kind, 'video');
+  const movieIndex = small.subarray(ftypEnd,moovEnd);
+  const size = small.length+padding+movieIndex.length;
+  const original = project.url + project.api + '/assets/' + reference.$asset;
+  const [head, first, last, invalid] = await Promise.all([
+    fetch(original,{method:'HEAD'}),
+    fetch(original,{headers:{Range:'bytes=0-15'}}),
+    fetch(original,{headers:{Range:`bytes=-${movieIndex.length}`}}),
+    fetch(original,{headers:{Range:`bytes=${size}-`}}),
+  ]);
+  assert.equal(head.status,200);
+  assert.equal(Number(head.headers.get('content-length')),size);
+  assert.equal(head.headers.get('accept-ranges'),'bytes');
+  assert.equal((await head.arrayBuffer()).byteLength,0);
+  assert.equal(first.status,206);
+  assert.equal(first.headers.get('content-range'),`bytes 0-15/${size}`);
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()),small.subarray(0,16));
+  assert.equal(last.status,206);
+  assert.equal(last.headers.get('content-range'),`bytes ${size-movieIndex.length}-${size-1}/${size}`);
+  assert.deepEqual(Buffer.from(await last.arrayBuffer()),movieIndex);
+  assert.equal(invalid.status,416);
+  assert.equal(invalid.headers.get('content-range'),`bytes */${size}`);
+  assert.equal((await invalid.arrayBuffer()).byteLength,0);
+
   const info = await run('asset','info',reference.$asset);
-  assert.equal(info.bytes, small.length+padding+moovEnd-ftypEnd);
+  assert.equal(info.bytes,size);
   assert(info.width>0 && info.height>0 && info.duration>0);
+  const thumbnail = join(fixture.root,'video.png');
+  await run('asset','thumbnail',reference.$asset,'--output',thumbnail);
+  assert.equal((await readFile(thumbnail)).toString('ascii',1,4),'PNG');
 });
 
 test('A Pro project can open with a large WAV imported in its source', { timeout: 125000 }, async t => {

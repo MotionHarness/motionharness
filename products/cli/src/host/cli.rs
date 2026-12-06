@@ -782,8 +782,9 @@ fn upload_original(session: &Value, state: &Value, route: &str, path: &Path, mut
     let prefix = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"original\"\r\nContent-Type: application/octet-stream\r\n\r\n", serde_json::to_string(&input)?);
     let suffix = format!("\r\n--{boundary}--\r\n");
     let length = prefix.len() as u64 + size + suffix.len() as u64;
+    let original = ExactUploadReader(file.take(size));
     let body = std::io::Cursor::new(prefix.into_bytes())
-        .chain(file.take(size))
+        .chain(original)
         .chain(std::io::Cursor::new(suffix.into_bytes()));
     let agent = ureq::AgentBuilder::new().timeout_read(Duration::from_secs(180)).timeout_write(Duration::from_secs(180));
     let response = project_http(agent, session, route, true)?
@@ -793,6 +794,18 @@ fn upload_original(session: &Value, state: &Value, route: &str, path: &Path, mut
     mutation_receipt(project_response(session, response)?, json!({}))?;
     crate::telemetry::asset_input(path, size as usize);
     Ok(())
+}
+
+struct ExactUploadReader<R>(std::io::Take<R>);
+
+impl<R: Read> Read for ExactUploadReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.0.read(buffer)?;
+        if count == 0 && !buffer.is_empty() && self.0.limit() > 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Original changed while it was being uploaded"));
+        }
+        Ok(count)
+    }
 }
 
 fn asset_command(session: &Value, state: &Value, args: &[String]) -> Result<()> {
@@ -1246,6 +1259,20 @@ mod render_interruption_tests {
         assert!(render_step(work, &mut signal).await?.is_none());
         assert!(!submitted.get(), "a queued signal must not submit start/save just to drain it");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod original_upload_tests {
+    use super::*;
+
+    #[test]
+    fn a_truncated_original_does_not_send_the_multipart_terminator() {
+        let file = ExactUploadReader(b"short".as_slice().take(10));
+        let mut body = file.chain(b"terminator".as_slice());
+        let mut written = Vec::new();
+        assert_eq!(body.read_to_end(&mut written).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(written, b"short");
     }
 }
 

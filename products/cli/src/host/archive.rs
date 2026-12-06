@@ -13,7 +13,6 @@ use std::{
 };
 #[cfg(test)]
 use std::io::Cursor;
-use sha2::{Digest, Sha256};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const MAX_ENTRIES: usize = 4096;
@@ -167,27 +166,6 @@ const METADATA: [&str; 5] = ["manifest.json", "work/mh.json", "work/vmg.json", "
 // Bounds the in-memory central directory only; payload size stays unbounded.
 const MAX_DIRECTORY: usize = 64 * 1024 * 1024;
 
-struct Hashing<R> {
-    inner: R,
-    digest: Sha256,
-    len: u64,
-}
-impl<R> Hashing<R> {
-    fn new(inner: R) -> Self {
-        Self { inner, digest: Sha256::new(), len: 0 }
-    }
-    fn finish(self) -> (u64, String) {
-        (self.len, format!("{:x}", self.digest.finalize()))
-    }
-}
-impl<R: Read> Read for Hashing<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let count = self.inner.read(buffer)?;
-        self.digest.update(&buffer[..count]);
-        self.len += count as u64;
-        Ok(count)
-    }
-}
 fn read_at<R: Read + Seek>(reader: &mut R, len: u64, at: usize, size: usize) -> Result<Vec<u8>> {
     if (at as u64).checked_add(size as u64).is_none_or(|end| end > len) {
         bail!("Truncated ZIP");
@@ -402,7 +380,7 @@ pub fn inspect_with<R: Read + Seek>(
             bail!("ZIP data overlaps its directory");
         }
         // Reading to EOF lets zip check the CRC; the extra byte detects overruns.
-        let mut contents = Hashing::new(Read::by_ref(&mut file).take(record.size as u64 + 1));
+        let mut contents = files::HashingReader::new(Read::by_ref(&mut file).take(record.size as u64 + 1));
         if METADATA.contains(&record.name.as_str()) {
             let mut bytes = Vec::with_capacity(record.size.min(1024 * 1024));
             contents.read_to_end(&mut bytes)?;
@@ -634,7 +612,7 @@ impl ProjectFiles {
     }
 
     fn write_original(reference: &Value, file: fs::File, size: u64, output: &mut impl Write) -> Result<String> {
-        let mut contents = Hashing::new(file.take(size));
+        let mut contents = files::HashingReader::new(file.take(size));
         std::io::copy(&mut contents, output)?;
         let (written, sha256) = contents.finish();
         anyhow::ensure!(written == size && reference["$asset"] == sha256,

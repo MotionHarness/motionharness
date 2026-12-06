@@ -15,9 +15,31 @@ pub fn hash(bytes: &[u8]) -> String {
 }
 
 pub fn hash_reader(mut source: impl Read) -> io::Result<String> {
-    let mut digest = Sha256::new();
-    io::copy(&mut source, &mut digest)?;
-    Ok(format!("{:x}", digest.finalize()))
+    let mut source = HashingReader::new(&mut source);
+    io::copy(&mut source, &mut io::sink())?;
+    Ok(source.finish().1)
+}
+
+pub struct HashingReader<R> {
+    inner: R,
+    digest: Sha256,
+    len: u64,
+}
+impl<R> HashingReader<R> {
+    pub fn new(inner: R) -> Self {
+        Self { inner, digest: Sha256::new(), len: 0 }
+    }
+    pub fn finish(self) -> (u64, String) {
+        (self.len, format!("{:x}", self.digest.finalize()))
+    }
+}
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.digest.update(&buffer[..count]);
+        self.len += count as u64;
+        Ok(count)
+    }
 }
 
 /// ctime detects same-size writes whose mtime was restored; replacing an

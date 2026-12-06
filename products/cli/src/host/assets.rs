@@ -168,9 +168,29 @@ impl Media {
 }
 
 pub struct Original {
-    pub file: fs::File,
+    file: std::sync::Mutex<fs::File>,
+    // The reading handle is dropped first so the temporary file can be unlinked on Windows.
+    _staging: Option<tempfile::TempPath>,
     pub size: u64,
     pub media: Media,
+}
+
+impl Original {
+    pub fn new(file: fs::File, size: u64, media: Media) -> Self {
+        Self { file: std::sync::Mutex::new(file), _staging: None, size, media }
+    }
+
+    pub fn staged(file: tempfile::NamedTempFile, size: u64, media: Media) -> Self {
+        let (file, staging) = file.into_parts();
+        Self { _staging: Some(staging), ..Self::new(file, size, media) }
+    }
+
+    /// Keep the cursor private to one operation, including overlapping HTTP reads.
+    pub fn read_at<T>(&self, offset: u64, read: impl FnOnce(&mut fs::File) -> Result<T>) -> Result<T> {
+        let mut file = self.file.lock().unwrap();
+        file.seek(SeekFrom::Start(offset))?;
+        read(&mut file)
+    }
 }
 
 pub fn reference(name: &str, kind: &str, hash: &str) -> Value {
@@ -497,7 +517,7 @@ impl Assets {
             bail!("Original kind differs");
         }
         self.verified.lock().unwrap().insert(hash.to_owned(), (stamp, media));
-        Ok(Original { file, size: metadata.len(), media })
+        Ok(Original::new(file, metadata.len(), media))
     }
     pub fn open_hash(&self, hash: &str) -> Result<Original> {
         self.open_verified(&self.entries.get(hash).context("Original not found")?["reference"])
@@ -533,7 +553,10 @@ impl Assets {
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let mut staged = tempfile::NamedTempFile::new_in(&objects)?;
-                if std::io::copy(&mut source, &mut staged)? != size {
+                let mut contents = files::HashingReader::new(&mut source);
+                std::io::copy(&mut contents, &mut staged)?;
+                let (copied, copied_hash) = contents.finish();
+                if copied != size || copied_hash != hash {
                     bail!("Original changed while it was being saved");
                 }
                 files::publish_file(staged, &path)?;
@@ -636,6 +659,21 @@ mod integrity_tests {
         assert!(assets.verify(&wrong_kind).is_err());
         fs::remove_file(&path)?;
         assert!(assets.verify(&reference).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejecting_changed_original_bytes_leaves_no_object_and_allows_retry() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut assets = Assets::open(root.path())?;
+        let expected = b"original";
+        let hash = files::hash(expected);
+        let reference = reference("original.txt", "file", &hash);
+        assert!(assets.store_original(&reference, "application/octet-stream", 8, b"modified".as_slice()).is_err());
+        assert!(!root.path().join(".mh/objects").join(&hash).exists());
+        assert!(assets.info(&hash).is_err());
+        assets.store_original(&reference, "application/octet-stream", 8, expected.as_slice())?;
+        assets.verify(&reference)?;
         Ok(())
     }
 }

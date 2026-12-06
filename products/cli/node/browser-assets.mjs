@@ -5,28 +5,33 @@ async function readOriginal(source, signal) {
   return response.arrayBuffer();
 }
 
-export async function inspectOriginal({source:original,kind,mime,imageTools,audioTools,thumbnail=false,thumbnailFit="contain"}) {
+export async function inspectOriginal({source:original,kind,mime,bytes:size,imageTools,audioTools,thumbnail=false,thumbnailFit="contain"}) {
       const signal=AbortSignal.timeout(15000);
       let url,video,image,face,timer;
       const work=(async()=>{
-        const bytes=await readOriginal(original,signal),tools=await import(imageTools);
-        if(mime==='image/svg+xml')tools.validateStaticSvg(bytes);
-        const result={kind,mime,bytes:bytes.byteLength};let source;
+        const result={kind,mime,bytes:size};let source;
         if(kind==='audio'){
+          const bytes=await readOriginal(original,signal);
           const media=await import(audioTools),streams=await media.inspectAudioOriginal(bytes);
           const decoded=await media.decodeAudioOriginal(bytes,0,signal);
           Object.assign(result,{duration:decoded.duration,channels:streams[0].channels,sampleRate:streams[0].sampleRate,codec:streams[0].codec,streams});
           const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;const ctx=canvas.getContext('2d');ctx.fillStyle='#363d48';const samples=decoded.getChannelData(0);for(let x=0;x<256;x++){const a=Math.floor(x*samples.length/256),b=Math.floor((x+1)*samples.length/256);let peak=0;for(let n=a;n<b;n++)peak=Math.max(peak,Math.abs(samples[n]));ctx.fillRect(x,48-peak*44,1,Math.max(1,peak*88));}result.thumbnail=canvas.toDataURL('image/png').split(',')[1];
         }else if(kind==='font'){
+          const bytes=await readOriginal(original,signal);
           face=new FontFace('mh-library-preview',bytes);await face.load();document.fonts.add(face);await document.fonts.ready;
+        }else if(kind==='video'){
+          video=document.createElement('video');video.muted=true;video.preload='auto';video.style.cssText='position:fixed;left:0;top:0;width:128px;height:96px';document.body.append(video);
+          await new Promise((resolve,reject)=>{let loaded=false,presented=false;const done=()=>{if(loaded&&presented)resolve();};video.requestVideoFrameCallback(()=>{presented=true;done();});video.onloadeddata=()=>{loaded=true;done();};video.onerror=()=>reject(new Error('Video cannot be decoded'));video.src=original;video.load();});
+          video.pause();Object.assign(result,{width:video.videoWidth,height:video.videoHeight,duration:video.duration});
+          if(audioTools)result.streams=await(await import(audioTools)).inspectAudioOriginal(original,signal);
+          source=video;
         }else{
-          const blob=mime==='image/gif'?await tools.staticGifBlob(bytes,signal):new Blob([bytes],{type:mime});url=URL.createObjectURL(blob);
-          if(kind==='video'){
-            video=document.createElement('video');video.muted=true;video.preload='auto';video.style.cssText='position:fixed;left:0;top:0;width:128px;height:96px';document.body.append(video);
-            await new Promise((resolve,reject)=>{let loaded=false,presented=false;const done=()=>{if(loaded&&presented)resolve();};video.requestVideoFrameCallback(()=>{presented=true;done();});video.onloadeddata=()=>{loaded=true;done();};video.onerror=()=>reject(new Error('Video cannot be decoded'));video.src=url;video.load();});
-            video.pause();Object.assign(result,{width:video.videoWidth,height:video.videoHeight,duration:video.duration});
-            if(audioTools)result.streams=await(await import(audioTools)).inspectAudioOriginal(bytes);source=video;
-          }else{image=new Image();image.src=url;await image.decode();Object.assign(result,{width:image.naturalWidth,height:image.naturalHeight,...(mime==='image/gif'?{presentation:thumbnail?'static-first-frame':'mh-time'}:{})});source=image;}
+          if(mime==='image/svg+xml'||mime==='image/gif'){
+            const bytes=await readOriginal(original,signal),tools=await import(imageTools);
+            if(mime==='image/svg+xml')tools.validateStaticSvg(bytes);
+            else url=URL.createObjectURL(await tools.staticGifBlob(bytes,signal));
+          }
+          image=new Image();image.src=url??original;await image.decode();Object.assign(result,{width:image.naturalWidth,height:image.naturalHeight,...(mime==='image/gif'?{presentation:thumbnail?'static-first-frame':'mh-time'}:{})});source=image;
         }
         if(thumbnail&&kind!=='audio'){
           const canvas=document.createElement('canvas');

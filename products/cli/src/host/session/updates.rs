@@ -237,9 +237,8 @@ impl Session {
             let path = entry["file"].as_str().context("Invalid build asset path")?;
             workspace::relative_path(path)?;
             let path = directory.join(path);
-            let file = path.clone();
             let (file, size, media, hash) = self.jobs.spawn_blocking(move || {
-                let mut file = fs::File::open(file)?;
+                let mut file = fs::File::open(path)?;
                 let size = file.metadata()?.len();
                 let hash = files::hash_reader(&mut file)?;
                 let media = crate::host::assets::Media::from_file(&mut file)?;
@@ -250,8 +249,7 @@ impl Session {
             if reference["$asset"] != entry["reference"]["$asset"] {
                 bail!("Build asset identity differs");
             }
-            self.validate_original_file(&path, media, &hash).await?;
-            self.store_original(&reference, media, size, file).await?;
+            self.validate_and_store_original(&reference, crate::host::assets::Original::new(file, size, media)).await?;
             source_assets.push(reference);
         }
         let mut state = json!({"projectType":project_type,"schema":schema,"buildId":build["buildId"],"styles":build["styles"],"hostStyles":build["hostStyles"],"sourceAssets":source_assets,"generation":generation,"sourceRevision":epoch,"sourceHash":snapshot.hash,"recovered":false});

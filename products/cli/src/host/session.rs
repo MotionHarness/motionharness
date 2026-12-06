@@ -728,8 +728,9 @@ impl Session {
         Ok(body)
     }
 
-    async fn original_asset(&self, hash: &str) -> Result<Response> {
-        Ok(assets::file_response(self.open_original(hash).await?))
+    async fn original_asset(&self, hash: &str, method: &axum::http::Method, headers: &axum::http::HeaderMap) -> Result<Response> {
+        let original = assets::BrowserOriginal::file(self.open_original(hash).await?);
+        Ok(original.response(method, headers))
     }
 
     fn is_publication_preview(&self) -> bool {
@@ -832,6 +833,14 @@ impl Session {
         if path.starts_with("/api/exports/") || path.starts_with("/export/") {
             return self.export_route(path, request).await;
         }
+        if matches!(method.as_str(), "GET" | "HEAD") {
+            if let Some(id) = path.strip_prefix("/api/browser-original/") {
+                let id = uuid::Uuid::parse_str(id)?;
+                let original = self.browser_originals.lock().unwrap().get(&id).cloned()
+                    .context("Original validation has ended")?;
+                return Ok(original.response(request.method(), request.headers()));
+            }
+        }
         if method == "GET" {
             if path == "/api/project/download" {
                 let _guard = self.mutation.lock().await;
@@ -863,12 +872,6 @@ impl Session {
                     "text/javascript",
                     tokio::fs::read(self.runtime.join("node/browser-assets.mjs")).await?,
                 ));
-            }
-            if let Some(id) = path.strip_prefix("/api/browser-original/") {
-                let id = uuid::Uuid::parse_str(id)?;
-                let original = self.browser_originals.lock().unwrap().get(&id).cloned()
-                    .context("Original validation has ended")?;
-                return original.response().await;
             }
             if path == "/api/image-tools" {
                 return Ok(content(
@@ -1090,8 +1093,10 @@ impl Session {
                 )
                 .into_response());
             }
+        }
+        if matches!(method.as_str(), "GET" | "HEAD") {
             if let Some(hash) = path.strip_prefix("/api/assets/") {
-                return self.original_asset(hash).await;
+                return self.original_asset(hash, request.method(), request.headers()).await;
             }
         }
         if method == "POST" {

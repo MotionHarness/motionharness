@@ -3,7 +3,8 @@ use crate::host::assets::{self as originals, Media, Original};
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart};
 use base64::Engine;
 use sha2::{Digest, Sha256};
-use std::io::{BufReader, Read, Write};
+use std::{io::{BufReader, Read, Write}, ops::Range};
+use axum::http::{HeaderMap, Method};
 use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 
@@ -80,55 +81,125 @@ pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &C
 #[derive(Clone)]
 pub(super) enum BrowserOriginal {
     Bytes(Bytes, Media),
-    File(PathBuf, Media),
+    File(Arc<Original>),
 }
 
 impl BrowserOriginal {
+    pub(super) fn file(original: Original) -> Self {
+        Self::File(Arc::new(original))
+    }
+
     fn media(&self) -> Media {
         match self {
-            Self::Bytes(_, media) | Self::File(_, media) => *media,
+            Self::Bytes(_, media) => *media,
+            Self::File(original) => original.media,
+        }
+    }
+
+    fn size(&self) -> u64 {
+        match self {
+            Self::Bytes(bytes, _) => bytes.len() as u64,
+            Self::File(original) => original.size,
         }
     }
 
     fn gif_timing(&self) -> Result<Value> {
         match self {
             Self::Bytes(bytes, _) => originals::gif_timing(bytes.as_ref()),
-            Self::File(path, _) => originals::gif_timing(BufReader::new(fs::File::open(path)?)),
+            Self::File(original) => original.read_at(0, |file| originals::gif_timing(BufReader::new(file))),
         }
     }
 
-    pub(super) async fn response(self) -> Result<Response> {
-        match self {
-            Self::Bytes(bytes, media) => {
-                let size = bytes.len() as u64;
-                Ok(original_response(Body::from(bytes), media.mime, size))
+    pub(super) fn response(self, method: &Method, headers: &HeaderMap) -> Response {
+        let size = self.size();
+        let mime = self.media().mime;
+        let (status, range) = match byte_range(method, headers, size) {
+            Ok(Some(range)) => (StatusCode::PARTIAL_CONTENT, range),
+            Ok(None) => (StatusCode::OK, 0..size),
+            Err(()) => (StatusCode::RANGE_NOT_SATISFIABLE, 0..0),
+        };
+        let length = range.end - range.start;
+        let body = if method == Method::HEAD || length == 0 {
+            Body::empty()
+        } else {
+            match self {
+                Self::Bytes(bytes, _) => Body::from(bytes.slice(range.start as usize..range.end as usize)),
+                Self::File(file) => file_body(file, range.clone()),
             }
-            Self::File(path, media) => {
-                let file = tokio::fs::File::open(path).await?;
-                let size = file.metadata().await?.len();
-                Ok(original_response(Body::from_stream(tokio_util::io::ReaderStream::new(file)), media.mime, size))
+        };
+        let mut response = (status, [
+            (header::CONTENT_TYPE, mime.to_owned()),
+            (header::CONTENT_LENGTH, length.to_string()),
+            (header::ACCEPT_RANGES, "bytes".into()),
+            (header::CACHE_CONTROL, "no-store".into()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CONTENT_SECURITY_POLICY, "sandbox".into()),
+        ], body).into_response();
+        let headers = response.headers_mut();
+        match status {
+            StatusCode::PARTIAL_CONTENT => {
+                headers.insert(header::CONTENT_RANGE, format!("bytes {}-{}/{size}", range.start, range.end - 1).parse().unwrap());
             }
+            StatusCode::RANGE_NOT_SATISFIABLE => {
+                headers.insert(header::CONTENT_RANGE, format!("bytes */{size}").parse().unwrap());
+            }
+            _ => {}
         }
+        if mime == "application/octet-stream" {
+            headers.insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static("attachment"));
+        }
+        response
     }
 }
 
-pub(super) fn file_response(original: Original) -> Response {
-    let body = Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(original.file)));
-    original_response(body, original.media.mime, original.size)
+fn byte_range(method: &Method, headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
+    // The host serves single byte ranges, as used by the browser media readers.
+    if method != Method::GET || headers.contains_key(header::IF_RANGE) {
+        return Ok(None);
+    }
+    let Some(raw) = headers.get(header::RANGE).and_then(|value| value.to_str().ok()) else {
+        return Ok(None);
+    };
+    let Some((unit, raw)) = raw.split_once('=') else { return Ok(None); };
+    if !unit.eq_ignore_ascii_case("bytes") || raw.contains(',') {
+        return Ok(None);
+    }
+    let (first, last) = raw.trim().split_once('-').ok_or(())?;
+    let count = |value: &str| value.parse::<u64>().map_err(|_| ());
+    if size == 0 {
+        return Err(());
+    }
+    if first.is_empty() {
+        let suffix = count(last)?;
+        return if suffix == 0 { Err(()) } else { Ok(Some(size.saturating_sub(suffix)..size)) };
+    }
+    let start = count(first)?;
+    let end = if last.is_empty() { size - 1 } else { count(last)?.min(size - 1) };
+    if start > end {
+        return Err(());
+    }
+    Ok(Some(start..end + 1))
 }
 
-fn original_response(body: Body, mime: &'static str, size: u64) -> Response {
-    let mut response = ([
-        (header::CONTENT_TYPE, mime.to_owned()),
-        (header::CONTENT_LENGTH, size.to_string()),
-        (header::CACHE_CONTROL, "no-store".into()),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
-        (header::CONTENT_SECURITY_POLICY, "sandbox".into()),
-    ], body).into_response();
-    if mime == "application/octet-stream" {
-        response.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static("attachment"));
-    }
-    response
+fn file_body(file: Arc<Original>, range: Range<u64>) -> Body {
+    // A verified file can back overlapping video and demuxer requests. Hold
+    // its cursor only for the seek and one bounded read, never for a response.
+    let stream = futures::stream::try_unfold((file, range), |(file, mut range)| async move {
+        if range.is_empty() {
+            return Ok(None);
+        }
+        let (file, bytes) = tokio::task::spawn_blocking(move || {
+            let mut bytes = vec![0; (range.end - range.start).min(128 * 1024) as usize];
+            file.read_at(range.start, |file| {
+                file.read_exact(&mut bytes)?;
+                Ok(())
+            })?;
+            Ok::<_, anyhow::Error>((file, Bytes::from(bytes)))
+        }).await??;
+        range.start += bytes.len() as u64;
+        Ok::<_, anyhow::Error>(Some((bytes, (file, range))))
+    });
+    Body::from_stream(stream)
 }
 
 struct BrowserOriginalLease<'a> {
@@ -167,14 +238,11 @@ impl Session {
         source_aspect: bool,
     ) -> Result<Value> {
         let media = original.media();
+        let size = original.size();
         let lease = BrowserOriginalLease { session: self, id: uuid::Uuid::new_v4() };
         self.browser_originals.lock().unwrap().insert(lease.id, original);
         let source = format!("{}/api/browser-original/{}", self.base, lease.id);
-        self.browser_asset(&source, media, method, thumbnail, source_aspect).await
-    }
-
-    async fn browser_asset(&self, source: &str, media: Media, method: &str, thumbnail: bool, source_aspect: bool) -> Result<Value> {
-        let options = json!({"source":source,"kind":media.kind,"mime":media.mime,"imageTools":format!("{}/api/image-tools",self.base),"audioTools":format!("{}/platform/audio-tools.js",self.base),"thumbnail":thumbnail,"thumbnailFit":if source_aspect {"source"} else {"contain"}});
+        let options = json!({"source":source,"kind":media.kind,"mime":media.mime,"bytes":size,"imageTools":format!("{}/api/image-tools",self.base),"audioTools":format!("{}/platform/audio-tools.js",self.base),"thumbnail":thumbnail,"thumbnailFit":if source_aspect {"source"} else {"contain"}});
         let page = self.page(Some((256, 192))).await?;
         let result = async {
             page.goto(format!("{}/discover", self.url)).await?;
@@ -195,19 +263,18 @@ impl Session {
             return Ok(());
         }
         if original.media().mime == "image/gif" {
-            original.gif_timing()?;
+            let gif = original.clone();
+            self.jobs.spawn_blocking(move || gif.gif_timing()).await??;
         }
         self.temporary_browser_asset(original, "validateOriginal", false, false).await?;
-        self.decoded.lock().await.insert(hash.to_owned());
         Ok(())
     }
     pub(super) async fn validate_original(&self, bytes: Bytes) -> Result<()> {
         let (kind, mime) = originals::identify(&bytes)?;
         let hash = files::hash(&bytes);
-        self.validate_browser_original(BrowserOriginal::Bytes(bytes, Media { kind, mime }), &hash).await
-    }
-    pub(super) async fn validate_original_file(&self, path: &Path, media: Media, hash: &str) -> Result<()> {
-        self.validate_browser_original(BrowserOriginal::File(path.to_owned(), media), hash).await
+        self.validate_browser_original(BrowserOriginal::Bytes(bytes, Media { kind, mime }), &hash).await?;
+        self.decoded.lock().await.insert(hash);
+        Ok(())
     }
     pub(super) async fn inspect_original(
         &self,
@@ -217,18 +284,21 @@ impl Session {
     ) -> Result<Value> {
         let (kind, mime) = originals::identify(&bytes)?;
         let original = BrowserOriginal::Bytes(bytes, Media { kind, mime });
-        let timing = (mime == "image/gif").then(|| original.gif_timing()).transpose()?;
-        let mut info = self.temporary_browser_asset(original, "inspectOriginal", thumbnail, source_aspect).await?;
-        if let Some(timing) = timing { apply_gif_timing(&mut info, timing); }
-        Ok(info)
+        self.inspect_browser_original(original, thumbnail, source_aspect).await
     }
     pub(super) async fn inspect_stored_original(&self, hash: &str, thumbnail: bool, source_aspect: bool) -> Result<Value> {
-        let Original { file, media, .. } = self.open_original(hash).await?;
-        let source = format!("{}/api/assets/{hash}", self.base);
-        let mut info = self.browser_asset(&source, media, "inspectOriginal", thumbnail, source_aspect).await?;
-        if media.mime == "image/gif" {
-            apply_gif_timing(&mut info, originals::gif_timing(BufReader::new(file))?);
-        }
+        let original = BrowserOriginal::file(self.open_original(hash).await?);
+        self.inspect_browser_original(original, thumbnail, source_aspect).await
+    }
+    async fn inspect_browser_original(&self, original: BrowserOriginal, thumbnail: bool, source_aspect: bool) -> Result<Value> {
+        let timing = if original.media().mime == "image/gif" {
+            let gif = original.clone();
+            Some(self.jobs.spawn_blocking(move || gif.gif_timing()).await??)
+        } else {
+            None
+        };
+        let mut info = self.temporary_browser_asset(original, "inspectOriginal", thumbnail, source_aspect).await?;
+        if let Some(timing) = timing { apply_gif_timing(&mut info, timing); }
         Ok(info)
     }
 
@@ -264,7 +334,7 @@ impl Session {
             return Ok((next, Some(reference)));
         }
         // Keep the bounded JSON form accepted by earlier Studio hosts and clients.
-        let Upload { file, hash } = match upload {
+        let Upload { mut file, hash } = match upload {
             Some(upload) => upload,
             None => {
                 let bytes = decode(input["base64"].as_str().context("Original bytes required")?)?;
@@ -274,10 +344,12 @@ impl Session {
             }
         };
         let name = input["name"].as_str().context("Original name required")?;
-        let mut source = file.reopen()?;
-        let size = source.metadata()?.len();
-        let media = Media::from_file(&mut source)?;
-        let reference = originals::reference(name, media.kind, &hash);
+        let original = self.jobs.spawn_blocking(move || {
+            let size = file.as_file().metadata()?.len();
+            let media = Media::from_file(file.as_file_mut())?;
+            Ok::<_, anyhow::Error>(Original::staged(file, size, media))
+        }).await??;
+        let reference = originals::reference(name, original.media.kind, &hash);
         let mut request = json!({"expectedRevision":input["expectedRevision"]});
         let route = match operation {
             "assets/import" => {
@@ -299,7 +371,7 @@ impl Session {
                 if field["kind"] != "asset" {
                     bail!("Asset target changed or is not editable");
                 }
-                if !domain::values::asset_accepts(&field["accept"], &json!(media.kind)) {
+                if !domain::values::asset_accepts(&field["accept"], &json!(original.media.kind)) {
                     bail!("This parameter requires {}", field["accept"]);
                 }
                 request["instanceId"] = input["instanceId"].clone();
@@ -323,27 +395,21 @@ impl Session {
             route,
             &request,
         )?;
-        self.validate_original_file(file.path(), media, &hash).await?;
-        self.store_original(&reference, media, size, StagedOriginal { source, _temporary: file }).await?;
+        self.validate_and_store_original(&reference, original).await?;
         Ok((next, (operation != "assets/replace").then_some(reference)))
     }
 
-    pub(super) async fn store_original(&self, reference: &Value, media: Media, size: u64, source: impl Read + Send + 'static) -> Result<()> {
+    pub(super) async fn validate_and_store_original(&self, reference: &Value, original: Original) -> Result<()> {
+        let hash = domain::string(&reference["$asset"])?;
+        let original = Arc::new(original);
+        self.validate_browser_original(BrowserOriginal::File(original.clone()), hash).await?;
         let mut assets = self.assets.clone().lock_owned().await;
         let reference = reference.clone();
-        self.jobs.spawn_blocking(move || assets.store_original(&reference, media.mime, size, source)).await?
-    }
-}
-
-// Drop the reading handle before tempfile unlinks the staged original on Windows.
-struct StagedOriginal {
-    source: fs::File,
-    _temporary: NamedTempFile,
-}
-
-impl Read for StagedOriginal {
-    fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
-        self.source.read(bytes)
+        self.jobs.spawn_blocking(move || original.read_at(0, |file| {
+            assets.store_original(&reference, original.media.mime, original.size, file)
+        })).await??;
+        self.decoded.lock().await.insert(hash.to_owned());
+        Ok(())
     }
 }
 

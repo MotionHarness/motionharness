@@ -349,6 +349,7 @@ export const hostErrorMessages = {
   "素材校验已结束，请重新导入": "Original validation has ended",
   "无法读取待校验的素材，请重新导入": "Cannot read original for validation",
   "保存时素材发生了变化，请重新导入": "Original changed while it was being saved",
+  "上传时素材发生了变化，请重新导入": "Original changed while it was being uploaded",
   "请选择磁盘上的普通素材文件": "Choose a regular original file",
   "无法打开原始素材 {0}": "Open original {0}",
   "素材文件名称无效，请重命名后重试": "Invalid original name",
