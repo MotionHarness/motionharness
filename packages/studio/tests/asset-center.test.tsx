@@ -18,7 +18,8 @@ it("reports partial multi-file import truthfully and keeps a rejected file out o
   ] } });
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("已导入 1 个；Invalid GIF"));
   expect(command).toHaveBeenCalledTimes(2);
-  expect(command.mock.calls[0]).toEqual(["assets/import",{ name:"good.svg",base64:btoa("valid-original") }]);
+  expect(command.mock.calls[0]).toEqual(["assets/import",{ name:"good.svg",file:expect.any(File) }]);
+  expect(command.mock.calls[0][1].file).toMatchObject({name:"good.svg",size:14});
   expect(screen.queryByText("已导入 3 个素材")).toBeNull();
 });
 

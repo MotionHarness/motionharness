@@ -76,6 +76,8 @@ retained noncurrent originals; those may still belong to history or live preview
 
 - `import <file> [label]` validates/deduplicates an original and pins it in the
   project's assetLibrary. The receipt returns an AssetReference.
+- CLI and Studio stream originals to the local host. Large originals need
+  room for staging and storage, and the runtime still needs to decode the media.
 - `rename <hash> <label>` and `tags <hash> <JSON array>` organize the library.
   Display names are separate from source filenames and immutable original hashes.
 - `usage <hash>` identifies editable field/effect references, sound clips, source

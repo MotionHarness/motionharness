@@ -9,7 +9,6 @@ import {
   assetAccept,
   assetBytes,
   assetKindLabel,
-  fileBase64,
 } from "./types.js";
 import { AssetThumbnail } from "./AssetThumbnail.js";
 import { AssetCenterNavigation } from "./AssetCenterNavigation.js";
@@ -182,7 +181,7 @@ export function AssetCenter({
       for (const file of files) {
         await command("assets/import", {
           name: file.name,
-          base64: await fileBase64(file),
+          file,
         });
         count++;
       }
@@ -206,7 +205,7 @@ export function AssetCenter({
       await command("assets/library-replace", {
         assetId: item.reference.$asset,
         name: file.name,
-        base64: await fileBase64(file),
+        file,
         expectedRevision: selected.revision,
         expectedBuildId: selected.buildId,
       });

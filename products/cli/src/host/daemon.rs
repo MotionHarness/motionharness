@@ -475,7 +475,7 @@ async fn route_preview(daemon: &Daemon, request: Request<Body>, preview_origin: 
         return error(StatusCode::FORBIDDEN, "Read-only preview route required");
     };
     match daemon.sessions.get_token(token).await {
-        Some(session) => match session.standard_preview_route(path, parent_origin).await {
+        Some(session) => match session.standard_preview_route(path, parent_origin, request.headers()).await {
             Ok(response) => response,
             Err(cause) => error(StatusCode::NOT_FOUND, &format!("{cause:#}")),
         },

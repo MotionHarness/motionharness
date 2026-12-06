@@ -2,7 +2,7 @@ use super::*;
 
 impl Session {
     /// Read-only cross-site surface. It has no Studio API or project controls.
-    pub(in crate::host) async fn standard_preview_route(&self, path: &str, parent_origin: &str) -> Result<Response> {
+    pub(in crate::host) async fn standard_preview_route(&self, path: &str, parent_origin: &str, headers: &axum::http::HeaderMap) -> Result<Response> {
         if self.cancel.is_cancelled() { bail!("Session is closing"); }
         if self.is_publication_preview() {
             if path == "/preview/publication" {
@@ -26,7 +26,7 @@ impl Session {
                 return serve_file(&self.scratch.path().join("platform"), path).await;
             }
             if let Some(hash) = path.strip_prefix("/preview/assets/") {
-                return self.original_asset(hash).await;
+                return self.original_asset(hash, &axum::http::Method::GET, headers).await;
             }
         }
         if let Some(path) = path.strip_prefix("/build/") {

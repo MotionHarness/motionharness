@@ -44,33 +44,7 @@ pub fn identify(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
         if size < 16 || size > bytes.len() || size % 4 != 0 {
             bail!("Invalid ISO media file-type box");
         }
-        let brands = std::iter::once(&bytes[8..12])
-            .chain(
-                (16..size)
-                    .step_by(4)
-                    .map(|offset| &bytes[offset..offset + 4]),
-            )
-            .collect::<Vec<_>>();
-        if brands
-            .iter()
-            .any(|brand| *brand == b"avif" || *brand == b"avis")
-        {
-            return Ok(("image", "image/avif"));
-        }
-        let(audio,video)=iso_tracks(bytes)?;
-        if video{return Ok(("video","video/mp4"));}
-        if audio||brands.iter().any(|brand| *brand==b"M4A " || *brand==b"M4B ") {return Ok(("audio","audio/mp4"));}
-        if brands.iter().any(|brand| {
-            [
-                b"isom", b"mp41", b"mp42", b"avc1", b"dash", b"M4V ", b"qt  ",
-            ]
-            .iter()
-            .any(|known| *brand == known.as_slice())
-                || brand.starts_with(b"iso") && (b'2'..=b'9').contains(&brand[3])
-        }) {
-            return Ok(("video", "video/mp4"));
-        }
-        bail!("Unsupported ISO media brand");
+        return iso_media_kind(&bytes[..size], || iso_tracks(bytes));
     }
     let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(65536)]);
     let mut prefix = prefix.trim_start_matches('\u{feff}').trim_start();
@@ -108,10 +82,34 @@ pub fn identify(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
     bail!("Unsupported original: expected PNG, JPEG, WebP, SVG, GIF, AVIF, WOFF/WOFF2, TTF, OTF, MP4, WebM, WAV, MP3 or M4A/AAC")
 }
 
+fn iso_media_kind(ftyp: &[u8], tracks: impl FnOnce() -> Result<(bool, bool)>) -> Result<(&'static str, &'static str)> {
+    let brands = std::iter::once(&ftyp[8..12]).chain(ftyp[16..].chunks_exact(4));
+    if brands.clone().any(|brand| brand == b"avif" || brand == b"avis") {
+        return Ok(("image", "image/avif"));
+    }
+    let (audio, video) = tracks()?;
+    if video { return Ok(("video", "video/mp4")); }
+    if audio || brands.clone().any(|brand| brand == b"M4A " || brand == b"M4B ") {
+        return Ok(("audio", "audio/mp4"));
+    }
+    if brands.clone().any(|brand| {
+        [b"isom", b"mp41", b"mp42", b"avc1", b"dash", b"M4V ", b"qt  "]
+            .iter().any(|known| known.as_slice() == brand)
+            || brand.starts_with(b"iso") && (b'2'..=b'9').contains(&brand[3])
+    }) {
+        return Ok(("video", "video/mp4"));
+    }
+    bail!("Unsupported ISO media brand");
+}
+
 /// Same result as `identify` on the whole file, reading only its prefix and,
 /// for ISO media, the top-level `moov` boxes that `iso_tracks` inspects.
 pub fn identify_file(path: &Path) -> Result<(&'static str, &'static str)> {
-    let mut file = fs::File::open(path)?;
+    let file = fs::File::open(path)?;
+    identify_open_file(&file)
+}
+
+fn identify_open_file(mut file: &fs::File) -> Result<(&'static str, &'static str)> {
     let len = file.metadata()?.len();
     let mut prefix = Vec::new();
     (&mut file).take(65536).read_to_end(&mut prefix)?;
@@ -119,55 +117,106 @@ pub fn identify_file(path: &Path) -> Result<(&'static str, &'static str)> {
         return identify(&prefix);
     }
     let ftyp = u64::from(u32::from_be_bytes(prefix[..4].try_into().unwrap()));
-    if ftyp < 16 || ftyp > len {
+    if ftyp < 16 || ftyp > len || ftyp % 4 != 0 {
         return identify(&prefix);
     }
-    let read = |file: &mut fs::File, at: u64, size: u64| -> Result<Vec<u8>> {
+    let read = |file: &mut &fs::File, at: u64, size: u64| -> Result<Vec<u8>> {
         let mut bytes = vec![0; usize::try_from(size).context("ISO media box exceeds address space")?];
         file.seek(SeekFrom::Start(at))?;
         file.read_exact(&mut bytes)?;
         Ok(bytes)
     };
-    let mut selected = read(&mut file, 0, ftyp)?;
-    let mut at = 0u64;
-    while at + 8 <= len {
-        let head = read(&mut file, at, 8)?;
-        let short = u32::from_be_bytes(head[..4].try_into().unwrap());
-        let mut header = 8;
-        let size = if short == 1 {
-            if at + 16 > len { bail!("Truncated ISO media box"); }
-            header = 16;
-            u64::from_be_bytes(read(&mut file, at + 8, 8)?.try_into().unwrap())
-        } else if short == 0 { len - at } else { u64::from(short) };
-        if size < header || size > len - at { bail!("Invalid ISO media box size"); }
-        if at > 0 && &head[4..8] == b"moov" { selected.extend(read(&mut file, at, size)?); }
-        at += size;
-    }
-    identify(&selected)
+    let ftyp = read(&mut file, 0, ftyp)?;
+    iso_media_kind(&ftyp, || {
+        let mut selected = Vec::new();
+        let mut at = 0u64;
+        while at + 8 <= len {
+            let head = read(&mut file, at, 8)?;
+            let short = u32::from_be_bytes(head[..4].try_into().unwrap());
+            let mut header = 8;
+            let size = if short == 1 {
+                if at + 16 > len { bail!("Truncated ISO media box"); }
+                header = 16;
+                u64::from_be_bytes(read(&mut file, at + 8, 8)?.try_into().unwrap())
+            } else if short == 0 { len - at } else { u64::from(short) };
+            if size < header || size > len - at { bail!("Invalid ISO media box size"); }
+            if at > 0 && &head[4..8] == b"moov" { selected.extend(read(&mut file, at, size)?); }
+            at += size;
+        }
+        iso_tracks(&selected)
+    })
 }
 
 pub struct Assets {
     root: PathBuf,
     entries: serde_json::Map<String, Value>,
-    verified: std::sync::Mutex<std::collections::HashMap<String, (files::ContentStamp, &'static str)>>,
+    verified: std::sync::Mutex<std::collections::HashMap<String, (files::ContentStamp, Media)>>,
 }
 
-pub fn gif_timing(bytes: &[u8]) -> Result<Value> {
-    struct Reader<'a> {
-        bytes: &'a [u8],
-        offset: usize,
+#[derive(Clone, Copy)]
+pub struct Media {
+    pub kind: &'static str,
+    pub mime: &'static str,
+}
+impl Media {
+    pub fn from_file(file: &mut fs::File) -> Result<Self> {
+        file.rewind()?;
+        let (kind, mime) = identify_open_file(file)?;
+        file.rewind()?;
+        Ok(Self { kind, mime })
     }
-    impl<'a> Reader<'a> {
-        fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-            let data = self
-                .bytes
-                .get(self.offset..self.offset + count)
-                .context("Truncated GIF original")?;
-            self.offset += count;
-            Ok(data)
+}
+
+pub struct Original {
+    file: std::sync::Mutex<fs::File>,
+    // The reading handle is dropped first so the temporary file can be unlinked on Windows.
+    _staging: Option<tempfile::TempPath>,
+    pub size: u64,
+    pub media: Media,
+}
+
+impl Original {
+    pub fn new(file: fs::File, size: u64, media: Media) -> Self {
+        Self { file: std::sync::Mutex::new(file), _staging: None, size, media }
+    }
+
+    pub fn staged(file: tempfile::NamedTempFile, size: u64, media: Media) -> Self {
+        let (file, staging) = file.into_parts();
+        Self { _staging: Some(staging), ..Self::new(file, size, media) }
+    }
+
+    /// Keep the cursor private to one operation, including overlapping HTTP reads.
+    pub fn read_at<T>(&self, offset: u64, read: impl FnOnce(&mut fs::File) -> Result<T>) -> Result<T> {
+        let mut file = self.file.lock().unwrap();
+        file.seek(SeekFrom::Start(offset))?;
+        read(&mut file)
+    }
+}
+
+pub fn reference(name: &str, kind: &str, hash: &str) -> Value {
+    let name = Path::new(name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("original");
+    json!({"$asset":hash,"kind":kind,"name":name})
+}
+
+pub fn gif_timing(source: impl Read) -> Result<Value> {
+    struct Reader<R> {
+        source: R,
+    }
+    impl<R: Read> Reader<R> {
+        fn read<const N: usize>(&mut self) -> Result<[u8; N]> {
+            let mut bytes = [0; N];
+            self.source.read_exact(&mut bytes).context("Truncated GIF original")?;
+            Ok(bytes)
         }
         fn byte(&mut self) -> Result<u8> {
-            Ok(self.take(1)?[0])
+            Ok(self.read::<1>()?[0])
+        }
+        fn skip(&mut self, count: usize) -> Result<()> {
+            self.source.read_exact(&mut [0; 768][..count]).context("Truncated GIF original")
         }
         fn blocks(&mut self) -> Result<()> {
             loop {
@@ -175,41 +224,38 @@ pub fn gif_timing(bytes: &[u8]) -> Result<Value> {
                 if size == 0 {
                     return Ok(());
                 }
-                self.take(size)?;
+                self.skip(size)?;
             }
         }
     }
     fn u16(bytes: &[u8], offset: usize) -> usize {
         usize::from(u16::from_le_bytes([bytes[offset], bytes[offset + 1]]))
     }
-    let mut reader = Reader { bytes, offset: 0 };
-    let header = reader.take(6)?;
-    if header != b"GIF87a" && header != b"GIF89a" {
+    let mut reader = Reader { source };
+    let header = reader.read::<6>()?;
+    if &header != b"GIF87a" && &header != b"GIF89a" {
         bail!("Invalid GIF header");
     }
-    let screen = reader.take(7)?;
-    let (width, height) = (u16(screen, 0), u16(screen, 2));
+    let screen = reader.read::<7>()?;
+    let (width, height) = (u16(&screen, 0), u16(&screen, 2));
     if width == 0 || height == 0 {
         bail!("Invalid GIF dimensions");
     }
     if screen[4] & 128 != 0 {
-        reader.take(3 * (1usize << ((screen[4] & 7) + 1)))?;
+        reader.skip(3 * (1usize << ((screen[4] & 7) + 1)))?;
     }
     let mut ends = Vec::new();
-    let (mut delay, mut total, mut terminated) = (0usize, 0usize, false);
-    while reader.offset < bytes.len() {
+    let (mut delay, mut total) = (0usize, 0usize);
+    loop {
         match reader.byte()? {
-            0x3b => {
-                terminated = true;
-                break;
-            }
+            0x3b => break,
             0x21 => {
                 let label = reader.byte()?;
                 if label == 0xf9 {
                     if reader.byte()? != 4 {
                         bail!("Invalid GIF control extension");
                     }
-                    delay = u16(reader.take(4)?, 1);
+                    delay = u16(&reader.read::<4>()?, 1);
                     if reader.byte()? != 0 {
                         bail!("Invalid GIF control terminator");
                     }
@@ -221,14 +267,14 @@ pub fn gif_timing(bytes: &[u8]) -> Result<Value> {
                 }
             }
             0x2c => {
-                let frame = reader.take(9)?;
+                let frame = reader.read::<9>()?;
                 let (left, top, w, h) =
-                    (u16(frame, 0), u16(frame, 2), u16(frame, 4), u16(frame, 6));
+                    (u16(&frame, 0), u16(&frame, 2), u16(&frame, 4), u16(&frame, 6));
                 if w == 0 || h == 0 || left + w > width || top + h > height {
                     bail!("Invalid GIF frame bounds");
                 }
                 if frame[8] & 128 != 0 {
-                    reader.take(3 * (1usize << ((frame[8] & 7) + 1)))?;
+                    reader.skip(3 * (1usize << ((frame[8] & 7) + 1)))?;
                 }
                 if !(2..=8).contains(&reader.byte()?) {
                     bail!("Invalid GIF LZW code size");
@@ -241,7 +287,7 @@ pub fn gif_timing(bytes: &[u8]) -> Result<Value> {
             _ => bail!("Invalid GIF block"),
         }
     }
-    if !terminated || ends.is_empty() {
+    if ends.is_empty() {
         bail!("Incomplete GIF original");
     }
     Ok(json!({"width":width,"height":height,"ends":ends,"duration":total as f64/100.0}))
@@ -353,7 +399,7 @@ impl Assets {
     pub fn collect(&mut self, retained: &std::collections::HashSet<String>) -> Result<usize> {
         for (hash, entry) in &self.entries {
             if retained.contains(hash) {
-                self.read(&entry["reference"])?;
+                self.verify(&entry["reference"])?;
             }
         }
         let mut next = self.entries.clone();
@@ -393,6 +439,22 @@ impl Assets {
         Ok(json!({"kind":entry["reference"]["kind"],"mime":entry["mime"],"bytes":entry["bytes"]}))
     }
     pub fn read(&self, reference: &Value) -> Result<(Vec<u8>, &'static str)> {
+        let mut file = fs::File::open(self.known_path(reference)?)?;
+        let stamp = files::ContentStamp::from_metadata(&file.metadata()?);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let hash = reference["$asset"].as_str().unwrap();
+        if files::hash(&bytes) != hash {
+            bail!("Original integrity failure: {}", reference["name"]);
+        }
+        let (kind, mime) = identify(&bytes).unwrap_or(("file", "application/octet-stream"));
+        if reference["kind"] != kind {
+            bail!("Original kind differs");
+        }
+        self.verified.lock().unwrap().insert(hash.to_owned(), (stamp, Media { kind, mime }));
+        Ok((bytes, mime))
+    }
+    fn known_path(&self, reference: &Value) -> Result<PathBuf> {
         if !values::original(reference) {
             bail!("Invalid original reference");
         }
@@ -404,35 +466,16 @@ impl Assets {
         {
             bail!("Unknown original: {}", reference["name"]);
         }
-        let path = self.root.join(".mh/objects").join(hash);
-        let stamp = files::ContentStamp::read(&path)?;
-        let bytes = fs::read(&path)?;
-        if files::hash(&bytes) != hash {
-            bail!("Original integrity failure: {}", reference["name"]);
-        }
-        let (kind, mime) = identify(&bytes).unwrap_or(("file", "application/octet-stream"));
-        if reference["kind"] != kind {
-            bail!("Original kind differs");
-        }
-        self.verified.lock().unwrap().insert(hash.to_owned(), (stamp, kind));
-        Ok((bytes, mime))
+        Ok(self.root.join(".mh/objects").join(hash))
     }
     /// Opens a known original for streaming. Callers must hash what they read
     /// and reject content that differs from the reference.
     pub fn open_original(&self, reference: &Value) -> Result<(fs::File, u64)> {
-        if !values::original(reference) {
-            bail!("Invalid original reference");
-        }
-        let hash = reference["$asset"].as_str().unwrap();
-        if self.entries.get(hash).is_none_or(|entry| entry["reference"]["kind"] != reference["kind"]) {
-            bail!("Unknown original: {}", reference["name"]);
-        }
-        let path = self.root.join(".mh/objects").join(hash);
-        let (kind, _) = identify_file(&path).unwrap_or(("file", "application/octet-stream"));
-        if reference["kind"] != kind {
+        let mut file = fs::File::open(self.known_path(reference)?)?;
+        let media = detect_original(&mut file)?;
+        if reference["kind"] != media.kind {
             bail!("Original kind differs");
         }
-        let file = fs::File::open(&path)?;
         let len = file.metadata()?.len();
         Ok((file, len))
     }
@@ -452,22 +495,32 @@ impl Assets {
     }
     /// Editing needs integrity, not another copy of every original media file.
     pub fn verify(&self, reference: &Value) -> Result<()> {
-        if !values::original(reference) {
-            bail!("Invalid original reference");
-        }
-        let hash = reference["$asset"].as_str().unwrap();
-        if self.entries.get(hash).is_none_or(|entry| entry["reference"]["kind"] != reference["kind"]) {
-            bail!("Unknown original: {}", reference["name"]);
-        }
-        let stamp = files::ContentStamp::read(&self.root.join(".mh/objects").join(hash))?;
-        if self.verified.lock().unwrap().get(hash).is_some_and(|(previous, kind)| *previous == stamp && reference["kind"] == *kind) {
-            return Ok(());
-        }
-        self.read(reference)?;
+        self.open_verified(reference)?;
         Ok(())
     }
-    pub fn read_hash(&self, hash: &str) -> Result<(Vec<u8>, &'static str)> {
-        self.read(&self.entries.get(hash).context("Original not found")?["reference"])
+    pub fn open_verified(&self, reference: &Value) -> Result<Original> {
+        let mut file = fs::File::open(self.known_path(reference)?)?;
+        let hash = reference["$asset"].as_str().unwrap();
+        let metadata = file.metadata()?;
+        let stamp = files::ContentStamp::from_metadata(&metadata);
+        let verified = self.verified.lock().unwrap().get(hash).copied().filter(|(previous, _)| *previous == stamp);
+        let media = match verified {
+            Some((_, media)) => media,
+            None => {
+                if files::hash_reader(&mut file)? != hash {
+                    bail!("Original integrity failure: {}", reference["name"]);
+                }
+                detect_original(&mut file)?
+            }
+        };
+        if reference["kind"] != media.kind {
+            bail!("Original kind differs");
+        }
+        self.verified.lock().unwrap().insert(hash.to_owned(), (stamp, media));
+        Ok(Original::new(file, metadata.len(), media))
+    }
+    pub fn open_hash(&self, hash: &str) -> Result<Original> {
+        self.open_verified(&self.entries.get(hash).context("Original not found")?["reference"])
     }
     pub fn import(&mut self, bytes: &[u8], name: &str) -> Result<Value> {
         let (kind, mime) = identify(bytes)?;
@@ -480,33 +533,51 @@ impl Assets {
     }
     fn store(&mut self, bytes: &[u8], name: &str, kind: &str, mime: &str) -> Result<Value> {
         let hash = files::hash(bytes);
-        let name = Path::new(name)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or("original");
-        let reference = json!({"$asset":hash,"kind":kind,"name":name});
-        let path = self.root.join(".mh/objects").join(&hash);
-        match fs::read(&path) {
+        let reference = reference(name, kind, &hash);
+        self.store_original(&reference, mime, bytes.len() as u64, bytes)?;
+        Ok(reference)
+    }
+    /// The caller identified and hashed the original before committing its reference.
+    pub fn store_original(&mut self, reference: &Value, mime: &str, size: u64, mut source: impl Read) -> Result<()> {
+        let hash = reference["$asset"].as_str().context("Original hash required")?;
+        if !values::original(reference) {
+            bail!("Invalid original reference");
+        }
+        let objects = self.root.join(".mh/objects");
+        let path = objects.join(hash);
+        match fs::File::open(&path) {
             Ok(existing) => {
-                if files::hash(&existing) != hash {
+                if files::hash_reader(existing)? != hash {
                     bail!("Existing original content is corrupt");
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                files::atomic_write(&path, bytes)?
+                let mut staged = tempfile::NamedTempFile::new_in(&objects)?;
+                let mut contents = files::HashingReader::new(&mut source);
+                std::io::copy(&mut contents, &mut staged)?;
+                let (copied, copied_hash) = contents.finish();
+                if copied != size || copied_hash != hash {
+                    bail!("Original changed while it was being saved");
+                }
+                files::publish_file(staged, &path)?;
             }
             Err(error) => return Err(error.into()),
         }
         let mut entries = self.entries.clone();
         entries.insert(
-            hash,
-            json!({"reference":reference,"mime":mime,"bytes":bytes.len()}),
+            hash.to_owned(),
+            json!({"reference":reference,"mime":mime,"bytes":size}),
         );
         files::atomic_json(&self.root.join(".mh/resources.json"), &entries)?;
         self.entries = entries;
-        Ok(reference)
+        Ok(())
     }
+}
+
+fn detect_original(file: &mut fs::File) -> Result<Media> {
+    let media = Media::from_file(file).unwrap_or(Media { kind: "file", mime: "application/octet-stream" });
+    file.rewind()?;
+    Ok(media)
 }
 
 #[cfg(test)]
@@ -539,6 +610,7 @@ mod integrity_tests {
         broken.extend(&[0, 0, 0xff, 0xff, b'f', b'r', b'e', b'e']);
         cases.push(broken);
         cases.push(ftyp.clone());
+        cases.push([iso_box(b"ftyp", b"avif\0\0\0\0avif"), iso_box(b"mdat", &padding), b"\xff\xff\xff\xffbad!".to_vec()].concat());
         cases.push([b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 100_000]].concat());
         for (index, bytes) in cases.iter().enumerate() {
             let path = root.path().join(index.to_string());
@@ -587,6 +659,21 @@ mod integrity_tests {
         assert!(assets.verify(&wrong_kind).is_err());
         fs::remove_file(&path)?;
         assert!(assets.verify(&reference).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejecting_changed_original_bytes_leaves_no_object_and_allows_retry() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut assets = Assets::open(root.path())?;
+        let expected = b"original";
+        let hash = files::hash(expected);
+        let reference = reference("original.txt", "file", &hash);
+        assert!(assets.store_original(&reference, "application/octet-stream", 8, b"modified".as_slice()).is_err());
+        assert!(!root.path().join(".mh/objects").join(&hash).exists());
+        assert!(assets.info(&hash).is_err());
+        assets.store_original(&reference, "application/octet-stream", 8, expected.as_slice())?;
+        assets.verify(&reference)?;
         Ok(())
     }
 }

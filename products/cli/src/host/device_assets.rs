@@ -65,7 +65,7 @@ pub async fn list() -> Result<Value> {
     })
     .await?
 }
-pub async fn put(bytes: Vec<u8>, name: String, label: Option<Value>, tags: Value) -> Result<Value> {
+pub async fn put(bytes: axum::body::Bytes, name: String, label: Option<Value>, tags: Value) -> Result<Value> {
     transact(move|root,data,assets|{
         let reference=assets.import(&bytes,&name)?;let(_,mime)=assets.read(&reference)?;let hash=domain::string(&reference["$asset"])?;
         let previous=&data[hash];let entry=json!({"reference":reference,"label":previous.get("label").or(label.as_ref()).unwrap_or(&reference["name"]),"tags":previous.get("tags").unwrap_or(&tags),"mime":mime,"bytes":bytes.len()});

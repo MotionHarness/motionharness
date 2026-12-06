@@ -89,7 +89,6 @@ import { effectDropTarget } from "./effect-drop.js";
 import { EffectCatalog } from "../components/effects/EffectCatalog.js";
 import { EffectStackPanel } from "../components/effects/EffectStackPanel.js";
 import { AssetPicker, AssetCenter } from '../components/assets/deferred-assets.js';
-import { fileBase64 } from "../components/assets/types.js";
 import { createAssetPreviewLoader } from "./asset-preview.js";
 import { deferMarkerFrameCapture } from './marker-frame-loader.js';
 import {useMarkerNotes} from './useMarkerNotes.js';
@@ -900,12 +899,11 @@ function StudioView({
   ) => {
     setPlaying(false);
     try {
-      const base64 = await fileBase64(file);
       await commands.mutate("assets/replace", {
         instanceId,
         parameter,
         name: file.name,
-        base64,
+        file,
         expectedRevision: state.document.revision,
         expectedBuildId: buildId,
       });

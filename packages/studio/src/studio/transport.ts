@@ -18,20 +18,35 @@ export interface StudioSaveState {readonly pending:number;readonly phase:'idle'|
 export interface StudioRequestOptions {signal?:AbortSignal;keepalive?:boolean}
 export type StudioRequest = <T>(path:string,body?:unknown,options?:StudioRequestOptions)=>Promise<T>;
 const writes=new Set(['rename','instance/rename','camera','audio','audio/config','time-remap','time-remap/stretch','time-remap/retime','markers','batch','edit','settings','timing','list','stagger','table','sequence','reset','effects','geometry','library','bake','undo','redo','history/seek','document/reload','migrate','assets/import','assets/replace','assets/library-replace','assets/device/use','component/action','component/control','keyframes/selection','keyframe/set','keyframe/edit','keyframe/remove','keyframe/loop']);
+const originalUploads=new Set(['assets/import','assets/replace','assets/library-replace']);
 /** One transport per mounted Studio. Polling/preferences never change save status.
  * Requests are never retried: a lost response may follow a successful commit. */
 export function createStudioTransport(base:string,fetcher:typeof fetch=fetch,origin:'studio'|'agent'='studio'){
- return createOperationTransport(async<T>(path:string,body?:unknown,options?:StudioRequestOptions)=>{
+ const closed=new AbortController();
+ const transport=createOperationTransport(async<T>(path:string,body?:unknown,options?:StudioRequestOptions)=>{
   // Encoder discovery runs bounded subprocess probes, unlike a status read.
   const polling=(body===undefined&&path!=='exports/capabilities')||['studio/report','studio/attach'].includes(path);
   // A cold native preview can delay status reads beyond ten seconds on
   // Windows. Keep the caller's cancellation signal while allowing it to finish.
-  const signal=AbortSignal.any([...(options?.signal?[options.signal]:[]),AbortSignal.timeout(polling?30000:180000)]);
-  const response=await fetcher(`${base}/${path}`,body===undefined?{...options,signal}:{...options,signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body as object,origin})});
+  const input:Record<string,unknown>|undefined=body===undefined?undefined:{...body as object,origin};
+  let init:RequestInit;
+  if(input&&originalUploads.has(path)&&input.file instanceof Blob){
+   const {file,...metadata}=input;
+   const form=new FormData();
+   form.append('metadata',JSON.stringify(metadata));
+   form.append('file',file);
+   const signal=AbortSignal.any([closed.signal,...(options?.signal?[options.signal]:[])]);
+   init={...options,signal,method:'POST',body:form};
+  }else{
+   const signal=AbortSignal.any([...(options?.signal?[options.signal]:[]),AbortSignal.timeout(polling?30000:180000)]);
+   init=input?{...options,signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}:{...options,signal};
+  }
+  const response=await fetcher(`${base}/${path}`,init);
   let data:unknown;try{data=await response.json();}catch{throw new StudioRequestError('Studio response was not readable; inspect current work before retrying',response.status);}
   if(!response.ok)throw responseError(data,response.status);
   return data as T;
  });
+ return {...transport,close(){transport.close();closed.abort();}};
 }
 /** Save tracking and queued request preparation are independent of HTTP. */
 export function createOperationTransport(send:StudioRequest){
@@ -83,7 +98,11 @@ export function createStudioCommands<S extends StudioVersion>({transport,read,pu
   async mutate(route:string,change:Record<string,unknown>){
    if(locked())throw new Error('Studio editing is locked');
    const state=read(),captured=version(state),behind=queued>0;
-   const body=structuredClone({...change,expectedRevision:change.expectedRevision??state.document.revision,expectedBuildId:change.expectedBuildId??state.buildId});
+   const input:Record<string,unknown>={...change,expectedRevision:change.expectedRevision??state.document.revision,expectedBuildId:change.expectedBuildId??state.buildId};
+   const file=originalUploads.has(route)&&input.file instanceof Blob?input.file:undefined;
+   if(file)delete input.file;
+   const body=structuredClone(input);
+   if(file)body.file=file; // File data is immutable and can be sent directly.
    const explicit=change.expectedRevision!==undefined||change.expectedBuildId!==undefined;
    // A gesture usually captures the current version explicitly. If that
    // captured version was current when it was queued, it is still safe to
