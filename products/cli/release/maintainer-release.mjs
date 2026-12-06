@@ -79,7 +79,7 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
   assert(Number.isFinite(timeoutMs) && timeoutMs > 0 && intervalMs > 0, 'Invalid wait duration');
   const deadline = now() + timeoutMs;
   const report = { tag, version, commit, repo, status: 'waiting', jobs: [], packages: [] };
-  const request = async (url, github = false, requestTimeoutMs = 30000) => {
+  const request = async (url, github = false, requestTimeoutMs = 30000, allowMissing = !github) => {
     let response;
     try {
       response = await fetcher(url, {
@@ -87,7 +87,7 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
         signal: AbortSignal.timeout(Math.max(1, Math.min(requestTimeoutMs, deadline - now()))),
       });
     } catch { throw new Error(`${github ? 'GitHub' : 'npm registry'} request failed`); }
-    if (!response.ok && (github || response.status !== 404)) throw new Error(`${github ? 'GitHub' : 'npm registry'} query failed: HTTP ${response.status}`);
+    if (!response.ok && !(allowMissing && response.status === 404)) throw new Error(`${github ? 'GitHub' : 'npm registry'} query failed: HTTP ${response.status}`);
     return response;
   };
   const api = async path => (await request(new URL(`repos/${repo}/${path}`, apiBase), true)).json();
@@ -147,8 +147,22 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
     }
     if (run.conclusion !== 'success') { report.status = 'ci-failed'; return await finish(); }
     assert(publication?.passed, 'Successful run has no complete publication report');
+    let npmReady = false;
+    const reportGithubRelease = async () => {
+      const url = new URL(`repos/${repo}/releases/tags/${tag}`, apiBase);
+      const response = await request(url, true, 30000, true);
+      if (response.status === 404) return { status: 'awaiting-release', tag };
+      const release = await response.json();
+      assert.equal(release.tag_name, tag, 'GitHub Release tag differs');
+      if (release.draft === true) return { status: 'awaiting-publication', tag };
+      assert.equal(release.draft, false, 'Invalid GitHub Release draft status');
+      assert.equal(release.prerelease, false, 'Expected a stable GitHub Release');
+      assert(typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)), 'GitHub Release has no publication date');
+      assert(typeof release.html_url === 'string' && release.html_url.length > 0, 'GitHub Release has no URL');
+      return { status: 'verified', tag, url: release.html_url, publishedAt: release.published_at };
+    };
     while (now() < deadline) {
-      const states = await Promise.all(publication.packages.map(async item => {
+      const states = npmReady ? report.packages : await Promise.all(publication.packages.map(async item => {
         const query = async target => {
           const url = new URL(`${encodeURIComponent(item.name)}/${target}`, registryBase);
           url.searchParams.set('mh_release_check', String(now()));
@@ -171,11 +185,17 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
         return { ...item, registry, latest: latest?.version };
       }));
       report.packages = states;
-      progress(`npm: ${states.map(item => `${item.name}=${item.registry}`).join(', ')}`);
-      if (states.every(item => item.registry === 'verified')) { report.status = 'complete'; return await finish(); }
+      npmReady = states.every(item => item.registry === 'verified');
+      if (!npmReady) {
+        progress(`npm: ${states.map(item => `${item.name}=${item.registry}`).join(', ')}`);
+      } else {
+        report.githubRelease = await reportGithubRelease();
+        progress(`npm: all ${states.length} packages verified; GitHub Release: ${report.githubRelease.status}`);
+        if (report.githubRelease.status === 'verified') { report.status = 'complete'; return await finish(); }
+      }
       await sleep(Math.min(intervalMs, Math.max(0, deadline - now())));
     }
-    report.status = 'registry-timeout';
+    report.status = npmReady ? 'github-release-timeout' : 'registry-timeout';
   } catch (error) {
     report.status = 'error';
     report.error = error.message.replaceAll(token, '[REDACTED]');

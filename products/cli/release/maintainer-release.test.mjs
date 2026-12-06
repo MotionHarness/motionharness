@@ -71,8 +71,10 @@ function publication() {
   return { tag, version, commit, passed: true, packages: packageNames.map((name, index) => ({ name, status: index ? 'published' : 'already-published', integrity: 'sha512-' + createHash('sha512').update(tarballBytes(name)).digest('base64') })) };
 }
 const run = (status = 'completed', conclusion = 'success') => ({ id: 42, run_attempt: 1, head_sha: commit, head_branch: tag, event: 'push', path: '.github/workflows/release.yml', status, conclusion, html_url: 'https://github.com/owner/repo/actions/runs/42' });
+const githubRelease = { tag_name: tag, draft: false, prerelease: false,
+  published_at: '2026-11-11T10:50:00Z', html_url: `https://github.com/owner/repo/releases/tag/${tag}` };
 
-async function fixture(t, { statuses = ['completed'], conclusion = 'success', report = publication(), registry, tarball, artifact = true } = {}) {
+async function fixture(t, { statuses = ['completed'], conclusion = 'success', report = publication(), registry, tarball, release, artifact = true } = {}) {
   const output = await temporary(t), requests = [], logs = [];
   let clock = 0, polls = 0;
   const respond = async (url, options) => {
@@ -97,6 +99,7 @@ async function fixture(t, { statuses = ['completed'], conclusion = 'success', re
       { id: 123, name: 'publication-results', created_at: '2026-11-11T10:42:16Z', expired: false },
     ] : [] });
     if (path.endsWith('/123/zip')) return new Response(zipSync({ 'publication-report.json': strToU8(JSON.stringify(report)) }));
+    if (path.endsWith(`/releases/tags/${tag}`)) return release ? release(clock) : json(githubRelease);
     throw new Error(`Unexpected request: ${path}`);
   };
   const options = { tag, commit, repo: 'owner/repo', token: 'private-read-token', output, timeoutMs: 100, intervalMs: 10,
@@ -115,9 +118,42 @@ test('one wait matches tag and commit, waits for Actions and scanning, and saves
   assert.equal(result.status, 'complete'); assert.equal(result.run.id, 42); assert.equal(f.polls, 3);
   assert.equal(result.jobs.length, 7); assert.equal(result.packages.length, packageNames.length);
   assert(result.packages.every(item => item.registry === 'verified'));
+  assert.deepEqual(result.githubRelease, { status: 'verified', tag, url: githubRelease.html_url, publishedAt: githubRelease.published_at });
   assert.deepEqual(JSON.parse(await readFile(join(f.options.output, 'result.json'), 'utf8')), result);
   assert(f.logs.some(value => value.includes('awaiting-publication')));
   assert(f.logs.every(value => !value.includes('private-read-token')));
+});
+
+test('a missing or draft GitHub Release waits without rechecking verified npm packages', async t => {
+  const f = await fixture(t, { release: clock => {
+    if (clock < 10) return new Response(null, { status: 404 });
+    if (clock < 20) return Response.json({ ...githubRelease, draft: true, published_at: null });
+    return Response.json(githubRelease);
+  } });
+  const result = await waitRelease(f.options);
+  assert.equal(result.status, 'complete');
+  assert.equal(result.githubRelease.url, githubRelease.html_url);
+  assert.equal(f.requests.filter(item => item.path.endsWith(`/releases/tags/${tag}`)).length, 3);
+  assert.equal(f.requests.filter(item => item.path.startsWith('/@motionharness/')).length, 3 * packageNames.length);
+  assert(f.logs.some(value => value.includes('awaiting-release')));
+  assert(f.logs.some(value => value.includes('awaiting-publication')));
+});
+
+test('a missing GitHub Release has its own timeout after npm verification', async t => {
+  const f = await fixture(t, { release: () => new Response(null, { status: 404 }) });
+  const result = await waitRelease(f.options);
+  assert.equal(result.status, 'github-release-timeout');
+  assert.deepEqual(result.githubRelease, { status: 'awaiting-release', tag });
+  assert(result.packages.every(item => item.registry === 'verified'));
+});
+
+test('a wrong tag or a prerelease cannot complete a stable release', async t => {
+  for (const changes of [{ tag_name: 'v8.8.8' }, { prerelease: true }]) {
+    const f = await fixture(t, { release: () => Response.json({ ...githubRelease, ...changes }) });
+    const result = await waitRelease(f.options);
+    assert.equal(result.status, 'error');
+    assert.match(result.error, /GitHub Release tag differs|Expected a stable GitHub Release/);
+  }
 });
 
 test('failed CI retains every publication outcome and performs no npm polling', async t => {
@@ -127,6 +163,7 @@ test('failed CI retains every publication outcome and performs no npm polling', 
   assert.equal(result.status, 'ci-failed'); assert.equal(result.packages.filter(item => item.status === 'published').length, packageNames.length - 2);
   assert.equal(result.packages[2].status, 'failed');
   assert(!f.requests.some(item => item.path.startsWith('/@motionharness/')));
+  assert(!f.requests.some(item => item.path.includes('/releases/tags/')));
 });
 
 test('build failure without a publication artifact is reported as CI failure', async t => {
@@ -209,7 +246,7 @@ test('HTTP artifact download strips the GitHub credential on an external redirec
     }
     const value = req.url.includes('/jobs?') ? { jobs: [] }
       : req.url.includes('/artifacts?') ? { artifacts: [{ id: 123, name: 'publication-results', expired: false }] }
-      : run();
+      : req.url.endsWith(`/releases/tags/${tag}`) ? githubRelease : run();
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value));
   });
   await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
