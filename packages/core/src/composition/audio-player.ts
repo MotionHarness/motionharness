@@ -58,12 +58,15 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
     get monitorVolume(){return monitorDb;},
     setMonitorVolume(db:number){const gain=10**(db/20);if(!Number.isFinite(db)||!Number.isFinite(gain))throw new Error('Monitor volume must produce a finite gain');monitorDb=db;if(monitor&&context)monitor.gain.setTargetAtTime(gain,context.currentTime,.01);},
     meter(){if(!playing||!meterData)return [0,0];return analysers.map(analyser=>{analyser.getFloatTimeDomainData(meterData);let peak=0;for(const sample of meterData)peak=Math.max(peak,Math.abs(sample));return peak;});},
-    async play(audio:CompositionAudio,time:number,span:number,failed:(error:unknown)=>void,options?:{frameFps:number;once?:true}|{once?:true;rate?:number}){
+    async play(audio:CompositionAudio,time:number,span:number,failed:(error:unknown)=>void,options?:{frameFps:number;once?:true;rate?:never}|{frameFps?:never;once?:true;rate?:number}){
       // Retire old PCM, but keep the device activation begun by this interaction.
       stop(true);const token=generation,cancellation=new AbortController();playbackCancellation=cancellation;const signal=cancellation.signal;
       try {
       once=options?.once===true;
-      const requestedRate=options&&'frameFps' in options?1:(options?.rate??1);
+      const hasFrameFps=Boolean(options&&'frameFps' in options&&options.frameFps!==undefined);
+      const hasRate=Boolean(options&&'rate' in options&&options.rate!==undefined);
+      if(hasFrameFps&&hasRate)throw new Error('Sequential preview playback does not support a playback rate');
+      const requestedRate=hasFrameFps?1:(options?.rate??1);
       if(!Number.isFinite(requestedRate)||requestedRate<=0)throw new Error('Playback rate must be positive');
       playbackRate=requestedRate;
       const totalFrames=Math.round(span*audio.sampleRate),initialFrame=once?Math.min(totalFrames-1,Math.max(0,Math.round(time*audio.sampleRate))):Math.round(time*audio.sampleRate)%totalFrames;
@@ -86,7 +89,7 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
       if(!monitor){monitor=current.createGain();monitor.gain.value=10**(monitorDb/20);monitor.connect(current.destination);if(metering){splitter=current.createChannelSplitter(2);monitor.connect(splitter);analysers=[0,1].map(channel=>{const node=current.createAnalyser();node.fftSize=2048;splitter!.connect(node,channel);return node;});}}
       await resumeAudio(current,signal,activation?.context===current?activation.promise:undefined);if(token!==generation)return;resumed=true;requireRunning();await audio.prepare();
       if(token!==generation)return;requireRunning();
-      if(options&&'frameFps' in options){
+      if(options&&'frameFps' in options&&options.frameFps!==undefined){
         if(!Number.isFinite(options.frameFps)||options.frameFps<=0)throw new Error('Preview frame rate must be positive');
         const sequential=await createFrameAudioPlayback(current,monitor!,audio,initial,duration,options.frameFps,error=>{if(token===generation){stop();failed(error);}},signal,once);
         if(token!==generation){sequential.stop();return;}
@@ -100,11 +103,12 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
       let prefetched:AudioChunk|undefined=await audio.render(initialFrame/audio.sampleRate,firstCount/audio.sampleRate,signal);
       if(token!==generation)return;requireRunning();
       base=current.currentTime+.04;nextFrame=0;playing=true;
+      const maxSamplesPerTick=blockFrames*4;
       const schedule=async()=>{
         if(token!==generation||!context)return;
         try{
-          let blocks=0;
-          while(blocks++<4&&atDeviceTime(nextFrame)<context.currentTime+.45){
+          let blocks=0,rendered=0;
+          while(blocks++<32&&rendered<maxSamplesPerTick&&atDeviceTime(nextFrame)<context.currentTime+.45){
             if(!prefetched&&atDeviceTime(nextFrame)<context.currentTime)nextFrame=Math.ceil(toSamples(context.currentTime-base+.04));
             // One-shot previews use the absolute project clock and never schedule past the selected end.
             if(once&&initialFrame+nextFrame>=totalFrames)break;
@@ -113,6 +117,7 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
             const chunk=prefetched??await audio.render(projectFrame/audio.sampleRate,count/audio.sampleRate,signal);prefetched=undefined;
             if(token!==generation)return;
             const frames=chunk.channels[0].length;if(frames!==count)throw new Error('Audio renderer returned an incomplete sample block');
+            rendered+=frames;
             const scheduled=atDeviceTime(nextFrame);nextFrame+=frames;
             // Rendering can finish after its deadline. Never start old blocks together
             // "now": discard elapsed samples while keeping the same project clock.

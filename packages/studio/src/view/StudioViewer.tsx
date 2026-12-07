@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Pause, Play, Volume2 } from 'lucide-react';
 import { RangeInput } from '@motionharness/ui/slider';
 import { Spinner } from '@motionharness/ui/spinner';
+import type { CompositionAudio } from '@motionharness/core/composition-audio';
 import { createCompositionAudioPlayer } from '@motionharness/core/composition-audio-player';
 import { hasCompositionAudio } from '@motionharness/core/composition-audio-visibility';
 import type { Locale } from '@motionharness/core/i18n';
@@ -67,13 +68,30 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
   const hasAudio = source.kind === 'standard' ? source.state.document.audio.length > 0 : hasCompositionAudio(source.frame.document, source.frame.schema);
   const loadAudio = useMemo(() => {
     if (!hasAudio) return undefined;
-    if (source.kind === 'standard') {
-      const { runtime, state } = source;
-      return (signal: AbortSignal) => loadStandardAudio(runtime, state, signal);
-    }
-    const { runtime, frame } = source;
-    return async () => runtime.createAudio(frame.document, frame.schema, frame.resources);
+    const entry: { controller?: AbortController; pending?: Promise<CompositionAudio> } = {};
+    const load = (signal: AbortSignal): Promise<CompositionAudio> => {
+      if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Audio load cancelled'));
+      if (!entry.controller || entry.controller.signal.aborted) entry.controller = new AbortController();
+      const controller = entry.controller;
+      entry.pending ??= (source.kind === 'standard'
+        ? loadStandardAudio(source.runtime, source.state, controller.signal)
+        : Promise.resolve().then(() => source.runtime.createAudio(source.frame.document, source.frame.schema, source.frame.resources))
+      ).catch(error => { if (entry.controller === controller) entry.pending = undefined; throw error; });
+      const current = entry.pending;
+      return new Promise<CompositionAudio>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason ?? new Error('Audio load cancelled'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        current.then(
+          value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+          error => { signal.removeEventListener('abort', onAbort); reject(error); },
+        );
+      });
+    };
+    return Object.assign(load, {
+      dispose() { entry.controller?.abort(); entry.controller = undefined; entry.pending = undefined; },
+    });
   }, [hasAudio, runtime, standard, document, schema, resources]);
+  useEffect(() => () => loadAudio?.dispose(), [loadAudio]);
   usePreviewPlayback({ playing: view.playing, playback, audio: loadAudio, audioPlayer: player, fps, buildId, generation,
     revision: document.revision, displayed, displayedAt, once: true, framePlayback: false, mode: rate, waitForFrame: true });
   useLayoutEffect(() => { if (disabled) playback.dispatch({ type: 'pause' }); }, [disabled, playback]);
@@ -104,6 +122,7 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
     playback.dispatch({ type: 'seek', time });
   };
   const retry = () => {
+    loadAudio?.dispose();
     seek(view.time); playback.started();
     setFrameError(''); setFirstFrame(false); setAttempt(value => value + 1);
   };

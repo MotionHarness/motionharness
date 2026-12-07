@@ -25,21 +25,22 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   const [slow, setSlow] = useState(false);
   const [seekVersion, setSeekVersion] = useState(0);
   const pressureUntil = useRef(0), slowRef = useRef(false);
-  const resumeRef = useRef<{buildId: string; generation: string; revision: number; audio: typeof audio; viewTime: number; time: number} | undefined>(undefined);
+  const resumeRef = useRef<{buildId: string; generation: string; revision: number; audio: typeof audio; viewTime: number; time: number; wrapped: boolean} | undefined>(undefined);
   const onFailure = useRef(failed); onFailure.current = failed;
-  const rawMode: PreviewPlaybackMode = controlledMode ?? internalMode;
-  const mode: PreviewPlaybackMode = framePlayback === true ? 'sequential'
-    : framePlayback === false ? (rawMode === 'sequential' ? defaultPreviewPlaybackRate : rawMode)
-    : rawMode;
+  const normalizeMode = (value: PreviewPlaybackMode): PreviewPlaybackMode =>
+    framePlayback === true ? 'sequential'
+      : framePlayback === false ? (value === 'sequential' ? defaultPreviewPlaybackRate : value)
+      : value;
+  const mode = normalizeMode(controlledMode ?? internalMode);
   const sequentialMode = mode === 'sequential';
   const rate = sequentialMode ? defaultPreviewPlaybackRate : mode;
   const setMode = (next: PreviewPlaybackMode) => {
-    const normalized: PreviewPlaybackMode = framePlayback === true ? 'sequential'
-      : framePlayback === false ? (next === 'sequential' ? defaultPreviewPlaybackRate : next)
-      : next;
-    if (controlledMode === undefined) setInternalMode(normalized);
-    if (framePlayback === undefined) {
-      try { localStorage.setItem(framePlaybackPreference, String(normalized === 'sequential')); } catch { /* session preference still works */ }
+    const normalized = normalizeMode(next);
+    if (controlledMode === undefined) {
+      setInternalMode(normalized);
+      if (framePlayback === undefined) {
+        try { localStorage.setItem(framePlaybackPreference, String(normalized === 'sequential')); } catch { /* session preference still works */ }
+      }
     }
     onModeChange?.(normalized);
   };
@@ -65,7 +66,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   useEffect(() => {
     if (!playing) { resumeRef.current = undefined; return; }
     const audioLoad = new AbortController();
-    let frame = 0, cancelled = false, internal = false, started = false, beginning = false;
+    let frame = 0, cancelled = false, internal = false, started = false, beginning = false, audioPlayEntered = false;
     let preparedAudio:CompositionAudio|undefined=typeof audio==='function'?undefined:audio;
     let previous = playback.read().view, lastReady: DisplayedFrame | undefined;
     let requestedAt: number | undefined, slowUntil = pressureUntil.current, wasSlow = slowRef.current;
@@ -75,10 +76,12 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
     let averageGap = 1000 / monitorFps, gapSamples = 0;
     const resume = resumeRef.current;
     resumeRef.current = undefined;
-    const startTime = !sequentialMode && resume && resume.buildId === buildId && resume.generation === generation
+    const resumed = !sequentialMode && resume && resume.buildId === buildId && resume.generation === generation
       && resume.revision === revision && resume.audio === audio && resume.viewTime === previous.time
-      ? resume.time : previous.time;
+      ? resume : undefined;
+    const startTime = resumed ? resumed.time : previous.time;
     let lastClock = startTime;
+    let pendingWrap = !once && Boolean(resumed?.wrapped);
     const liveClock = (now: number) => {
       const elapsed = startTime + (Math.max(0, now - origin) / 1000) * rate;
       const duration = playback.read().view.duration;
@@ -112,11 +115,11 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       playback.failed(error); audioLoad.abort();
       onFailure.current?.(error);
     };
-    const begin = () => {
+    const begin = (startedAt = performance.now()) => {
       if (beginning) return;
       beginning = true;
       if (!audio) {
-        if (waitForFrame) { origin=performance.now(); lastPresentedAt=origin; paceOrigin=origin; seekStep=1; nextSeekAt=origin+interval; }
+        if (waitForFrame) { origin=startedAt; lastPresentedAt=startedAt; paceOrigin=startedAt; seekStep=1; nextSeekAt=startedAt+interval; }
         started=true;
         playback.started(false);
         return;
@@ -131,7 +134,10 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
           :once?{once:true as const}
           :rate!==1?{rate}
           :undefined;
-        if(preparedAudio)await audioPlayer.play(preparedAudio,startTime,previous.duration,fail,audioOptions);
+        if(preparedAudio){
+          audioPlayEntered=true;
+          await audioPlayer.play(preparedAudio,startTime,previous.duration,fail,audioOptions);
+        }
         if(!cancelled&&(!preparedAudio||audioPlayer.running)){playback.started(Boolean(preparedAudio));started=true;origin=performance.now();lastPresentedAt=origin;paceOrigin=origin;seekStep=1;nextSeekAt=origin+interval;}
       })().catch(fail);
     };
@@ -142,7 +148,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       const current = playback.read().view;
       const receipt = displayed.current;
       const ready = previewMayAdvance(receipt, {time: current.time, buildId, generation, revision});
-      if (waitForFrame && ready) begin();
+      if (waitForFrame && ready) begin(now);
       if (started) {
         const valid = receipt && !receipt.draft && receipt.buildId === buildId && receipt.generation === generation && receipt.revision === revision;
         let overloaded = now - lastPresentedAt > Math.max(100, 2000 / monitorFps);
@@ -174,21 +180,27 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
             if (next.seconds > 0) dispatch({type: 'advance', seconds: next.seconds});
           }
         } else {
-          const elapsed=startTime+((now-origin)/1000)*rate;
+          const elapsed=startTime+(Math.max(0,now-origin)/1000)*rate;
           const at=preparedAudio?audioPlayer.time:once?elapsed:elapsed%current.duration;
           if(once&&at>=current.duration){dispatch({type:'pause'});dispatch({type:'seek',time:current.duration});audioPlayer.stop();return;}
           const target = Math.floor(at * fps) / fps;
           // Detect loops in the source clock, allowing its whole-sample precision.
           // Sampling at a lower preview FPS must never rewind an off-grid seek.
-          const wrapped = at + (preparedAudio ? 1 / preparedAudio.sampleRate : 0) < lastClock;
+          const sampleTolerance = preparedAudio ? 1 / preparedAudio.sampleRate : 0;
+          if (!once && at + sampleTolerance < lastClock) pendingWrap = true;
           lastClock = at;
-          const allowed = rate <= 1 || wrapped || now >= nextSeekAt;
-          if (allowed && (!waitForFrame || ready) && target !== current.time && (target > current.time || wrapped)) {
-            dispatch({type: 'seek', time: target});
-            if (rate > 1) {
-              if (wrapped || now >= nextSeekAt + interval) { paceOrigin = now; seekStep = 1; }
-              else seekStep++;
-              nextSeekAt = paceOrigin + (seekStep * 1000) / fps;
+          const allowed = rate <= 1 || now >= nextSeekAt;
+          if (allowed && (!waitForFrame || ready)) {
+            if (target !== current.time && (target > current.time || pendingWrap)) {
+              pendingWrap = false;
+              dispatch({type: 'seek', time: target});
+              if (rate > 1) {
+                if (now >= nextSeekAt + interval) { paceOrigin = now; seekStep = 1; }
+                else seekStep++;
+                nextSeekAt = paceOrigin + (seekStep * 1000) / fps;
+              }
+            } else if (target === current.time) {
+              pendingWrap = false;
             }
           }
         }
@@ -209,8 +221,11 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
       if(background)clearInterval(background);
       const current=playback.read().view;
       if(!cancelled&&current.playing&&!sequentialMode){
-        const precise=started&&preparedAudio?audioPlayer.time:started?liveClock(performance.now()):lastClock;
-        resumeRef.current={buildId,generation,revision,audio,viewTime:current.time,time:precise};
+        const liveAudio=Boolean(preparedAudio)&&(started||(audioPlayEntered&&audioPlayer.running));
+        const precise=liveAudio?audioPlayer.time:started?liveClock(performance.now()):lastClock;
+        const sampleTolerance=preparedAudio?1/preparedAudio.sampleRate:0;
+        const wrapped=!once&&(pendingWrap||precise+sampleTolerance<lastClock);
+        resumeRef.current={buildId,generation,revision,audio,viewTime:current.time,time:precise,wrapped};
       }else resumeRef.current=undefined;
       cancelled = true; audioLoad.abort(); unsubscribe(); cancelAnimationFrame(frame); audioPlayer.stopPlayback();
     };

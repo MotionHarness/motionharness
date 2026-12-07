@@ -6,7 +6,8 @@ import {usePreviewPlayback} from '../src/studio/usePreviewPlayback.js';
 import {framePlaybackPreference} from '../src/studio/preview-playback.js';
 import type {PreviewPlaybackMode} from '../src/studio/preview-settings.js';
 import type {DisplayedFrame} from '../src/studio/CompositionPreview.js';
-import type {CompositionAudio, createCompositionAudioPlayer} from '@motionharness/core/composition-audio';
+import {createCompositionAudioPlayer} from '@motionharness/core/composition-audio-player';
+import type {AudioChunk, CompositionAudio} from '@motionharness/core/composition-audio';
 
 let now=0, id=0;
 const callbacks=new Map<number,FrameRequestCallback>();
@@ -335,4 +336,126 @@ it('keeps sequential and numeric playback rates mutually exclusive, syncs localS
  viewer.rerender({ mode: 'sequential' });
  expect(viewer.result.current.mode).toBe(1);
  expect(viewer.result.current.sequential).toBe(false);
+});
+
+it('hands off live audio cursor when switching speed while initial multi-block prefetch is still pending', async () => {
+ let deviceTime = 0;
+ class StubAudioContext {
+  state: AudioContextState = 'running';
+  get currentTime() { return deviceTime; }
+  resume = async () => {};
+  suspend = async () => {};
+  close = async () => { this.state = 'closed'; };
+  createGain = () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} });
+  createChannelSplitter = () => ({ connect() {}, disconnect() {} });
+  createAnalyser = () => ({ fftSize: 2048, getFloatTimeDomainData() {}, disconnect() {} });
+  createBuffer = (_ch: number, length: number, sampleRate: number) => ({
+   length, sampleRate, getChannelData: () => new Float32Array(length),
+  });
+  createBufferSource = () => ({
+   buffer: null as unknown, playbackRate: { value: 1 },
+   onended: null as (() => void) | null,
+   connect() {}, disconnect() {}, start() {}, stop() {},
+  });
+  addEventListener() {}
+  removeEventListener() {}
+ }
+ vi.stubGlobal('AudioContext', StubAudioContext);
+ const player = createCompositionAudioPlayer({ metering: false });
+ const playback = createPlaybackController({ duration: 5, playing: true });
+ const displayed = { current: undefined as DisplayedFrame | undefined }, displayedAt = { current: 0 };
+ const makeChunk = (span: number): AudioChunk => {
+  const frames = Math.round(span * 48000);
+  return { sampleRate: 48000, channels: [new Float32Array(frames), new Float32Array(frames)] };
+ };
+ let releaseSecond!: () => void;
+ let calls = 0;
+ const starts: number[] = [];
+ const audio: CompositionAudio = {
+  sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {},
+  render: vi.fn(async (start: number, span: number, signal?: AbortSignal) => {
+   starts.push(start);
+   if (++calls === 2) {
+    await new Promise<void>((resolve, reject) => {
+     releaseSecond = resolve;
+     signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+   }
+   return makeChunk(span);
+  }),
+ };
+ const hook = renderHook(() => usePreviewPlayback({
+  playing: true, playback, audio, audioPlayer: player,
+  fps: 30, buildId: 'b', generation: 'g', revision: 1, displayed, displayedAt,
+ }));
+ // Flush microtasks so block 1 is scheduled (playing=true from 0.04s) while block 2 stays pending.
+ await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+ expect(player.running).toBe(true);
+ expect(calls).toBe(2);
+ // Device clock advances to 105ms -> 65ms into block 1. Switching to 2x must resume from 0.065s, not 0s.
+ deviceTime = 0.105;
+ await act(async () => hook.result.current.setMode(2));
+ await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+ expect(starts[2]).toBeCloseTo(0.065, 5);
+ releaseSecond();
+ hook.unmount();
+ await player.dispose();
+});
+
+it('keeps short-loop 3x picture updates within preview fps and resumes smoothly when switching speed right after a loop wrap', async () => {
+ // 0.5s loop at 8 fps and 3x wraps 6 times/sec, yet automatic seeks stay <= 8/sec.
+ const shortLoop = setup(false, false, 0.5);
+ await act(async () => { shortLoop.setFps(8); shortLoop.hook.result.current.setMode(3); });
+ const seeks: number[] = [];
+ const unsub = shortLoop.playback.subscribe(() => { seeks.push(shortLoop.playback.read().view.time); });
+ for (let ms = 16; ms <= 1000; ms += 16) await tick(ms);
+ await tick(1000);
+ unsub();
+ expect(seeks.length).toBeLessThanOrEqual(8);
+ expect(seeks.length).toBeGreaterThanOrEqual(6);
+ shortLoop.hook.unmount();
+
+ // 2s loop at 8 fps: switch speed to 2x right after wall-clock wraps past 2.000s (at 2.005s) while view.time is 1.875s.
+ now = 0; callbacks.clear();
+ const wrapSwitch = setup(false, false, 2);
+ await act(async () => wrapSwitch.setFps(8));
+ await tick(1875);
+ expect(wrapSwitch.playback.read().view.time).toBe(1.875);
+ now = 2005;
+ await act(async () => wrapSwitch.hook.result.current.setMode(2));
+ // Next allowed 8 fps fence is 2005 + 125 = 2130ms (at = 0.005 + 0.125 * 2 = 0.255 -> target 0.25s).
+ await tick(2130);
+ expect(wrapSwitch.playback.read().view.time).toBe(0.25);
+});
+
+it.each([1, 2, 3] as const)('does not treat an earlier RAF timestamp than performance.now() as a loop wrap in once/waitForFrame playback (%sx)', async rate => {
+ const playback = createPlaybackController({ duration: 4, time: 1, playing: true });
+ const displayed = { current: { time: 1, buildId: 'b', generation: 'g', revision: 1, draft: false } as DisplayedFrame | undefined };
+ const displayedAt = { current: 1000 };
+ const player = { running: false, play: vi.fn(), stop: vi.fn(), stopPlayback: vi.fn(), time: 1 };
+ now = 1000.6;
+ renderHook(() => usePreviewPlayback({
+  playing: true, playback, audio: undefined,
+  audioPlayer: player as unknown as ReturnType<typeof createCompositionAudioPlayer>,
+  fps: 8, buildId: 'b', generation: 'g', revision: 1,
+  displayed, displayedAt, once: true, framePlayback: false, mode: rate, waitForFrame: true,
+ }));
+ // RAF callback timestamp (1000.0) precedes performance.now() (1000.6) by 0.6ms.
+ await act(async () => {
+  const work = [...callbacks.values()];
+  callbacks.clear();
+  work.forEach(fn => fn(1000));
+ });
+ expect(playback.read().view.time).toBe(1);
+});
+
+it('does not write localStorage in controlled mode when the host rejects a mode change', async () => {
+ localStorage.setItem(framePlaybackPreference, 'false');
+ const onModeChange = vi.fn(); // Host rejects (e.g. locked) without updating controlled mode.
+ const f = setup(false, false, 10);
+ await act(async () => f.setControlledMode(1, onModeChange));
+ await act(async () => f.hook.result.current.setMode('sequential'));
+ expect(onModeChange).toHaveBeenCalledWith('sequential');
+ expect(localStorage.getItem(framePlaybackPreference)).toBe('false');
+ expect(f.hook.result.current.mode).toBe(1);
 });

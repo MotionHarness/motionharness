@@ -100,7 +100,7 @@
   transition: background-color .16s var(--mh-viewer-ease), border-color .16s var(--mh-viewer-ease), color .16s var(--mh-viewer-ease);
 }
 .mh-viewer-controls .mh-viewer-rate option { background: var(--mh-viewer-background); color: var(--mh-viewer-ink); }
-.mh-viewer-controls .mh-viewer-rate[data-active] { border-color: var(--mh-viewer-accent); color: var(--mh-viewer-accent); }
+.mh-viewer-controls .mh-viewer-rate[data-active] { border-color: var(--mh-viewer-accent); color: var(--mh-viewer-focus); }
 .mh-viewer-controls .mh-viewer-rate:not(:disabled):hover { background: var(--mh-viewer-hover); border-color: var(--mh-viewer-accent); color: var(--mh-viewer-ink); }
 .mh-viewer-controls .mh-viewer-rate:focus-visible { outline: 2px solid var(--mh-viewer-focus); outline-offset: 2px; }
 .mh-viewer-controls .mh-viewer-rate:disabled { opacity: .45; cursor: default; }

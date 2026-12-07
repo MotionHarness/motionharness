@@ -1,9 +1,40 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StandardState } from '@motionharness/core/standard-viewport';
 import type { StandardPlaybackRuntime } from '../src/view/source.js';
 import { StudioViewer } from '../src/view/StudioViewer.js';
+
+const audioMocks = vi.hoisted(() => ({ createStandardAudio: vi.fn() }));
+vi.mock('@motionharness/core/standard-audio', async importOriginal => {
+  const actual = await importOriginal<typeof import('@motionharness/core/standard-audio')>();
+  return {
+    ...actual,
+    createStandardAudio: (...args: Parameters<typeof actual.createStandardAudio>) => {
+      audioMocks.createStandardAudio(...args);
+      const [tracks, signal] = args;
+      let prepared = 0;
+      const prepare = async () => {
+        signal.throwIfAborted();
+        if (prepared === 0) {
+          prepared++;
+          await fetch(tracks[0].src, { signal });
+        }
+      };
+      return {
+        sampleRate: 48000, numberOfChannels: 2, instanceIds: tracks.map((_, i) => String(i)),
+        prepare,
+        async render(_start: number, duration: number, abort?: AbortSignal) {
+          signal.throwIfAborted();
+          abort?.throwIfAborted();
+          await prepare();
+          const frames = Math.round(duration * 48000);
+          return { sampleRate: 48000, channels: [new Float32Array(frames), new Float32Array(frames)] };
+        },
+      };
+    },
+  };
+});
 
 const settings = { width: 320, height: 180, duration: 3, fps: 20 };
 const state: StandardState = {
@@ -12,7 +43,7 @@ const state: StandardState = {
   document: { revision: 7, settings, audio: [] },
 };
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); audioMocks.createStandardAudio.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('acknowledges only the latest seek and disposes its scene and resize observer', () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
@@ -102,4 +133,84 @@ it('exposes five real-time playback speeds in StudioViewer, advances at the chos
   view.rerender(<StudioViewer source={{ kind: 'standard', state, runtime }} locale="zh-CN" disabled />);
   const zhSelect = screen.getByRole('combobox', { name: '播放倍速' }) as HTMLSelectElement;
   expect(zhSelect.disabled).toBe(true);
+});
+
+it('reuses decoded Standard audio across speed changes in StudioViewer without refetching', async () => {
+  let now = 0, rafId = 0;
+  const rafs = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { rafs.set(++rafId, fn); return rafId; });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id));
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const startedRates: number[] = [];
+  class StubAudioContext {
+    state: AudioContextState = 'running';
+    currentTime = 0;
+    resume = async () => {};
+    suspend = async () => {};
+    close = async () => { this.state = 'closed'; };
+    createGain = () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} });
+    createBuffer = (_ch: number, length: number, sampleRate: number) => ({
+      length, sampleRate, getChannelData: () => new Float32Array(length),
+    });
+    createBufferSource = () => {
+      const node = {
+        buffer: null as unknown, playbackRate: { value: 1 },
+        onended: null as (() => void) | null,
+        connect() {}, disconnect() {}, stop() {},
+        start() { startedRates.push(node.playbackRate.value); },
+      };
+      return node;
+    };
+    addEventListener() {}
+    removeEventListener() {}
+  }
+  vi.stubGlobal('AudioContext', StubAudioContext);
+  const fetchSpy = vi.fn(async () => new Response(new Uint8Array([1])));
+  vi.stubGlobal('fetch', fetchSpy);
+
+  const audioState: StandardState = {
+    ...state,
+    document: { ...state.document, audio: [{ src: 'assets/beat.wav', start: 0, duration: 3 }] },
+  };
+  type Create = StandardPlaybackRuntime['createPreview'];
+  type Preview = ReturnType<Create>;
+  const setTarget = vi.fn<Preview['setTarget']>();
+  const createPreview = vi.fn<Create>(element => ({ element, setTarget, dispose: vi.fn(async () => {}), invalidate() {} }));
+  const audioSources = vi.fn(async () => [{ src: '/build/beat.wav', start: 0, duration: 3 }]);
+  const runtime: StandardPlaybackRuntime = { createPreview, audioSources };
+
+  const view = render(<StudioViewer source={{ kind: 'standard', state: audioState, runtime }} locale="en" />);
+  const report = createPreview.mock.calls[0][2];
+  act(() => {
+    const target = setTarget.mock.calls.at(-1)![0];
+    report.presented({ ...target, id: 1, buildId: audioState.buildId, generation: audioState.generation });
+  });
+  const tick = async (ms: number) => {
+    await act(async () => {
+      now = ms;
+      const work = [...rafs.values()];
+      rafs.clear();
+      work.forEach(fn => fn(now));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  };
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
+  await tick(0);
+  await waitFor(() => expect(startedRates).toContain(1));
+  const select = screen.getByRole('combobox', { name: 'Playback speed' });
+  fireEvent.change(select, { target: { value: '2' } });
+  await tick(16);
+  await waitFor(() => expect(startedRates).toContain(2));
+  fireEvent.change(select, { target: { value: '3' } });
+  await tick(32);
+  await waitFor(() => expect(startedRates).toContain(3));
+
+  expect(audioSources).toHaveBeenCalledTimes(1);
+  expect(audioMocks.createStandardAudio).toHaveBeenCalledTimes(1);
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  view.unmount();
 });

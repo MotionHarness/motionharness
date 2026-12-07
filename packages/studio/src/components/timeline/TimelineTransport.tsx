@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStudioI18n } from "../../lib/i18n.js";
 import {
   Play,
@@ -67,6 +67,7 @@ export function TimelineTransport({
   const [timeUnit, setTimeUnit] = useState<"seconds" | "frames">("seconds");
   const [rateOpen, setRateOpen] = useState(false);
   const playButton=useRef<HTMLButtonElement>(null);
+  const ratePopover=useRef<HTMLDivElement>(null);
   const lastMeasurement=useRef<{width:number;content:number;overflow:number;context:string}>(undefined);
   const [overflow,setOverflow]=useState(0);
   const layoutContext=`${locale}:${timeUnit}:${fps}:${state.duration}:${timelineOpen}:${Boolean(onAddKeyframe)}:${Boolean(onCurveToggle)}:${Boolean(keyframeHelp)}:${Boolean(markers)}:${Boolean(monitor)}:${Boolean(audioControls)}:${Boolean(onPlaybackModeChange)}:${playbackMode ?? ''}`;
@@ -89,7 +90,7 @@ export function TimelineTransport({
         (previous.overflow===overflow&&(previous.width!==width||previous.content!==content)))){setOverflow(0);return;}
       // scrollWidth and clientWidth use the same layout coordinates, including
       // under browser zoom, CSS scaling and fractional flex-item dimensions.
-      if(bar.scrollWidth>width+1&&overflow<5)setOverflow(overflow+1);
+      if(bar.scrollWidth>width+1&&overflow<6)setOverflow(overflow+1);
     };
     measure();const observer=new ResizeObserver(measure);observer.observe(bar);
     for(const child of bar.children)observer.observe(child);
@@ -97,7 +98,8 @@ export function TimelineTransport({
   },[overflow,layoutContext]);
   // Labels yield first, then audio, then secondary editing tools. Zoom retains
   // a dedicated control even when only its compact popover fits on the bar.
-  const compact=overflow>=1,hideMonitor=overflow>=2,hideEditing=overflow>=3,hideTime=overflow>=5;
+  const compact=overflow>=1,hideMonitor=overflow>=2,hideEditing=overflow>=3,hideTime=overflow>=5,hideRate=overflow>=6;
+  useEffect(()=>{if(locked||hideRate)setRateOpen(false);},[locked,hideRate]);
   const frames = timeUnit === "frames";
   const timeBase = `${timeUnit}:${fps}:${state.duration}`;
   const scrubTime = useRef({start:state.time,last:state.time});
@@ -110,7 +112,53 @@ export function TimelineTransport({
   </div>;
   const markerControls=markers&&<div className="studio-transport-markers" data-compact={compact||undefined}>{typeof markers==='function'?markers(hideEditing?'primary':'all'):markers}</div>;
   const secondaryMarkers=hideEditing&&typeof markers==='function'&&<div className="studio-transport-markers">{markers('secondary')}</div>;
-  const hasOverflow=Boolean((hideMonitor&&monitor)||(hideEditing&&editingControls)||secondaryMarkers||hideTime);
+  const rateOptions=playbackMode!==undefined&&onPlaybackModeChange&&<div
+    className="studio-rate-options"
+    role="radiogroup"
+    aria-label={text("播放倍速")}
+    onKeyDown={event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
+      const index = items.indexOf(event.currentTarget.ownerDocument.activeElement as HTMLButtonElement);
+      if (index < 0 || !items.length) return;
+      event.preventDefault();
+      const nextIndex = event.key === "Home" ? 0
+        : event.key === "End" ? items.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+      items[nextIndex].focus();
+    }}
+  >
+    <button
+      type="button"
+      role="radio"
+      aria-checked={playbackMode === "sequential"}
+      tabIndex={playbackMode === "sequential" ? 0 : -1}
+      data-mode="sequential"
+      data-telemetry-id="components.timeline.timeline-transport.rate.sequential"
+      className="studio-rate-option"
+      disabled={locked}
+      onClick={() => { onPlaybackModeChange("sequential"); setRateOpen(false); }}
+    >
+      {text("逐帧")}
+    </button>
+    <span className="studio-rate-divider" aria-hidden="true" />
+    {previewPlaybackRates.map(rate => (
+      <button
+        key={rate}
+        type="button"
+        role="radio"
+        aria-checked={playbackMode === rate}
+        tabIndex={playbackMode === rate ? 0 : -1}
+        data-telemetry-id={`components.timeline.timeline-transport.rate.${rate}`}
+        className="studio-rate-option"
+        disabled={locked}
+        onClick={() => { onPlaybackModeChange(rate); setRateOpen(false); }}
+      >
+        {`${rate}×`}
+      </button>
+    ))}
+  </div>;
+  const hasOverflow=Boolean((hideMonitor&&monitor)||(hideEditing&&editingControls)||secondaryMarkers||hideTime||(hideRate&&rateOptions));
   const timeControl=<div className="studio-transport-time" data-compact={compact||undefined}>
         <span>{text("时间")}</span>
         <div className="studio-time-entry">
@@ -166,7 +214,7 @@ export function TimelineTransport({
       >
         {state.playing ? <Pause /> : <Play />}
       </Button>
-      {playbackMode !== undefined && onPlaybackModeChange && <Popover open={!locked && rateOpen} onOpenChange={setRateOpen}>
+      {!hideRate && playbackMode !== undefined && onPlaybackModeChange && <Popover open={!locked && rateOpen} onOpenChange={open => setRateOpen(!locked && open)}>
         <PopoverTrigger asChild>
           <Button
             data-telemetry-id="components.timeline.timeline-transport.button.rate"
@@ -182,52 +230,19 @@ export function TimelineTransport({
             {playbackMode === "sequential" ? text("逐帧") : `${playbackMode}×`}
           </Button>
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" collisionPadding={12} className="studio-rate-popover" aria-label={text("播放倍速")}>
-          <div
-            className="studio-rate-options"
-            role="radiogroup"
-            aria-label={text("播放倍速")}
-            onKeyDown={event => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-              const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
-              const index = items.indexOf(event.currentTarget.ownerDocument.activeElement as HTMLButtonElement);
-              if (index < 0 || !items.length) return;
-              event.preventDefault();
-              const nextIndex = event.key === "Home" ? 0
-                : event.key === "End" ? items.length - 1
-                : (index + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
-              items[nextIndex].focus();
-            }}
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={playbackMode === "sequential"}
-              data-mode="sequential"
-              data-telemetry-id="components.timeline.timeline-transport.rate.sequential"
-              className="studio-rate-option"
-              disabled={locked}
-              onClick={() => { onPlaybackModeChange("sequential"); setRateOpen(false); }}
-            >
-              {text("逐帧")}
-            </button>
-            <span className="studio-rate-divider" aria-hidden="true" />
-            {previewPlaybackRates.map(rate => (
-              <button
-                key={rate}
-                type="button"
-                role="radio"
-                aria-checked={playbackMode === rate}
-                data-telemetry-id={`components.timeline.timeline-transport.rate.${rate}`}
-                className="studio-rate-option"
-                disabled={locked}
-                onClick={() => { onPlaybackModeChange(rate); setRateOpen(false); }}
-              >
-                {`${rate}×`}
-              </button>
-            ))}
-          </div>
-          <p className="studio-rate-hint">{text(playbackMode === "sequential" ? "按预览帧率等待完整画面，不丢帧。" : "仅影响预览速度，不改变工程与导出。")}</p>
+        <PopoverContent
+          ref={ratePopover}
+          side="top"
+          align="start"
+          collisionPadding={12}
+          className="studio-rate-popover"
+          aria-label={text("播放倍速")}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            ratePopover.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus();
+          }}
+        >
+          {rateOptions}
         </PopoverContent>
       </Popover>}
       <span className="studio-transport-divider" data-compact={compact||undefined} aria-hidden="true" />
@@ -239,7 +254,7 @@ export function TimelineTransport({
       {audioControls}
       {!hideMonitor&&monitor}
       {hasOverflow&&<ToolbarOverflow label={text('更多时间线工具')} telemetryId="timeline.more" side="top" size="icon-sm" className="studio-transport-more">
-        {hideTime&&timeControl}{secondaryMarkers}{hideEditing&&editingControls}{hideMonitor&&monitor}
+        {hideRate&&rateOptions}{hideTime&&timeControl}{secondaryMarkers}{hideEditing&&editingControls}{hideMonitor&&monitor}
       </ToolbarOverflow>}
     </>
   );

@@ -330,5 +330,28 @@ it('stops scheduling at the exact end of a one-shot 2x preview and rejects inval
   expect(err).toHaveBeenCalledOnce();
   expect(player.running).toBe(false);
  }
+ // Reject conflicting sequential frameFps and real-time rate options at compile time and runtime.
+ const conflictErr = vi.fn();
+ // @ts-expect-error frameFps and rate are mutually exclusive
+ await player.play(audio, 0, 1, conflictErr, { frameFps: 30, rate: -1 });
+ expect(conflictErr).toHaveBeenCalledOnce();
+ expect(player.running).toBe(false);
  await player.dispose();
+});
+
+it('keeps 20ms short loops gapless at 3x across scheduling ticks', async () => {
+ const render = vi.fn(async (_start: number, span: number) => chunk(span));
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0, 0.02, failed, { rate: 3 });
+ for (let i = 0; i < 8; i++) { current.currentTime += 0.04; await vi.advanceTimersByTimeAsync(40); }
+ expect(failed).not.toHaveBeenCalled();
+ expect(sources.length).toBeGreaterThan(20);
+ for (let i = 1; i < sources.length; i++) {
+  const prevStart = sources[i - 1].start.mock.calls[0][0] as number;
+  const prevEnd = prevStart + sources[i - 1].buffer!.length / (48000 * 3);
+  const nextStart = sources[i].start.mock.calls[0][0] as number;
+  expect(nextStart).toBeCloseTo(prevEnd, 9);
+ }
+ await player.dispose();expect(vi.getTimerCount()).toBe(0);
 });

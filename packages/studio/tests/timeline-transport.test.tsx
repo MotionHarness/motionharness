@@ -287,7 +287,6 @@ it('presents the playback speed horizontal segmented popover in slow-to-fast ord
  const radios = within(group).getAllByRole('radio');
  expect(radios.map(item => item.textContent)).toEqual(['逐帧', '0.5×', '1×', '1.5×', '2×', '3×']);
  expect(radios[2].getAttribute('aria-checked')).toBe('true');
- expect(screen.getByText('仅影响预览速度，不改变工程与导出。')).toBeTruthy();
 
  // Arrow key navigation moves focus horizontally across options without closing the popover.
  radios[2].focus();
@@ -303,9 +302,8 @@ it('presents the playback speed horizontal segmented popover in slow-to-fast ord
  expect(trigger.textContent).toBe('逐帧');
  expect(trigger.hasAttribute('data-active')).toBe(true);
 
- // Reopening in sequential mode shows the sequential hint, and selecting 2x switches back to real-time.
+ // Reopening in sequential mode and selecting 2x switches back to real-time.
  fireEvent.click(trigger);
- expect(screen.getByText('按预览帧率等待完整画面，不丢帧。')).toBeTruthy();
  fireEvent.click(screen.getByRole('radio', { name: '2×' }));
  expect(changes).toEqual(['sequential', 2]);
  expect(trigger.textContent).toBe('2×');
@@ -316,7 +314,71 @@ it('presents the playback speed horizontal segmented popover in slow-to-fast ord
  expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('2×');
  fireEvent.click(screen.getByRole('button', { name: 'Playback speed' }));
  expect(screen.getByRole('radio', { name: 'Frame' })).toBeTruthy();
- expect(screen.getByText('Affects preview speed only; project timing and exports are unchanged.')).toBeTruthy();
  fireEvent.click(screen.getByRole('radio', { name: 'Frame' }));
  expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('Frame');
+});
+
+it('focuses the active speed radio with a single Tab stop, restores focus on Escape, and stays closed after lock/unlock', async () => {
+ function Harness({ locked }: { locked: boolean }) {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(2);
+  return <TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={locked} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={setMode} />;
+ }
+ const view = render(<Harness locked={false} />, { wrapper: StudioThemeProvider });
+ const trigger = screen.getByRole('button', { name: '播放倍速' });
+ fireEvent.click(trigger);
+
+ const group = screen.getByRole('radiogroup', { name: '播放倍速' });
+ const radios = within(group).getAllByRole('radio');
+ const active = screen.getByRole('radio', { name: '2×' });
+ expect(document.activeElement).toBe(active);
+ expect(radios.map(item => item.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1]);
+
+ // Escape closes the popover and returns focus to the trigger button.
+ fireEvent.keyDown(active, { key: 'Escape' });
+ await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull());
+ expect(document.activeElement).toBe(trigger);
+
+ // Locking while open clears open state so unlocking does not reopen the popover.
+ fireEvent.click(trigger);
+ expect(screen.getByRole('radiogroup', { name: '播放倍速' })).toBeTruthy();
+ view.rerender(<Harness locked={true} />);
+ await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull());
+ view.rerender(<Harness locked={false} />);
+ expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull();
+});
+
+it('keeps 240px narrow bar within clientWidth when playback speed is enabled while preserving AI marker priority', () => {
+ vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(240);
+ vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
+  let width = 31;
+  if (this.classList.contains('studio-transport-rate')) width = 38;
+  if (this.classList.contains('studio-transport-time')) width = 100;
+  if (this.classList.contains('studio-transport-markers')) width = this.querySelectorAll('button').length > 1 ? 180 : 90;
+  if (this.classList.contains('studio-timeline-zoom-controls')) width = this.hasAttribute('data-compact') ? 31 : 100;
+  if (this.classList.contains('studio-transport-divider') || this.classList.contains('studio-transport-hint')) width = 0;
+  return width;
+ });
+ const changes: PreviewPlaybackMode[] = [];
+ function Harness() {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(1);
+  return <div className="studio-transport"><TimelineTransport
+   state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={next => { changes.push(next); setMode(next); }}
+   markers={presentation => <TimeEditingToolbar presentation={presentation} locked={false} addingMarker={false} creationColor="#169cff" pointActive onPointActiveChange={vi.fn()} retimeOpen={false} hasRetimeTarget={false} addMarker={vi.fn()} openMarkerSettings={() => {}} closeRetime={() => {}} addSpeedPoint={() => {}} />}
+  /><button>Timeline toggle</button></div>;
+ }
+ const view = render(<StudioThemeProvider><Harness /></StudioThemeProvider>);
+ const bar = view.container.querySelector('.studio-transport') as HTMLElement;
+ expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+ expect(screen.getByRole('button', { name: /^AI 标记$/ }).closest('.studio-transport')).toBeTruthy();
+ expect(within(bar).queryByRole('button', { name: '播放倍速' })).toBeNull();
+
+ fireEvent.click(screen.getByRole('button', { name: '更多时间线工具' }));
+ const menu = screen.getByRole('dialog', { name: '更多时间线工具' });
+ expect(within(menu).getByRole('radiogroup', { name: '播放倍速' })).toBeTruthy();
+ fireEvent.click(within(menu).getByRole('radio', { name: '2×' }));
+ expect(changes).toEqual([2]);
 });
