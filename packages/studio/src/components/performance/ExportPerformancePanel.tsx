@@ -20,7 +20,6 @@ const labels: Record<string,string> = {
   hostValidationMs:'请求校验与任务准备', hostCleanupMs:'浏览器清理', hostMetadataMs:'诊断信息准备', firstCaptureMs:'请求至首帧截图完成',
 };
 const statusLabel:Record<string,string>={completed:'已完成',cancelled:'已取消',failed:'失败',running:'采集中','legacy-summary':'历史报告 · 仅总耗时'};
-/** Preserve extrema when drawing long reports; the JSON always retains every frame. */
 export function chartFrames(rows: ExportFrameMetrics[], metric: string, buckets=350) {
   const stride=Math.max(1,Math.ceil(rows.length/buckets)), result:ExportFrameMetrics[]=[];
   for(let i=0;i<rows.length;i+=stride){
@@ -62,7 +61,6 @@ export function ExportPerformancePanel({ service, reports, setReports }: { servi
   const save=async(report:ExportPerformanceReport)=>{
     try {
       const name=`mh-export-performance-${report.id}`;
-      // Choose directly in the click gesture, before any async file write.
       const destination=supportsExportFilePicker()?await chooseExportFile('json',name):undefined;
       if(destination===null)return;
       const blob=new Blob([JSON.stringify(report)],{type:'application/json'});

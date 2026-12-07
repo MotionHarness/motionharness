@@ -1,4 +1,3 @@
-/* Sampled from the current Studio glass, including its daylight reflections. */
 [data-mh-ui]{
  --mh-ui-popover-filter:blur(10px) saturate(1.15);--mh-ui-soft-filter:blur(7px);--mh-ui-veil-filter:blur(3px);
  --mh-ui-popover-fill:light-dark(rgba(250,251,253,.74),rgba(23,26,31,.67));

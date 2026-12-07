@@ -1,5 +1,3 @@
-//! A separate guard owns the Job handle and watches its parent by handle.
-//! The worker is suspended until assigned, so descendants cannot escape cleanup.
 use crate::platform::windows::Handle;
 use anyhow::{bail, Context, Result};
 use std::{
@@ -41,8 +39,6 @@ fn is_node(program: &OsStr) -> bool {
     )
 }
 
-/// Node 22.7–24.20 resolves a `\\?\` script path by calling `lstat` on the bare
-/// drive (`C:`), which fails with EISDIR. Win32 still accepts the plain path.
 fn strip_verbatim(value: &str) -> Option<String> {
     let rest = value.strip_prefix(r"\\?\")?;
     Some(match rest.strip_prefix(r"UNC\") {

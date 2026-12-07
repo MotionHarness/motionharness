@@ -7,7 +7,6 @@ it('returns only the requested PCM window with identical pitch-preserving sample
  const crop=stretchAudio(input,sampleRate,96000,undefined,{start:12000,length:24000});
  expect(crop[0]).toEqual(full[0].slice(12000,36000));
  expect(crop[0].buffer.byteLength).toBe(24000*4);
- // Check the actual preserved frequency away from startup/tail padding.
  const middle=full[0].subarray(24000,72000);
  let crossings=0;for(let i=1;i<middle.length;i++)if(middle[i-1]<=0&&middle[i]>0)crossings++;
  expect(crossings).toBeGreaterThanOrEqual(218);expect(crossings).toBeLessThanOrEqual(222);

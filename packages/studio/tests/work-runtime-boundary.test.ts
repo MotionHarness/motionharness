@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Studio reaches author code only through WorkRuntime (Pro) or StandardWorkRuntime (Standard); docs/design/template-studio.md §3. */
 const implementations: Record<string, readonly string[]> = {
   'studio/work-runtime-direct.tsx': ['scene', 'frame', 'author', 'render'],
   'studio/work-scene-dom.ts': ['scene', 'frame'],
@@ -13,7 +12,6 @@ const implementations: Record<string, readonly string[]> = {
   'view/standard-runtime.ts': ['standard', 'module'],
   'standard/runtime-isolated.ts': ['standard'],
   'standard/export-preview.tsx': ['standard'],
-  // Isolated runtime: only matches handshake sources and posts the port to its own sandboxed iframes.
   'studio/work-runtime-isolated.tsx': ['frame'],
 };
 const rules: { name: string; pattern: RegExp; hint: string }[] = [
@@ -57,6 +55,5 @@ it('recognises the Standard author-code touchpoints it guards', () => {
   expect(caught('const viewport=createStandardViewport(scene,base,state);')).toEqual(['standard']);
   expect(caught('import(/* @vite-ignore */ `${base}/build/${generation}/project.js`)')).toEqual(['module']);
   expect(caught('await frame.__mhStandard.prepareFrame(time);')).toEqual(['frame']);
-  // Type-only use of the shared state shape is not author code.
   expect(caught("import type {StandardState} from '@motionharness/core/standard-viewport';")).toEqual([]);
 });

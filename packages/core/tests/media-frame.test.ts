@@ -69,23 +69,19 @@ it("ignores stale seeked events while still seeking and resolves subsequent seek
   await Promise.resolve();
   expect(seeking).toBe(true);
 
-  // Stale seeked event from an aborted earlier seek arrives while the new seek is still in flight.
   video.dispatchEvent(new Event("seeked"));
   await Promise.resolve();
   expect(settled).toBe(false);
 
-  // Active seek completes, but frame data is not ready yet (readyState still HAVE_METADATA).
   seeking = false;
   video.dispatchEvent(new Event("seeked"));
   await Promise.resolve();
   expect(settled).toBe(false);
 
-  // Stale canplay before readyState catches up must also be ignored.
   video.dispatchEvent(new Event("canplay"));
   await Promise.resolve();
   expect(settled).toBe(false);
 
-  // Subsequent seeks in HTML5 do not fire loadeddata again; canplay with HAVE_CURRENT_DATA+ must resolve cleanly.
   readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
   video.dispatchEvent(new Event("canplay"));
   await expect(pending).resolves.toBe(2.5);

@@ -1,4 +1,3 @@
-// Verify the real OFX descriptor in both languages without opening Resolve.
 #include "../entry.mm"
 #include <cassert>
 #include <map>
@@ -41,7 +40,6 @@ int main() {
       assert(params[statusName].values[kOfxPropLabel] == (std::string(locale) == "en" ? "Check status" : "查看状态"));
       assert(params[moreName].values[kOfxPropLabel] == (std::string(locale) == "en" ? "More…" : "更多…"));
       assert(params[repairName].values[kOfxPropLabel] == (std::string(locale) == "en" ? "Repair connection" : "修复连接"));
-      // Old projects serialize these keys; translating labels must preserve them.
       assert(std::strcmp(pluginId, "com.hotionharness.bridge.davinci") == 0);
       assert(std::strcmp(editName, "editSource") == 0 && std::strcmp(updateName, "updateVideo") == 0);
     }

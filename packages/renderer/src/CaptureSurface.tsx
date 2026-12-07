@@ -76,9 +76,6 @@ export const CaptureSurface = forwardRef<
   const pixelRatio = layout ? mhOutputPixelRatio(
     { width: layout.targetWidth, height: layout.targetHeight }, { width, height },
   ) : undefined;
-  // Browser capture may use subsampled YUV. Leave four captured pixels of
-  // scene between the copied content and the colored heartbeat, preventing
-  // its chroma from bleeding into the last row of each stitched tile.
   const heartbeatHeight = Math.max(1, MH_CAPTURE_SYNC_MARKER_SIZE - 4 / (layout?.captureDensityY ?? 1));
   const maximumTileX = layout
     ? Math.max(
@@ -119,9 +116,6 @@ export const CaptureSurface = forwardRef<
     },
     async renderFrame(nextTime, options) {
       flushSync(() => setTime(nextTime));
-      // flushSync commits the virtual-time DOM immediately. The capture token
-      // handshake below is the compositor barrier, so waiting two display
-      // refreshes here only caps deterministic export throughput.
       if (prepareFrameRef.current)
         await prepareFrameRef.current(nextTime, options);
     },
@@ -143,9 +137,6 @@ export const CaptureSurface = forwardRef<
       serialRef.current = nextSerial;
       if (!observerRef.current)
         throw new Error(t("MotionHarness 统一画布观察窗尚未挂载"));
-      // Keep the complete target canvas mounted and move only the clipped
-      // compositor observation window. The marker commits below still create
-      // a unique captured frame without relying on pointer input.
       const cssTile = mhCaptureTileCssRect(
         layoutRef.current ?? {
           captureDensityX: 1,
@@ -303,10 +294,5 @@ export const CaptureSurface = forwardRef<
       />
     </div>
   );
-  // The editor shell intentionally uses CSS zoom for its desktop UI. Element
-  // Capture must not inherit that zoom (or any application transform), because
-  // capture layout, sync markers and VideoFrame pixels then use different
-  // coordinate systems. A body portal gives every product the same unscaled,
-  // viewport-fixed capture root without changing the visible editor.
   return portalTarget ? createPortal(surface, portalTarget) : null;
 });

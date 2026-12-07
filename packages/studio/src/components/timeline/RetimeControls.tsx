@@ -45,13 +45,11 @@ function visibleOccurrences(occurrences:readonly ProjectTimeInterval[],ranges:re
  const result:ProjectTimeInterval[]=[];
  for(const occurrence of occurrences)for(const range of ranges){
   const start=Math.max(occurrence.start,range.start),end=Math.min(occurrence.end,range.end);
-  // Closed edges retain the clip's boundary handles, including an exclusive end.
   if(end>=start&&!result.some(item=>item.start===start&&item.end===end))result.push({start,end});
  }
  return result;
 }
 
-/** A view of the instance's native time curve. All writes go through one kernel command. */
 export function RetimeControls(props:RetimeControlsProps){
  const {document,schema,instanceId,view,time,locked,contextKey}=props,{text}=useStudioI18n();
  const scope=useStudioScope();
@@ -109,8 +107,6 @@ export function RetimeControls(props:RetimeControlsProps){
   const distance=active.kind==='point'?event.clientX-active.x:active.y-event.clientY;
   if(!active.moved&&Math.abs(distance)<3)return;
   active.moved=true;
-  // Keep normal clicks on their button. A drag transfers capture to the stable
-  // strip before an implicit curve creates new point/segment DOM identities.
   if(host.current&&active.capture!==host.current){active.capture=host.current;host.current.setPointerCapture?.(active.pointer);host.current.focus({preventScroll:true});}
   try{
    if(active.kind==='point'&&!active.keyId&&!active.boundary)throw new Error('Choose a speed point or clip boundary');

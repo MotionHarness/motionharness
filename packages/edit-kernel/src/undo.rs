@@ -68,9 +68,6 @@ fn read<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
 }
 fn logical(path: &[String]) -> Vec<String> {
     if path.len() >= 2 && path[0] == "timeMarkers" {
-        // A note, its instruction version and completion are one identity.
-        // Retaining a field-only undo across another actor's confirmation can
-        // restore the old version while leaving a newer completion behind.
         path[..2].to_vec()
     } else if path.len() >= 4
         && path[0] == "instances"
@@ -144,16 +141,11 @@ fn frame_state(document: &Value, schema: &Value) -> Result<Value> {
     }
     Ok(Value::Object(frames))
 }
-// Audio history is applied to the real Standard configuration by the host in
-// the same transaction. Keep ordinary document validation strict.
 fn validate_history(document: &Value, schema: &Value) -> Result<()> {
     if crate::standard::is_standard(document) { crate::standard::audio_config(schema, document)?; Ok(()) }
     else { document::validate(document, schema) }
 }
 impl History {
-    /// Approximate retained heap size, for host-owned in-memory cache budgets.
-    /// Object tables include spare capacity; original asset bytes are not held
-    /// by history, only their references.
     pub fn estimated_memory_bytes(&self) -> usize {
         fn heap(value: &Value) -> usize {
             match value {
@@ -222,7 +214,6 @@ impl History {
     ) -> Result<()> {
         self.record_edit(before, after, schema, studio, false)
     }
-    /// Only a validated explicit completion may enter Agent confirmation history.
     pub fn record_marker_completion(&mut self, before: &Value, after: &Value, schema: &Value) -> Result<()> {
         self.record_edit(before, after, schema, false, true)
     }
@@ -414,8 +405,6 @@ impl History {
             epoch: self.epoch,
         })
     }
-    /// Move to the state immediately after a recorded Studio edit. Neither
-    /// history nor document changes when any intermediate patch fails.
     pub fn seek(&mut self, id: &str, document: &Value, schema: &Value) -> Result<Value> {
         let mut target = self.clone();
         let in_undo = target.undo.iter().any(|entry| entry.summary["id"] == id);

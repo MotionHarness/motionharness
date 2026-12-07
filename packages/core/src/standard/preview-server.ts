@@ -1,7 +1,5 @@
 import { validPreviewTarget, type PreviewReceipt, type PreviewReply } from './preview-protocol.js';
 
-/** Preview side of a connected port: the latest valid target is prepared after
- * the current one; invalidation drops queued work and fences running work. */
 export function servePreviewTargets(port: MessagePort, options: {
   buildId: string; generation: string; duration: number;
   prepareFrame(time: number, current: () => boolean, nativeVideoPlaying?: boolean): Promise<boolean>;

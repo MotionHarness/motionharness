@@ -43,14 +43,10 @@ type Mh = { projectPath(path: string): Promise<string>; inspect(path: string): P
 type Action = { enabled: boolean; reason?: string };
 type History = { artifactId: string; label: string; appliedAt: string; current: false; available: boolean };
 const action = (enabled: boolean, reason: string): Action => enabled ? { enabled } : { enabled, reason };
-/** Historical versions are confirmed applications of this binding. A render
- * that was never applied, or an application to another binding, is not history. */
 export function appliedHistory(catalog: Catalog, binding: Binding) {
   const found = new Map<string, string>();
   for (const job of Object.values(catalog.jobs)) {
     for (const result of job.results) {
-      // A multi-target job can fail after a different target was fully read
-      // back. Its confirmed per-binding result remains a real application.
       if (result.applied !== true || result.associationOnly === true) continue;
       const applications = [result, ...(Array.isArray(result.bindings) ? result.bindings as Record<string, unknown>[] : [])];
       for (const applied of applications) {
@@ -142,7 +138,7 @@ export class EntryContext {
     let link: Record<string, unknown> | undefined;
     const encoded = native.metadata?.['motionharness.bridge'];
     if (encoded) {
-      try { const parsed = JSON.parse(encoded); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) link = parsed; } catch { /* A malformed value is a conflict, not an absent association. */ }
+      try { const parsed = JSON.parse(encoded); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) link = parsed; } catch { }
     }
     const conflict = Boolean(encoded && (!binding || !link || link.schemaVersion !== 1 || link.bindingId !== binding.id
       || link.sourceId !== binding.sourceId || link.artifactId !== binding.artifactId));
@@ -157,8 +153,6 @@ export class EntryContext {
 
   async inspect(input: unknown) {
     const request = entryInspectSchema.parse(input);
-    // This only discovers a target for the management view. No edit or update
-    // is implied; later actions use the returned immutable selection snapshot.
     const captured = 'currentSelection' in request ? await this.currentSelection() : undefined;
     let selection: Selection;
     let resolved: NativeTarget | undefined;
@@ -240,9 +234,6 @@ export class EntryContext {
     assert(binding && source && binding.sourceId === selection.sourceId && binding.artifactId === selection.artifactId
       && digest(binding.resolve) === digest({ ...selection.scope, mediaPoolItemId: selection.mediaPoolItemId }),
       'VERSION_CONFLICT', bridgeText('准备操作时关联版本发生变化，请重新打开片段管理。'));
-    // Source relocation changes only the catalog locator. Its fixed native
-    // identity is already checked above and checked again on submission; media
-    // edit fingerprints are needed only by operations that change native media.
     if (request.operation === 'relink') {
       assert(request.projectPath && isAbsolute(request.projectPath) && source.observation?.contentVersion, 'INVALID_REQUEST', bridgeText('请选择源工程目录。'));
       const projectPath = await this.mh.projectPath(resolve(request.projectPath)), observation = await this.mh.inspect(projectPath);

@@ -1,7 +1,5 @@
 import type {ComponentProps} from 'react';
 
-/** A thin progress rail. With a value (0–1) it fills; without one it sweeps, or with
- * `variant="striped"` it runs stripes. It never invents a percentage. */
 export function ProgressRail({value,variant='fill',size='sm',tone='accent',label,valueText,...props}:Omit<ComponentProps<'div'>,'children'>&{
  value?:number;variant?:'fill'|'striped';size?:'hairline'|'sm'|'md';tone?:'accent'|'danger'|'muted';label:string;valueText?:string;
 }){

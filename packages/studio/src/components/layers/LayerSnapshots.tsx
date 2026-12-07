@@ -10,7 +10,6 @@ import type { WorkRuntime, WorkSnapshot } from '../../studio/work-runtime.js';
 
 export const layerSnapshotWidth = 320, layerSnapshotHeight = 200;
 
-/** A disposable material view: saved appearance, all layers present, no timeline animation. */
 export function layerSnapshotDocument(document: CompositionDocument, schema: CompositionSchema): CompositionDocument {
   const snapshot = structuredClone(document);
   for (const instance of Object.values(snapshot.instances)) {
@@ -81,11 +80,9 @@ function SnapshotScene({ snapshots }: { snapshots: Snapshots }) {
   </div>;
 }
 
-/** Playback never enters this scope. A saved revision/source change invalidates its cache. */
 export function LayerSnapshots({ version, children, ...input }: SnapshotInput & { version: string; children: ReactNode }) {
   const scope = useStudioScope();
   const [active, setActive] = useState(false), [portal, setPortal] = useState<HTMLDivElement | null>(null);
-  // Polling supplies fresh objects at the same revision; only the saved identity invalidates snapshots.
   const snapshots = useMemo(() => createSnapshots(input), [version]);
   const value = useMemo(() => ({
     load(instanceId: string) { setActive(true); return snapshots.capture(instanceId); },

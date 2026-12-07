@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 const source = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(source, '../../../..');
 const args = process.argv.slice(2);
-// Accept the former opt-in flag for existing build commands; OFX is always included.
 const paths = args.filter(arg => arg !== '--experimental-ofx');
 if (paths.length > 1 || paths.some(arg => arg.startsWith('--'))) throw new Error('Usage: build.mjs [output] [--experimental-ofx]');
 const output = resolve(paths[0] ?? resolve(repo, '.tmp/bridge-davinci/native/build'));
@@ -30,8 +29,6 @@ const compile = (args) => {
 compile(['-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-fobjc-arc',
   '-arch', 'arm64', '-arch', 'x86_64', '-framework', 'Foundation', '-framework', 'AppKit',
   resolve(source, 'status.mm'), '-o', resolve(output, 'MotionHarnessBridge')]);
-// Keep the bare helper for protocol tests; ship a standard background app so
-// macOS and accessibility clients can identify the native management window.
 const statusApplication = resolve(output, 'MotionHarnessBridge.app');
 const applicationExecutable = resolve(statusApplication, 'Contents/MacOS/MotionHarnessBridge');
 mkdirSync(dirname(applicationExecutable), { recursive: true });

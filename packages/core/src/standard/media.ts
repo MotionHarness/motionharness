@@ -1,7 +1,6 @@
 import type {StandardMedia} from '@motionharness/sdk/standard';
 
 export interface StandardNativeVideoFrame {time: number; signal: AbortSignal}
-/** Optional helpers load existing media preparation only when requested. */
 export function createStandardMedia(signal:AbortSignal, readNativeFrame:()=>StandardNativeVideoFrame|undefined):StandardMedia & {stopNativeVideo():void} {
   const videos=new Set<HTMLVideoElement>(),urls=new Set<string>();
   signal.addEventListener('abort',()=>{for(const video of videos){video.pause();video.removeAttribute('src');video.load();}videos.clear();for(const url of urls)URL.revokeObjectURL(url);urls.clear();},{once:true});

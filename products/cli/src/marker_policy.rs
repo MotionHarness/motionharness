@@ -1,4 +1,3 @@
-//! One local preference, shared by the user's Studio windows and Agent commands.
 use crate::{host::files, platform};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};

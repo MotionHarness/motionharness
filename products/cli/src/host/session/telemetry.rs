@@ -1,4 +1,3 @@
-//! Observers of committed work. Nothing here participates in editing or recovery decisions.
 use super::*;
 
 pub(super) struct RequestTelemetry { source: &'static str, operation: uuid::Uuid, parent: Option<String> }

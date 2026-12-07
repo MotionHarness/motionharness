@@ -1,12 +1,9 @@
-//! JSON boundary used by browser bindings. Native callers use the same functions directly.
 use crate::{bake, commands, component, document, number, string, table, undo, values};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-/// Stateful undo histories owned by a browser host. Handles stay valid until
-/// disposed; the WebAssembly instance is single-threaded.
 static HISTORIES: Mutex<(u32, BTreeMap<u32, undo::History>)> = Mutex::new((0, BTreeMap::new()));
 
 fn histories() -> MutexGuard<'static, (u32, BTreeMap<u32, undo::History>)> {
@@ -52,7 +49,6 @@ fn history(input: &Value, operation: &str) -> Result<Value> {
             history.record_marker_completion(&input["before"], &input["after"], schema)?;
             Ok(Value::Null)
         }),
-        // Prepare and commit run in one call, so the epoch cannot change between them.
         "historyStep" => with_history(input, |history| {
             let prepared = history.prepare(string(&input["direction"])?, document, schema)?;
             let next = prepared.document.clone();
@@ -162,7 +158,6 @@ pub fn execute(input: &Value) -> Result<Value> {
             schema,
             &input["request"],
             &input["operations"],
-            // A malformed control must not widen the edit to action scope.
             match &input["control"] {
                 Value::Null => None,
                 control => Some(string(control).context("A declared component control is required")?),

@@ -57,7 +57,6 @@ it('combines scope, types, authored keyframes and states and respects parent cli
   expect([...find({ kind: 'group' }).matches]).toEqual([f.group.id]);
   expect(find({ query: '尾巴', currentTime: true }, .5).count).toBe(0);
   expect(find({ query: '尾巴', currentTime: true }, 4).count).toBe(0);
-  // A key outside the project occurrence still makes this an authored keyframed layer.
   f.document.instances[f.tail.id].tracks.opacity.keyframes[0].time = 20;
   f.document.instances[f.tail.id].tracks.x.keyframes[0].time = 21;
   const changed = structuredClone(f.document);

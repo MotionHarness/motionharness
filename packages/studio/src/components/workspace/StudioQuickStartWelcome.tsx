@@ -27,7 +27,6 @@ function WelcomeBrand(){
   const paint=(time:number)=>{
    const {x,y,offsetX,radius,deformation,strokeReveal,trails:trailOpacity}=welcomeMarkFrame(time);
    const {scaleX,scaleY}=deformation;
-   // Move the logo's own dot, around its original centre in the source SVG.
    dot?.setAttribute('transform',`translate(${x+offsetX+125} ${y+radius*(1-scaleY)+166}) scale(${radius/27.5*scaleX} ${radius/27.5*scaleY}) translate(-365.8 -214.5)`);
    dot?.setAttribute('opacity','1');
    trails?.setAttribute('opacity',String(trailOpacity));
@@ -110,7 +109,6 @@ export function StudioQuickStartWelcome({onNext,onSkip,error}:{onNext():void;onS
   const from=view.getComputedStyle(panel),background=view.getComputedStyle(veil);
   const timing={duration:340,easing:'cubic-bezier(.32,0,.35,1)',fill:'forwards'} as const;
   const shade={opacity:background.opacity,backgroundColor:background.backgroundColor,backdropFilter:background.backdropFilter};
-  // Start from what's actually on screen, even if Enter is pressed during entry.
   exit.current=[
    panel.animate([{opacity:from.opacity,transform:from.transform},{opacity:0,transform:'translateY(-14px) scale(.96)'}],{...timing,duration:260}),
    veil.animate([shade,{...shade,offset:.42},

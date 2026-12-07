@@ -5,7 +5,6 @@ import { CompositionPreview } from '../studio/CompositionPreview.js';
 import type { WorkViewportProps } from '../studio/work-runtime.js';
 import type { ProPlaybackRuntime } from './source.js';
 
-/** Use only for trusted code. The product owns the build and resource lifetime. */
 export function createDirectPlaybackRuntime({ composition, viewport, interactive = false }: {
   composition: Composition<any>; viewport?: CompositionViewportSource; interactive?: boolean;
 }): ProPlaybackRuntime {

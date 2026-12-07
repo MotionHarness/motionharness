@@ -13,7 +13,6 @@ export interface StandardPreviewCallbacks {
 export interface StandardPreviewOptions { doubleBuffered?: boolean; drawingPixelRatio?: number }
 export type StandardPreview = ReturnType<typeof openPreview>;
 
-/** The project host's read-only preview page, on a separate origin. */
 export function createStandardPreview(container: HTMLElement, base: string, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions & { previewOrigin?: string } = {}) {
   const url = new URL(base, location.href);
   if (options.previewOrigin) {
@@ -29,12 +28,6 @@ export function createStandardPreview(container: HTMLElement, base: string, stat
   return openPreview(container, { url, sandboxed: false }, state, callbacks, options);
 }
 
-/**
- * A published template's runtime page in a sandboxed (opaque-origin) iframe.
- * The page reports its build and declared audio in its ready message; both are
- * validated before the channel is connected. Audio sources must stay under the
- * runtime's directory (`runtimeBase`).
- */
 export function createSandboxedStandardPreview(container: HTMLElement, page: string, state: StandardState, callbacks: StandardPreviewCallbacks & {
   declared?(audio: readonly StandardAudioTrack[]): void;
 }, options: StandardPreviewOptions & { runtimeBase: string }) {
@@ -45,15 +38,12 @@ export function createSandboxedStandardPreview(container: HTMLElement, page: str
 
 type Source = { url: URL; sandboxed: false } | { url: URL; sandboxed: true; runtimeBase: string; declared?(audio: readonly StandardAudioTrack[]): void };
 
-/** A cross-site surface with one outstanding frame and one latest target.
- * Coalesce before transport: a busy child cannot merge undelivered messages. */
 function openPreview(container: HTMLElement, source: Source, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions) {
   if (options.drawingPixelRatio !== undefined && (!Number.isFinite(options.drawingPixelRatio) || options.drawingPixelRatio <= 0)) throw new Error('Drawing pixel ratio must be positive');
   const url = source.url;
   const element = document.createElement('iframe');
   element.title = 'MotionHarness preview';
   element.dataset.mhPreview = '';
-  // Opaque origin: no storage, cookies, navigation of the Studio page, popups or forms.
   if (source.sandboxed) element.setAttribute('sandbox', 'allow-scripts');
   Object.assign(element.style, { width: `${state.document.settings.width}px`, height: `${state.document.settings.height}px`, border: '0', pointerEvents: 'none' });
   const channel = new MessageChannel();
@@ -67,7 +57,6 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
   };
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   const clearWatchdog = () => { clearTimeout(watchdog); watchdog = undefined; };
-  // A failed channel is terminal. Studio owns replacement and scene teardown.
   const fail = (error: Error) => {
     if (disposed || unavailable) return;
     unavailable = true; clearTimeout(readyTimer); clearWatchdog();
@@ -98,7 +87,6 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
       sendTarget();
       return;
     }
-    // Sandboxed documents have an opaque origin, which messages report as "null".
     if (event.origin !== 'null' || event.data?.protocol !== standardStudioProtocol || event.data?.type !== 'ready') return;
     if (event.data.buildId !== state.buildId) { fail(new Error('The template runtime belongs to a different build')); return; }
     let audio: StandardAudioTrack[];
@@ -106,7 +94,6 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     catch (error) { fail(error instanceof Error ? error : new Error(String(error))); return; }
     connected = true; clearTimeout(readyTimer); window.removeEventListener('message', ready);
     source.declared?.(audio);
-    // An opaque origin cannot be named as a target; the window identity was checked above.
     element.contentWindow!.postMessage({ protocol: standardStudioProtocol, type: 'connect', ...connect }, '*', [channel.port2]);
     sendTarget();
   };
@@ -118,8 +105,6 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     if (!inFlight || frame.buildId !== state.buildId || frame.generation !== state.generation
       || frame.id !== inFlight.id || frame.epoch !== inFlight.epoch
       || frame.revision !== inFlight.revision || frame.time !== inFlight.time || frame.nativeVideoPlaying !== inFlight.nativeVideoPlaying) return;
-    // Obsolete work still owns the transport slot until it settles. Release it
-    // before checking the current seek/revision, or the latest target can stall.
     inFlight = undefined;
     lastSettled = frame.id;
     clearWatchdog();

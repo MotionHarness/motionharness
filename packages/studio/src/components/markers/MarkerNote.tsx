@@ -7,8 +7,6 @@ import type {MarkerNoteSource} from './quick-edit-anchor.js';
 
 export type MarkerNoteHandle={element:HTMLDivElement|null;readonly finishing:boolean;finish():void};
 
-/** Shared shell for drafts, ordinary notes and split requests. The parent is the
- * picked point; the nearest note area supplies bounds. Content owns saving. */
 export const MarkerNote=forwardRef<MarkerNoteHandle,Omit<HTMLAttributes<HTMLDivElement>,'color'|'children'|'onPointerDown'|'onClick'|'onContextMenu'|'onKeyDown'>&{
  color:string;source?:MarkerNoteSource;card?:ReactNode;close?():void;children:ReactNode;
 }>(function MarkerNote({color,source,card,close,children,className='',style,...props},ref){

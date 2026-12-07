@@ -1,6 +1,5 @@
 import type {CompositionSchema,ParameterSchema} from '@motionharness/sdk';
 
-/** Only explicitly supplied translations affect chrome; source labels and values stay intact. */
 export function parameterPresentation(parameter:ParameterSchema,locale:string):ParameterSchema {
  return {
   ...parameter,

@@ -44,19 +44,16 @@ test('Standard keeps new panels and state through delayed replies, and export ca
     await page.locator(`[data-telemetry-id="${item}"]`).click();
     await menu.waitFor({state:'detached'});
   };
-  // The name is edited in place in the top bar.
   await page.locator('[data-telemetry-id="topbar.rename"]').click();
   await page.getByLabel('工程名称', {exact:true}).fill('Renamed Standard');
   await page.keyboard.press('Enter');
   await page.locator('.studio-project-title', {hasText:'Renamed Standard'}).waitFor();
-  // A late rename completion must not close a newly opened panel.
   await projectMenu('project.history');
   release();
   await page.getByLabel('Checkpoint label', {exact:true}).fill('UI milestone');
   await page.getByRole('button', { name: '创建 Checkpoint', exact: true }).click();
   await page.getByText('UI milestone', { exact: true }).waitFor();
   assert.equal(await page.locator('.studio-project-title').textContent(), 'Renamed Standard');
-  // The side panel is put away by moving its edge to the screen edge.
   const edge=page.getByRole('separator',{name:'调整设置面板宽度'});await edge.focus();
   for(let i=0;i<20&&await edge.count();i++)await page.keyboard.press('ArrowRight');
   await page.locator('[data-telemetry-id="dock.handle"]').waitFor();

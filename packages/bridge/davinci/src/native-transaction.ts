@@ -56,8 +56,6 @@ async function restore(journal: Journal) {
   await syncParents(journal);
 }
 
-/** Called only under the CLI's exclusive installation lease. The activation
- * record decides whether a previous interrupted publication is kept or undone. */
 export async function finishNativeInstall(configRoot: string, commit?: boolean) {
   let journal: Journal;
   try { journal = JSON.parse(await readFile(journalPath(configRoot), 'utf8')) as Journal; }
@@ -80,8 +78,6 @@ export async function finishNativeInstall(configRoot: string, commit?: boolean) 
   return { recovered: true, committed: commit };
 }
 
-/** Prepare every new file and recovery copy before replacing any entry. A
- * failed write restores old files only while they still match this operation. */
 export async function publishNativeFiles(configRoot: string, files: NativeChange[], activationToken?: string) {
   assert(!activationToken || /^[0-9a-f-]{36}$/.test(activationToken), 'INVALID_REQUEST', '组件安装身份无效。');
   assert(new Set(files.map(file => file.path)).size === files.length, 'INSTALL_CONFLICT', '入口安装路径重复。');
@@ -100,12 +96,8 @@ export async function publishNativeFiles(configRoot: string, files: NativeChange
       if (before) { const backup = `${base}.previous`; await stage(backup, before.bytes, before.mode); change.backup = backup; }
       if (file.bytes !== null) { const pending = `${base}.next`; await stage(pending, file.bytes, mode); change.pending = pending; }
     }
-    // A private, durable journal also covers process loss between file writes
-    // and the CLI activation record. A subsequent repair reconciles it first.
     await mkdir(configRoot, { recursive: true });
     await stage(stagedJournal, JSON.stringify(journal), 0o600);
-    // Publish only a complete journal. link is atomic and exclusive, so an
-    // interrupted preparation cannot create a truncated recovery record.
     await link(stagedJournal, journalPath(configRoot)); recorded = true;
     const directory = await open(configRoot, 'r');
     try { if (process.platform !== 'win32') await directory.sync(); } finally { await directory.close(); }

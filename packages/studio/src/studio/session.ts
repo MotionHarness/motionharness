@@ -19,11 +19,9 @@ export function createStudioSession(document:CompositionDocument,schema:Composit
  let viewport=createViewportState(),timeline=createTimelineState({...document.settings,width:document.settings.width});
  let hiddenTimelineInstances:string[]=[];
  let selection:{instances:string[];keys:KeyframeReference[];markers:MarkerSelection[]}={instances:[],keys:[],markers:[]},revision=0,closed=false;
- // Annotation intent is independent of the selection retained for editing.
  let markerInstanceId:string|undefined;
  const listeners=new Set<()=>void>();
  const occurrenceMemory=new Map<string,number>();let accepted:{revision:number;edit:AcceptedEdit}|undefined;let previousDocument=document;
- // Keep the timeline snapshot stable when only selection or viewport changes.
  let timelineSource=timeline,timelineSnapshot={...timeline,time:playback.read().view.time};
  const make=()=>{
   const view=playback.read().view;
@@ -33,7 +31,7 @@ export function createStudioSession(document:CompositionDocument,schema:Composit
  const freeze=<T,>(value:T):T=>{if(value&&typeof value==='object'&&!Object.isFrozen(value)){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;};
  let snapshot=freeze(make());
  let editorSnapshot=snapshot;
- const publish=(editor=true)=>{revision++;snapshot=freeze(make());if(editor)editorSnapshot=snapshot;for(const callback of listeners){try{callback();}catch{/* Observers cannot invalidate an applied command. */}}};
+ const publish=(editor=true)=>{revision++;snapshot=freeze(make());if(editor)editorSnapshot=snapshot;for(const callback of listeners){try{callback();}catch{}}};
  const unsubscribe=playback.subscribe(()=>publish());
  return {
   read(){if(closed)throw new Error('Studio session is closed');return snapshot;},
@@ -63,7 +61,6 @@ export function createStudioSession(document:CompositionDocument,schema:Composit
     case 'playback':{
      const before=snapshot;
      if(!['play','pause','seek'].includes(command.operation?.type))throw new Error('Unsupported Studio playback command');
-     // Seeking is an explicit positioning operation, so stop the single playback clock.
      if(command.operation.type==='seek'){
       if(!Number.isFinite(command.operation.time))throw new Error('Seek time must be finite');
       markerInstanceId=undefined;
@@ -100,7 +97,6 @@ export function createStudioSession(document:CompositionDocument,schema:Composit
      const available=markers.length?studioMarkerData(document,schema).markers:[];
      for(const ref of markers){const marker=available.find(m=>m.id===ref.id);if(!marker)throw new Error('Unknown selected marker');if(ref.occurrenceTime!==undefined&&(!Number.isFinite(ref.occurrenceTime)||!marker.occurrences.some(hit=>containsProjectTime(hit,ref.occurrenceTime!))))throw new Error('Choose a current marker occurrence');}
      selection={instances:[...new Set(instances)],keys,markers:markers.filter((ref,index)=>markers.findIndex(other=>other.id===ref.id&&other.occurrenceTime===ref.occurrenceTime)===index).map(ref=>({...ref}))};
-     // Marker selection and save acknowledgements preserve the current intent.
      if(!markers.length){const owners=[...new Set(keys.length?keys.map(key=>key.instanceId):instances)];markerInstanceId=owners.length===1?owners[0]:undefined;}
      break;
     }

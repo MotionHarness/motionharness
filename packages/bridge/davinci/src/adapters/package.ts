@@ -15,7 +15,6 @@ export function documentContent(document: Record<string, unknown>) {
   return content;
 }
 
-/** Inspect the public .vmg export, without extracting or reading MotionHarness's private store. */
 export async function inspectPackage(path: string) {
   const entries = new Map<string, { size: number; sha256: string }>();
   const json = new Map<string, Buffer[]>();

@@ -4,7 +4,6 @@ use serde_json::{json, Value};
 use std::{path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// One request per child, no resident JavaScript service or business bridge.
 pub async fn compile(
     runtime: &Path,
     operation: &str,

@@ -1,4 +1,3 @@
-/* Shared template community presentation for Studio and external hosts. */
 .mh-home,
 .mh-hub-studio,
 .hub-website {
@@ -32,7 +31,6 @@
   color: var(--hub-ink);
   color-scheme: dark;
 }
-/* The page root paints the colour; the page's own PageBackground (threads or grid) sits above it, under the content. */
 .website.site-page.hub-website { background: var(--hub-bg); isolation: isolate; }
 .hub-website { min-height: 100dvh; }
 .mh-hub-studio { flex: 1; }
@@ -473,7 +471,6 @@
   .hub-navigation > [data-slot="button"], .hub-navigation > [data-slot="button"]::before { transition: none; }
 }
 
-/* Catalog sections, curation marks and related templates. */
 .hub-home-section{margin-bottom:36px}
 .hub-catalog-section{margin-bottom:0}
 .hub-section-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
@@ -486,7 +483,6 @@
 .hub-style-fields>legend{padding:0 0 6px;color:var(--hub-quiet);font-size:12px}
 .hub-style-fields small{margin-left:6px;font-size:11px}
 .hub-style-options{display:flex;flex-wrap:wrap;gap:6px}
-/* Style choices are chips: the checkbox stays in the label for form semantics, drawn by the chip. */
 .hub-style-options .hub-style-option{position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;
   border:1px solid var(--hub-edge,var(--mh-ui-border));border-radius:var(--mh-ui-control-radius,6px);background:var(--hub-well,var(--mh-ui-field));
   color:var(--hub-quiet,var(--mh-ui-muted));font-size:12.5px;line-height:1;cursor:pointer;user-select:none;
@@ -515,7 +511,6 @@
 .hub-related-section { margin-top: 44px; padding-top: 28px; border-top: 1px solid var(--hub-line); }
 .hub-community-views{margin-bottom:14px}
 .hub-favorites-note{margin:0 0 16px;font-size:13px}
-/* Cloud review cards mark password-protected shares consistently across hosts. */
 .cloud-lock-badge {
   display: inline-flex;
   align-items: center;
@@ -529,7 +524,6 @@
   white-space: nowrap;
 }
 
-/* Submission cards: My submissions view. */
 .hub-submissions { display: grid; gap: 20px; max-width: 960px; }
 .hub-submission { padding: 26px 28px; scroll-margin-top: 100px; }
 .hub-submission-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }

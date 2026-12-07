@@ -19,7 +19,6 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
   assert.equal(unopened.projectType, 'standard');
   assert(unopened.actions.some(action => action.id === 'markers'));
   assert(!unopened.actions.some(action => action.id.startsWith('keyframe.') || action.id === 'audio.context'));
-  // Packaging reads current work directly and is available without a session.
   assert.deepEqual(unopened.actions.filter(action => action.available).map(action => action.id), ['project.pack']);
   assert(unopened.actions.filter(action => action.id !== 'project.pack').every(action => action.available === false));
   const completion = await f.run('describe', 'marker complete', ...args);

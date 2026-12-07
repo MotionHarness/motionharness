@@ -1,5 +1,3 @@
-// Explicit end-to-end acceptance for the Standard project path. All artifacts
-// remain under .tmp; this is not part of every local unit-test run.
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readFile,writeFile,cp} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -30,7 +28,6 @@ try{
   await page.screenshot({path:join(root,name+'.png')});
   await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').click();await until(async()=>Number(await page.locator('main').getAttribute('data-preview-time'))>1.5,'real-time playback');await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').click();
   await seek(1.25);
-  // Real UI creation; CLI sees and completes the same unbound instruction.
   await page.locator('[data-telemetry-id="markers.compose"]').fill('Check orange');await page.locator('[data-telemetry-id="markers.compose.save"]').click();
   await until(async()=>{state=await request('state');return Object.keys(state.document.timeMarkers??{}).length===1;},'marker save');
   const markers=await cli('--project',project,'marker','list');assert.equal(markers.markers.length,1);

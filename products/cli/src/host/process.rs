@@ -1,4 +1,3 @@
-//! Own an entire subprocess group, including compiler/package-manager children.
 use anyhow::{bail, Context, Result};
 use std::{path::Path, process::Stdio, time::Duration};
 #[cfg(unix)]
@@ -9,7 +8,6 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-/// A subprocess that outlived its deadline says nothing about what it supports.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TimedOut;
 impl std::fmt::Display for TimedOut {
@@ -78,7 +76,6 @@ impl OwnedProcess {
         #[cfg(windows)]
         {
             let _ = signal;
-            // Terminating the guard closes its Job handle and all descendants.
             if self.child.try_wait()?.is_none() { self.child.start_kill()?; }
             self.child.wait().await?;
             return Ok(());
@@ -100,7 +97,6 @@ impl OwnedProcess {
                 self.child.wait().await?;
             }
         }
-        // A package manager may exit before its descendants do.
         if self.lease.is_none() {
             self.signal(libc::SIGKILL);
         }
@@ -171,8 +167,6 @@ pub async fn run_with_signal(
     Ok(run_output(program, args, cwd, input, cancel, timeout, signal).await?.0)
 }
 
-/// Like `run_with_signal`, also returning the bounded stderr tail of a
-/// successful run for tools that report their summary there.
 pub async fn run_output(
     program: &str,
     args: &[String],

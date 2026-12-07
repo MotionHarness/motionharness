@@ -1,4 +1,3 @@
-//! Standard audio edits update mh.json, not a Studio-only playback overlay.
 use super::*;
 impl Session {
     pub(super) async fn commit_standard_audio_edit(&self, active: &Active, next: Value, history: domain::undo::History) -> Result<()> {
@@ -13,8 +12,6 @@ impl Session {
         let same_sources = active.state["document"]["audio"].as_array().zip(next["audio"].as_array())
             .is_some_and(|(before, after)| before.len() == after.len() && before.iter().zip(after).all(|(a,b)| a["src"] == b["src"] && a["stream"] == b["stream"]));
         let (mut state, snapshot) = if active.state["standardAudioMutable"] == true && same_sources {
-            // Compiled media URLs stay immutable. Playback/export overlay the
-            // authoritative document parameters onto those original sources.
             let mut state = active.state.clone();
             state["schema"] = config;
             state["sourceHash"] = json!(snapshot.hash);
@@ -25,8 +22,6 @@ impl Session {
         };
         domain::standard::validate(&next, &state["schema"])?;
         self.assert_writer().await?;
-        // Publish the saved snapshot under the same lock used by watcher
-        // reconciliation, so our own config write cannot start another build.
         let mut published = self.active.write().await;
         if !active.snapshot.matches_workspace(&self.root)? { bail!("Source changed during audio edit; candidate discarded"); }
         let hash = self.saved(self.recovery.commit_standard_audio(&snapshot,

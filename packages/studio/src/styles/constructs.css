@@ -1,15 +1,8 @@
-/* The constructivist layer: guide annotations, the sun, stone and rock planes cut at
-   the logo's 22° lean, and the threads of the opening. Decoration only — nothing
-   here is a control, and textures stay out of the places where work is done. */
 @scope ([data-studio-chrome],[data-studio-shell]) to ([data-mh-scene]) {
- /* Guide annotations are set in the other language, small and quiet. */
  .studio-annot{color:var(--studio-annot)}
 
- /* The logo's orange dot, as a small light. */
  .studio-sun-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--studio-tex-sun) center/124% no-repeat,var(--studio-orange);box-shadow:0 0 0 1px rgba(0,0,0,.35),0 0 8px rgba(255,106,26,.45)}
 
- /* An empty place gets a small poster: the logo's three strokes become a rock
-    strip and a stone plane leaning 22°, its dot becomes the sun. */
  .studio-poster{display:grid;gap:10px;padding:18px 16px 22px;text-align:left}
  .studio-poster-art{position:relative;height:136px;overflow:hidden;border-radius:2px;background:#141517;box-shadow:inset 0 0 0 1px var(--studio-line)}
  .studio-poster-art::after{content:"";position:absolute;inset:0;z-index:4;background:var(--studio-tex-grunge) 0 0/220px;mix-blend-mode:screen;opacity:.22;pointer-events:none}
@@ -27,7 +20,6 @@
  .studio-poster .studio-poster-title .studio-history-empty{display:block;margin:0;padding:0;border:0;border-radius:0;text-align:left;font:400 12px/1.65 var(--studio-sans);color:var(--studio-dim)}
  .studio-notes-empty:has(>.studio-poster){display:block;padding:0}
 
- /* The project canvas, drawn with its measures. */
  .studio-drawing{display:grid;grid-template-columns:24px minmax(0,1fr);grid-template-rows:24px auto;width:min(100%,calc(var(--ratio,1.78) * 168px + 24px));margin:4px auto 2px;transform:translateX(-12px)}
  .studio-drawing-dim{position:relative;display:flex;align-items:center;justify-content:center;color:var(--studio-ink-2);font:500 10px/1 var(--studio-mono);letter-spacing:.06em;font-variant-numeric:tabular-nums}
  .studio-drawing-dim::before{content:"";position:absolute;background:var(--studio-line-3)}

@@ -1,7 +1,5 @@
 import type {CompositionSchema} from './authoring-types.js';
-/** @internal Host-owned component identity. */
 export const AUDIO_COMPONENT_ID='mh.audio';
-/** Native sounds require an explicit original; there is no implicit asset. */
 export function audioContract(){
   return {audio:{asset:'asset',volume:'volumeDb',pan:'pan',muted:'muted',startFrom:'startFrom',fadeIn:'fadeIn',fadeOut:'fadeOut',pitchMode:'pitchMode',stream:'stream',playbackRate:'playbackRate',loop:'loop',hold:'hold',holdAt:'holdAt'},parameters:{
     asset:{kind:'asset',label:'声音素材',accept:['audio','video']},

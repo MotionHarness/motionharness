@@ -110,7 +110,6 @@ test('a failed build leaves no release tag and the same version can be promoted 
   await capture(['add', '.']);
   await capture(['commit', '-m', 'Prepare release']);
   await capture(['remote', 'add', 'origin', `https://github.com/${candidateRepo}.git`]);
-  // Real Git operations remain local while promotion resolves the usual GitHub origin.
   const runGit = async (program, args, options) => {
     assert.equal(program, 'git');
     if (args[0] === 'ls-remote') args = [args[0], args[1], remote, ...args.slice(3)];
@@ -211,7 +210,6 @@ async function fixture(t, { statuses = ['completed'], conclusion = 'success', re
     if (path.endsWith('/jobs')) return json({ jobs: ['preflight', 'build (darwin-arm64)', 'build (darwin-x64)', 'build (win32-x64)', 'build (linux-x64)', 'build (linux-arm64)', 'publish', 'github-release'].map(name => ({ name, status: 'completed', conclusion: name === 'publish' ? conclusion : 'success' })) });
     if (path.endsWith('/artifacts')) return json({ artifacts: [
       ...(artifact ? [
-        // A previous attempt can have a larger artifact ID.
         { id: 124, name: 'publication-results', created_at: '2026-11-11T10:35:21Z', expired: false },
         { id: 123, name: 'publication-results', created_at: '2026-11-11T10:42:16Z', expired: false },
       ] : []),

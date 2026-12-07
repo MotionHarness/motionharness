@@ -1,4 +1,3 @@
-/* Current MotionHarness tokens. All UI surfaces and portals share this skin. */
 [data-mh-ui-theme="dark"] {
  color-scheme:dark;
  --mh-ui-background:#17181a;--mh-ui-panel:#1d1e21;--mh-ui-raised:#25262a;

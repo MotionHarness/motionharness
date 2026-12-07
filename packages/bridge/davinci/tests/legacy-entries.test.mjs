@@ -98,7 +98,7 @@ test('explicit apply preserves both catalogs, records ownership and replays a lo
   assert.equal(await text(result.backup),f.original);assert.equal((await lstat(result.backup)).mode&0o777,0o600);
   assert.equal(manifest.legacyForwarder.workspace,f.destination);assert.equal(manifest.legacyForwarder.planFingerprint,preview.fingerprint);
   assert.equal(manifest.files.filter(file=>file.path===f.launcher).length,1);assert(!manifest.files.some(file=>file.path===result.backup));
-  assert.match(await text(f.launcher),/^-- Motion Harness legacy entry forwarder v1/);
+  assert.match(await text(f.launcher),/^local helper, config, workspace = /);
   assert.deepEqual(await readFile(f.bridge.store.path('catalog.json')),oldCatalog);assert.deepEqual(await readFile(f.copy.store.path('catalog.json')),newCatalog);
   const before=await tree(f.root);assert.equal((await apply(f,preview)).reused,true);assert.deepEqual(await tree(f.root),before);
 });

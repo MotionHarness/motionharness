@@ -6,7 +6,6 @@ import {projectTimeIntervals,projectTimeIntervalsBatch,instanceLocalTime,instanc
 export interface InstanceTimeRange {
   start: number;
   end: number;
-  /** Project time corresponding to local animation time zero. */
   origin: number|null;
   ownerOrigin: number|null;
   intervals?:ProjectTimeInterval[];
@@ -14,7 +13,6 @@ export interface InstanceTimeRange {
   visibleEnd: number;
   editable: boolean;
 }
-/** Ranges follow declared component containment. Group clipping never rewrites member timing. */
 export function compositionTimeRanges(document: CompositionDocument, schema: CompositionSchema): Map<string, InstanceTimeRange> {
   const ranges = new Map<string, InstanceTimeRange>();
   const projectedIds: string[] = [];
@@ -55,8 +53,6 @@ export function compositionTimeRanges(document: CompositionDocument, schema: Com
   if (document.cameraInstanceId) visit(document.cameraInstanceId);
   return ranges;
 }
-/** Move the clock with the layer, or trim its window while preserving the clock.
- * A gesture may reuse a range prepared from this same immutable document/schema. */
 export function changeCompositionTimeRange(document: CompositionDocument, schema: CompositionSchema, id: string,
   mode: 'move' | 'start' | 'end', projectTime: number, occurrence?:Pick<ProjectTimeInterval,'start'|'end'>, preparedRange?:InstanceTimeRange): InstanceTiming {
   const range = preparedRange ?? compositionTimeRanges(document, schema).get(id);

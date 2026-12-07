@@ -30,7 +30,6 @@ async fn next_upload_chunk(part: &mut axum::extract::multipart::Field<'_>, cance
 }
 
 pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &CancellationToken) -> Result<(Value, Upload)> {
-    // The bound is on the edit parameters. The original goes straight to disk.
     const METADATA_LIMIT: usize = 64 * 1024;
     DefaultBodyLimit::disable().apply(&mut request);
     let mut parts = Multipart::from_request(request, &()).await.context("Invalid original upload")?;
@@ -57,7 +56,6 @@ pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &C
                 let file = tempfile::Builder::new().prefix("original-upload-").tempfile_in(scratch)
                     .context("Create original upload file")?;
                 let mut writer = tokio::fs::File::from_std(file.reopen()?);
-                // Drain buffered disk writes before removing staging on every exit.
                 let received = async {
                     let mut digest = Sha256::new();
                     while let Some(chunk) = next_upload_chunk(&mut part, cancel).await? {
@@ -153,7 +151,6 @@ impl BrowserOriginal {
 }
 
 fn byte_range(method: &Method, headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
-    // The host serves single byte ranges, as used by the browser media readers.
     if method != Method::GET || headers.contains_key(header::IF_RANGE) {
         return Ok(None);
     }
@@ -182,8 +179,6 @@ fn byte_range(method: &Method, headers: &HeaderMap, size: u64) -> Result<Option<
 }
 
 fn file_body(file: Arc<Original>, range: Range<u64>) -> Body {
-    // A verified file can back overlapping video and demuxer requests. Hold
-    // its cursor only for the seek and one bounded read, never for a response.
     let stream = futures::stream::try_unfold((file, range), |(file, mut range)| async move {
         if range.is_empty() {
             return Ok(None);
@@ -333,7 +328,6 @@ impl Session {
                 .import(&bytes, domain::string(&reference["name"])?)?;
             return Ok((next, Some(reference)));
         }
-        // Keep the bounded JSON form accepted by earlier Studio hosts and clients.
         let Upload { mut file, hash } = match upload {
             Some(upload) => upload,
             None => {

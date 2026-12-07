@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { nodeCommand } from '../../../scripts/node-command.mjs';
 
-/** Release tooling owns only children it starts, including helper process groups. */
 export function command(program, args, { cwd, env = process.env, timeoutMs = 300000, capture = false, expectedCode = 0 } = {}) {
   return new Promise((resolve, reject) => {
     const invocation=nodeCommand(program,args,{env});
@@ -9,8 +8,6 @@ export function command(program, args, { cwd, env = process.env, timeoutMs = 300
     let stdout = '', stderr = '', cancelled, escalation;
     const stop = reason => {
       if (cancelled) return; cancelled = reason;
-      // Rust must receive a catchable signal so it can reap its separately
-      // grouped Node bridge before this wrapper settles.
       try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); }
       escalation = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, 5000);
     };

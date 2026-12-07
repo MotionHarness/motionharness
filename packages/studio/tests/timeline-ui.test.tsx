@@ -304,7 +304,6 @@ it('keeps sibling-only reordering when hidden groups put unrelated leaves at the
  const handle=row(a1).querySelector('.studio-layer-drag-handle')!;
  Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
  try{
-  // Pressing without moving past the 4px threshold does not flash drag states.
   fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});
   expect(row(a2).hasAttribute('data-layer-drop-allowed')).toBe(false);
   fireEvent.pointerMove(handle,{clientX:40,clientY:30});
@@ -328,7 +327,6 @@ it('only advertises sibling drop targets, rejects cross-group drops, and treats 
  render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
  const row=(id:string)=>screen.getByTestId(`timeline-${id}`).closest<HTMLElement>('.studio-timeline-row')!;
 
- // Dragging a child from A组 onto B组's child is cross-group and blocked cleanly without duplicate alert.
  const childHandle=row(a1).querySelector('.studio-layer-drag-handle')!;
  Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
  try {
@@ -341,7 +339,6 @@ it('only advertises sibling drop targets, rejects cross-group drops, and treats 
   expect(reorder).not.toHaveBeenCalled();expect(screen.queryByRole('status')).toBeNull();
  } finally {delete (window.document as any).elementFromPoint;}
 
- // Dragging group A组 upward over expanded sibling group B组's subtree resolves to sibling B组 instead of false-blocking.
  const groupHandle=screen.getByRole('button',{name:'调整A组前后顺序'});
  Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
  try {
@@ -365,7 +362,6 @@ it('applies optimistic reorder immediately on drop, marks the settled row, and r
  const reorder=vi.fn(()=>new Promise<void>((_resolve,reject)=>{rejectCommit=reject;}));
  const view=render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
  const ids=()=>Array.from(view.container.querySelectorAll<HTMLElement>('.studio-timeline-row')).map(el=>el.dataset.timelineInstance);
- // Foreground-to-background order places 层C above 层B above 层A.
  expect(ids()).toEqual([document.rootInstanceId,c,b,a]);
  const handle=screen.getByRole('button',{name:'调整层A前后顺序'});
  const targetC=screen.getByRole('button',{name:'选择层C'});
@@ -376,10 +372,8 @@ it('applies optimistic reorder immediately on drop, marks the settled row, and r
   expect(view.container.querySelector('.studio-layer-drag-ghost')).toBeTruthy();
   expect(view.container.querySelector('.studio-layer-drop-beam')).toBeTruthy();
   fireEvent.pointerUp(handle,{clientX:40,clientY:50});
-  // Before RPC settles, rows are already in the dropped order with landing confirmation.
   expect(ids()).toEqual([document.rootInstanceId,a,c,b]);
   expect(view.container.querySelector(`[data-timeline-instance="${a}"]`)?.hasAttribute('data-layer-settled')).toBe(true);
-  // If commit fails, order rolls back cleanly and surfaces the error.
   await act(async()=>{rejectCommit(new Error('排序失败'));});
   await waitFor(()=>expect(ids()).toEqual([document.rootInstanceId,c,b,a]));
   expect(screen.getByRole('alert').textContent).toBe('排序失败');
@@ -574,10 +568,8 @@ it('advances only playhead visuals when time changes and dispatches marker event
  view.rerender(<CompositionTimeline {...props} time={3} selectedKeys={[]}/>);
  expect(view.container.querySelector('[data-keyframe-id]')).toBe(key);
  expect(view.container.querySelector<HTMLElement>('.studio-playhead-line')?.style.left).toBe('300px');
- // One playhead crosses every row and section heading instead of a segment per row.
  expect(view.container.querySelectorAll('.studio-playhead-line')).toHaveLength(1);
  expect(view.container.querySelector('.studio-timeline-track-area>.studio-timeline-playhead-layer>.studio-playhead-line')).toBeTruthy();
- // The ruler sticks within the whole track area, so it stays on top over the audio section too.
  expect(view.container.querySelector('.studio-timeline-track-area>.studio-timeline-ruler-row:first-child')).toBeTruthy();
  expect(operation).not.toHaveBeenCalled();
  fireEvent.pointerDown(key,{button:0,clientX:130});
@@ -754,7 +746,6 @@ it('owns mixed clip and ruler-marker marquee with live preview, real time bounds
  expect(selection.markers).toEqual([{id:'note',occurrenceTime:1.5}]);expect(selection.instances).toHaveLength(2);expect(new Set(selection.instances)).toEqual(new Set(['a','c'].map(name=>(document.instances[document.rootInstanceId].values[name] as {$instance:string}).$instance)));expect(seek).not.toHaveBeenCalled();
 });
 
-
 it('clears layer selection on track whitespace without selecting its row, and distinguishes ruler seeks from keyframe seeks',()=>{
  const document=createCompositionDocument(schema),id=document.rootInstanceId,selectInstance=vi.fn(),selectMarquee=vi.fn(),seek=vi.fn(),seekTimeline=vi.fn();
  const ui=render(<CompositionTimeline document={document} schema={schema} time={0} selectedInstances={[id]} selectInstance={selectInstance} selectMarquee={selectMarquee} seek={seek} seekTimeline={seekTimeline} move={async()=>{}} view={createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:40})}/>);
@@ -777,14 +768,12 @@ it('explains why a range whose timing the code fixes stays put when pressed',()=
  const commitTiming=vi.fn(async()=>{}),selectInstance=vi.fn();
  render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200})} seek={vi.fn()} move={async()=>{}} selectInstance={selectInstance} commitTiming={commitTiming}/>);
  const bar=screen.getByRole('button',{name:'选择图层：片头'});
- // The tooltip says why before any attempt; pressing selects it and explains.
  expect(bar.closest('[data-slot="timeline-range"]')?.getAttribute('title')).toContain('「片头」的时间由创作代码固定');
  fireEvent.pointerDown(bar,{button:0,clientX:60});
  expect(selectInstance).toHaveBeenCalledOnce();
  expect(screen.getByRole('status').textContent).toBe('「片头」的时间由创作代码固定，不能在时间线上拖动；可修改创作代码中的时间设置。');
  fireEvent.pointerMove(window,{clientX:120});fireEvent.pointerUp(window,{clientX:120});
  expect(commitTiming).not.toHaveBeenCalled();
- // Clicking the notice dismisses it.
  fireEvent.click(screen.getByRole('status'));
  expect(screen.queryByRole('status')).toBeNull();
 });

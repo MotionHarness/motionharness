@@ -8,7 +8,6 @@ import tempfile
 import time
 from pathlib import Path
 
-
 def main():
     repository = Path(__file__).resolve().parents[5]
     executable = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repository / ".tmp/bridge-davinci/native/build/MotionHarnessBridge"
@@ -255,7 +254,7 @@ else:
                 assert routed[1]['request']['workspace'] == legacy['workspace']
                 assert 'workspaceKey' not in routed[1]['request'] and 'clicked' not in routed[1]['request']
                 if old_action == 'more':
-                    assert 'artifactId' not in target  # Management reads the latest version of the fixed instance.
+                    assert 'artifactId' not in target
                     assert result['actions']['relink']['enabled'] and '重新定位' in result['statusMessage']
                 else:
                     assert target['artifactId'] == 'artifact'
@@ -310,7 +309,6 @@ else:
                 first.kill()
                 first.wait()
     print("Status protocol passed: deduplication, argv, clean-PATH tool whitelist, task polling, stderr errors, EOF timeout, connection and binding states.")
-
 
 if __name__ == "__main__":
     main()

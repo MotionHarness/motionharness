@@ -5,7 +5,6 @@ import type { ViewportFrameBridge } from './viewport-host.js';
 
 export type CompositionFrameRenderer = ViewportFrameBridge & Required<Pick<ViewportFrameBridge, 'snapshot'>>;
 
-/** Editing viewport: playback plus snapshot, under the same resource lifetime. */
 export function mountCompositionFrame<Parameters extends ParameterMap>(options: ParametersOfFrame<Parameters>): CompositionFrameRenderer {
   const { renderer, resources, signal, current } = createCompositionPlaybackFrame(options);
   return {

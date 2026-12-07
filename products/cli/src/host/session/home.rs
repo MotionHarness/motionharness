@@ -1,4 +1,3 @@
-//! The Studio launcher is a daemon capability, not a project session.
 use super::*;
 use std::time::Instant;
 
@@ -198,9 +197,6 @@ impl Manager {
             bail!("This tutorial session has already ended");
         }
         let demo = active.as_ref().unwrap();
-        // Cancel/drain the matching generation before marking completion.
-        // If cleanup or the preference write fails, the cancelled session
-        // accepts only another completion request; all practice APIs stay dead.
         demo.close().await;
         if let Some(directory) = &demo.tutorial_directory {
             match fs::remove_dir_all(directory.path()) {
@@ -334,7 +330,6 @@ impl Manager {
                 json!({"hubApiOrigin":api,"recent":self.recent_projects(&origin).await,"tutorialPending":studio_welcome::pending(),"hubUrl":site,"version":env!("CARGO_PKG_VERSION"),"hubEnabled":cfg!(feature="auth"),"theme":preferences["theme"],"locale":preferences["locale"]})
             }
             "page" => json!({"ok":true}),
-            // Home only changes the language; the rest of the record belongs to Studio.
             "preferences" => {
                 let locale = input.get("locale").context("Specify a language")?;
                 json!({"locale":super::user_preferences::update(&json!({"locale":locale}))?["locale"]})

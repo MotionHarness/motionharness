@@ -52,7 +52,6 @@ function fixture(standard: boolean, animated = false) {
   return { project, document, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
 }
 
-// Repeated Studio transitions across 80 animated layers need headroom during concurrent workspace checks.
 it('keeps one timeline viewport and layer list when switching between tracks and curves', async () => {
   const f = fixture(false, true), ref = createRef<StudioHandle>(), before = JSON.stringify(f.document);
   const view = render(<Studio ref={ref} project={f.project} locale="en" />), ui = within(view.container);
@@ -93,7 +92,6 @@ it('keeps one timeline viewport and layer list when switching between tracks and
   expect(ref.current!.getContext().selection.keys).toEqual([key]);
   expect(JSON.stringify(f.document)).toBe(before);
 
-  // Explicit navigation still reveals the requested row and current playhead.
   fireEvent.click(document.querySelector<HTMLButtonElement>('.studio-transport-curves')!);
   const painted = document.createElement('div'); painted.dataset.mhOwner = f.ids[0];
   view.container.querySelector('[data-testid="composition-stage"]')!.append(painted);
@@ -163,7 +161,6 @@ it.each([false, true])('locates an offscreen canvas layer, selects it and reveal
   const painted = document.createElement('div'); painted.dataset.mhOwner = target;
   view.container.querySelector('[data-testid="composition-stage"]')!.append(painted);
   fireEvent.contextMenu(painted, { clientX: 40, clientY: 40 });
-  // The reveal command must replace the current selection itself.
   act(() => ref.current!.dispatch({ type: 'select', instances: [f.ids[1], f.ids[2]] }));
   fireEvent.click(await ui.findByRole('menuitem', { name: 'Reveal in timeline' }));
   await waitFor(() => {

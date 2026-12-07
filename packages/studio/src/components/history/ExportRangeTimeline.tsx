@@ -5,7 +5,6 @@ import { exportTime, type ExportRange } from '../../studio/export-range.js';
 
 type Target = 'preview' | 'start' | 'end';
 
-/** Range endpoints and the independent preview cursor share project-time coordinates. */
 export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, rangeLabel, previewLabel, disabled, seek, trim, begin }: {
   duration: number; fps: number; time: number; range?: ExportRange; rangeInputs?: ReactNode; disabled: boolean;
   seek(time: number): void; trim?(range: ExportRange, edge: 'start' | 'end'): void;
@@ -30,7 +29,6 @@ export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, r
     if (disabled) return;
     if (target === 'preview') { seek(exportTime(Math.max(0, Math.min(duration, value)))); return; }
     if (!initial) return;
-    // Preserve sub-frame selections entered by hand; dragging never expands the other edge.
     const gap = Math.min(1 / fps, initial.end - initial.start);
     const next = target === 'start'
       ? { start: exportTime(Math.max(0, Math.min(initial.end - gap, value))), end: initial.end }
@@ -45,7 +43,6 @@ export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, r
     if (disabled || event.button !== 0 || (target !== 'preview' && !range)) return;
     event.preventDefault(); event.stopPropagation(); cancel();
     begin?.();
-    // Focusing a handle commits any active time input before we capture the drag range.
     flushSync(() => event.currentTarget.focus({ preventScroll: true }));
     const initial = currentRange.current;
     const value = pointerTime(event);
@@ -78,7 +75,6 @@ export function ExportRangeTimeline({ duration, fps, time, range, rangeInputs, r
   const seconds = (value: number) => text('{0} 秒', [Number(value.toFixed(6))]);
   const readout = (value: number) => Number(value.toFixed(3));
   const gap = range ? Math.min(1 / fps, range.end - range.start) : 0;
-  // Keep the ruler readable at any project length, with five subdivisions per major tick.
   const magnitude = 10 ** Math.floor(Math.log10(duration / 4));
   const majorStep = ([1, 2, 5, 10].find(step => step * magnitude >= duration / 4) ?? 10) * magnitude;
   const ticks = Array.from({ length: Math.ceil(duration / (majorStep / 5)) }, (_, index) => ({ time: index * majorStep / 5, major: index % 5 === 0 }));

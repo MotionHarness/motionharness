@@ -47,7 +47,6 @@ export interface LayerDragView {
   };
 }
 
-/** Whether `id` is `group` or a descendant owned by `group`. */
 export function belongsToInstanceGroup(
   id: string,
   group: string | undefined,
@@ -60,7 +59,6 @@ export function belongsToInstanceGroup(
   return false;
 }
 
-/** Whether `source` and `target` can exchange order within the same parent group. */
 export function canReorderSibling(
   document: CompositionDocument,
   owners: ReadonlyMap<string, string>,
@@ -77,7 +75,6 @@ export function canReorderSibling(
   );
 }
 
-/** Mirror edit-kernel's `layer-order` mutation (`remove(from)` then `insert(to)`) for instant UI preview. */
 export function applyOptimisticLayerOrder(
   document: CompositionDocument,
   owners: ReadonlyMap<string, string>,

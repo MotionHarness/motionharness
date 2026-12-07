@@ -1,6 +1,6 @@
+// @vitest-environment jsdom
 import type {ReactNode} from "react";
 import {StudioThemeProvider} from "../src/lib/theme.js";
-// @vitest-environment jsdom
 import {
   act,
   cleanup,

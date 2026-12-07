@@ -36,7 +36,7 @@ it('uses scaled screen coordinates and the final release position, without chang
  const ui=render(<SceneTimeline state={state} audioTracks={tracks} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={editAudio}/>);
  await waitFor(()=>expect(ui.container.querySelector('[data-audio-clip="0"]')).toBeTruthy());
  const surface=ui.container.querySelector('.studio-standard-timeline-surface')! as HTMLElement;
- surface.getBoundingClientRect=()=>({left:20,width:100} as DOMRect); // 200 local pixels at scale(.5).
+ surface.getBoundingClientRect=()=>({left:20,width:100} as DOMRect);
  const button=ui.container.querySelector('[data-audio-clip="0"] .studio-audio-clip-move')!;
  fireEvent.click(button);fireEvent.click(ui.getByRole('button',{name:'解锁全部音频'}));
  fireEvent.pointerDown(button,{button:0,clientX:25});fireEvent.pointerMove(window,{clientX:50});

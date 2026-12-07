@@ -5,8 +5,6 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {nativeFixture} from './native-harness.mjs';
 
-// Separate the headers and body to expose successful handlers that drop an
-// unread request body. Closing such a connection can reset it on Windows.
 async function delayedPost(address, headers={}) {
   const url=new URL(address),socket=createConnection({host:url.hostname,port:Number(url.port)});
   let sent=false,early=false,response='';

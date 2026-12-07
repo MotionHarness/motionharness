@@ -26,10 +26,6 @@ pub struct Snapshot {
     verified: Arc<Mutex<Vec<Option<files::ContentStamp>>>>,
 }
 
-// Preserve the en-US ICU collation used for source identities, including
-// punctuation/case/accent order. Compiled ICU4X data works on every supported
-// host without depending on macOS's libicucore or versioned Linux ICU symbols.
-// Comparing raw UTF-8 bytes would change existing source identities.
 struct SourceOrder(CollatorBorrowed<'static>);
 impl SourceOrder {
     fn new() -> Result<Self> {
@@ -61,8 +57,6 @@ pub fn relative_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-// Use the same source set, link policy and ordering for building and for
-// checking an export. The fingerprint continues to describe bytes, not mtimes.
 fn visit_sources(root: &Path, directory: &Path, order: &SourceOrder,
     visit: &mut impl FnMut(String, &Path, &fs::Metadata) -> Result<()>) -> Result<()> {
     let mut entries = fs::read_dir(directory)?.map(|entry| {
@@ -97,8 +91,6 @@ impl Snapshot {
         let mut files = Vec::new();
         let mut stamps = Vec::new();
         visit_sources(root, root, &SourceOrder::new()?, &mut |relative, path, metadata| {
-            // Take the stamp before reading. Any intervening write makes it miss
-            // on the next check instead of blessing bytes we did not read.
             stamps.push(Some(files::ContentStamp::from_metadata(metadata)));
             files.push(SourceFile { path: relative, bytes: fs::read(path)? });
             Ok(())
@@ -106,8 +98,6 @@ impl Snapshot {
         Self::with_stamps(files, stamps)
     }
 
-    /// Verify every path, but only reread bytes whose identity may have changed.
-    /// Restored snapshots compare bytes on first use; Windows does so every time.
     pub fn matches_workspace(&self, root: &Path) -> Result<bool> {
         let mut stamps = self.verified.lock().unwrap();
         let mut expected = self.files.iter().zip(stamps.iter_mut());
@@ -128,8 +118,6 @@ impl Snapshot {
         Ok(matches && expected.next().is_none())
     }
 
-    /// Identify a current source difference after a version change. If a source
-    /// changed back, or the scan fails, this cannot identify the earlier event.
     pub fn first_workspace_difference(&self, root: &Path) -> Result<Option<String>> {
         let stamps = self.verified.lock().unwrap();
         let mut remaining: std::collections::HashMap<_, _> = self.files.iter().zip(stamps.iter())
@@ -185,7 +173,6 @@ impl Snapshot {
         Ok(())
     }
 
-    /// vmg.json is the legacy name; a missing config is reported as mh.json.
     fn config_bytes(&self) -> Result<&[u8]> {
         self.file("mh.json").or_else(|_| self.file("vmg.json")).map_err(|_| anyhow::anyhow!("Missing project config mh.json"))
     }
@@ -227,13 +214,10 @@ pub fn lock_identity(bytes: &[u8]) -> Result<String> {
 }
 
 pub fn needs_dependencies(snapshot: &Snapshot) -> Result<bool> {
-    // Restoring an unverified package must not require runnable scene settings.
-    // Still reject unknown project contracts before deciding whether to install.
     let config: Value = serde_json::from_slice(snapshot.config_bytes()?)?;
     dependency_requirement(&config, snapshot.file("package.json").ok())
 }
 
-/// Shared by runnable projects and delivery notes; invalid manifests are never empty dependencies.
 pub fn dependency_requirement(config: &Value, manifest: Option<&[u8]>) -> Result<bool> {
     let mut needed = super::domain::project::project_type(config)? != "standard";
     let Some(bytes) = manifest else { return Ok(needed); };
@@ -362,12 +346,9 @@ pub fn initialize_standard(directory: &Path) -> Result<()> {
     let mut inputs = super::scaffold::standard_files();
     let manifest = directory.join("package.json");
     match fs::symlink_metadata(&manifest) {
-        // Keep existing dependencies, module mode and user fields byte-for-byte.
         Ok(metadata) if metadata.is_file() && !crate::platform::is_link(&metadata) => {},
         Ok(_) => bail!("Project manifest must be a regular file, not a directory or link: {}", manifest.display()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            // A local manifest keeps package managers from selecting a parent
-            // project. Empty dependencies do not require an install or lockfile.
             inputs.push(("package.json", b"{\n  \"private\": true,\n  \"dependencies\": {}\n}\n".to_vec()));
         },
         Err(error) => return Err(error).with_context(|| format!("Cannot inspect {}", manifest.display())),
@@ -390,8 +371,6 @@ pub fn initialize(directory: &Path, runtime: &Path, sdk: Option<&str>) -> Result
     initialize_files(directory, inputs)
 }
 
-/// Both project types may be added to an existing asset directory. Preflight all
-/// destinations, then use exclusive creation and roll back only our own files.
 fn initialize_files(directory: &Path, mut inputs: Vec<(&str, Vec<u8>)>) -> Result<()> {
     use std::io::Write;
     fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
@@ -402,8 +381,6 @@ fn initialize_files(directory: &Path, mut inputs: Vec<(&str, Vec<u8>)>) -> Resul
         }
     }
     let mut directories = std::collections::BTreeSet::from([directory.to_path_buf()]);
-    // Include missing ancestors so a nested destination works without a
-    // separate mkdir step. Existing ancestors are never removed on failure.
     let mut ancestor = directory;
     while let Some(parent) = ancestor.parent().filter(|path| !path.as_os_str().is_empty()) {
         if metadata(parent)?.is_some() { break; }
@@ -415,9 +392,6 @@ fn initialize_files(directory: &Path, mut inputs: Vec<(&str, Vec<u8>)>) -> Resul
             bail!("Project config already exists: {}. Open this project with mh open, or choose a different directory for mh new", directory.join(name).display());
         }
     }
-    // A user's ignore rules belong to the user; don't overwrite or extend them.
-    // Search tools such as ripgrep read .gitignore only inside a git repository;
-    // .ignore keeps dependencies out of searches in any project directory.
     for name in [".gitignore", ".ignore"] {
         if metadata(&directory.join(name))?.is_none() {
             inputs.push((name, b"node_modules/\n.mh/\n.tmp/\n".to_vec()));
@@ -523,8 +497,6 @@ mod tests {
         for name in [
             "a.ts", "_z", "z", "é", "你好", "1.ts", "10.ts", "2.ts", "a-b",
         ] {
-            // The original fixture overwrote a.ts with A.ts on a
-            // case-insensitive filesystem. Preserve those bytes explicitly.
             fs::write(
                 root.path().join(name),
                 if name == "a.ts" { "A.ts" } else { name },
@@ -655,7 +627,6 @@ mod tests {
             "{\n  \"type\": \"module\", \"dependencies\": {\"three\": \"0.180.0\"}, \"custom\": true\n}\n",
             "{\"type\":\"commonjs\",\"scripts\":{\"build\":\"node helper.js\"}}\n",
             "{\"private\":true}",
-            // Initialization does not add new content validation to existing files.
             "{ unfinished manifest",
         ].iter().enumerate() {
             let project = root.path().join(index.to_string());
@@ -681,8 +652,6 @@ mod tests {
         fs::create_dir_all(&temporary)?;
         let root = tempfile::tempdir_in(temporary)?;
         fs::write(root.path().join("asset.svg"), "original asset")?;
-        // Duplicate destinations simulate an exclusive-create collision after
-        // preflight, when rollback must include the manifest and new directories.
         let result = initialize_files(root.path(), vec![
             ("package.json", b"{\"private\":true,\"dependencies\":{}}".to_vec()),
             ("src/scene.js", b"export default () => ({});".to_vec()),
@@ -736,7 +705,6 @@ mod tests {
             assert!(initialize_project(&destination).unwrap_err().to_string().contains("Project config already exists"));
             assert_eq!(Snapshot::read(&destination)?.hash, before);
 
-            // A conflict late in the template must not leave earlier files behind.
             let conflict = root.path().join(format!("{kind}-conflict"));
             fs::create_dir_all(conflict.join("src"))?;
             let entry = if kind == "standard" { "src/scene.js" } else { "src/project.ts" };

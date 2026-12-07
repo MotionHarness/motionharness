@@ -19,7 +19,6 @@ test('Pro audio rows survive deleting a sound, row drags, reopening and packing'
   export default defineComposition({id:'rows',component:Scene,width:320,height:180,duration:8,fps:30});`,{'tone.wav':tone(4)});
  const path=project.directory,run=(...args)=>f.run(...args,'--project',path);
  const root=(await run('inspect','--view','full')).document.rootInstanceId,asset=(await run('asset','import',join(path,'tone.wav'))).reference.$asset;
- // A long bed with overlapping effects, as an Agent would place music, voice and hits.
  const placements={bed:[0,3],voice:[.5,1],hit:[1,1],second:[3,3],tail:[3.5,1]},ids={};
  for(const [name,[start,duration]] of Object.entries(placements)){
   const before=new Set((await run('inspect','--view','full')).document.instances[root].sounds?.map(ref=>ref.$instance)??[]);
@@ -40,16 +39,13 @@ test('Pro audio rows survive deleting a sound, row drags, reopening and packing'
  const initial=await rows(page);
  assert.equal(initial.bed,'0','the long bed settles on the top row');
  await f.until(async()=>(await state()).audioLayout?.clips.length===5,'first layout saved');
- // Deleting the first sound leaves every other clip on its row.
  await run('audio','edit','--json',JSON.stringify({operation:'remove',instanceId:ids.bed}));
  await page.locator(`[data-audio-clip-id="${ids.bed}"]`).waitFor({state:'detached'});
  const remaining=['voice','hit','second','tail'];
  const {bed:_removed,...expected}=initial;
  assert.deepEqual(await rows(page,remaining),expected);
- // A vertical drag changes only the display row; the document is untouched.
  const documentBefore=await readFile(join(path,'document.json'),'utf8');
  const clip=page.locator(`[data-audio-clip-id="${ids.tail}"] [data-slot="audio-clip-move"]`).first();await clip.scrollIntoViewIfNeeded();
- // Grab the clip body away from its name and tool buttons.
  const box=await clip.boundingBox(),x=box.x+box.width*.75,y=box.y+box.height*.75;
  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+3*47,{steps:8});await page.mouse.up();
  await f.until(async()=>(await rows(page,['tail'])).tail==='3','tail dragged down to the fourth row');
@@ -57,7 +53,6 @@ test('Pro audio rows survive deleting a sound, row drags, reopening and packing'
  await f.until(async()=>(await state()).audioLayout?.clips.find(item=>item.key===key)?.row===3,'row drag saved');
  assert.equal(await readFile(join(path,'document.json'),'utf8'),documentBefore,'a row drag never writes the document');
  const arranged=await rows(page,remaining);
- // Reopening and packing keep the rows.
  await page.close();page=await open(project.url);
  assert.deepEqual(await rows(page,remaining),arranged);await page.close();
  const output=join(f.root,'rows.vmg');await run('pack',output);

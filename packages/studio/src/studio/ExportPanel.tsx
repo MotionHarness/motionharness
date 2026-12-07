@@ -13,7 +13,6 @@ import {emitStudioTelemetry} from './ui-telemetry.js';
 
 export interface ExportDismissal { read(): string | null; write(id: string | null): void }
 
-/** One surface follows the task from configuration through browser file delivery. */
 export function ExportPanel({ open, setOpen, configuration, result, fileName, presentExport }: {
   open:boolean;setOpen(open:boolean):void;fileName:string;
   presentExport?(task:StudioExport):boolean;
@@ -31,7 +30,6 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
   const activePreview=useRef<string|null>(null);
   const draft=useRef<ExportSettingsDraft|undefined>(undefined);
   const dialog=useRef<HTMLDivElement>(null);
-  // Follow our accepted job even if the host's most recent job changes.
   const observed=result.task?.id===receipt?.id?result.task:undefined;
   const task=receipt&&(!observed||observed.locked&&!receipt.locked)?receipt:result.task;
   const artifactUrl=task?result.artifactUrl(task.id):undefined;
@@ -69,7 +67,7 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
         if(controller.signal.aborted)return;
         setReceipt(current=>current?.id===missingId?next:current);
         if(!next.locked)return;
-      }catch{delay=1000;/* The host may be temporarily unavailable. */}
+      }catch{delay=1000;}
       if(!controller.signal.aborted)timer=window.setTimeout(read,delay);
     };
     let timer=window.setTimeout(read,300);
@@ -88,25 +86,19 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
     if(receipt&&observed&&!observed.locked&&!saving)setReceipt(undefined);
   },[receipt,observed,saving]);
   useEffect(()=>{
-    // Recover cancellation controls after a page reload during effect preview.
-    // Keep it on settings; a preview never becomes a delivered export result.
     if(task?.previewOnly){
       if(task.locked&&activePreview.current!==task.id){activePreview.current=task.id;setView('settings');setOpen(true);}
       return;
     }
     if(activePreview.current){
       activePreview.current=null;
-      // The host reveals the previous delivery when the preview unlocks. It is
-      // available on the Recent tab, but we are still reviewing the effect.
       if(!task?.locked){seen.current=task?.id??null;return;}
     }
-    // CLI renders already own file delivery. They may be Agent verification
-    // renders and must not interrupt the user's current editor workflow.
     if(task&&exportInitiator(task)!=='user'&&!open)return;
     if(!task||!presented||seen.current===task.id)return;
     seen.current=task.id;
     let dismissed:string|null=null;
-    try{dismissed=result.dismissal?.read()??null;}catch{/* Optional preference. */}
+    try{dismissed=result.dismissal?.read()??null;}catch{}
     if(task.locked||dismissed!==task.id){setView('result');setOpen(true);}
   },[task?.id,task?.owner,task?.initiator,task?.locked,open,result.dismissal,setOpen,presented]);
   const saveCopy=async()=>{
@@ -121,7 +113,7 @@ export function ExportPanel({ open, setOpen, configuration, result, fileName, pr
     setOpen(false);
     if(task&&presented&&!task.locked){
       setReceipt(undefined);
-      try{result.dismissal?.write(task.id);}catch{/* Optional preference. */}
+      try{result.dismissal?.write(task.id);}catch{}
     }
   };
   const configure=()=>{if(!task?.locked)setReceipt(undefined);setView('settings');};

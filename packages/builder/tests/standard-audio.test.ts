@@ -19,8 +19,6 @@ it.each([
     const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:320,height:180,duration:4,fps:30} as const;
     await mkdir(join(root,'.mh'));
     await writeFile(join(root,'mh.json'),JSON.stringify(config));
-    // This aliases mh.json on macOS/Windows. A separate file on case-sensitive
-    // hosts checks that the certificate remains conservative there too.
     if(_name==='case-variant JSON import')await writeFile(join(root,'MH.json'),JSON.stringify(config));
     await writeFile(join(root,'scene.js'),scene);
     await writeFile(join(root,'worker.js'),`import config from './mh.json';self.onmessage=()=>self.postMessage(config.audio);`);

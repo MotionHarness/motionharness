@@ -5,8 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 const component = fileURLToPath(new URL('../../../../packages/bridge/davinci', import.meta.url));
 
-// Fixtures contain inert native resources and always install into disposable
-// directories. These files must never launch a native app or authorization flow.
 export async function completePackageFixture(directory, label = 'fixture') {
   const manifest = JSON.parse(await readFile(join(component, 'bridge-manifest.json'), 'utf8'));
   for (const entry of manifest.files) {

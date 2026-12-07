@@ -19,15 +19,10 @@ export interface StudioRequestOptions {signal?:AbortSignal;keepalive?:boolean}
 export type StudioRequest = <T>(path:string,body?:unknown,options?:StudioRequestOptions)=>Promise<T>;
 const writes=new Set(['rename','instance/rename','camera','audio','audio/config','time-remap','time-remap/stretch','time-remap/retime','markers','batch','edit','settings','timing','list','stagger','table','sequence','reset','effects','geometry','library','bake','undo','redo','history/seek','document/reload','migrate','assets/import','assets/replace','assets/library-replace','assets/device/use','component/action','component/control','keyframes/selection','keyframe/set','keyframe/edit','keyframe/remove','keyframe/loop']);
 const originalUploads=new Set(['assets/import','assets/replace','assets/library-replace']);
-/** One transport per mounted Studio. Polling/preferences never change save status.
- * Requests are never retried: a lost response may follow a successful commit. */
 export function createStudioTransport(base:string,fetcher:typeof fetch=fetch,origin:'studio'|'agent'='studio'){
  const closed=new AbortController();
  const transport=createOperationTransport(async<T>(path:string,body?:unknown,options?:StudioRequestOptions)=>{
-  // Encoder discovery runs bounded subprocess probes, unlike a status read.
   const polling=(body===undefined&&path!=='exports/capabilities')||['studio/report','studio/attach'].includes(path);
-  // A cold native preview can delay status reads beyond ten seconds on
-  // Windows. Keep the caller's cancellation signal while allowing it to finish.
   const input:Record<string,unknown>|undefined=body===undefined?undefined:{...body as object,origin};
   let init:RequestInit;
   if(input&&originalUploads.has(path)&&input.file instanceof Blob){
@@ -48,7 +43,6 @@ export function createStudioTransport(base:string,fetcher:typeof fetch=fetch,ori
  });
  return {...transport,close(){transport.close();closed.abort();}};
 }
-/** Save tracking and queued request preparation are independent of HTTP. */
 export function createOperationTransport(send:StudioRequest){
  let snapshot:StudioSaveState=Object.freeze({pending:0,phase:'idle'}),failure:Error|undefined,savedRevision:number|undefined,closed=false;
  const pending=new Set<Promise<unknown>>(),listeners=new Set<()=>void>();
@@ -58,7 +52,6 @@ export function createOperationTransport(send:StudioRequest){
   if(!path||path.startsWith('/')||path.includes('..')||path.includes('://'))throw new Error('Invalid Studio route');
   const editing=body!==undefined&&writes.has(path.split('?')[0]);
   if(editing&&!pending.size)failure=undefined;
-  // Defer execution so the promise is registered before even an immediate response.
   const work=Promise.resolve().then(async()=>{
    const prepared=typeof body==='function'?await body():body;
    return send<T>(path,prepared,options);
@@ -69,7 +62,6 @@ export function createOperationTransport(send:StudioRequest){
   finally{if(editing){pending.delete(work);notify();}}
  };
  return {request,
-  /** Local preparation is part of a save even before its HTTP write starts. */
   async track<T>(work:Promise<T>):Promise<T>{
    if(!pending.size)failure=undefined;
    pending.add(work);notify();
@@ -84,12 +76,9 @@ export function createOperationTransport(send:StudioRequest){
  };
 }
 export type StudioTransport=Omit<ReturnType<typeof createStudioTransport>,'track'>&{
- /** Optional for embedding hosts whose own save lifecycle includes preparation. */
  track?<T>(work:Promise<T>):Promise<T>;
 };
 export interface StudioVersion {document:{revision:number};buildId:string;keyframeOccurrences?:readonly KeyframeReference[]}
-/** Queue local commits without retrying requests. Only revisions acknowledged by
- * this queue may advance an implicit version; gestures retain explicit versions. */
 export function createStudioCommands<S extends StudioVersion>({transport,read,publish,locked,beforePublish}:{transport:StudioTransport;read:()=>S;publish:(state:S)=>Promise<void>;locked:()=>boolean;beforePublish?(state:S,edit:{route:string;body:Record<string,unknown>;keyframeOccurrences?:readonly KeyframeReference[]}):void}){
  let tail:Promise<unknown>=Promise.resolve(),queued=0;
  const advances=new Map<string,string>();
@@ -102,13 +91,8 @@ export function createStudioCommands<S extends StudioVersion>({transport,read,pu
    const file=originalUploads.has(route)&&input.file instanceof Blob?input.file:undefined;
    if(file)delete input.file;
    const body=structuredClone(input);
-   if(file)body.file=file; // File data is immutable and can be sent directly.
+   if(file)body.file=file;
    const explicit=change.expectedRevision!==undefined||change.expectedBuildId!==undefined;
-   // A gesture usually captures the current version explicitly. If that
-   // captured version was current when it was queued, it is still safe to
-   // rebase it over earlier local writes. A genuinely stale gesture keeps its
-   // original guard so the host can reject it instead of hiding an external
-   // edit behind the local queue.
    const explicitAtCapture=!explicit||body.expectedBuildId===state.buildId&&body.expectedRevision===state.document.revision;
    if(!behind)advances.clear();
    const previous=behind?tail:Promise.resolve();queued++;

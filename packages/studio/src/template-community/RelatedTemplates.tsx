@@ -7,7 +7,6 @@ import type {CommunityClient, TemplateCard} from './model.js';
 import {TemplateTile} from './shared.js';
 import {purposeLabel, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
 
-/** Up to four more templates under a detail page: the same purpose first, then a shared style, then the latest ones. */
 export function RelatedTemplates({client, currentId, purpose, styles}: {client: CommunityClient; currentId: string; purpose?: TemplatePurpose; styles?: readonly TemplateStyle[]}) {
   const {t, href} = useCommunity();
   const {resource} = useResource(useCallback(async (signal: AbortSignal) => {

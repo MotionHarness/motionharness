@@ -7,16 +7,13 @@ import { encodeCanvasVideo } from './encode-video.js';
 import { createFramePreview } from './frame-preview.js';
 
 export interface ScreenshotScene extends SceneSession {
-  /** The host captures the prepared scene as one PNG at the requested size. */
   captureFrame(index: number, signal: AbortSignal): Promise<Blob>;
-  /** Values above one require independent scene surfaces owned by the host. */
   readonly concurrentFrames?: number;
   readonly fileStorage?: boolean;
   readonly audio?: CompositionAudio;
   readonly performance?: ExportRecorder;
 }
 
-/** Native-host capture has no display stream, foreground gate or tile layout. */
 export function createScreenshotRenderer(options: { preview?: { maxWidth: number; maxHeight: number } } = {}): Renderer<ScreenshotScene> {
   const claimed = new WeakSet<ScreenshotScene>();
   let active = false;
@@ -79,9 +76,6 @@ export function createScreenshotRenderer(options: { preview?: { maxWidth: number
                 signal.throwIfAborted();
                 if (bitmap.width !== request.width || bitmap.height !== request.height) throw new Error('Host screenshot dimensions differ from the export request');
                 preview?.capture(bitmap, index + 1);
-                // Preserve the established opaque sRGB canvas-to-encoder path.
-                // Constructing VideoSample snapshots its pixels synchronously,
-                // so a later worker may safely reuse the canvas.
                 const sample = () => {
                   drawing.drawImage(bitmap, 0, 0);
                   return new VideoSample(canvas!, { timestamp: index / request.fps, duration: 1 / request.fps });

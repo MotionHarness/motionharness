@@ -24,8 +24,6 @@ export function findInstanceNode(node: InstanceNode, id: string): InstanceNode |
 const treeCache = new WeakMap<CompositionDocument, WeakMap<CompositionSchema, { revision: number; tree: InstanceNode }>>();
 const latestTree = new WeakMap<CompositionSchema, { signature: string; tree: InstanceNode }>();
 
-// Studio document snapshots are immutable. Keep the expensive kernel-backed
-// name map and recursive structure shared by timeline, layers and menus.
 export function instanceTree(
   document: CompositionDocument,
   schema: CompositionSchema,
@@ -35,8 +33,6 @@ export function instanceTree(
   if (!schemas) { schemas = new WeakMap(); treeCache.set(document, schemas); }
   const hit = schemas.get(schema);
   if (hit?.revision === document.revision) return hit.tree;
-  // Timing previews change clocks, not names or containment. Keep their tree
-  // shared without retaining a draft document or rerunning the kernel name map.
   const signature = JSON.stringify([document.title, document.rootInstanceId, document.cameraInstanceId, document.layerOrder,
     Object.entries(document.instances).map(([id, instance]) => [id, instance.componentId, instance.name, instance.sounds, instance.elements,
       Object.entries(schema.components[instance.componentId].parameters).flatMap(([name, field]) =>

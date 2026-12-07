@@ -49,8 +49,6 @@ for(const dependency of ['none','config','config-case-alias'])test(`Standard aud
   await run('history','redo');await ready(before.document.revision+2);assert.deepEqual(await events(),previous);
   const meters=()=>page.locator('.studio-monitor-meters [role="meter"]').evaluateAll(nodes=>nodes.map(node=>Number(node.getAttribute('aria-valuenow'))));
   const play=()=>page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').click();
-  // Warm the playback mixer before editing, then move the sound completely
-  // outside its old window. The next play must discard that cached schedule.
   await run('studio','seek',String(before.document.audio[0].start+.1));await play();
   await f.until(async()=>(await meters()).some(value=>value>-50),'initial audio is audible');
   await run('studio','pause');await ready(before.document.revision+2);previous=await events();

@@ -22,8 +22,6 @@ function editorScope(document:CompositionDocument,schema:CompositionSchema,reque
   const refs=field.kind==='component'?[instance.values[name] as InstanceReference]:field.kind==='component-list'?instance.values[name] as InstanceReference[]:[];for(const ref of refs)visit(ref.$instance,id);
  }if(id!==request.instanceId||!bindings)for(const ref of attachedInstanceReferences(instance))visit(ref.$instance,id);
  }visit(request.instanceId);
- // Commands need ownership checks only. Author reads resolve each scoped clock
- // once, sharing ancestor results without searching the whole scene per child.
  let times:Map<string,number>|undefined;
  function localTime(id:string):number{
   times??=new Map<string,number>();const cached=times.get(id);if(cached!==undefined)return cached;
@@ -68,7 +66,6 @@ export function evaluateComponentAction(composition:Composition<any>,schema:Comp
  if(!actions||!Object.hasOwn(actions,request.action)||!Object.hasOwn(schema.components[component.definition.id].actions??{},request.action))throw new Error('Unknown component action');
  return normalizeComponentCommands(document,schema,request,actions[request.action].run(values,context));
 }
-/** Resolve a view-only destination using the control's existing parameter scope. */
 export function resolveControlProTarget(document:CompositionDocument,schema:CompositionSchema,request:BoundControlRequest,reference:InstanceReference,parameter?:string) {
  const instance=document.instances[request.instanceId],control=instance&&schema.components[instance.componentId].controls?.[request.control];
  if(!control)throw new Error('Control navigation is no longer available');
@@ -77,9 +74,6 @@ export function resolveControlProTarget(document:CompositionDocument,schema:Comp
  if(parameter!==undefined&&!Object.hasOwn(schema.components[document.instances[reference.$instance].componentId].parameters,parameter))throw new Error(`Unknown field: ${parameter}`);
  return {instanceId:reference.$instance,parameter};
 }
-/** Backend binding for future UI placement. Rendering and writes use separate
- * ports; the host must apply the bound revision/schema checks before persistence. */
-/** Studio services a bound control may call. */
 export interface ComponentControlPort {locale?:string;openPro?(request:BoundControlRequest,target:{instanceId:string;parameter?:string}):Promise<void>;renderField?(reference:InstanceReference,name:string,parameter:ParameterSchema,value:unknown,readonly:boolean,onChange:(value:EditableValue)=>Promise<void>,targets:readonly {instanceId:string;parameter:string}[]):import("react").ReactNode;onError?(error:unknown):void;commit(request:BoundControlRequest,commands:readonly ComponentCommand[]):Promise<void>;invoke(request:ComponentActionRequest & {expectedBuildId:string}):Promise<void>}
 export function createComponentControl(composition:Composition<any>,schema:CompositionSchema,document:CompositionDocument,request:BoundControlRequest,port:ComponentControlPort){
  const instance=document.instances[request.instanceId],controls=instance&&schema.components[instance.componentId].controls,metadata=controls&&Object.hasOwn(controls,request.control)?controls[request.control]:undefined;if(!metadata)throw new Error('Unknown component control');

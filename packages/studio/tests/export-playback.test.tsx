@@ -39,7 +39,7 @@ it('waits for the first complete frame, plays the authored mix once and samples 
   expect(audio.play).toHaveBeenCalledWith('authored-mix', .415, 1.325, expect.any(Function), { once: true });
   expect(audio.mix).toHaveBeenCalledWith(input.frame.document, input.frame.schema, input.frame.resources, { composition });
   audio.at = .51; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30);
-  audio.at = .7; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30); // Pending frame is not starved.
+  audio.at = .7; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30);
   act(() => result.current.ready(result.current.time)); await tick(); expect(result.current.time).toBeCloseTo(.415 + 8 / 30);
   audio.at = 1.8; await tick(); expect(result.current.playing).toBe(false); expect(result.current.time).toBeCloseTo(1.315);expect(frames.size).toBe(0);
 });

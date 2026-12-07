@@ -1,5 +1,3 @@
-//! CLI preview files and manifest. A sequence is one capture request/browser,
-//! and partial frames remain explicitly incomplete if capture or saving fails.
 use super::{cli::project_request, domain, files};
 use anyhow::{bail, Context, Result};
 use base64::Engine;
@@ -42,8 +40,6 @@ pub fn failure(error: anyhow::Error, manifest: Option<&Path>, retry: String) -> 
     Failure { report: json!({"error":format!("{error:#}"),"errorCode":code,"manifest":manifest,"retry":retry}) }.into()
 }
 
-/// Build separate commands for an oversized request without dropping, sorting or
-/// deduplicating times. Every command uses a fresh default output directory.
 pub fn split_retry(options: &Value, root: &Path, duration: Option<f64>, exclusive_end: bool) -> Option<String> {
     split_retry_for_shell(options, root, duration, exclusive_end, cfg!(windows))
 }
@@ -58,7 +54,6 @@ fn split_retry_for_shell(options: &Value, root: &Path, duration: Option<f64>, ex
     if options["contact-sheet"] == true && options["columns"].as_str().is_some_and(|value| !value.parse::<u64>().is_ok_and(|n| (1..=8).contains(&n))) {
         return Some("Correct --columns to an integer from 1 to 8, then split times into batches of at most 32".into());
     }
-    // Windows terminals use PowerShell quoting; POSIX shells escape embedded quotes.
     let quote = |text: &str| if windows { format!("'{}'", text.replace('\'', "''")) }
         else { format!("'{}'", text.replace('\'', "'\\''")) };
     let target = if let Some(file) = options["file"].as_str() {
@@ -88,9 +83,6 @@ pub fn save_frame(mut frame: Value, path: &Path) -> Result<Value> {
     Ok(frame)
 }
 
-/// Agents carry this receipt through every later request, so it names only the
-/// images and exceptions. The on-disk manifest keeps versions, sizes and the
-/// Studio URL; normal frames are current, so only deviations are repeated.
 pub fn cli_view(manifest: &Value) -> Value {
     let file_name = |value: &Value| value.as_str().map(|path| Path::new(path).file_name()
         .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned()));
@@ -176,8 +168,6 @@ pub fn sequence(
         "buildId":state["buildId"],"revision":state["document"]["revision"],"manifest":manifest_path,
         "width":state["document"]["settings"]["width"],"height":state["document"]["settings"]["height"],
         "audio":"not-applicable","studioUrl":session["url"]});
-    // Claim this output set exclusively before capture; concurrent callers must
-    // not both pass the existence check and overwrite each other's manifest.
     let mut claim = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

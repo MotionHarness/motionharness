@@ -31,16 +31,6 @@ function normalizeLabelTranslations(value: unknown, path: string): Readonly<Reco
 export const field = Object.freeze({
   geometry: (options: Omit<Options<GeometryValue>, "default"> & {default?:Partial<GeometryValue>}) => scalar("geometry",{...options,default:geometryValue(options.default)}),
   effects: (options: {label:string;labelTranslations?:Readonly<Record<string,string>>;description?:string;initial?:readonly EffectSpec[]}):Parameter<EffectInstance[]> => Object.freeze({kind:"effects",label:options.label,...(options.labelTranslations!==undefined?{labelTranslations:options.labelTranslations}:{}),...(options.description?{description:options.description}:{}),default:(options.initial??[]).map((spec,index)=>createEffect(spec,`initial-${index}`))}),
-  /** Static scalar rows with stable identities. initialRows contains plain column
-   * values; components receive { id, values } rows. Read columns
-   * through row.values and use row.id as the React key. Column types are inferred.
-   * Set minItems when rendering assumes a minimum row count; check relationships
-   * between rows through preview.
-   * @example field.table({label:'Eras', identity:'year', minItems:2,
-   * columns:{year:field.number({label:'Year',default:2000})},
-   * initialRows:[{year:2000},{year:2026}]})
-   * @example eras.map(row => <span key={row.id}>{row.values.year}</span>)
-   */
   table<const C extends Record<string, Parameter<TableCell>>>(options: {
     label: string; labelTranslations?: Readonly<Record<string,string>>; description?: string; columns: C; identity: keyof C & string;
     initialRows?: readonly TableParameters<C>[]; minItems?: number; maxItems?: number;
@@ -50,10 +40,6 @@ export const field = Object.freeze({
   },
   text: (options: Options<string>) => scalar("text", options),
   color: (options: Options<string>) => {normalizeColor(options.default);return scalar("color", options);},
-  /** Numeric bounds constrain saved values and keyframes. step is a UI
-   * increment, not an integer constraint. Check visual results in preview.
-   * @example field.number({label:'Duration',default:2,min:0.5,max:4,step:0.1})
-   */
   number: (options: NumberOptions) => scalar("number", options),
   boolean: (options: BooleanOptions) => scalar("boolean", options),
   select<const T extends readonly { label: string; value: string }[]>(options: Omit<Options<NoInfer<T[number]["value"]>>, "options"> & { options: T; presentation?: "select"|"buttons" }): Parameter<T[number]["value"]> {
@@ -124,7 +110,6 @@ function validateDefault(parameter: ParameterSchema, value: unknown, path: strin
     throw new Error(`Invalid parameter value at ${path}`);
   }
 }
-/** Called by Builder in a browser after normal module evaluation. No AST metadata evaluation. */
 export function discoverComposition(composition: Composition<any>): CompositionSchema {
   identifier(composition.id);
   const { width, height, fps, duration } = composition;

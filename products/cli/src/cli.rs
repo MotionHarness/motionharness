@@ -1,5 +1,3 @@
-//! Public command grammar. Project paths and JSON transports are parsed here;
-//! the host owns document semantics and session management.
 use anyhow::{bail, Context, Result};
 use clap::{Arg, ArgAction, ArgGroup, Command};
 use serde_json::{json,Value};
@@ -14,9 +12,7 @@ pub(crate) fn text_output_enabled() -> bool {
     TEXT_OUTPUT.load(Ordering::Relaxed)
 }
 static MARKER_COMMAND: AtomicBool = AtomicBool::new(false);
-// Per-process output metadata, not a persistent read/delivery acknowledgement.
 static MARKER_REMINDER: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
-// The round's one-time Studio link, attached to this process's receipt.
 static STUDIO_LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 pub fn set_studio_link(url: &str) {
     *STUDIO_LINK.lock().unwrap() = Some(url.to_owned());
@@ -26,8 +22,6 @@ pub fn set_marker_reminder(snapshot:&Value) {
 }
 pub fn output(value: &Value) -> Result<()> {
     let mut value = value.clone();
-    // Pending requests ride on every receipt; an empty snapshot is repeated only
-    // by marker commands, whose completion receipts confirm pendingCount 0.
     let reminder = MARKER_REMINDER.lock().unwrap().clone()
         .filter(|reminder| reminder["pendingCount"] != 0 || MARKER_COMMAND.load(Ordering::Relaxed));
     if value.is_object() { if let Some(reminder) = &reminder { value["userMarkers"] = reminder.clone(); } }
@@ -58,7 +52,6 @@ fn is_flag(name: &str) -> bool {
     if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured" | "recommended" | "reset" | "revoke") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
-// A trailing ? is optional; -- fields are named options; @ is a JSON payload.
 const SPECS: &[Spec] = &[
     Spec {path:"telemetry status",command:"telemetry",prefix:"status",fields:&[],about:"Read the installation-wide telemetry preference"},
     Spec {path:"telemetry disable",command:"telemetry",prefix:"disable",fields:&[],about:"Stop telemetry collection and future uploads and clear unsent events"},
@@ -958,15 +951,12 @@ fn children(prefix: &str, standard: bool) -> Vec<Command> {
                     .subcommands(nested)
                     .subcommand_precedence_over_arg(true);
             }
-            // Hidden entries remain callable; naming a Pro command explicitly opens its help.
-            // A Pro-only group exposes its children once the group itself is requested.
             let visible = SPECS.iter().any(|spec| (spec.path == path || spec.path.starts_with(&format!("{path} "))) && default_command(spec.path));
             let parent_is_default = prefix.is_empty() || SPECS.iter().any(|spec| spec.path.starts_with(prefix) && default_command(spec.path));
             command.hide(!visible && parent_is_default)
         })
         .collect()
 }
-/// Pure groups share the help tree; executable leaves retain their capability contracts.
 pub fn describe_group(path: &str) -> Option<Value> {
     let path = path.split_whitespace().collect::<Vec<_>>().join(" ");
     if path.is_empty() || SPECS.iter().any(|spec| spec.path == path) { return None; }
@@ -1018,8 +1008,6 @@ fn payload(matches: &clap::ArgMatches) -> Result<Option<String>> {
     parse_payload(&text, &source).map(Some)
 }
 
-/// Windows PowerShell 5.1 writes a UTF-8 byte order mark into files and
-/// native pipes; JSON parsers reject it, so the host removes it.
 fn parse_payload(text: &str, source: &str) -> Result<String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let value = serde_json::from_str::<Value>(text).map_err(|error| {
@@ -1031,12 +1019,9 @@ fn parse_payload(text: &str, source: &str) -> Result<String> {
     Ok(serde_json::to_string(&value)?)
 }
 
-/// Join only known pure-group command paths for describe. Existing operation
-/// IDs and executable commands keep their positional target interpretation.
 fn describe_arguments(raw: &[OsString]) -> Vec<OsString> {
     let mut args = raw.to_vec();
     let mut index = 1;
-    // Locate the top-level command without mistaking a global option value for it.
     while let Some(value) = args.get(index).and_then(|value| value.to_str()) {
         match value {
             "--project" | "--output-format" => index += 2,
@@ -1045,7 +1030,6 @@ fn describe_arguments(raw: &[OsString]) -> Vec<OsString> {
             _ => return args,
         }
     }
-    // These options may precede the operation as well as follow it.
     while let Some(value) = args.get(index).and_then(|value| value.to_str()) {
         if matches!(value, "--project" | "--output-format" | "--type") { index += 2; }
         else if ["--project=", "--output-format=", "--type="].iter().any(|prefix| value.starts_with(prefix)) { index += 1; }
@@ -1066,7 +1050,6 @@ fn describe_arguments(raw: &[OsString]) -> Vec<OsString> {
         end += 1;
         if SPECS.iter().any(|spec| spec.path == path) { matched = Some((end, path.clone())); break; }
         if !SPECS.iter().any(|spec| spec.path.starts_with(&format!("{path} "))) { break; }
-        // Also support discovery of a nested pure group, e.g. project migrate.
         matched = Some((end, path.clone()));
     }
     if let Some((end, command)) = matched { args.splice(index..end, [OsString::from(command)]); }
@@ -1091,7 +1074,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
             ) =>
         {
             if error.kind() == clap::error::ErrorKind::DisplayHelp {
-                // Resolve only help context here. Normal parsing and all executable commands stay shared.
                 let project = raw.iter().enumerate().find_map(|(index, arg)| {
                     let text = arg.to_str()?;
                     text.strip_prefix("--project=").map(std::path::PathBuf::from)
@@ -1123,7 +1105,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         matches = next;
     }
     let path = parts.join(" ");
-    // Guides are read as text by default; --output-format json stays explicit.
     if parts.first() == Some(&"skill") && parsed.value_source("output-format") == Some(clap::parser::ValueSource::DefaultValue) {
         TEXT_OUTPUT.store(true, Ordering::Relaxed);
     }
@@ -1205,7 +1186,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
                     values.push(format!("--{name}"));
                 }
             } else if name == "reference" {
-                // skill is dispatched below with its typed value parser.
             } else if let Some(value) = matches.get_one::<String>(name) {
                 if matches!(name, "sdk" | "preset" | "timeout-seconds") || path == "new" && name == "type" || path == "render" && name == "owner" {
                     values.push(format!("--{name}"));
@@ -1340,8 +1320,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
     Ok(())
 }
 
-
-/// CLI conveniences share the existing Studio control request and acknowledgement path.
 fn studio_playback_request(action: &str, seconds: Option<&str>, client: Option<&str>) -> Result<Value> {
     let mut operation = json!({"type":action});
     if action == "seek" {
@@ -1527,7 +1505,6 @@ pub fn project_directory(raw: &[OsString]) -> Option<std::path::PathBuf> {
     )
 }
 
-/// Telemetry only records validated command names, never user argument values.
 #[cfg(test)]
 pub(crate) fn telemetry_command_paths() -> Vec<&'static str> { SPECS.iter().map(|spec|spec.path).collect() }
 pub fn command_name(raw: &[OsString]) -> Option<String> {
@@ -1701,13 +1678,11 @@ mod tests {
     fn payloads_accept_a_byte_order_mark_and_explain_stripped_quotes() {
         assert_eq!(parse_payload("\u{feff}{\"start\":1.5}\r\n", "--file options.json").unwrap(), r#"{"start":1.5}"#);
         assert_eq!(parse_payload("\u{feff}{\"start\":1.5}", "--stdin").unwrap(), r#"{"start":1.5}"#);
-        // Windows PowerShell 5.1 passes '{"start":1.5}' to native commands as {start:1.5}.
         let stripped = format!("{:#}", parse_payload("{start:1.5}", "--json").unwrap_err());
         assert!(stripped.starts_with("Invalid JSON payload from --json: key must be a string"), "{stripped}");
         assert!(stripped.contains("--file <options.json>"), "{stripped}");
         let file = format!("{:#}", parse_payload("{", "--file options.json").unwrap_err());
         assert!(file.starts_with("Invalid JSON payload from --file options.json:") && !file.contains("--file <"), "{file}");
-        // Hints must not be classified as conflicts, saves or unavailable tools.
         assert_eq!(crate::telemetry::error_code(&parse_payload("{start:1}", "--json").unwrap_err()), "operation_error");
     }
     #[test]

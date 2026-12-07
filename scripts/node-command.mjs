@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 
-/** Execute standard npm/Corepack shims through Node, never through cmd.exe. */
 export function nodeCommand(program, args, { platform = process.platform, env = process.env } = {}) {
   if (platform !== 'win32' || !/^(npm|npx|pnpm)(\.cmd)?$/i.test(program)) return { program, args };
   const name = program.replace(/\.cmd$/i, '').toLowerCase();
@@ -10,7 +9,6 @@ export function nodeCommand(program, args, { platform = process.platform, env = 
     const shim=join(directory,`${name}.cmd`);
     if(!existsSync(shim))continue;
     const ordered=readFileSync(shim,'utf8').includes('corepack')?[...entries].reverse():entries;
-    // Global npm shims sit beside node_modules; local shims live in node_modules/.bin.
     for (const entry of ordered) {
       for (const prefix of ['node_modules', '..']) {
         const script = join(directory, prefix, entry);

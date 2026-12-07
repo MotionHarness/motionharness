@@ -1,4 +1,3 @@
-//! First use is a local user preference, independent of projects and browsers.
 use crate::{host::files, platform};
 use anyhow::Result;
 use serde_json::{json, Value};

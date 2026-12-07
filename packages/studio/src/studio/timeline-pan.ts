@@ -1,7 +1,5 @@
 import type {TimelineState,TimelineOperation} from './timeline.js';
 
-/** Wheel deltas accumulate; native scrollbar input keeps its latest absolute
- * position. Publish once per display frame, with no idle/debounce delay. */
 export function createTimelinePan(read:()=>{view:TimelineState;operation?:((operation:TimelineOperation)=>void);locked?:boolean},frames={request:(callback:()=>void)=>requestAnimationFrame(callback),cancel:(id:number)=>cancelAnimationFrame(id)}){
  let frame:number|undefined,target:number|undefined,native:(()=>number)|undefined,last:{scroll:number;native:boolean}|undefined;
  const clamp=(value:number)=>{const {view}=read();return Math.max(0,Math.min(value,Math.max(0,view.duration*view.pixelsPerSecond-view.width)));};

@@ -22,7 +22,6 @@ async function waitFor(check) {
 const exists = path => access(path).then(() => true, () => false);
 const command = (id, code, ...args) => ({ id, argv: [process.execPath, '-e', code, ...args] });
 
-// Exercise the real argv/cwd/env transport, not a mocked spawn implementation.
 test('process runner preserves literal arguments and removes signal handlers', async t => {
   const dir = await temporary(t), out = join(dir, 'out.json'), signals = new EventEmitter();
   const args = ['space separated', '$(false); `false`', "quote'\"value"];
@@ -32,7 +31,6 @@ test('process runner preserves literal arguments and removes signal handlers', a
   const data = JSON.parse(await readFile(out));
   assert.deepEqual(data.args, args);
   assert.equal(data.env, 'value');
-  // macOS may canonicalize /var to /private/var.
   assert(data.cwd.endsWith(dir.split('/').at(-1)));
   assert.equal(signals.listenerCount('SIGINT'), 0);
   assert.equal(signals.listenerCount('SIGTERM'), 0);

@@ -27,8 +27,6 @@ import { sidebarHintForLocale, readSidebarGuide } from './sidebar-guide.js';
 import { bridgeLocale } from './i18n.js';
 
 export type RunnerRequest = { operation: string; workspace: string; projectPath?: string; input?: Record<string, unknown>; configRoot: string; componentRoot: string; cliPath: string;
-  // Direct unit callers use manual mode and run Bridge.runJob themselves.
-  // The public CLI supplies supervised/unavailable, never manual.
   workerMode?: 'manual' | 'supervised' | 'unavailable'; };
 const taskView = (job: Job) => ({ ...job, taskId: job.id, message: job.error?.message ?? job.progress.stage,
   ...(job.operation === 'send' && job.phase === 'completed' && job.results.some(result => result.applied === true && result.bindingId)
@@ -50,8 +48,6 @@ async function replayTask(bridge: Bridge, request: RunnerRequest, catalog: Catal
   const taskId = receipt.result.taskId, job = typeof taskId === 'string' ? catalog.jobs[taskId] : undefined;
   assert(job && job.operation === operation, 'IDEMPOTENCY_CONFLICT', '该幂等键不属于此操作的已有任务。');
   assertJobScope(bridge, catalog, job, request.projectPath);
-  // A replay observes the original task. It never starts a second worker or
-  // rechecks a native identity that the accepted task may already have changed.
   return taskView(await bridge.job(job.id));
 }
 function workerLease(request: Pick<RunnerRequest, 'workerMode' | 'configRoot'>): number | undefined {
@@ -62,7 +58,7 @@ function workerLease(request: Pick<RunnerRequest, 'workerMode' | 'configRoot'>):
     try {
       const actual = fstatSync(fd, { bigint: true }), expected = statSync(join(request.configRoot, 'install.lock'), { bigint: true });
       matches = actual.isFile() && actual.dev === expected.dev && actual.ino === expected.ino;
-    } catch { /* Missing/incompatible production leases fail before queuing. */ }
+    } catch { }
   }
   assert(matches, 'WORKER_LEASE_REQUIRED', '后台任务缺少有效的组件运行租约，请通过支持此能力的主 CLI 启动。');
   return fd;
@@ -71,8 +67,6 @@ async function recordWorkerStartFailure(bridge: Bridge, taskId: string, cause: u
   try {
     await bridge.store.withLock('job-' + taskId, () => bridge.store.mutate(catalog => {
       const job = catalog.jobs[taskId];
-      // No task code can begin while its job lock is held. Preserve any
-      // cancellation or phase already published by a worker which did start.
       if (job?.phase !== 'queued') return;
       const neverStarted = job.workerPid === undefined && !job.resolveJobId && Object.keys(job.journal ?? {}).length === 0 && job.results.length === 0;
       job.phase = 'failed'; job.progress.stage = 'failed'; job.updatedAt = new Date().toISOString();
@@ -86,15 +80,13 @@ async function launchWorker(bridge: Bridge, taskId: string, request: RunnerReque
   const job = await bridge.job(taskId);
   if (job.phase !== 'queued') return;
   const installationFd = workerLease(request);
-  if (installationFd === undefined) return; // Explicit manual/unit scheduling.
+  if (installationFd === undefined) return;
   await mkdir(bridge.store.path('logs'), { recursive: true });
   const log = await open(bridge.store.path(`logs/${taskId}.log`), 'a', 0o600);
   try {
     const child = spawn(request.cliPath, ['--internal-bridge-worker', '3', '4', request.configRoot, request.componentRoot, bridge.store.root, taskId, process.execPath], {
       detached: true, windowsHide: true, stdio: ['ignore', log.fd, log.fd, installationFd, 'pipe'], shell: false, env: process.env,
     });
-    // A normal supervisor exit means its owned group has been cleaned (or
-    // spawning failed before a group existed). SIGKILL is not such evidence.
     const cleaned = child.exitCode !== null || child.signalCode !== null ? Promise.resolve(child.signalCode === null) : new Promise<boolean>(resolve => {
       child.once('exit', (_code, signal) => resolve(signal === null));
       child.once('error', () => resolve(child.pid === undefined));
@@ -124,8 +116,6 @@ async function launchWorker(bridge: Bridge, taskId: string, request: RunnerReque
         child.once('error', failed); readiness.on('data', data); readiness.once('end', ended); readiness.once('error', failed);
       });
     } catch (error) {
-      // TERM lets the supervisor clean its owned group before releasing the
-      // installation lease. Never SIGKILL the supervisor from the inline call.
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
       let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
       const cleanupObserved = await Promise.race([cleaned, new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), 3000); })]);
@@ -159,16 +149,12 @@ export async function execute(request: RunnerRequest) {
         assert(receipt.selectionHash === selectionHash, 'IDEMPOTENCY_CONFLICT', '同一幂等键的侧栏来源快照不同；请查询原任务结果。');
         const accepted = catalog.jobs[String(receipt.result.taskId)];
         assert(accepted?.operation === 'update', 'IDEMPOTENCY_CONFLICT', '该幂等键不属于侧栏更新任务。');
-        // The first request froze these values before rendering. Its path may
-        // now refer to a historical artifact, so replay never resolves it again.
         for (const field of ['bindingId', 'expectedRevision', 'expectedMediaFingerprint'] as const) {
           assert(payload[field] === undefined || payload[field] === accepted.request[field], 'IDEMPOTENCY_CONFLICT', '同一幂等键的更新目标或确认参数不同。');
           payload[field] ??= accepted.request[field];
         }
       }
       if (requestedOperation === 'send') { payload.projectPath ??= request.projectPath; if (typeof payload.projectPath === 'string') payload.projectPath = resolve(payload.projectPath); }
-      // An implicit selection was frozen at first acceptance. Retrying its key
-      // must observe that target instead of following a later UI selection.
       if (requestedOperation === 'update' && !payload.bindingId) payload.bindingId = catalog.jobs[String(receipt.result.taskId)]?.request.bindingId;
       return replayTask(bridge, request, catalog, requestedOperation, payload, selectionHash);
     }
@@ -187,9 +173,6 @@ export async function execute(request: RunnerRequest) {
     }
     delete input.ofxSource;
   }
-  // A synchronous relink can lose its reply after the source locator changed.
-  // Replay its exact business request before re-reading a later native cut.
-  // A different request under the same key still fails in core prior().
   if (request.operation === 'relink' && typeof input.idempotencyKey === 'string'
       && Object.hasOwn((await bridge.store.read()).idempotency, input.idempotencyKey)) {
     const { selection: _selection, ...payload } = input;
@@ -210,7 +193,7 @@ export async function execute(request: RunnerRequest) {
         && (!selection.artifactId || selection.artifactId === binding.artifactId) && (!input.bindingId || input.bindingId === binding.id) && (!input.sourceId || input.sourceId === binding.sourceId),
       'VERSION_CONFLICT', '所点击片段的关联身份已改变。');
       const encoded = native.metadata['motionharness.bridge']; let link: Record<string, unknown> | undefined;
-      try { if (encoded) link = JSON.parse(encoded); } catch { /* Invalid metadata cannot establish ownership. */ }
+      try { if (encoded) link = JSON.parse(encoded); } catch { }
       assert(encoded ? link?.schemaVersion === 1 && link.bindingId === binding.id && link.sourceId === binding.sourceId && link.artifactId === binding.artifactId
         : request.operation === 'relink' || request.operation === 'restore' && input.associationOnly === true,
       'BINDING_CONFLICT', '原生素材的关联缺失或不同，请先核对管理入口中的修复操作。');
@@ -252,8 +235,6 @@ export async function execute(request: RunnerRequest) {
   if (request.operation === 'doctor') {
     if (input.repairConnection === true) {
       const connection = await repairNativeConnection(request);
-      // The current CLI is already running. Only Resolve connectivity remains
-      // to be checked; repairing the launcher needs no media or render scan.
       const native = await bridge.host.call<Record<string, unknown>>('connection');
       return { ...connection, ...native };
     }
@@ -376,8 +357,6 @@ export async function execute(request: RunnerRequest) {
     assert(selected.target, 'OBJECT_MISSING', '选中片段没有可更新的关联。');
     payload.bindingId = selected.target.bindingId;
   }
-  // An idempotency key is mandatory for mutation: repeat clicks must not create
-  // another render or clip, and agents can safely retry the same request.
   assert(typeof payload.idempotencyKey === 'string' && payload.idempotencyKey.length > 0, 'INVALID_REQUEST', '请提供 idempotencyKey，用于重复点击和断线重试去重。');
   const normalized = normalizeJobRequest(operation, payload);
   workerLease(request);
@@ -420,7 +399,6 @@ export async function execute(request: RunnerRequest) {
 
 type MigrationBlocker = { code: string; message: string; taskIds?: string[]; locks?: string[] };
 async function migrationSnapshot(store: Store) {
-  // A missing old catalog must not become an empty import.
   const bytes = await readFile(store.path('catalog.json'));
   const catalog = JSON.parse(bytes.toString('utf8')) as Catalog;
   assert(catalog?.schemaVersion === 1 && Number.isSafeInteger(catalog.revision)
@@ -470,7 +448,6 @@ function migrationTargetEmpty(catalog: Catalog) {
 async function withLegacyMigrationLocks<T>(old: Store, action: () => Promise<T>): Promise<T> {
   const take = async (name: string) => {
     try {
-      // Match the legacy Store protocol without initializing its workspace.
       return await lockfile.lock(old.path(`locks/${name}`), { realpath: false, stale: 15000, update: 3000, retries: 0 });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ELOCKED')
@@ -615,9 +592,6 @@ if (process.argv[2] === '--worker') {
     assert(Number.isSafeInteger(fd) && fd >= 3 && fstatSync(fd).isSocket()
       && Number.isSafeInteger(readyFd) && readyFd >= 3 && readyFd !== fd && readyFd !== installationFd,
     'WORKER_LEASE_REQUIRED', '后台任务必须由主 CLI 的独立监督进程启动。');
-    // Rust created this Node process as the leader of its own process group.
-    // Keep the socket referenced through completion. If the supervisor dies,
-    // this still-live leader can clean only its own group without a stale PID.
     supervisor = new Socket({ fd, readable: true, writable: true });
     const supervisorLost = () => { process.kill(-process.pid, 'SIGKILL'); };
     supervisor.once('end', supervisorLost); supervisor.once('error', supervisorLost); supervisor.resume();
@@ -628,8 +602,6 @@ if (process.argv[2] === '--worker') {
   }
   catch (error) { process.stderr.write(JSON.stringify(errorResult(error)) + '\n'); process.exitCode = 1; }
   finally {
-    // The supervisor consumes this byte, kills the owned group, and only then
-    // releases its installation lease. Do not drop the worker's final lease here.
     supervisor?.write(Buffer.from([0]));
   }
 } else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

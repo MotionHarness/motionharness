@@ -5,7 +5,6 @@ import {timelineTimeToPixel} from '../../studio/timeline.js';
 import type {TimelineGeometry} from './TimelineRanges.js';
 
 type Control=ButtonHTMLAttributes<HTMLButtonElement>&{'data-telemetry-id'?:string};
-/** Supplies the Studio timeline projection and interaction labels to the shared clip. */
 export function AudioClip({view,startTime,endTime,move,start,end,style,className='',...props}:HTMLAttributes<HTMLDivElement>&{
  view:TimelineGeometry;startTime:number;endTime:number;move:Control;start?:Control;end?:Control;contentClassName?:string;
 }){

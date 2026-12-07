@@ -11,7 +11,6 @@ import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, isDemo
 import { StudioProjectTopbar, publicationPreviewFeatures } from './studio-project-topbar.js';
 import type { StudioContext } from '@motionharness/studio';
 
-/** The local product owns page metadata, React mounting, paths, preferences and navigation. */
 export async function mountCompositionHost(options: { composition: Composition<any>; schema: CompositionSchema; buildId: string }) {
   initializeBrowserI18n();
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
@@ -29,9 +28,9 @@ export async function mountCompositionHost(options: { composition: Composition<a
   const exportDismissal = sessionExportDismissal(projectIdentity);
   type ViewState = Pick<StudioContext, 'playback' | 'viewport' | 'selection' | 'timeline'>;
   let restored: ViewState | undefined;
-  try { const value = sessionStorage.getItem(restoreKey); if (value) restored = JSON.parse(value); sessionStorage.removeItem(restoreKey); } catch { /* Optional view restoration. */ }
+  try { const value = sessionStorage.getItem(restoreKey); if (value) restored = JSON.parse(value); sessionStorage.removeItem(restoreKey); } catch { }
   if (location.hash.startsWith('#mh-resume=') && location.hash.length < 512 * 1024) {
-    try { restored = JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))); } catch { /* A malformed resume fragment cannot change project data. */ }
+    try { restored = JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))); } catch { }
     history.replaceState(null, '', location.pathname + location.search);
   }
   const openingAnimation=!restored&&new URLSearchParams(location.search).get('telemetry')!=='preview';
@@ -45,7 +44,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
       }
       if (activeStudio) {
         const { playback, viewport, selection, timeline } = activeStudio.getContext();
-        try { sessionStorage.setItem(restoreKey, JSON.stringify({ playback, viewport, selection, timeline })); } catch { /* Optional local storage. */ }
+        try { sessionStorage.setItem(restoreKey, JSON.stringify({ playback, viewport, selection, timeline })); } catch { }
       }
     },
     reload: () => location.replace(stableEntry + '/' + location.search + location.hash),
@@ -68,7 +67,6 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
   };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
-  // The language is the person's, saved with the theme; this tab switches at once.
   const saveLocale=(locale:Locale)=>{setLocale(locale);void project.request('studio/preferences',{locale}).then(()=>project.refresh()).catch(()=>{});};
   const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial');
   const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
@@ -134,7 +132,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
                 const context = handle.dispatch({ type: 'timeline', operation: { type: 'zoom', pixelsPerSecond: saved.timeline.pixelsPerSecond, anchorPixel: 0 } });
                 handle.dispatch({ type: 'timeline', operation: { type: 'scroll', delta: saved.timeline.scroll - context.timeline.scroll } });
               }
-            } catch { /* A changed project may invalidate transient view state. */ }
+            } catch { }
           }));
         }}
         exportPerformance exportCapabilities={exportCapabilities} presentExport={task=>!task.owner?.startsWith('bridge-davinci:')}
@@ -155,7 +153,6 @@ export async function mountCompositionHost(options: { composition: Composition<a
     </>;
   }
   const root = createRoot(container);
-  // This standalone page also owns the local path-picker portals outside the React container.
   const stopTelemetry = telemetry?installStudioTelemetry(telemetry):undefined;
   root.render(<LocalStudio />);
   window.addEventListener('pagehide', () => { discardInput.settle(false); recovery?.dispose(); stopTelemetry?.(); telemetry?.dispose(); root.unmount(); project.dispose(); }, { once: true });

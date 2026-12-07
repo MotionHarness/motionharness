@@ -22,8 +22,6 @@ fn keyframe_root(mut doc: Value, schema: &Value, root: &str) -> Value {
     doc
 }
 
-// Independent public clock/projection calls keep the uncached semantics used
-// by edit commands. Check all rows after the listing reuses its query context.
 fn assert_positions(doc: &Value, schema: &Value) {
     let listed = selection::list(doc, schema).unwrap();
     for row in listed["keys"]

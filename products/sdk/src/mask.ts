@@ -6,8 +6,6 @@ export function maskCoverage(coverage:number,options:{opacity?:number;inverted?:
  if(!Number.isFinite(coverage)||!Number.isFinite(opacity)||opacity<0||opacity>1||typeof inverted!=='boolean')throw new Error('Invalid mask coverage or opacity');
  const value=Math.max(0,Math.min(1,coverage))*opacity;return inverted?1-value:value;
 }
-/** Box-scoped mask with authored SVG content. Children may be ordinary React DOM.
- * Luminance is multiplied by source alpha before global opacity/inversion. */
 export function Mask({width,height,mask,children,mode='alpha',opacity=1,inverted=false,style,...attributes}:{width:number;height:number;mask:ReactNode;children?:ReactNode;mode?:MaskMode;opacity?:number;inverted?:boolean;style?:CSSProperties}&Omit<import("react").ComponentPropsWithRef<"div">,"mask"|"children">):ReactNode{
  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
  if(![width,height].every(value=>Number.isFinite(value)&&value>0)||!['alpha','luminance','clip'].includes(mode))throw new Error('Invalid mask dimensions or mode');

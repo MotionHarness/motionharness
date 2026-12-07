@@ -5,7 +5,7 @@ import { ArchiveValidationError, inspectZipArchive, readZipArchive } from "../sr
 const text = (value: string) => strToU8(value);
 const zip = (name = "src/entry.ts", content = text("export const answer = 42;")) => zipSync({ [name]: content }, { level: 0 });
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-const endOf = (bytes: Uint8Array) => bytes.length - 22; // Mutation fixtures below have no archive comment.
+const endOf = (bytes: Uint8Array) => bytes.length - 22;
 const centralOf = (bytes: Uint8Array) => view(bytes).getUint32(endOf(bytes) + 16, true);
 const u16 = (bytes: Uint8Array, offset: number, value: number) => view(bytes).setUint16(offset, value, true);
 const u32 = (bytes: Uint8Array, offset: number, value: number) => view(bytes).setUint32(offset, value, true);
@@ -36,7 +36,7 @@ describe("ZIP profile and byte-preserving reads", () => {
     expect(read.index.expandedBytes).toBe(2 + source.length + binary.length);
     expect(Object.isFrozen(read.index.entries)).toBe(true);
     archive.fill(0);
-    expect(read.files.get("src/unused.ts")).toEqual(source); // Output does not alias input bytes.
+    expect(read.files.get("src/unused.ts")).toEqual(source);
   });
   it("accepts zero-entry archives, empty files and zero-size explicit directories", () => {
     expect(readZipArchive(zipSync({})).files.size).toBe(0);
@@ -219,7 +219,7 @@ describe("ZIP record integrity and unsupported features", () => {
   });
   it("rejects corrupt Deflate even when headers and boundaries are intact", () => {
     const archive = zipSync({ a: text("compressed contents".repeat(100)) }, { level: 6 });
-    archive[31] = 0xff; // Reserved Deflate block type at the start of data.
+    archive[31] = 0xff;
     expect(() => inspectZipArchive(archive)).not.toThrow();
     expectCode(() => readZipArchive(archive), "invalid_compressed_data");
   });
@@ -235,8 +235,6 @@ describe("declared and actual resource bounds", () => {
     expectCode(() => inspectZipArchive(zip("long-name.ts"), { maxPathBytes: 3 }), "path_limit");
   });
   it("does not trust forged small expansion sizes when reading Deflate", () => {
-    // Only 256 KiB of test input: exercise forged-size behavior without a real
-    // resource-exhaustion payload or claiming a hard decoder heap ceiling.
     const archive = zipSync({ a: new Uint8Array(256 * 1024) }, { level: 9 });
     u32(archive, 22, 1); u32(archive, centralOf(archive) + 24, 1);
     expect(() => inspectZipArchive(archive, { maxEntryBytes: 32, maxExpandedBytes: 32 })).not.toThrow();

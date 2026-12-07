@@ -1,5 +1,3 @@
-//! MotionHarness's bounded ZIP32 profile, using zip for compression/CRC and preserving
-//! the existing portable-path and manifest checks before filesystem writes.
 use super::{assets::Assets, domain, files, workspace::Snapshot};
 use anyhow::{bail, Context, Result};
 use icu_normalizer::ComposingNormalizer;
@@ -17,8 +15,6 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const MAX_ENTRIES: usize = 4096;
 fn path_key(value: &str) -> Result<String> {
-    // Match project-format's NFKC/uppercase/lowercase equivalence without a
-    // platform ICU library. Keep the original spelling for extraction.
     Ok(ComposingNormalizer::new_nfkc()
         .normalize(value)
         .to_uppercase()
@@ -104,7 +100,6 @@ fn payload_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Result<()> {
             bail!("Project package is missing {required}");
         }
     }
-    // Packages exported before the rename carry the config as work/vmg.json.
     if !files.contains("work/mh.json") && !files.contains("work/vmg.json") {
         bail!("Project package is missing work/mh.json");
     }
@@ -156,14 +151,11 @@ fn delivery_receipt(package: &Package) -> Result<Value> {
         package.manifest["delivery"]["createdWithMh"].as_str())
 }
 
-/// The manifest and the small work files that validation and receipts read.
-/// Every other payload file streams through the caller's sink and is never held whole.
 pub struct Package {
     pub manifest: Value,
     pub files: BTreeMap<String, Vec<u8>>,
 }
 const METADATA: [&str; 5] = ["manifest.json", "work/mh.json", "work/vmg.json", "work/package.json", "work/pnpm-lock.yaml"];
-// Bounds the in-memory central directory only; payload size stays unbounded.
 const MAX_DIRECTORY: usize = 64 * 1024 * 1024;
 
 fn read_at<R: Read + Seek>(reader: &mut R, len: u64, at: usize, size: usize) -> Result<Vec<u8>> {
@@ -185,10 +177,6 @@ struct Record {
     compressed: usize,
 }
 
-/// Validates a VMG, streaming each payload file once. Files outside METADATA go
-/// to `sink` (which may stop early; the rest is drained for CRC and SHA-256).
-/// Paths are validated before any sink call; contents only after all calls, so
-/// a sink must write to disposable staging.
 pub fn inspect_with<R: Read + Seek>(
     mut reader: R,
     sink: &mut dyn FnMut(&str, &mut dyn Read) -> Result<()>,
@@ -379,7 +367,6 @@ pub fn inspect_with<R: Read + Seek>(
         if file.data_start() as usize != record.data {
             bail!("ZIP data overlaps its directory");
         }
-        // Reading to EOF lets zip check the CRC; the extra byte detects overruns.
         let mut contents = files::HashingReader::new(Read::by_ref(&mut file).take(record.size as u64 + 1));
         if METADATA.contains(&record.name.as_str()) {
             let mut bytes = Vec::with_capacity(record.size.min(1024 * 1024));
@@ -448,7 +435,6 @@ pub fn inspect_with<R: Read + Seek>(
     })
 }
 
-/// The shared payload for an editable copy and the archive written from it.
 pub(crate) struct ProjectFiles {
     root: std::path::PathBuf,
     snapshot: Snapshot,
@@ -458,7 +444,6 @@ pub(crate) struct ProjectFiles {
     config_path: &'static str,
     config: Value,
     project_type: String,
-    /// Optional display rows and the manifest `editor` field that carries them.
     layout: Option<(&'static str, Value)>,
     assets: Assets,
     references: serde_json::Map<String, Value>,
@@ -588,8 +573,6 @@ impl ProjectFiles {
 
     #[cfg(feature = "auth")]
     pub(crate) fn key(&self) -> Result<String> {
-        // Work files, sanitized document, portable audio layout and original
-        // hashes all contribute to the identity. Editor marker changes do not.
         let document = self.inputs.iter().find(|(name, _)| name == "work/document.json")
             .map(|(_, bytes)| files::hash(bytes));
         Ok(files::hash(&serde_json::to_vec(&json!([
@@ -631,7 +614,6 @@ impl ProjectFiles {
             .unix_permissions(0o644);
         let deflated = options.compression_method(CompressionMethod::Deflated).compression_level(Some(6));
         let mut total = 0u64;
-        // ZIP32 without ZIP64 cannot address more than 4 GiB.
         let mut count = |size: u64| -> Result<()> {
             total += size;
             if total > u64::from(u32::MAX) {
@@ -654,8 +636,6 @@ impl ProjectFiles {
             declarations.push(json!({"path":path,"size":size,"sha256":sha256}));
         }
         let delivery = delivery_info(self.config_path, &self.config, self.snapshot.file("package.json").ok(), self.snapshot.file("pnpm-lock.yaml").ok(), Some(env!("CARGO_PKG_VERSION")))?;
-        // Delivery notes are archive metadata, not extra authored source files.
-        // Readers of older packages can derive the same reopen/dependency guidance.
         let mut manifest = json!({"format":"mh-project","version":2,"projectType":self.project_type,"workState":"unverified","files":declarations,"delivery":delivery});
         if let Some((field, layout)) = &self.layout { manifest["editor"]=json!({*field:layout}); }
         zip.start_file("manifest.json", deflated)?;
@@ -666,7 +646,6 @@ impl ProjectFiles {
     }
 }
 
-/// Both layout files as saved, so packing can detect a change while it runs.
 fn saved_layouts(root: &Path) -> [Vec<u8>; 2] {
     [super::audio_layout::LAYOUT_FILE, super::audio_layout::FILE].map(|file| fs::read(root.join(file)).unwrap_or_default())
 }
@@ -675,7 +654,6 @@ pub fn collect_to<W: Write + Seek>(root: &Path, writer: W) -> Result<W> {
     ProjectFiles::read(root, false)?.write_archive(writer)
 }
 
-/// Packs into an unlinked temporary file under .tmp/, verified and rewound.
 pub fn collect_file(root: &Path) -> Result<fs::File> {
     let directory = root.join(".tmp");
     fs::create_dir_all(&directory)?;
@@ -710,8 +688,6 @@ pub fn open(input: &Path, directory: &Path) -> Result<Value> {
     open_guarded(input,directory,|_,commit|commit())
 }
 
-/// Provide a fence for identity-bound imports after validating all bytes and
-/// before making the new destination visible.
 pub fn open_guarded(input:&Path,directory:&Path,commit:impl FnOnce(&Path,&dyn Fn()->Result<()>)->Result<()>) -> Result<Value> {
     let mut source = fs::File::open(input).with_context(|| format!("Read project package {}", input.display()))?;
     let parent_path = directory.parent().context("Import destination needs a parent directory")?;
@@ -731,8 +707,6 @@ pub fn open_guarded(input:&Path,directory:&Path,commit:impl FnOnce(&Path,&dyn Fn
         Ok(())
     };
     let result = (|| -> Result<Value> {
-        // Payload streams straight into staging, which is discarded unless the
-        // whole package validates.
         let mut originals = Vec::new();
         let package = inspect_with(&mut source, &mut |name, contents| {
             if let Some(relative) = name.strip_prefix("work/") {
@@ -842,8 +816,6 @@ mod tests {
         assert_eq!(files::json(&restored.join("mh.json"))?,config);
         assert_eq!(Snapshot::read(&restored)?.hash,before);
         assert_eq!(Snapshot::read(&project)?.hash,before);
-        // Native readers ignore unknown/mismatched optional metadata, preserving
-        // authored audio. No optional field remains compatible with older VMGs.
         for (name,layout) in [("old",Value::Null),("unknown",json!({"version":9,"audioFingerprint":fingerprint,"rows":[1,0]})),
             ("wrong-audio",json!({"version":1,"audioFingerprint":"0".repeat(64),"rows":[1,0]}))] {
             if layout.is_null(){package.manifest.as_object_mut().unwrap().remove("editor");}
@@ -875,7 +847,6 @@ mod tests {
         let before=Snapshot::read(&project)?.hash;
         let legacy=json!({"version":1,"audioFingerprint":super::super::audio_layout::fingerprint(&config["audio"]),"rows":[0,1]});
         files::atomic_json(&project.join(super::super::audio_layout::FILE),&legacy)?;
-        // Rows stay valid for clips that still exist even after the audio changes.
         let layout=json!({"version":2,"clips":[{"key":"c1#0","row":2,"source":"s"},{"key":"gone#0","row":0,"source":"s"}]});
         files::atomic_json(&project.join(super::super::audio_layout::LAYOUT_FILE),&layout)?;
         config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
@@ -888,7 +859,6 @@ mod tests {
         assert!(super::super::audio_layout::read(&restored).is_none());
         assert_eq!(files::json(&restored.join("mh.json"))?,config);
         assert_ne!(Snapshot::read(&project)?.hash,before);
-        // An invalid layout is discarded; legacy rows still apply only to their own audio.
         files::atomic_json(&project.join(super::super::audio_layout::LAYOUT_FILE),&json!({"version":2,"clips":[{"key":"","row":0}]}))?;
         assert!(inspect(&collect(&project)?)?.manifest.get("editor").is_none());
         config["audio"].as_array_mut().unwrap().swap(0,1);files::atomic_json(&project.join("mh.json"),&config)?;
@@ -903,7 +873,6 @@ mod tests {
         let root = tempfile::tempdir_in(temporary)?;
         let project = root.path().join("project");
         super::super::workspace::initialize_standard(&project)?;
-        // Larger than every internal buffer, so a whole-file read is not required.
         let original = (0..3 * 1024 * 1024 + 7).map(|index| (index * 31 % 251) as u8).collect::<Vec<_>>();
         let reference = Assets::open(&project)?.import_attachment(&original, "data.bin")?;
         let hash = reference["$asset"].as_str().unwrap().to_owned();
@@ -923,8 +892,6 @@ mod tests {
         let assets = Assets::open(&restored)?;
         assert_eq!(assets.read(&reference)?.0, original);
         assert_eq!(assets.info(&hash)?["bytes"], original.len());
-        // Same-size corruption keeps the ZIP structure and CRC rewrite valid, so
-        // only the content hash can reject it; nothing may be published.
         let mut tampered = package.files.clone();
         tampered.get_mut(&format!("originals/{hash}")).unwrap()[0] ^= 1;
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
@@ -1005,15 +972,12 @@ mod tests {
             assert_eq!(reopened["delivery"], receipt["delivery"]);
             assert_eq!(reopened["integrity"]["verified"], true);
             assert_eq!(Snapshot::read(&imported)?.hash, before);
-            // Old packages lack notes; derive useful guidance without inventing
-            // the version of MotionHarness that originally produced them.
             package.manifest.as_object_mut().unwrap().remove("delivery");
             let old = delivery_receipt(&package)?;
             assert!(old.get("createdWithMh").is_none());
             assert_eq!(old["reopen"], receipt["delivery"]["reopen"]);
             assert_eq!(old["config"], "mh.json");
             assert_eq!(old["entry"], receipt["delivery"]["entry"]);
-            // Legacy configuration names and authored relative entry paths remain literal.
             let mut legacy_config: Value = serde_json::from_slice(&package.files.remove("work/mh.json").unwrap())?;
             legacy_config["entry"] = json!("./src/nested/scene.js");
             package.files.insert("work/vmg.json".into(), serde_json::to_vec(&legacy_config)?);

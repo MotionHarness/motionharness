@@ -23,18 +23,14 @@ import { TRANSFORM_AXES } from "@motionharness/sdk/values";
 export type ParameterValue = EditableValue | InstanceReference | InstanceReference[];
 export interface CompositionInstance {
   componentId: string;
-  /** Saved layer name, independent of list position and rendered content. */
   name?: string;
-  /** Scene and export visibility. Absent means visible; not an animation track. */
   visible?: boolean;
   drivers?: Record<string, "keyframes" | "static">;
   values: Record<string, ParameterValue>;
   tracks: Record<string, { keyframes: ParameterKeyframe[]; loop?: AnimationLoop }>;
   timing: InstanceTiming;
   timeRemap?: TimeRemap;
-  /** Nonvisual child instances attached without author JSX changes. */
   sounds?:InstanceReference[];
-  /** Host-rendered visual content. Only the composition root accepts these. */
   elements?:InstanceReference[];
   linkedVideo?:true;
   fadeWindow?:{start:number;end?:number};
@@ -42,12 +38,9 @@ export interface CompositionInstance {
 export interface ParameterKeyframe { id: string; time: number; value: EditableValue; easing: ParameterEasing; }
 export interface CompositionDocument {
   timeMarkers?:Record<string,TimeMarker>;
-  /** Project-wide color to marker type names. */
   markerTypes?:Record<string,string>;
-  /** User-facing project name; independent of source identities. */
   title?: string;
   cameraInstanceId?:string;
-  /** Front-to-back instance display order; ownership and transforms stay in values. */
   layerOrder?: string[];
   assetLibrary?: AssetLibrary;
   version: 1 | 2 | 3 | 4;
@@ -72,7 +65,6 @@ export function editCompositionParameter(document: CompositionDocument, schema: 
   return kernelEdit("edit", document, schema, edit);
 }
 
-/** Read only one base numeric track; computed dependencies are resolved by Core. */
 export function evaluateInstanceNumber(instance: CompositionInstance, schema: CompositionSchema, parameter: string, localTime: number): number {
   const fields = schema.components[instance.componentId].parameters;
   if (!Number.isFinite(localTime) || !Object.hasOwn(fields, parameter) || fields[parameter].kind !== 'number') throw new Error(`Cannot sample numeric parameter: ${parameter}`);
@@ -134,7 +126,6 @@ export function compositionTimeEditCapability(document:CompositionDocument,schem
   return kernelCall({operation:'timeEditCapability',document,schema,instanceId});
 }
 export interface AudioReparentCapabilities {reason:null|'video-binding'|'source-owned';destinations:Record<string,{allowed:boolean;reason:null|'video-binding'|'source-owned'|'time-relation'}>}
-/** Same project-time preflight used by the audio reparent command. */
 export function compositionAudioReparentCapabilities(document:CompositionDocument,schema:CompositionSchema,instanceId:string):AudioReparentCapabilities {
   return kernelCall({operation:'audioReparentCapabilities',document,schema,instanceId});
 }
@@ -170,7 +161,6 @@ export function renameCompositionInstance(document: CompositionDocument, schema:
   return kernelEdit("instance/rename", document, schema, request);
 }
 
-/** Visibility uses the same document transaction as all other user edits. */
 export function editCompositionVisibility(document: CompositionDocument, schema: CompositionSchema, request: {
   instanceId: string; visible: boolean; expectedRevision: number;
 }): CompositionDocument {

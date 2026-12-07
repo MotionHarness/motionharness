@@ -31,7 +31,6 @@ export function SelectionOverlay({
   selection: readonly string[];
   version: string;
   enabled: boolean;
-  /** Off: outlines only, as for computed elements. */
   handles?: boolean;
   onHandle(
     event: PointerEvent<HTMLElement>,
@@ -57,15 +56,12 @@ export function SelectionOverlay({
       const bounds = root.getBoundingClientRect(),
         cssScale = (root.clientWidth && bounds.width / root.clientWidth) || 1;
       const next: SelectionOutline[] = [];
-      // A zero-scale box still has a layout rect; display:none does not.
       const visible = selectedElements().filter(({element})=>canvasEditVisible(scene,element,root) && scene.layout(element).rendered);
       const boxes = new Set(visible.map(({element})=>element));
       const surfaces = new Set(visible.filter(({element})=>element.matches(canvasSurfaceSelector)).map(({owner})=>owner));
       for (const {element, owner} of visible) {
         const surface = element.matches(canvasSurfaceSelector);
         const transform = canvasTransformTarget(element,owner,root);
-        // A bound Layer keeps its handles. A surface only supplies a fallback
-        // outline when it has no visible, same-owner transform boundary.
         if (surface && transform && boxes.has(transform)) continue;
         if (!surface && surfaces.has(owner) && transform !== element) continue;
         const rect = scene.bounds(element);
@@ -107,8 +103,6 @@ export function SelectionOverlay({
             disabled: Object.fromEntries((["scale", "rotate", "resize", "anchor"] as const).map(kind => [kind, gestureDisabledReason(parent, own, kind)])),
           });
         } catch (error) {
-          // Show a screen-space selection boundary even when 2D transform
-          // handles cannot describe the projected object.
           fallback(error instanceof Canvas3DTransformError ? 'spatial' : 'unsupported');
         }
       }

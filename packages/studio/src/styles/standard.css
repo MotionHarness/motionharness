@@ -1,4 +1,3 @@
-/* Original Standard presentation. Author-declared parameter controls require Pro data. */
 @scope ([data-studio-chrome]){
  .studio-standard-heading{display:grid;gap:5px;margin-block-end:8px}
  .studio-standard-heading>strong{font:600 15px/1.4 var(--mh-ui-sans);color:var(--mh-ui-title)}
@@ -19,14 +18,12 @@
  .studio-component-editor[data-placement="standard"] .studio-field-label{font-size:12px}
  .studio-component-editor[data-placement="standard"] .studio-asset-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
  .studio-component-editor[data-placement="standard"] .studio-asset-thumbnail{width:100%;height:auto;aspect-ratio:16/10}
- /* A shadow sits over the image edge so the preview reads as inset, without obscuring the content. */
  .studio-component-editor[data-placement="standard"] .studio-asset-picker-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;min-width:0}
  .studio-component-editor[data-placement="standard"] .studio-asset-picker-controls>small{grid-column:1/-1}
 
  .studio-component-editor[data-placement="standard"] .studio-numeric-editor>input[type="range"]{margin:8px 0;height:5px}
 }
 
-/* Standard uses the workspace layout; only its timeline content differs. */
 @scope ([data-studio-shell][data-mode="standard"]) to ([data-mh-scene]){
  .studio-timeline-body{display:none}
 }

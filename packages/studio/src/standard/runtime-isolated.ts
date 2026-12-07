@@ -4,12 +4,6 @@ import type { StandardPreview, StandardPreviewCallbacks, StandardWorkRuntime } f
 
 export const standardRuntimePage = 'studio/runtime.html';
 
-/**
- * Untrusted template code (web template Studio): the canvas runs in the
- * template's `studio/runtime.html`, served under `runtimeBase` with
- * `sandbox allow-scripts`, and every message from it is validated. Audio
- * declarations come from that page's ready message; there is no export monitor.
- */
 export function createIsolatedStandardRuntime({ runtimeBase, audioTimeout = 60000 }: { runtimeBase: string; audioTimeout?: number }): StandardWorkRuntime {
   const base = new URL(runtimeBase);
   if (!/^https?:$/.test(base.protocol) || !base.pathname.endsWith('/') || base.search || base.hash) throw new Error('Template runtime base must be an HTTP directory URL');
@@ -31,7 +25,6 @@ export function createIsolatedStandardRuntime({ runtimeBase, audioTimeout = 6000
     createPreview(container, state, callbacks, options) {
       const create = (parent: HTMLElement, receiver: StandardPreviewCallbacks) => createSandboxedStandardPreview(parent, page, state, {
         ...receiver,
-        // The first connected runtime of a generation fixes its declarations.
         declared(tracks) { const entry = declaration(state.generation); if (!entry.tracks) { entry.tracks = tracks; entry.resolve(tracks); } },
       }, { ...options, runtimeBase: base.href });
       return options.doubleBuffered ? bufferedPreview(container, state.document.settings, callbacks, create) : create(container, callbacks);
@@ -46,7 +39,6 @@ export function createIsolatedStandardRuntime({ runtimeBase, audioTimeout = 6000
   };
 }
 
-/** Each buffer has its own opaque-origin scene so author DOM and global styles cannot affect the front. */
 function bufferedPreview(container: HTMLElement, size: {width: number; height: number}, callbacks: StandardPreviewCallbacks,
   create: (parent: HTMLElement, receiver: StandardPreviewCallbacks) => StandardPreview): StandardPreview {
   const element = container.ownerDocument.createElement('div');
@@ -78,8 +70,6 @@ function bufferedPreview(container: HTMLElement, size: {width: number; height: n
       Object.assign(preview.element.style, {position: 'absolute', left: '0', top: '0', opacity: '0'});
       buffers[back] = buffer = {preview, requests: 0};
     }
-    // Keep new targets here until this frame settles, so the client cannot
-    // start another author update on a buffer just made visible.
     active = {back, request: ++buffer.requests};
     buffer.preview.setTarget(target);
   };

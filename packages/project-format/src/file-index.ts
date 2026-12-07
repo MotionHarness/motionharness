@@ -5,12 +5,6 @@ export interface ArchiveFileDeclaration {
   size: number;
   sha256: string;
 }
-/**
- * Checks the exact payload set and SHA-256 against a package manifest's index.
- * The named manifest itself is the sole unindexed regular file. This does not
- * parse/execute that manifest or establish authenticity of the package author.
- * Pass the verified regular-file map returned by readZipArchive.
- */
 export async function verifyArchiveFileIndex(
   files: ReadonlyMap<string, Uint8Array>,
   declarations: readonly ArchiveFileDeclaration[],
@@ -30,7 +24,6 @@ export async function verifyArchiveFileIndex(
     archiveCheck(bytes.length === declaration.size, "file_index_size", `Indexed file size differs: ${declaration.path}`);
   }
   archiveCheck(!!globalThis.crypto?.subtle, "crypto_unavailable", "SHA-256 verification requires Web Crypto");
-  // Sequential digests avoid scheduling an additional full copy of every asset.
   for (const declaration of declarations) {
     const bytes = new Uint8Array(files.get(declaration.path)!);
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));

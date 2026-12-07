@@ -3,7 +3,6 @@ import {useEditContext,type EditContextSource} from './edit-context.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 export type NumericDialKind='scale'|'rotation';
 
-/** Values and commit identity belong to Studio; the shared dial owns gestures. */
 export function NumericDial(props:{
  kind:NumericDialKind;label:string;value:number;min?:number;max?:number;unit?:string;mixed?:boolean;disabled?:boolean;
  contextKey:EditContextSource;resetToken?:string|number;describedBy?:string;

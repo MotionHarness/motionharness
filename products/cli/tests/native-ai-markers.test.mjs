@@ -58,8 +58,6 @@ test('AI annotations survive browser creation, explicit completion, undo and pac
   await page.waitForFunction(()=>document.querySelector('[data-testid="composition-stage"]')?.hasAttribute('data-ai-marker-time'));
   const scene=page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-marker-scene]');
   await scene.waitFor();const box=await scene.boundingBox();assert(box);
-  // Pro picks a place with To Agent's key, as Standard does; the note is written on the
-  // picture and the marker is saved with it.
   const pointKey=page.locator('[data-telemetry-id="markers.point"]');
   await pointKey.click();
   await page.mouse.click(box.x+box.width*.4,box.y+box.height*.4);
@@ -73,8 +71,6 @@ test('AI annotations survive browser creation, explicit completion, undo and pac
   assert.equal(created.onResolve,'delete','fresh Studio markers default to automatic resolution');
   assert.equal(created.target,undefined);assert.equal(created.context,undefined,'monitor candidates must stay out of saved data until opt-in');
   assert.equal(await pointKey.getAttribute('aria-pressed'),'false');
-  // As in Standard, saving opens no card; in Notes the request's explicit keep action
-  // overrides the creation default.
   assert.equal(await page.locator('.studio-note[data-expanded]').count(),0,'saving a note opens no card');
   await page.locator('[data-telemetry-id="dock.notes"]').click();
   await page.locator(`.studio-note[data-note-id="${created.id}"] [data-telemetry-id="markers.manager.edit"]`).click();
@@ -84,24 +80,19 @@ test('AI annotations survive browser creation, explicit completion, undo and pac
   const count=Object.keys((await run('inspect','--view','full')).document.timeMarkers).length;
   await page.mouse.click(box.x+box.width*.7,box.y+box.height*.7);
   assert.equal(Object.keys((await run('inspect','--view','full')).document.timeMarkers).length,count,'the marker tool is single use');
-  // The pending row leaves the list, but the completion light still starts there.
   await page.locator(`.studio-note[data-note-id="${saved.id}"]`).scrollIntoViewIfNeeded();
   await page.emulateMedia({reducedMotion:'no-preference'});
   await Promise.all([
     page.locator('.studio-confirm-dot').waitFor({state:'visible'}),
     run('marker','complete','--json',JSON.stringify({completions:[{id:saved.id,requestVersion:saved.requestVersion}]})),
   ]);
-  // A kept request stays on the picture with its completion tick.
   await page.waitForFunction(id=>document.querySelector(`.studio-canvas-marker[data-time-marker-id="${id}"][data-done] .studio-marker-token-check`),saved.id);
-  // A mark clicked on the picture opens in place, as in Standard.
   await page.locator(`.studio-canvas-marker[data-time-marker-id="${saved.id}"]`).click();
   await page.locator('[data-timeline-link="point"] .studio-timeline-link-line[d]').waitFor({state:'attached'});
   const quick=page.locator('[data-telemetry-id="markers.quick-edit"] textarea');
   await quick.fill('Browser annotation, revised');await quick.press('Enter');
   await f.until(async()=>(await run('inspect','--view','full')).document.timeMarkers[saved.id]?.notes==='Browser annotation, revised','quick edit saved');
   await page.locator('[data-telemetry-id="markers.quick-edit"]').waitFor({state:'detached'});
-  // Pro's input row creates an ordinary timed request through the existing
-  // marker API; its inline editor preserves deletion and undo semantics.
   const composer=page.locator('[data-telemetry-id="markers.compose"]');
   const beforeDraft=(await run('inspect','--view','full')).document;
   await composer.fill('Request from the Pro input');

@@ -74,8 +74,6 @@ pub(crate) fn detect_agent() -> &'static str {
     ancestor_agent().unwrap_or("unknown")
 }
 
-/// Maps an ancestor process name to an agent. Accepts a bare name or a path
-/// with either separator, and ignores case and a Windows `.exe` suffix.
 fn agent_for_command(command: &str) -> &'static str {
     let command = command.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     match command.strip_suffix(".exe").unwrap_or(&command) {
@@ -97,7 +95,6 @@ fn agent_for_command(command: &str) -> &'static str {
     }
 }
 
-/// Number of ancestor processes inspected above the CLI.
 const AGENT_ANCESTOR_DEPTH: usize = 5;
 
 #[cfg(unix)]
@@ -132,8 +129,6 @@ fn ancestor_agent() -> Option<&'static str> {
             Threading::GetCurrentProcessId,
         },
     };
-    // One snapshot gives a consistent view of every process's parent and
-    // executable name, so no helper process is needed per ancestor.
     let mut processes = std::collections::HashMap::new();
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -158,9 +153,6 @@ fn ancestor_agent() -> Option<&'static str> {
     None
 }
 
-/// Walks recorded parent links from `process`. Windows keeps a parent's ID
-/// after the parent exits, and the ID may be reused by an unrelated process,
-/// so each step must confirm that the parent did not start after its child.
 #[cfg(any(windows, test))]
 fn walk_process_ancestors(
     mut process: u32,
@@ -182,8 +174,6 @@ fn walk_process_ancestors(
     None
 }
 
-/// Reports whether `parent` started no later than `child`. When either start
-/// time cannot be read, the recorded link is trusted, as on Unix.
 #[cfg(windows)]
 fn created_no_later_than(parent: u32, child: u32) -> bool {
     use windows_sys::Win32::{
@@ -397,8 +387,6 @@ pub fn record_command(name: &str, command: &str, operation: Uuid, duration_ms: u
     }));
 }
 
-/// Scripts and Agents poll these read-only queries every few seconds. One successful
-/// result per window still shows the use; failures are always recorded.
 const POLLED_COMMANDS: &[&str] = &["daemon status", "status", "render status", "studio sessions", "auth status", "--version", "-V"];
 const POLL_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
 
@@ -511,8 +499,6 @@ pub fn record_system(name: &str, fields: serde_json::Value) {
     let _ = std::panic::catch_unwind(|| collect(|collector| collector.queue(name, None, fields, None)));
 }
 
-/// Persist intentional drops without creating an installation identity, so old
-/// update receipts and task results cannot reappear after telemetry is enabled.
 pub fn record_system_once(name: &str, key: &str, mut fields: serde_json::Value) {
     let _ = std::panic::catch_unwind(|| -> std::io::Result<()> {
         let base = outbox::base().ok_or_else(|| std::io::Error::other("Missing telemetry directory"))?;
@@ -540,7 +526,6 @@ fn result_event_id(installation: &str, name: &str, key: &str) -> String {
     Uuid::from_slice(&digest[..16]).unwrap().to_string()
 }
 
-/// Standard categories only: never include the original error, paths or authored values.
 pub fn error_code(error: &anyhow::Error) -> &'static str {
     if error.downcast_ref::<clap::Error>().is_some() { return "invalid_arguments"; }
     if let Some(error) = error.downcast_ref::<crate::host::preview::Failure>() {
@@ -702,7 +687,6 @@ fn resolve_endpoint(runtime: Option<&str>, default: &str, disabled: bool) -> Opt
     Some(url)
 }
 
-/// Available before extracting resources or starting Node.
 pub fn endpoint() -> Option<url::Url> {
     let runtime = env::var("MH_TELEMETRY_ENDPOINT").ok();
     let disabled = truthy_env("MH_TELEMETRY_DISABLED") || truthy_env("DO_NOT_TRACK");
@@ -713,9 +697,7 @@ pub fn endpoint() -> Option<url::Url> {
     )
 }
 
-/// Detached, bounded native worker: normal commands never wait for network I/O.
 pub fn start_uploader() {
-    // A Windows update handoff must release this executable before npm replaces it.
     #[cfg(windows)]
     if env::var_os("MH_WINDOWS_UPDATE_REQUEST").is_some() { return; }
     let Some(endpoint) = endpoint() else {
@@ -759,7 +741,6 @@ pub fn run_uploader() {
     let Some(base) = outbox::base() else {
         return;
     };
-    // Covers platform DNS resolvers that cannot be cancelled by the HTTP client.
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(8));
         std::process::exit(0);
@@ -831,9 +812,7 @@ mod tests {
             (1, (0, "explorer.exe".into())),
         ].into_iter().collect();
         assert_eq!(walk_process_ancestors(10, &processes, |_, _| true), Some("claude-code"));
-        // A parent ID reused by a newer process is not an ancestor.
         assert_eq!(walk_process_ancestors(10, &processes, |parent, _| parent != 7), None);
-        // An exited parent ends the walk.
         assert_eq!(walk_process_ancestors(9, &[(9, (8, "node.exe".to_owned()))].into_iter().collect(), |_, _| true), None);
         let deep: std::collections::HashMap<u32, (u32, String)> = (1..=7)
             .map(|pid| (pid, (pid + 1, "cmd.exe".to_owned())))

@@ -5,7 +5,6 @@ import type {ViewportOperation,ViewportState,ZoomLimits} from './viewport.js';
 type Pointer = Pick<PointerEvent,'pointerId'|'pointerType'|'button'|'clientX'|'clientY'|'target'|'preventDefault'|'stopPropagation'>;
 interface GestureState {viewport?:ViewportState;enabled:boolean;hand:boolean;limits?:ZoomLimits}
 
-/** Browser gestures in viewport-local CSS pixels. Each host owns its view state. */
 export function createViewportGestures(element:HTMLElement,options:{
  read():GestureState;
  change(operation:ViewportOperation):void;

@@ -1,5 +1,3 @@
-/** Bounded, mixed PCM playback. This factory also runs on the audio thread;
- * keep it self-contained (no imports or main-thread work inside the factory). */
 export function createPreviewAudioStream(inputRate: number, outputRate: number, start: number) {
   let position = start, limit = start, rate = 1, stopped = false;
   let gain = 0, tail = 0, lastLeft = 0, lastRight = 0;
@@ -33,7 +31,6 @@ export function createPreviewAudioStream(inputRate: number, outputRate: number, 
           left[i] = lastLeft; right[i] = lastRight; tail = ramp;
           position = Math.min(limit, position + rate * inputRate / outputRate);
         } else {
-          // Decay only the last output sample; never consume future project audio.
           const decay = Math.max(0, --tail) / ramp;
           left[i] = lastLeft * decay; right[i] = lastRight * decay; gain = 0;
         }

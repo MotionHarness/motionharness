@@ -65,10 +65,6 @@ export function ValueGraphEditor(props:{
  const [keyMenu,setKeyMenu]=useState<KeyframeMenuTarget>();
  const [rangeOverride,setRangeOverride]=useState<Range>();
  const [verticalView,setVerticalView]=useState<{context:string;range:Range}>();
- // Activity preserves state but may still render hidden children. Keep derived
- // document work out of those renders, including pending drafts and layer rows.
- // Split preparation from instance filtering so reseeking or toggling hidden
- // layers while open does not recompute the document curves.
  const prepared=useMemo(()=>props.active?(props.preparedCurves??valueCurves(props.document,props.schema)):[],[props.active,props.document,props.schema,props.preparedCurves]);
  const base=useMemo(()=>prepared.filter(curve=>!props.hiddenInstances?.includes(curve.instanceId)),[prepared,props.hiddenInstances]);
  const curves=useMemo(()=>{if(!props.active||!draft?.length)return base;try{return valueCurves(applyCompositionBatch(props.document,props.schema,{operations:draft,expectedRevision:props.document.revision}),props.schema).filter(curve=>!props.hiddenInstances?.includes(curve.instanceId)&&(!props.preparedCurves||base.some(item=>item.id===curve.id)));}catch{return base;}},[props.active,draft,base,props.document,props.schema,props.hiddenInstances,props.preparedCurves]);
@@ -107,8 +103,6 @@ export function ValueGraphEditor(props:{
    if(selectedPoint&&anchor!==selectedPoint)return [];
    const {controls}=bezier,time=bezier.startTime+(bezier.endTime-bezier.startTime)*(control===1?controls.x1:controls.x2),value=bezier.start.scalar+(bezier.end.scalar-bezier.start.scalar)*(control===1?controls.y1:controls.y2);
    const anchorX=x(anchor.time),anchorY=y(anchor.scalar);let cx=x(time),cy=y(value);
-   // Zero-length CSS controls otherwise sit under the key. Extend only their
-   // hit/display position; dragging still starts from the authored control.
    const distance=Math.hypot(cx-anchorX,cy-anchorY);
    if(distance<18){let dx=cx-anchorX,dy=cy-anchorY;if(distance<1e-6){dx=x(bezier.startTime+(bezier.endTime-bezier.startTime)*(control===1?controls.x2:controls.x1))-anchorX;dy=y(bezier.start.scalar+(bezier.end.scalar-bezier.start.scalar)*(control===1?controls.y2:controls.y1))-anchorY;if(Math.hypot(dx,dy)<1e-6){dx=x(control===1?bezier.endTime:bezier.startTime)-anchorX;dy=y(control===1?bezier.end.scalar:bezier.start.scalar)-anchorY;}}const length=Math.hypot(dx,dy)||1;cx=anchorX+dx/length*18;cy=anchorY+dy/length*18;}
    return [{segment:bezier,control,anchor,index,time,value,cx,cy,anchorX,anchorY}];
@@ -128,9 +122,6 @@ export function ValueGraphEditor(props:{
  useLayoutEffect(()=>{setPresetTarget(undefined);},[presetContext,props.active,props.locked]);
  useLayoutEffect(()=>{if(presetTarget&&(!presetCurve||!checked.has(presetTarget.curveId)||activeCurve!==presetTarget.curveId||presetTarget.startKeyId!==undefined&&presetIndex<0))setPresetTarget(undefined);},[presetTarget,presetCurve,checked,activeCurve,presetIndex]);
  useEffect(()=>{
-  // Embedded graphs use the timeline's curve selection. Standalone graphs
-  // initialize a new context or reveal a changed selection, without rechecking
-  // curves when the same selection is reopened.
   const fresh=initialized.current?.context!==props.contextKey;
   const selection=JSON.stringify([props.selectedInstances,props.selectedKeys]);
   if(!props.active||props.curveSelection||(!fresh&&(initialized.current?.activation===props.activation||initialized.current?.selection===selection)))return;
@@ -150,8 +141,6 @@ export function ValueGraphEditor(props:{
   if(!props.active||followedSelection.current===selectionContext)return;
   followedSelection.current=selectionContext;
   const reference=props.selectedKeys.at(-1),owned=graphSelection.current;graphSelection.current=undefined;
-  // The graph already chose a key or segment for its own selection. A new
-  // selection from the parameter panel/navigation should focus its handles.
   if(!reference||owned&&props.selectedKeys.length===1&&sameKeyframe(owned,reference)&&(owned.occurrenceTime===undefined||reference.occurrenceTime===undefined||owned.occurrenceTime===reference.occurrenceTime))return;
   const contains=(curve:ValueCurve)=>curve.keys.some(key=>sameKeyframe(key,reference));
   const curve=base.find(curve=>curve.id===activeCurve&&contains(curve))??base.find(contains);if(!curve)return;
@@ -172,8 +161,6 @@ export function ValueGraphEditor(props:{
  useLayoutEffect(()=>{
   if(!props.active){setSize({width:700,height:220});return;}
   if(!plot.current)return;
-  // The SVG uses layout pixels. A parent may be scaled or rotated for a
-  // presentation; its projected screen bounds must not become the viewBox.
   const measure=()=>{const {clientWidth:width,clientHeight:height}=plot.current!;if(width>44&&height>0){setSize(current=>current.width===width&&current.height===height?current:{width,height});if(!props.embedded)latest.current.operation({type:'resize',width:width-axisWidth});}};
   measure();const observer=new ResizeObserver(measure);observer.observe(plot.current);return()=>observer.disconnect();
  },[props.active]);

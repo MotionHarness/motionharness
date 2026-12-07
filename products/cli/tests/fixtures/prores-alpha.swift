@@ -48,8 +48,6 @@ for y in 0..<height {
     }
 }
 
-// Shared export fixtures use the fixed coordinates; center and bottom-right
-// also make the probe useful for independent dimensions and alpha extremes.
 let coordinates = [(0, 0), (12, 12), (40, 12), (12, 36), (width / 2, height / 2), (width - 1, height - 1)]
 var samples: [[String: Any]] = []
 var seen = Set<String>()

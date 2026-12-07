@@ -1,4 +1,3 @@
-//! Native, user-scoped project host. Node handles transient compilation and SDK declaration queries.
 pub mod archive;
 pub mod audio_layout;
 pub mod assets;

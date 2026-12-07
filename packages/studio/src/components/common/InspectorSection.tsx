@@ -11,7 +11,6 @@ export function InspectorPage({ title, tag, children }: { title: string; tag: st
   </div>;
 }
 
-/** Shared sidebar card. Collapsing only changes presentation, never form drafts. */
 export function InspectorSection({ title, className = '', meta, children }: {
   title: string; className?: string; meta?: ReactNode; children: ReactNode;
 }) {

@@ -208,21 +208,14 @@ export interface StudioHandle {
 }
 export interface StudioProps {
   project: ProjectSession;
-  /** Optional editing capabilities. Omitted flags keep their default (enabled). */
   features?: Partial<StudioFeatures>;
-  /** Product-supplied notice in the toolbar. */
   notice?: string;
-  /** Version of the running product, displayed in the project menu. */
   hostVersion?: string;
-  /** Product-owned controls directly beside the project menu. */
   hostActions?(clientId: string): ReactNode;
-  /** The local host supplies confirmation only when the user has not seen the welcome. */
   acknowledgeWelcome?(): Promise<void>;
   managedTutorial?: boolean;
-  /** Hosts resuming an existing view may skip the initial caret transition. */
   openingAnimation?: boolean;
   onStartQuickStart?(): void;
-  /** Product-owned controls in the top-right toolbar. */
   topbarActions?: StudioTopbarActions;
   theme?: StudioTheme;
   locale?: Locale;
@@ -231,15 +224,11 @@ export interface StudioProps {
   onProjectAction?(action: StudioProjectAction, options?: { projectType?: "standard" | "pro" }): void | Promise<void>;
   onContextChange?(context: StudioContext): void;
   projectRecovery?: ProjectRecoveryState & { reopen(): Promise<void> };
-  /** Optional product-owned save UI; server filesystem paths never belong to Studio. */
   projectSave?(context: { locked: boolean; prepare(): Promise<void> }): ReactNode;
   exportDismissal?: ExportDismissal;
   exportPerformance?: boolean;
-  /** Only capabilities explicitly supported by the current host are offered. */
   exportCapabilities?: StudioExportCapabilities;
-  /** Product-owned destinations, alongside the ordinary export action. */
   exportActions?: StudioExportActions;
-  /** Whether a host task belongs in the normal file-export result view. */
   presentExport?(task: StudioExport): boolean;
   className?: string;
   style?: CSSProperties;
@@ -289,9 +278,6 @@ function StudioView({
     request: transport.request.bind(transport),
   }), [transport]);
   const request = transportStore.request;
-  // Display rows for the audio timeline live as long as this workspace, so
-  // folding or remounting the timeline keeps them; the host saves them as
-  // editor metadata beside the project.
   const audioLayout = useMemo(() => createProAudioLayout(layout => request('studio/audio-layout', layout)), [request]);
   const assetPreview = useMemo(
     () =>
@@ -368,11 +354,7 @@ function StudioView({
   const autoFit = useRef(true),
     lastFit = useRef<string | undefined>(undefined);
   const fitCanvas = () => {
-    // The workspace reports the monitor's clear area (room for the floating
-    // controls); a standalone canvas keeps a small even margin.
     const padding = canvasSize.insets ?? 12;
-    // A responsive layout can briefly leave less room than the fit padding.
-    // Keep the last viewport until ResizeObserver reports usable bounds.
     try { viewportSafeArea(canvasSize, padding); } catch { return; }
     autoFit.current = true;
     const next = studioSession.dispatch({
@@ -438,7 +420,6 @@ function StudioView({
       setPlaying(false);
   }, [state.historyOperation?.kind]);
   const [error, setError] = useState("");
-  // A local host keeps shortcuts with the person's settings; a browser-only Studio sends none.
   const hostShortcuts=JSON.stringify(state.uiPreferences?.shortcuts??null);
   useEffect(()=>{
     const saved=state.uiPreferences?.shortcuts;
@@ -504,12 +485,9 @@ function StudioView({
     if (curveDraft && curveDraft.context !== keyframeEditContext)
       setCurveDraft(null);
   }, [keyframeEditContext, curveDraft]);
-  // `range` marks a clip move or trim, as opposed to a retime preview that changes the clock.
   const [timingDraft,setTimingDraft]=useState<{document:CompositionDocument;epoch:string;revision:number;move?:TimelineRangeMove;range?:boolean}|null>(null);
   const timingPreview=timingDraft?.epoch===editEpoch&&timingDraft.revision===state.document.revision?timingDraft.document:undefined;
   const timingMove=timingPreview?timingDraft?.move:undefined;
-  // Suspend measurements for whole-clip translations. Trims and mapped
-  // previews keep their existing layout/measurement cadence.
   const [timingSelectionSuspended,setTimingSelectionSuspended]=useState(false);
   useEffect(()=>setTimingDraft(null),[editEpoch,state.document.revision,time]);
   const [displayed, setDisplayed] = useState<DisplayedFrame>();
@@ -542,9 +520,6 @@ function StudioView({
     if (authoritative) {
       const savedRank = projectStateRank(authoritative);
       const order = savedRank.map((value, index) => value - rank[index]).find(value => value !== 0) ?? 0;
-      // The connection may have rejected this late response's same-version
-      // status fields. Display the accepted snapshot while leaving the original
-      // mutation receipt untouched for command-queue conflict detection.
       if (order >= 0) { next = authoritative; rank = savedRank; }
     }
     const difference =
@@ -625,10 +600,7 @@ function StudioView({
     return () => {
       mounted.current = false;
       sequence.current++;
-      // A reconnected effect must start fresh work instead of reusing a promise
-      // whose publication ticket was invalidated by this cleanup.
       inFlight.current.clear();
-      // StrictMode reconnects effects without recreating state. Only dispose on actual detach.
       queueMicrotask(() => {
         if (lifetime.current === epoch) { studioSession.dispose(); playback.dispose(); }
       });
@@ -641,8 +613,6 @@ function StudioView({
     if (!target) return;
     let cancelled = false, failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Retry only preparing a saved snapshot, never a document mutation. Host
-    // state may remain identical after a transient asset/build request fails.
     const apply = async () => {
       try {
         await publishRef.current(target);
@@ -1075,7 +1045,6 @@ function StudioView({
   },[proNavigation]);
   const sessionLocked =
     projectTransition || state.historyOperation?.kind === "restore" || projectSnapshot.connection !== 'connected';
-  // Authoring edits. Markers follow sessionLocked, so a read-only Studio keeps comments.
   const editingLocked = sessionLocked || !features.editing;
   const markersOn = markersEnabled(features);
   useEffect(() => { if (projectSnapshot.connection !== 'connected') setPlaying(false); }, [projectSnapshot.connection]);
@@ -1096,7 +1065,6 @@ function StudioView({
         studioSession.dispatch({type:"select",instances:[],keyframes:{keys:[]}});setError("");
       }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}})();
     };
-  // Deletion eligibility depends on saved structure and selection, not playback.
   const canRemoveSelection=useMemo(()=>{if(studioView.selection.markers.length)return true;if(studioView.selection.keys.length)return true;try{return deleteSelectedInstances(state.document,schema,studioView.selection.instances).length>0;}catch{return false;}},[state.document,schema,studioView.selection]);
   const clipboardAction=(action:'copy'|'cut'|'paste')=>{
     if(editingLocked)return;const current=studioSession.read();
@@ -1234,12 +1202,10 @@ function StudioView({
   const [aiMarkerActive,setAiMarkerActive]=useState(false);
   const [proMarking,setProMarking]=useState(false);
   const markerSketch=useMarkerSketch({compositionSize:state.document.settings,now:()=>studioSession.read().playback.time});
-  /** An unsaved sketch belongs to the frame it was drawn on: moving off that frame asks first, as leaving does. */
   const guardPlayhead=(operation:{type:string;time?:number},go:()=>void)=>{
     if(!sketchHoldsPlayhead(operation,markerSketch.dirty,markerSketch.startedAt)){go();return;}
     markerSketch.requestExit(()=>{markerSketch.reset(markerSketch.editingMarker?'pick':markerSketch.tool);go();});
   };
-  // Any other move of the playhead (marker or keyframe jumps, panels, the host) is caught here.
   const sketchRef=useRef(markerSketch);sketchRef.current=markerSketch;
   useEffect(()=>holdSketchFrame({subscribe:studioSession.subscribe,time:()=>studioSession.read().playback.time,seek:time=>studioSession.dispatch({type:'playback',operation:{type:'seek',time}})},{
     heldFrame:()=>sketchRef.current.heldFrame(),
@@ -1252,15 +1218,10 @@ function StudioView({
     if(!aiMarkerActive&&wasAiMarkerActive.current&&!markerSketch.editingMarker)markerSketch.reset('pick');
     wasAiMarkerActive.current=aiMarkerActive;
   },[aiMarkerActive,markerSketch.editingMarker]);
-  // A To Agent note being written: shown on the timeline at its moment until sent or
-  // dropped, as in Standard. A picked place's note is written on the picture; a moment
-  // chosen on a layer's row keeps that layer as its target. The layer under a picked
-  // point is remembered and offered as the target when the note is opened in Notes.
   const [agentDraft,setAgentDraft]=useState<PendingAnchor&{target?:MarkerLocation['target'];candidateTarget?:MarkerLocation['candidateTarget']}>();
   const [agentFocus,setAgentFocus]=useState(0);
   const markerNotes=useMarkerNotes({state,enabled:markersOn,captureFrames:!features.comments,draft:agentDraft,capture:captureMarkerFrame,command:body=>commands.mutate('markers',body),track:transport.track});
   const candidates=useRef(new Map<string,NonNullable<MarkerLocation['candidateTarget']>>());
-  // A marker clicked on the picture or the timeline opens in place, growing out of its plate.
   const [quick,setQuick]=useState<QuickEditAnchor&{n:number}>(),quickCount=useRef(0);
   const openMarkerPort=useRef<AiMarkerServices['open']>(()=>{});
   const openMarker=useRef<AiMarkerServices['open']>((...args)=>openMarkerPort.current(...args)).current;
@@ -1297,8 +1258,6 @@ function StudioView({
     }),()=>transport.flush());
     await audioLayout.flush();
   };
-  // Keep Pro's target binding, optimistic saves and conflict handling. The
-  // existing marker detail editor now lives in Notes instead of a pinned popover.
   useEffect(()=>{
     if(markerEditor?.view==='manager'||markerEditor?.id&&markerEditor.pinned!==false&&!timeMarkers.some(marker=>marker.id===markerEditor.id&&marker.intent?.kind==='pro-edit'))openNotesDock();
   },[markerEditor?.id,markerEditor?.view,markerEditor?.pinned]);
@@ -1315,7 +1274,6 @@ function StudioView({
       ...(point?{anchor:point}:{}),...(agentDraft?.target?{target:agentDraft.target}:{}),
       },attachments);
     if(agentDraft?.candidateTarget)candidates.current.set(id,agentDraft.candidateTarget);
-    // The local marker stays at its moment while the single save finishes.
     setAgentDraft(undefined);
     if(!isPro)setAiMarkerActive(false);
   };
@@ -1361,14 +1319,12 @@ function StudioView({
     if(!wasEditing)setAiMarkerActive(false);
   };
   const nextMarkerNumber=()=>Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...timeMarkers.map(item=>item.number??0))+1;
-  /** A place picked on the picture waits for its note there; it is saved with the note. */
   const pickPlace=(location:MarkerLocation&{anchor:{x:number;y:number}})=>{
     if(sessionLocked)return;
     markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);
     setAgentDraft({time:location.time??studioSession.read().playback.time,number:nextMarkerNumber(),color:creationColor,...location.anchor,
       ...(location.target?{target:location.target}:{}),...(location.candidateTarget?{candidateTarget:location.candidateTarget}:{})});});
   };
-  /** A moment chosen on the timeline: the playhead goes there and To Agent takes the note. */
   const beginDraft=(location:MarkerLocation&{time:number},anchor?:DOMRect)=>{
     if(sessionLocked)return;
     markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);setTime(location.time);
@@ -1378,7 +1334,6 @@ function StudioView({
   const aiMarkerPorts=useRef({setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch});
   aiMarkerPorts.current={setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch};
   const aiMarkerServices=useMemo<AiMarkerServices>(()=>({
-    // Without a request there is no marker sync with Agents.
     request:features.agent?request:undefined,
     markerAgentDecides:state.uiPreferences?.markerAgentDecides,setMarkerAgentDecides:async enabled=>{
       await request('studio/preferences',{markerAgentDecides:enabled});await project.refresh();
@@ -1392,8 +1347,6 @@ function StudioView({
         return Promise.resolve();
       }
       if(proMarking)return aiMarkerPorts.current.addMarker({...location,intent:{kind:'pro-edit' as const}},anchor);
-      // As in Standard, a place on the picture or a moment on the timeline waits for its
-      // note and is saved with it; a request about an object, with no moment, opens its card.
       if(!location.intent&&location.anchor){aiMarkerPorts.current.pickPlace({...location,anchor:location.anchor});return Promise.resolve();}
       if(!location.intent&&location.time!==undefined){aiMarkerPorts.current.beginDraft({...location,time:location.time},anchor);return Promise.resolve();}
       setAiMarkerActive(false);return aiMarkerPorts.current.addMarker(location,anchor);},
@@ -1500,9 +1453,6 @@ function StudioView({
           />) : <p className="studio-curve-empty">{text("选择关键帧以调整运动曲线")}</p>;
   const renderAudio=(instanceId:string,view:import('../components/timeline/TimelineRanges.js').TimelineGeometry)=>{
     const shift=timingMove?timelineWaveformShift(timingMove,instanceId):undefined;
-    // A timing gesture never recomputes a mapped envelope: a move translates the
-    // prepared one, and a trim keeps it under the changing clip edges until saved.
-    // Waveforms read straight from the source stay live; they are cheap to redraw.
     const held=shift===undefined&&timingPreview&&timingDraft?.range&&!canReadAudioSourceWaveform(timingPreview,schema,instanceId);
     return <AudioWaveform document={shift!==undefined?timingMove!.document:held?state.document:timingPreview ?? parameterPreview ?? curvePreview ?? state.document} schema={schema} instanceId={instanceId} resources={resources} composition={composition}
       view={shift?{...view,scroll:view.scroll-shift*view.pixelsPerSecond}:view} priority={timingPreview||parameterPreview||curvePreview?'interaction':'visible'}/>;
@@ -1631,7 +1581,6 @@ function StudioView({
             }}
           />
         )}
-        {/* nothing chosen yet: say where the properties come from instead of an empty panel */}
         {scope === "selection" && !studioView.selection.instances.length && inspectorInstanceIds(state.document.rootInstanceId, studioView.selection, scope).length === 0 && (
           <p className="studio-inspector-empty">{text("在画面或时间线上选中图层，这里会显示它的参数。")}</p>
         )}
@@ -2123,7 +2072,6 @@ function StudioView({
               )
             }
           </CanvasStage>
-          {/* Picking a place and writing its note happen over the picture, as in Standard. */}
           <MarkerSketchEditorOverlay sketch={markerSketch} active={aiMarkerActive||proMarking||Boolean(markerSketch.editingMarker)} compositionSize={state.document.settings} viewport={studioView.viewport} locked={sessionLocked||Boolean(markerCreation)||markerSketch.exitRequest}/>
           {aiMarkerActive&&markerSketch.tool==='pick'&&!markerSketch.editingMarker&&<PointingGuide/>}
           {agentDraft?.x!==undefined&&<PendingPoint key={`${agentDraft.x}:${agentDraft.y}:${agentDraft.time}`} viewport={studioView.viewport}
@@ -2404,7 +2352,6 @@ function StudioStartupView({
     </StudioChrome>
   );
 }
-/** Embeddable Studio. The caller owns project lifetime and the containing React root. */
 export const Studio = forwardRef<StudioHandle, StudioProps>(function Studio(props, ref) {
   const { project } = props;
   const root = useRef<HTMLDivElement>(null);

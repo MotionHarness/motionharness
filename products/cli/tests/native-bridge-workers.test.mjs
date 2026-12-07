@@ -23,8 +23,6 @@ async function fixture(t, bootstrap = '') {
   const root = await mkdtemp(join(temporary, 'workers-'));
   const packageRoot = join(root, 'package'), configured = join(root, 'default-workspace');
   const manifest = await completePackageFixture(packageRoot, 'worker-fixture');
-  // Fault injection is confined to this disposable package. Production has no
-  // test switches or alternate execution paths.
   const prelude = `if(process.argv[2]==='--worker') {\nconst mode=process.env.MH_TEST_BRIDGE_BOOTSTRAP;\nif(mode==='fail') throw new Error('fixture bootstrap failure');\nif(mode==='timeout') await new Promise(()=>{setInterval(()=>{},1000)});\nif(mode==='pause'){const fs=await import('node:fs');fs.writeFileSync(process.env.MH_TEST_BOOT_MARKER,JSON.stringify({workerPid:process.pid,supervisorPid:process.ppid}));while(!fs.existsSync(process.env.MH_TEST_BOOT_MARKER+'.release')) await new Promise(done=>setTimeout(done,25));}\n}\n`;
   const runner = join(packageRoot, 'dist/runner.mjs'), bytes = prelude + await readFile(runner, 'utf8');
   await writeFile(runner, bytes);
@@ -81,7 +79,6 @@ async function fixture(t, bootstrap = '') {
   }
   t.after(async () => {
     for (const child of children) child.kill('SIGTERM');
-    // Also find owned processes when a failure happened before the marker was read.
     const rows = spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n');
     for (const row of rows) {
       const match = row.trim().match(/^(\d+) (.+)$/);
@@ -139,20 +136,13 @@ for (const mode of ['fail', 'timeout']) test('bootstrap ' + mode + ' records fai
   await until(() => !alive(pids.workerPid) && !alive(pids.pid), 'resumed worker cleanup'); await f.idle();
 });
 
-// The worker has inherited the installation lease even before module startup.
-// Killing its supervisor in this window must never authorize maintenance while
-// that worker can still execute. The resumed task remains explicit.
 test('supervisor loss before readiness retains installation protection until the worker is gone', options, async t => {
   const f = await fixture(t, 'pause'), input = await f.prepare('pre-ready'), pending = f.start(input.args);
   const pids = await until(() => readFile(f.env.MH_TEST_BOOT_MARKER, 'utf8').then(JSON.parse).catch(() => null), 'worker bootstrap');
   for (const pid of Object.values(pids)) f.owned.add(pid);
   process.kill(pids.supervisorPid, 'SIGKILL');
-  // Hold bootstrap while every maintenance operation checks the inherited lease.
-  // A timed pause could expire between commands on a loaded machine.
   try { await f.busy(); } finally { await writeFile(f.env.MH_TEST_BOOT_MARKER + '.release', ''); }
   const result = await pending.result;
-  // No task body may escape supervisor loss, whether startup reports an error
-  // or managed shutdown raced with the readiness acknowledgement.
   await until(() => !alive(pids.workerPid), 'pre-ready worker cleanup');
   const catalog = JSON.parse(await readFile(join(input.workspace, 'catalog.json'), 'utf8'));
   assert.equal(Object.keys(catalog.jobs).length, 1); assert.equal(Object.keys(catalog.artifacts).length, 0);

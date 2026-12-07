@@ -1,4 +1,3 @@
-// Adapted from shadcn/ui (MIT). See SHADCN_PROVENANCE.md.
 "use client"
 
 import * as React from "react"

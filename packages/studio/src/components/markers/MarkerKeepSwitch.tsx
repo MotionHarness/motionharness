@@ -2,7 +2,6 @@ import {useStudioI18n} from '../../lib/i18n.js';
 import {MarkerOption} from './MarkerOption.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
 
-/** One per-request completion policy, shared by glass composers and solid panels. */
 export function MarkerKeepSwitch({checked,onChange,disabled=false,mixed=false,multiple=false,ordinary=true,telemetry='markers.keep'}:{
  checked:boolean;onChange(checked:boolean):void;disabled?:boolean;mixed?:boolean;multiple?:boolean;ordinary?:boolean;telemetry?:string;
 }){

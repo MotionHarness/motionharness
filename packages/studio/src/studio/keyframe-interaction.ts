@@ -9,7 +9,6 @@ export function keyframeSnapTargets(keys: readonly DisplayKeyframe[], selected: 
   ];
 }
 
-/** Snap the whole selection by one delta; never change the spacing between keys. */
 export function snapKeyframeDelta(requested: number, times: readonly number[], targets: readonly number[], pixelsPerSecond: number, duration: number, options: { bypass?: boolean; frames?: number } = {}): number {
   const min = -Math.min(...times), max = duration - Math.max(...times);
   let delta = Math.max(min, Math.min(max, requested));

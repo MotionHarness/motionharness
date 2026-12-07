@@ -54,7 +54,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const {theme,setTheme} = useStudioTheme();
   const locale = useSyncExternalStore(subscribeLocale,getLocale,getLocale);
   const copy:Copy = (zh,en) => locale==='en' ? en : zh;
-  // The language is the person's, shared with every Studio; this page switches at once.
   const changeLocale=(next:Locale)=>{setLocale(next);void request('preferences',{locale:next}).catch(()=>{});};
   const [routeSearch,setRouteSearch] = useState(()=>location.search);
   const routeQuery=new URLSearchParams(routeSearch);
@@ -174,7 +173,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const ids=[...new Set(state?.recent.flatMap(item=>item.template?.templateId?[item.template.templateId]:[])??[])];
     if(!ids.length)return;
     const controller=new AbortController();
-    // The project list is local. A late or failed update check never blocks it.
     void Promise.allSettled(ids.map(templateId=>client.template({templateId,signal:controller.signal})))
       .then(results=>{if(!controller.signal.aborted)setLatestVersions(Object.fromEntries(results.flatMap((result,index)=>
         result.status==='fulfilled'&&result.value.id===ids[index] ? [[ids[index],{versionId:result.value.versionId,versionNumber:result.value.versionNumber}]] : [])));});
@@ -214,7 +212,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const saveHandoff=(value:Handoff)=>{
     const clean=normalizeHandoff(value);
     handoffChanged.current=true;setHandoff(clean);writeStored(handoffKey(handoffId),clean);
-    // Serialize writes; an earlier selection cannot arrive after the latest.
     handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...clean})).catch(()=>{});
   };
   const accountClick=()=>{setAccountActionError('');setAccountOpen(true);};
@@ -233,7 +230,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
       local.searchParams.set('template',detail.templateId);
       if(detail.versionId)local.searchParams.set('version',detail.versionId);
     }else for(const key of ['purpose','category','styles','projectType','sort','featured','q']){
-      // catalog filters, as on the website's /templates/?purpose=…
       const value=url.searchParams.get(key);if(value)local.searchParams.set(key,value);
     }
     return local.href;
@@ -309,14 +305,12 @@ export function StudioHome({request}: {request:HomeRequest}) {
     }
   },[pendingTemplateImport,scope.accountId,scope.credentialId,tab,templateId,versionId]);
 
-  // Same pattern as the website: "<page> · MotionHarness".
   const pageTitle = activeNav === 'community' ? copy('模板社区','Template community')
     : activeNav === 'publish' ? copy('我的投稿','My submissions')
     : activeNav === 'cloud' ? copy('云端审阅','Cloud review')
     : copy('最近工程','Recent projects');
   useEffect(() => { document.title = `${pageTitle} · MotionHarness`; }, [pageTitle]);
   return <StudioChrome className="mh-home">
-    {/* Template pages draw the threads; cloud review is a workbench, on the grid. */}
     <PageBackground pattern={tab === 'cloud' ? 'grid' : 'threads'}/>
     <header className="home-top"><div className="home-top-inner">
       <button data-telemetry-id="studio.home.wordmark" type="button" className="home-wordmark" aria-label="MotionHarness Studio" onClick={()=>switchTab('home')}>
@@ -447,7 +441,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
   </StudioChrome>;
 }
 
-/** The project exists but could not open: hand the author the Agent instructions to finish the import. */
 function ImportRecoveryDialog({recovery,copy,locale,close}:{recovery:{directory:string;instructions:string;reason?:string};copy:Copy;locale:Locale;close():void}) {
   const [copied,setCopied] = useState<'idle'|'copied'|'failed'>('idle');
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);

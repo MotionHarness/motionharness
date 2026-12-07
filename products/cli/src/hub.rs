@@ -1,5 +1,3 @@
-//! Template community commands. They reuse the hub-scope credential saved by
-//! `mh auth login` and call the same `/v1/hub` routes as the website.
 use anyhow::{ensure, Context, Result};
 use clap::ArgMatches;
 use serde::Deserialize;
@@ -25,7 +23,6 @@ pub struct Failure {
     pub code: String,
     pub message: String,
     pub(crate) status: u16,
-    /// Command-specific recovery step, printed with the error.
     pub next: Option<String>,
 }
 impl std::fmt::Display for Failure {
@@ -344,7 +341,6 @@ pub(crate) fn package_local(
     Ok(archive)
 }
 
-/// Grant URLs are presigned capabilities; only send them over TLS, except for local development.
 fn upload_url(value: &str) -> Result<Url> {
     let url = Url::parse(value).map_err(|_| failure("invalid_response", "MotionHarness returned an invalid upload address.", 0))?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -372,7 +368,6 @@ pub(crate) fn upload(path: &Path, bytes: u64, grant: &UploadGrant) -> Result<()>
         file.metadata()?.len() == bytes,
         "The .vmg file changed during submission. Run the command again."
     );
-    // Credentials never cross into the object store; the grant itself is the authorization.
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout(Duration::from_secs(15 * 60))
@@ -506,8 +501,6 @@ fn submit(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     wait(hub, accepted)
 }
 
-/// This survives a missing response, including process termination. Explicitly
-/// changed package bytes or metadata address a different request.
 fn request_key(hub: &Hub, owner: &str, request: &Value, new_attempt: bool) -> Result<String> {
     let directory = crate::platform::settings_directory()?.join("hub-requests");
     crate::platform::private_directory(&directory)?;
@@ -542,7 +535,6 @@ pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str)
     ensure!(actual.0 == bytes && expected == actual.1, "The local upload archive changed");
     hub.check_credential()?;
     let created = hub.call("POST", "submissions", Some(request), Some(key)).map_err(|error| {
-        // Creation only reports not_found for a target template that is gone or owned by someone else.
         match error.downcast_ref::<Failure>() {
             Some(rejected) if rejected.code == "not_found" && request["templateId"].is_string() => failure(
                 "template_not_found",
@@ -553,7 +545,6 @@ pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str)
         }
     })?;
     let base = submission_path(created["id"].as_str().unwrap_or_default())?;
-    // An earlier attempt may have completed even when its response was lost.
     let current = hub.get(&base)?;
     if current["state"] != "uploading" { hub.check_credential()?; return Ok(current); }
     eprintln!("{}", json!({"status": "uploading", "submissionId": created["id"], "bytes": bytes}));
@@ -669,7 +660,6 @@ pub(crate) fn import_files(hub: &Hub, link: &str, destination: &Path) -> Result<
     let token=hub.token.as_deref().context("Sign in to MotionHarness before importing")?;
     let fields: Vec<_> = path.split('/').collect();
     let mut receipt=crate::host::archive::open_guarded(temp.path(),&directory,|staging,commit|{
-        // The origin is a project fact: it lives in mh.json so git and .vmg carry it.
         let config_path = if staging.join("mh.json").is_file() { staging.join("mh.json") } else { staging.join("vmg.json") };
         let mut config = crate::host::files::json(&config_path)?;
         config.as_object_mut().context("Invalid mh.json")?.insert("template".into(), json!({"templateId":fields[1],"versionId":fields[3],"link":link,"sha256":sha}));
@@ -930,21 +920,18 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     if let Some(purpose) = matches.get_one::<String>("purpose").filter(|s| !s.trim().is_empty()) {
         query.append_pair("purpose", purpose.trim());
     }
-    // Comma-separated styles match templates carrying any of them.
     if let Some(styles) = matches.get_one::<String>("styles").filter(|s| !s.trim().is_empty()) {
         query.append_pair("styles", styles.trim());
     }
     if matches.get_flag("featured") {
         query.append_pair("featured", "true");
     }
-    // Editors' picks plus what was popular in the last 30 days: a pool of templates already vetted by people.
     if matches.get_flag("recommended") {
         query.append_pair("recommended", "true");
     }
     if let Some(kind) = matches.get_one::<String>("project-type").filter(|s| !s.trim().is_empty()) {
         query.append_pair("projectType", kind.trim());
     }
-    // The pool is meant to be read most popular first, not newest first.
     if let Some(sort) = matches.get_one::<String>("sort").filter(|s| !s.trim().is_empty()) {
         query.append_pair("sort", sort.trim());
     } else if matches.get_flag("recommended") {

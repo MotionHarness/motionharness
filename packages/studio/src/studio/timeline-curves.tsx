@@ -16,7 +16,6 @@ function belongsTo(curve: ValueCurve, instanceId: string, owners: ReadonlyMap<st
   return false;
 }
 
-/** Checkboxes and legends share track identity, including effects and retiming. */
 export function timelineRowCurves(row: TimelineRow, curves: readonly ValueCurve[], owners: ReadonlyMap<string, string>) {
   const tracks = row.property ? new Set(row.markers.flatMap(marker => marker.members.map(keyframeTrackIdentity))) : undefined;
   return curves.filter(curve => tracks
@@ -24,7 +23,6 @@ export function timelineRowCurves(row: TimelineRow, curves: readonly ValueCurve[
     : row.group ? belongsTo(curve, row.instanceId, owners) : curve.instanceId === row.instanceId);
 }
 
-/** Curve visibility belongs to the timeline, independent of its right-hand view. */
 export function useTimelineCurves({ document, schema, active, contextKey, search, hidden, owners, selectedInstances, selectedKeys, locked }: {
   document: CompositionDocument; schema: CompositionSchema; active: boolean; contextKey?: string;
   search: LayerSearch; hidden: readonly string[]; owners: ReadonlyMap<string, string>;

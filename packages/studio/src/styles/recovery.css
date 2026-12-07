@@ -1,6 +1,3 @@
-/* Standalone Studio startup shell and native offline recovery page.
-   Both share one graphite architectural aesthetic, corner-framed card,
-   status header, actionable steps, and monospace diagnostics disclosure. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-project-startup{
   box-sizing:border-box;
@@ -201,7 +198,6 @@
  }
 }
 
-/* The native entry can recover a project even when it cannot load the editor bundle. */
 @scope ([data-studio-chrome]) {
  .studio-reconnect-card{
   display:grid;
@@ -397,7 +393,6 @@
  .studio-reconnect-card[data-state="loading"] .studio-reconnect-dot{animation:none}
 }
 
-/* An isolated template stopped answering: dim the picture and offer a restart on glass. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-work-runtime-unresponsive{
   position:absolute;

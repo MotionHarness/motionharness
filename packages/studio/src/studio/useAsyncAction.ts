@@ -1,6 +1,5 @@
 import {useState} from 'react';
 
-/** execute preserves rejection for value editors; run handles button actions. */
 export function useAsyncAction() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -12,7 +11,7 @@ export function useAsyncAction() {
     finally { setBusy(false); }
   };
   const run = async (action:()=>Promise<unknown>):Promise<void> => {
-    try { await execute(action); } catch { /* Error is displayed by the caller. */ }
+    try { await execute(action); } catch { }
   };
   return {busy,error,setError,execute,run};
 }

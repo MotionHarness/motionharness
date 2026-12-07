@@ -6,8 +6,6 @@ import { assert, BridgeError } from './core/errors.js';
 
 const systemPluginRoot = '/Library/OFX/Plugins';
 
-/** Only directory preparation is privileged; the existing installer still owns
- * conflict checks, file publication, rollback and activation as the normal user. */
 export async function prepareOfxPermissions(componentRoot: string, pluginRoot: string, directories: string[]) {
   let writable = true;
   for (const directory of new Set(directories)) {
@@ -23,7 +21,6 @@ export async function prepareOfxPermissions(componentRoot: string, pluginRoot: s
       assert(parent !== current, 'INSTALL_CONFLICT', '找不到 OFX 安装目录的父目录。');
       current = parent;
     }
-    // Refuse symlink ancestors even when the leaf is already writable.
     for (let ancestor = dirname(current); ancestor !== dirname(ancestor); ancestor = dirname(ancestor)) {
       const info = await lstat(ancestor);
       assert(info.isDirectory() && !info.isSymbolicLink(), 'INSTALL_CONFLICT', 'OFX 安装路径包含符号链接。', { path: ancestor });
@@ -39,8 +36,6 @@ export async function prepareOfxPermissions(componentRoot: string, pluginRoot: s
   const info = await lstat(helper);
   assert(info.isFile() && !info.isSymbolicLink(), 'INSTALL_CONFLICT', 'OFX 权限助手必须是经过组件校验的普通可执行文件。');
   await access(helper, constants.X_OK);
-  // AppleScript only presents the OS authorization dialog. Shell arguments are
-  // quoted independently; no user command or configurable target is elevated.
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   const command = [helper, '--prepare-ofx', String(uid), String(gid)].map(quote).join(' ');
   const script = `with timeout of 90 seconds\n do shell script ${JSON.stringify(command)} with administrator privileges\nend timeout`;

@@ -123,7 +123,6 @@ it('right-click speed annotations retain the menu time while the annotation tool
  expect(api.add).toHaveBeenCalledExactlyOnceWith({time:1,target:{kind:'timing',instanceId,channel:'time-remap'}},expect.anything());expect(commit).not.toHaveBeenCalled();
 });
 
-
 it('the Pro timeline shows timed layer annotations on both the ruler and their own row',async()=>{
  const {document,schema,instanceId}=layerFixture();
  const session={read:()=>({selection:{instances:[],keys:[],markers:[]},playback:{time:0}}),dispatch:vi.fn()} as any;

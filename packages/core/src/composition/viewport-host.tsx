@@ -21,11 +21,9 @@ export interface CompositionViewportProps {
   draft: boolean;
   requestId?: number;
   target?: { width: number; height: number };
-  /** Preview drawing density; logical viewport and editing coordinates stay unchanged. Explicit output targets take precedence. */
   drawingPixelRatio?: number;
   transparent?: boolean;
   doubleBuffered?: boolean;
-  /** Relay author-viewport input to editing tools. Read-only hosts opt out. */
   interactive?: boolean;
   ready(receipt: DisplayedFrame): void;
   failed(message: string): void;
@@ -58,8 +56,6 @@ export interface ViewportWindow extends Window {
   __mhFrameFailed?(message: string): void;
 }
 
-/** The browsing context owns authored CSS and JavaScript viewport semantics.
- * Output density is passed separately; resizing the Studio never resizes it. */
 export function CompositionViewport(props: CompositionViewportProps) {
   if (props.target && ![props.target.width, props.target.height].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('Render target dimensions must be positive integers');
   if (props.drawingPixelRatio !== undefined && (!Number.isFinite(props.drawingPixelRatio) || props.drawingPixelRatio <= 0)) throw new Error('Drawing pixel ratio must be positive');

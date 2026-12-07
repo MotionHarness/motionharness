@@ -1,4 +1,3 @@
-/** Ballistic motion is evaluated by time, independent of rendering frame rate. */
 const LOGO_DURATION = 2;
 export const WELCOME_DURATION = 2.82;
 const BALL_X_OFFSET = 9;
@@ -37,14 +36,12 @@ function physicsFrame(time: number) {
 }
 function ballFrame(time: number) {
   if (time <= PHYSICS_DURATION) return physicsFrame(time);
-  // At the third apex, alignment and logo shrink start together.
   const start = physicsFrame(PHYSICS_DURATION);
   const duration = TRAVEL_DURATION - PHYSICS_DURATION;
   const p = clamp((time - PHYSICS_DURATION) / duration), blend = smooth(p);
   const tangent = p * (1 - p) ** 2 * horizontalVelocity * duration;
   return { x: start.x + (240.8 - start.x) * (3 * p * p - 2 * p ** 3) + tangent, y: start.y + (48.5 - start.y) * blend };
 }
-/** Area-preserving contact deformation; evaluated from time, never integrated. */
 function ballDeformation(time: number) {
   const knots = [-.025, 0, .05, .11, .18];
   const values = [0, -.27, 0, .12, 0];
@@ -67,7 +64,6 @@ export function welcomeMarkFrame(time: number) {
   return {
     radius: 20 + (27.5 - 20) * settle,
     deformation: ballDeformation(t),
-    // Visual translation only: leave the trajectory and its clock unchanged.
     offsetX: BALL_X_OFFSET * (1 - smooth((t - PHYSICS_DURATION) / (TRAVEL_DURATION - PHYSICS_DURATION))),
     x, y,
     strokeReveal,
@@ -84,8 +80,6 @@ export function welcomeWordmarkFrame(time: number) {
   };
 }
 
-// Grow a round reveal along each official path. A little overdraw at the end
-// leaves the brand's original edges intact, including antialiasing.
 const strokeGeometry = [
   { from: [45.1, 132.1], to: [82.2, 39.5], radius: 20.6 },
   { from: [100.7, 133.9], to: [129.8, 52.1], radius: 19.5 },

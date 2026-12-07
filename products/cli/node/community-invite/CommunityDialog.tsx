@@ -66,7 +66,6 @@ export function CommunityDialog({open,close,configUrl='',websiteUrl='',returnFoc
  },[open,serviceUrl,attempt]);
  useEffect(()=>{
   if(!open||config===null)return;
-  // Schedule from the time used to render the current QR; it may have expired since render.
   const next=nextCommunityExpiry(config,now);
   if(next===null)return;
   const timer=setTimeout(()=>setNow(Date.now()),Math.min(Math.max(next-Date.now(),0),TIMER_CAP));

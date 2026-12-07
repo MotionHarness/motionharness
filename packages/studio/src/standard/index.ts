@@ -39,17 +39,12 @@ export {createDirectStandardRuntime} from './runtime-direct.js';
 export {createIsolatedStandardRuntime,standardRuntimePage} from './runtime-isolated.js';
 export type {StandardStudioUrls} from './dialogs.js';
 
-/** An embedding host for Standard Studio (for example the web template Studio). */
 export interface StandardStudioOptions {
-  /** Element the workspace renders into. */
   root:HTMLElement;
-  /** The authoritative project (local HTTP host or `createBrowserProjectSession`). */
   project:ProjectSession<any,any>;
-  /** The only access to the template's code. */
   runtime:StandardWorkRuntime;
   clientId:string;
   urls:StandardStudioUrls;
-  /** Optional editing capabilities. Omitted flags are enabled. */
   features?:Partial<StudioFeatures>;
   notice?:string;
   hostActions?:ReactNode;
@@ -66,7 +61,6 @@ type Local={
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,className?:string){const node=document.createElement(tag);if(className)node.className=className;return node;}
 
-/** Local CLI entry: the page's project host, direct runtime and full feature set. */
 export async function mountStandardStudio(options:{config:StandardConfig;buildId:string;topbarActions?:Local['renderTopbarActions']}&Pick<StandardStudioOptions,'features'|'notice'>,renderHostActions?:Local['renderHostActions'],createPublisher?:Local['createPublisher'],createCloudReviewer?:Local['createCloudReviewer']){
   initializeBrowserI18n();
   const meta=(name:string)=>document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
@@ -96,7 +90,6 @@ export async function mountStandardStudio(options:{config:StandardConfig;buildId
   addEventListener('pagehide',()=>studio.dispose(),{once:true});
 }
 
-/** Mount Standard Studio for an embedding host. The host owns the project session's lifetime. */
 export function mountStandardWorkStudio(options:StandardStudioOptions):{dispose():void} {
   initializeBrowserI18n();
   return start(options);
@@ -112,12 +105,12 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   type ViewState=Partial<StandardViewState>&{time?:number};
   let restored:ViewState|undefined;
   if(local){
-    try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{/* Optional view state. */}
+    try{const value=sessionStorage.getItem(restoreKey);if(value)restored=JSON.parse(value);sessionStorage.removeItem(restoreKey);}catch{}
     if(location.hash.startsWith('#mh-resume=')&&location.hash.length<512*1024){
       try{
         const view=JSON.parse(decodeURIComponent(location.hash.slice('#mh-resume='.length))) as {playback?:{time?:number};standardView?:StandardViewState}|null;
         restored={...view?.standardView,time:view?.playback?.time};
-      }catch{/* A malformed resume fragment cannot change project data. */}
+      }catch{}
       history.replaceState(null,'',location.pathname+location.search);
     }
   }
@@ -146,8 +139,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const css=el('style');css.textContent=uiStyle+'\n'+studioStyle+'\n'+standardWorkspaceStyle;document.head.append(css);
   const area=el('section','standard-monitor'),stage=el('div','standard-stage');
   area.tabIndex=0;let viewGestures:ReturnType<typeof createViewportGestures>|undefined;
-  // The monitor's clear area, laid out by the stylesheet's insets (floating controls,
-  // the side panel); measuring it refits the picture whenever any of those change.
   const clear=el('div','standard-clear-area');clear.setAttribute('aria-hidden','true');
   stage.dataset.testid='composition-stage';area.append(clear,stage);
   let zoom=Number.isFinite(restored?.zoom)?Math.max(.5,Math.min(2.5,restored!.zoom!)):1,hand=false;
@@ -172,13 +163,11 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
         if(!manual||!await workspace?.confirmDiscardInput())throw error;
         await workspace?.prepareProjectReopen({discardDraft:true});
       }
-      try{sessionStorage.setItem(restoreKey,JSON.stringify({time,zoom,pan,monitorMuted}));}catch{/* Optional view restoration. */}
+      try{sessionStorage.setItem(restoreKey,JSON.stringify({time,zoom,pan,monitorMuted}));}catch{}
     },
     reload:()=>location.replace(stableEntry+'/'+location.search+location.hash),
   }):undefined;
   const unsubscribeRecovery=recovery?.subscribe(updateWorkspace);
-  // The monitor runs to the board's edges; the fitted picture sits in the clear area
-  // the floating controls, gate marks and guide annotations leave (shared with Pro).
   const safe=()=>clear.offsetWidth>0&&clear.offsetHeight>0?{x:clear.offsetLeft,y:clear.offsetTop,width:clear.offsetWidth,height:clear.offsetHeight}:{x:0,y:0,width:Math.max(1,area.clientWidth),height:Math.max(1,area.clientHeight)};
   const fitScale=()=>{if(!shown)return 1;const {width,height}=shown.document.settings,box=safe();return Math.max(.01,Math.min(box.width/width,box.height/height));};
   const readViewport=()=>{
@@ -213,8 +202,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     if(!activePreview||activePreview.failed||environmentChanged){
       clearPreview();
       const candidateLayer=el('div','standard-scene-layer');
-      // Cross-site hidden frames can defer Image.decode() indefinitely. Keep
-      // the replacement laid out and transparent until its first complete frame.
       candidateLayer.style.opacity='0';stage.append(candidateLayer);
       let candidate:Preview;
       const renderer=runtime.createPreview(candidateLayer,state,{
@@ -236,13 +223,9 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
           candidate.failed=true;
           emitStudioTelemetry(main,'preview.runtime_failed',{error_code:'preview_error',error_stage:'frame'});
           const resume=playback.read().view.playing||resumeAfterPreview;pause();
-          // Project recovery owns a lost host/session. Reloading the same dead
-          // preview URL cannot repair it or consume the renderer's retry budget.
           if(project.getSnapshot().connection==='disconnected'){
             delete main.dataset.previewRecovering;updateReceipt();return;
           }
-          // One automatic replacement per explicit play/seek or environment
-          // change. Clock ticks and successful frames must not create a retry loop.
           if(!previewRetried){
             recoveryStarted=performance.now();emitStudioTelemetry(main,'preview.recovery_started');
             previewRetried=true;resumeAfterPreview=resume;
@@ -262,8 +245,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     }
     activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision, ...(nativeVideoExperiment ? {nativeVideoPlaying} : {})});
   };
-  // Reinitialize only the preview's compositor when the display changes. A normal
-  // window resize keeps its renderer; a missed move is also caught on the next target.
   let resolution:MediaQueryList|undefined;
   const displayChanged=()=>{
     resolution?.removeEventListener('change',displayChanged);
@@ -311,7 +292,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const cancelPoint=()=>markerPicker?.cancel();
   const blurPoint=(event:Event)=>{if(blurLeftPage(event))cancelPoint();};
   if(markerPicker){
-    // Outside pointing, a click on the picture or around it clears the marker selection.
     area.addEventListener('click',event=>{if(pointMode||isCanvasOverlay(event.target))return;workspace?.clearSelection();});
     let skipMarkerClick=false,pointVersion='';
     const pointAt=(event:PointerEvent)=>{const rect=stage.getBoundingClientRect();return {x:Math.max(0,Math.min(shown!.document.settings.width,(event.clientX-rect.left)*shown!.document.settings.width/rect.width)),y:Math.max(0,Math.min(shown!.document.settings.height,(event.clientY-rect.top)*shown!.document.settings.height/rect.height))};};
@@ -360,8 +340,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       if(changed){
         pause();previewRetried=false;setPreviewError('');delete main.dataset.previewError;seekVersion++;playback.dispatch({type:'configure',duration:state.document.settings.duration});
         if(retain){
-          // This complete frame has identical visual inputs. Advance only its
-          // document receipt, fencing any late work from the previous revision.
           activePreview!.renderer.invalidate(seekVersion);shown=state;
           displayed.current={buildId:state.buildId,generation:state.generation,revision:state.document.revision,time:displayedTime,draft:false};
           fit();updateReceipt();
@@ -390,8 +368,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   viewGestures=createViewportGestures(area,{
     read:()=>({viewport:readViewport(),enabled:!closed&&Boolean(shown)&&!locked(),hand:hand||spacePan,limits:viewLimits()}),
     change:changeViewport,cancelEdit:()=>{},ownsKeyboard:event=>main.contains(event.target as Node),
-    // The Standard monitor holds no author DOM (its frames are cross-origin), so
-    // gestures query Studio's own page.
     scene:domWorkScene,
   });
   area.addEventListener('pointerdown',event=>{if(!pointMode||event.button===1||spacePan||hand)viewGestures!.pointerDown(event);});
@@ -401,7 +377,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   area.addEventListener('lostpointercapture',()=>viewGestures!.cancel());
   const sourceAction=async(path:string,body:Record<string,unknown>)=>{pause();await project.transport.flush();await call(path,{...preconditions(),...body});await project.refresh();};
   const exports=features.export?deferExportTask({request:call,transport:project.transport,read:()=>state,refresh:()=>project.refresh() as Promise<typeof state>,owner:client,artifactUrl:host.urls.exportArtifact}):undefined;
-  // The built scene's audio tracks (resolved sources), shared by playback and the waveform.
   const audioTracks=()=>runtime.audioSources(state.generation).then(sources=>resolveStandardAudioTracks(state.document.audio as Parameters<typeof resolveStandardAudioTracks>[0],sources));
   const loadAudio=async()=>{
     if(monitorMuted||!state.document.audio.length)return;
@@ -459,7 +434,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     playbackMode:value=>{
       if(locked())return;
       playbackMode=value;
-      try{localStorage.setItem(framePlaybackPreference,String(value==='sequential'));}catch{/* Keep the session mode when storage is unavailable. */}
+      try{localStorage.setItem(framePlaybackPreference,String(value==='sequential'));}catch{}
       if(syncNativeVideo())requestFrame();
       updateWorkspace();
     },
@@ -495,7 +470,6 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   return {dispose(){
     if(closed)return;
     closed=true;local?.stopTelemetry();viewGestures?.dispose();recovery?.dispose();unsubscribeRecovery?.();cancelPoint();removeEventListener('blur',blurPoint);removeEventListener('keydown',onSpaceDown,true);removeEventListener('keyup',onSpaceUp,true);removeEventListener('blur',onSpaceBlur);removeEventListener('keydown',keydown);removeEventListener('resize',displayChanged);resolution?.removeEventListener('change',displayChanged);pause();audioCancellation.abort();detachView();unsubscribeProject();unsubscribePlayback();
-    // The local page owns its session; an embedding host keeps its own.
     if(local)project.dispose();
     workspace?.dispose();playback.dispose();void player.dispose();resize.disconnect();css.remove();retire(activePreview);activePreview=undefined;
   }};

@@ -22,7 +22,6 @@ test('native packages interoperate with the existing format and reject unsafe pa
   const files=[...packed.files].filter(([path])=>path!=='manifest.json').map(([path,bytes])=>({path,bytes}));
   const legacy=await createCompositionPackage(files,'unverified');const legacyFile=join(f.root,'legacy.vmg');await writeFile(legacyFile,legacy.bytes);
   const legacyOpened=join(f.root,'legacy-opened');await f.run("unpack", legacyFile, legacyOpened);assert.deepEqual(JSON.parse(await readFile(join(legacyOpened,'document.json'),'utf8')),state.document);
-  // Pre-rename export: config stored as work/vmg.json with the legacy format marker.
   const renamed=files.map(({path,bytes})=>path==='work/mh.json'?{path:'work/vmg.json',bytes:new TextEncoder().encode(JSON.stringify({version:2,entry:JSON.parse(new TextDecoder().decode(bytes)).entry}))}:{path,bytes});
   const encoder=new TextEncoder();
   const renamedManifest={format:'vmg-react-project',version:1,workState:'unverified',files:renamed.map(({path,bytes})=>({path,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}))};

@@ -13,7 +13,6 @@ pub(super) async fn forget() {
     *HEVC.lock().await = None;
 }
 
-/// Shared with doctor, which reports this case as a sandbox limit.
 pub const SANDBOX_BLOCKED: &str = "inside this agent sandbox, which blocks the system video encoder";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,8 +32,6 @@ fn candidates(hevc: bool, os: &str, listing: &str) -> Vec<Mp4Encoder> {
         _ => &["nvenc"],
     };
     let mut options: Vec<_> = hardware.iter().map(|suffix| Mp4Encoder::new(&format!("{codec}_{suffix}"), false)).collect();
-    // Bundled GPL builds include libx264 and libx265 as software fallbacks;
-    // keep system software encoders and libkvazaar for external FFmpeg builds.
     options.push(Mp4Encoder::new(if hevc { "libx265" } else { "libx264" }, true));
     if os == "macos" { options.push(Mp4Encoder::new(&format!("{codec}_videotoolbox"), true)); }
     if os == "windows" { options.push(Mp4Encoder::new(&format!("{codec}_mf"), true)); }
@@ -43,9 +40,6 @@ fn candidates(hevc: bool, os: &str, listing: &str) -> Vec<Mp4Encoder> {
     options
 }
 
-/// A listed codec is not proof that its device or software implementation works.
-/// Keep every successful candidate, so an actual-size/session failure can retry
-/// the same snapshot without assuming that libx264/libx265 were distributed.
 pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken) -> anyhow::Result<Vec<Mp4Encoder>> {
     let mut cache = (if hevc { &HEVC } else { &H264 }).lock().await;
     let executable = ffmpeg()?;
@@ -73,8 +67,6 @@ pub async fn mp4_encoders(hevc: bool, scratch: &Path, cancel: &CancellationToken
         }
         if cancel.is_cancelled() { anyhow::bail!("Export cancelled"); }
     }
-    // One working encoder is enough. A hardware encoder may hang on some
-    // drivers, so only an empty result caused by a timeout stays unknown.
     if usable.is_empty() && timed_out { return Err(anyhow::Error::new(process::TimedOut).context(format!("FFmpeg did not finish checking its {label} encoders in time; the computer may be busy, try the export again"))); }
     if usable.is_empty() && crate::sandbox::detect().confined == Some(true) {
         anyhow::bail!("FFmpeg has no working {label} encoder {SANDBOX_BLOCKED}; run `mh doctor` to see what to ask the user");

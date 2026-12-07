@@ -20,8 +20,6 @@ export type MarkerAttachmentDraft={
 export const markerAttachmentIdentity=(items:readonly {reference:MarkerAttachment}[])=>JSON.stringify(items.map(({reference})=>[reference.$asset,reference.kind,reference.name]));
 export const savedMarkerAttachments=(references:readonly MarkerAttachment[]=[])=>references.map(reference=>({reference}));
 
-/** Captured project frames for new time markers, rendered by the host at the
- * displayed source version. Width is the composition width for anchor scaling. */
 export type MarkerFrameCapture=(time:number,signal:AbortSignal)=>Promise<{image:Blob;width:number}>;
 type ProjectRequest=(path:string,body?:unknown,options?:{signal?:AbortSignal})=>Promise<unknown>;
 export const markerFrameCapture=(request:ProjectRequest,read:()=>{buildId:string;width:number;revision?:number}):MarkerFrameCapture=>async(time,signal)=>{
@@ -36,7 +34,6 @@ export const markerFrameCapture=(request:ProjectRequest,read:()=>{buildId:string
  }catch(error){emitStudioTelemetry(typeof document==='undefined'?null:document,'marker.capture_failed',{duration_ms:Math.round(performance.now()-started),error_code:signal.aborted?'cancelled':'preview_error'});throw error;}
 };
 
-/** Input-row notes use the same optional marked frame as the detail editor. */
 export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string,sketch?:MarkerSketch):Promise<MarkerAttachmentDraft|undefined>{
  try{
   const {image,width}=await capture(time,AbortSignal.any([AbortSignal.timeout(markerCaptureTimeoutMs),...(signal?[signal]:[])]));
@@ -47,8 +44,6 @@ export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:nu
  }catch{return undefined;}
 }
 
-/** Hidden frame context the Agent can read instead of previewing.
- * Points use a ring; regions use their colored rectangle; sketches draw all vector items. */
 export async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color}:{time:number;anchor?:MarkerAnchor;sketch?:MarkerSketch;width:number;color?:string}):Promise<File>{
  const bitmap=await createImageBitmap(image);
  try{
@@ -64,12 +59,11 @@ export async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color
  }finally{bitmap.close();}
 }
 
-/** Files are stored as-is. Image decoding only prepares an optional preview. */
 export async function prepareMarkerAttachment(file:File):Promise<MarkerAttachmentDraft>{
  if(file.size>markerAttachmentLimits.bytes)throw new Error('每个附件不能超过 10 MiB。');
  const base64=await fileBase64(file),bytes=Uint8Array.from(atob(base64),value=>value.charCodeAt(0));
  let kind:MarkerAttachment['kind']='file',mime='application/octet-stream';
- try{({kind,mime}=identifyCompositionAsset(bytes));}catch{/* Unrecognized files need no decoding. */}
+ try{({kind,mime}=identifyCompositionAsset(bytes));}catch{}
  const hash=await sha256Hex(bytes);
  const reference:MarkerAttachment={$asset:hash,kind,name:file.name||'attachment'};
  const draft:MarkerAttachmentDraft={reference,bytes:file.size,upload:{reference,base64}};

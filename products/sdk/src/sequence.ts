@@ -4,8 +4,6 @@ export interface SequenceTiming { duration: number; spacing?: 'fixed' | 'fit'; s
 export function validateSequenceTiming(timing: SequenceTiming): void {
   if (!timing || !Number.isFinite(timing.duration) || timing.duration <= 0 || !Number.isFinite(timing.stagger ?? 0) || (timing.stagger ?? 0) < 0 || !isParameterEasing(timing.easing ?? 'linear') || timing.spacing !== undefined && !['fixed','fit'].includes(timing.spacing)) throw new Error('Invalid sequence timing');
 }
-/** Fixed spacing preserves item duration and stagger, extending total duration.
- * Fit spacing uses duration as the total and requires a positive item window. */
 export function sequenceItemProgress(progress: number, index: number, count: number, timing: SequenceTiming): number {
   validateSequenceTiming(timing);
   if (!Number.isFinite(progress) || !Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count) throw new Error('Invalid sequence progress or item index');

@@ -46,14 +46,14 @@ export function StudioThemeProvider({children,initialTheme,theme:controlled,onTh
  const root=useStudioScope()?.root;
  const [local,setLocal]=useState<StudioTheme>(()=>{
   if(initialTheme)return initialTheme;
-  if(controlled===undefined&&persist)try{return localStorage.getItem(studioThemeKey)==='light'?'light':defaultStudioTheme;}catch{/* Storage is optional. */}
+  if(controlled===undefined&&persist)try{return localStorage.getItem(studioThemeKey)==='light'?'light':defaultStudioTheme;}catch{}
   return defaultStudioTheme;
  });
  const theme=controlled??local;
  const setTheme=useCallback<ChangeTheme>(next=>{
   if(controlled===undefined){
    setLocal(next);
-   if(persist)try{localStorage.setItem(studioThemeKey,next);}catch{/* The in-memory choice still applies. */}
+   if(persist)try{localStorage.setItem(studioThemeKey,next);}catch{}
   }
   return onThemeChange?.(next);
  },[controlled,persist,onThemeChange]);
@@ -65,13 +65,11 @@ export function StudioThemeProvider({children,initialTheme,theme:controlled,onTh
   const node=parent.ownerDocument.createElement('div');node.dataset.studioPortal='';
   parent.append(node);setPortal(node);return()=>{node.remove();releaseFocusModality();};
  },[root]);
- // Recolour the existing portal so open dialogs retain their focus and contents.
  useLayoutEffect(()=>{
   if(portal)for(const [key,value] of Object.entries(chromeAttributes(theme)))portal.setAttribute(key,value);
  },[portal,theme]);
  return <ThemeContext.Provider value={value}><UiProvider theme={theme} labels={{close:text('关闭')}} portalContainer={portal}>{children}</UiProvider></ThemeContext.Provider>;
 }
-/** Attach chrome only to UI surfaces, never around the authored composition. */
 export function StudioChrome({children,...props}:HTMLAttributes<HTMLDivElement>){
  return <div {...props} {...chromeAttributes(useStudioTheme().theme)}>{children}</div>;
 }

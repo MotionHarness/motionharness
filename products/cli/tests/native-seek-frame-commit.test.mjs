@@ -62,8 +62,6 @@ test('Studio controls wait for the addressed view to load a prepared source upda
     const api=new URL(`${session.url}${session.api}/state`);
     const readState=async()=>{const response=await fetch(api);assert.equal(response.ok,true,`${response.status} while reading ${api}`);return response.json();};
     const first=await readState();
-    // A delayed read must not consume the 15-second interactive view lease or
-    // prevent independent pause/seek acknowledgements on the unchanged source.
     let releaseSlowRead,seenSlowRead;
     const slowGate=new Promise(resolve=>releaseSlowRead=resolve),slowRequested=new Promise(resolve=>seenSlowRead=resolve);
     const slowMatch=url=>url.pathname.endsWith('/api/state');
@@ -78,9 +76,6 @@ test('Studio controls wait for the addressed view to load a prepared source upda
       assert.equal((await f.run('studio','pause','--client',active.clientId,'--project',project)).state.playback.playing,false);
       assert.equal((await f.run('studio','seek','.125','--client',active.clientId,'--project',project)).state.preview.displayed.time,.125);
     }finally{releaseSlowRead();await page.unroute(slowMatch,slowRoute);}
-    // A valid asynchronous module keeps the old build visible while the CLI
-    // request starts. The CLI must not inject that old build as a condition,
-    // and the interactive host must await the same module as trial preparation.
     await writeFile(file,source.replace("'red'","'blue'")+"\nawait new Promise(resolve=>setTimeout(resolve,800));\n");
     const immediate=await f.run('studio','seek','0.25','--project',project);
     assert.notEqual(immediate.state.buildId,first.buildId);
@@ -98,8 +93,6 @@ test('Studio controls wait for the addressed view to load a prepared source upda
     const prepared=await f.until(async()=>{const value=await readState();return value.sourceCurrent&&value.buildId!==original.buildId?value:null;},'updated source prepared while interactive view is delayed');
     let settled=false;const seek=f.run('studio','seek','0.75','--project',project).finally(()=>settled=true);void seek.catch(()=>{});
     try{
-      // Reading the pending view confirms it is still old; the new host keeps
-      // this one control waiting instead of making the author issue it again.
       await f.until(async()=>{const value=await f.run('studio','sessions','--project',project);return value.sessions.some(view=>view.purpose==='interactive'&&view.state.buildId===original.buildId);},'view remains on old work');
       assert.equal(settled,false);
       held=false;release();const receipt=await seek;

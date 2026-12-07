@@ -34,8 +34,6 @@ export function GeometryControls({
   const [pending, setPending] = useState(false),
     [error, setError] = useState("");
   const pendingRef = useRef(false);
-  // All numeric axes write the same composite value. Lock siblings until the
-  // acknowledged value arrives instead of queuing snapshots of stale props.
   const commit = async (work: () => Promise<void>) => {
     if (pendingRef.current || props.disabled)
       throw new Error("请等待当前修改完成");

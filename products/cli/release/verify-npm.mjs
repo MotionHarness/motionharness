@@ -76,7 +76,6 @@ try {
   assert.equal((await run(executable, ['--version'])).trim(), `mh ${manifest.version}`);
   await run(executable, ['--help']);
   await assert.rejects(lstat(env.MH_CACHE_DIR), { code: 'ENOENT' });
-  // A separate prefix/PATH/cache prevents npx from reusing the global installation.
   const npxEnv = { ...env, PATH: process.env.PATH, npm_config_prefix: join(output, 'npx-prefix'), npm_config_cache: join(output, 'npx-cache'), npm_config_ignore_scripts: 'true' };
   await run('npx', ['--yes', `@motionharness/cli@${manifest.version}`, '--help'], { env: npxEnv });
   assert.equal((await run('npx', ['--yes', `@motionharness/cli@${manifest.version}`, '--version'], { env: npxEnv })).trim(), `mh ${manifest.version}`);
@@ -109,7 +108,6 @@ try {
   assert.equal(new URL(second.urls[0]).origin, new URL(ready.urls[0]).origin);
   assert.notEqual(second.sessionId, ready.sessionId);
   await run(executable, ["close", ready.directory]);
-  // The stable project entry can still serve the page for reopening it.
   assert.equal((await fetch(ready.sessionUrl)).status, 404);
   assert((await fetch(second.urls[0])).ok, 'closing one project preserves the other');
   const pids = [status.pid, ...await descendants(status.pid)];

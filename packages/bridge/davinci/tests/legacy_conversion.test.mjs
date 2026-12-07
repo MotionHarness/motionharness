@@ -131,7 +131,6 @@ test('recovery of an earlier accepted native task still reads its facts and uses
   const submitted = await f.bridge.submit('legacy-convert', f.request);
   await f.bridge.runJob(submitted.taskId);
   assert.equal((await f.bridge.job(submitted.taskId)).phase, 'outcome-unknown');
-  // Model a durable pre-protection receipt, already accepted by the native host.
   const request = await earlierPreview(f);
   await f.bridge.store.mutate(catalog => {
     const job = catalog.jobs[submitted.taskId];

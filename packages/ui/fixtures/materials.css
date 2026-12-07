@@ -1,4 +1,3 @@
-/* Gallery layout and artwork. Studio renders the markers and the To Agent row. */
 .material-gallery{display:grid;gap:20px;padding-top:22px;min-width:0}
 .material-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .material-heading h2{font-size:17px;font-weight:550;letter-spacing:-.02em}

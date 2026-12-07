@@ -8,7 +8,6 @@ import { Layer, useTime, useFont } from './authoring-runtime.js';
 import type { AssetReference, InferParameters } from './authoring-types.js';
 import { isAssetReference } from './authoring-values.js';
 
-/** Ordinary React component with an explicit editable geometry contract. */
 const graphicParameters = {
     effects: field.effects({label:'效果',labelTranslations:{en:'Effects'},initial:[]}),
     kind: field.select({label:'类型',labelTranslations:{en:'Type'},default:'rectangle',options:[{label:'文字',labelTranslations:{en:'Text'},value:'text'},{label:'矩形',labelTranslations:{en:'Rectangle'},value:'rectangle'},{label:'椭圆',labelTranslations:{en:'Ellipse'},value:'ellipse'}] as const}),
@@ -36,7 +35,6 @@ const graphicParameters = {
     radius: field.number({visibleWhen:{kind:['rectangle','ellipse']},label:'圆角',labelTranslations:{en:'Corner radius'},default:0,min:0,animatable:true}),
   };
 
-/** Shared creation defaults for Studio and Agent-authored lists. */
 export const basicGraphicPresets = {
   text: {label:'文字',values:{kind:'text' as const}},
   rectangle: {label:'矩形',values:{kind:'rectangle' as const}},

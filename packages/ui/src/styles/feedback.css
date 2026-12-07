@@ -1,7 +1,4 @@
-/* Feedback and wayfinding: spinners, keycaps, empty states, progress rails, steps,
-   count badges and dialog headings. Colours come only from --mh-ui-* tokens. */
 @scope ([data-mh-ui]) to ([data-mh-scene]){
- /* spinner: a thin ring with one lit quarter */
  [data-slot="spinner"]{--mh-spinner-size:14px;display:inline-block;flex:none;width:var(--mh-spinner-size);height:var(--mh-spinner-size);border-radius:50%;
   border:1.5px solid rgb(var(--mh-ui-neutral) / .16);border-top-color:var(--mh-ui-primary);animation:mh-ui-spin .8s linear infinite}
  [data-slot="spinner"][data-size="sm"]{--mh-spinner-size:11px}
@@ -11,7 +8,6 @@
  [data-slot="loading-line"][data-size="sm"]{min-height:0;padding:0;gap:7px;font-size:12px}
  @keyframes mh-ui-fade-in{from{opacity:0}}
 
- /* keycap */
  [data-slot="kbd"]{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--mh-ui-line-strong);
   font:500 10px/1 var(--mh-ui-mono);color:var(--mh-ui-muted);white-space:nowrap;vertical-align:baseline}
  [data-slot="kbd"][data-size="sm"]{min-width:22px;height:auto;padding:3px 6px;border:1px solid var(--mh-ui-line-strong);box-shadow:none;background:var(--mh-ui-panel);color:var(--mh-ui-highlight);font-size:11px;line-height:1.2}
@@ -19,7 +15,6 @@
  [data-slot="kbd-group"]{display:inline-flex;align-items:center;gap:4px}
  [data-slot="kbd-separator"]{color:var(--mh-ui-faint);font-size:11px}
 
- /* empty state */
  [data-slot="empty-state"]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:200px;padding:24px;text-align:center;color:var(--mh-ui-muted);animation:mh-ui-fade-in .24s var(--mh-ui-ease) both}
  [data-slot="empty-state"][data-framed="dashed"]{border:1px dashed var(--mh-ui-line-strong);border-radius:8px;background:var(--mh-ui-field)}
  [data-slot="empty-state-icon"]{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--mh-ui-line-strong);border-radius:10px;background:var(--mh-ui-panel);color:var(--mh-ui-muted)}
@@ -27,7 +22,6 @@
  [data-slot="empty-state-description"]{max-width:400px;margin:0;font-size:12px;line-height:1.8}
  [data-slot="empty-state-action"]{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px}
 
- /* progress rail */
  [data-slot="progress-rail"]{--mh-rail-height:4px;--mh-rail-ink:var(--mh-ui-primary);position:relative;display:block;width:100%;height:var(--mh-rail-height);overflow:hidden;border-radius:999px;background:rgb(var(--mh-ui-neutral) / .08)}
  [data-slot="progress-rail"][data-size="hairline"]{--mh-rail-height:2px;border-radius:0}
  [data-slot="progress-rail"][data-size="md"]{--mh-rail-height:6px;box-shadow:inset 0 0 0 1px var(--mh-ui-line)}
@@ -40,7 +34,6 @@
  @keyframes mh-ui-rail-sweep{from{transform:translateX(-110%)}to{transform:translateX(280%)}}
  @keyframes mh-ui-rail-stripes{from{background-position:0 0}to{background-position:17px 0}}
 
- /* stepper */
  [data-slot="stepper"]{container:mh-stepper / inline-size;display:grid;gap:10px}
  [data-slot="stepper"]>ol{display:grid;grid-template-columns:repeat(var(--mh-stepper-columns,3),minmax(0,1fr));gap:8px 12px;margin:0;padding:0;list-style:none}
  @container mh-stepper (min-width:690px){[data-slot="stepper"]:not([data-columns])>ol{grid-template-columns:repeat(6,minmax(0,1fr))}}
@@ -54,11 +47,9 @@
  [data-slot="stepper"] li[data-stage="failed"] [data-slot="stepper-icon"]{background:var(--mh-ui-danger);color:var(--mh-ui-primary-foreground)}
  [data-slot="stepper-message"]{margin:0}
 
- /* count badge: a small pill next to a tab or a menu entry */
  [data-slot="badge"][data-variant="count"]{display:inline-grid;place-items:center;min-width:18px;height:16px;padding:0 5px;border:0;border-radius:8px;background:rgb(var(--mh-ui-neutral) / .08);color:var(--mh-ui-muted);font:600 10px/1 var(--mh-ui-mono)}
  [data-slot="badge"][data-variant="count"][data-tone="accent"]{background:var(--mh-ui-control-selected);color:var(--mh-ui-focus)}
 
- /* dialog heading: icon beside the title, description underneath, aside at the end */
  [data-slot="dialog-heading"]{display:flex;align-items:flex-start;gap:10px;min-width:0}
  [data-slot="dialog-heading-icon"]{display:inline-grid;place-items:center;flex:none;min-height:22px;color:var(--mh-ui-primary)}
  [data-slot="dialog-content"]:has(>[data-slot="dialog-close"])>[data-slot="dialog-heading"]{padding-right:24px}

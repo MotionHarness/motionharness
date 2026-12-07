@@ -8,8 +8,6 @@ import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 
-// Exercise real, separate browser event loops: directly calling onmessage while
-// an async mock is held cannot expose targets queued before host-side coalescing.
 for(const doubleBuffered of [false,true])test(`isolated Standard playback coalesces before transport and keeps controls responsive (doubleBuffered=${doubleBuffered})`,{timeout:45000},async t=>{
  const repository=fileURLToPath(new URL('../../../',import.meta.url));
  const temporary=join(repository,'.tmp/native-tests');await mkdir(temporary,{recursive:true});
@@ -49,8 +47,6 @@ for(const doubleBuffered of [false,true])test(`isolated Standard playback coales
  });
  let browser;
  t.after(async()=>{try{await browser?.close();}finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(directory,{recursive:true,force:true,maxRetries:5});}});
- // Listen on both loopback families so localhost and 127.0.0.1 can share the
- // same test host while Chrome isolates their schemeful sites.
  await new Promise(resolve=>server.listen(0,resolve));
  browser=await chromium.launchPersistentContext(join(directory,'browser'),{
   executablePath:findBrowserExecutable(),headless:true,viewport:{width:1100,height:750},env:{...process.env,TMPDIR:tmp},

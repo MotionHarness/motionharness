@@ -291,9 +291,6 @@ export async function mhDisposeCaptureSession({
   stream: MediaStream | null;
   surface: Pick<MhExportSurfaceAdapter, "dispose">;
 }) {
-  // A live MediaStreamTrackProcessor does not reliably settle reader.cancel()
-  // in Chromium. Remove the Element Capture restriction and stop its track
-  // first, which closes the processor stream; then release the readable lock.
   await mhReleaseCaptureTrack(captureTrack);
   await reader?.dispose().catch(() => {});
   stream

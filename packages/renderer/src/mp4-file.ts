@@ -1,8 +1,6 @@
 import { StreamTarget } from 'mediabunny';
 import { aacRollRecoveryPatch } from './mp4-audio-metadata.js';
 
-/** Native export pages live in a disposable Chrome profile. Keep encoded media
- * on disk there, then upload the File without constructing a whole-file buffer. */
 export async function createMp4File() {
   const directory = await navigator.storage.getDirectory();
   const name = `mh-export-${crypto.randomUUID()}.mp4`;

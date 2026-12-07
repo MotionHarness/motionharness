@@ -1,6 +1,5 @@
 import { selectReleasePlatforms } from './platform.mjs';
 
-/** Build-only options shared by the native and npm assembly entrypoints. */
 export function parseBuildOptions(args, { allowCandidate = true, requireOutput = false, allowPlatforms = false, allowRegistry = false } = {}) {
   let candidate = false, authEnabled = true, outputDirectory, platformIds, registry;
   for (let index = 0; index < args.length; index++) {

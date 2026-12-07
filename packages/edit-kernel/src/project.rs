@@ -1,4 +1,3 @@
-//! Project identity and the small browser-scene contract. No editable layer model.
 use crate::{number, safe_integer, string};
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -14,8 +13,6 @@ pub fn project_type(config: &Value) -> Result<&str> {
     if config["runtimeVersion"] != 1 { bail!("Unsupported runtimeVersion"); }
     Ok(kind)
 }
-/// Written by `mh hub import`; travels with the project so Studio Home can offer
-/// newer versions of the template it came from. Nothing at runtime reads it.
 pub fn template_origin(value: &Value) -> Result<()> {
     let valid = value.as_object().is_some_and(|origin| {
         origin.keys().all(|key| matches!(key.as_str(), "templateId" | "versionId" | "link" | "sha256"))

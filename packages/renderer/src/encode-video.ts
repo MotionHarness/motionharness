@@ -5,13 +5,10 @@ import type { CompositionAudio } from '@motionharness/core/composition-audio';
 import { createMhMp4Encoder, mhExportFramePlan } from './mp4-encoder.js';
 import type { MhExportQuality } from './export-profile.js';
 
-/** Capture transports supply complete frames; timestamps, audio and encoding
- * are shared by the browser and native host. */
 export async function encodeCanvasVideo(options: {
   performance?: ExportRecorder;
   canvas: HTMLCanvasElement;
   samples?: boolean;
-  /** Only immutable samples can overlap the next scene update. */
   prefetch?: boolean;
   concurrentFrames?: number;
   fileStorage?: boolean;
@@ -68,7 +65,6 @@ export async function encodeCanvasVideo(options: {
     if (options.prefetch && !options.samples) throw new Error('Prefetch requires immutable frame samples');
     const { total, frameDuration } = mhExportFramePlan(options.length, options.fps);
     const concurrency = options.prefetch ? options.concurrentFrames ?? 1 : 1;
-    // Matches the host's MAX_CAPTURE_QUEUE_DEPTH (Chrome's per-host connection limit).
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) throw new Error('Invalid frame queue capacity');
     const fill = () => {
       while (nextIndex < total && queued.length < concurrency) {
@@ -92,7 +88,6 @@ export async function encodeCanvasVideo(options: {
       if (begin !== undefined) perf!.frame(index, { totalMs: perf!.now() - begin });
       options.onProgress?.(index + 1, total, options.canvas);
     }
-    // Element Capture must release its GPU pipeline before encoder flushing.
     await options.releaseFrames?.();
     options.signal.throwIfAborted();
     options.onFinalizing?.();
@@ -104,8 +99,6 @@ export async function encodeCanvasVideo(options: {
     completed = true;
     return artifact;
   } finally {
-    // Failures also cancel speculative capture, without changing the job's
-    // failure into user cancellation. Drain and release its immutable samples.
     captureAbort.abort();
     for (const remaining of await Promise.all(queued)) {
       if ('value' in remaining) remaining.value.sample?.close();

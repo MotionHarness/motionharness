@@ -56,8 +56,6 @@ export function TimeMarkerEditor(props:MarkerEditorProps){
  useLayoutEffect(()=>{
   if(!pinned||!popoverElement)return;
   const wrapper=popoverElement.closest<HTMLElement>('[data-radix-popper-content-wrapper]')??popoverElement;
-  // A canvas anchor can leave little room on either side. Keep the editing
-  // panel inside the viewport, allowing it to overlap the anchor when needed.
   const fit=()=>{
    const width=popoverElement.offsetWidth,height=popoverElement.offsetHeight;if(!width||!height)return;
    const {left:x,top:y}=wrapper.getBoundingClientRect(),left=Math.max(12,Math.min(x,window.innerWidth-width-12)),top=Math.max(12,Math.min(y,window.innerHeight-height-12));
@@ -69,7 +67,6 @@ export function TimeMarkerEditor(props:MarkerEditorProps){
   window.addEventListener('resize',fit);
   return()=>{size?.disconnect();position.disconnect();window.removeEventListener('resize',fit);popoverElement.style.removeProperty('--studio-marker-offset-x');popoverElement.style.removeProperty('--studio-marker-offset-y');};
  },[popoverElement,pinned]);
- // Settings follow the toolbar through responsive layout changes; point markers use saved coordinates.
  const anchor=useMemo(()=>markerEditorAnchor(target.anchor,target.anchorElement),[target.anchor,target.anchorElement]);
  useEffect(()=>{if(target.id&&!marker)close();},[target.id,marker]);
  const dismiss=()=>{const handle=currentHandle();if(handle)void handle.save(false).then(ok=>{if(ok)close();});else close();};
@@ -77,7 +74,6 @@ export function TimeMarkerEditor(props:MarkerEditorProps){
  const managementButton=<Button data-telemetry-id="markers.open-manager" size={target.view==='settings'?'sm':'icon-sm'} className={target.view==='settings'?'studio-marker-manage-link':undefined} variant="ghost" aria-label={text('AI 标记管理')} title={text('AI 标记管理')} onClick={openManager}><Settings size={14}/>{target.view==='settings'&&<span>{text('AI 标记管理')}</span>}</Button>;
  if(target.view==='settings')return <Popover open modal={false} onOpenChange={open=>{if(!open)dismiss();}}><PopoverAnchor virtualRef={anchor}/><PopoverContent side="top" align="start" className="studio-marker-popover studio-marker-settings" collisionPadding={12} aria-modal={false} aria-label={text('AI 标记设置')} onCloseAutoFocus={event=>event.preventDefault()}><header className="studio-marker-header"><div><span className="studio-marker-heading-icon"><MarkerFlag color={props.creationColor??MARKER_COLORS[0].value}/></span><b>{text('AI 标记设置')}</b></div><div className="studio-marker-header-actions">{managementButton}<Button data-telemetry-id="markers.close" size="icon-sm" variant="ghost" aria-label={text('关闭 AI 标记')} onClick={dismiss}><X size={14}/></Button></div></header><MarkerSettings ref={settings} color={props.creationColor??MARKER_COLORS[0].value} types={types} colorCounts={colorCounts} revision={revision} locked={locked} onColorChange={color=>props.onCreationColorChange?.(color)} close={close} command={command}/></PopoverContent></Popover>;
  if(!target.id)return <Dialog open onOpenChange={open=>{if(!open)dismiss();}}><DialogContent ref={managerElement} className="studio-marker-dialog" onOpenAutoFocus={event=>{event.preventDefault();managerElement.current?.querySelector<HTMLInputElement>('.studio-marker-search input')?.focus();}} onKeyDownCapture={event=>{
-  // A closing tooltip must not consume Escape from the active manager.
   if(event.key==='Escape'&&!event.nativeEvent.isComposing&&(event.target as Element).closest('[role="dialog"]')===event.currentTarget){event.preventDefault();event.stopPropagation();dismiss();}
  }}><DialogHeader className="studio-marker-heading"><div className="studio-marker-heading-icon"><MarkerFlag color="var(--studio-primary)"/></div><div><div className="studio-marker-heading-title"><DialogTitle>{text('AI 标记管理')}</DialogTitle><small aria-hidden="true">AI MARKERS</small></div><DialogDescription>{text('AI 能读取备注和对应对象，用标记精确指定需要修改的内容。')}</DialogDescription></div></DialogHeader><TimeMarkerManager ref={manager} {...props} target={target} markers={markers} types={types} names={names}/></DialogContent></Dialog>;
  if(!marker)return null;

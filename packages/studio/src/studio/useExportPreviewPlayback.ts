@@ -3,7 +3,6 @@ import { createCompositionAudioPlayer, hasCompositionAudio } from '@motionharnes
 import type { ExportPreviewSource } from './ExportCompositionPreview.js';
 import { exportSampleTime, type ExportRange } from './export-range.js';
 
-/** A separate transport auditions the authored mix without changing the editor clock or monitor settings. */
 export function useExportPreviewPlayback({ input, time, range, fps, enabled, seek }: {
   input?: ExportPreviewSource; time: number; range: ExportRange; fps: number; enabled: boolean;
   seek(time: number): void;
@@ -32,10 +31,7 @@ export function useExportPreviewPlayback({ input, time, range, fps, enabled, see
   const play = () => {
     if (!enabled || !input) return;
     pause(); setError('');
-    // Retain this interaction while the complete first picture or scene module
-    // is still loading. PCM starts below only after that preparation succeeds.
     if(audio||input.kind==='standard'&&input.state.document.audio.length)void player.activate(audio?.sampleRate).catch(()=>{
-      // player.play owns the bounded start and its current cancellation token.
     });
     const token = generation.current, last = exportSampleTime(range, fps);
     const at = time >= range.start && time < last - 1e-8 ? time : range.start;
@@ -46,7 +42,6 @@ export function useExportPreviewPlayback({ input, time, range, fps, enabled, see
     };
     const begin = async () => {
       if (token !== generation.current) return;
-      // Start sound only after the first complete picture is available.
       if (displayed.current !== at) { animation.current = requestAnimationFrame(() => void begin()); return; }
       let playbackAudio=audio;
       if(input.kind==='standard'&&input.state.document.audio.length){
@@ -61,7 +56,6 @@ export function useExportPreviewPlayback({ input, time, range, fps, enabled, see
         if (token !== generation.current) return;
         const now = playbackAudio ? player.time : at + (performance.now() - started) / 1000;
         if (now >= range.end - 1e-8) { pause(); seek(last); return; }
-        // Slow frames may be skipped, but never replaced before their complete receipt.
         if (displayed.current === requested.current) {
           const next = exportSampleTime(range, fps, now);
           if (next !== requested.current) { requested.current = next; seek(next); }

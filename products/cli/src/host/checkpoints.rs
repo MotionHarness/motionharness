@@ -23,8 +23,6 @@ pub struct Checkpoint {
     pub document: Value,
 }
 
-/// The CLI save receipt stays bounded; Studio and explicit history queries keep
-/// the complete history response. Preserve the server's current-work verdict.
 pub fn create_receipt(response: &Value) -> Value {
     json!({
         "checkpoint": response["checkpoint"],
@@ -76,8 +74,6 @@ mod receipt_tests {
                 if prefix > paths.len() { store.write_index(next.clone())?; }
                 drop(store);
                 if index_conflict {
-                    // Keep the external index structurally valid, but distinct
-                    // from both the expected and already-applied index hashes.
                     let mut external = before.clone();
                     external["revision"] = json!(99);
                     files::atomic_json(&root.path().join(".mh/history.json"), &external)?;

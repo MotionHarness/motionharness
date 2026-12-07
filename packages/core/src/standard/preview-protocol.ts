@@ -1,7 +1,5 @@
 import type { StandardAudioTrack } from '@motionharness/sdk/standard';
 
-/** Private Studio/preview messages. The parent admits one outstanding frame;
- * the isolated preview owns serialized preparation. */
 export interface PreviewTarget {
   id: number;
   epoch: number;
@@ -17,11 +15,6 @@ export type PreviewReply =
   | { type: 'frame'; frame: PreviewReceipt; presented: boolean }
   | { type: 'error'; frame: PreviewReceipt; message: string };
 export const previewProtocol = 'mh-standard-preview-v1';
-/** Handshake of the sandboxed Studio runtime (`studio/runtime.html`). Its port
- * carries the same targets and replies as `previewProtocol`; the ready message
- * also reports the build and its declared audio, so Studio never imports the
- * template's modules. Bump on incompatible changes; published templates are
- * rebuilt to adopt a new version. */
 export const standardStudioProtocol = 'mh-standard-studio-v1';
 export function validPreviewTarget(value: unknown): value is PreviewTarget {
   if (!value || typeof value !== 'object') return false;
@@ -33,7 +26,6 @@ export function validPreviewTarget(value: unknown): value is PreviewTarget {
     && (target.nativeVideoPlaying === undefined || typeof target.nativeVideoPlaying === 'boolean');
 }
 
-/** Replies from a preview are untrusted: only well-formed frame receipts pass. */
 export function readPreviewReply(value: unknown): PreviewReply | undefined {
   if (!value || typeof value !== 'object') return;
   const reply = value as Record<string, unknown>, frame = reply.frame as Record<string, unknown> | undefined;
@@ -45,8 +37,6 @@ export function readPreviewReply(value: unknown): PreviewReply | undefined {
 }
 
 const audioNumbers = ['start', 'duration', 'offset', 'volume', 'pan', 'fadeIn', 'fadeOut'] as const;
-/** Audio declarations reported by a sandboxed runtime. Sources must stay inside
- * the runtime's own directory tree; other fields keep their declared types. */
 export function readStandardAudioDeclarations(value: unknown, base: string): StandardAudioTrack[] {
   if (!Array.isArray(value) || value.length > 64) throw new Error('Invalid template audio declarations');
   const root = new URL(base);

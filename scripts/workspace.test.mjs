@@ -8,6 +8,7 @@ test('new workflow schedules semantic composition E2Es after build owners', () =
   assert(plan[0].argv.includes('@motionharness/ui#build'));
   assert(plan[0].argv.includes('@motionharness/ui#typecheck'));
   assert(plan[0].argv.includes('@motionharness/ui#test:run'));
+  assert(plan.some(task => task.id === 'lint:comments'));
   const config = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).motionharnessWorkspace;
   for (const item of [...config.browser, ...config.capture]) assert(plan.some(task => task.id === item.id));
   assert(!JSON.stringify(plan).includes('build:dev-client'));

@@ -1,8 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { useNumericDrag } from './useNumericDrag.js';
 
-/** An incremental encoder, sharing the numeric field's draft and commit path.
- * Rotation can exceed a turn and scale can exceed 100%; the face never clamps data. */
 export function Dial(props: {
   angle?: number;
   telemetryId?: string;

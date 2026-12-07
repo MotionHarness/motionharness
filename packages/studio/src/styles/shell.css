@@ -1,5 +1,4 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- /* The mark writes itself once: three strokes rise in order, trails settle, the dot lands. */
  .studio-symbol :is([id$="symbol-mh-first-stroke"],[id$="symbol-mh-second-stroke"],[id$="symbol-mh-third-stroke"],[id$="symbol-mh-orange-dot"]){transform-box:fill-box}
  .studio-symbol[data-writing] [id$="symbol-mh-first-stroke"]{animation:studio-mark-write .36s var(--studio-ease-io) .18s both}
  .studio-symbol[data-writing] [id$="symbol-mh-second-stroke"]{animation:studio-mark-write .36s var(--studio-ease-io) .36s both}
@@ -12,7 +11,6 @@
  @keyframes studio-mark-dot{from{transform:scale(0)}}
  @keyframes studio-mark-glow{0%{filter:drop-shadow(0 0 0 rgba(255,106,26,0))}30%{filter:drop-shadow(0 0 6px rgba(255,106,26,.55))}100%{filter:drop-shadow(0 0 0 rgba(255,106,26,0))}}
 
- /* brand menu: a nameplate cut from stone at the logo's 22° lean */
  .studio-brand-menu-content[data-slot="dropdown-menu-content"]{min-width:252px;max-width:calc(100vw - 16px);padding:6px}
  .studio-project-menu-help>[data-telemetry-id="topbar.performance"]{padding-left:10px}
  .studio-project-menu-help>[data-telemetry-id="topbar.performance"]>[data-slot="dropdown-menu-item-indicator"]{position:static;order:1;flex:none}
@@ -49,18 +47,14 @@
   .studio-shortcut-row dd{justify-content:flex-start}
  }
 
- /* top bar: the mark on a small stone nameplate cut at the logo's 22° lean */
  :scope.studio-topbar{padding-left:0}
  .studio-brand{position:relative;isolation:isolate;align-self:stretch;padding:0 4px 0 10px}
  .studio-brand>.studio-brand-menu:is([data-slot],[data-mh-button]){margin-right:22px}
  .studio-brand::before{content:"";position:absolute;left:0;top:0;bottom:0;width:106px;z-index:-1;background:var(--studio-tex-stone) 20% 40%/220px;filter:var(--studio-stone-filter);clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%)}
- /* the open sheet of the dock, numbered like a drawing */
  .studio-dock-tabs>.studio-dock-annot{flex:none;align-self:center;margin-left:auto;padding-left:12px}
- /* product notice, e.g. the online template Studio keeps work in this browser */
  .studio-top-actions>.studio-product-notice{flex:0 1 auto;min-width:0;padding:0 10px;height:30px;display:inline-block;line-height:28px;border:1px dashed var(--studio-line-2);border-radius:var(--studio-radius-control);color:var(--studio-ink);font:500 12px/28px var(--studio-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  @container studio-workspace (max-width: 900px){.studio-top-actions>.studio-product-notice{max-width:160px}}
 
- /* the picture's view controls, under its right edge — Standard and Pro alike */
  :scope.studio-view-controls[data-studio-canvas-tools]{gap:2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--studio-glass-caption)}
  :scope.studio-view-controls[data-studio-canvas-tools]>[data-slot="button"]{height:24px;min-height:24px;padding:0 7px;border:0;border-radius:5px;background:transparent;box-shadow:none;color:var(--studio-glass-caption);font:500 10px/1 var(--studio-sans);letter-spacing:.12em;text-transform:uppercase}
  :scope.studio-view-controls[data-studio-canvas-tools]>[data-slot="button"]:hover:not(:disabled){background:rgb(var(--studio-neutral) / .06);color:var(--studio-highlight)}
@@ -79,7 +73,6 @@
  .studio-menu-value{margin-left:auto;padding-left:16px;font-size:11.5px;color:var(--studio-faint)}
  .studio-menu-badge{margin-left:auto;padding:2px 6px;border:1px solid var(--studio-line-2);border-radius:5px;background:rgb(var(--studio-neutral) / .05);font-size:10.5px;line-height:1.25;color:var(--studio-ink-2);white-space:nowrap}
 
- /* Software update */
  [data-slot="dialog-content"].studio-software-update-dialog{width:500px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:24px;gap:12px}
  .studio-software-update-dialog [data-slot="dialog-description"]{color:var(--studio-muted);font-size:12px;line-height:1.7}
  .studio-software-update-dialog p{margin:0}
@@ -87,7 +80,6 @@
  .studio-software-update-version>span{font:500 12.5px/1.4 var(--studio-mono);color:var(--studio-primary)}
  .studio-software-update-version>span[data-channel]{padding:1px 6px;border:1px solid var(--studio-line-2);border-radius:5px;font:500 10.5px/1.4 var(--studio-sans);color:var(--studio-ink-2)}
  .studio-software-update-status{font-size:12.5px;line-height:1.65;color:var(--studio-ink-2)}
- /* Same indeterminate rail as the update progress page: a light sweep, never a fake percentage. */
  .studio-software-update-rail{margin-top:-2px}
  .studio-software-update-preferences{display:grid;gap:0;margin:4px 0 0;padding:10px 0 0;border:0;border-top:1px solid var(--studio-line)}
  .studio-software-update-preferences label{display:flex;align-items:center;gap:10px;min-height:32px;font-size:12.5px}
@@ -95,7 +87,6 @@
  .studio-software-update-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:4px}
  .studio-update-release-notes{justify-self:start;color:var(--studio-primary);text-decoration:underline;text-underline-offset:3px;font-size:12.5px}
  @media (prefers-reduced-motion:reduce){.studio-update-spinner{animation:none}}
- /* Standard project information */
  [data-slot="dialog-content"].studio-project-info-dialog{width:440px;max-width:calc(100vw - 32px);padding:24px 24px 22px;gap:10px}
  .studio-project-info-dialog .standard-project-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 24px;margin:14px 0 0;padding:14px 0 0;border-top:1px solid var(--studio-line);font-size:12.5px}
  .studio-project-info-dialog .standard-project-facts dt{color:var(--studio-dim)}
@@ -107,8 +98,6 @@
  [data-slot="dialog-overlay"]:has(+.studio-quick-start-welcome){background:rgb(2 4 7 / .90);z-index:58}
  [data-slot="dialog-content"].studio-quick-start-welcome{--mh-ui-control-radius:2px;position:fixed;z-index:59;box-sizing:border-box;width:min(680px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;gap:0;padding:0;border:1px solid #f5eee53b;border-radius:0;background:#151515;box-shadow:0 24px 76px #000b;color:#f3efe6}
  .studio-quick-start-welcome::after{--mh-ui-corner-size:12px}
- /* A small print cover: the same cuts, graphite textures and registration marks
-    as the MotionHarness cover, set behind the flat moving logo. */
  .studio-welcome-cover{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr;min-height:180px;height:min(54dvh,calc((100vw - 28px) * .72),408px);padding:clamp(16px,4vw,31px);overflow:hidden}
  .studio-quick-start-welcome [data-slot="dialog-title"]{display:flex;align-items:center;gap:9px;width:max-content;max-width:100%;margin:0;outline:none;color:#ddd7cc;font:500 clamp(11px,2.65vw,13px)/1.45 var(--studio-sans);letter-spacing:.035em}
  .studio-quick-start-welcome [data-slot="dialog-title"]::before{content:"";flex:none;width:5px;height:5px;background:var(--studio-orange)}
@@ -172,12 +161,9 @@
  [data-quick-start-anchor][data-quick-start-highlight]{outline:1px solid var(--studio-orange);outline-offset:2px}
  .studio-notes-foot:has([data-quick-start-highlight]) .studio-notes-prompt-hint{display:none}
 
- /* generic Studio surfaces that live in portals */
  .studio-context-menu[data-slot="dropdown-menu-content"]{min-width:200px}
  .studio-field-error{color:var(--studio-error-text);font-size:12px;line-height:1.5}
  .studio-field-description{color:var(--studio-dim);font-size:12px;line-height:1.6}
- /* Pro tool rail: labelled keys in full-width rows; the chosen tool is lit by a
-    glowing orange edge that grows in, over a faint orange wash (the Atelier rail). */
  :is(:scope.studio-toolrail,.studio-toolrail){gap:2px;padding:6px 0 10px}
  :is(:scope.studio-toolrail,.studio-toolrail)>[data-slot="button"]:not(.studio-toolrail-delete){width:32px;height:26px;min-height:26px;margin-bottom:2px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--studio-faint)}
  :is(:scope.studio-toolrail,.studio-toolrail)>[data-slot="button"]:not(.studio-toolrail-delete):hover{background:rgb(var(--studio-neutral) / .045);color:var(--studio-ink-2)}
@@ -194,16 +180,12 @@
  :is(:scope.studio-toolrail,.studio-toolrail)>button.studio-toolrail-delete[data-slot="button"]{margin-top:auto;height:48px;min-height:48px;color:var(--studio-faint)}
  :is(:scope.studio-toolrail,.studio-toolrail)>button.studio-toolrail-delete:hover:not(:disabled){color:var(--studio-error-text)}
  @media (prefers-reduced-motion: reduce){.studio-toolrail-buttons>button[data-slot="button"]::before{transition:none}}
- /* a compact workspace keeps the keys and drops their names */
  @container studio-workspace (max-width: 760px){.studio-toolrail-buttons>button[data-slot="button"]>span,:is(:scope.studio-toolrail,.studio-toolrail)>button.studio-toolrail-delete>span{display:none}.studio-toolrail-buttons>button[data-slot="button"]{height:44px;min-height:44px}}
- /* the project type, as a quiet tag */
  .studio-mode-switch[data-slot="button-group"] { flex: none; height: 20px; padding: 0; gap: 0; border: 0; border-radius: 4px; background: transparent; }
  .studio-mode-switch[data-slot="button-group"] > [data-slot="button"] { height: 20px; padding: 0 6px; border-radius: 4px; font: 600 9.5px/1 var(--studio-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--studio-faint); }
- /* the current type reads as the lit one; the other stays quiet in both kinds of project */
  .studio-mode-switch[data-slot="button-group"] > [data-slot="button"][aria-pressed="true"] { color: var(--studio-ink); background: rgb(var(--studio-neutral) / .04); box-shadow: inset 0 0 0 1px var(--studio-line-3); }
  .studio-mode-switch[data-slot="button-group"] > [data-telemetry-id="mode.pro"] { margin-left:4px; }
  .studio-mode-switch[data-slot="button-group"] > [data-slot="button"]:hover { color: var(--studio-ink); }
- /* save state: a dot, then words */
  .studio-save-status{display:inline-flex;align-items:center;gap:7px;min-width:0}
  button.studio-save-status{appearance:none;background:transparent;border:0;padding:2px 4px;font:inherit;cursor:pointer;white-space:nowrap}
  button.studio-save-status:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
@@ -217,17 +199,13 @@
  @keyframes studio-save-pulse{50%{opacity:.3}}
  @media (prefers-reduced-motion: reduce){.studio-save-status[data-tone="busy"]>i,.studio-symbol[data-writing],.studio-symbol[data-writing] *{animation:none!important}}
 }
-/* The Pro canvas takes keyboard focus on click; only keyboard focus draws a ring. */
 @scope ([data-studio-shell]) to ([data-mh-scene]) {
  .studio-canvas-mount>fieldset>[data-testid][tabindex]:focus{outline:none}
  .studio-canvas-mount>fieldset>[data-testid][tabindex]:focus-visible{outline:1.5px solid rgba(255,106,26,.6);outline-offset:4px}
 }
-/* Properties with nothing chosen: one quiet line in place of an empty panel. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  .studio-inspector-empty{margin:0;padding:22px 18px;font:12px/1.65 var(--studio-sans);color:var(--studio-dim)}
 }
-/* Usage statistics: the first-use notice floats as Studio glass in the bottom-right
-   corner; the settings dialog follows the framed dialog pattern. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-telemetry-notice{position:fixed;right:16px;bottom:16px;z-index:45;box-sizing:border-box;width:min(400px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px;padding:16px 16px 14px;border-radius:var(--studio-radius-float);color:var(--studio-glass-caption);font:12px/1.65 var(--studio-sans);pointer-events:auto;animation:studio-telemetry-arrive .34s var(--studio-ease) both}
  :scope.studio-telemetry-notice p{margin:0;color:var(--studio-ink-2);overflow-wrap:anywhere}

@@ -1,5 +1,3 @@
-//! Late deletion requests identify one existing Standard reference. Authors do
-//! not declare identities up front; no Pro instances or scene rewrites exist here.
 use anyhow::{bail,Context,Result};
 use serde_json::{json,Value};
 use crate::{number,object,string};
@@ -89,7 +87,7 @@ mod tests {
   let deleted=crate::standard::apply(&document,&config,"audio/config",&json!({"operation":"delete","index":0,"expectedRevision":0}))?;
   let marker=crate::markers::pending(&deleted)?.remove(0);let mut changed=crate::standard::audio_config(&config,&deleted)?;
   changed["audio"][1]["referenceId"]=changed["audio"][0]["referenceId"].clone();assert!(crate::project::validate(&changed).is_err());
-  changed["audio"].as_array_mut().unwrap().remove(1); // Removing the other identical use is insufficient.
+  changed["audio"].as_array_mut().unwrap().remove(1);
   let wrong=crate::standard::reconcile(&deleted,&config,&changed,&[])?;assert!(ensure_removed(&wrong,&marker).is_err());
   changed["audio"]=json!([document["audio"][1]]);
   let cleaned=crate::standard::reconcile(&deleted,&config,&changed,&[])?;

@@ -2,7 +2,6 @@ import {useEffect, useMemo, useRef, type ComponentProps} from 'react';
 
 const W = 1600, H = 900;
 
-// Seeded, so the same picture comes back on every render.
 function random(seed: number) {
  let s = seed >>> 0;
  return () => {
@@ -16,11 +15,9 @@ function random(seed: number) {
 
 function threadPaths(focusX: number, focusY: number, count: number, accents: number, seed: number) {
  const r = random(seed), cx = focusX * W, cy = focusY * H;
- // Every thread runs from the left edge to the right one, spread over the height.
  const y = () => cy + (r() - .5) * H * 1.3;
  return Array.from({length: count}, (_, i) => {
   const ax = -20, ay = y(), bx = W + 20, by = y();
-  // Both handles lean towards the focus: the threads gather there, cross, and fan out again.
   const pull = .7 + r() * .3, j = () => (r() - .5) * 90;
   const c1x = ax + (cx - ax) * pull + j(), c1y = ay + (cy - ay) * pull + j();
   const c2x = bx + (cx - bx) * pull + j(), c2y = by + (cy - by) * pull + j();
@@ -32,25 +29,16 @@ function threadPaths(focusX: number, focusY: number, count: number, accents: num
 }
 
 export type ThreadsProps = Omit<ComponentProps<'div'>, 'children'> & {
- /** Where the threads gather, as a fraction of the box width. */
  focusX?: number;
- /** Where the threads gather, as a fraction of the box height. */
  focusY?: number;
  count?: number;
- /** How many of the threads are drawn in the accent colour, each with a running pulse. */
  accents?: number;
  seed?: number;
 };
 
-/**
- * Thin threads that gather on a focus and fan out again.
- * Fills its positioned box like `object-fit: cover`; lines take `currentColor`, the accents `--mh-ui-threads-accent`.
- */
 export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed = 3, ...props}: ThreadsProps) {
  const paths = useMemo(() => threadPaths(focusX, focusY, count, accents, seed), [focusX, focusY, count, accents, seed]);
  const pulses = useRef<HTMLDivElement>(null);
- // The pulse path is sampled once and played as a transform animation, which the compositor runs on its own
- // (an animated dash would repaint the whole layer every frame); it pauses off screen.
  useEffect(() => {
   const host = pulses.current;
   if (!host || typeof host.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
@@ -89,13 +77,6 @@ export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed
 
 export type PageBackgroundPattern = 'threads' | 'grid';
 
-/**
- * The backdrop of a whole page, fixed to the viewport under the page content.
- * `threads` marks template and entry pages, `grid` the review workbench.
- *
- * It sits at `z-index: -1`, so the page root must paint the page colour and form a stacking context
- * (`isolation: isolate`); nothing between the root and this layer may paint a background.
- */
 export function PageBackground({pattern, ...props}: Omit<ComponentProps<'div'>, 'children'> & {pattern: PageBackgroundPattern}) {
  return <div aria-hidden="true" {...props} data-slot="page-background" data-pattern={pattern}>
   {pattern === 'threads' && <Threads/>}

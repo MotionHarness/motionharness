@@ -9,7 +9,6 @@ import {useTimeMarkers} from '../src/studio/useTimeMarkers.js';
 import {createStudioSession} from '../src/studio/session.js';
 import {createPlaybackController} from '../src/studio/playback.js';
 
-// Use the real lane without waiting for a lazy chunk while the gesture clock is fake.
 vi.mock('../src/components/markers/deferred.js', async () => ({
   TimeMarkerLane: (await import('../src/components/timeline/TimeMarkerLane.js')).TimeMarkerLane,
 }));
@@ -99,7 +98,6 @@ it('moves a range from the left and resizes it immediately from the right, keepi
  await act(async()=>{});
  expect(saved.timeMarkers!.range).toMatchObject({start:2,end:5,notes:'Keep note'});
  expect(command).toHaveBeenCalledTimes(2);
- // Cancelling a right-edge drag restores the saved range without another command.
  fireEvent.pointerDown(ui.container.querySelector('[data-time-marker-resize-id="range"]')!,{button:0,clientX:500});
  fireEvent.pointerMove(window,{clientX:550});fireEvent.keyDown(window,{key:'Escape'});
  expect(command).toHaveBeenCalledTimes(2);

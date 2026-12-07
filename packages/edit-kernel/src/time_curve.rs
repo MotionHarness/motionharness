@@ -1,4 +1,3 @@
-//! Exact subcurves for the native time channel. Endpoint values remain editable.
 use crate::{animation, number};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
@@ -124,8 +123,6 @@ fn derivative(name: &str, t: f64) -> f64 {
     }
 }
 
-/// Analytic polynomial roots for Beziers; bounded derivative solves for the
-/// monotone halves of named easings. This never replaces curves with samples.
 pub fn extrema(left: &Value, right: &Value) -> Result<Vec<f64>> {
     let slice = slice(left, right)?;
     let (from, to, scale) = (

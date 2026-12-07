@@ -30,7 +30,6 @@ export interface SoftwareUpdateStatus {
   channel?: SoftwareUpdateChannel;
   releaseChannel?: string;
   preferences: { autoCheck: boolean; autoDownload: boolean; autoInstall: boolean };
-  /** message is English; messageZh is the worker's own Chinese line, when it wrote one. */
   lastResult?: { phase: string; message: string; messageZh?: string; installedVersion?: string; finishedAt?: number; acknowledged?: boolean };
 }
 
@@ -41,7 +40,6 @@ export function updateHandoffUrl(value: string, clientId: string): string {
   return url.href;
 }
 
-/** The local product keeps update polling active while the project menu is closed. */
 export function SoftwareUpdateButton({ request, currentVersion, clientId, navigate = url => location.assign(url) }: {
   request: StudioRequest; currentVersion: string; clientId: string; navigate?(url: string): void;
 }) {
@@ -57,7 +55,6 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
     if (next.phase === 'error') started.current = false;
     setStatus(next);
     const result = next.lastResult;
-    // The host remembers which failure was shown, so another browser does not repeat it.
     if (['rolled-back', 'error', 'postponed'].includes(result?.phase ?? '') && result?.finishedAt && !result.acknowledged && acknowledged.current !== result.finishedAt) {
       acknowledged.current = result.finishedAt; setOpen(true);
       void request('software-update/acknowledge', { finishedAt: result.finishedAt }).catch(() => { acknowledged.current = undefined; });
@@ -73,7 +70,7 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
       if (polling || navigating.current) return;
       polling = true;
       try { accept(await request<SoftwareUpdateStatus>('software-update/status', undefined, { signal: controller.signal })); }
-      catch { /* A failed background check never interrupts editing. */ }
+      catch { }
       finally { polling = false; }
     };
     void poll(); const timer = setInterval(() => void poll(), 2000);
@@ -127,7 +124,6 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
         {available && <span>→ {status.latestVersion}</span>}</div>
       {customChannel && <p className="studio-software-update-hint">{text('当前使用自定义更新源')}：{status.channel?.tag}{status.channel?.registry ? ` (${status.channel.registry})` : ''}</p>}
       <p role="status" className="studio-software-update-status">{message}</p>
-      {/* The host reports no byte counts, so in-flight work shows an indeterminate rail. */}
       {(preparing || checking || saving) && <ProgressRail className="studio-software-update-rail" size="hairline" label={text('软件更新')} valueText={message}/>}
       {available && status?.releaseNotesUrl && <a className="studio-update-release-notes" href={status.releaseNotesUrl} target="_blank" rel="noreferrer">{text('查看版本变更')} ↗</a>}
       {status && !status.installSupported && status.latestVersion && <p className="studio-software-update-hint">{text('此安装来源请使用原包管理器更新。应用内更新支持 npm 全局安装。')}</p>}

@@ -2,8 +2,6 @@ use super::*;
 use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, CaptureScreenshotParams};
 use std::time::Instant;
 
-/// One serialized frame page in the session's browser. Data changes are sent
-/// directly to the renderer; source changes reload the frame in the same page.
 pub(super) struct CapturePage {
     page: Page,
     loaded: Option<(String, i64, i64)>,
@@ -81,7 +79,6 @@ impl Session {
     }
 
     async fn render_preview_frame(&self, page: &Page, expression: String, initial: &Active, epoch: u64) -> Result<Value> {
-        // Stop waiting on author work as soon as its requested version expires.
         let frame = browser::evaluate(page, expression, &self.cancel, Duration::from_secs(30));
         tokio::pin!(frame);
         let mut check = tokio::time::interval(Duration::from_millis(100));
@@ -114,7 +111,6 @@ impl Session {
             }
             json!({"generation":generation,"styles":state["styles"],"schema":{"projectType":state["projectType"]}})
         };
-        // Preserve the scene's relative URLs when moving it out of the editor.
         let base = if standard { format!("{}/preview/{generation}", self.base) } else { format!("{}/", self.base) };
         let bridge = if standard { "" } else { COMPOSITION_CAPTURE_BRIDGE };
         let metas = format!("<base href=\"{base}\">{bridge}");
@@ -170,8 +166,6 @@ impl Session {
         }
         let capture = cached.as_mut().unwrap();
         let page = capture.page.clone();
-        // If the caller stops waiting mid-render, keep ownership but reload the
-        // page next time so unfinished author work cannot publish a stale frame.
         let loaded = capture.loaded.take();
         capture.used = Instant::now();
         let mut frames = Vec::new();
@@ -181,14 +175,12 @@ impl Session {
                 if !loaded.as_ref().is_some_and(|(_, w, h)| (*w, *h) == (width, height)) {
                     browser::viewport(&page, width, height).await?;
                 }
-                // Standard author code retains the read-only preview origin.
                 let url = if standard { self.url.replacen("http://127.0.0.1:", "http://localhost:", 1) } else { self.url.clone() };
                 page.goto(format!("{url}/preview/frame/{generation}")).await?;
                 self.require_preview_version(&initial, epoch).await?;
                 browser::wait_for(&page, "globalThis.__mhMount", &self.cancel, Duration::from_secs(30)).await?;
             }
             if !standard {
-                // Bind the exact document once even when preparing many frames.
                 let target = json!({"document":initial.state["document"],"schema":initial.state["schema"],
                     "sourceAssets":initial.state["sourceAssets"],"buildId":initial.state["buildId"],
                     "generation":generation,"draft":false,"pixelRatio":1});

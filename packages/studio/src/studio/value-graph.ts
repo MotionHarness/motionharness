@@ -16,14 +16,12 @@ export interface ValueCurve {
  keys: GraphKey[]; sourceKeys?:GraphKey[]; sample?(time:number):number; clock?(time:number):number;clockBreaks?():readonly number[];
  project?(start:number,end?:number):ProjectTimeInterval[];projected?:boolean;retime?:RetimeModel;move?(key:KeyframeReference,time:number):CompositionOperation[];min?: number; max?: number;
 }
-// The same channel keeps its hue in the legend, curve and tangent handles.
 const palette=['light-dark(#914514,#df9c69)','light-dark(#166676,#7ebbc9)','light-dark(#406628,#a4be79)',
  'light-dark(#8b436b,#cb8eae)','light-dark(#6e591c,#c9b96c)','light-dark(#585296,#9e9bd2)'];
 const axisLabels:Record<string,string>={x:'水平位置',y:'垂直位置',scaleX:'水平缩放',scaleY:'垂直缩放',rotation:'旋转',width:'宽度',height:'高度',anchorX:'锚点 X',anchorY:'锚点 Y'};
 export function graphReference(key:KeyframeReference):KeyframeReference {
  return {instanceId:key.instanceId,keyframeId:key.keyframeId,...(key.occurrenceTime===undefined?{}:{occurrenceTime:key.occurrenceTime}),...(key.channel==='time-remap'?{channel:'time-remap' as const}:{parameter:key.parameter,...(key.effectId?{effectId:key.effectId,name:key.name}: {})})};
 }
-/** Main-ruler moves share the clip retime command for native speed points. */
 export function projectKeyframeMoveOperations(document:CompositionDocument,schema:CompositionSchema,references:readonly KeyframeReference[],delta:number):CompositionOperation[]{
  const keys=resolveCompositionKeyframeSelection(document,{keys:references},schema),native=keys.filter(key=>key.channel==='time-remap');
  if(!native.length)return [{type:'keyframes/selection',operation:'move',keys,delta}];
@@ -52,7 +50,6 @@ export function projectKeyframeMoveOperations(document:CompositionDocument,schem
  }
  return operations;
 }
-/** Native speed-point deletion preserves exact split curves and clip boundaries. */
 export function projectKeyframeRemoveOperations(document:CompositionDocument,schema:CompositionSchema,references:readonly KeyframeReference[],time:number):CompositionOperation[]{
  const keys=resolveCompositionKeyframeSelection(document,{keys:references},schema),native=keys.filter(key=>key.channel==='time-remap'),ordinary=keys.filter(key=>key.channel!=='time-remap');
  for(const key of native){if(!compositionRetimeModel(document,schema,key.instanceId).points.some(point=>point.keyId===key.keyframeId&&point.removable))throw new Error('变速区间端点不能删除，请调整区间速度。');}
@@ -131,8 +128,6 @@ export function graphBezier(easing:ParameterEasing|undefined):CubicBezierEasing 
  if(easing==='ease-in-out')return cubicBezier(.42,0,.58,1);
  if(easing==='ease')return cubicBezier(.25,.1,.25,1);
  if(easing==='quad-out')return cubicBezier(1/3,2/3,2/3,1);
- // These named functions are not cubic curves. They remain unchanged until
- // the user edits a handle; the editor identifies these controls as a fit.
  if(easing==='sine-in-out')return cubicBezier(.364,0,.636,1);
  if(easing==='power2-in-out')return cubicBezier(.445,0,.555,1);
  if(easing==='power4-out')return cubicBezier(.25,1,.504,1);
@@ -144,17 +139,12 @@ export interface GraphBezierSegment {
  start:GraphKey;end:GraphKey;startTime:number;endTime:number;
  controls:CubicBezierEasing;approximate:boolean;
 }
-/** Only affine clock projections have cubic tangents on the project ruler.
- * Pair source neighbors, including reverse/loop occurrences, rather than
- * assuming the leftmost displayed key owns the outgoing easing. */
 export function graphBezierSegment(curve:ValueCurve,left:GraphKey,right:GraphKey):GraphBezierSegment|undefined {
  const keys=curve.sourceKeys??curve.keys;
  const a=left.localTime<right.localTime?left:right,b=a===left?right:left;
  const index=keys.findIndex(key=>key.keyframeId===a.keyframeId);
  const start=keys[index],end=keys[index+1];
  if(!start||!end||end.keyframeId!==b.keyframeId||start.curveSlice||start.easing==='step-start'||start.easing==='step-end'||Math.abs(b.time-a.time)<1e-9)return undefined;
- // A fixed grid across the whole segment can miss a short speed change or
- // hold. Check every clock piece, using the kernel's ancestor knots/extrema.
  if(curve.projected&&curve.clock){
   const from=Math.min(a.time,b.time),to=Math.max(a.time,b.time);
   const points=[from,...(curve.clockBreaks?.()??[]).filter(time=>time>from&&time<to),to];

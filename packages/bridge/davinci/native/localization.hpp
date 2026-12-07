@@ -5,8 +5,6 @@
 #include <cstring>
 #include "localization_catalog.hpp"
 
-// Keep localization out of render callbacks. The host resolves descriptor
-// labels when loading the plugin; native windows use the same language choice.
 inline bool bridgeEnglish() {
   const char* requested = std::getenv("MH_UI_LOCALE");
   if (requested && requested[0]) return std::strncmp(requested, "en", 2) == 0;

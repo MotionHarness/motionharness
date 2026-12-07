@@ -33,8 +33,6 @@ impl Manager {
                 session.activity.touch();
                 Ok(json!({"ok":true}))
             }
-            // An identical preview may be open in multiple tabs. Reap it
-            // after the final keepalive expires.
             "close-preview" => Ok(json!({"ok":true})),
             "start-preparation" => {
                 let manager = self.clone();
@@ -102,8 +100,6 @@ impl Manager {
             let state = session.state().await?;
             let marker_id = domain::string(&input["markerId"])?;
             let marker = &state["document"]["timeMarkers"][marker_id];
-            // Remove only the still-pending instruction the draft issued. If a
-            // prior attempt already removed it, the draft reset can still finish.
             if marker["requestVersion"] == input["requestVersion"] && marker["completion"].is_null() {
                 edit_preparation_marker(&session, &state, json!({"operation":"remove","ids":[marker_id]})).await?;
             }

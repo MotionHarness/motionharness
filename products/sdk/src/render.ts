@@ -1,5 +1,3 @@
-/** Common lifecycle only. Mount targets, pixels, DOM and tiling belong to a
- * particular Scene/Renderer adapter, not every renderer implementation. */
 export interface SceneSession {
   prepareFrame(time: number, options: { signal: AbortSignal }): void | Promise<void>;
   dispose(): void | Promise<void>;
@@ -14,13 +12,8 @@ export interface RenderRequest {
   readonly start: number;
   readonly duration: number;
   readonly quality: "balanced" | "high" | "master";
-  /** Host encoding profile. ProRes is a native-host capability. */
   readonly codec?: NativeExportCodec;
-  /** Preserve authored transparent pixels; opaque authored backgrounds remain opaque. */
   readonly alpha?: "none" | "straight";
-  /** Native temporal supersampling. Omit to preserve single-sample rendering.
-   * Samples are centered within shutterAngle / 360 / fps seconds, in authored
-   * sRGB values with alpha-weighted averaging (not linear-light averaging). */
   readonly motionBlur?: { readonly shutterAngle: number; readonly samples: number };
 }
 export interface RendererCapabilities {
@@ -76,12 +69,7 @@ export interface RenderJob {
   read(): RenderJobState;
   subscribe(listener: (event: RenderJobEvent) => void): () => void;
   start(): void;
-  /** Call directly from the runtime page's actual click handler. This flag-free
-   * API does not manufacture or transfer browser user activation. */
   performAction(actionId: string): boolean;
   cancel(): void;
-  /** Settles only after acquired resources have been released. A pending native
-   * permission dialog cannot be programmatically dismissed: cancellation waits
-   * for its result/refusal and late-result cleanup, retaining the reservation. */
   readonly done: Promise<RenderOutcome>;
 }

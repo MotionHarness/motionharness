@@ -1,4 +1,3 @@
-//! Portable CSS color subset shared with the SDK (no document-dependent values).
 use anyhow::{bail, Context, Result};
 
 pub fn channels(input: &str) -> Result<[f64; 4]> {

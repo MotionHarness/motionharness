@@ -2,7 +2,6 @@ import {useEffect,useRef,useState} from 'react';
 import type {AssetReference} from '@motionharness/sdk';
 import {Button} from '@motionharness/ui/button';
 import {useStudioI18n} from '../../lib/i18n.js';
-/** Audition an original without adding a clip or changing the work. */
 export function AudioAudition({reference,active,locked,contextKey,activate,load}:{reference:AssetReference;active:boolean;locked:boolean;contextKey:string;activate():void;load(reference:AssetReference):Promise<AudioBuffer>}){
  const {text}=useStudioI18n(),context=useRef<AudioContext|undefined>(undefined),source=useRef<AudioBufferSourceNode|undefined>(undefined),generation=useRef(0),[status,setStatus]=useState<'idle'|'loading'|'playing'>('idle'),[error,setError]=useState('');
  const stop=()=>{generation.current++;if(source.current){source.current.onended=null;try{source.current.stop();}catch{}source.current.disconnect();source.current=undefined;}setStatus('idle');};

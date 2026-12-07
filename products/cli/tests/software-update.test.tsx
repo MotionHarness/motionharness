@@ -138,7 +138,6 @@ it('opens a failed update once, records it at the host and shows it in the reade
   setLocale('en');
   expect((await screen.findByRole('alert')).textContent).toBe('The update was postponed: Busy');
   view.unmount();
-  // Another browser sees the host's record and does not open the dialog again.
   const before = (request as ReturnType<typeof vi.fn>).mock.calls.length;
   render(<SoftwareUpdateButton request={request} currentVersion="0.0.22" clientId="other"/>, { wrapper: StudioThemeProvider });
   await waitFor(() => expect((request as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(before));

@@ -1,7 +1,6 @@
 import type {ComponentProps} from 'react';
 import {Slot} from 'radix-ui';
 
-/** A container for fields; its own width selects the responsive field layout. */
 export function FieldGroup({asChild=false,variant,...props}:ComponentProps<'div'>&{asChild?:boolean;variant?:'inset'}){
  const Root=asChild?Slot.Root:'div';return <Root {...props} data-slot="field-group" data-variant={variant}/>;
 }

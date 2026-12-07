@@ -3,7 +3,6 @@ import {createStandardAudioLayout,standardAudioEntries} from '../src/standard/au
 import {arrangeAudioClips,placeAudioClip} from '../src/studio/audio-timeline-layout.js';
 const audio=[{src:'same.wav',start:0,duration:2},{src:'same.wav',start:1,duration:1}];
 const clips=[{index:0,label:'same.wav',start:0,end:2},{index:1,label:'same.wav',start:1,end:2}];
-/** The layout a host would hold for `tracks` with these rows. */
 const saved=(rows:number[],tracks:readonly unknown[]=audio)=>({version:2 as const,clips:standardAudioEntries(tracks).map((entry,index)=>({key:entry.key,row:rows[index],source:entry.source}))});
 const rows=(store:ReturnType<typeof createStandardAudioLayout>)=>store.metadata()?.clips.map(clip=>clip.row);
 const lanes=(store:ReturnType<typeof createStandardAudioLayout>)=>store.read().clips.map(clip=>clip.lane);
@@ -29,7 +28,6 @@ it('recomputes each drag position from the original placement and keeps its peer
 
 it('moves a colliding clip to the nearest free row, not back to the top',()=>{
  const input=[0,1,2,3].map(index=>({index,label:String(index),start:index*10,end:index*10+5}));
- // Rows 0..3 hold one clip each; the clip on row 3 is dragged onto row 1's clip.
  const base=arrangeAudioClips(input,clip=>({row:clip.index,changed:false})).clips;
  const moved=placeAudioClip(base,3,{start:10,end:15},1);
  expect(moved.clips.find(clip=>clip.index===3)!.lane).toBe(2);
@@ -50,13 +48,10 @@ it('keeps every remaining clip on its row when an outside edit removes, edits or
  const store=createStandardAudioLayout();store.sync(tracks,ranges(tracks),undefined,true);
  const before=new Map(store.read().clips.map(clip=>[tracks[clip.index].src+tracks[clip.index].start,clip.lane]));
  const where=(list:typeof tracks)=>new Map(store.read().clips.map(clip=>[list[clip.index].src+list[clip.index].start,clip.lane]));
- // The Agent completes a deletion: the first music reference goes away.
  const removed=tracks.slice(1);store.sync(removed,ranges(removed),undefined,true);
  for(const [clip,lane] of where(removed))expect([clip,lane]).toEqual([clip,before.get(clip)]);
- // The Agent turns one voice down: it is recognised by its original and stays.
  const edited=removed.map((track,index)=>index===0?{...track,volume:-3}:track);store.sync(edited,ranges(edited),undefined,true);
  for(const [clip,lane] of where(edited))expect([clip,lane]).toEqual([clip,before.get(clip)]);
- // A reorder of the declaration keeps rows with their clips.
  const reordered=[...edited].reverse();store.sync(reordered,ranges(reordered),undefined,true);
  for(const [clip,lane] of where(reordered))expect([clip,lane]).toEqual([clip,before.get(clip)]);
 });
@@ -217,7 +212,6 @@ it('re-saves matching metadata if an older in-flight write could still replace i
  await vi.waitFor(()=>expect(persist).toHaveBeenCalledTimes(2));expect(persist.mock.calls[1]).toEqual([nextSaved]);expect(done).toBe(false);
  next.resolve();await saving;store.dispose();
 });
-
 
 it('releases an already waiting flush when emptying unresolved audio leaves visible clips unchanged',async()=>{
  const old=deferred(),persist=vi.fn(()=>old.promise),store=createStandardAudioLayout(persist);

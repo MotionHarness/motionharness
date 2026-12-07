@@ -1,5 +1,3 @@
-//! Ephemeral Studio view state and acknowledged controls, independent of the
-//! project document and its history. A control never holds the mutation lock.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +9,6 @@ pub fn now() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-/// Wait for the existing page reports; this never launches a browser itself.
 pub async fn wait_for_browser(studios: &tokio::sync::Mutex<Studios>, cancel: &tokio_util::sync::CancellationToken, url: &str, timeout: std::time::Duration) -> Result<Value> {
     let wait = async {
         loop {
@@ -32,14 +29,10 @@ pub async fn wait_for_browser(studios: &tokio::sync::Mutex<Studios>, cancel: &to
 }
 pub type Completion = oneshot::Receiver<std::result::Result<Value, String>>;
 pub const SESSION_RETENTION: std::time::Duration = std::time::Duration::from_secs(30 * 60);
-/// Only operations that ask the renderer to present/start current work need
-/// source preparation. View-only navigation remains usable on a saved preview.
 pub fn needs_current_source(operation: &Value) -> bool {
     matches!(operation["type"].as_str(), Some("playback" | "timeline"))
         && matches!(operation["operation"]["type"].as_str(), Some("play" | "seek" | "step"))
 }
-/// The same work has a nested document revision in host state and a flat one
-/// in a view receipt. Keep their field mapping and explicit conditions together.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WorkVersion<'a> {
     build: &'a Value,
@@ -87,8 +80,6 @@ pub struct Studios {
     last_seen: Option<u64>,
     capture_clients: BTreeSet<String>,
     browser_requested: Option<u64>,
-    // Retain attachment fences after release so a delayed attach cannot revive
-    // an unmounted view, nor replace its newer StrictMode/remount incarnation.
     attachments: BTreeMap<String, (u64, String)>,
     closed: bool,
 }
@@ -115,8 +106,6 @@ impl View {
     }
 }
 impl Studios {
-    /// Reserve one browser launch while its page is loading. The caller holds
-    /// the session's Studios lock, so concurrent opens share the same intent.
     pub fn request_browser(&mut self, time: u64) -> Result<Value> {
         self.active()?;
         if let Some(state) = self.browser_state(time)? {
@@ -150,8 +139,6 @@ impl Studios {
     }
     pub fn resume_software_update(&mut self) {
         for view in self.views.values_mut() {
-            // Keep resumption until acknowledged, including suspended tabs
-            // and a prepare command that completed after its timeout.
             view.resume_transition = true;
             if view.pending.as_ref().is_some_and(|pending| pending.command["operation"]["type"] == "project-transition") {
                 view.finish(Some("Software update preparation was cancelled".into()));
@@ -184,14 +171,10 @@ impl Studios {
     pub fn connected(&self, time: u64) -> bool {
         !self.closed && self.views.values().any(|view| time.saturating_sub(view.seen) <= 15_000)
     }
-    /// A fresh heartbeat keeps the entire session alive. Missing heartbeats
-    /// receive one grace period, including tabs suspended without pagehide.
     pub fn retained(&self, time: u64) -> bool {
         !self.closed && self.remaining(time).is_some_and(|remaining| !remaining.is_zero())
     }
-    /// Latest Studio heartbeat, including pages that have since been closed.
     pub fn last_seen(&self) -> Option<u64> { self.last_seen }
-    /// A launched browser page that has not connected yet.
     pub fn awaiting_browser(&self, time: u64) -> bool {
         !self.closed && self.browser_requested.is_some_and(|requested| time.saturating_sub(requested) < 30_000)
     }
@@ -249,7 +232,6 @@ impl Studios {
         self.last_seen = Some(time);
         Ok(json!({"attached":true}))
     }
-    /// Whether this request may also release the view's build/resource leases.
     pub fn release_request(&mut self, input: &Value) -> Result<bool> {
         self.active()?;
         let id = input["clientId"].as_str().context("Studio client ID required")?;
@@ -263,7 +245,6 @@ impl Studios {
             }
             self.attachments.insert(id.into(), (epoch, token.into()));
         } else if self.attachments.contains_key(id) {
-            // Legacy HTML clients can only release their own unclaimed view.
             return Ok(false);
         }
         self.release(id);
@@ -361,8 +342,6 @@ impl Studios {
                     .as_str()
                     .filter(|error| !error.is_empty())
                     .map(str::to_owned);
-            // A delayed success still belongs to the admitted work. Validate it
-            // before releasing the pending command, not only on heartbeats.
             let error = error.or_else(|| view.pending.as_ref().and_then(|pending| {
                 if pending.command["operation"] == json!({"type":"project-transition","phase":"resume"}) { None }
                 else { guard(&pending.command, state).err().map(|error| error.to_string()) }
@@ -370,8 +349,6 @@ impl Studios {
             view.finish(error);
         }
         if let Some(pending) = &view.pending {
-            // Resuming only releases the update lock. It must also work when
-            // an export or a changed document caused preparation to fail.
             if pending.command["operation"] != json!({"type":"project-transition","phase":"resume"}) {
                 if let Err(error) = guard(&pending.command, state) {
                     view.finish(Some(error.to_string()));
@@ -702,7 +679,6 @@ mod tests {
         studios.release_request(&second)?;
         assert!(studios.retained(much_later + grace - 1));
         assert!(!studios.retained(much_later + grace));
-        // Fetching HTML without mounting a viewer must not retain it forever.
         let mut studios = Studios::default();
         studios.register("html-only", 0)?;
         assert!(!studios.retained(much_later));
@@ -803,14 +779,12 @@ mod tests {
         assert!(!studios.accepts_build_lease("first", None));
         assert!(studios.accepts_build_lease("first", next["attachmentId"].as_str()));
         assert!(old_command.await?.is_err());
-        // New views legitimately restart their transient revision at zero.
         studios.report(&json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":0}}), 4, |_, _| Ok(()))?;
         let (_, command, mut completion) = studios.control(&json!({"clientId":"first","operation":{}}), 5, |_, _| Ok(()))?;
         assert!(!studios.release_request(&first)?);
         assert!(studios.attach(&first, 6).is_err());
         assert!(studios.report(&json!({"clientId":"first","attachmentId":first["attachmentId"],"state":{"revision":99},"ack":{"id":command}}), 6, |_, _| Ok(())).is_err());
         assert!(completion.try_recv().is_err());
-        // Retrying the active attach is idempotent and preserves its command.
         studios.attach(&next, 6)?;
         let result = studios.report(&json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":1},"ack":{"id":command}}), 7, |_, _| Ok(()))?;
         assert!(result["command"].is_null());

@@ -21,7 +21,6 @@ it('shares unchanged snapshots and invalidates edits, drafts, undo and replaceme
  expect(studioKeyframes(doc,structuredClone(schema))).not.toBe(first);
  const moved=editCompositionTiming(doc,schema,{instanceId:key.instanceId,timing:{start:4},expectedRevision:doc.revision});
  expect(studioKeyframes(moved,schema).map(k=>k.time)).toEqual([4,5]);
- // Public Core listing still gives independent mutable copies to callers.
  const publicKeys=listCompositionKeyframes(doc,schema);publicKeys[1].value=999;expect(studioKeyframes(doc,schema)[1].value).toBe(10);
 });
 it('shares one validated response between source keys, projected keys and curves',()=>{

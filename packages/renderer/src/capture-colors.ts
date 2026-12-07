@@ -3,9 +3,6 @@ import { MH_CAPTURE_SYNC_MARKER_SIZE, type MhCaptureLayout } from './capture-lay
 type YuvSample = readonly [number, number, number];
 type Matrix = 'smpte170m' | 'bt709';
 
-// Chromium's software tab capture can produce limited-range BT.601 I420 while
-// reporting BT.709. Measure known colors outside the copied scene; neither the
-// operating system nor a browser version establishes the actual conversion.
 export function captureUsesBt601(samples: readonly YuvSample[]) {
   if (samples.length !== 3) return false;
   const error = (matrix: Matrix) => {
@@ -74,8 +71,6 @@ export function createCaptureColorCalibration(element: HTMLElement) {
       if (!correct) return frame;
       if (rgba.length !== width * height * 4) rgba = new Uint8ClampedArray(width * height * 4);
       decodeBt601I420(bytes, planes, width, height, rgba);
-      // Materialize RGB so Canvas cannot apply the incorrect YUV metadata (or
-      // another browser-specific YUV shader) a second time.
       return new VideoFrame(rgba, {
         format: 'RGBA', codedWidth: width, codedHeight: height, timestamp: frame.timestamp,
         displayWidth: frame.displayWidth, displayHeight: frame.displayHeight,

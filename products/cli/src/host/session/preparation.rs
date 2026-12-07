@@ -20,8 +20,6 @@ async fn await_preparation(
     cancel: &CancellationToken,
     deadline: tokio::time::Instant,
 ) -> Result<Value> {
-    // Dropping a JoinHandle only stops waiting. The tracked task retains its
-    // runtime candidate/page until their ordinary async cleanup has completed.
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(failure("cancelled", "Workspace preparation cancelled; session is closing")),
@@ -31,8 +29,6 @@ async fn await_preparation(
 }
 
 impl Session {
-    /// Prepare disk inputs before selecting a version for preview or export.
-    /// Activation owns the mutation lock; callers must not hold it here.
     pub(super) async fn prepare_current(self: &Arc<Self>) -> Result<Value> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
         let session = self.clone();
@@ -55,7 +51,6 @@ impl Session {
             self.check_preparation(deadline)?;
             let restoring = self.history_operation.lock().unwrap().is_some();
             if restoring {
-                // History holds this lock until restoration has completed.
                 drop(self.mutation.lock().await);
                 continue;
             }
@@ -92,8 +87,6 @@ impl Session {
                     }
                 }
             }
-            // A source change invalidated this completed preparation. Prepare
-            // that revision directly; never guess readiness with a timer.
             tokio::task::yield_now().await;
         }
     }
@@ -103,8 +96,6 @@ impl Session {
 mod tests {
     use super::*;
 
-    // Exercise the actual candidate and Chrome page cleanup, with a controlled
-    // runtime promise instead of waiting for the production 120-second limit.
     #[tokio::test]
     #[ignore = "requires installed Chrome; run explicitly for preparation cleanup verification"]
     async fn stopped_waiting_preserves_runtime_cleanup_and_drains_tracked_jobs() -> Result<()> {

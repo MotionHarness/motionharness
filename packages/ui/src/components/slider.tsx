@@ -1,4 +1,3 @@
-// Adapted from shadcn/ui (MIT). See SHADCN_PROVENANCE.md.
 "use client"
 
 import * as React from "react"
@@ -69,7 +68,6 @@ function Slider({
   )
 }
 
-/** Native range semantics for hosts that own a draft/commit gesture lifecycle. */
 function RangeInput({ className, appearance = "default", ...props }:
   Omit<React.ComponentProps<"input">, "type"> & { appearance?: SliderAppearance }) {
   return <input {...props} type="range" data-slot="range-input" data-appearance={appearance}

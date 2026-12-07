@@ -48,7 +48,6 @@ it('keeps marker clicks separate from progress seeking and lets users choose ove
  const ui=render(<PlaybackProgress state={createPlaybackState({duration:4})} fps={30} locked={false} playback={playback}
   renderMarkers={view=><TimeMarkerLane markers={markers} view={view} selected={[]} select={select} open={open} resolveOverlaps/>}/>,{wrapper:StudioThemeProvider});
  const surface=ui.container.querySelector('.studio-playback-surface') as HTMLElement,lane=ui.container.querySelector('[data-time-markers]') as HTMLElement;
- // Geometry deliberately includes a CSS scale: rendered 200 px represents 400 logical px.
  vi.spyOn(surface,'getBoundingClientRect').mockReturnValue(new DOMRect(20,0,200,30));
  vi.spyOn(lane,'getBoundingClientRect').mockReturnValue(new DOMRect(20,0,200,19));
  fireEvent.pointerDown(ui.getByRole('button',{name:'first · 1 s'}),{button:0,clientX:70,pointerId:1});

@@ -25,8 +25,6 @@ export async function nativeFixture(t,name,options){
   const temporary=fileURLToPath(new URL('../../../.tmp/native-tests/',import.meta.url));
   await mkdir(temporary,{recursive:true});
   const root=await mkdtemp(join(temporary,`mh-native-${name}-`));
-  // pnpm may chmod/hardlink file: dependencies. Never give it an SDK directory
-  // inside an installed host's immutable resource cache.
   let fixtureSdk=sdk;
   if(process.env.MH_NATIVE_TEST_SDK){
     const directory=(await stat(sdk)).isDirectory();
@@ -35,8 +33,6 @@ export async function nativeFixture(t,name,options){
   const dependencies=await nativeEnvironment(root,options);
   const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_DEVICE_LIBRARY_PATH:join(root,'device-assets'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:'',MH_TRASH_DIR:join(root,'trash')};
   const runCli=async(...args)=>JSON.parse(await execute(binary,args,env));
-  // Most tests exercise a local project session interchangeably with the
-  // browser's session APIs, not the public CLI open receipt.
   const run=async(...args)=>{
     if(args[0]!=='open')return runCli(...args);
     const receipt=await runCli(...(args.includes('--local-only') ? args : [...args,'--local-only']));

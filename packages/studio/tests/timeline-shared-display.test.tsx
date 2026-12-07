@@ -25,7 +25,6 @@ it('clips audio to the viewport with its contents and exposes only actual trim e
  ui.rerender(<AudioClip {...props} startTime={1.2} endTime={4}/>);
  expect(clip.hasAttribute('data-clipped-start')).toBe(false);expect(clip.hasAttribute('data-clipped-end')).toBe(true);
  expect(ui.getByRole('button',{name:'Trim start'})).toBeTruthy();expect(ui.queryByRole('button',{name:'Trim end'})).toBeNull();
- // A real endpoint exactly on the viewport edge still has its cap and trim grip.
  ui.rerender(<AudioClip {...props} startTime={1} endTime={3}/>);
  expect(clip.hasAttribute('data-clipped-start')).toBe(false);expect(clip.hasAttribute('data-clipped-end')).toBe(false);
  expect(ui.getByRole('button',{name:'Trim start'})).toBeTruthy();expect(ui.getByRole('button',{name:'Trim end'})).toBeTruthy();

@@ -38,8 +38,6 @@ it.each(["geometry", "transform"] as const)("%s serializes sibling axes without 
   expect(writes).toHaveLength(1);
   expect(input("水平缩放").disabled).toBe(true);
   expect(input("垂直缩放").disabled).toBe(true);
-  // Even a synthetic event bypassing the disabled native control cannot enqueue
-  // a second stale whole-object replacement.
   edit("水平缩放", "110");
   edit("垂直缩放", "80");
   expect(writes).toHaveLength(1);

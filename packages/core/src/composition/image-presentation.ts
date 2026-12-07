@@ -1,8 +1,6 @@
 import type { AssetReference } from "@motionharness/sdk";
 import { abortableImageWork, type GifResource } from "./gif-resource.js";
 import { gifFrameIndex } from "./gif-timing.js";
-/** Each displayed image pins its own PNG URL. Evicting a decoded-frame cache
- * cannot invalidate an image still used by a DOM texture consumer. */
 export function createImagePresentation(
   gifFor: (reference: AssetReference) => GifResource | undefined,
   scope: AbortSignal,
@@ -60,8 +58,6 @@ export function createImagePresentation(
         owner.index === index &&
         owner.url
       ) {
-        // React may restore the poster src while an asset replacement is
-        // superseded. A cache hit must restore the requested displayed frame.
         if(image.src!==owner.url){image.src=owner.url;owner.ready=image.decode();}
         await abortableImageWork(owner.ready ?? Promise.resolve(), signal);
         active();

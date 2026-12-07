@@ -13,13 +13,9 @@ impl Session {
             if bytes.is_empty() { json!({}) } else { serde_json::from_slice::<Value>(&bytes)? }
         };
         let object = input.as_object_mut().context("Bridge request must be an object")?;
-        // The shared Studio transport adds caller metadata to every request.
-        // It is host context, not part of the optional component's strict schema.
         if let Some(origin) = object.remove("origin") {
             if origin != "studio" { bail!("Bridge browser origin must be studio"); }
         }
-        // A browser acts only for its host session. Machine installation paths
-        // and unrelated source directories are CLI-only parameters.
         for key in ["workspace", "projectPath", "packagePath", "configRoot", "cliPath"] {
             if object.contains_key(key) { bail!("{key} is controlled by the local host"); }
         }

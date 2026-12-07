@@ -1,4 +1,3 @@
-//! Optional metrics attached to one ordinary export. No additional renderer/process.
 use super::files;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -11,8 +10,6 @@ pub struct ExportPerformance {
 }
 impl ExportPerformance {
     pub fn new(id: &str, snapshot: &Value, plan: &Value, environment: Value, started: Instant) -> Self {
-        // Discovery is parallel: its array order is not part of asset identity.
-        // Store the canonical manifest as well, so fingerprints are auditable.
         let mut assets: Vec<Value> = snapshot["sourceAssets"].as_array().into_iter().flatten()
             .map(|asset| json!([asset["$asset"], asset["kind"], asset["name"]])).collect();
         assets.sort_by_cached_key(Value::to_string);
@@ -40,7 +37,6 @@ impl ExportPerformance {
         let stages=batch["stages"].as_object().context("Expected stage metrics")?;
         let limit=self.report["expectedFrames"].as_u64().context("Invalid frame count")?;
         let allowed=["index","time","startMs","totalMs","prepareMs","reactMs","readyMs","captureMs","decodeMs","drawMs","submitMs","audioMs","audioMixMs","audioSubmitMs","imageReadyMs","encodeStartMs","encodedAtMs","encodeLatencyMs","encodedBytes","pngBytes","workerIndex","queueWaitMs","sampleCount","blendMs"];
-        // Validate the entire batch before mutating stored metrics.
         for row in rows {
             let index=row["index"].as_u64().filter(|i|*i<limit).context("Performance frame outside export")?;
             for (key,value) in row.as_object().context("Invalid frame metrics")? {
@@ -100,8 +96,6 @@ mod tests {
 
 }
 
-/// Fingerprint the JavaScript actually served, including development builds whose
-/// native executable stays unchanged when only renderer code is edited.
 pub fn code_hash(directories: &[&Path]) -> Result<String> {
     fn visit(root:&Path,path:&Path,rows:&mut Vec<(String,String)>) -> Result<()> {
         for entry in std::fs::read_dir(path)? {

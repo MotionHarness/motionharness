@@ -28,7 +28,7 @@ export function readPreviewSettings(): PreviewSettings {
 }
 
 export function savePreviewSettings(settings: PreviewSettings) {
-  try { localStorage.setItem(previewSettingsPreference, JSON.stringify(settings)); } catch { /* Keep the session setting when storage is unavailable. */ }
+  try { localStorage.setItem(previewSettingsPreference, JSON.stringify(settings)); } catch { }
 }
 
 export function previewFramesPerSecond(projectFps: number, frameRate: PreviewSettings['frameRate']) {

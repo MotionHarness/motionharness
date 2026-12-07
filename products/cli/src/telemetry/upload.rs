@@ -87,8 +87,6 @@ fn body(items: &[(PathBuf, Record)], state: &State) -> Vec<u8> {
     .unwrap()
 }
 
-/// Runs under one OS file lock for the whole queue, including ACK/backoff state.
-/// Returning, crashing, or exiting releases the lock; no stale-lock deletion is needed.
 pub fn flush(base: &Path, endpoint: &url::Url) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let _upload = policy::lock(base, "upload.lock", deadline)?;
@@ -124,7 +122,6 @@ pub fn flush(base: &Path, endpoint: &url::Url) -> io::Result<()> {
                 let state = policy::Locked::read(base, deadline)?;
                 if !state.enabled() || state.epoch() != epoch { return Ok(()); }
             }
-            // The endpoint accepts at most sixteen new snapshots in a batch.
             while width > 1
                 && pending[..width]
                     .iter()
@@ -163,7 +160,6 @@ pub fn flush(base: &Path, endpoint: &url::Url) -> io::Result<()> {
             };
             match response.status() {
                 200 => {
-                    // Only the protocol's durable acknowledgment may delete files.
                     let mut bytes = Vec::new();
                     if response
                         .into_reader()

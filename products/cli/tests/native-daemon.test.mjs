@@ -131,7 +131,6 @@ test('open returns a copyable command for the same project when loopback is deni
   await symlink(sibling, link);
   await f.run('new', project);
   const canonical = await realpath(project);
-  // The filesystem must resolve the symlink before evaluating its parent.
   const args = ['open', '--project', `${relative(process.cwd(), link)}/../${basename(project)}`];
   const expectRetry = async () => {
     let retry;
@@ -145,7 +144,6 @@ test('open returns a copyable command for the same project when loopback is deni
       retry = report.retry;
       return true;
     });
-    // Run the suggested shell syntax from a different directory and check the exact argv.
     const argv = execFileSync('/bin/sh', ['-c', `mh() { printf '%s\\n' "$@"; }; ${retry}`],
       { cwd: f.root, encoding: 'utf8' }).trimEnd().split('\n');
     assert.deepEqual(argv, ['open', '--browser', canonical]);

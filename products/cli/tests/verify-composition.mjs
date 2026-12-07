@@ -140,8 +140,6 @@ try {
   };
   await seekAndWait(0.8);
   const stage = page.getByTestId('composition-stage');
-  // The monitor's controls sit outside the authored frame and can animate
-  // independently of project time. Compare the presented composition itself.
   const picture=page.frameLocator('iframe[data-mh-composition-viewport]:visible').locator('[data-mh-preview-buffer="visible"]');
   const before=await picture.screenshot({path:join(root,'seek-picture-before.png')});
   await seekAndWait(0.2); await seekAndWait(0.8);
@@ -288,7 +286,6 @@ try {
     const readonlyNotice=page.getByRole('button',{name:'关闭编辑提示',exact:true});
     if(await readonlyNotice.isVisible())await readonlyNotice.click();
     const layer = scene.locator(`[data-mh-preview-buffer="visible"] [data-mh-layer="${main}"][data-mh-parameter="placement"]`);
-    // Measure the composed ancestor transform, including Studio's fitted viewport.
     const screenDelta = async (dx, dy) => { const local = await layer.evaluate((element, delta) => {
       let matrix = new DOMMatrixReadOnly();
       for (let parent = element.parentElement; parent; parent = parent.parentElement) {

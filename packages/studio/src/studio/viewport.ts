@@ -1,11 +1,8 @@
-/** View coordinates are viewport-local CSS pixels, independent of device pixel
- * ratio and export resolution. None of this state belongs to a CompositionDocument. */
 export interface ViewPoint { readonly x: number; readonly y: number }
 export interface ViewportState { readonly x: number; readonly y: number; readonly scale: number }
 export interface ViewSize { readonly width: number; readonly height: number }
 export interface ViewBounds extends ViewPoint, ViewSize {}
 export interface ZoomLimits { readonly min: number; readonly max: number }
-/** Space kept clear at each edge of a viewport, for controls that float over it. */
 export interface ViewInsets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export type ViewportOperation =
   | { type: 'pan'; delta: ViewPoint }
@@ -36,7 +33,6 @@ export function zoomViewport(state: ViewportState, scale: number, anchor: ViewPo
   const point = viewportToProject(state, anchor);
   return createViewportState({ x: anchor.x - point.x * scale, y: anchor.y - point.y * scale, scale });
 }
-/** The part of a viewport its insets leave clear; a fitted picture is centred there. */
 export function viewportSafeArea(viewport: ViewSize, padding: number | ViewInsets = 0): ViewBounds {
   size(viewport);
   const inset = typeof padding === 'number' ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
@@ -66,8 +62,6 @@ export function applyViewportOperation(state: ViewportState, operation: Viewport
   }
 }
 export interface ViewportSnapshot { readonly revision: number; readonly view: Readonly<ViewportState> }
-/** One controller per viewing session. Snapshots are stable until a real change;
- * no filesystem, saved-data revision, undo or Checkpoint is involved. */
 export function createViewportController(initial = createViewportState(), onObserverError?: (error: unknown) => void) {
   let snapshot: ViewportSnapshot = Object.freeze({ revision: 0, view: createViewportState(initial) }), disposed = false;
   const listeners = new Set<() => void>();
@@ -79,7 +73,7 @@ export function createViewportController(initial = createViewportState(), onObse
       const view = applyViewportOperation(snapshot.view, operation);
       if (view.x === snapshot.view.x && view.y === snapshot.view.y && view.scale === snapshot.view.scale) return snapshot;
       snapshot = Object.freeze({ revision: snapshot.revision + 1, view });
-      for (const listener of [...listeners]) try { listener(); } catch (error) { try { onObserverError?.(error); } catch { /* An observer cannot revert a committed view state. */ } }
+      for (const listener of [...listeners]) try { listener(); } catch (error) { try { onObserverError?.(error); } catch { } }
       return snapshot;
     },
     subscribe(listener: () => void) { active(); listeners.add(listener); return () => { listeners.delete(listener); }; },

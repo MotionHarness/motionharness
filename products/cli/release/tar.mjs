@@ -2,7 +2,6 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
-/** Deterministic regular-file ustar payload; no platform tar executable. */
 export async function writeTar(root, files, output) {
   const blocks=[];
   for (const file of files) {
@@ -26,7 +25,6 @@ export async function writeTar(root, files, output) {
   await writeFile(output,gzipSync(Buffer.concat(blocks)));
 }
 
-/** Used only for checking locally produced npm archives. Reject unsafe entries. */
 export async function extractTar(archive,directory) {
   const tar=gunzipSync(await readFile(archive));
   const text=(header,start,size)=>header.subarray(start,start+size).toString().split('\0')[0];

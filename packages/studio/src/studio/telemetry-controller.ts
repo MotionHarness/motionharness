@@ -43,7 +43,6 @@ export function parseTelemetrySettings(value: unknown): TelemetrySettings {
   return { enabled: value.enabled, configured: value.configured, epoch: value.epoch, notice: { state: value.notice.state, version: value.notice.version } };
 }
 
-/** Installation settings belong to the local product, independently of project sessions. */
 export function createStudioTelemetryController(api: string): StudioTelemetryController {
   if (isTelemetryPreview()) {
     const inactive: TelemetrySnapshot = { kind: 'disposed' };

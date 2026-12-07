@@ -1,4 +1,3 @@
-/** Use the browser's text history, with an insertion point after undo. */
 export function collapseUndoSelection({ currentTarget, nativeEvent }: {
   currentTarget: HTMLTextAreaElement;
   nativeEvent: Event;

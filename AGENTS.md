@@ -11,6 +11,7 @@ MotionHarness 是动效创作工具：Standard 默认用普通浏览器场景创
 - 优先沿用 React、CSS、JavaScript、WebGL 的标准概念与语义，让 Agent 直接复用已有知识。
 - 新增接口先考虑真实用法。项目专用约定必须有明确的产品需求；宿主的实现限制由宿主处理，不能变成创作者需要记忆的特殊规则。
 - 明确时间、坐标、单位、参数绑定与计算所有权。类型、运行时校验和实际行为保持一致，让错误尽早暴露，并给出可执行的修正提示。
+- 禁止注释，如果需要注释用表达性更好的变量命名和代码组织代替；仅允许编译器、打包器或运行环境必需的指令（如 shebang、`/// <reference ... />`、`// @ts-expect-error`、`// @ts-check`、纯 JS 文件的 JSDoc 类型标注、`/* @vite-ignore */`、`// @vitest-environment ...`），合并前由 `pnpm lint:comments` 强制检查。
 
 ## 3. 架构边界
 

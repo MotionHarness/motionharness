@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="STUDIO_THEME"><title>MotionHarness Studio</title>
 <style>
-/* STUDIO_RECOVERY_STYLES */
+__STUDIO_RECOVERY_STYLES__
 *{box-sizing:border-box}
 body{
   margin:0;
@@ -17,7 +17,7 @@ body{
 </style></head><body data-studio-chrome data-studio-theme="STUDIO_THEME" data-mh-ui data-mh-ui-theme="STUDIO_THEME">
 <main class="studio-reconnect-card" id="card" data-state="loading" data-mh-ui-corners="accent" data-mh-ui-corner-surface data-active aria-live="polite">
   <header class="studio-reconnect-header">
-    <div class="studio-reconnect-brand" aria-label="MotionHarness"><!-- STUDIO_BRAND_LOCKUP --></div>
+    <div class="studio-reconnect-brand" aria-label="MotionHarness">__STUDIO_BRAND_LOCKUP__</div>
     <span class="studio-reconnect-status"><span class="studio-reconnect-dot" aria-hidden="true"></span><span id="status">正在连接</span></span>
   </header>
   <div class="studio-reconnect-body">
@@ -58,7 +58,6 @@ body{
   const errorEl = document.getElementById('error');
   const copyButton = document.getElementById('copy');
   const copyStatus = document.getElementById('copy-status');
-  // The person's saved language, then the browser's; Chinese only when neither decides.
   const english = (() => {
     const saved = 'STUDIO_LOCALE';
     if (saved === 'en' || saved === 'zh-CN') return saved === 'en';

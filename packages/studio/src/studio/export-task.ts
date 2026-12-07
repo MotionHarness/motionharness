@@ -6,8 +6,6 @@ export interface ExportPreviewSelection {kind:'frame'|'clip';time:number}
 export interface RenderedExportPreview {blob:Blob;format:'png'|'mp4'|'gif'|'webp'|'apng'|'wav'}
 export type RenderExportPreview=(options:ExportOptions,selection:ExportPreviewSelection,signal:AbortSignal,progress:(task:StudioExport)=>void)=>Promise<RenderedExportPreview>;
 
-/** The same host-owned task lifecycle for both renderers. Preview polls task
- * state only; frame preparation and media readiness remain host responsibilities. */
 export function createExportTask<S extends StudioVersion>({request,transport,read,refresh,owner,validate,artifactUrl}:{
  request:StudioRequest;transport:Pick<StudioTransport,'flush'>;read():S;refresh():Promise<S>;owner:string;validate?(state:S):void;artifactUrl?(id:string):string;
 }) {
@@ -21,8 +19,6 @@ export function createExportTask<S extends StudioVersion>({request,transport,rea
  const preview:RenderExportPreview=async(options,selection,signal,progress)=>{
   if(!artifactUrl)throw new Error('Export preview is unavailable');
   signal.throwIfAborted();
-  // Do not abort start: even a closed dialog must receive the accepted task id
-  // so it can cancel the owned render, rather than leave an orphaned job.
   const {id}=await submit(options,{preview:selection});
   let settled=false;
   try{
@@ -44,7 +40,6 @@ export function createExportTask<S extends StudioVersion>({request,transport,rea
   }finally{
    if(!settled){
     await request(`exports/${id}/cancel`,{});
-    // The export slot is reusable only after browser/encoder cleanup.
     while(true){const task=await status(id);progress(task);if(!task.locked)break;await new Promise(resolve=>setTimeout(resolve,150));}
    }
    await refresh();
@@ -52,8 +47,6 @@ export function createExportTask<S extends StudioVersion>({request,transport,rea
  };
  return {
   plan:(options:ExportOptions)=>request<ExportPlan>('exports/plan',{...version(read()),request:options}),
-  // The start reply already owns a job. Let the panel bind its destination
-  // now; the Studio's regular state reads can recover independently.
   start:submit,status,preview,
   async cancel(id:string){await request(`exports/${id}/cancel`,{});await refresh();},
  };

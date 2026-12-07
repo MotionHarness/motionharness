@@ -29,7 +29,6 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
             let root = fs::canonicalize(argument(&args, 1)?)?;
             require_project(&root, "Choose the directory that contains mh.json, or create a project with mh new <directory>.")?;
             let local_only = args.iter().any(|arg|arg=="--local-only");
-            // The open receipt carries the Studio URLs, so it consumes the round's link.
             let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true, true, Some(!local_only))
                 .map_err(|error| studio_open_error(error, &root, local_only))?;
             if let Some(object) = session.as_object_mut() {
@@ -73,11 +72,9 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
                 })
                     .with_context(||format!("Project retained at {}; after fixing the dependency error, run pnpm install --ignore-workspace --ignore-scripts there",directory.display()))?;
             }
-            // These are ordinary paths relative to the returned directory.
             let config = "mh.json";
             let created_config = files::json(&directory.join(config))?;
             let entry = created_config["entry"].as_str().context("Created project config is missing an entry path")?;
-            // On Windows the writer creates private state with the user SID.
             #[cfg(unix)]
             let _ = fs::create_dir_all(directory.join(".mh"));
             crate::telemetry::record_cli_event("project.created", "new", None);
@@ -225,10 +222,7 @@ fn studio_open_error(error: anyhow::Error, directory: &Path, local_only: bool) -
     }.into()
 }
 
-/// Sessions need a project directory. Check before starting a host browser or
-/// writing session state, so a wrong directory reports the actual cause.
 fn require_project(root: &Path, retry: &str) -> Result<()> {
-    // Saved recovery records can reopen a project whose current config is unreadable.
     let markers = ["mh.json", "vmg.json", ".mh/recovery.json", ".mh/preview.json"];
     if markers.iter().any(|name| root.join(name).is_file()) { return Ok(()); }
     bail!("No MotionHarness project in {}: mh.json was not found. {retry}", root.display())
@@ -236,8 +230,6 @@ fn require_project(root: &Path, retry: &str) -> Result<()> {
 
 fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool, announce: bool, network: Option<bool>) -> Result<Value> {
     let descriptor = daemon::ensure()?;
-    // Send the caller's preference on every request: an existing daemon may
-    // have been started by a batch command with a different environment.
     let auto_browser = allow_auto_browser && std::env::var_os("MH_NO_BROWSER").as_deref() != Some(std::ffi::OsStr::new("1"));
     let session = daemon::request(&descriptor, "POST", "/daemon/sessions/open",
         Some(json!({"directory":root,"captureProbe":capture_probe,"browser":browser,"autoBrowser":auto_browser,"announce":announce,"network":network})))?;
@@ -246,7 +238,6 @@ fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_brow
     }
     Ok(session)
 }
-/// A project session for background reads and marker writes; never opens Studio.
 #[cfg(feature = "auth")]
 pub(crate) fn background_session(root: &Path) -> Result<Value> {
     require_project(root, "Run the command in the project directory, or add --project <directory>.")?;
@@ -322,7 +313,6 @@ fn checkpoint_label(args: &[String]) -> Result<String> {
 }
 fn project_command(command: &str, args: &[String]) -> Result<()> {
     let root = absolute(argument(args, 0)?)?;
-    // Reject invalid labels before starting a session or preparing source.
     let checkpoint_label = if command == "checkpoint" && args.get(1).is_some_and(|operation| operation == "create") {
         Some(checkpoint_label(&args[2..])?)
     } else { None };
@@ -337,8 +327,6 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         require_project(&root, "Run the command in the project directory, or add --project <directory>.")?;
     }
     if command == "render" {
-        // Reject unusable destinations before opening the workspace or rendering.
-        // Final publication still refuses overwrites if the path changes later.
         let destination = absolute(argument(args, 1)?)?;
         match fs::symlink_metadata(&destination) {
             Ok(_) => {
@@ -362,13 +350,8 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
             None => return output(&if command == "studio" {json!({"sessions":[]})} else {json!({"locked":false,"running":false})}),
         }
     } else {
-        // Background inspection never needs the user's interactive page, even
-        // when it is the first operation to prepare this project. This does not
-        // consume the session's later one-time normal Studio opening.
         let mut session = open_project(&root, false, false, !matches!(command, "preview" | "render" | "render-plan"), true, None)?;
         let created = session.as_object_mut().and_then(|object| object.remove("created")) == Some(json!(true));
-        // The first prepared command of a working round reports the stable
-        // Studio link once, so the Agent can give it to the user.
         if session.as_object_mut().and_then(|object| object.remove("announceStudio")) == Some(json!(true)) {
             if let Some(url) = session["url"].as_str() { crate::cli::set_studio_link(url); }
         }
@@ -378,16 +361,12 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         .then(|| BackgroundSessionClose::new(session.clone()));
     let args = &args[1..];
     if command == "render" {
-        // exports/prepare returns the authoritative snapshot for this render.
         return render(&session, args);
     }
     if command == "studio" {
         return match args.first().map(String::as_str).unwrap_or("list") {
             "list" => output(&project_request(&session, "studio/sessions", None)?),
             "control" => {
-                // The host prepares current source before choosing implicit
-                // work identity. A pre-read here may still describe the old
-                // build and must not become an author-supplied precondition.
                 let input: Value = serde_json::from_str(argument(args, 1)?)?;
                 super::domain::object(&input)?;
                 output(&project_request(&session, "studio/control", Some(input))?)
@@ -462,8 +441,6 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         match operation {
             "create" => {
                 let label = checkpoint_label.as_ref().context("Checkpoint label required")?;
-                // The CLI chooses its implicit current version only after source
-                // preparation. The host still checks these exact preconditions.
                 let prepared = project_request(&session, "exports/prepare", Some(json!({})))?;
                 input["expectedRevision"] = prepared["document"]["revision"].clone();
                 input["expectedBuildId"] = prepared["buildId"].clone();
@@ -735,8 +712,6 @@ impl Drop for BackgroundSessionClose {
     fn drop(&mut self) {
         let Some(session_id) = self.session["sessionId"].as_str() else { return; };
         let Ok(Some(descriptor)) = daemon::discover() else { return; };
-        // Release only an unused session: an open, reconnecting or loading
-        // Studio page keeps it, and the idle reaper handles it later.
         let _ = daemon::request(&descriptor, "POST", "/daemon/sessions/close", Some(json!({"sessionId":session_id,"keepStudio":true})));
     }
 }
@@ -998,9 +973,6 @@ fn absolute(path: &str) -> Result<PathBuf> {
     Ok(normalized)
 }
 
-// A biased signal check also covers a completed RPC arriving in the same poll.
-// Read-only steps can stop waiting immediately; submitted start/save requests
-// retain their own future until their side effect has been accounted for.
 async fn render_step<T>(
     work: impl std::future::Future<Output = Result<T>>,
     signal: &mut (impl std::future::Future<Output = Result<i32>> + Unpin),
@@ -1015,8 +987,6 @@ async fn render_step<T>(
 async fn render_rpc(session: &Value, route: String, body: Option<Value>) -> Result<Value> {
     let session = session.clone();
     tokio::task::spawn_blocking(move || {
-        // Preparation does not create an export. Only it and status polling can
-        // be replayed if a loopback response is lost after the host received it.
         if route == "exports/prepare" || (body.is_none() && route.ends_with("/state")) {
             let first = project_request(&session, &route, body.clone());
             let interrupted = first.as_ref().err().is_some_and(|error| {
@@ -1030,7 +1000,6 @@ async fn render_rpc(session: &Value, route: String, body: Option<Value>) -> Resu
     }).await?
 }
 
-/// One human-readable progress line for a terminal, e.g. `rendering 120/2263 (5%), 12 s`.
 fn progress_line(job: &Value, elapsed: Duration) -> Option<String> {
     let (completed, total) = (job["progress"]["completed"].as_u64()?, job["progress"]["total"].as_u64()?);
     let percent = if total == 0 { 0 } else { completed * 100 / total };
@@ -1057,7 +1026,6 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
     let performance = args.iter().any(|value| value == "--performance");
     let mut request = json!({"temporaryOutput":temporary_output,"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options,"recordPerformance":performance});
     let reports = session["directory"].as_str().map(|directory| Path::new(directory).join(".mh/exports"));
-    // Programs read stderr as the one-line error JSON; only a terminal gets progress.
     let progress = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let render_started = std::time::Instant::now();
     let session = session.clone();
@@ -1065,8 +1033,6 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
         .enable_all()
         .build()?;
     let finished=runtime.block_on(async move{
-        // Keep one registered listener while RPCs are pending as well as while
-        // sleeping, so an interrupt between polling intervals is not lost.
         let mut termination=Box::pin(crate::platform::termination());
         let state = tokio::select! {
             biased;
@@ -1090,8 +1056,6 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
                 if !start_submitted.get() { bail!("Export cancelled before starting"); }
                 interrupted = true;
                 termination = Box::pin(crate::platform::termination());
-                // A submitted start may already have created a job. Obtain its
-                // identity and cancel it before exiting, even on interruption.
                 start.await?
             },
             job = &mut start => job?,
@@ -1138,8 +1102,6 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
         tokio::pin!(save);
         if render_step(&mut save, &mut termination).await?.is_none() {
             if !save_submitted.get() { bail!("Export cancelled before saving"); }
-            // Saving may already have committed. Drain this request so no
-            // delayed write remains after reporting interruption.
             save.await?;
             bail!("Export interrupted after saving output to {}", destination.display());
         }
@@ -1149,8 +1111,6 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
         }
         Ok(receipt)
     });
-    // A cancelled preparation RPC cannot create an export. Do not wait for
-    // its blocking HTTP worker before returning the interruption to the CLI.
     runtime.shutdown_background();
     output(&finished?)
 }
@@ -1206,7 +1166,6 @@ mod render_interruption_tests {
                 let response = if route.contains("conflict") {
                     "HTTP/1.1 409 Conflict\r\nContent-Length: 17\r\n\r\n{\"error\":\"stale\"}"
                 } else if *count == 1 || route.contains("always-drops") {
-                    // The server received the whole request; the reply ended halfway through the headers.
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                 } else {
                     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"

@@ -91,8 +91,6 @@ fn toolchain(root: &Path) -> Result<Value> {
         json!({"versions":versions,"validation":"installed-versions-and-sdk-declarations","buildValidated":false}),
     )
 }
-/// Resolve the package from the project's import context rather than assuming a
-/// pnpm store layout or confusing the host's SDK with the author's dependency.
 async fn project_sdk(project: &Path) -> Result<Value> {
     let project = std::fs::canonicalize(project)?;
     let config_path = if project.join("mh.json").exists() { project.join("mh.json") } else { project.join("vmg.json") };
@@ -136,7 +134,6 @@ while(true){
             "basis":"Resolved import entry and public type files exist. Matching versions are recommended; different version numbers alone do not establish incompatibility. Build and preview verify runtime behavior.","buildValidated":false}}))
 }
 
-/// Chrome on Windows does not print `--version` reliably, so only Unix asks.
 async fn browser_version(path: &Path, timeout: Duration) -> Option<String> {
     if cfg!(windows) { return None; }
     let output = process::run(path.to_str()?, &["--version".into()], path.parent()?, None, &CancellationToken::new(), timeout).await.ok()?;
@@ -150,11 +147,9 @@ async fn browser(found: Result<super::browser::Discovered>, timeout: Duration) -
     }
 }
 
-/// Doctor printed its report; the exit code tells callers which kind of action applies.
 #[derive(Debug)]
 pub struct Unready { status: &'static str }
 impl Unready {
-    /// 3 means the environment (usually an agent sandbox) blocks a working installation.
     pub fn exit_code(&self) -> i32 { if self.status == "environment-blocked" { 3 } else { 1 } }
 }
 impl std::fmt::Display for Unready {
@@ -166,8 +161,6 @@ fn failure(error: &anyhow::Error) -> Value {
     json!({"ok":false,"error":format!("{error:#}"),"denied":crate::sandbox::denied(error)})
 }
 
-/// Rebuildable directories may already have moved to a private temporary
-/// fallback; user data directories are only probed, never created.
 fn state_report() -> Vec<Value> {
     let mut report = Vec::new();
     #[cfg(mh_embedded)]
@@ -244,8 +237,6 @@ fn daemon() -> Value {
     }
 }
 
-/// Finding an executable is not enough: sandboxes can abort Chrome at startup
-/// or crash its renderers. Load one page the way preview and export do.
 async fn browser_launch() -> Value {
     let started = Instant::now();
     let result = async {
@@ -256,8 +247,6 @@ async fn browser_launch() -> Value {
             let page = chrome.browser.new_page("about:blank").await.context("Chrome could not open a page")?;
             let value: i64 = page.evaluate("6 * 7").await.context("Chrome could not run page script")?.into_value()?;
             if value != 42 { bail!("Chrome returned an unexpected script result"); }
-            // Software compositing (e.g. a remote desktop without GPU access)
-            // still exports, but heavy effects and WebGL render slower.
             let gpu = super::browser::gpu_report(&chrome.browser, Duration::from_secs(10)).await
                 .unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
             anyhow::Ok(gpu)
@@ -318,7 +307,6 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
     }
     let launch = &value["browser"]["launch"];
     if launch["ok"] == false {
-        // Inside a sandbox, Chrome's own sandbox and system services are the usual cause.
         if confined || launch["denied"] == true {
             blocked.push(("browser.launch".into(), format!("Chrome cannot run inside this sandbox, which blocks Chrome's own sandbox or the system services it needs ({})", error_text(launch))));
         } else {
@@ -331,8 +319,6 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
     }
     if value["exportCapabilities"]["mp4"] == false {
         let issue = value["exportCapabilities"]["mp4Issue"].as_str().unwrap_or("encoder check failed");
-        // Only encoders that FFmpeg lists but cannot open point at the sandbox;
-        // a missing FFmpeg is an installation matter and MP4 stays optional.
         if issue.contains(super::encoders::mp4::SANDBOX_BLOCKED) {
             blocked.push(("export.mp4".into(), format!("No working H.264 encoder {}", super::encoders::mp4::SANDBOX_BLOCKED)));
         } else if value["exportCapabilities"]["hevc"] == true {
@@ -379,8 +365,6 @@ fn blocked_features(assessment: &Assessment) -> &'static str {
     if assessment.blocked.iter().all(|(id, _)| id == "process.lifetime") { "keeping Studio open" } else { "preview and export" }
 }
 
-/// One instruction for the agent that reads this report, with the causes and
-/// the fix inline. Null when MotionHarness is ready.
 fn next_step(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::Detection, value: &Value) -> Value {
     let causes = |list: &[(String, String)]| list.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("; ");
     match status {
@@ -453,15 +437,12 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
     value["browser"] = runtime.block_on(browser(super::browser::discover(), Duration::from_secs(5)));
     let loopback = loopback();
     if !value["browser"]["executable"].is_null() {
-        // The DevTools connection itself needs loopback.
         value["browser"]["launch"] = if loopback["ok"] == true { runtime.block_on(browser_launch()) } else { json!({"skipped":"network.loopback"}) };
     }
     value["network"] = json!({"loopback":loopback,"daemon":daemon(),"online":online_probe()});
     value["sandbox"] = json!(sandbox);
     value["state"] = json!(state);
     value["cli"] = json!({"version":env!("CARGO_PKG_VERSION"),"executable":std::env::current_exe()?});
-    // Reuse the daemon's host fingerprint: a development host and a released
-    // package can have the same version without containing the same runtime.
     match crate::bridge::runtime_identity() {
         Ok(identity) => value["cli"]["hostIdentity"] = json!(identity),
         Err(error) => value["cli"]["identityError"] = json!(format!("{error:#}")),
@@ -571,7 +552,6 @@ mod tests {
         assert_eq!(status, "environment-blocked");
         assert_eq!(capabilities["preview"]["blockedBy"], json!(["browser.launch"]));
         assert!(next.as_str().unwrap().contains("your tool's approval or escalation flow"));
-        // Outside a sandbox the same failure is a broken browser installation.
         let (status, _, next) = judge(&value, &crate::sandbox::Detection::default());
         assert_eq!(status, "install-broken");
         assert!(next.as_str().unwrap().starts_with("MotionHarness is not fully installed here: Chrome could not open a page"));

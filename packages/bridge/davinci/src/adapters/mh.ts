@@ -29,7 +29,6 @@ export async function dependencyHash(project: string, required: boolean) {
   const read = (name: string) => readFile(join(project, name), 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error;
     if (!required) return null;
-    // A Pro project needs its dependency files; say so instead of surfacing a raw ENOENT.
     throw new BridgeError('SOURCE_MISSING', `MotionHarness Pro 工程缺少 ${name}。`, 'inspect', false, { file: name }, '指定完整的 MotionHarness 工程目录；通过公开 mh unpack 恢复工程。');
   });
   const [manifest, lock] = await Promise.all([read('package.json'), read('pnpm-lock.yaml')]);
@@ -38,21 +37,17 @@ export async function dependencyHash(project: string, required: boolean) {
 
 export function defaultMhExecutable() {
   if (process.env.MH_BRIDGE_MH) return process.env.MH_BRIDGE_MH;
-  // Resolve the public CLI installed beside Bridge before falling back to PATH.
-  // Only its package metadata is read; all MotionHarness operations still use its binary.
   try {
     const manifest = createRequire(import.meta.url).resolve('@motionharness/cli/package.json');
     const metadata = JSON.parse(readFileSync(manifest, 'utf8')) as { bin?: string | { mh?: string } };
     const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.mh;
     if (bin) { const executable = resolve(dirname(manifest), bin); accessSync(executable, constants.X_OK); return executable; }
-  } catch { /* A source checkout may have only the external public CLI. */ }
+  } catch { }
   return 'mh';
 }
 
 const renderStatusSchema = z.object({
   id: z.string(), phase: z.literal('completed'), locked: z.literal(false), saved: z.literal(true),
-  // Observed 0.0.20 Three.js renders also report successful browser termination.
-  // Saved output, completed frames and an unlocked matching job remain required.
   cleanup: z.enum(['scene-complete', 'browser-terminated']),
 });
 
@@ -132,7 +127,6 @@ export class MhAdapter {
     const d = doctor as { project?: { sdk?: { version?: string }; dependencies?: { required?: boolean; prepared?: boolean } } };
     const standard = observed.projectType === 'standard';
     const needsDependencies = !standard || d.project?.dependencies?.required !== false;
-    // Preserve unknown SDK coverage rather than claiming that host SDK == project SDK.
     const sdkVersion = standard ? 'not-required' : d.project?.sdk?.version ?? 'unknown-project-sdk';
     const observation = observe(observed, version, sdkVersion, await dependencyHash(project, needsDependencies));
     const references = new Map<string, string>();
@@ -142,8 +136,6 @@ export class MhAdapter {
       if (typeof object.$asset === 'string' && (object.kind === 'audio' || object.kind === 'video')) references.set(object.$asset, object.kind);
       for (const child of Object.values(object)) collect(child);
     };
-    // assetLibrary also holds intentionally retained, unused originals. Only live
-    // instance values and source imports participate in audio support checks.
     if (observed.projectType !== 'standard') collect(observed.document.instances);
     collect(observed.sourceAssets);
     for (const [hash, kind] of references) {
@@ -199,11 +191,9 @@ export class MhAdapter {
     catch (error) {
       let diagnostic: unknown;
       if (error instanceof BridgeError && error.code === 'PROCESS_FAILED') {
-        try { diagnostic = JSON.parse(String(error.details.stderr)); } catch { /* Preserve unrecognized process failures. */ }
+        try { diagnostic = JSON.parse(String(error.details.stderr)); } catch { }
       }
       if (taskId && z.object({ error: z.literal('Workspace inputs changed during export') }).safeParse(diagnostic).success) {
-        // A failed command alone cannot identify the host's current render.
-        // Read back only our task's terminal, unsaved export before explaining it.
         const stopped = z.object({ id: z.string(), owner: z.literal(`bridge-davinci:${taskId}`),
           phase: z.enum(['failed', 'cancelled']), locked: z.literal(false), saved: z.literal(false),
           error: z.literal('Workspace inputs changed during export') }).safeParse(await this.json(['render', 'status'], path).catch(() => null));

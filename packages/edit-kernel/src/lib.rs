@@ -1,4 +1,3 @@
-//! Shared editing semantics for the native daemon and browser WebAssembly.
 pub mod project;
 pub mod standard;
 pub mod standard_audio;
@@ -40,7 +39,6 @@ pub fn number(value: &Value) -> Result<f64> {
         .filter(|n| n.is_finite())
         .context("Expected a finite number")
 }
-/// Read named request fields without losing the actionable field identity.
 pub fn string_field<'a>(request: &'a Value, name: &str) -> Result<&'a str> {
     string(&request[name]).with_context(|| format!("Field '{name}' must be a string"))
 }
@@ -68,8 +66,6 @@ pub fn uuid() -> Value {
     }
 }
 
-/// JSON has one number type. Match JSON.stringify for exactly representable
-/// integer results (including negative zero), rather than persisting `1.0`.
 pub fn normalize_numbers(value: &mut Value) {
     match value {
         Value::Object(values) => values.values_mut().for_each(normalize_numbers),

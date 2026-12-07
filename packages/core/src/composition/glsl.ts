@@ -1,6 +1,5 @@
 import type { GpuShaderPass } from '@motionharness/sdk';
 
-/** The fullscreen vertex stage uses conventional bottom-left normalized UVs. */
 export const fullscreenVertex = `#version 300 es
 out vec2 vUV;
 void main() {
@@ -16,8 +15,6 @@ export function bindShaderUniforms(gl: WebGL2RenderingContext, program: WebGLPro
     const info = gl.getActiveUniform(program, i)!;
     active.set(info.name.replace(/\[0\]$/, ''), info);
   }
-  // Optimized-out declarations are permitted, as in WebGL. Every active uniform
-  // must be provided to avoid inheriting another instance's values from the cache.
   for (const [name, info] of active) {
     const location = gl.getUniformLocation(program, info.name);
     if (info.type === gl.SAMPLER_2D) {

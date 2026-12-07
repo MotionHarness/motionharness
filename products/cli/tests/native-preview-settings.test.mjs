@@ -119,8 +119,6 @@ for(const type of ['standard','pro'])test(`${type} shares preview quality and sl
  const spacing=await page.locator('.studio-preview-settings [aria-checked="true"]').evaluateAll(items=>items.map(item=>{
   const marker=item.querySelector('[data-slot="dropdown-menu-item-indicator"] svg'),text=[...item.childNodes].find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
   if(!marker||!text)return {valid:false,label:item.textContent,html:item.innerHTML};const range=document.createRange();range.selectNode(text);
-  // Chrome menus can inherit presentation scaling. Compare the gap in the
-  // same coordinate space instead of treating CSS units as viewport pixels.
   const markerRight=marker.getBoundingClientRect().right,textLeft=range.getBoundingClientRect().left,scale=item.getBoundingClientRect().width/item.offsetWidth;
   return {valid:markerRight+4*scale<=textLeft,label:item.textContent,markerRight,textLeft,scale};
  }));

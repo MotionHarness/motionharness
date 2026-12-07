@@ -1,8 +1,4 @@
 // @ts-check
-/* Shared loading indicator for Studio and host pages: a closed
-   network of nodes that turns while it waits, and folds into a caret (handing off to
-   writing) or into an orange "!" (handing off to a warning). Plain JavaScript with no
-   imports, so a page that loads nothing else can inline `createNetworkBall.toString()`. */
 
 /**
  * @typedef {'loading'|'normal'|'error'|'empty'} NetworkBallPhase
@@ -21,11 +17,6 @@
  */
 
 /**
- * Draws the ball on `canvas`, sized to its parent. `area` is the element the ball
- * centres in (the whole canvas by default); `target` names the caret an opening folds
- * into and the warning glyph an error folds into, each hidden by `morphAttribute`
- * while the fold runs; `flight` is the element carried to the caret, or the caret is
- * drawn on the canvas. `skip` cuts the opening short on a press or key.
  * @param {HTMLCanvasElement} canvas
  * @param {NetworkBallOptions} [options]
  * @returns {NetworkBall}
@@ -44,7 +35,6 @@ export function createNetworkBall(canvas,options={}){
  /** @typedef {{x:number,y:number,z:number}} Vector */
  /** @typedef {{x:number,y:number,width:number,height:number}} Point */
  const quiet={update(){},destroy(){}};
- /** Shared initial closed-network node geometry. */
  const ball=()=>{
   let seed=0x2b1e;
   const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/0xffffffff;};
@@ -220,7 +210,6 @@ export function createNetworkBall(canvas,options={}){
   if(pulseOpacity>0)paintPulses(ballX,ballY,time,daylight,pulseOpacity*(kind==='error'?.48:1));
   const line=segment(fold,.34,.49);
   if(line>0&&kind==='opening'&&flight){
-   // Both carets use the same CSS box and glow at the handoff.
    Object.assign(flight.style,{left:`${x-target.width/2}px`,top:`${stemY-half}px`,width:`${target.width}px`,height:`${2*half}px`,opacity:String(line)});
    flight.hidden=false;
   }else if(line>0){
@@ -238,7 +227,6 @@ export function createNetworkBall(canvas,options={}){
  }
  const size=()=>{
   const style=view.getComputedStyle(element);
-  // Keep placement in fractional CSS pixels. Only the canvas bitmap is rounded.
   dpr=Math.min(2,view.devicePixelRatio||1);
   width=Number.parseFloat(style.width)||host.clientWidth;
   height=Number.parseFloat(style.height)||host.clientHeight;

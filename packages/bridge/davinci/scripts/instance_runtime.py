@@ -14,11 +14,9 @@ import uuid
 
 from runtime_io import atomic_json, file_digest
 
-
 _INTERPRETATION = ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance")
 _TARGET_VARIABLE = {"mediaId", "name", "speed", "sourceStart", "sourceEnd", "sourceStartTime", "sourceEndTime",
                     "leftOffset", "rightOffset", "takes", "selectedTake"}
-
 
 def _native(item):
     media = item.GetMediaPoolItem()
@@ -29,9 +27,6 @@ def _native(item):
         takes.append({"mediaId": take["mediaPoolItem"].GetUniqueId(),
                       "startFrame": take["startFrame"], "endFrame": take["endFrame"]})
     selected = item.GetSelectedTakeIndex()
-    # Resolve 21.1 returns zero after leaving and returning to a timeline even
-    # while the take list and its chosen media remain intact. A durable snapshot
-    # uses that unique media identity; ambiguous lists never get an inferred index.
     matching_takes = [index + 1 for index, take in enumerate(takes) if take["mediaId"] == media_id]
     if selected == 0 and len(matching_takes) == 1:
         selected = matching_takes[0]
@@ -46,22 +41,18 @@ def _native(item):
             "fusionCount": item.GetFusionCompCount(), "linkedIds": sorted(link.GetUniqueId() for link in item.GetLinkedItems() or []),
             "takes": takes, "selectedTake": selected}
 
-
 def _media_native(media):
     return {"id": media.GetUniqueId(), "properties": media.GetClipProperty() or {},
             "metadata": media.GetThirdPartyMetadata() or {}}
-
 
 def _all_media(folder):
     yield from folder.GetClipList() or []
     for child in folder.GetSubFolderList() or []:
         yield from _all_media(child)
 
-
 def _file_state(path):
     stat = os.stat(path)
     return {"device": stat.st_dev, "inode": stat.st_ino, "bytes": stat.st_size, "modifiedNs": stat.st_mtime_ns}
-
 
 class _Transaction:
     def __init__(self, resolve, project, scope, params, api):
@@ -148,7 +139,6 @@ class _Transaction:
         after_native = _native(self.item)
         self.require(after_native == native, "VERSION_CONFLICT", "读取期间实例发生变化。",
                      beforeNative=native, afterNative=after_native)
-        # JSON normalizes numeric marker keys for persisted recovery comparisons.
         return json.loads(json.dumps(result))
 
     def save(self):
@@ -463,7 +453,6 @@ class _Transaction:
         return {"media": self.api["media_snapshot"](self.project, self.scope, self.new_media, self.resolve),
                 "item": next(item for item in current["timeline"]["items"] if item["id"] == self.item.GetUniqueId()),
                 "oldMedia": current["oldMedia"], "nativeJournal": self.journal_path, "unchangedOtherUses": True}
-
 
 def duplicate_instance(resolve, project, scope, params, api):
     return _Transaction(resolve, project, scope, params, api).run()

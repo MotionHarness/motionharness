@@ -140,7 +140,6 @@ fn private_storage_repairs_an_owned_project_directory_before_listing() -> Result
     let base = tempfile::tempdir()?;
     let state = base.path().join(".mh");
     private_directory(&state)?;
-    // The owner can repair the DACL despite being denied FILE_LIST_DIRECTORY.
     set_test_dacl(&state, "D:P(D;;0x1;;;WD)(A;OICI;FA;;;WD)");
     assert!(fs::read_dir(&state).is_err());
     windows::protect_project_directory(&state)?;

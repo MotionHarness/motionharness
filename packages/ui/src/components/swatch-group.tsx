@@ -1,29 +1,21 @@
 import {useRef,useState,type ComponentProps,type CSSProperties,type KeyboardEvent,type ReactNode} from 'react';
 import {Popover,PopoverContent,PopoverTrigger} from './popover.js';
 
-export type SwatchOption={value:string;label:string;/** The colour drawn, when it differs from the value. */display?:string};
+export type SwatchOption={value:string;label:string;display?:string};
 
 type SwatchGroupProps=Omit<ComponentProps<'div'>,'onChange'|'children'>&{
  value:string;options:readonly SwatchOption[];onValueChange(value:string):void;label:string;
  size?:'xs'|'md';shape?:'round'|'square';ring?:'accent'|'neutral';disabled?:boolean;
- /** Adds the native picker as the last slot; it is chosen whenever the value is not an option. */
  custom?:{label:string;telemetryId?:string};
- /** Renders a single current-colour key that opens the options upward. The host decides
-  * when it shows by setting collapsed or data-collapsed on the group. */
  collapse?:{label:string;telemetryId?:string;display?:string};
- /** Fold into the single trigger button by default (progressive disclosure). */
  collapsed?:boolean;
- /** Shown after the swatches, e.g. the chosen type's name. */
  name?:ReactNode;
- /** Leaves focus where it was (a note being written) when opened or pressed by pointer. */
  keepFocus?:boolean;
  telemetryId?:string;
 };
 
 const same=(a:string,b:string)=>a.toLowerCase()===b.toLowerCase();
 
-/** A row of colours with one chosen: radio semantics, a ring on the chosen one, arrow keys
- * move the choice, an optional custom colour, and an optional fold into one key. */
 export function SwatchGroup({value,options,onValueChange,label,size='md',shape='round',ring='accent',disabled=false,custom,collapse,collapsed,name,keepFocus=false,telemetryId,...props}:SwatchGroupProps){
  const [open,setOpen]=useState(false);
  const openedByKeyboard=useRef(false);

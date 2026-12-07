@@ -1,7 +1,6 @@
 import {evaluateTimeRemap,type CompositionSchema} from '@motionharness/sdk';
 import {compositionTimeEditCapability,retimeCompositionTime,instanceTimeInputRange,type CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionOperation} from '@motionharness/core/composition-commands';
-/** A percentage is meaningful only for a constant local clock slope. */
 export function constantTimeSpeed(document:CompositionDocument,schema:CompositionSchema,id:string):number|undefined{
  const keys=document.instances[id].timeRemap?.keyframes;
  if(!keys)return 1;if(keys.some(key=>key.curveSlice&&key.curveSlice.scale!==0))return undefined;if(keys.length<2||keys.every(key=>key.value===keys[0].value))return 0;
@@ -31,7 +30,6 @@ export function timeSpeedOperations(document:CompositionDocument,schema:Composit
  return operations;
 }
 
-/** Declaration ownership, independent of whether the projected drag handles are editable. */
 export function canAdjustTimeSpeed(document:CompositionDocument,schema:CompositionSchema,id:string):boolean{
  return compositionTimeEditCapability(document,schema,id).editable;
 }

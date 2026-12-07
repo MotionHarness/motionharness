@@ -108,7 +108,6 @@ export function ExportSettingsDialog({format:initialFormat,settings,time,preview
  useEffect(()=>{onBusyChange?.(busy||choosing);},[busy,choosing,onBusyChange]);
  const options=(selected=range,at=frameTime):ExportOptions=>({format,...(format==='mov'?{codec:movCodec,alpha:is422(movCodec)?'none':alpha}:format==='mp4'&&videoCodec==='hevc'?{codec:videoCodec}:alphaImages.includes(format)?{alpha}:{}),width:format==='wav'?settings.width:Number(values.width),height:format==='wav'?settings.height:Number(values.height),fps:format==='wav'?settings.fps:Number(values.fps),start:format==='png'?at:selected.start,duration:format==='png'?1/Number(values.fps):Number(exportDurationFromInputs(String(selected.start),String(selected.end))),quality,...(format!=='wav'&&motionBlur&&capabilities?.motionBlur?{motionBlur}:{})});
  const previewRevision=preview?.kind==='standard'?preview.state.document.revision:preview?.frame.document.revision;
- // The native planner returns normalized fields in a different insertion order.
  const previewKey=(r:ExportOptions,at:number)=>JSON.stringify([r.format,r.codec,r.alpha,r.width,r.height,r.fps,r.start,r.duration,r.quality,r.motionBlur?.shutterAngle,r.motionBlur?.samples,at,preview?.buildId,preview?.generation,previewRevision]);
  const visiblePreview=rendered?.key===previewKey(options(),previewTime)?rendered:undefined;
  if(draft)draft.current={format,codec,mp4Codec,otherFps:otherFps.current,gifFps:gifFps.current,alpha,motionBlur,values,range,boundaries,frameTime,frameInput,previewTime,quality,output,download,customSize,customFps};

@@ -26,8 +26,6 @@ async function fixture(t) {
   return { directory, prefix, root, entry, env };
 }
 
-// Real npm + a disposable registry prove package replacement, launcher output and
-// optional dependency resolution. The tiny executable is a version-only stand-in.
 test('real npm upgrades an isolated global prefix through the packaged launcher', { skip: skip && !(process.platform === 'linux' && process.arch === 'x64'), timeout: 60000 }, async t => {
   const f = await fixture(t); await rm(f.prefix, { recursive: true });
   const packages = new Map(), requests = [];
@@ -114,7 +112,6 @@ else {
   console.log('npm install output'); console.error('npm diagnostics'); setInterval(() => {}, 1000);
 }
 `, { mode: 0o755 });
-  // The shell execs the actual Rust CLI, which owns the npm subprocess.
   const { child, done } = capture(f.launcher, ['update', '--output-format', 'json'], f.env);
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
   await until(() => readFile(ready).then(() => true, () => false));
@@ -132,8 +129,6 @@ test('native explicit check timeout accepts leading global flags and emits a str
 test('a native normal command cancels its slow notification child on exit', { skip, timeout: 10000 }, async t => {
   const f = await launcherFixture(t), ready = join(f.directory, 'check-pid');
   await writeFile(f.npm, `#!/usr/bin/env node\nimport { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, started: Date.now() })); setInterval(()=>{},1000);\n`, { mode: 0o755 });
-  // Wait for the notification process to exist before doctor can finish. Codec
-  // probes belong to media tests and must not consume this cleanup deadline.
   f.env.MH_FFMPEG = join(f.directory, 'unavailable-ffmpeg');
   await writeFile(join(f.directory, 'commands/pnpm'), `#!/usr/bin/env node
 import { access } from 'node:fs/promises';
@@ -144,7 +139,6 @@ while (!await access(${JSON.stringify(ready)}).then(() => true, () => false)) {
 }
 console.log('10.33.0');
 `, { mode: 0o755 });
-  // A real PTY exercises Rust IsTerminal checks rather than mocking Node state.
   const { done } = capture('/usr/bin/script', ['-q', '/dev/null', f.launcher, 'doctor', '--output-format', 'text'], f.env);
   const result = await done;
   assert.equal(result.code, 0, result.stdout + result.stderr);
@@ -243,8 +237,6 @@ console.log('10.33.0');
   const run = async (args = ['doctor', '--output-format', 'text'], extra = {}, expectNotice = false) => {
     if (expectNotice) await rm(gate, { force: true });
     const pending = capture('/usr/bin/script', ['-q', '/dev/null', f.launcher, ...args], { ...f.env, ...extra, ...(expectNotice ? { MH_TEST_DOCTOR_GATE: gate } : {}) });
-    // Notification is asynchronous and deliberately cancelled when the command exits.
-    // Keep doctor alive until its output arrives, rather than racing a fixed sleep.
     if (expectNotice) {
       try { await until(() => pending.output().includes('MotionHarness update available: 1.0.0')); }
       finally { await writeFile(gate, 'finish'); await pending.done; }
@@ -270,8 +262,6 @@ console.log('10.33.0');
   assert.equal(saved.latest, undefined); assert(Date.now() - saved.checkedAt < checkInterval);
 });
 
-// Future-version executables are fixtures: test updater ordering separately
-// from the real native compatibility diagnostics.
 async function bridgeNpm(t,mode='success') {
   const f=await launcherFixture(t),root=join(f.env.MH_BRIDGE_DIR,'davinci'),packageRoot=join(root,'versions/fixture');await mkdir(join(packageRoot,'dist'),{recursive:true});
   const runner='throw new Error("compatibility probe must not load the runner");\n';await writeFile(join(packageRoot,'dist/runner.mjs'),runner);

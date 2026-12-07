@@ -23,7 +23,6 @@ export interface CompositionResources {
   retain(references: readonly AssetReference[], fonts?: readonly FontDefinition[]): void;
   dispose(): void;
 }
-/** Each Scene owns its blob URLs, decoded images and font registrations. */
 export function createCompositionResources(resolve: (reference: AssetReference) => string): CompositionResources {
   const scope = randomUuid().replaceAll("-", "");
   const abort = new AbortController();

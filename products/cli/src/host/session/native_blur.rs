@@ -1,5 +1,3 @@
-//! Temporal sampling and bounded alpha-weighted accumulation. The author still
-//! receives ordinary absolute seconds; only the host knows about subframes.
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
@@ -33,8 +31,6 @@ impl Sampling {
         let frame = index / self.samples;
         let center = self.start + frame as f64 / self.fps;
         if self.samples == 1 { return center; }
-        // Intersect the shutter with the selected range, then sample bin centers.
-        // This avoids both out-of-range cuts and repeatedly weighting a boundary.
         let from = (center - self.exposure / 2.0).clamp(self.lower, self.upper);
         let to = (center + self.exposure / 2.0).clamp(self.lower, self.upper);
         (from + (to - from) * ((index % self.samples) as f64 + 0.5) / self.samples as f64).min(self.upper)

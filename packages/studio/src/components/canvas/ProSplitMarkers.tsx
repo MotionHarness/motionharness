@@ -22,15 +22,12 @@ function ProSplitHeading({marker,select,locked}:{marker:ListedTimeMarker;select(
  return <header className="studio-pro-note-heading"><span className="studio-pro-tag">PRO</span><strong>{marker.targetInfo?.name??marker.context?.name??(zh?'拆分内容':'Split content')}</strong><Button variant="outline" size="sm" className="studio-agent-time" data-telemetry-id="pro.seek-choice" disabled={locked||marker.start===undefined} onClick={select}>{marker.start===undefined?(zh?'对象':'Object'):timecode(marker.start)}</Button></header>;
 }
 
-/** Keep the original editor's attachments, capture, retries and versioned saves. */
 export function ProSplitEditor({registerSave,...props}:ComponentProps<typeof MarkerDetails>&{registerSave(save:()=>Promise<boolean>):()=>void}){
  const details=useRef<MarkerDetailsHandle>(null);
  useEffect(()=>registerSave(()=>details.current?.save(false)??Promise.resolve(true)),[registerSave]);
  return <MarkerDetails {...props} ref={details} pointNote={{header:<ProSplitHeading marker={props.marker} locked={props.locked} select={()=>{if(props.marker.start!==undefined)props.select(props.marker.start);}}/>}}/>;
 }
 
-/** The ordinary marker already folds, expands on hover and catches the whole click.
- * Pro keeps that interaction with a wider plate, then opens the shared point editor. */
 function ProSplitPoint({marker,point,current,editing}:{marker:ListedTimeMarker;point:{x:number;y:number};current:boolean;editing:boolean}){
  const services=useAiMarkers()!,flow=useProWorkflow()!,{locale}=useStudioI18n(),zh=locale!=='en';
  const element=useRef<HTMLDivElement>(null),glass=useRef<HTMLElement|null>(null),note=useRef<MarkerNoteHandle>(null);
@@ -50,7 +47,6 @@ function ProSplitPoint({marker,point,current,editing}:{marker:ListedTimeMarker;p
  </div>;
 }
 
-/** Saved plates retain their wider labels; the shared note owns editor layout. */
 function arrangePlates(area:HTMLDivElement){
  const bounds=area.getBoundingClientRect(),shell=area.closest('[data-studio-shell]');
  const header=shell?.querySelector('.studio-pro-workflow')?.getBoundingClientRect();
@@ -62,8 +58,6 @@ function arrangePlates(area:HTMLDivElement){
  }
 }
 
-/** Show choices at their frame or within their range. Keep hidden editors mounted
- * so seeking elsewhere never discards text or attachments that are still being edited. */
 export function ProSplitMarkers({document,time,viewport}:{document:Pick<CompositionDocument,'revision'|'settings'>;time?:number;viewport:ViewportState}){
  const services=useAiMarkers(),flow=useProWorkflow(),element=useRef<HTMLDivElement>(null);
  useLayoutEffect(()=>{

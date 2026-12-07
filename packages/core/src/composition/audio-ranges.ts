@@ -2,11 +2,8 @@ import type {Composition,CompositionSchema} from '@motionharness/sdk';
 import {projectTimeIntervals,instanceTimeBreakpoints,isComputedParameter,type CompositionDocument} from './document.js';
 import {createAudioSourceClock,isAudioSourceHeld} from './audio-source.js';
 export type AudioPlaybackInterval={start:number;end:number};
-// Linked sound loops with its video, but the decoded audio stream can end sooner.
 type SourceDuration=number|{mediaDuration:number;audioDuration:number};
 function durations(source:SourceDuration){return typeof source==='number'?{mediaDuration:source,audioDuration:source}:source;}
-/** Media availability projected through the same local clock used by the mixer.
- * Visibility/mute/gain do not erase a clip from the editor. No author data changes. */
 export function staticAudioPlaybackIntervals(document:CompositionDocument,schema:CompositionSchema,id:string,duration:SourceDuration,composition?:Composition<any>,signal?:AbortSignal):AudioPlaybackInterval[]|undefined {
  signal?.throwIfAborted();
  const {mediaDuration,audioDuration}=durations(duration);
@@ -15,11 +12,10 @@ export function staticAudioPlaybackIntervals(document:CompositionDocument,schema
  const dynamic=Object.entries(source.mediaBinding).some(([role,field])=>['startFrom','playbackRate','holdAt','hold','loop'].includes(role)&&field&&(media.tracks[field]||isComputedParameter(media,schema,field)));
  if(!dynamic){
   const params=source.parametersAt(0);if(params.holdAt!==undefined||params.playbackRate===0)return [];
-  if(params.loop&&audioDuration<mediaDuration)return undefined; // The recurring silent tail needs the actual loop clock.
+  if(params.loop&&audioDuration<mediaDuration)return undefined;
   const a=(0-params.startFrom)/params.playbackRate,b=(audioDuration-params.startFrom)/params.playbackRate;
   let from=Math.min(a,b),to=Math.max(a,b);
   if(params.loop){
-   // Unlike an audio file, the video clock clamps negative source seconds to a held frame.
    from=source.reference.kind==='video'&&params.playbackRate>0?a:-Number.MAX_VALUE;
    to=source.reference.kind==='video'&&params.playbackRate<0?a:Number.MAX_VALUE;
   }
@@ -38,8 +34,6 @@ export async function audioPlaybackIntervals(document:CompositionDocument,schema
  const fixed=staticAudioPlaybackIntervals(document,schema,id,duration,composition,signal);if(fixed)return fixed;
  const {mediaDuration,audioDuration}=durations(duration);
  const source=createAudioSourceClock(document,schema,id,composition);
- // Arbitrary authored media clocks are evaluated at playback sample resolution,
- // cooperatively and once per clock dependency, never on playhead updates.
  const rate=48000,last=Math.ceil(document.settings.duration*rate),result:AudioPlaybackInterval[]=[];
  let first:number|undefined,slice=performance.now();
  for(let frame=0;frame<last;frame++){

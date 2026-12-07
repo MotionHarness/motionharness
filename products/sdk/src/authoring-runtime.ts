@@ -9,7 +9,6 @@ import type { GpuGraph, GpuGraphTexture, TextureOptions, AssetReference, CanvasD
 import { resolveVideoTime, type VideoTimeOptions } from "./video-time.js";
 import { sequenceItemProgress, validateSequenceTiming, type SequenceTiming } from "./sequence.js";
 
-/** Host port only. The private Runtime owns document evaluation and Scene lifetime. */
 export interface AuthoringRuntime {
   time: number;
   renderer?: 'dom' | 'three';
@@ -32,8 +31,6 @@ const RuntimeContext = createContext<AuthoringRuntime | null>(null);
 export function RuntimeProvider({ value, children }: { value: AuthoringRuntime; children?: ReactNode }) {
   return createElement(RuntimeContext.Provider, { value }, children);
 }
-/** Only a Runtime-created instance claims the editable scope. A definition
- * used as ordinary JSX inherits time, but must not edit its parent's data. */
 export function DefinitionBoundary({ id, children }: { id: string; children?: ReactNode }): ReactNode {
   const runtime = useContext(RuntimeContext);
   if (!runtime) return children;
@@ -50,10 +47,7 @@ function useRuntime(): AuthoringRuntime {
   if (!runtime) throw new Error("MotionHarness time and editable instances require a running Composition");
   return runtime;
 }
-/** For official renderer adapters. Not part of the root authoring entry. */
 export const useAuthoringRuntime = useRuntime;
-/** A sampler for this persistent instance's declared number parameter.
- * Pass it through ordinary React props/context when several components share motion. */
 export function useNumberSampler(parameter: string): (localTime: number) => number {
   const runtime = useRuntime();
   if (!runtime.instanceId || !runtime.sampleNumber) throw new Error('Number sampling requires an editable component instance');
@@ -109,7 +103,6 @@ export function Video({ asset, startFrom = 0, playbackRate = 1, holdAt, loop = f
   return createElement("video", { ...props, 'data-mh-native-video': nativeVideo, ref: mergeRefs(element,forwarded), muted: true, autoPlay: false, controls: false, loop: false, playsInline: true, preload: "auto", "data-mh-video": asset.$asset, "data-mh-video-time": targetTime });
 }
 export interface DrawingSurfaceOptions {
-  /** Draw normally, but leave Studio selection and outlines to the editable objects. */
   renderOnly?: boolean;
 }
 
@@ -127,7 +120,6 @@ export function Canvas({ width, height, mode = "2d", draw, ref: forwarded, rende
   useFrame(({ time, signal }) => session.current!.draw(time, draw, signal), [draw, width, height, mode, runtime.pixelRatio], element);
   return createElement("canvas", { ...props, style: { width, height, ...props.style }, width, height, ref: (node: HTMLCanvasElement | null) => { element.current = node; if (typeof forwarded === "function") return forwarded(node); else if (forwarded) forwarded.current = node; }, "data-mh-canvas": mode, "data-mh-owner": runtime.instanceId, "data-mh-render-only": renderOnly ? '' : undefined });
 }
-/** Read an immutable referenced instance at the same project frame. */
 export function useInstance<S extends import('./authoring-types.js').ParameterMap>(reference:InstanceReference<S>):import('./authoring-types.js').InstanceSnapshot<S>{
  const runtime=useRuntime();if(!runtime.readInstance)throw new Error('Instance snapshots require a running Scene');
  return runtime.readInstance(reference) as import('./authoring-types.js').InstanceSnapshot<S>;
@@ -136,10 +128,8 @@ export function Instance({ value }: { value: InstanceReference }) {
   const runtime = useRuntime();
   return runtime.renderInstance(value, runtime.time, {renderer:runtime.renderer,frames:runtime.frames});
 }
-/** Independent number tracks mapped to one React layout boundary. */
 type LayerProps = ({value:Partial<BasicTransformValue>&{unit?:never};bindings?:"parameters"|Partial<Record<BasicProperty,string>>;binding?:never;offset?:TransformOffset}
  | {value:GeometryValue|TransformValue;binding?:string;bindings?:never;offset?:never}) & {children?:ReactNode;style?:CSSProperties;className?:string;editable?:boolean} & import("react").ComponentPropsWithRef<"div">;
-/** Explicit bindings identify editing ownership; values are never compared to guess it. */
 export function Layer({value,binding,bindings,offset,children,style,className,editable=true,...attributes}:LayerProps):ReactElement{
  const runtime=useContext(RuntimeContext);
  if(runtime?.renderer==='three')throw new Error('Layer renders DOM. Place Layer outside ThreeCanvas; use a Three.js group for 3D transforms.');
@@ -162,7 +152,6 @@ export function Layer({value,binding,bindings,offset,children,style,className,ed
 }
 
 const SequenceContext = createContext<number | null>(null);
-/** Direct children are the ordered sequence items. Adds no DOM wrappers. */
 export function Sequence({ progress, timing, children }: { progress: number; timing: SequenceTiming; children?: ReactNode }): ReactNode {
   validateSequenceTiming(timing);
   if (!Number.isFinite(progress)) throw new Error('Sequence progress must be finite');
@@ -172,7 +161,6 @@ export function Sequence({ progress, timing, children }: { progress: number; tim
     value: sequenceItemProgress(progress, index, items.length, timing),
   }, child));
 }
-/** Explicit progress composition; adding tracks never changes this operation. */
 export function useSequenceProgress(options: { mode: 'inherit' } | { mode: 'scale' | 'override'; value: number } = { mode: 'inherit' }): number {
   const inherited = useContext(SequenceContext);
   if (inherited === null) throw new Error('Sequence progress requires a Sequence parent');
@@ -181,7 +169,6 @@ export function useSequenceProgress(options: { mode: 'inherit' } | { mode: 'scal
   return options.mode === 'override' ? options.value : inherited * options.value;
 }
 
-/** A declarative multi-input render graph on the Scene's managed GPU device. */
 export const GpuCanvas = forwardRef<HTMLCanvasElement, {
   width: number; height: number; inputs: Readonly<Record<string, GpuGraphTexture>>;
   graph: GpuGraph; textureOptions?: Readonly<Record<string, TextureOptions>>;

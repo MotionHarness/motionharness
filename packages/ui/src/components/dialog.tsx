@@ -1,4 +1,3 @@
-// Adapted from shadcn/ui (MIT). See SHADCN_PROVENANCE.md.
 "use client"
 
 import * as React from "react"
@@ -74,8 +73,6 @@ function DialogContent({
         )}
         {...props}
         onOpenAutoFocus={event => {
-          // Read the opener before focus enters the dialog. Measuring here also leaves
-          // the content ref available to callers (e.g. the export keyboard handler).
           const node = event.target as HTMLElement;
           const from = returnFocusTo ?? node.ownerDocument.activeElement;
           opener.current = from instanceof HTMLElement ? from : null;

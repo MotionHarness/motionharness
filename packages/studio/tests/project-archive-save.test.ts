@@ -15,7 +15,6 @@ it('does not write an archive if a note becomes unsaved while the destination pi
  expect(download).not.toHaveBeenCalled();expect(createWritable).not.toHaveBeenCalled();
 });
 
-
 it('does not request an archive or open its destination before this page confirms layout saving',async()=>{
  let reject!:(error:Error)=>void;
  const write=new Promise<void>((_,no)=>{reject=no;}),store=createStandardAudioLayout(()=>write);

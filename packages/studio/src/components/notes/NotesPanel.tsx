@@ -33,7 +33,6 @@ import {CommentAuthor} from '../agent/AgentInput.js';
 type Filter='all'|'pending'|'done';
 type Order='time'|'number';
 const markerPromptHintPreference='mh.studio.notes.marker-prompt-hint.dismissed';
-/** When a note applies, in the words the list uses. */
 function noteWhere(marker:ListedTimeMarker,text:(source:string)=>string){
  if(marker.timeSpace==='none')return text('无定位');
  if(marker.timeSpace==='object')return text('对象');
@@ -43,8 +42,6 @@ function noteWhere(marker:ListedTimeMarker,text:(source:string)=>string){
 }
 const firstTime=(marker:ListedTimeMarker)=>marker.occurrences[0]?representativeTime(marker.occurrences[0]):marker.start;
 
-/** 修改单: the notes still waiting for the Agent first, in time order (or by number).
- * One card opens for editing. */
 export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expanded,setExpanded,locked,revision,command,select,setSelected,creationColor,setCreationColor,registerSave,access,document,schema,creation,editorTarget}:{
  markers:readonly ListedTimeMarker[];types:Record<string,string>;selected:readonly MarkerSelection[];
  retryTarget?:{id:string};
@@ -60,7 +57,6 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  editorTarget?:MarkerEditorTarget;
 }){
  const {text}=useStudioI18n();
- // Review comments: read here, edited in place on the picture or timeline.
  const comments=useStudioFeatures().comments;
  const service=useAiMarkers(),saves=service?.pendingSaves;
  const markers=useMemo(()=>allMarkers.filter(marker=>marker.intent?.kind!=='pro-edit'&&!saves?.has(marker.id)),[allMarkers,saves]);
@@ -76,7 +72,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  const copyPromptButton=useRef<HTMLButtonElement>(null);
  const dismissPromptHint=()=>{
   setPromptHintDismissed(true);
-  try{localStorage.setItem(markerPromptHintPreference,'true');}catch{/* Keep the hint hidden for this view. */}
+  try{localStorage.setItem(markerPromptHintPreference,'true');}catch{}
   copyPromptButton.current?.focus({preventScroll:true});
  };
  const details=useRef<MarkerDetailsHandle>(null),settings=useRef<MarkerDetailsHandle>(null);
@@ -87,8 +83,6 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
   row?.querySelector<HTMLButtonElement>('button')?.focus();
  },[retryTarget]);
  useEffect(()=>details.current?registerSave?.(()=>details.current?.save(false)??Promise.resolve(true)):undefined,[registerSave,expanded,draft?.id]);
- // Keep a newly completed pending card for one layout, so the light can start
- // at its actual on-screen position before the pending filter removes it.
  const pending=useMemo(()=>new Set(markers.filter(marker=>!marker.completion).map(marker=>marker.id)),[markers]);
  const [previousPending,setPreviousPending]=useState(pending);
  useLayoutEffect(()=>{
@@ -157,7 +151,6 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
   }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
   finally{setBusy(false);}
  };
- // A comment's own delete key acts without a selection.
  const batch=async(body:Record<string,unknown>,single=false)=>{
   if(locked||busy||!single&&!selectedIds.length)return;
   setBusy(true);setError('');

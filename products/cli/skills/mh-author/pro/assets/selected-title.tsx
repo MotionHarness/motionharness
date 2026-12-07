@@ -3,8 +3,6 @@ import {
   basicTransformParameters, basicTransformValue, basicTransformMatrix,
 } from '@motionharness/sdk';
 
-// Use as a Pro entry. Canvas draws the background and title. The title's Layer
-// supplies only its edit box; the icon beside it has its own SVG and edit box.
 const titleWidth = 320, titleHeight = 48;
 const Title = defineComponent({
   id: 'selected-title',
@@ -55,11 +53,10 @@ const Scene = defineComponent({
     const time = useTime(), selected = useInstance(title);
     return <div style={{position: 'relative', width: 640, height: 360}}>
       <Canvas renderOnly width={640} height={360} style={{position: 'absolute', inset: 0}} draw={({context}) => {
-        drawBackground(context, time); // Background keeps project time when Title is retimed.
+        drawBackground(context, time);
         if (!selected.visible) return;
         const values = selected.values;
         context.save();
-        // Match Layer: apply the linear transform around the same local pixel pivot.
         context.translate(values.x + values.anchorX, values.y + values.anchorY);
         const matrix = basicTransformMatrix(values);
         context.transform(matrix.a, matrix.b, matrix.c, matrix.d, 0, 0);

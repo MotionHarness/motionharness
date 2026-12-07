@@ -12,9 +12,6 @@ pub(crate) fn rename_new(
     };
     let source = CString::new(source.as_bytes())?;
     let target = CString::new(target.as_bytes())?;
-    // Both names are single components beneath the same open directory handle.
-    // Unlike check-then-rename, these kernel operations cannot replace a target
-    // created concurrently, including an empty directory or dangling symlink.
     #[cfg(target_os = "macos")]
     let result = unsafe {
         libc::renameatx_np(
@@ -50,8 +47,6 @@ pub(crate) fn rename_new(
     use cap_std::fs::{OpenOptions, OpenOptionsExt};
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::*;
-    // Keep both directories anchored to handles, and ask the kernel to reject
-    // an existing destination in the same operation.
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -73,8 +68,6 @@ pub(crate) fn rename_new(
             std::ptr::addr_of_mut!((*info).FileName).cast(),
             name.len(),
         );
-        // Win32's path conversion rejects a relative RootDirectory. The native
-        // rename operation accepts the already open destination directory.
         #[repr(C)]
         struct IoStatusBlock {
             status: usize,

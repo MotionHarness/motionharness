@@ -1,4 +1,3 @@
-//! Persistent, project-scoped browser entry points. Session credentials remain ephemeral.
 use super::files;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -23,8 +22,6 @@ struct StoredEntries {
     #[serde(default)]
     pinned: BTreeSet<String>,
 }
-/// Where a project came from in the template community. mh.json carries it; projects
-/// imported before it moved there keep it in the machine-local .mh/ folder.
 fn template_origin(directory: &Path) -> serde_json::Value {
     let config = files::json(&directory.join("mh.json")).or_else(|_| files::json(&directory.join("vmg.json"))).unwrap_or_default();
     let origin = match config.get("template") {
@@ -197,7 +194,6 @@ impl ProjectEntries {
     pub fn release_page(&mut self, token: &str, client: &str) -> bool {
         let page = (token.to_owned(), client.to_owned());
         let observed = self.pages.remove(&page).is_some();
-        // A heartbeat already in flight must not resurrect a closed page.
         self.released_pages.insert(page, Instant::now());
         observed
     }
@@ -211,8 +207,6 @@ pub(super) fn valid_token(token: &str) -> bool {
         || token.len() == 22 && token.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-/// The readable label is cosmetic. The capability remains the identity, so
-/// duplicate names and bookmarks made before a rename keep working.
 pub(super) fn entry_path(directory: &Path, token: &str, title: Option<&str>) -> String {
     let name = title.filter(|name| !name.trim().is_empty())
         .map(str::to_owned).unwrap_or_else(|| directory.file_name().unwrap_or_default().to_string_lossy().into_owned());

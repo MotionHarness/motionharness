@@ -1,5 +1,3 @@
-// Parent page for scripts/verify-studio-isolation.mjs: the real Studio with the
-// browser host and the isolated work runtime, against a Hub-built template.
 import { createRoot } from 'react-dom/client';
 import { createRef } from 'react';
 import { Studio, createBrowserProjectSession, createIsolatedWorkRuntime, type BrowserMarkerStore, type StudioComments, type StudioFeatures, type StudioHandle } from '@motionharness/studio';
@@ -10,8 +8,6 @@ interface ProofConfig { runtimeBase: string; versionId: string; manifestSha256: 
 const config = JSON.parse(document.getElementById('proof-config')!.textContent!) as ProofConfig;
 const { manifest } = config;
 const statuses: string[] = [];
-// ?mode=review (a client) or ?mode=author (the owner): read-only Studio with review comments
-// kept in a fake server that numbers them, plus one comment someone else wrote.
 const mode = new URLSearchParams(location.search).get('mode');
 const authors = new Map<string, { name: string; avatar?: string }>([['seed-comment', { name: '甲方 王经理' }]]);
 const mine = new Set<string>();
@@ -44,7 +40,6 @@ const session = await createBrowserProjectSession({
   initialState: { document: mode ? { ...manifest.document, version: Math.max(2, manifest.document.version), timeMarkers: structuredClone(stored), markerSequence: 100 } : manifest.document, schema: manifest.schema, buildId: manifest.buildId, generation: '1', styles: [], sourceAssets: manifest.assets.map((asset: { reference: unknown }) => asset.reference) },
   content: {
     loadBuild: async () => ({ runtime, activate() {}, dispose() {} }),
-    // Studio prepares fonts and originals on the page too; they come from the same capability base.
     assetUrl: reference => new URL(manifest.assets.find((asset: { reference: { $asset: string } }) => asset.reference.$asset === reference.$asset)?.file ?? 'missing', config.runtimeBase).href,
     downloadProject: async () => { throw new Error('Unavailable'); },
     exportArtifactUrl: () => 'about:blank',

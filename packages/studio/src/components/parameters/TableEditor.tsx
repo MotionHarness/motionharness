@@ -62,7 +62,6 @@ export function TableEditor({parameter:sourceParameter,rows,contextKey,locked,co
       if(event.nativeEvent.isComposing||!event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
       const cell=(event.target as HTMLElement).closest<HTMLElement>('[data-table-cell]');if(!cell)return;
       event.preventDefault();event.stopPropagation();if(locked||busy)return;
-      // Do not blur a changed input: that would submit as a side effect of navigation.
       if(event.target instanceof HTMLTextAreaElement||(event.target instanceof HTMLInputElement&&event.target.type!=='checkbox')){
         const current=rows[Number(cell.dataset.row)]?.values[columns[Number(cell.dataset.column)]];
         if(String(current)!==event.target.value){setNotice("请先按 Enter 确认或 Escape 取消，再切换单元格。");return;}

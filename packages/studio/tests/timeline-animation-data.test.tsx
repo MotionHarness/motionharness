@@ -36,7 +36,6 @@ it('keeps range inputs stable while marker content and projection follow the com
   }
   expect(calculate).toHaveBeenCalledOnce();
   expect(studioMarkerData(next, schema).markers[0]).toMatchObject({ notes: 'Updated', color: '#ff0000', anchor: { x: 20, y: 30 }, occurrences: [{ start: 3, end: 3 }] });
-  // Undo, redo and a complete-state reload still reuse animation results.
   for (const snapshot of [document, next, structuredClone(next)]) {
     hook.rerender({ ...options, document: snapshot });
     expect(hook.result.current.ranges).toBe(ranges);

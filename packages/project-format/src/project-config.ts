@@ -1,4 +1,3 @@
-/** Project type is explicit; only the known legacy React configuration implies Pro. */
 export type ProjectType = "standard" | "pro";
 export interface StandardConfig {
   version: 3;
@@ -10,9 +9,6 @@ export interface StandardConfig {
   duration: number;
   fps: number;
 }
-/** Written by `mh hub import`: which published template version the project came
- * from. It travels with the project (git and .vmg) so Studio Home can offer newer
- * versions of that template; nothing at runtime depends on it. */
 export interface TemplateOrigin {
   templateId: string;
   versionId: string;

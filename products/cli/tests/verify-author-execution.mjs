@@ -40,8 +40,6 @@ async function post(route,body,expected){const state=expected??await inspect();c
 async function compare(a,b){
  const x=PNG.sync.read(await readFile(a)),y=PNG.sync.read(await readFile(b));
  if(x.width===y.width&&x.height===y.height){assert([...x.data].every((v,i)=>Math.abs(v-y.data[i])<=1),'preview/migration pixels differ');return;}
- // CLI preview captures Studio fit zoom; compare every logical pixel center
- // with the native-sized export, allowing screenshot rounding by one channel.
  assert(Math.abs(x.width*48/64-x.height)<=1);assert(Math.abs(y.width*48/64-y.height)<=1);
  for(let row=0;row<48;row++)for(let column=0;column<64;column++){
   const at=png=>(Math.floor((row+.5)*png.height/48)*png.width+Math.floor((column+.5)*png.width/64))*4;
@@ -83,7 +81,6 @@ try{
  await edit('batch','batch',{operations:[{type:'edit',instanceId:id,parameter:'lower',value:30},{type:'edit',instanceId:id,parameter:'upper',value:3}]});
  await edit('marker','markers',{operation:'upsert',markers:[{id:'note',timeSpace:'object',label:'AI request',target:{kind:'parameter',instanceId:id,parameter:'upper'}}]});
  await edit('keyframe','keyframe/set',{instanceId:id,parameter:'lower',time:1,value:40});
- // Studio-origin transactions exercise ordinary history, followed by CLI history.
  await edit('Studio history edit','batch',{origin:'studio',operations:[{type:'edit',instanceId:id,parameter:'upper',value:4}]});
  await edit('undo','undo',{});await edit('redo','redo',{});
  await run(['param','set',id,'upper','--value','5','--project',project]);

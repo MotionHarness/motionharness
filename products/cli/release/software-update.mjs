@@ -1,5 +1,3 @@
-// Embedded in the native host and copied to private user storage before use.
-// This process owns the download and the restart; it never runs project code.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -54,7 +52,7 @@ async function npmCli() {
     candidates.push(process.platform === 'win32' ? join(folder, 'node_modules/npm/bin/npm-cli.js') : join(folder, 'npm'));
   }
   for (const path of candidates) {
-    try { const canonical = await realpath(path); if ((await lstat(canonical)).isFile()) return canonical; } catch { /* Try the next Node/npm location. */ }
+    try { const canonical = await realpath(path); if ((await lstat(canonical)).isFile()) return canonical; } catch { }
   }
   throw new Error('Cannot locate npm for this Node installation');
 }
@@ -78,7 +76,6 @@ async function context(request, signal) {
   await mkdir(request.directory, { recursive: true, mode: 0o700 });
   const npm = await npmCli();
   const env = { ...process.env, npm_config_cache: join(request.directory, 'npm-cache') };
-  // Global mode excludes a project's .npmrc, including when staging locally.
   const execute = args => run(process.execPath, [npm, ...args], { cwd: request.directory, env, signal });
   return { execute, env, signal };
 }
@@ -115,9 +112,6 @@ export async function treeHash(directory) {
 }
 export const BRIDGE_PACKAGE = '@motionharness/bridge-davinci';
 const BRIDGE_REPAIR = 'Run mh bridge davinci install to repair the DaVinci component';
-/** The progress page and Studio show the worker's failures to Chinese users. The worker
- * runs standalone, so it carries the Chinese text of its own errors and of the host
- * errors it relays; a release test keeps these identical to the shared catalog. */
 export const WORKER_MESSAGES_ZH = {
   "Runtime cache verification timed out at {0}. Retry the command.": "运行时缓存校验超时，路径为 {0}。请重试。",
   "Runtime cache contents differ from the installed runtime at {0}. Close MotionHarness, rename this cache directory to keep a copy, then retry to rebuild it from the installed program.": "路径 {0} 的缓存内容与已安装的运行时不符。请关闭 MotionHarness，将此缓存目录改名以保留副本，然后重试。已安装的程序会重新生成缓存。",
@@ -254,7 +248,6 @@ const workerPatterns = Object.entries(WORKER_MESSAGES_ZH).filter(([english]) => 
   const pattern = new RegExp('^' + english.split(/(\{\d+\})/).map(part => { const token = /^\{(\d+)\}$/.exec(part); if (!token) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); indexes.push(Number(token[1])); return '(.*?)'; }).join('') + '$', 's');
   return { pattern, indexes, chinese };
 }).sort((a, b) => b.chinese.length - a.chinese.length);
-/** Chinese for a worker or relayed host message; unknown text, paths and causes stay as they are. */
 export function chineseMessage(text, depth = 0) {
   if (typeof text !== 'string' || !text || depth > 8) return text;
   if (Object.hasOwn(WORKER_MESSAGES_ZH, text)) return WORKER_MESSAGES_ZH[text];
@@ -273,9 +266,6 @@ export function chineseMessage(text, depth = 0) {
   }
   return text;
 }
-/** Decides what the installed DaVinci component needs from this update. A component
- * the candidate accepts stays as it is. One it no longer accepts is replaced in the
- * same update by the candidate's own component version ({ coUpdate: true }). */
 export async function compatible(currentBinary, candidateBinary, currentVersion, latest, signal, { runner = run, platform = process.platform } = {}) {
   const before = JSON.parse(await runner(currentBinary, ['--internal-bridge-compatibility'], { signal }));
   if (before.host?.cliVersion !== currentVersion) throw new Error('The installed CLI changed; check for updates again');
@@ -290,9 +280,6 @@ export async function compatible(currentBinary, candidateBinary, currentVersion,
   if (candidate.component.code === 'COMPONENT_INCOMPATIBLE' && candidate.host.componentPackage === BRIDGE_PACKAGE && candidate.host.componentVersion === latest) return { coUpdate: true };
   throw new Error('The new CLI is incompatible with the installed DaVinci component; the current version was preserved');
 }
-/** Replaces the component with the candidate's version, after the candidate CLI is in
- * place and before it is committed. On failure the previous CLI restores a component
- * it accepts, so rolling the CLI back leaves DaVinci working. */
 export async function coUpdateBridge(binary, previousBinary, signal, { runner = run } = {}) {
   try {
     await runner(binary, ['bridge', 'davinci', 'install'], { signal, timeout: 600000 });
@@ -334,8 +321,6 @@ export async function prepare(request, signal) {
   const metadata = JSON.parse(await ctx.execute(['view', `${PACKAGE}@${channel.tag}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]));
   const updateAvailable = isEligibleUpdate(metadata, currentVersion, channel);
   const location = await installation(request.packageJson, ctx);
-  // A component the new CLI no longer accepts is replaced during the update, so its
-  // matching version must already be published on the same channel.
   const bridgeReady = async ({ coUpdate }) => {
     if (!coUpdate) return;
     const published = await ctx.execute(['view', `${BRIDGE_PACKAGE}@${metadata}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]).catch(() => '');
@@ -352,7 +337,7 @@ export async function prepare(request, signal) {
   if (!location || !updateAvailable || !request.download) return result;
   const destination = join(request.directory, 'prepared.json');
   let cached;
-  try { cached = await json(destination); } catch { /* No prepared release. */ }
+  try { cached = await json(destination); } catch { }
   if (cached?.version === metadata && (cached.registry ?? null) === channel.registry && (cached.tag ?? 'latest') === channel.tag && cached.packageJson === location.packageJson && await exists(cached.entry) && await treeHash(cached.entry) === cached.sha256) {
     await bridgeReady(await compatible(await resolveBinary(location.packageJson), await resolveBinary(join(cached.entry, 'package.json')), currentVersion, metadata, signal));
     return { ...result, prepared: true };
@@ -360,15 +345,11 @@ export async function prepare(request, signal) {
   const stage = join(request.directory, `stage-${randomUUID()}`);
   await mkdir(stage, { mode: 0o700 });
   try {
-    // npm verifies registry integrity. Engine and optional-platform failures are
-    // caught here while the working installation is still untouched.
     await ctx.execute(['install', '--global', '--prefix', stage, `${PACKAGE}@${metadata}`, '--include=optional', '--ignore-scripts', '--engine-strict', '--no-audit', '--no-fund', ...registryArgs(channel)]);
     const entry = join(stage, process.platform === 'win32' ? 'node_modules' : 'lib/node_modules', '@motionharness/cli');
     const manifestPath = join(entry, 'package.json');
     const manifest = await json(manifestPath);
     if (manifest.version !== metadata || Object.keys(manifest.dependencies ?? {}).length) throw new Error('This installation format requires a manual update');
-    // Keep all runtime dependencies inside the entry directory, including npm
-    // versions that place the optional platform package beside it.
     const platformManifest = createRequire(manifestPath).resolve(`${platform}/package.json`);
     if (!relative(entry, platformManifest).startsWith(`node_modules`)) {
       await cp(dirname(platformManifest), join(entry, 'node_modules', platform), { recursive: true, errorOnExist: true, force: false });
@@ -411,18 +392,13 @@ async function reopen(packageJson, projects, signal) {
   const binary = await resolveBinary(packageJson);
   const targets = {};
   if (!projects.length) return targets;
-  // A restored older executable may not know the flag. Neither the handoff
-  // nor rollback should opt a newer daemon into remote access implicitly.
   const help = await run(binary, ['open', '--help'], { signal });
   const network = help.includes('--local-only') ? ['--local-only'] : [];
   for (const project of projects) {
-    // Tabs come back through the progress page's redirect; a project without
-    // an open tab is resumed in the background, never in a new window.
     const output = JSON.parse(await run(binary, ['open', project.directory, '--output-format', 'json', ...network], { signal, env: { ...process.env, MH_NO_BROWSER: '1' } }));
     const url = output.urls?.[0] ?? output.url ?? output.session?.url;
     const target = new URL(url);
     if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port) throw new Error('The new host did not reopen the project');
-    // Loading actual project state also verifies runtime extraction and builds.
     const response = await fetch(`${target.href.replace(/\/$/, '')}${output.api ?? '/api'}/state`, { signal: AbortSignal.timeout(30000) });
     if (!response.ok || !(await response.json()).document) throw new Error('The reopened project did not pass its startup check');
     for (const view of project.views) targets[view.id] = target.href + '#mh-resume=' + encodeURIComponent(JSON.stringify(view.state));
@@ -430,8 +406,6 @@ async function reopen(packageJson, projects, signal) {
   return targets;
 }
 
-// Directory replacement is reversible, with the journal and previous tree kept
-// outside the replaced package. npm shims retain their stable bin/mh target.
 export async function replaceInstallation(location, prepared, directory, verify) {
   const parent = dirname(location.entry), id = randomUUID();
   const incoming = join(parent, `.cli-incoming-${id}`), backup = join(parent, `.cli-previous-${id}`);
@@ -455,10 +429,7 @@ export async function replaceInstallation(location, prepared, directory, verify)
   } finally { await rm(incoming, { recursive: true, force: true }); }
 }
 
-// The tab waits here while its Studio host is replaced, so the page carries its
-// own styles and script and never requests anything but its status endpoint.
 export const PROGRESS_STEPS = ['保存工程', '安装更新', '重新打开工程'];
-/** All fixed copy of the progress page. It ships inline, without the Studio catalog. */
 export const PROGRESS_COPY = {
   'zh-CN': {
     page: 'MotionHarness 软件更新', updating: '正在更新', complete: '更新完成', disconnected: '连接已断开', failed: '更新未完成',
@@ -473,7 +444,6 @@ export const PROGRESS_COPY = {
     connecting: 'Connecting to the update process…', reconnecting: 'Reconnecting to the update process…', lost: 'The update process disconnected. Run mh open to reopen your project.', retry: 'Retry connection',
   },
 };
-/** A result line in both languages: English is the record, Chinese its translation. */
 const say = (message, messageZh) => ({ message, messageZh });
 export const PROGRESS_PHASE_STEP = { waiting: 0, installing: 1, reopening: 2, complete: 3 };
 const PROGRESS_STYLE = `
@@ -534,8 +504,6 @@ button:focus-visible{outline:2px solid var(--orange-hot);outline-offset:3px}
 button[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 `;
-// Polling stays as small and predictable as before: redirect when the host
-// hands the tab back, stop on a final failure or a lost update process.
 const PROGRESS_SCRIPT = `
 const COPY=${JSON.stringify(PROGRESS_COPY)},steps=${JSON.stringify(PROGRESS_PHASE_STEP)};
 // The person's saved language, then the browser's; Chinese when neither decides.
@@ -578,8 +546,6 @@ if(s.redirect){render(s);leave(s.redirect,s.phase==='complete');return}
 render(s);if(s.phase==='error'||s.phase==='rolled-back'){$('retry').hidden=false;stopped=true;return}setTimeout(poll,500)}
 $('retry').onclick=()=>{if(!lost){location.reload();return}lost=false;stopped=false;misses=0;$('retry').hidden=true;render({phase:'waiting',message:copy.reconnecting});poll()};poll();
 `;
-/** Theme and language are user-level choices (settings directory): dark unless
- * set to light; an unset language lets the page follow the browser. */
 export async function studioPreferences(env = process.env) {
   try {
     const directory = env.MH_SETTINGS_DIR || (process.platform === 'win32' ? join(env.LOCALAPPDATA ?? '', 'mh', 'settings') : join(homedir(), '.config/mh'));
@@ -601,8 +567,6 @@ export function progressPage(token, client, theme = 'dark', locale = null) {
     + `<p class="message" id="message" role="status" aria-live="polite">${copy.connecting}</p><button id="retry" type="button" hidden>${copy.retry}</button>`
     + `<p class="foot" id="foot">${copy.footSaving}</p></main><script>${script}</script></html>`;
 }
-// The loading ball of packages/ui/src/lib/network-ball.js, kept byte-identical by
-// the release tests: this worker ships alone, so it carries its own copy.
 function createNetworkBall(canvas,options={}){
  const NODES=96,WHITE=[236,238,242],GRAPHITE=[69,76,86],ORANGE=[255,106,26];
  const PULSES=6,PULSE_SPEED=2.4,TAIL=1.4;
@@ -617,7 +581,6 @@ function createNetworkBall(canvas,options={}){
  /** @typedef {{x:number,y:number,z:number}} Vector */
  /** @typedef {{x:number,y:number,width:number,height:number}} Point */
  const quiet={update(){},destroy(){}};
- /** Shared initial closed-network node geometry. */
  const ball=()=>{
   let seed=0x2b1e;
   const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/0xffffffff;};
@@ -793,7 +756,6 @@ function createNetworkBall(canvas,options={}){
   if(pulseOpacity>0)paintPulses(ballX,ballY,time,daylight,pulseOpacity*(kind==='error'?.48:1));
   const line=segment(fold,.34,.49);
   if(line>0&&kind==='opening'&&flight){
-   // Both carets use the same CSS box and glow at the handoff.
    Object.assign(flight.style,{left:`${x-target.width/2}px`,top:`${stemY-half}px`,width:`${target.width}px`,height:`${2*half}px`,opacity:String(line)});
    flight.hidden=false;
   }else if(line>0){
@@ -811,7 +773,6 @@ function createNetworkBall(canvas,options={}){
  }
  const size=()=>{
   const style=view.getComputedStyle(element);
-  // Keep placement in fractional CSS pixels. Only the canvas bitmap is rounded.
   dpr=Math.min(2,view.devicePixelRatio||1);
   width=Number.parseFloat(style.width)||host.clientWidth;
   height=Number.parseFloat(style.height)||host.clientHeight;
@@ -872,7 +833,6 @@ export async function serveUpdate(request) {
   const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
   let progress = { phase: 'waiting', ...say('Saving and handing over all projects…', '正在保存并接续所有工程…') }, targets = {}, targetVersion;
   const result = async value => {
-    // A failure is shown on the step that was running, even to a page that never saw it.
     const failedPhase = ['rolled-back', 'error'].includes(value.phase) ? progress.failedPhase ?? progress.phase : undefined;
     progress = { ...value, attemptedVersion: targetVersion, ...(failedPhase ? { failedPhase } : {}), ...(['complete', 'rolled-back', 'error'].includes(value.phase) ? { finishedAt: Date.now() } : {}) };
     await atomicJson(join(request.directory, 'result.json'), progress);
@@ -888,7 +848,6 @@ export async function serveUpdate(request) {
       || await treeHash(prepared.entry) !== prepared.sha256) throw new Error('The prepared release changed; check for updates again');
     const oldBinary = await resolveBinary(location.packageJson);
     await compatible(oldBinary, await resolveBinary(join(prepared.entry, 'package.json')), request.currentVersion, prepared.version, controller.signal);
-    // The native guard holds the same DaVinci installation lease as mh update.
     const releaseGuard = async () => {
       if (!guard || guard.exitCode !== null || guard.signalCode !== null) return;
       const exited = new Promise(resolve => guard.once('exit', resolve));
@@ -922,8 +881,6 @@ export async function serveUpdate(request) {
       await new Promise(resolve => server.close(resolve));
       if (attempt >= 127) throw new Error('Cannot reserve a browser-compatible update port');
     }
-    // Explicit work/drain timers bound our lifetime. An unexpected filesystem
-    // error must not leave an otherwise unreachable progress server running.
     server.unref();
     const handoffUrl = `http://127.0.0.1:${server.address().port}/${token}`;
     await atomicJson(join(request.runDirectory, 'handoff.json'), { handoffUrl });
@@ -939,15 +896,11 @@ export async function serveUpdate(request) {
       if (controller.signal.aborted) throw new Error('Update cancelled');
       try { await daemonRequest(request.daemon, '/daemon/software-update/commit'); stopped = true; break; }
       catch (error) {
-        // pagehide releases and outstanding reads may still hold short leases
-        // after their views reached the progress page. Never discard that work.
         if (error.status !== 409 || !/busy|Project is active/.test(error.message) || Date.now() > drainDeadline) throw error;
         await pause(150);
       }
     }
     await waitForExit(request.daemon.pid, controller.signal);
-    // Windows must release every reference to the old executable before moving
-    // its directory. Other foreground commands are allowed to finish normally.
     if (process.platform === 'win32') {
       const deadline = Date.now() + 45000;
       for (;;) {
@@ -968,7 +921,6 @@ export async function serveUpdate(request) {
       let bridgeUpdated = false;
       try {
         if (coUpdate) {
-          // The new CLI takes the DaVinci installation lease for its own transaction.
           await releaseGuard();
           await result({ phase: 'installing', ...say('Updating the DaVinci component as well…', '正在同步更新达芬奇组件…') });
           await coUpdateBridge(binary, previousBinary, controller.signal); bridgeUpdated = true;
@@ -978,7 +930,6 @@ export async function serveUpdate(request) {
         try { reopened = await reopen(location.packageJson, projects, controller.signal); }
         catch (error) { await stopCandidate(); throw error; }
       } catch (error) {
-        // The CLI is about to roll back; give it back a DaVinci component it accepts.
         if (bridgeUpdated) await restoreBridge(previousBinary, controller.signal).catch(restore => { error.message += `; the previous DaVinci component could not be restored (${restore.message}). ${BRIDGE_REPAIR}`; });
         throw error;
       }
@@ -992,12 +943,10 @@ export async function serveUpdate(request) {
   } catch (error) {
     guard?.stdin.end();
     if (stopped) {
-      // A failed new daemon must release project locks before the old tree can
-      // reopen. Its registration lives outside the package being restored.
       try {
         const descriptor = await json(join(request.daemonDirectory, 'daemon.json'));
         if (descriptor.pid !== request.daemon.pid && alive(descriptor.pid)) { await daemonRequest(descriptor, '/daemon/stop'); await waitForExit(descriptor.pid, new AbortController().signal); }
-      } catch { /* Reopening below reports any remaining lock conflict. */ }
+      } catch { }
       try {
         if ((await json(location.packageJson)).version !== request.currentVersion) throw new Error('The original installation could not be restored');
         targets = await reopen(location.packageJson, projects); await result({ phase: 'rolled-back', ...say(`The update did not finish; the previous version was restored. ${error.message}`, `更新未完成，已恢复原版本。${chineseMessage(error.message)}`) });
@@ -1013,8 +962,6 @@ export async function serveUpdate(request) {
     guard?.stdin.end(); await unlock();
     process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel);
   }
-  // Give suspended/background tabs time to return, then release this small
-  // progress server. Automatic updates without tabs finish immediately.
   if (server) {
     const deadline = Date.now() + 5 * 60 * 1000;
     while (delivered.size < expected.size && Date.now() < deadline) await pause(500);
@@ -1031,7 +978,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     else throw new Error('Unknown update operation');
   } catch (error) {
     if (process.argv[2] === 'serve') {
-      try { const request = await json(process.argv[3]); await atomicJson(join(request.runDirectory, 'failure.json'), { error: error.message }); } catch { /* The parent will time out if its request is gone. */ }
+      try { const request = await json(process.argv[3]); await atomicJson(join(request.runDirectory, 'failure.json'), { error: error.message }); } catch { }
     }
     console.error(error.message); process.exitCode = 1;
   }

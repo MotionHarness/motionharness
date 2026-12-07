@@ -1,4 +1,3 @@
-/** Host integration only; authored components use the package root. */
 import type {CanvasDraw,TextureOptions,TextureFrame,GpuGraphSource,GpuGraph} from './authoring-types.js';
 export {RuntimeProvider,DefinitionBoundary,useAuthoringRuntime} from './authoring-runtime.js';
 export type {AuthoringRuntime} from './authoring-runtime.js';

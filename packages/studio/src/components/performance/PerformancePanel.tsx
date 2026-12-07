@@ -66,7 +66,6 @@ export function PerformancePanel({ context, startPlayback, currentTime, locked, 
       trigger:developerEnabled?trigger:null,
     });
   },[setControls,developerEnabled,locale,shortcut,running]);
-  // State updates keep the focused menu item mounted; clear the slots only on unmount.
   useLayoutEffect(() => () => setControls?.(null),[setControls]);
   const [exportReports,setExportReports]=useState<ExportReportPair>({});
   const [report,setReport] = useState<ReturnType<typeof buildReport>>();

@@ -6,7 +6,6 @@ export function errorSummary(message:string){
  const first=message.split(/\r?\n/).find(line=>line.trim())?.trim()??message;
  return first.length>240?first.slice(0,237)+'…':first;
 }
-/** Keep the complete diagnostic available without covering the editing surface. */
 export function WorkspaceErrorNotice({message,action,onDismiss}:{message:string;action?:ReactNode;onDismiss?():void}){
  const {text}=useStudioI18n();const summary=errorSummary(text(message));
  return <StudioDiagnosticNotice portal title={summary} diagnostic={message} action={action} onDismiss={onDismiss} dismissLabel={text('关闭')} dismissTelemetryId="monitor.notice.dismiss"

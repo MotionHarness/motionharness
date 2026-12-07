@@ -1,7 +1,6 @@
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {TimeMarker} from '@motionharness/sdk';
 
-/** Row presentation follows owned groups, without creating requests for every child. */
 export function pendingLayerDeletions(document:CompositionDocument,owners:ReadonlyMap<string,string>):ReadonlyMap<string,TimeMarker> {
  const direct=new Map<string,TimeMarker>();
  for(const marker of Object.values(document.timeMarkers??{}))if(marker.intent?.kind==='delete-instance'&&marker.target?.kind==='instance')direct.set(marker.target.instanceId,marker);

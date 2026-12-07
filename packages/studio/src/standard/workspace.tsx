@@ -94,11 +94,9 @@ export interface StandardWorkspaceView {
 }
 interface Actions {
   request:StudioRequest;
-  /** Local installation telemetry settings; absent in embedding products. */
   telemetry?:StudioTelemetryController;
   runtime:StandardWorkRuntime;
   urls:StandardStudioUrls;
-  /** Host features outside the template's code (see `studioFeatures`). */
   features:StudioFeatures;
   opening?:boolean;
   hostActions?:ReactNode;
@@ -131,8 +129,6 @@ interface Actions {
   annotate(x:number,y:number):void;
 }
 interface Nodes {area:HTMLElement}
-// Keep the frame renderer and its DOM mounted through chrome updates, dock
-// resizing and language changes. React only owns the surrounding UI.
 const Slot=memo(function Slot({node,className}:{node:HTMLElement;className?:string}) {
   const ref=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{const parent=ref.current!;parent.append(node);return()=>node.remove();},[node]);
@@ -171,7 +167,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   let interactions:ReturnType<typeof useStandardDialogs>|undefined;
   let audioSaving=false;
   const changeTheme=(theme:'dark'|'light')=>actions.preferences({theme}).catch(actions.fail);
-  // The language is the person's; a host keeps it with the theme, a browser-only Studio in this browser.
   const changeLocale=(locale:Locale)=>{setLocale(locale);actions.preferences({locale}).catch(actions.fail);};
   function Application() {
     const view=useSyncExternalStore(subscribe,read,read);
@@ -199,7 +194,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
   function Workspace({view}: {view:StandardWorkspaceView}) {
     const {state,locked,disconnected,recovery,connectionError}=view,{text,locale}=useStudioI18n();
     const [curtainDone,setCurtainDone]=useState(false);
-    // Authoring edits; markers keep `locked`, so a read-only Studio keeps comments.
     const editingLocked=locked||!actions.features.editing,markersOn=markersEnabled(actions.features);
     const generation=useSyncExternalStore(subscribeCanvas,()=>readCanvas()?.generation);
     const presentedGeneration=generation===state.generation?generation:undefined;
@@ -209,8 +203,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       connection:disconnected?(recovery?.error?recovery:connectionError??{}):undefined,
       sourceError:state.error,previewError:view.previewError||playbackError,showingPrevious:Boolean(generation&&generation!==state.generation),
     });
-    // The transport may retain a play intent while reconnecting. The playback
-    // effect follows the actual controller and shares Pro's local preferences.
     const playing=useSyncExternalStore(runtime.playback.subscribe,()=>runtime.playback.read().view.playing);
     const audioKey=JSON.stringify(state.document.audio);
     const playbackAudio=useMemo(()=>view.monitorMuted||!state.document.audio.length?undefined:actions.loadAudio,[view.monitorMuted,state.generation,audioKey]);
@@ -250,7 +242,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const dialogActions=diagnostic&&exports?{...actions,exports:{...exports,start:(options:Parameters<typeof exports.start>[0],extra?:Record<string,unknown>)=>exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
     const {features}=actions;
     const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
-    // Any other move of the playhead (marker jumps, panels, the host) pulls an unsaved sketch's frame back and asks.
     const sketchRef=useRef(dialogs.sketch);sketchRef.current=dialogs.sketch;
     useEffect(()=>holdSketchFrame({subscribe:subscribeClock,time:()=>readClock().time,seek:time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}},{
       heldFrame:()=>sketchRef.current.heldFrame(),
@@ -395,14 +386,11 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     return <PlaybackProgress state={{...clock,starting:clock.starting?true:undefined,duration:view.state.document.settings.duration}} fps={view.state.document.settings.fps} locked={view.locked} playback={actions.playback}
       renderMarkers={geometry=><SceneMarkerLane draft={laneDraft} state={view.state} view={geometry} locked={view.locked||dialogs.markerBusy} drag={dialogs.markerDrag} command={body=>actions.command('markers',body)} seek={time=>actions.playback({type:'seek',time})}/>}/>;
   }
-  /** Gate marks, picture markers, the pointing guide and the point waiting for its note. */
   function CanvasOverlay({view,dialogs}:{view:StandardWorkspaceView;dialogs:ReturnType<typeof useStandardDialogs>}){
     const pending=dialogs.pending;
     const value=useSyncExternalStore(subscribeCanvas,readCanvas,readCanvas);
     const selection=useSyncExternalStore(subscribePoint,readPoint,readPoint);
     const playing=useSyncExternalStore(subscribeClock,()=>readClock().playing,()=>false);
-    // The picture can briefly disappear during resize. Keep the note editor
-    // mounted at its last position until the replacement frame is presented.
     const lastViewport=useRef<ViewportState>(undefined);
     const draftViewport=value?.viewport??lastViewport.current;
     useLayoutEffect(()=>{if(value)lastViewport.current=value.viewport;},[value]);
@@ -451,8 +439,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     },
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
-        // Open marker forms can be read-only in practice. Protect their changes,
-        // including marker settings rendered in the local page's UI portal.
         if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"]')))
           throw new Error(t('请先确认或取消当前编辑，再重新打开工程。'));
       };
@@ -460,7 +446,6 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}
       check();
     },
-    /** Resolves true only when the author chooses to discard unconfirmed input. */
     confirmDiscardInput(){return discardInput.request();},
     openMarkers(){interactions?.openManager();},
     openExport(){void interactions?.openExport().catch(actions.fail);},

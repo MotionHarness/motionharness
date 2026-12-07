@@ -5,17 +5,14 @@ const idPattern = /^[a-z0-9._-]{1,128}$/;
 const editingSelector = 'input,textarea,[contenteditable],[role="textbox"],.cm-editor,.monaco-editor';
 const workflowEvents = new Set(['preview.ready','preview.runtime_failed','preview.recovery_started','preview.recovery_completed','preview.recovery_failed','studio.connection_lost','studio.reconnected','studio.reopen_started','studio.reopen_completed','studio.reopen_failed','export.delivery_saved','export.delivery_failed','export.download_requested','pro.result_opened','marker.attachment_prepared','marker.attachment_failed','marker.capture_completed','marker.capture_failed']);
 const eventType = 'mh-studio-telemetry';
-// A shortcut is recorded once with its modifiers; held keys and lone modifiers add no information.
 const modifierCode = /^(Control|Shift|Alt|Meta|OS)(Left|Right)$/;
 
-/** Telemetry must also work in ordinary HTTP embeds and never block product work. */
 export function telemetryId(): string | undefined {
   try { return randomUuid(); } catch { return undefined; }
 }
 
-/** Local products install the collector; embedded scenes have no implicit collector. */
 export function emitStudioTelemetry(target: EventTarget | null, event_name: string, fields: Record<string, unknown> = {}) {
-  try { target?.dispatchEvent(new CustomEvent(eventType, { bubbles: true, detail: { ...fields, event_name } })); } catch { /* Observers never change the operation. */ }
+  try { target?.dispatchEvent(new CustomEvent(eventType, { bubbles: true, detail: { ...fields, event_name } })); } catch { }
 }
 
 export function installStudioTelemetry(api: string | StudioTelemetryController, root: HTMLElement | Document = document): () => void {
@@ -59,7 +56,7 @@ function collectStudioTelemetry(controller: StudioTelemetryController, root: HTM
         return;
       }
       if (response.status < 500 && response.status !== 408 && response.status !== 429) return;
-    } catch { /* Only the current collection lifecycle may retain a transient failure. */ }
+    } catch { }
     finally { clearTimeout(timeout); requests.delete(cancellation); }
     if (active()) { pending.push(event); if (pending.length > 100) pending.shift(); }
   };

@@ -1,6 +1,5 @@
 import {useState,type ComponentProps,type ReactNode} from 'react';
 
-/** Keep children mounted when collapsed so drafts and owned dialogs survive. */
 export function PanelSection({title,actions,children,defaultOpen=true,open:controlled,onOpenChange,...props}:
  Omit<ComponentProps<'section'>,'title'>&{title:ReactNode;actions?:ReactNode;defaultOpen?:boolean;open?:boolean;onOpenChange?(open:boolean):void}){
  const [local,setLocal]=useState(defaultOpen),open=controlled??local;

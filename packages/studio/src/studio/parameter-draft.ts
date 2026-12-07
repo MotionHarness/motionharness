@@ -12,7 +12,6 @@ export interface ParameterDraft {
   contextKey: string;
   additional?: ParameterDraft[];
   scaleLinked?: boolean;
-  /** Native fields inside scoped author controls commit exactly one parameter. */
   singleParameter?: boolean;
 }
 export function isParameterDraftCurrent(
@@ -75,8 +74,6 @@ export function resolveParameterDraft(
     return undefined;
   try {
     const flatten=(item:ParameterDraft):ParameterDraft[]=>[item,...(item.additional??[]).flatMap(flatten)];
-    // All fields belong to one captured snapshot. Applying one field must not
-    // invalidate another selected field's context (for example linked scales).
     const candidate = applyCompositionBatch(document,schema,{
       expectedRevision:document.revision,
       operations:flatten(draft).flatMap(item=>item.singleParameter

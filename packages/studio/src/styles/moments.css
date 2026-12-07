@@ -1,4 +1,3 @@
-/* MotionHarness monitor feedback and marker confirmation. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-opening-curtain{position:absolute;inset:0;z-index:60;overflow:hidden}
  :scope.studio-opening-curtain[data-state="revealing"]{pointer-events:none}
@@ -19,7 +18,6 @@
  .studio-opening-ball[data-monitor-motion="idle"]{visibility:hidden}
  [data-monitor-morphing]{visibility:hidden}
 
- /* a confirmed request: a light runs to its marker, the tick draws in */
  .studio-confirm-dot{position:absolute;z-index:41;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff1e4;box-shadow:0 0 6px 2px rgba(255,106,26,.9),0 0 20px 6px rgba(255,106,26,.35);pointer-events:none}
  .studio-marker-token-check path{stroke-dasharray:12;stroke-dashoffset:0;animation:studio-tick .5s var(--studio-ease) .1s both}
  @keyframes studio-tick{from{stroke-dashoffset:12}}
@@ -30,13 +28,11 @@
 }
 
 @scope ([data-studio-shell]) to ([data-mh-scene]) {
- /* The background covers the monitor while the shared artwork tracks the clear area. */
  .studio-preview-loading{position:absolute;inset:0;z-index:44;pointer-events:none;background:var(--studio-bg)}
  .studio-topbar-export{appearance:none;border:0;background:transparent;color:var(--studio-orange-label);cursor:pointer;display:grid;gap:2px;padding:4px 10px;min-width:0;max-width:min(320px,30cqw);text-align:left;font:500 11px/1.35 var(--studio-sans)}
  .studio-topbar-export>span,.studio-topbar-export>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .studio-topbar-export>small{font-size:10px;color:var(--studio-ink-2)}
  .studio-topbar-export:focus-visible{outline:2px solid var(--studio-orange);outline-offset:-2px}
- /* the rail rides the button's bottom edge */
  .studio-export-line[data-slot="progress-rail"]{position:absolute;left:0;right:0;bottom:0;width:auto;pointer-events:none}
  .studio-project-export-status{position:relative;cursor:default;align-content:center}
 }
@@ -44,13 +40,11 @@
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  .studio-monitor-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
  .studio-monitor-feedback{position:absolute;inset:var(--studio-monitor-top,0px) var(--studio-monitor-right,0px) var(--studio-monitor-bottom,36px) var(--studio-monitor-left,0px);z-index:44;pointer-events:none;container-type:size}
- /* Match the fitted picture's lower right even as the canvas pans, zooms, or is rebuilding. */
  .studio-monitor-status{
   --fitted-width:min(100cqw,var(--studio-feedback-fit-width,100cqw));
   --fitted-height:min(100cqh,var(--studio-feedback-fit-height,100cqh));
   --feedback-row-height:24px;
   --feedback-right:calc((100cqw - var(--fitted-width)) / 2 + var(--studio-gate-label-inset));
-  /* Keep the 24px button centered on the historical gate annotation's line. */
   --feedback-line-end:calc(var(--studio-gate-label-inset) + (var(--studio-gate-label-height) + var(--feedback-row-height)) / 2);
   --feedback-bottom:calc((100cqh - var(--fitted-height)) / 2 - var(--feedback-line-end));
   position:absolute;right:var(--feedback-right);bottom:var(--feedback-bottom);z-index:46;width:max-content;max-width:min(360px,calc(100cqw - var(--feedback-right) - 12px));color:var(--studio-ink-2);font:500 11px/1.4 var(--studio-sans);pointer-events:auto

@@ -1,12 +1,5 @@
 import type {CommunityMessage} from './context.js';
 
-/**
- * Template classification has two independent axes.
- * - Purpose answers "what is this template for": exactly one per template.
- * - Style answers "what does it look like": one to three per template.
- * Both lists are shared across Studio, the CLI and compatible template hub
- * services; keep IDs aligned with your hub service schema.
- */
 export const TEMPLATE_PURPOSES = [
   {id: 'product', label: '产品展示'},
   {id: 'brand', label: '品牌宣传'},
@@ -39,14 +32,12 @@ export const TEMPLATE_STYLES = [
   {id: 'cinematic', label: '影像质感'},
 ] as const satisfies readonly {id: string; label: CommunityMessage}[];
 
-/** A template carries one to three styles. */
 export const MAX_TEMPLATE_STYLES = 3;
 
 export type TemplatePurpose = (typeof TEMPLATE_PURPOSES)[number]['id'];
 export type TemplateStyle = (typeof TEMPLATE_STYLES)[number]['id'];
 export type CatalogSort = 'latest' | 'hot' | 'favorites';
 
-/** How many listed templates each purpose and style has; only ids that have templates are present. */
 export interface TemplateFacets {
   purposes: Partial<Record<TemplatePurpose, number>>;
   styles: Partial<Record<TemplateStyle, number>>;
@@ -63,7 +54,6 @@ export function isTemplateStyle(value: unknown): value is TemplateStyle {
   return typeof value === 'string' && (TEMPLATE_STYLE_IDS as readonly string[]).includes(value);
 }
 
-/** The purpose that replaced a retired category, for links made before purposes existed. */
 export function legacyCategoryPurpose(category: unknown): TemplatePurpose | undefined {
   const purposes: Record<string, TemplatePurpose> = {
     intro: 'packaging', typography: 'typography', product: 'product', data: 'data',

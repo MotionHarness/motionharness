@@ -1,11 +1,8 @@
 import { hostErrorMessages } from './host-errors.js';
 
-/** Host/runtime diagnostics shown by Studio. Keep identifiers and source text in placeholders. */
 export const errorMessages = {
-  // Host, update and Studio runtime errors; the entries below take precedence.
   ...hostErrorMessages,
   '如果本地 MotionHarness 服务已退出，请先重新启动服务；服务恢复后，此页会自动尝试重连。': 'If the local MotionHarness service has exited, restart it first. This page will retry when the service returns.',
-  // Preview and frame preparation.
   '当前源码无法预览：{0}': 'Current source is not in the preview: {0}',
   '预览恢复失败。点击重试、播放或重新定位可再次尝试。': 'Preview recovery failed. Retry, play or seek to try again.',
 
@@ -56,7 +53,6 @@ export const errorMessages = {
   '计算项 {0} 存在循环依赖': 'Computed dependency cycle at {0}',
   '计算项声明已变化：{0}': 'Computed declaration changed: {0}',
   '计算项 {0} 必须先在 dependencies 中声明 {1}，才能对其采样': 'Computed {0} must declare {1} in dependencies before sampling it',
-  // Assets and audio.
   '素材原件不可用：{0}（{1}）': 'Original unavailable: {0} ({1})',
   '素材原件内容已变化：{0}': 'Original content changed: {0}',
   '素材原件类型不一致：{0}': 'Original kind differs: {0}',
@@ -102,7 +98,6 @@ export const errorMessages = {
   '素材仍被数据或声明引用': 'Asset is still referenced by data or declarations',
   '替换素材的类型不一致': 'Replacement asset kind differs',
   '素材目标已变化或不可编辑': 'Asset target changed or is not editable',
-  // Editing and validation from the shared Rust kernel.
   '版本已变化': 'Version changed',
   '作品数据已变化；请检查最新值后再编辑': 'Document changed; inspect the latest values before editing',
   '找不到参数': 'Unknown parameter',
@@ -172,7 +167,6 @@ export const errorMessages = {
   '序列时间设置无效': 'Invalid sequence timing',
   '序列采样范围或采样率无效': 'Invalid sequence sampling range or rate',
   '序列间距未留下单项时长；请减少错开量或增加总时长': 'Sequence fit spacing leaves no item duration; reduce stagger or increase duration',
-  // Project host, export, and common browser failures.
   '工程正忙，请等待当前操作完成': 'Project is busy; wait for the current operation',
   '作品正在准备中': 'Composition is preparing',
   '会话正在关闭': 'Session is closing',
@@ -214,7 +208,6 @@ export const errorMessages = {
   '获取资源时发生网络错误': 'NetworkError when attempting to fetch resource.',
 } as const;
 
-/** Only these placeholders contain nested diagnostics; names, paths and source snippets stay literal. */
 export const errorCauseIndexes: Partial<Record<keyof typeof errorMessages, number>> = {
   '预览失败，已保留最后一帧有效画面：{0}': 0,
   '帧准备失败：{0}': 0,

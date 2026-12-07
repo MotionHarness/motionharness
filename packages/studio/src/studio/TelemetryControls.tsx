@@ -13,7 +13,6 @@ import { useProjectMenuItem } from '../components/workspace/project-menu.js';
 
 const disclosure = 'MotionHarness 默认开启使用统计与诊断，以稳定的随机安装 ID 关联固定的点击操作标识、编辑区域外的非文本按键代码、环境版本、性能和错误分类。不采集作品内容、文件路径或输入的文本内容。';
 const scope = '此设置由本机 CLI、Standard 和 Pro Studio 共用。关闭会停止采集和发送，并清除未发送事件，保留安装 ID。';
-// The first-use notice waits for dialogs and the non-modal quick-start tour.
 const overlayIsOpen = () => Boolean(document.querySelector('[role="dialog"]:not([data-state="closed"]), .studio-quick-start'));
 function subscribeOverlay(listener: () => void) {
   const observer = new MutationObserver(listener);
@@ -21,7 +20,6 @@ function subscribeOverlay(listener: () => void) {
   return () => observer.disconnect();
 }
 
-/** Telemetry controls and the usage notice are available only in the local product. */
 export function TelemetryControls({ controller }: { controller: StudioTelemetryController }) {
   return isTelemetryPreview() ? null : <LocalTelemetryControls controller={controller}/>;
 }
@@ -63,7 +61,7 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
     : '使用统计已开启';
   const change = async (enabled: boolean) => {
     try { await controller.setEnabled(enabled); if (!enabled) setNotice(null); }
-    catch { /* The controller keeps failed writes visibly unconfirmed. */ }
+    catch { }
   };
   const acknowledge = async () => {
     if (notice === null) return;

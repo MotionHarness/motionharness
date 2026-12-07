@@ -51,7 +51,5 @@ it('keeps optional implementations out of both editor startup graphs and keeps t
   }
   expect(modulesFor('view').filter(id => /\/ProScene\.js$/.test(id))).toEqual([]);
   expect(modulesFor('view', true).filter(id => optional.test(id) || editing.test(id) || kernel.test(id))).toEqual([]);
-  // Pro still uses the shared Core validator and time mapping. Its adapter does
-  // not import mutation UI, thumbnail capture or an editing session.
   expect(modulesFor('view-pro', true).filter(id => optional.test(id) || editing.test(id))).toEqual([]);
 }, 30000);

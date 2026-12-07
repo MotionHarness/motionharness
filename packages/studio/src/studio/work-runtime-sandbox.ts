@@ -1,8 +1,3 @@
-/**
- * Runtime-side half of the isolated work runtime. Runs inside the sandboxed
- * template page: describes the rendered scene as a mirror and relays input to
- * Studio with the hit chain at the pointer.
- */
 import { captureEvent, limits, mirroredAttribute, mirroredTag, mirrorStyleKeys, relayedEventTypes, type MirrorNode, type MirrorPayload, type RelayedEvent, type RelayedHits } from './work-runtime-protocol.js';
 
 const hitTypes = new Set(['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel']);
@@ -14,7 +9,6 @@ function tagged(element: Element): boolean {
   for (const name of element.getAttributeNames()) if (name.startsWith('data-mh-')) return true;
   return false;
 }
-/** Untagged ancestors still matter when they change what Studio reads through scene.style. */
 function styled(style: CSSStyleDeclaration): boolean {
   const none = (value: string) => !value || value === 'none';
   return !none(style.transform) || !none(style.perspective) || !none(style.rotate) || !none(style.scale) || !none(style.translate)
@@ -34,12 +28,9 @@ function layout(element: Element, style: CSSStyleDeclaration): MirrorNode['layou
 }
 
 export interface SceneMirror {
-  /** Describe the current DOM. Call after a frame is displayed. */
   build(): MirrorPayload;
-  /** Nearest mirrored node for a real element (the document element when none). */
   nearest(element: Element): number;
   element(id: number): Element | undefined;
-  /** Painted stacks at a runtime client point, without and with author canvases revealed. */
   hits(x: number, y: number): RelayedHits;
 }
 
@@ -117,13 +108,6 @@ export function createSceneMirror(document: Document): SceneMirror {
   return mirror;
 }
 
-/**
- * Relay input to Studio, as the same-origin viewport host does. Author input
- * elements keep their events; everything else is forwarded in runtime client
- * coordinates with the hit chain at the pointer. Studio's default handling
- * cannot be awaited across the boundary, so browser defaults that Studio
- * always cancels on the canvas (context menu, zoom, scrolling) are cancelled here.
- */
 export function relaySceneEvents(document: Document, mirror: SceneMirror, send: (event: RelayedEvent, hits?: RelayedHits) => void): () => void {
   const listeners = relayedEventTypes.map(type => {
     const listener = (event: Event) => {

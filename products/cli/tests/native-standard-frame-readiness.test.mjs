@@ -48,7 +48,6 @@ test('Standard module initialization waits for top-level await and disposes canc
   const repo=fileURLToPath(new URL('../../../',import.meta.url)),temporary=join(repo,'.tmp');
   await mkdir(temporary,{recursive:true});
   const directory=await mkdtemp(join(temporary,'mh-standard-module-ready-'));t.after(()=>rm(directory,{recursive:true,force:true}));
-  // Compile the actual builder source without rewriting shared package dist.
   const builder=await build({entryPoints:[join(repo,'packages/builder/src/standard.ts')],bundle:true,format:'esm',platform:'node',external:['vite','typescript'],write:false});
   const builderEntry=join(directory,'builder.mjs');await writeFile(builderEntry,builder.outputFiles[0].text);
   const {buildStandardProject}=await import(pathToFileURL(builderEntry).href);
@@ -127,8 +126,6 @@ export default async ({root})=>{
           if(removed){
             const hidden=await page.evaluate(async()=>{
               window.releaseSetup();
-              // A detached frame may stop running promise continuations. Do not
-              // await its abandoned promise; the owning viewport must settle.
               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
               return window.frameHidden;
             });

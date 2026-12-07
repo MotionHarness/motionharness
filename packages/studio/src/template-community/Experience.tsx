@@ -69,7 +69,6 @@ function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop
     useCallback(() => controller?.getSnapshot() ?? initialState, [controller]),
     () => initialState,
   );
-  // `ready` also goes false on seeks. Remember which player already presented its first frame.
   const [started, setStarted] = useState<TemplateExperience | null>(null);
   useEffect(() => {
     if (!controller || !state.ready || state.error || started === controller) return;
@@ -105,7 +104,6 @@ function ActiveExperience<Preview extends RuntimePreview>({load, onRuntime, stop
   </>;
 }
 
-/** No runtime request or iframe is created until the visitor asks to experience it. With `login`, the start button asks the visitor to sign in instead. */
 export function Experience<Preview extends RuntimePreview>({coverUrl, previewVideoUrl, title, load, onRuntime, login, disabled = false}: {coverUrl?: string; previewVideoUrl?: string; title: string; load: (signal: AbortSignal) => Promise<Preview>; onRuntime?: (runtime: Preview) => void; login?: () => void; disabled?: boolean}) {
   const {t} = useCommunity();
   const [active, setActive] = useState(false);
@@ -141,7 +139,6 @@ export function Experience<Preview extends RuntimePreview>({coverUrl, previewVid
       try {
         video.pause();
       } catch {
-        /* Ignore media teardown errors in non-media environments. */
       }
     }
     introFrameReadyRef.current = false;
@@ -163,7 +160,6 @@ export function Experience<Preview extends RuntimePreview>({coverUrl, previewVid
     try {
       video.currentTime = 0;
     } catch {
-      /* Seeking before metadata is optional. */
     }
     const maybeShow = () => {
       if (cancelled) return;
@@ -191,7 +187,6 @@ export function Experience<Preview extends RuntimePreview>({coverUrl, previewVid
       try {
         video.pause();
       } catch {
-        /* Ignore media teardown errors in non-media environments. */
       }
     };
   }, [active, finishIntro, introPlaying, pageVisible, previewVideoUrl]);

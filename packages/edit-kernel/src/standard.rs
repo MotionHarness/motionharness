@@ -1,10 +1,7 @@
-//! Standard owns project time and annotations, never a Pro instance tree.
 use crate::{document, markers, number, object, project, safe_integer, values};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
-// JSON has one number type. Persisted/browser documents may normalize 1.0 to 1.
-// Only clone the compared field when its representation differs, never the document.
 fn equal_normalized(left: &Value, right: &Value) -> bool {
     if left == right { return true; }
     let (mut left, mut right) = (left.clone(), right.clone());
@@ -49,8 +46,6 @@ pub fn reconcile(value: &Value, previous: &Value, next: &Value, operations: &[Va
     validate(&result, next)?;
     Ok(result)
 }
-/// Derive the authoritative configuration for a trusted audio edit/history result.
-/// Normal document validation still requires exact agreement with mh.json.
 pub fn audio_config(config: &Value, document: &Value) -> Result<Value> {
     let mut next = config.clone();
     next["audio"] = document["audio"].clone();
@@ -97,7 +92,6 @@ pub fn usages(value: &Value, sources: &[Value]) -> Result<Vec<Value>> {
         if let Some(reference) = marker.get("screenshot") { result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference})); }
         for reference in marker["attachments"].as_array().into_iter().flatten() { result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference})); }
     }
-    // Source media are bundled and referenced without inventing layer owners.
     object(value)?;
     Ok(result)
 }
@@ -136,7 +130,6 @@ mod tests {
     #[test]
     fn normalized_browser_document_accepts_equivalent_config_numbers() -> Result<()> {
         let config = decimal_config();
-        // The shared JSON boundary normalizes response numbers, as the browser sees them.
         let response: Value = serde_json::from_slice(&crate::api::response(&serde_json::to_vec(
             &json!({"operation":"create","schema":config,"initial":{}})
         )?))?;
@@ -216,13 +209,11 @@ mod tests {
         let removed=crate::commands::apply(&first,&config,"markers",&json!({"expectedRevision":1,"operation":"remove","ids":["b"]}))?;
         let next=crate::commands::apply(&removed,&config,"markers",&json!({"expectedRevision":2,"operation":"upsert","markers":[marker("c")]}))?;
         assert_eq!(next["timeMarkers"]["c"]["number"],3);
-        // Editing keeps the number, and clients cannot choose one.
         let edited=crate::commands::apply(&next,&config,"markers",&json!({"expectedRevision":3,"operation":"upsert","markers":[{"id":"a","notes":"Bigger"}]}))?;
         assert_eq!(edited["timeMarkers"]["a"]["number"],1);
         assert!(crate::commands::apply(&edited,&config,"markers",&json!({"expectedRevision":4,"operation":"upsert","markers":[{"id":"a","number":9}]})).is_err());
         let mut duplicate=edited.clone();duplicate["timeMarkers"]["c"]["number"]=json!(1);
         assert!(validate(&duplicate,&config).is_err());
-        // Records saved before numbering are listed with the number they will receive.
         let mut legacy=edited.clone();legacy.as_object_mut().unwrap().remove("markerSequence");
         for record in legacy["timeMarkers"].as_object_mut().unwrap().values_mut(){record.as_object_mut().unwrap().remove("number");}
         validate(&legacy,&config)?;

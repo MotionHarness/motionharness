@@ -1,5 +1,3 @@
-//! Delete saved list items/sounds immediately; retain source-owned instances as
-//! hidden, versioned user requests until their source structure is removed.
 use crate::{commands, markers, object, string};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};

@@ -15,7 +15,6 @@ type RangeContext={
 };
 const Context=createContext<RangeContext|null>(null);
 
-/** Annotation drafts share the visible timeline without changing the saved document. */
 export function MarkerRangeProvider({timeline,project,children}:{timeline:Timeline;project(draft:MarkerRangeDraft):ListedTimeMarker|undefined;children:ReactNode}){
  const [drafts,setDrafts]=useState(()=>new Map<string,Preview>());
  const preview=[...drafts.values()].at(-1);
@@ -30,7 +29,6 @@ export function MarkerRangeProvider({timeline,project,children}:{timeline:Timeli
   return {
    read,
    register(element:HTMLElement,{width,scroll,pixelsPerSecond}:TimelineGeometry){
-    // Lanes supply geometry; duration and clock come from the current controller.
     lanes.current.set(element,{width,scroll,pixelsPerSecond});return()=>{lanes.current.delete(element);};
    },
    publish(owner:string,draft?:MarkerRangeDraft,resize:(end:number)=>void=()=>{}){setDrafts(current=>{
@@ -39,7 +37,6 @@ export function MarkerRangeProvider({timeline,project,children}:{timeline:Timeli
    });},
    reveal(draft:MarkerRangeDraft){
     const view=read(),main=ports.current.timeline.read();
-    // A collapsed progress strip shows the entire project and owns no scroll.
     if(view.width!==main.width||view.pixelsPerSecond!==main.pixelsPerSecond)return;
     const projected=draft.id?ports.current.project(draft)?.occurrences:undefined;
     const hit=projected?.find(hit=>hit.end>=view.scroll/view.pixelsPerSecond&&hit.start<=(view.scroll+view.width)/view.pixelsPerSecond)??projected?.[0]??draft;
@@ -55,7 +52,6 @@ export function MarkerRangeProvider({timeline,project,children}:{timeline:Timeli
 }
 export const useMarkerRangePreview=()=>useContext(Context);
 
-/** A default is sampled only when range is enabled; zooming never retimes a draft. */
 export function defaultMarkerRangeDuration(view:TimelineGeometry,start:number,maximum:number){
  return Math.max(0,Math.min(view.width/view.pixelsPerSecond/3,5,maximum-start));
 }
@@ -68,7 +64,6 @@ export function useMarkerRangeEditor(options?:RangeOptions){
  const [enabled,setEnabled]=useState(initialDuration>0),[error,setError]=useState('');
  const [dirtyStart,setDirtyStart]=useState(false),[dirtyEnd,setDirtyEnd]=useState(false);
  const prevInit=useRef({active,id:options?.id,start:initialStart,duration:initialDuration});
- // Re-sync range state when opening a draft, switching edited marker, or moving anchor time before user edits.
  useEffect(()=>{
   const prev=prevInit.current;
   prevInit.current={active,id:options?.id,start:initialStart,duration:initialDuration};

@@ -11,11 +11,7 @@ const packageJson=join(dirname(fileURLToPath(import.meta.url)),'../package.json'
 const args=process.argv.slice(2);
 async function run(binary,args,env,watchParent=false) {
   return await new Promise((resolve,reject)=> {
-    // libuv's default Windows Job kills Node children abruptly on parent exit.
-    // The updater must survive just long enough to cancel npm and unlock.
     const child=spawn(binary,args,{env,stdio:watchParent?['inherit','inherit','inherit','ipc']:'inherit',detached:watchParent,windowsHide:true});
-    // Native MotionHarness receives the console signal; the detached updater receives IPC.
-    // Keep the wrapper alive until either finishes cancellation and cleanup.
     const interrupted=()=>{if(watchParent&&child.connected)child.send({type:'cancel'},()=>{});};
     process.on('SIGINT',interrupted);
     child.once('error',reject);
@@ -30,8 +26,6 @@ try {
   delete env.MH_WINDOWS_UPDATE_REQUEST;
   if(process.platform!=='win32') {
     if(typeof process.execve!=='function') throw new Error('This Node.js version has no process.execve(). Use Node.js 22.15+ or a supported LTS release.');
-    // Reject incomplete installations before replacing the launcher process.
-    // Some Node releases abort rather than throw when execve cannot open a file.
     if(!statSync(binary).isFile()) throw new Error(`Cannot start platform binary: ${binary} is not a file`);
     accessSync(binary,constants.X_OK);
     process.execve(binary,[binary,...args],env);

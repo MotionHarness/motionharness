@@ -1,7 +1,5 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
-// A pending request may complete after release. Do not let a newer gesture claim
-// the same asynchronous lock before the old request has settled.
 const pendingLocks = new WeakMap<Document, object>();
 interface NumericDragOptions {
   readVersion?(): string;
@@ -13,8 +11,6 @@ interface NumericDragOptions {
   onCancel(): void;
 }
 
-/** Normal clicks remain clicks. After the drag threshold, use relative mouse
- * motion under Pointer Lock; touch/pen and denied locks retain pointer capture. */
 export function useNumericDrag(options: NumericDragOptions) {
   const current = useRef(options);
   current.current = options;
@@ -27,7 +23,6 @@ export function useNumericDrag(options: NumericDragOptions) {
     const element = event.currentTarget, doc = element.ownerDocument, win = doc.defaultView;
     if (doc.pointerLockElement) return;
     const pointer = event.pointerId, mouse = !event.pointerType || event.pointerType === 'mouse';
-    // Keep the last input mode inspectable without persisting/logging gestures.
     element.dataset.numericDragMode = 'capture';
     element.dataset.numericDragSupport = typeof element.requestPointerLock === 'function' ? 'available' : 'unavailable';
     delete element.dataset.numericDragError;
@@ -59,7 +54,6 @@ export function useNumericDrag(options: NumericDragOptions) {
       doc.removeEventListener('visibilitychange', visibilityChange);
       win?.removeEventListener('blur', blur);
       if (!pending) detachLock();
-      // Clearing the gesture first prevents release events from cancelling a save.
       if (element.hasPointerCapture?.(pointer)) element.releasePointerCapture(pointer);
       exitLock();
       if (accept) current.current.onEnd(moved); else current.current.onCancel();
@@ -70,13 +64,11 @@ export function useNumericDrag(options: NumericDragOptions) {
         element.dataset.numericDragMode = 'relative';
         if (pendingLocks.get(doc) === token) pendingLocks.delete(doc);
         if (ended) { detachLock(); exitLock(); }
-      } else if (locked && !ended) finish(false); // Esc also works when the browser consumes keydown.
+      } else if (locked && !ended) finish(false);
     }
     function lockError(reason?: unknown) {
       pending = false;
       element.dataset.numericDragMode = 'capture';
-      // The event has no reason and can arrive after the rejected promise.
-      // Preserve the browser's specific rejection instead of overwriting it.
       if (reason && typeof reason === 'object' && 'name' in reason && typeof reason.name === 'string'
         && 'message' in reason && typeof reason.message === 'string') {
         element.dataset.numericDragError = reason.name;
@@ -85,7 +77,7 @@ export function useNumericDrag(options: NumericDragOptions) {
       if (pendingLocks.get(doc) === token) pendingLocks.delete(doc);
       if (ended) detachLock();
       else if (!doc.pointerLockElement) {
-        try { element.setPointerCapture?.(pointer); } catch { /* The button may already be released. */ }
+        try { element.setPointerCapture?.(pointer); } catch { }
       }
     }
     function requestLock() {
@@ -95,8 +87,6 @@ export function useNumericDrag(options: NumericDragOptions) {
       element.dataset.numericDragActivation = String(win?.navigator.userActivation?.isActive);
       element.dataset.numericDragFocused = String(doc.hasFocus());
       try {
-        // Match the original NumericField: capture and lock must hand off,
-        // otherwise browsers can leave this gesture in bounded capture mode.
         if (element.hasPointerCapture?.(pointer)) element.releasePointerCapture(pointer);
         const request = element.requestPointerLock() as Promise<void> | void;
         request?.then(lockChange, lockError);
@@ -108,7 +98,6 @@ export function useNumericDrag(options: NumericDragOptions) {
       if (!moved && Math.abs(delta) < 3) return;
       event.preventDefault(); event.stopPropagation();
       if (!moved) { moved = true; requestLock(); }
-      // Apply fine mode to each movement, so changing Shift does not jump back.
       distance += delta * (event.shiftKey ? .1 : 1);
       current.current.onMove(distance);
     }
@@ -127,8 +116,6 @@ export function useNumericDrag(options: NumericDragOptions) {
     function mouseUp(event: MouseEvent) { if (mouse && event.button === 0 && (locked || pending || moved)) { event.preventDefault(); event.stopPropagation(); finish(true); } }
     function pointerCancel(event: PointerEvent) { if (event.pointerId === pointer) finish(false); }
     function lostCapture(event: PointerEvent) {
-      // A failed lock can restore capture before the earlier release event arrives.
-      // Match the original field: that stale event must not cancel the resumed drag.
       if (event.pointerId !== pointer || element.hasPointerCapture?.(pointer)) return;
       if (!pending && doc.pointerLockElement !== element) finish(false);
     }

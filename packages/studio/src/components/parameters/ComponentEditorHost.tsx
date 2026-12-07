@@ -16,7 +16,6 @@ import { CornerFrame } from "@motionharness/ui/decoration";
 import { FieldGroup } from "@motionharness/ui/field";
 class ControlBoundary extends Component<{children:ReactNode;revision:number},{error:string;revision:number}> {
   state={error:"",revision:this.props.revision};
-  // Retry failures on a new revision without remounting every healthy field.
   static getDerivedStateFromProps(props:{revision:number},state:{revision:number}) {
     return props.revision===state.revision?null:{error:"",revision:props.revision};
   }
@@ -49,15 +48,9 @@ export function ComponentEditorHost({runtime,schema,document,instanceId,buildId,
  const controlRoot=useRef<HTMLElement>(null),writeCompletion=useRef<Promise<boolean>|undefined>(undefined);
  const version={instanceId,time,expectedRevision:document.revision,expectedBuildId:buildId};
  const committed=useRef({version,locked,command,read,assetPreview,replaceAsset,onOpenPro,document,schema});
- // A suspended render must not change the ports, version, or lock of the UI
- // that is still visible. Publish one snapshot only after React commits it.
  useLayoutEffect(()=>{committed.current={version,locked,command,read,assetPreview,replaceAsset,onOpenPro,document,schema};});
  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const reportError=useCallback((cause:unknown)=>{if(mounted.current)setError(cause instanceof Error?cause.message:String(cause));},[]);
- // Native and author controls can invoke these Promise ports from a child
- // layout effect, before this host's layout effect publishes its snapshot.
- // Let the synchronous commit finish first; validate the original request
- // against that committed snapshot rather than rebinding it to a newer version.
  const run=useCallback<RunCommand>(async(route,change)=>{
   await Promise.resolve();
   if(!mounted.current)throw new Error("控件已卸载，请使用当前选中元素的控件。");
@@ -69,7 +62,6 @@ export function ComponentEditorHost({runtime,schema,document,instanceId,buildId,
    const cause=new Error("播放时间已变化，请使用当前时间的组件控件。");reportError(cause);throw cause;
   }
   if(current.locked||pendingWrite.current)throw new Error("当前无法编辑，请等待操作完成。");
-  // The request owns this lock. Rendering an older pending state cannot release it.
   pendingWrite.current=true;setPending(true);setError("");
   let finish!:(success:boolean)=>void,success=false;
   const completion=new Promise<boolean>(resolve=>{finish=resolve;});writeCompletion.current=completion;
@@ -92,7 +84,6 @@ export function ComponentEditorHost({runtime,schema,document,instanceId,buildId,
  const replaceBoundAsset=useCallback<ReplaceBoundAsset>(async(bound,id,parameter,file)=>{
   await Promise.resolve();
   const current=committed.current;
-  // System file/font pickers can finish after the bound control has changed.
   if(!mounted.current||!sameVersion(current.version,bound)||!current.replaceAsset)
    throw new Error('工程版本已变化，请重新选择素材。');
   return current.replaceAsset(id,parameter,file);
@@ -102,7 +93,6 @@ export function ComponentEditorHost({runtime,schema,document,instanceId,buildId,
   if(!mounted.current||bound.expectedBuildId!==committed.current.version.expectedBuildId)throw new Error('控件来源已变化，请使用当前面板。');
   const focused=window.document.activeElement;
   const input=focused instanceof HTMLElement&&controlRoot.current?.contains(focused)?focused:undefined;
-  // A PRO click must finish the current field before hiding its editor.
   flushSync(()=>input?.blur());
   await Promise.resolve();
   const completion=writeCompletion.current;
@@ -125,8 +115,6 @@ type ControlContentsProps=Omit<ComponentEditorHostProps,'command'|'replaceAsset'
  controlRoot:RefObject<HTMLElement|null>;navigate(bound:ControlVersion & {control:string},target:{instanceId:string;parameter?:string}):Promise<void>;
  pending:boolean;error:string;run:RunCommand;reportError(cause:unknown):void;replaceAsset?:ReplaceBoundAsset;
 };
-// Transport callback churn does not invalidate controls. Every visual or binding
-// input is an explicit prop; React context still updates localization normally.
 const ControlContents=memo(function ControlContents({runtime,schema,document,instanceId,buildId,time,locked,placement="inspector",pending,error,run,reportError,read,assetPreview,replaceAsset,onFieldStart,onFieldPreview,controlRoot,navigate}:ControlContentsProps) {
  const {text,locale}=useStudioI18n();
  const definition=schema.components[document.instances[instanceId].componentId];

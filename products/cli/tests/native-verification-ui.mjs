@@ -1,5 +1,3 @@
-// Synchronize with the real Studio after CLI mutations before operating its UI.
-// Completed export dialogs retain focus until explicitly dismissed by the user.
 export async function selectGlobal(page, view = page) {
   await view.locator('[data-telemetry-id="topbar.project-menu"]').click();
   await view.locator('[data-project-menu-group="project"]').press('ArrowRight');

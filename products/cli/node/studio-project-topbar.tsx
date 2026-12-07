@@ -22,7 +22,6 @@ function communityWebsiteUrl(configUrl: string): string {
   }
 }
 
-/** Product actions, shared by the two CLI editors. The editor provides only the slot. */
 export function StudioProjectTopbar({ busy, templates = true, publishProject, cloudReview }: {
   busy: boolean;
   templates?: boolean;
@@ -51,6 +50,4 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject, cl
   </div>;
 }
 
-// The publication iframe uses the viewer; this only configures the fallback
-// local workspace shown by older or embedded preview sessions.
 export const publicationPreviewFeatures = { export: false, checkpoints: false, assets: false, agent: false, projectFiles: false } as const;

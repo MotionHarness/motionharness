@@ -108,7 +108,6 @@ function MonitorFailure({problem,retry,busy,hasPicture}:{problem:MonitorProblem;
   </>}/>;
 }
 
-/** Unscaled monitor feedback, shared by Standard and Pro. */
 export function MonitorStatus({state,retry,busy=false,presentedGeneration,picture,hideBall=false}:{
  state:MonitorState;retry?():void|Promise<void>;busy?:boolean;presentedGeneration?:string;picture?:{width:number;height:number};hideBall?:boolean;
 }){

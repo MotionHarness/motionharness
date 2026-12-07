@@ -27,18 +27,14 @@ export type SketchTextDraft = {
  fontSize: number;
 };
 
-/** High-frequency interactive overlay state kept outside React root state so dragging
- * never re-renders CompositionStudio or StandardWorkspace. */
 export type MarkerSketchLiveState = {
  previewItem?: MarkerSketchItem;
  hoveredEraseIndex?: number;
  erasingIndices?: ReadonlySet<number>;
 };
 
-/** Notes text + caret state kept in an external store so typing never re-renders the Studio root. */
 export type MarkerSketchNotesSnapshot = {
  value: string;
- /** Monotonically incremented on undo/redo so the textarea restores the saved caret range. */
  historyNonce: number;
  selection?: readonly [number, number];
 };
@@ -58,8 +54,6 @@ export function isDrawTool(tool: MarkerDrawTool): boolean {
  return tool !== 'pick';
 }
 
-/** Snap a segment endpoint to 0/45/90-degree increments and clamp along the exact snapped ray
- * so edges of the canvas never bend the angle. */
 function snapSegmentPoint(from: MarkerSketchPoint, to: MarkerSketchPoint, bounds: { width: number; height: number }): MarkerSketchPoint {
  const dx = to[0] - from[0];
  const dy = to[1] - from[1];
@@ -81,7 +75,6 @@ function snapSegmentPoint(from: MarkerSketchPoint, to: MarkerSketchPoint, bounds
  ];
 }
 
-/** Snap a box endpoint to a square/circle when Shift is held. */
 function snapBoxPoint(from: MarkerSketchPoint, to: MarkerSketchPoint, bounds: { width: number; height: number }): MarkerSketchPoint {
  const dx = to[0] - from[0];
  const dy = to[1] - from[1];
@@ -96,46 +89,37 @@ function snapBoxPoint(from: MarkerSketchPoint, to: MarkerSketchPoint, bounds: { 
 
 export function useMarkerSketch({ compositionSize, now }: {
  compositionSize: { width: number; height: number };
- /** The playback time; read when the first mark of a new sketch is put down. */
  now?: () => number;
 }) {
  const [tool, setToolState] = useState<MarkerDrawTool>('pick');
- /** Remembers the last non-pick, non-pen tool so the compact toolbar can surface it directly. */
  const [secondaryTool, setSecondaryTool] = useState<Exclude<MarkerDrawTool, 'pick' | 'pen'>>('line');
  const [strokeColor, setStrokeColor] = useState<string>(DEFAULT_SKETCH_STROKE_COLOR);
  const [textColor, setTextColor] = useState<string>(DEFAULT_SKETCH_TEXT_COLOR);
  const [size, setSizeState] = useState<SketchSizePreset>('md');
  const [items, setItems] = useState<MarkerSketchItem[]>([]);
- // Coarse boolean flags for root layout/dirty gating — avoids re-rendering Studio root on every keystroke.
  const [hasNotesText, setHasNotesText] = useState<boolean>(false);
  const [notesModified, setNotesModified] = useState<boolean>(false);
  const [textEditor, setTextEditor] = useState<SketchTextDraft>();
  const [editingMarker, setEditingMarker] = useState<ListedTimeMarker>();
  const [limitNotice, setLimitNotice] = useState<string>('');
  const limitNoticeRef = useRef(limitNotice); limitNoticeRef.current = limitNotice;
- /** The moment the sketch was drawn on: the time shown under its first mark. */
  const [startedAt, setStartedAt] = useState<number>();
  const startedAtRef = useRef<number | undefined>(undefined);
- /** Set once the user has let the sketch go, until it is actually cleared. */
  const releasedRef = useRef(false);
- /** A request to leave while drawings are unsaved, waiting for the user's answer. */
  const [exitRequest, setExitRequest] = useState<{ proceed(): void; settle(left: boolean): void }>();
  const exitRef = useRef(exitRequest);
  const nowRef = useRef(now); nowRef.current = now;
  const editingRef = useRef<ListedTimeMarker>(undefined);
  const dirtyRef = useRef(false);
 
- // Baseline references for O(1) dirty checking in common cases.
  const baselineItemsRef = useRef<MarkerSketchItem[]>([]);
  const baselineNotesRef = useRef<string>('');
 
- // Chronological unified undo/redo stack for the active draft ({ items, notes, selection }).
  const pastRef = useRef<ChronologicalSnapshot[]>([]);
  const futureRef = useRef<ChronologicalSnapshot[]>([]);
  const lastNoteBurstAtRef = useRef<number>(0);
  const noteBurstOpenRef = useRef<boolean>(false);
 
- // External store for high-frequency live drawing/eraser preview (0 root re-renders).
  const liveRef = useRef<MarkerSketchLiveState>(EMPTY_LIVE);
  const liveListenersRef = useRef(new Set<() => void>());
  const emitLive = useCallback((next: MarkerSketchLiveState) => {
@@ -154,7 +138,6 @@ export function useMarkerSketch({ compositionSize, now }: {
  }, []);
  const getLiveSnapshot = useCallback(() => liveRef.current, []);
 
- // External store for note text & caret position (0 root re-renders while typing).
  const notesSnapRef = useRef<MarkerSketchNotesSnapshot>({ value: '', historyNonce: 0 });
  const notesListenersRef = useRef(new Set<() => void>());
  const hasNotesTextRef = useRef(false);
@@ -204,11 +187,9 @@ export function useMarkerSketch({ compositionSize, now }: {
   futureRef.current = [];
  }, []);
 
- /** A new sketch belongs to the frame it was started on, whatever the playhead does next. */
  const captureStart = () => {
   if (itemsRef.current.length || notesSnapRef.current.value.trim() || textEditorRef.current || editingRef.current) return;
   const at = nowRef.current?.();
-  // Strokes cleared at another frame must not come back by undo and be saved at this one.
   if (at !== startedAtRef.current) {
    pastRef.current = [];
    futureRef.current = [];
@@ -240,9 +221,6 @@ export function useMarkerSketch({ compositionSize, now }: {
   setItems(next);
  }, [pushSnapshot, sealNotesBurst]);
 
- /** Record a note text change on the same chronological stack as strokes.
-  * Consecutive typing bursts within NOTES_BURST_MS coalesce into one undo step,
-  * while pauses, pastes/cuts/IME commits, or interleaved strokes split cleanly. */
  const setNotes = useCallback((next: string, options?: { discrete?: boolean; composing?: boolean; selection?: readonly [number, number]; prevSelection?: readonly [number, number] }) => {
   const prev = notesSnapRef.current.value;
   if (next === prev) return;
@@ -270,12 +248,10 @@ export function useMarkerSketch({ compositionSize, now }: {
   emitNotes(next, options?.selection ?? [next.length, next.length], false);
  }, [emitNotes, pushSnapshot]);
 
- /** Seed notes carried from the idle To Agent bar into a new sketch draft in chronological order. */
  const carryNotes = useCallback((carried: string) => {
   if (editingRef.current || !carried || notesSnapRef.current.value) return;
   const stack = pastRef.current;
   if (stack.length === 1 && stack[0].items.length === 0 && stack[0].notes === '' && itemsRef.current.length > 0) {
-   // User typed in To Agent first, then drew the first stroke: keep true 1 -> 2 chronological order.
    pastRef.current = [
     { items: [], notes: '', selection: [0, 0] },
     { items: [], notes: carried, selection: [carried.length, carried.length] },
@@ -360,11 +336,7 @@ export function useMarkerSketch({ compositionSize, now }: {
   setTextEditor(cur => (cur ? { ...cur, fontSize: sketchFontSize(next, compRef.current.height) } : cur));
  }, []);
 
- /** Chronological undo across in-progress gestures, strokes, and notes.
-  * Returns true if a local draft step or active gesture was undone. */
  const undo = useCallback((): boolean => {
-  // Always cancel any in-progress stroke or eraser drag first so undo never leaks to
-  // project history mid-stroke or leaves stale eraser indices applied on pointerup.
   if (activeGesture.current) {
    activeGesture.current = undefined;
    emitLive(EMPTY_LIVE);
@@ -392,7 +364,6 @@ export function useMarkerSketch({ compositionSize, now }: {
   return true;
  }, [cancelText, emitLive, emitNotes, sealNotesBurst]);
 
- /** Chronological redo across strokes and notes. Returns true if a local draft step was redone. */
  const redo = useCallback((): boolean => {
   if (activeGesture.current) {
    activeGesture.current = undefined;
@@ -448,7 +419,6 @@ export function useMarkerSketch({ compositionSize, now }: {
   setStartedAt(undefined);
   startedAtRef.current = undefined;
   releasedRef.current = false;
-  // A reset answers a pending question: nothing remains to keep.
   const pending = exitRef.current;
   exitRef.current = undefined;
   setExitRequest(undefined);
@@ -589,7 +559,6 @@ export function useMarkerSketch({ compositionSize, now }: {
  const endPointer = useCallback((finalPoint?: MarkerSketchPoint, viewportScale = 1, constrain?: boolean) => {
   const gesture = activeGesture.current;
   if (!gesture) return;
-  // Re-evaluate final snapped geometry if the user pressed/released Shift right before pointerup.
   if (finalPoint && constrain !== undefined && gesture.kind !== 'eraser' && gesture.kind !== 'pen') {
    movePointer(finalPoint, viewportScale, constrain);
   }
@@ -679,9 +648,6 @@ export function useMarkerSketch({ compositionSize, now }: {
 
  dirtyRef.current = dirty;
 
- /** Every way out of marking passes here: with unsaved drawings or metadata the user is asked first.
-  * Resolves true once `proceed` has run, false if the user kept the sketch. While one
-  * question is open, later requests are declined rather than replacing what was asked. */
  const requestExit = useCallback((proceed: () => void, force = false): Promise<boolean> => {
   if (!dirtyRef.current && !force) { proceed(); return Promise.resolve(true); }
   if (exitRef.current) return Promise.resolve(false);
@@ -699,7 +665,6 @@ export function useMarkerSketch({ compositionSize, now }: {
   request.settle(discard);
  }, []);
 
- /** The frame an unsaved sketch is pinned to, read outside React (e.g. from a session listener). */
  const heldFrame = useCallback(() => (dirtyRef.current && !releasedRef.current ? startedAtRef.current : undefined), []);
 
  const finalizeItems = useCallback((): MarkerSketchItem[] => {
@@ -721,7 +686,6 @@ export function useMarkerSketch({ compositionSize, now }: {
   size,
   setSize,
   items,
-  /** Current note text read synchronously (prefer subscribeNotes/getNotesSnapshot in React UI). */
   get notes() { return notesSnapRef.current.value; },
   subscribeNotes,
   getNotesSnapshot,
@@ -764,19 +728,14 @@ export function useMarkerSketch({ compositionSize, now }: {
 
 export type MarkerSketchController = ReturnType<typeof useMarkerSketch>;
 
-/** Pausing, or a seek onto the frame the sketch was drawn on, leaves an unsaved sketch alone;
- * anything else that moves the playhead would show it over another frame. */
 export function sketchHoldsPlayhead(operation:{type:string;time?:number},dirty:boolean,startedAt?:number){
  if(!dirty||operation.type==='pause')return false;
  if(operation.type==='seek'&&startedAt!==undefined&&operation.time===startedAt)return false;
  return true;
 }
 
-/** The playhead as the host sees it: Pro's studio session or Standard's playback controller. */
 export type SketchPlayhead = { subscribe(listener: () => void): () => void; time(): number; seek(time: number): void };
 
-/** Catches every other way the playhead can move (marker and keyframe jumps, panels, the host):
- * an unsaved sketch pulls it back to its frame and asks, as an explicit seek would. */
 export function holdSketchFrame(playhead: SketchPlayhead, sketch: { heldFrame(): number | undefined; requestExit(proceed: () => void): Promise<boolean>; reset(): void }) {
  return playhead.subscribe(() => {
   const held = sketch.heldFrame();

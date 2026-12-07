@@ -10,7 +10,6 @@ import os
 DATA_KEY = 'MotionHarness.Inspector.v1'
 PRESENTATION = {'ViewInfo', 'CtrlWZoom', 'CtrlWShown', 'NameSet', 'ActiveTool', '__flags'}
 
-
 def canonical(value):
     if isinstance(value, dict):
         return {str(key): canonical(item) for key, item in value.items() if key not in PRESENTATION}
@@ -20,25 +19,20 @@ def canonical(value):
         return value
     raise ValueError('unrecognized Fusion settings value')
 
-
 def signature(value):
     return 'sha256:' + hashlib.sha256(json.dumps(canonical(value), ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
-
 
 def callbacks():
     return {name: 'local entry = dofile(comp:MapPath("Scripts:Utility/MHBridgeInspector.lua")); entry({ action = "%s", workspaceKey = tool:GetInput("MHWorkspaceKey"), sourceId = tool:GetInput("MHSourceId"), bindingId = tool:GetInput("MHBindingId") })' % action
             for name, action in (('MHEdit', 'edit'), ('MHMore', 'more'))}
-
 
 def attrs(tool):
     data = tool.GetAttrs()
     if not isinstance(data, dict): raise ValueError('missing Fusion tool attributes')
     return data
 
-
 def tool_name(tool): return attrs(tool).get('TOOLS_Name')
 def tool_id(tool): return attrs(tool).get('TOOLS_RegID')
-
 
 def settings(tool):
     saved = tool.SaveSettings()
@@ -46,18 +40,14 @@ def settings(tool):
     if not isinstance(value, dict): raise ValueError('unrecognized Fusion tool serialization')
     return value
 
-
 def connected_to(tool, name):
     input_ = tool.FindMainInput(1)
     output = input_.GetConnectedOutput() if input_ else None
     return bool(output and tool_name(output.GetTool()) == name)
 
-
 def graph(comp, identity):
     tools = list((comp.GetToolList(False) or {}).values())
     expected = {'MediaIn1': 'MediaIn', 'MHBridge': 'MacroOperator', 'MediaOut1': 'MediaOut'}
-    # Resolve includes macro children in GetToolList(False), unlike a top-level
-    # tools-only list. Accept exactly that one documented child in either form.
     actual = {tool_name(t): tool_id(t) for t in tools}
     if len(tools) != len(actual) or actual not in (expected, {**expected, 'MHBridgePipe': 'PipeRouter'}):
         raise ValueError('not the isolated MotionHarness entry composition')
@@ -82,7 +72,6 @@ def graph(comp, identity):
         raise ValueError('the Inspector callback was changed')
     return signature({tool_name(t): settings(t) for t in tools})
 
-
 def read_entry(item):
     """An edited/foreign graph is unknown, even if it retains a MotionHarness display name."""
     try:
@@ -101,12 +90,8 @@ def read_entry(item):
     except (AttributeError, TypeError, ValueError, KeyError, RuntimeError):
         return None
 
-
 def experimental_enabled():
-    # This flag is for a later isolated acceptance run. The installer and button
-    # launcher never set it, and current release behavior remains conservative.
     return os.environ.get('MH_BRIDGE_EXPERIMENTAL_INSPECTOR') == '1'
-
 
 def unknown_effects(effects, supported):
     return [effect for effect in effects if not (str(effect.get('OTIO_SCHEMA', '')).startswith('Effect.')

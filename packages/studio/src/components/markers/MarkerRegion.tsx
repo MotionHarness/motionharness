@@ -5,7 +5,6 @@ import type {ViewportState} from '../../studio/viewport.js';
 import {markerTone} from './MarkerToken.js';
 
 type RegionProps={anchor?:MarkerAnchor;viewport:ViewportState;color:string;id?:string;style?:CSSProperties;leaving?:boolean};
-/** Keep a cancelled selection just long enough to fade, without retaining a hit target. */
 export function MarkerRegion(props:RegionProps){
  const visible=props.anchor?.width!==undefined,last=useRef<RegionProps|undefined>(undefined),[,redraw]=useState(0);
  if(visible)last.current=props;

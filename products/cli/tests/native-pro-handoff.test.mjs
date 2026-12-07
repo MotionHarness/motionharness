@@ -226,7 +226,6 @@ test('Pro splitting, discard, Agent handoff, editing, export and package reopen'
  await page.mouse.click(screenX,screenY);
  const outline=page.locator('.studio-selection-outline polygon:not([stroke-dasharray])');await outline.waitFor();
  const selection=await outline.evaluate(node=>{
-  // Use the SVG geometry rather than Playwright's bounding box, which pads polygons.
   const {x,y,width,height}=node.getBBox(),matrix=node.getScreenCTM();
   const topLeft=new DOMPoint(x,y).matrixTransform(matrix),bottomRight=new DOMPoint(x+width,y+height).matrixTransform(matrix);
   return {x:topLeft.x,y:topLeft.y,width:bottomRight.x-topLeft.x,height:bottomRight.y-topLeft.y};
@@ -240,7 +239,6 @@ test('Pro splitting, discard, Agent handoff, editing, export and package reopen'
  await f.until(async()=>{const data=await f.run('inspect','--view','full',...targetArgs);return data.document.instances[title].values.text==='EDITED IN PRO';},'UI edit persisted');
  await f.run('keyframe','set',title,'x','--time','1','--value','90',...targetArgs);
  await page.screenshot({path:join(output,'03-pro-editing.png')});
- // Later source extension must preserve the user's text and keyframe channel.
  await writeFile(join(target.directory,'src/project.tsx'),expandedProSource);
  await f.run('preview','--time','1','--output',join(output,'expanded.png'),...targetArgs);
  const expanded=await f.run('inspect','--view','full',...targetArgs);

@@ -64,8 +64,6 @@ test('mixed annotation files are atomic, readable and portable without changing 
  try{
   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  // A picture mark opens in place for a quick change; its full form, with the files, is
-  // its card in Notes.
   const openCard=async()=>{
    await page.locator('.studio-canvas-marker[data-time-marker-id="reference"]').click();
    await page.locator('[data-telemetry-id="markers.quick-edit"] .studio-point-note').waitFor();
@@ -113,7 +111,6 @@ test('mixed annotation files are atomic, readable and portable without changing 
   await comment.waitFor();await page.screenshot({path:join(evidence,'attachments-narrow.png')});
   const form=page.locator('.studio-note-editor');assert((await form.boundingBox()).width<=296);
   await page.setViewportSize({width:1200,height:800});
-  // Close the inline editor and reopen the marker after resizing.
   await page.mouse.move(600,760);await page.locator('.studio-marker-image-preview').waitFor({state:'hidden'});
   await page.locator('.studio-note-editor [data-telemetry-id="markers.save"]').click();await page.locator('.studio-note-editor').waitFor({state:'detached'});
   await openCard();

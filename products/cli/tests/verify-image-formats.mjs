@@ -51,7 +51,6 @@ export default defineComposition({id:'formats',component:Poster,width:320,height
   const first = await pixels(); assert.equal(first.length, 4); assert(first.every(image => image.width > 0)); assert.deepEqual(first[3].pixel, [255,0,0,255]);
   await new Promise(resolve => setTimeout(resolve, 500)); assert.deepEqual(await pixels(), first);
   await seekTime(page,session,.8); await displayed(); const later=await pixels(); assert.deepEqual(later.slice(0,3),first.slice(0,3)); assert.deepEqual(later[3].pixel,[0,0,255,255]);
-  // The current picker advertises formats through its file input, not legacy notes.
   for(const name of ['a','b','c','d']) { const accepted=await page.getByTestId(`field-${id}-${name}`).locator('input[type="file"]').getAttribute('accept');for(const mime of ['image/svg+xml','image/gif','image/avif'])assert(accepted.includes(mime)); }
   report.steps.push('source SVG/GIF/AVIF imports discover as images; all decode; animated GIF remains stable while paused and follows MotionHarness seeks');
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByTestId(`field-${id}-c`).locator('[data-telemetry-id="components.assets.asset-picker.button.003"]').click()]);await chooser.setFiles(join(project,'src/assets/animated.gif'));

@@ -34,7 +34,6 @@ const OfxImageEffectSuiteV1* effects = nullptr;
 const OfxParameterSuiteV1* parameters = nullptr;
 
 constexpr auto pluginId = "com.hotionharness.bridge.davinci";
-// Resolve's documented source-path extension uses the standard property suite.
 constexpr auto resolveSourceFilePath = "OfxImageEffectPropSrcFilePath";
 constexpr auto editName = "editSource";
 constexpr auto updateName = "updateVideo";
@@ -84,7 +83,6 @@ Response describeResponse(const std::string& data, int exitCode) {
   return {bridgeLabel("请在管理窗口中核对工程和查看状态。"), taskId};
 }
 
-// A worker owns no host handles. Host suites are only called by host callbacks.
 class Command {
  public:
   ~Command() {
@@ -133,8 +131,6 @@ class Command {
 
  private:
   Response execute(const std::string& action, const std::string& sourcePath) {
-    // Only the per-user installation manifest selects an executable. Project
-    // parameters cannot inject shell commands, environment, or executable paths.
     NSString* configPath = hotion::nativeConfigPath();
     if (!configPath.isAbsolutePath) return {bridgeLabel("组件配置路径必须是绝对路径。"), ""};
     NSDictionary* config = hotion::nativeConfig(configPath);
@@ -362,8 +358,6 @@ OfxStatus changed(OfxImageEffectHandle effect, OfxPropertySetHandle arguments) {
     data->command.reveal();
     return kOfxStatOK;
   }
-  // File/protocol checks are small and synchronous, so a broken connection is
-  // visible on this click, not swallowed by the next asynchronous request.
   NSDictionary* config = hotion::nativeConfig(hotion::nativeConfigPath());
   const auto issue = connectionIssue(config);
   if (issue && (name != repairName || ![config[@"ofxSourceProtocol"] isEqual:@1]
@@ -376,7 +370,6 @@ OfxStatus changed(OfxImageEffectHandle effect, OfxPropertySetHandle arguments) {
     data->command.start("repair", "");
     return kOfxStatOK;
   }
-  // Read the host's source on every click. Persisted/copyable parameters never identify media.
   const auto path = stringProperty(effectProperties(effect), resolveSourceFilePath);
   if (path.empty() || path.front() != '/') {
     parameters->paramSetValue(data->message, bridgeLabel("达芬奇未提供此效果的源视频路径。请从工作区菜单管理片段。"));
@@ -408,7 +401,6 @@ hotion::Pixels pixels(OfxPropertySetHandle image) {
 }
 
 OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle arguments) {
-  // No process, file, network, UI, polling, or task actions are allowed here.
   auto* data = instance(effect);
   double time = 0;
   int window[4] = {};
@@ -462,7 +454,7 @@ OfxStatus entry(const char* action, const void* handle, OfxPropertySetHandle inA
 void setHost(OfxHost* value) { host = value; }
 OfxPlugin plugin = {kOfxImageEffectPluginApi, 1, pluginId, 1, 0, setHost, entry};
 
-}  // namespace
+}
 
 extern "C" __attribute__((visibility("default"))) int OfxGetNumberOfPlugins() { return 1; }
 extern "C" __attribute__((visibility("default"))) OfxPlugin* OfxGetPlugin(int index) {

@@ -3,7 +3,6 @@ import {Popover,PopoverAnchor,PopoverContent} from '@motionharness/ui/popover';
 import {Help} from '@motionharness/ui/help';
 import {useStudioI18n} from '../../lib/i18n.js';
 
-/** A portal keeps the explanation reachable above a clipped/virtualized row. */
 export function PendingDeletionHint({pending,children}:{pending:boolean;children:ReactElement<HTMLAttributes<HTMLElement>>}){
  const {text}=useStudioI18n(),[open,setOpen]=useState(false),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
  const clear=()=>{clearTimeout(timer.current);timer.current=undefined;};

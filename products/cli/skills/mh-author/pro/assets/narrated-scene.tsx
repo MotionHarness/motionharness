@@ -3,9 +3,6 @@ import {
   basicTransformParameters, basicTransformValue, basicSizeParameters,
 } from '@motionharness/sdk';
 
-// Copy to src/NarratedScene.tsx and call this from the project entry.
-// Supply duration/cueTime from the original and Agent/user timing, not a guessed beat.
-// Add the supplied audio to the root with `mh audio edit` during initial creation.
 export function createNarratedScene({id = 'narrated-scene', duration = 3, cueTime = 1.4} = {}) {
   const Text = defineComponent({
     id: 'narration-text',

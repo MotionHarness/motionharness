@@ -45,7 +45,6 @@ afterEach(() => { sessions.splice(0).forEach(session => session.dispose()); vi.u
 
 it('applies edits through the kernel and rejects stale versions like the daemon', async () => {
   const session = await open();
-  // Usable wherever Studio accepts a project session.
   const generic: ProjectSession = session;
   expect(generic.id).toBe('template');
   const state = await edit(session, 'gap', 42);
@@ -85,7 +84,6 @@ it('undoes, redoes and seeks with the kernel history', async () => {
   expect(state.undoHistory).toEqual({ undo: 1, redo: 2 });
   expect(state.editHistory!.map(entry => entry.undone)).toEqual([false, true, true]);
   expect((await failure(session.request('history/seek', { id: 'missing', ...version() }))).message).toMatch(/History entry changed/);
-  // A new edit drops the redo branch.
   state = await edit(session, 'other', 9);
   expect(state.undoHistory).toEqual({ undo: 2, redo: 0 });
 });
@@ -102,7 +100,6 @@ it('debounces draft writes and restores the draft on the next open', async () =>
   await vi.advanceTimersByTimeAsync(1);
   expect(store.saves).toHaveLength(1);
   expect(store.saves[0].document.instances[id].values.gap).toBe(2);
-  // Version checks reject before anything is scheduled.
   await failure(edit(session, 'gap', 5, { expectedRevision: 0 }));
   await vi.advanceTimersByTimeAsync(2000);
   expect(store.saves).toHaveLength(1);
@@ -113,7 +110,6 @@ it('debounces draft writes and restores the draft on the next open', async () =>
   expect(state.document.instances[id].values.gap).toBe(2);
   expect(state.document.revision).toBe(template.revision + 1);
   expect([state.draftRestored, state.draftDiscarded, state.undoHistory]).toEqual([true, false, { undo: 0, redo: 0 }]);
-  // Editing continues from the restored revision.
   expect((await edit(restored, 'other', 7)).document.revision).toBe(template.revision + 2);
   await restored.flushDraft();
   expect(store.saves.at(-1)!.document.instances[id].values.other).toBe(7);
@@ -130,7 +126,6 @@ it('keeps arranged audio rows with the draft and drops them on reset', async () 
   vi.useRealTimers();
   const restored = await open({ drafts });
   expect(current(restored).audioLayout).toEqual(layout);
-  // A layout that can no longer be read leaves the document draft intact.
   const edited = structuredClone(template); edited.instances[id].values.gap = 3;
   const broken = memoryDrafts({ format: 'mh-browser-draft-1', document: edited, audioLayout: { version: 1 } });
   const kept = current(await open({ drafts: broken.drafts }));
@@ -166,7 +161,6 @@ it('resets to the template defaults, clearing the draft and history', async () =
   expect(current(session).document.revision).toBe(3);
   expect([state.undoHistory, state.draftDiscarded, state.draftRestored]).toEqual([{ undo: 0, redo: 0 }, false, false]);
   expect([store.clears, store.value]).toEqual([1, undefined]);
-  // The pending debounced write of the discarded edit never lands.
   await vi.advanceTimersByTimeAsync(5000);
   expect([store.saves.length, store.value]).toEqual([1, undefined]);
   expect((await failure(session.request('undo', { expectedRevision: 3, expectedBuildId: buildId }))).message).toMatch(/Nothing to undo/);

@@ -56,7 +56,6 @@ if ($Account -eq 'Standard') {
     throw 'Expected an elevated administrator with high integrity'
 }
 
-# Use the default CLI cache resolution under an isolated LocalAppData root.
 $env:LOCALAPPDATA = Join-Path $Work 'LocalAppData'
 $env:npm_config_prefix = Join-Path $Work 'npm'
 $env:npm_config_cache = Join-Path $Work 'npm-cache'

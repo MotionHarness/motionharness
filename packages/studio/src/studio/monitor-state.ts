@@ -10,7 +10,6 @@ export type MonitorState =
  | {phase:'loading';message:string}
  | {phase:'error';problem:MonitorProblem;hasPicture:boolean};
 
-/** Frame lag within one scene never changes the monitor's presentation state. */
 export function monitorState({hasFrame,preparing=false,connection,sourceError,previewError,startupError,showingPrevious=false,active=true}: {
  hasFrame:boolean;preparing?:boolean;connection?:ProjectFailure;sourceError?:string;previewError?:string;
  startupError?:string;showingPrevious?:boolean;active?:boolean;

@@ -99,7 +99,6 @@ function readPending(storage?: BridgePendingStorage): { value?: PendingBridgeSub
 function bindingLabel(binding: BridgeBinding, bindings: BridgeBinding[]) {
   return binding.name || tr('达芬奇素材 {0}', [bindings.findIndex(value => value.id === binding.id) + 1]);
 }
-/** Discovering a source task does not grant control over another destination. */
 function describeTaskScope(task: BridgeTask, selected: BridgeBinding | undefined, bindings: BridgeBinding[]) {
   const ids = taskBindingIds(task), targets = task.request?.targets ?? [];
   const multiple = ids.length > 1 || targets.length > 1;
@@ -121,7 +120,6 @@ function describeTaskScope(task: BridgeTask, selected: BridgeBinding | undefined
   return { canControl, label: [label, observation].filter(Boolean).join(' · ') };
 }
 
-/** The local product owns Resolve communication; Studio only supplies its action slot. */
 export function DavinciExportActions({ context, request, sourceVersion, pendingStorage }: { context: StudioExportActionContext; request: StudioRequest; sourceVersion?: string; pendingStorage?: BridgePendingStorage }) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const [restored] = useState(() => readPending(pendingStorage));
@@ -135,8 +133,7 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
   };
   const clearPending = (key: string) => {
     if (pendingSubmission.current?.action.request.idempotencyKey !== key) return;
-    // A retained terminal record remains queryable if storage cleanup fails.
-    try { pendingStorage?.remove(key); } catch { /* Never turn a known result into a second submission. */ }
+    try { pendingStorage?.remove(key); } catch { }
     pendingSubmission.current = undefined; setHasPendingSubmission(false); setPendingNotFound(false);
   };
   const [status, setStatus] = useState<BridgeStatus>();
@@ -193,7 +190,7 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
   }, [locale]);
   const dismissSidebarHint = () => {
     setSidebarDismissed(true);
-    try { localStorage.setItem(sidebarPreference, 'true'); } catch { /* Dismiss for this view when storage is unavailable. */ }
+    try { localStorage.setItem(sidebarPreference, 'true'); } catch { }
   };
   const idempotency = useRef<string | undefined>(restored.value?.action.request.idempotencyKey);
   const awaitingAcknowledgement = useRef(Boolean(restored.value && !restored.value.taskId));
@@ -203,8 +200,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
   const publishTask = (value: BridgeTask | undefined) => {
     if (activeTask.current?.taskId !== value?.taskId) setCancelRequested(false);
     activeTask.current = value; setTask(value);
-    // Every accepted terminal read releases observation, including hydration
-    // and explicit recovery queries that can finish before the next poll.
     if (value && terminal.has(value.phase)) {
       const waiter = waiters.current.get(value.taskId); waiters.current.delete(value.taskId);
       if (value.phase === 'completed' || value.phase === 'cancelled') waiter?.resolve();
@@ -216,7 +211,7 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
       else {
         const accepted = { ...pending, taskId: value.taskId };
         pendingSubmission.current = accepted;
-        try { pendingStorage?.write(accepted); } catch { /* The original key is already durable. */ }
+        try { pendingStorage?.write(accepted); } catch { }
       }
     }
     const inserted = value?.taskId === locallySubmittedTask.current && value?.phase === 'completed' && value.operation === 'send'
@@ -233,7 +228,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
     const value = await request<BridgeStatus>('bridge/davinci/status', undefined, { signal });
     if (!live.current || signal?.aborted) return value;
     setStatus(value); if (!restored.error) setConnectionError('');
-    // Initialize before resuming the task and taking the shared export lock.
     if (!selectedRef.current && !latestContext.current.busy && !submitting.current) {
       const preferred = value.editContext && value.bindings.find(binding => binding.id === value.editContext!.bindingId);
       const ids = value.activeTask ? taskBindingIds(value.activeTask) : [];
@@ -243,8 +237,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
       if (initial) selectBinding(initial.id);
       if (preferred) appliedEditContext.current = value.editContext!.nonce;
     }
-    // A terminal task must not regress when an older status read arrives. An
-    // unresolved task can resume with the same id after explicit host recovery.
     if (!restored.error && !awaitingAcknowledgement.current && value.activeTask && (!pendingSubmission.current || pendingSubmission.current.taskId === value.activeTask.taskId) && (!activeTask.current || (terminal.has(activeTask.current.phase) && value.activeTask.taskId !== activeTask.current.taskId)
       || (activeTask.current.phase === 'outcome-unknown' && value.activeTask.phase !== activeTask.current.phase))) {
       publishTask(value.activeTask);
@@ -297,7 +289,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
           publishTask({ ...activeTask.current, taskId: id, phase: 'outcome-unknown', error: message }); setUncertain(true);
           return;
         }
-        // Read failures do not mean the host cancelled or failed the mutation.
         setConnectionError(tr('连接暂时中断，正在确认发送状态…'));
       }
       if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 750);
@@ -307,8 +298,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
   }, [task?.taskId, working, request]);
   useEffect(() => {
     if (!task || !working || submitting.current) return;
-    // Reopening the export view resumes observation of the existing task. It
-    // must not enable another export or submit the mutation again.
     submitting.current = true;
     void observe.current(() => waitForTask(task.taskId))
       .catch(cause => { if (live.current) setConnectionError(cause instanceof Error ? cause.message : String(cause)); })
@@ -452,7 +441,6 @@ export function DavinciExportActions({ context, request, sourceVersion, pendingS
       } else setConnectionError(cause instanceof Error ? cause.message : String(cause));
     } finally { refreshing.current = false; if (live.current) setRefreshingStatus(false); }
   };
-  // Retain terminal tasks for late-response protection, not version evidence.
   const inspected = confirmedState?.value;
   const versionMessage = context.hasPendingEdits ? tr('有修改未更新')
     : confirmedState?.error || inspected?.error?.message

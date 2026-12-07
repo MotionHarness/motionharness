@@ -2,7 +2,6 @@ import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
 import {representativeTime} from './project-time-interval.js';
 import type {SelectionRect,TimelineSelectable} from './timeline-selection.js';
-/** All coordinates are viewport CSS pixels. Input time is always project seconds. */
 export function timelineRangeBounds(view:TimelineGeometry,ruler:SelectionRect,start:number,end:number,y:number,height:number):SelectionRect|undefined{
  const left=Math.max(0,start*view.pixelsPerSecond-view.scroll),right=Math.min(view.width,end*view.pixelsPerSecond-view.scroll);if(right<=left||view.width<=0)return;const scale=ruler.width/view.width;return {x:ruler.x+left*scale,y,width:(right-left)*scale,height};
 }

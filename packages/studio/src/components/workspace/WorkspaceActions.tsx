@@ -6,10 +6,8 @@ import {useStudioI18n} from '../../lib/i18n.js';
 import type {StudioSaveState} from '../../studio/transport.js';
 import {shortcutAria,useStudioShortcutBindings} from '../../studio/shortcut-bindings.js';
 
-/** The editor supplies availability and actions; the same controls appear in both project types. */
 export function WorkspaceActions({undo,redo,openExport,exportLabel='导出',exportHidden=false}:{
  undo?:()=>void;redo?:()=>void;openExport?:()=>void;exportLabel?:'导出'|'导出视频';
- /** The product has no export at all, so the button is omitted rather than disabled. */
  exportHidden?:boolean;
 }){
  const {text}=useStudioI18n();

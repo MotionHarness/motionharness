@@ -48,8 +48,6 @@ impl Session {
         }
         let obsolete = {
             let mut builds = self.builds.write().await;
-            // Preparation can run outside the data transaction queue. A new
-            // generation invalidates the retention snapshot collected above.
             if self.building.load(Ordering::SeqCst) > 0 || self.generation.load(Ordering::SeqCst) != generation { return Ok(()); }
             let obsolete = builds.iter().filter(|(id,_)| !retained.contains(*id)).map(|(id,path)|(id.clone(),path.clone())).collect::<Vec<_>>();
             for (id,_) in &obsolete { builds.remove(id); }
@@ -105,7 +103,6 @@ impl Session {
         if let Err(error) = first {
             let record = recovered.context(format!("{error:#}"))?;
             let pending = self.pending.lock().await.clone();
-            // Recovery uses saved materials, while the failed current work stays untouched.
             let source = tempfile::Builder::new().prefix("recovery-source-").tempdir_in(self.scratch.path())?;
             record.snapshot.materialize(&self.root, source.path())?;
             workspace::prepare_snapshot_dependencies(&self.root, &record.snapshot, source.path(), &self.cancel).await?;
@@ -119,8 +116,6 @@ impl Session {
         self.assert_writer().await?;
         files::atomic_json(&self.root.join(".mh/session.json"), &self.descriptor())?;
         self.start_watching().await?;
-        // Initial activation establishes the current schema and clears history.
-        // Restore only after every fallible initialization step has succeeded.
         self.restore_history().await;
         Ok(())
     }
@@ -276,7 +271,6 @@ impl Session {
         let started = Instant::now();
         let operation = uuid::Uuid::new_v4();
         let result = self.activate_candidate(candidate, operations, expected, initial_schema).await;
-        // Superseded candidates deliberately return without activating. They are not successes.
         let activated = matches!(result, Ok(true));
         if result.is_err() || activated {
             let mut fields = json!({"source":"system","operation_id":operation.to_string(),"duration_ms":started.elapsed().as_millis() as u64});
@@ -470,8 +464,6 @@ impl Session {
         bail!("Data kept changing during validation; retry activation against the latest values")
     }
 
-    // CLI requests and filesystem notifications share one refresh. Reading the
-    // disk snapshot here also catches edits before the watcher has delivered them.
     pub(super) async fn refresh_source(&self) -> Result<()> {
         let _update = self.source_update.lock().await;
         let epoch = self.source_epoch.load(Ordering::SeqCst);
@@ -546,7 +538,6 @@ impl Session {
                 let _ = session.refresh_source().await;
             }
         });
-        // Catch edits in the small gap between activation and watcher setup.
         if let Some(active) = self.active.read().await.as_ref() {
             if Snapshot::read(&self.root)?.hash != active.snapshot.hash
                 && active.state["recovered"] == false

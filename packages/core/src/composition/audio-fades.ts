@@ -2,7 +2,6 @@ import type {CompositionSchema} from '@motionharness/sdk';
 import {instanceTimeInputRange,type CompositionDocument} from './document.js';
 
 export interface AudioFadeWindow {start:number;end?:number}
-/** Clip cuts restrict audibility without restarting their inherited fade envelope. */
 export function createAudioFadeReader(document:CompositionDocument,schema:CompositionSchema){
  const original={...document,instances:Object.fromEntries(Object.entries(document.instances).map(([id,instance])=>{
   const window=instance.fadeWindow;if(!window)return [id,instance];

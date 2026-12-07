@@ -16,14 +16,11 @@ import uuid
 import intrinsic_runtime as intrinsic
 from runtime_io import atomic_json, file_digest
 
-
 _MEDIA_PROPERTIES = ("File Path", "FPS", "Frames", "Resolution", "Start", "Audio Ch", "Proxy Media Path",
                      "Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance", "Clip Name")
 _INTERPRETATION = ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance")
 _STATIC_EFFECTS = {"Transform", "Cropping", "Composite", "Lens Correction", "Retime and Scaling", "Video Faders"}
 _EMPTY_EFFECTS = {"Source Transform", "Source Cropping", "Source Looks", "Immersive Transform", "Immersive Output Transform"}
-# Ordinary video exposes these default sections; generators do not. Only their
-# exact no-op state is allowed to appear during conversion.
 _VIDEO_DEFAULTS = {"Distortion": 0, "RetimeProcess": 0, "MotionEstimation": 0, "Scaling": 0, "ResizeFilter": 0,
                    "LensCorrectionEnabled": True, "RetimeAndScalingEnabled": True}
 _LIMITS = ["仅转换完整识别的自有旧生成器、原速、同帧率、整数帧裁切。",
@@ -32,10 +29,8 @@ _LIMITS = ["仅转换完整识别的自有旧生成器、原速、同帧率、�
            "转换仅写入 DuplicateTimeline 副本；新视频使用独立媒体对象与关联。",
            "结构读回不等于画面或宿主稳定性验收；当前旧生成器转换仍为实验性功能。"]
 
-
 def _json(value):
     return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
-
 
 def _scratch(api):
     path = os.environ.get("MH_BRIDGE_SCRATCH", "")
@@ -43,13 +38,11 @@ def _scratch(api):
     os.makedirs(path, mode=0o700, exist_ok=True)
     return os.path.realpath(path)
 
-
 def _media(media):
     properties = media.GetClipProperty() or {}
     return {"mediaPoolItemId": media.GetUniqueId(), "path": properties.get("File Path", ""),
             "properties": {key: properties.get(key) for key in _MEDIA_PROPERTIES},
             "metadata": media.GetThirdPartyMetadata() or {}}
-
 
 def _native(item, kind, track):
     media = item.GetMediaPoolItem()
@@ -74,7 +67,6 @@ def _native(item, kind, track):
                       stereo=[item.GetStereoConvergenceValues(), item.GetStereoLeftFloatingWindowParams(), item.GetStereoRightFloatingWindowParams()])
     return _json(result)
 
-
 def _otio(resolve, timeline, api):
     with tempfile.TemporaryDirectory(prefix="legacy-otio-", dir=_scratch(api)) as directory:
         path = os.path.join(directory, "timeline.otio")
@@ -84,10 +76,8 @@ def _otio(resolve, timeline, api):
     api["require"](str(document.get("OTIO_SCHEMA", "")).startswith("Timeline.")
                    and str(document.get("tracks", {}).get("OTIO_SCHEMA", "")).startswith("Stack."),
                    "CAPABILITY_UNAVAILABLE", "时间线交换结构不完整，未转换旧片段。")
-    # DuplicateTimeline legitimately changes the timeline name, not its contents.
     document.pop("name", None)
     return document
-
 
 def _capture(resolve, project, scope, timeline, api):
     api["require_active_project"](resolve, project)
@@ -128,7 +118,6 @@ def _capture(resolve, project, scope, timeline, api):
                        "VERSION_CONFLICT", "读取过程中时间线被另一控制端改变。")
         return _json(result), objects, media_index
 
-
 def _semantic(state):
     value = copy.deepcopy(state)
     value.pop("timelineId")
@@ -139,7 +128,6 @@ def _semantic(state):
         item.pop("id")
         item["linked"] = sorted((slots.get(link, "outside:" + link) for link in item["linked"]), key=str)
     return value
-
 
 def _clip(state, native, api):
     rate = api["fps_value"](state["settings"]["timelineFrameRate"])
@@ -166,7 +154,6 @@ def _clip(state, native, api):
                 cursor += frames
     return found[0] if len(found) == 1 else None
 
-
 def _effects_reasons(clip, source_in=0):
     reasons = []
     for effect in clip.get("effects", []):
@@ -178,7 +165,6 @@ def _effects_reasons(clip, source_in=0):
             if data.get("Enabled") is not False:
                 reasons.append(("legacy-dynamic-zoom", "动态缩放含原生曲线，当前保留旧结构。"))
             else:
-                # The host exports default curve offsets relative to the trim.
                 left, right = str(-int(source_in)), str(1000 - int(source_in))
                 defaults = {"dynamicZoomCenter": {left: [0.0, 0.0], right: [0.0, 0.0]}, "dynamicZoomScale": {left: 0.8, right: 1.0}}
                 if any(parameter.get("Parameter ID") not in defaults or
@@ -194,21 +180,16 @@ def _effects_reasons(clip, source_in=0):
             reasons.append(("legacy-inspector-keyframes", "检查器包含关键帧，公开静态属性不能完整迁移。"))
     return reasons
 
-
 def _properties_match(before, after):
     return (all(key in after and after[key] == value for key, value in before.items())
             and all(key in _VIDEO_DEFAULTS and value == _VIDEO_DEFAULTS[key] for key, value in after.items() if key not in before))
 
-
 def _default_versions(item):
-    # 21.1 reports one default remote-version placeholder even for generators
-    # with no MediaPoolItem. The exported seed retains its English placeholder.
     defaults = {"Version1", "Version 1", "版本1", "版本 1"}
     current, versions = item.get("version") or {}, item.get("versions") or {}
     local, remote = versions.get("local") or [], versions.get("remote") or []
     return (current.get("versionType") == 0 and current.get("versionName") in defaults
             and local == [current["versionName"]] and len(remote) <= 1 and all(name in defaults for name in remote))
-
 
 def _default_stereo(values, source_in):
     if not isinstance(values, list) or len(values) != 3:
@@ -218,17 +199,12 @@ def _default_stereo(values, source_in):
     return (values[0] in ({}, {offset: 0}) and values[1] in ({}, {offset: window})
             and values[2] in ({}, {offset: window}))
 
-
 def _shifted_markers(markers, source_in):
-    # On the verified host generator marker keys are relative to its trim,
-    # whereas ordinary media marker keys are source-frame coordinates. OTIO
-    # uses the latter for both and independently verifies the conversion.
     result = {}
     for frame, marker in markers.items():
         value = float(frame) + source_in
         result[str(int(value)) if value.is_integer() else str(value)] = marker
     return result
-
 
 def _clip_processing(value, original=None):
     result = copy.deepcopy(value)
@@ -243,7 +219,6 @@ def _clip_processing(value, original=None):
                     and metadata.get("Enabled") is True and metadata.get("Parameters") == [])
         result["effects"] = [effect for effect in result.get("effects", []) if not newly_exposed_default(effect)]
     return result
-
 
 def _copy_safety(state, convert_ids):
     """A whole-timeline duplicate must preserve every item, including unselected ones."""
@@ -260,7 +235,6 @@ def _copy_safety(state, convert_ids):
             blockers.append({**identity, "code": "legacy-fades-persistence-unverified", "fades": fades,
                              "message": "此片段含非零视频淡入淡出；当前宿主 SetFades 的保存重开行为未通过验证，不自动复制转换或补写。"})
     return {"supported": not blockers, "fusionItems": fusion_items, "blockers": blockers}
-
 
 def _plan(resolve, project, scope, params, api):
     timeline = api["timeline_for"](project, params["timelineId"])
@@ -333,10 +307,8 @@ def _plan(resolve, project, scope, params, api):
             "fingerprint": api["fingerprint"](state), "candidates": candidates, "copySafety": copy_safety, "limits": _LIMITS,
             "originalPreserved": True}, state, objects, media_index
 
-
 def preview(resolve, project, scope, params, api):
     return _plan(resolve, project, scope, params, api)[0]
-
 
 def _journal_path(params, api):
     scratch = _scratch(api)
@@ -344,7 +316,6 @@ def _journal_path(params, api):
     api["require"](os.path.dirname(path) == scratch and isinstance(params.get("nativeToken"), str) and params["nativeToken"],
                    "INVALID_REQUEST", "原生迁移记录必须位于当前桥接工作目录。")
     return path
-
 
 def check(resolve, project, scope, params, api):
     path = _journal_path(params, api)
@@ -371,7 +342,6 @@ def check(resolve, project, scope, params, api):
                                         if timeline and timeline.GetUniqueId() not in record.get("previousTimelineIds", [])] if not record.get("timelineId") else [],
             "nextStep": "原时间线保留；未完整结束的隔离副本需核对，不自动重放删除或插入。"}
 
-
 def convert(resolve, project, scope, params, api):
     require, failure = api["require"], api["BridgeFailure"]
     path = _journal_path(params, api)
@@ -385,8 +355,6 @@ def convert(resolve, project, scope, params, api):
     candidates = {item["itemId"]: item for item in plan["candidates"] if item["itemId"] in wanted}
     require(0 < len(wanted) <= 20 and len(candidates) == len(wanted) and all(item["status"] == "convert" for item in candidates.values()),
             "UNSUPPORTED_TIMELINE_ITEM", "请求包含无法完整迁移的生成器，未创建副本。")
-    # Recheck the final request, not only the preview's eligible candidates:
-    # missing catalog records can remove an otherwise eligible Fusion item.
     copy_safety = _copy_safety(original_state, wanted)
     require(copy_safety["supported"], "UNSUPPORTED_TIMELINE_ITEM",
             "整条时间线的副本无法保证保留，原时间线保持；未复制时间线或导入媒体。", copySafety=copy_safety)
@@ -468,8 +436,6 @@ def convert(resolve, project, scope, params, api):
             def identify():
                 for key in _INTERPRETATION:
                     value = old_props.get(key)
-                    # The individual Field Dominance getter reports resolved
-                    # "Progressive" while the full table preserves "Auto".
                     if value is not None and (media.GetClipProperty() or {}).get(key) != value:
                         require(media.SetClipProperty(key, value) and (media.GetClipProperty() or {}).get(key) == value,
                                 "APPLY_OUTCOME_UNKNOWN", "新视频解释属性没有完整保留。", property=key)
@@ -486,8 +452,6 @@ def convert(resolve, project, scope, params, api):
             step("delete-" + old_id, lambda: copied.DeleteClips([old_item], False))
             require(copied.GetUniqueId() != original.GetUniqueId(), "APPLY_OUTCOME_UNKNOWN", "原时间线不能作为插入目标。")
             inserted = step("append-" + old_id, lambda: pool.AppendToTimeline([{"mediaPoolItem": media,
-                # The verified 21.1 AppendToTimeline convention is half open;
-                # it differs from AddTake's inclusive end on the same host.
                 "startFrame": candidate["sourceIn"], "endFrame": candidate["sourceOut"],
                 "mediaType": 1, "trackIndex": candidate["track"], "recordFrame": candidate["startFrame"]}]))
             require(isinstance(inserted, list) and len(inserted) == 1, "APPLY_OUTCOME_UNKNOWN", "原生插入没有返回唯一普通视频。")
@@ -565,8 +529,6 @@ def convert(resolve, project, scope, params, api):
             require(before_clip and after_clip, "APPLY_OUTCOME_UNKNOWN", "转换后无法唯一核对公开时间线结构。")
             before_value, after_value = _clip_processing(before_clip["value"]), _clip_processing(after_clip["value"], before_clip["value"])
             require(before_value == after_value, "APPLY_OUTCOME_UNKNOWN", "转换后的关键帧、效果、标记或公开源区间不一致。", itemId=mapping["oldItemId"])
-        # Compare every untouched track, clip, transition and source; only the
-        # acknowledged generator nodes and media references may differ.
         normalized["sources"] = expected["sources"]
         normalized["otio"] = copy.deepcopy(final["otio"])
         normalized_state = {**final, "otio": normalized["otio"]}

@@ -22,7 +22,6 @@ it('keeps newer native positions while a previous frame commits, then follows ex
  const onScrollOffset=vi.fn(),props={width:200,contentWidth:800,scroll:100,locked:false,onScrollOffset};
  const view=render(<TimelineScrollbar {...props}/>),bar=screen.getByRole('region',{name:'时间轴横向滚动'});
  bar.scrollLeft=200;fireEvent.scroll(bar);
- // Another compositor step arrives before the previous React update paints.
  bar.scrollLeft=240;view.rerender(<TimelineScrollbar {...props} scroll={200} nativeCommit/>);expect(bar.scrollLeft).toBe(240);
  fireEvent.scroll(bar);view.rerender(<TimelineScrollbar {...props} scroll={240} nativeCommit/>);expect(bar.scrollLeft).toBe(240);
  view.rerender(<TimelineScrollbar {...props} scroll={350}/>);expect(bar.scrollLeft).toBe(350);

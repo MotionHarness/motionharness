@@ -10,7 +10,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   color-scheme: dark;
   font: 14px/1.55 var(--studio-sans);
   position: relative;
-  /* the page background sits under the content, above this colour */
   isolation: isolate;
 }
 .home-top {
@@ -65,7 +64,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   flex: 1;
 }
 .home-main--community { width: 100%; padding: 0; }
-/* the shared page heading carries the top spacing, as on the community tab */
 .home-main:not(.home-main--community) { padding-top: 0; }
 .home-main:not(.home-main--community) :where(h1, h2, p, ul) { margin: 0; }
 .home-main:not(.home-main--community) .home-heading h1 { font-size: clamp(26px, 3.1vw, 40px); font-weight: 620; line-height: 1.2; letter-spacing: -.035em; overflow-wrap: anywhere; }
@@ -151,7 +149,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   flex-wrap: wrap;
   gap: 8px;
 }
-/* the type filter is the shared segmented group; only its height matches the toolbar */
 .home-filter-group { height: 34px; box-sizing: border-box; }
 .home-filter-group > [data-slot="button"] { height: 100%; padding: 0 11px; font-size: 12px; }
 .home-sort-select {
@@ -367,7 +364,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   overflow-wrap: anywhere;
 }
 .home-delete-warning {
-  /* The delete dialog is portaled outside .mh-home, so it reads the UI theme's warning tone. */
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -389,7 +385,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   gap: 8px;
   margin-top: 4px;
 }
-/* Dialogs are portaled outside .mh-home, so they read Studio chrome tokens, not --hub-*. */
 .home-import-recovery[data-slot="dialog-content"] { width: min(560px, calc(100vw - 28px)); max-width: none; gap: 14px; padding: 24px; }
 .home-import-recovery [data-slot="dialog-description"] { color: var(--studio-muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .home-import-recovery .home-path { margin: 0; padding: 8px 10px; border: 1px solid var(--studio-line); background: rgb(255 255 255 / .03); color: var(--studio-ink-2); font: 11px/1.6 var(--studio-mono); user-select: text; }
@@ -940,7 +935,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   .home-top-actions [data-slot="button"] { padding-inline: 7px; }
   .home-list > li { flex-wrap: wrap; }
 }
-/* Review notes and withdrawal stay outside the shared community styles. */
 .hub-review-reason { border-inline-start: 2px solid var(--hub-warn, #f59e0b); padding-left: 14px; margin: 20px 0; font-size: 12px; line-height: 1.9; color: var(--hub-quiet); }
 .hub-review-reason strong { font-weight: 500; }
 .hub-review-reason p { white-space: pre-wrap; margin: 4px 0 0; }

@@ -8,7 +8,6 @@ import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {inspectCompositionPackage} from '../../../packages/project-format/dist/index.js';
 import {standardAudioEntries} from '../../../packages/studio/dist/standard/audio-keys.js';
 
-/** The saved row of reference `index` in `audio`, as Studio keys it. */
 const rowOf=(layout,audio,index)=>layout?.clips.find(clip=>clip.key===standardAudioEntries(audio)[index].key)?.row;
 import {nativeFixture} from './native-harness.mjs';
 
@@ -58,14 +57,12 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  await f.until(async()=>await lane(2)==='2','vertical move changes only display row');
  const authored=await readFile(join(directory,'mh.json'),'utf8'),audio=JSON.parse(authored).audio;
  await f.until(async()=>rowOf((await state()).audioLayout,audio,2)===2,'first layout saved');
- // A failed atomic replacement must not publish unsaved layout in host state.
  const savedLayout=(await state()).audioLayout,sidecar=join(directory,'.mh/audio-layout.json');
  await rename(sidecar,sidecar+'.saved');await mkdir(sidecar);
  try{
   const rejected=await fetch(`${session.sessionUrl}/api/studio/audio-layout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...savedLayout,clips:savedLayout.clips.map(clip=>({...clip,row:0}))})});
   assert.equal(rejected.ok,false);assert.deepEqual((await state()).audioLayout,savedLayout);
  }finally{await rm(sidecar,{recursive:true});await rename(sidecar+'.saved',sidecar);}
- // Multiple live pages must not require picking a client for CLI pack.
  const other=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});await other.goto(session.url);await ready(other);
  let blocked,release;
  const blockedRequest=new Promise(resolve=>{blocked=resolve;}),held=new Promise(resolve=>{release=resolve;});
@@ -77,8 +74,6 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  assert(saved);assert.equal(rowOf(saved,audio,1),1);assert.equal(rowOf(saved,audio,2),2,'CLI reads the saved sidecar without collecting unsaved page rows');
  assert([...packed.files.keys()].every(path=>!path.includes('/.mh/')));
  await other.close();
- // GUI export waits for its writer; an explicit failure cannot request an
- // archive or start a browser download. Retry persists the current rows first.
  let archiveRequests=0,downloads=0;const exportEvents=[];
  page.on('request',request=>{if(/\/(studio\/audio-layout|project\/download)$/.test(new URL(request.url()).pathname))exportEvents.push({at:Date.now(),type:'request',url:request.url(),method:request.method(),body:request.postData()});});
  page.on('response',response=>{if(/\/(studio\/audio-layout|project\/download)$/.test(new URL(response.url()).pathname))exportEvents.push({at:Date.now(),type:'response',url:response.url(),status:response.status()});});
@@ -102,8 +97,6 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  const exportProject=async label=>{
   try{
    await recordExport(`${label}:before-open`);
-   // A failed save can show its status before the previous menu's exit
-   // animation unmounts. A visible closing item is not a fresh open menu.
    const menu=page.locator('.studio-brand-menu-content'),trigger=page.locator('[data-telemetry-id="topbar.project-menu"]');
    await menu.waitFor({state:'detached'});await trigger.click();
    await f.until(async()=>await trigger.getAttribute('aria-expanded')==='true','project menu is open');
@@ -139,8 +132,6 @@ test('Standard audio rows save before GUI export while CLI packages only saved m
  assert.equal(await readFile(join(directory,'src/scene.js'),'utf8'),scene);assert.deepEqual(errors,[]);
  await imported.screenshot({path:join(evidence,'after-unpack.png')});
  await imported.close();
- // Background packing remains available for unfinished source. Rows follow
- // each reference rather than its position, so an outside reorder keeps them.
  const changed=JSON.parse(authored);changed.audio.reverse();await writeFile(join(directory,'mh.json'),JSON.stringify(changed));
  await writeFile(join(directory,'src/scene.js'),'export default () => {');
  const unfinished=join(f.root,'unfinished.vmg');await run('pack',unfinished);

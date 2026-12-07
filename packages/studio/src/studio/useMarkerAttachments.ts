@@ -5,7 +5,6 @@ import {emitStudioTelemetry} from './ui-telemetry.js';
 
 const release=(items:readonly MarkerAttachmentDraft[])=>{for(const item of items)if(item.url)URL.revokeObjectURL(item.url);};
 
-/** One owner for reference batches and their preview URLs, shared by all note editors. */
 export function useMarkerAttachments({initial=[],disabled=false}:{initial?:readonly MarkerAttachmentDraft[];disabled?:boolean}={}){
  const {text}=useStudioI18n();
  const [attachments,setState]=useState(()=>[...initial]),[preparing,setPreparing]=useState(false),[error,setError]=useState('');

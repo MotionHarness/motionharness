@@ -5,8 +5,6 @@
 #include <vector>
 
 int main() {
-  // Samples include transparent non-black RGB, partial alpha, opaque black, and
-  // arbitrary floating-point byte patterns; identity must preserve all of them.
   for (std::size_t channelBytes : {1u, 2u, 4u}) {
     const auto pixelBytes = channelBytes * 4;
     const auto rowBytes = pixelBytes * 3 + 16;
@@ -23,8 +21,8 @@ int main() {
       assert(std::memcmp(output.data() + y * rowBytes + pixelBytes,
                          input.data() + (1 - y) * rowBytes + pixelBytes,
                          2 * pixelBytes) == 0);
-      assert(output[y * rowBytes] == 0xaa);  // Outside render window untouched.
-      assert(output[y * rowBytes + 3 * pixelBytes] == 0xaa);  // Stride padding.
+      assert(output[y * rowBytes] == 0xaa);
+      assert(output[y * rowBytes + 3 * pixelBytes] == 0xaa);
     }
     hotion::copyPixels({nullptr, {10, 20, 13, 22}, 0, pixelBytes},
                       {output.data(), {10, 20, 13, 22},

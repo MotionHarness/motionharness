@@ -6,8 +6,6 @@ import type {KeyframeReference,ListedKeyframe} from '@motionharness/core/composi
 export type AcceptedEdit={route:string;body:Record<string,unknown>;keyframeOccurrences?:readonly KeyframeReference[]};
 const ranges=(key:ListedKeyframe)=>key.occurrences??(key.time===null?[]:[{start:key.time,end:key.time}]);
 const cacheKey=(key:ListedKeyframe)=>`${keyframeIdentity(key)}:${JSON.stringify(ranges(key))}`;
-/** Keep the explicitly selected occurrence through commits and undo. No guessed
- * inverse is passed back to the kernel when the occurrence topology changes. */
 export function reconcileSelectedOccurrences(before:CompositionDocument,after:CompositionDocument,schema:CompositionSchema,selection:readonly KeyframeReference[],memory:Map<string,number>,edit?:AcceptedEdit):KeyframeReference[]{
  if(selection.length===0)return [];
  const old=studioKeyframeIndex(before,schema).sourceKeys,next=studioKeyframeIndex(after,schema).sourceKeys;

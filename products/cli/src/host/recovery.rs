@@ -1,5 +1,3 @@
-//! Source/data activation journal shared with existing projects. Executable build
-//! output is never a recovery source of truth.
 use super::{
     files,
     workspace::{Snapshot, SourceFile},
@@ -34,8 +32,6 @@ pub fn document_hash(root: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Return a stamp only for the expected saved document. On platforms without
-/// trustworthy file identity, ContentStamp forces the full content check.
 pub fn verified_document_stamp(root: &Path, expected: &str, previous: Option<files::ContentStamp>) -> Result<Option<files::ContentStamp>> {
     let stamp = match files::ContentStamp::read(&root.join("document.json")) {
         Ok(stamp) => stamp,
@@ -91,9 +87,6 @@ impl Recovery {
                 Err(error) => return Err(error.into()),
             };
             if stamp.is_some() && stamp == *verified { continue; }
-            // A replaced, edited or removed object still gets verified/repaired.
-            // Capture the stamp before reading so a concurrent change misses
-            // the cache on the next save rather than blessing unverified bytes.
             if stamp.is_some() && files::hash(&fs::read(&path)?) == hash {
                 *verified = stamp;
             } else {
@@ -124,8 +117,6 @@ impl Recovery {
         if actual != pending["expectedHash"] && actual != pending["documentHash"] {
             bail!("Unfinished activation conflicts with external data; original files and journal were retained");
         }
-        // Verify both files before installing either one. A restarted host can
-        // finish an interrupted Standard audio edit without losing external edits.
         if let Some(config) = pending.get("config") {
             let config_bytes = config["bytes"].as_str().context("Invalid config journal")?;
             if json!(files::hash(config_bytes.as_bytes())) != config["hash"] { bail!("Invalid config journal"); }
@@ -147,7 +138,6 @@ impl Recovery {
         self.finish_activation(&pending)
     }
 
-    // The journal stays replayable until the document and every receipt are durable.
     fn finish_activation(&self, pending: &Value) -> Result<()> {
         files::atomic_json(&self.path("recovery.json"), &pending["record"])?;
         if pending["validated"] == true {
@@ -196,7 +186,6 @@ impl Recovery {
         Ok(hash)
     }
 
-    /// Atomically activate a Standard mh.json edit and its document snapshot.
     pub fn commit_standard_audio(&self, snapshot: &Snapshot, schema: &Value, document: &Value,
         expected: &str, expected_config: &str) -> Result<String> {
         self.recover()?;
@@ -305,7 +294,6 @@ mod tests {
         let baseline = recovery.commit(&snapshot, &json!({}), &before, None, false)?;
         let link = json!({"version":1,"sourceProject":root.path(),"directory":destination.path(),
             "requests":[{"id":"note","requestVersion":1}]});
-        // Fail the receipt write after document.json has already removed the marker.
         fs::create_dir(recovery.path("pro-handoff.json"))?;
         assert!(recovery.commit_with_handoff(&snapshot, &json!({}), &after, Some(&baseline), false, Some(link)).is_err());
         assert_eq!(files::json(&root.path().join("document.json"))?, after);
@@ -339,7 +327,6 @@ mod tests {
             let record=recovery.prepare(&snapshot,&next_config,&next)?;
             let document_bytes=serde_json::to_string_pretty(&next)?+"\n";
             files::atomic_json(&recovery.path("activation.json"),&json!({"version":1,"expectedHash":expected,"documentHash":files::hash(document_bytes.as_bytes()),"documentBytes":document_bytes,"record":record,"validated":false,"config":{"expectedHash":expected_config,"hash":files::hash(config_bytes.as_bytes()),"bytes":config_bytes}}))?;
-            // Simulate a crash after the first file, or an external config edit.
             fs::write(root.path().join("mh.json"),if conflict { b"external changes".as_slice() } else { config_bytes.as_bytes() })?;
             if conflict {
                 assert!(recovery.recover().is_err());assert_eq!(files::json(&root.path().join("document.json"))?,document);
@@ -381,8 +368,6 @@ mod tests {
                         "hash": files::hash(config_bytes.as_bytes()), "bytes": config_bytes}});
                 files::atomic_json(&recovery.path("activation.json"), &pending)?;
                 let values = [&after_config, &after_document, &record, &record, &handoff];
-                // Stop after every durable write, including the last receipt
-                // before journal deletion, then reconstruct the host from disk.
                 for index in 0..prefix { files::atomic_json(&root.path().join(paths[index]), values[index])?; }
                 drop(recovery);
                 if let Some(path) = conflict {
@@ -416,7 +401,6 @@ mod tests {
         recovery.save_validated(&snapshot, &schema, &document)?;
         let object = recovery.path("objects").join(files::hash(b"hello"));
         let modified = fs::metadata(&object)?.modified()?;
-        // Same length and mtime must not let a changed original use the cache.
         fs::write(&object, "wrong")?;
         fs::File::options().write(true).open(&object)?.set_modified(modified)?;
         document["revision"] = json!(2);

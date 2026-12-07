@@ -5,10 +5,6 @@
 }
 
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- /* To Agent floats under the picture as ONE compact 440px glass box that smoothly expands
-    straight upward (grid-template-rows: 0fr -> 1fr) without widening:
-    - Row 1 (expanding upper section inside the same box, no divider): TO AGENT / sketch tools + timecode / Range & Keep / Trash
-    - Row 2 (anchored bottom row): fixed-size [点选标记 M] on left, clickable [01] tag + input + [📎][⏎] on right. */
  .studio-agent-pair{
   position:relative;display:grid;grid-template-rows:0fr auto;row-gap:0;
   width:440px;max-width:100%;margin:0 auto;padding:8px 9px 8px 8px;
@@ -22,10 +18,8 @@
   grid-template-rows:1fr auto;row-gap:4px;
  }
  .studio-agent-pair:hover{--mh-ui-rim:rgba(255,255,255,.11)}
- /* written in: no coloured outline, the glass only catches a little more light at its corners */
  .studio-agent-pair:has(.studio-agent-input:is([data-focused],[data-pending])){--mh-ui-rim:rgba(255,255,255,.09);--mh-ui-rim-a:rgba(255,255,255,.52);--mh-ui-rim-b:rgba(255,255,255,.24)}
 
- /* Persistent gliding ● TO AGENT label: rides the expanding top edge smoothly from Row 2 up into Row 1 */
  .studio-agent-to-glide{
   position:absolute;top:12px;left:16px;z-index:2;height:20px;pointer-events:none;
   transform:translate3d(0,0,0);opacity:1;
@@ -35,7 +29,6 @@
  .studio-agent-to-glide[data-pos="top"]{transform:translate3d(0,0,0);opacity:1}
  .studio-agent-to-glide[data-pos="hidden"]{transform:translate3d(0,-5px,0) scale(.94);opacity:0}
 
- /* Row 1: expanding upper section INSIDE the single glass box (no horizontal divider seam) */
  .studio-agent-expand{
   overflow:hidden;min-height:0;min-width:0;
  }
@@ -60,13 +53,11 @@
  .studio-agent-expand .studio-note-options{gap:7px}
  .studio-agent-expand .studio-agent-time{display:inline-flex;align-items:center;height:28px;line-height:1;white-space:nowrap}
 
- /* Row 2: anchored bottom row — fixed height, never shifts vertically */
  .studio-agent-base{
   display:flex;align-items:center;gap:8px;min-height:30px;min-width:0;cursor:text;
  }
  .studio-agent-pair[data-pointing] .studio-agent-base{cursor:default}
 
- /* Input area: always lives in the right half of Row 2 */
  .studio-agent-input{
   position:relative;display:flex;align-items:center;gap:7px;
   flex:1 1 0;min-width:0;min-height:30px;padding:0 0 0 2px;
@@ -79,7 +70,6 @@
  @keyframes studio-agent-arrive{from{opacity:0;transform:translateY(4px)}}
  @keyframes studio-stagger-reveal{from{opacity:0;transform:translate3d(0,6px,0) scale(.92)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
 
- /* Fixed-size [点选标记 M] toggle button: identical dimensions in rest, open, and marking */
  .studio-agent-point[data-slot="button"]{
   position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
   height:30px;min-height:30px;padding:0 10px 0 9px;gap:6px;
@@ -103,7 +93,6 @@
  .studio-agent-point-exit{display:inline-block;white-space:nowrap}
  .studio-agent-point-exit kbd{margin:0 4px}
  @media (prefers-reduced-motion: reduce){.studio-agent-pair,.studio-agent-expand-body,.studio-agent-point,.studio-agent-input,.studio-agent-to-glide,.studio-agent-field{transition:none}.studio-agent-expand *,.studio-agent-input *{animation:none!important}}
- /* Vertically centered inline [01] marker tag & clickable tag-color picker */
  .studio-tag-chip .studio-mark{position:relative;left:auto;bottom:auto;display:inline-flex;align-items:center;justify-content:center;--cell-w:24px;--cell-h:18px;--tip-h:0px;--round:5px;--num-size:10px;pointer-events:none}
  .studio-tag-chip .studio-mark-tip{display:none}
  .studio-tag-chip .studio-mark-body{position:relative;left:auto;bottom:auto;box-shadow:0 0 10px color-mix(in oklab,var(--mark) 45%,transparent)}
@@ -152,7 +141,6 @@
  .studio-agent-elsewhere{display:inline-flex;align-items:center;padding:2px 0;font:13px/20px var(--studio-sans);color:var(--studio-glass-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .studio-elsewhere-kbd{margin:0 5px;animation:studio-stagger-reveal .38s cubic-bezier(.16,1,.3,1) .14s backwards}
  .studio-agent-to{align-self:center;display:inline-flex;align-items:center;font:500 10px/1 var(--studio-mono);letter-spacing:.16em;color:var(--studio-glass-caption);white-space:nowrap}
- /* the site's prompt head: a lit dot before the address */
  .studio-agent-to::before{content:"";width:6px;height:6px;margin-right:9px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
  .studio-agent-field{position:relative;flex:1 1 0;min-width:0;align-self:center;display:flex;flex-direction:column;gap:6px;transition:padding-left .24s cubic-bezier(.16,1,.3,1)}
  .studio-agent-field-input{position:relative;display:flex;align-items:center;min-width:0}
@@ -163,7 +151,6 @@
  }
  .studio-agent-text{height:24px}
  .studio-agent-text::placeholder{color:var(--studio-glass-caption);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- /* Keep native placeholder accessible while rendering the slogan-style rolling decode overlay on top */
  .studio-agent-field[data-animated-ph] .studio-agent-text::placeholder{color:transparent}
  .studio-ph-overlay{
   position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);pointer-events:none;user-select:none;
@@ -177,7 +164,6 @@
  .studio-ph-char[data-state="pending"]{opacity:.22;transform:translateY(3px)}
  .studio-ph-char[data-state="scramble"]{color:color-mix(in oklab,var(--studio-orange) 42%,var(--studio-glass-caption));opacity:.68;transform:translateY(-1.5px)}
  .studio-ph-char[data-state="set"]{opacity:1;transform:translateY(0)}
- /* The resting caret: where the opening's ball comes to rest. */
  .studio-agent-caret{position:absolute;left:var(--agent-to-w,86px);bottom:3px;width:2px;height:18px;animation:studio-caret-breathe 2.8s ease-in-out infinite}
  .studio-agent-caret[data-hidden]{visibility:hidden}
  .studio-agent-caret:is([data-hidden],[data-monitor-morphing]){animation:none}
@@ -199,7 +185,6 @@
  .studio-agent-input>.studio-agent-status{grid-row:auto}
  .studio-agent-status{position:absolute;left:12px;bottom:calc(100% + 6px);margin:0;padding:5px 9px;border-radius:7px;background:var(--studio-glass-dense);box-shadow:0 0 0 1px var(--studio-line-2);font-size:11.5px;color:var(--studio-ink-2)}
  .studio-agent-status[role="alert"]{color:var(--studio-error-text)}
- /* Compact responsive fallback: hide M keycap & TO AGENT label on narrow containers, and allow Row 1 to wrap under 420px */
  @container studio-workspace (max-width:520px){
   .studio-agent-to-glide,.studio-agent-point>kbd{display:none}
   .studio-agent-pair{--agent-to-w:0px}
@@ -208,11 +193,9 @@
   .studio-agent-tray-row{flex-wrap:wrap;row-gap:4px}
  }
 
- /* Pointing: a guide on the picture and a frame that follows the cursor. */
  .studio-pointing{position:absolute;inset:0;z-index:12;pointer-events:none}
  .studio-pointing-ghost{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity var(--studio-fast)}
  .studio-pointing-ghost[data-visible]{opacity:.9}
- /* the key, now at the pointer: two corners and a dot around the place being picked */
  .studio-pointing-reticle{position:absolute;left:-12px;top:-12px;width:24px;height:24px;pointer-events:none;
   background:
    linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/1.5px 7px no-repeat,
@@ -221,11 +204,8 @@
  .studio-pointing-reticle::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
  @keyframes studio-reticle-in{from{opacity:0;transform:scale(1.8)}}
 
- /* A picked place: the mark's plate widens into the note, held on the same leader
-    over the anchor dot, its corners in the type colour and lit while writing. */
  .studio-pending-layer{position:absolute;inset:0;z-index:11;pointer-events:none}
  .studio-pending-point{position:absolute;width:0;height:0}
- /* the click: the two corners close in on the point and become the small dark plate... */
  .studio-pending-point::before{content:"";position:absolute;left:-12px;top:-12px;width:24px;height:24px;pointer-events:none;
   background:
    linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/7px 1.5px no-repeat,linear-gradient(var(--studio-orange),var(--studio-orange)) 0 0/1.5px 7px no-repeat,
@@ -234,7 +214,6 @@
  @keyframes studio-corners-close{60%{transform:scale(.55);border-radius:6px;background-color:rgba(20,21,24,.86)}to{transform:scale(.7);border-radius:6px;background-color:rgba(20,21,24,.86);opacity:0}}
  .studio-point-note{--leader:12px;position:absolute;left:0;bottom:var(--leader);width:440px;max-width:min(calc(100cqw - 32px),calc(100vw - 32px));transform:translateX(calc(-50% + var(--shift,0px)));pointer-events:auto}
  .studio-point-note[data-below]{bottom:auto;top:var(--leader)}
- /* Unified compact 440px canvas note matching To Agent dock: top meta row + bottom [01] input row, no divider */
  .studio-point-note-body[data-slot="marker-note-surface"]{
   display:flex;flex-direction:column;align-items:stretch;gap:4px;min-height:0;padding:8px 9px 8px 8px;
   --rise:calc(var(--leader) + 50%);animation:studio-note-rise .38s var(--studio-ease) .12s backwards}
@@ -254,7 +233,6 @@
  .studio-point-note .studio-agent-text{font-size:13.5px}
  .studio-point-note .studio-agent-status{left:0;bottom:calc(100% + 8px)}
  .studio-point-note[data-below] .studio-agent-status{bottom:auto;top:calc(100% + 8px)}
- /* ...which grows and rises off the point, widening into the note; the leader is drawn last */
  @keyframes studio-note-rise{
   from{transform:translateY(var(--rise)) scale(.5);clip-path:inset(0 calc(50% + var(--shift,0px) - 24px) 0 calc(50% - var(--shift,0px) - 24px) round 12px)}
   45%{clip-path:inset(0 calc(50% + var(--shift,0px) - 24px) 0 calc(50% - var(--shift,0px) - 24px) round 12px)}
@@ -265,19 +243,12 @@
  .studio-gather-mote{position:absolute;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:light-dark(#c78957,white);box-shadow:0 0 5px light-dark(rgb(185 112 60 / .20),rgba(255,255,255,.8));pointer-events:none}
  .studio-gather-mote[data-warm]{background:var(--studio-orange);box-shadow:0 0 7px light-dark(rgb(204 113 49 / .30),var(--studio-orange))}
 }
-/* The thread lives in the shell and is drawn in its coordinates. */
 @scope ([data-studio-shell]) to ([data-mh-scene]) {
- /* A note's thread to its moment on the timeline: a hairline drawn down from the
-    note's point (or from a lit dot under To Agent), with a slow orange light running
-    along it. Floating glass covers it as the glass covers the picture. */
  .studio-timeline-link{position:absolute;inset:0;width:100%;height:100%;z-index:40;pointer-events:none;overflow:hidden}
  .studio-timeline-link path{fill:none}
- /* The shared UI connector owns the path, gradient, halo and reduced motion. */
- /* under To Agent: the lit dot the thread leaves from */
  .studio-timeline-link-dot{fill:var(--studio-orange);filter:drop-shadow(0 0 3px rgba(255,106,26,.95)) drop-shadow(0 0 7px rgba(255,106,26,.5));transform-box:fill-box;transform-origin:center;animation:studio-link-dot .32s var(--studio-spring) both}
  @keyframes studio-link-dot{from{opacity:0;transform:scale(.2)}}
  @media (prefers-reduced-motion: reduce){.studio-timeline-link-line,.studio-timeline-link-dot{animation:none}.studio-timeline-link-halo,.studio-timeline-link-light{display:none}}
- /* while picking, the corners are the pointer */
  .standard-monitor[data-pointing]{cursor:none}
  .standard-monitor[data-pointing] .standard-stage{cursor:none}
  .studio-canvas-mount>fieldset[data-pointing],.studio-canvas-mount>fieldset[data-pointing] [data-ai-marker-active]{cursor:none}
@@ -287,20 +258,14 @@
  .studio-timeline-link-dot{fill:#bc7546;filter:none}
 }
 
-/* A marker opened in place: the picked-place note, anchored on the clicked mark. Its
-   leader is the mark's own, and its glass grows out of the plate the pointer had opened
-   (the morph runs in script from the plate's measured outline); the plate's words fade
-   as the note's controls arrive. Closing folds it back into the plate. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  :scope.studio-quick-edit-layer{position:fixed;inset:0;z-index:60;pointer-events:none}
  .studio-quick-edit::before{display:none}
  .studio-quick-edit .studio-point-note[data-morph] :is(.studio-point-note-body,.studio-point-note-tip){animation:none}
  .studio-quick-edit .studio-point-note[data-morph] .studio-point-note-body>:not(.studio-quick-ghost){animation:studio-quick-arrive .36s ease both}
- /* the rim's light runs once the glass has grown out of the plate */
  .studio-quick-edit .studio-point-note[data-morph] .studio-point-note-body::before{animation-delay:.3s}
  @keyframes studio-quick-arrive{0%,38%{opacity:0}100%{opacity:1}}
  .studio-quick-edit .studio-point-note-body[data-settling]{box-shadow:none;transition-duration:.12s}
- /* the opened plate, as it stood: its number and note, fading as the note takes over */
  .studio-quick-ghost{position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;animation:studio-quick-ghost .36s ease-out both}
  .studio-quick-ghost *{pointer-events:none!important}
  @keyframes studio-quick-ghost{0%,8%{opacity:1}36%,100%{opacity:0}}
@@ -312,22 +277,16 @@
  .studio-quick-ghost>.studio-mark[data-size][data-wide] .studio-mark-body{width:var(--marker-plate-width);height:100%}
  .studio-point-note[data-leaving],.studio-point-note[data-leaving] *{pointer-events:none!important}
  @media (prefers-reduced-motion: reduce){.studio-quick-ghost{display:none}}
- /* the type swatches are the shared SwatchGroup (square, xs, neutral ring); here only placement and the caption */
  .studio-quick-types{min-width:0}
  .studio-agent-input>.studio-quick-types{align-self:center}
- /* in the bar the swatches speak for themselves; each names its type on hover */
  .studio-agent-input>.studio-quick-types>[data-slot="swatch-group-name"]{display:none}
  .studio-quick-types>[data-slot="swatch-group-name"]{color:var(--studio-glass-caption)}
 
- /* Staggered reveal for expanded row items: waits until upward box expansion completes (~210ms),
-    then blooms controls unhurriedly left-to-right (420ms ease, 52ms step).
-    When switching modes while already open, left tools enter smoothly at 45ms. */
  .studio-agent-expand[data-open]{--stagger-base:210ms}
  .studio-agent-expand[data-open][data-already-open]{--stagger-base:45ms}
  .studio-agent-expand[data-open] .studio-stagger-item{
   animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(var(--stagger-base,210ms) + var(--stagger-i,0) * 52ms) backwards;
  }
- /* Persistent right-side meta (timecode, Range, Keep, Delete) always uses fixed 210ms base so switching To Agent <-> Marking never alters its animation timing */
  .studio-agent-expand[data-open] .studio-meta-reveal{
   animation:studio-stagger-reveal .42s cubic-bezier(.16,1,.3,1) calc(210ms + var(--stagger-i,0) * 52ms) backwards;
  }
@@ -338,7 +297,6 @@
  .studio-sketch-toolbar{display:flex;align-items:center;gap:4px;flex:0 0 auto;flex-wrap:nowrap}
  .studio-sketch-group{display:inline-flex;align-items:center;gap:2px;flex:none;transition:opacity .2s var(--studio-ease)}
  .studio-sketch-group[data-disabled]{opacity:.36}
- /* one look for every chosen control: match both plain buttons and Radix PopoverTrigger-asChild buttons */
  :is(.studio-sketch-pick-btn,.studio-sketch-tool-btn):is([data-slot="button"],[data-slot="popover-trigger"]),.studio-sketch-size-btn{
   height:26px;border-radius:var(--studio-radius-control);color:var(--studio-ink-2);
   transition:background-color var(--studio-fast),color var(--studio-fast),box-shadow var(--studio-fast),opacity var(--studio-fast),transform .15s var(--studio-ease);
@@ -369,7 +327,6 @@
  .studio-sketch-options-btn{position:relative}
  .studio-sketch-options-dot{position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--studio-orange);box-shadow:0 0 6px var(--studio-orange)}
 
- /* Floating glass capsule popovers for tools, stroke size and note options */
  .studio-sketch-popover[data-slot="popover-content"]{
   width:auto;padding:6px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.22);
  }
@@ -417,8 +374,6 @@
  .studio-edit-sketch-btn[data-slot="button"]{height:24px;padding:0 7px;gap:4px;font-size:11px;color:var(--studio-ink-2)}
  .studio-edit-sketch-btn[data-slot="button"]:hover:not(:disabled){color:var(--studio-highlight);background:rgb(var(--studio-neutral) / .1)}
 
- /* Vector sketch rendering & interactive canvas overlay.
-    Layer-level drop-shadow avoids per-stroke offscreen filter rasterization on heavy scenes. */
  .studio-marker-sketch{position:absolute;overflow:visible;pointer-events:none;filter:drop-shadow(0 1px 2.5px rgba(0,0,0,.48));transition:opacity var(--studio-base),filter var(--studio-fast)}
  .studio-marker-sketch-live{transition:none}
  .studio-marker-sketch.is-highlighted{filter:drop-shadow(0 1px 2.5px rgba(0,0,0,.48)) drop-shadow(0 0 6px rgba(255,146,84,.55))}
@@ -432,7 +387,6 @@
   border:1px dashed rgba(255,255,255,.45);border-radius:4px;outline:0;
   background:rgba(12,14,18,.18);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
   font-weight:600;white-space:pre-wrap;
-  /* Shadow only, no stroke outline */
   text-shadow:0 2px 6px rgba(0,0,0,.84);
  }
  .studio-sketch-text-editor::placeholder{color:rgba(248,250,252,.52)}

@@ -5,7 +5,6 @@ export interface PerformanceBatch {
   encoder?: Record<string, unknown>;
   diagnosticError?: string;
 }
-/** Low-frequency delivery; no per-frame I/O, extra frames or encoder flushes. */
 export class ExportRecorder {
   private readonly origin = performance.now();
   private readonly frames = new Map<number, ExportFrameMetrics>();
@@ -48,7 +47,6 @@ export class ExportRecorder {
   flush() {
     this.busy = true;
     this.sending = this.sending.then(async () => {
-      // Snapshot only when the preceding request finishes; avoid queued large copies.
       const indexes = [...this.dirty];
       for (let offset = 0; offset < Math.max(1, indexes.length); offset += 128) {
         const selected = indexes.slice(offset, offset + 128);

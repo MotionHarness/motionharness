@@ -26,8 +26,6 @@ export async function nativeStatus(configRoot: string) {
   const manifest = await previous(configRoot);
   const matches = async (file: OwnedFile | undefined) => Boolean(file && await fileDigest(file.path).then(async actual => actual === file.sha256
     && (process.platform === 'win32' || file.mode === undefined || ((await stat(file.path)).mode & 0o777) === file.mode), () => false));
-  // Older installations record only the bare executable. New records explicitly
-  // identify their active helper so retained user edits cannot select an old app.
   const helperPath = manifest.statusExecutable ?? join(configRoot, 'bin/HotionHarnessStatus');
   const applicationRoot = join(configRoot, 'bin', statusAppName);
   const application = helperPath === join(applicationRoot, statusAppBinary);
@@ -54,13 +52,11 @@ async function publish(path: string, bytes: string | Buffer, mode = 0o600) {
 async function toolPath(command: string) {
   const candidates = isAbsolute(command) ? [command] : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(directory => resolve(directory, command));
   for (const candidate of candidates) {
-    try { await access(candidate, constants.X_OK); if ((await stat(candidate)).isFile()) return candidate; } catch { /* Report missing tools through doctor. */ }
+    try { await access(candidate, constants.X_OK); if ((await stat(candidate)).isFile()) return candidate; } catch { }
   }
   return undefined;
 }
 
-// npm's public launcher survives platform-package moves during an upgrade.
-// Never discover executables from the media/project or Resolve's current PATH.
 async function cliLauncher(cliPath: string) {
   const packageJson = process.env.MH_NPM_PACKAGE_JSON;
   if (!packageJson || !isAbsolute(packageJson)) return undefined;
@@ -68,13 +64,10 @@ async function cliLauncher(cliPath: string) {
   if (pkg.name !== '@motionharness/cli' || typeof pkg.bin?.mh !== 'string') return undefined;
   const script = resolve(dirname(packageJson), pkg.bin.mh);
   if (!script.startsWith(dirname(packageJson) + '/') || !(await stat(script)).isFile()) return undefined;
-  // The wrapper provided this package location to the current native CLI.
   assert(isAbsolute(cliPath), 'INSTALL_CONFLICT', 'CLI 路径必须是绝对路径。');
   return { executable: process.execPath, script };
 }
 
-/** Called under the CLI's exclusive installation lease; only refresh connection
- * files. Do not reinstall OFX, touch media associations or require a host restart. */
 export async function repairNativeConnection(options: NativeInstallOptions) {
   await finishNativeInstall(options.configRoot);
   const record = await readNativeFile(recordPath(options.configRoot));
@@ -177,7 +170,6 @@ export async function installNative(options: NativeInstallOptions) {
   }
   const registeredForwarder = await prepareRegisteredForwarder(options, old, statusExecutable, nativeConfig);
   if (registeredForwarder) desired.push(registeredForwarder.file);
-  // A package without the platform binary must never claim an installed OFX.
   const bundle = join(options.componentRoot, 'resources', 'HotionHarness.ofx.bundle');
   const bundleInfo = process.platform === 'darwin' ? await lstat(bundle).catch(error => { if (error.code === 'ENOENT') return null; throw error; }) : null;
   assert(!bundleInfo || bundleInfo.isDirectory(), 'INSTALL_CONFLICT', 'OFX 安装资源必须是普通目录。');
@@ -203,7 +195,6 @@ export async function installNative(options: NativeInstallOptions) {
   };
   await validate(desired);
   if (options.requireComplete && pluginRoot) {
-    // Check ownership before requesting authorization whenever files are readable.
     try { await validate(pluginFiles); }
     catch (error) { if (!['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; }
     await prepareOfxPermissions(options.componentRoot, pluginRoot, pluginFiles.map(file => dirname(file.path)));
@@ -245,18 +236,11 @@ export async function installNative(options: NativeInstallOptions) {
     const within = (child: string, parent: string) => child === parent || child.startsWith(parent + '/');
     const failedPath = typeof failure.path === 'string' ? resolve(failure.path) : undefined;
     const pluginPath = pluginRoot ? resolve(pluginRoot) : undefined;
-    // mkdir can fail at a missing system parent (for example /Library/OFX),
-    // before reaching Plugins. Only waive an ancestor exclusive to the OFX;
-    // a shared parent containing required menus/configuration must still fail.
     const optionalPath = failedPath && pluginPath && (within(failedPath, pluginPath)
       || within(pluginPath, failedPath) && !desired.some(file => within(resolve(file.path), failedPath)));
     if (!pluginAccessible || !['EACCES', 'EPERM', 'EROFS'].includes(failure.code ?? '') || !optionalPath) throw error;
-    // Staging failed, or the complete transaction rolled back. Retry without
-    // the optional OFX files; never keep a partially replaced bundle.
     await apply(false);
   }
-  // Resolve lists directory names as menu groups. Remove only empty retired
-  // brand groups; customized scripts and unrelated directories stay in place.
   const retiredGroups = ['Hotion Harness', 'Motion Harness', 'Motion Harness 桥接组件', 'Motion Harness Bridge Component', 'MotionHarness', 'MotionHarness 桥接组件', 'MotionHarness Bridge Component'];
   for (const directory of new Set(removed.map(dirname))) {
     if (directory === scriptsRoot || !retiredGroups.includes(basename(directory)) || basename(dirname(directory)) !== 'Utility') continue;

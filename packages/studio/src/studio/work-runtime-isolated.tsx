@@ -22,33 +22,24 @@ export interface IsolatedWorkRuntimeStatus {
   message?: string;
 }
 export interface IsolatedWorkRuntimeOptions {
-  /** `runtimeBase` from the Studio session; the sandbox pages are `studio/runtime.html` and `studio/control.html` under it. */
   runtimeBase: string;
   versionId: string;
   manifestSha256: string;
   buildId: string;
-  /** The version's declared schema (from the verified manifest). */
   schema: CompositionSchema;
-  /** Initial chrome for control frames; Studio's current theme and locale take precedence once mounted. */
   locale?: 'zh-CN' | 'en';
   theme?: 'dark' | 'light';
   onStatus?(status: IsolatedWorkRuntimeStatus): void;
-  /** Ping period for runtime frames. Default 1000 ms. */
   heartbeatInterval?: number;
-  /** A runtime frame without a pong for this long is unresponsive. Default 5000 ms. */
   heartbeatTimeout?: number;
-  /** A frame that has not connected after this long failed to load. Default 20000 ms. */
   loadTimeout?: number;
-  /** Author calls (actions, bake sampling, audio, snapshots) time out after this long. Default 30000 ms. */
   callTimeout?: number;
-  /** Pause between removing and recreating frames on restart, so the browser can retire a hung renderer. Default 1000 ms. */
   restartDelay?: number;
 }
 export interface IsolatedWorkRuntime extends WorkRuntime {
   readonly mode: 'isolated';
   status(): IsolatedWorkRuntimeStatus;
   subscribeStatus(listener: () => void): () => void;
-  /** Replace every runtime and control frame, e.g. after the template stopped responding. */
   restart(): void;
   dispose(): void;
 }
@@ -69,12 +60,10 @@ interface FrameOptions {
   identity: Omit<WorkRuntimeIdentity, 'protocol' | 'session'>;
   connect: Data;
   receive(data: Data): void | Promise<void>;
-  /** Runtime frames answer pings; control frames do not. */
   heartbeat?: { interval: number; timeout: number; load: number; report(state: 'loading' | 'ready' | 'unresponsive' | 'failed'): void };
   callTimeout: number;
 }
 
-/** Sandboxed, cross-origin iframe joined by a MessagePort after an identity handshake. */
 function openFrame(options: FrameOptions): FrameChannel {
   const view = options.owner.defaultView!;
   const identity: WorkRuntimeIdentity = { protocol: WORK_RUNTIME_PROTOCOL, session: randomUuid(), ...options.identity };
@@ -105,7 +94,6 @@ function openFrame(options: FrameOptions): FrameChannel {
       void Promise.resolve(options.receive(data)).catch(() => {});
     } catch (error) {
       if (!(error instanceof ProtocolError)) throw error;
-      // Malformed runtime messages are dropped; the runtime is untrusted.
     }
   };
   const handshake = (event: MessageEvent<unknown>) => {
@@ -158,7 +146,6 @@ function openFrame(options: FrameOptions): FrameChannel {
   };
 }
 
-/** Synthetic event in host coordinates on the iframe, matching the same-origin viewport relay. */
 function dispatchRelayed(iframe: HTMLIFrameElement, relayed: RelayedEvent) {
   const view = iframe.ownerDocument.defaultView!, transform = frameTransform(iframe);
   const { type, clientX = 0, clientY = 0, scale, rotation, ...fields } = relayed;
@@ -170,7 +157,6 @@ function dispatchRelayed(iframe: HTMLIFrameElement, relayed: RelayedEvent) {
   iframe.dispatchEvent(event);
 }
 
-/** Instances whose sound the mix includes (core's visible-audio rule; no author code). */
 function audioInstanceIds(document: CompositionDocument, schema: CompositionSchema): string[] {
   const owners = compositionInstanceOwners(document, schema);
   return Object.entries(document.instances).filter(([id, instance]) => {
@@ -180,7 +166,6 @@ function audioInstanceIds(document: CompositionDocument, schema: CompositionSche
   }).map(([id]) => id);
 }
 function hiddenHost(owner: Document) {
-  // Visible to the browser (1 px in the viewport) so it keeps rendering; invisible to the user.
   const element = owner.createElement('div');
   element.dataset.mhWorkRuntimeHost = '';
   element.setAttribute('aria-hidden', 'true');
@@ -196,16 +181,11 @@ function controlPlacement(schema: CompositionSchema, document: CompositionDocume
   return (instance && schema.components[instance.componentId]?.controls?.[request.control]?.placement) ?? 'inspector';
 }
 
-/**
- * Work runtime for untrusted template code: every author touchpoint runs in
- * sandboxed cross-origin iframes served from `runtimeBase` (§2, §9.3).
- */
 export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): IsolatedWorkRuntime {
   const base = new URL(options.runtimeBase).href.replace(/\/?$/, '/');
   const identity = { versionId: options.versionId, manifestSha256: options.manifestSha256, buildId: options.buildId };
   const heartbeatInterval = options.heartbeatInterval ?? 1000, heartbeatTimeout = options.heartbeatTimeout ?? 5000;
   const loadTimeout = options.loadTimeout ?? 20000, callTimeout = options.callTimeout ?? 30000;
-  // Odd epochs are the pause inside a restart: every frame is removed and none is created.
   let epoch = 0, disposed = false, status: IsolatedWorkRuntimeStatus = { state: 'loading' };
   const epochListeners = new Set<() => void>(), statusListeners = new Set<() => void>();
   const frameStates = new Map<object, 'loading' | 'ready' | 'unresponsive' | 'failed'>();
@@ -216,7 +196,7 @@ export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): 
       : states.includes('loading') ? { state: 'loading' } : { state: 'ready' };
     if (next.state === status.state) return;
     status = next;
-    try { options.onStatus?.(status); } catch { /* Observers cannot affect the runtime. */ }
+    try { options.onStatus?.(status); } catch { }
     for (const listener of [...statusListeners]) listener();
   };
   const track = (key: object, failed?: () => void) => ({
@@ -232,7 +212,6 @@ export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): 
   const useEpoch = () => useSyncExternalStore(listener => { epochListeners.add(listener); return () => epochListeners.delete(listener); }, () => epoch);
   const useStatus = () => useSyncExternalStore(listener => { statusListeners.add(listener); return () => statusListeners.delete(listener); }, () => status);
 
-  // Author calls run in one hidden worker frame, recreated after a restart.
   let worker: { channel: FrameChannel; host: HTMLElement; key: object } | undefined;
   const workerChannel = (): FrameChannel => {
     if (disposed) throw new Error('Template runtime closed');
@@ -342,7 +321,6 @@ export function createIsolatedWorkRuntime(options: IsolatedWorkRuntimeOptions): 
       update(entry);
     });
     useLayoutEffect(() => () => { release(entries.current.candidate); release(entries.current.visible); entries.current = {}; }, []);
-    // Frames are appended imperatively; the notice is the only React child and stays on top.
     return <div ref={host} data-mh-viewport-host="" style={{ position: 'relative', isolation: 'isolate' }}><UnresponsiveNotice /></div>;
   }
 

@@ -8,11 +8,6 @@ export function isParameterEasing(value: unknown): value is ParameterEasing {
     && ["x1", "y1", "x2", "y2"].every(key => typeof curve[key] === "number" && Number.isFinite(curve[key]))
     && (curve.x1 as number) >= 0 && (curve.x1 as number) <= 1 && (curve.x2 as number) >= 0 && (curve.x2 as number) <= 1;
 }
-/** Create a CSS cubic-bezier easing configuration. Evaluate it with
- * evaluateEasing(curve, progress), where progress is the normalized input.
- * @example const curve = cubicBezier(.22, 1, .36, 1);
- * const eased = evaluateEasing(curve, progress);
- */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): CubicBezierEasing {
   const curve = { type: "cubic-bezier" as const, x1, y1, x2, y2 };
   if (!isParameterEasing(curve)) throw new Error("Bezier controls require x in [0, 1] and finite y values");
@@ -21,7 +16,6 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Cub
 const sample = (a: number, b: number, t: number) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
 const slope = (a: number, b: number, t: number) => 3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
 
-/** Deterministic CSS cubic-bezier solver with Newton iterations and bisection fallback. */
 function applyCubicBezier(easing: CubicBezierEasing, value: number) {
   if(value<0){const slope=easing.x1>0?easing.y1/easing.x1:easing.x2>0?easing.y2/easing.x2:0;return slope===0?0:value*slope;}
   if(value>1){const slope=easing.x2<1?(1-easing.y2)/(1-easing.x2):easing.x1<1?(1-easing.y1)/(1-easing.x1):0;return 1+(value-1)*slope;}
@@ -49,9 +43,6 @@ function applyCubicBezier(easing: CubicBezierEasing, value: number) {
   return sample(easing.y1, easing.y2, t);
 }
 
-/** Apply a named easing or cubicBezier configuration to normalized progress.
- * @example evaluateEasing(cubicBezier(.22, 1, .36, 1), .5)
- */
 export function evaluateEasing(easing: ParameterEasing, progress: number): number {
   if (!isParameterEasing(easing) || !Number.isFinite(progress)) throw new Error("Invalid easing or progress");
   if (typeof easing !== "string") return applyCubicBezier(easing, progress);

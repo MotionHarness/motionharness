@@ -30,7 +30,6 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  await point(.7,.55);await editor.waitFor();
  const first=await f.until(async()=>{const markers=await choices();return markers.length===1&&markers[0];},'one point choice saved');
  const remove=control(page,'pro.remove-choice');await remove.waitFor();await f.until(()=>remove.isEnabled(),'new choice can be removed after its save');
- // A real mouse click must focus the field without picking the picture beneath it.
  await editor.getByRole('textbox',{name:'拆分需求'}).click();
  await page.keyboard.type('Keep this title editable');
  await f.run('studio','seek','2','--project',session.directory);await editor.waitFor({state:'hidden'});
@@ -52,7 +51,6 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  assert.equal(await editor.getByRole('textbox',{name:'拆分需求'}).inputValue(),'Keep this title editable');
  await page.setViewportSize({width:1280,height:800});
  await remove.click();await editor.waitFor({state:'detached'});await f.until(async()=>(await choices()).length===0,'choice deleted without creating a replacement');
- // Continue picking after removal and preserve the normalized rectangle gesture.
  const bounds=await picture();assert(bounds);
  await page.mouse.move(bounds.x+bounds.width*.65,bounds.y+bounds.height*.8);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width*.35,bounds.y+bounds.height*.5,{steps:6});await page.mouse.up();
  await editor.waitFor();const region=await f.until(async()=>{const markers=await choices();return markers.length===1&&markers[0].anchor?.width&&markers[0];},'one region choice saved');
@@ -60,7 +58,6 @@ for(const type of ['standard','pro'])test(`${type}: split choice controls stay i
  await control(page,'pro.save-choice').click();await editor.waitFor({state:'detached'});
  await point(.9,.85);await editor.waitFor();await f.until(async()=>(await choices()).length===2,'another picture click adds exactly one choice');
  await page.keyboard.press('Escape');await editor.waitFor({state:'detached'});
- // Ordinary drafts and reopened notes use the same shell after leaving Pro.
  await control(page,'pro.cancel').click();await control(page,'pro.confirm-return').click();await page.locator('[data-pro-workflow]').waitFor({state:'detached'});
  await control(page,'markers.point').click();await point(.04,.05);
  const draft=page.locator('[data-pending] .studio-point-note');await draft.waitFor();

@@ -39,8 +39,6 @@ test('native Studio keeps CSS 3D and surface selection separate from bound Layer
   const page=await browser.newPage({viewport:{width:1600,height:1100}});page.setDefaultTimeout(15000);
   page.on('pageerror',error=>report.errors.push(error.message));
   await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
-  // This fixture is already a Pro project. The PRO badge opens project-type
-  // information; it is no longer an editor-mode switch.
   const front=page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-pick-name="Front"]');await front.waitFor();
   await page.waitForFunction(buildId=>document.querySelector('main')?.getAttribute('data-preview-build-id')===buildId,report.buildId);
   report.url=page.url();

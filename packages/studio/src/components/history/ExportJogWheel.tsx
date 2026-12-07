@@ -3,8 +3,6 @@ import { useNumericDrag } from '@motionharness/ui/dial';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { exportTime } from '../../studio/export-range.js';
 
-/** Relative horizontal motion uses the numeric editor's gesture engine.
- * Only the face springs home on release; the selected time stays put. */
 export function ExportJogWheel({ time, duration, fps, disabled, contextKey, seek, begin }: {
   time: number; duration: number; fps: number; disabled: boolean; contextKey: string;
   seek(time: number): void;
@@ -25,7 +23,6 @@ export function ExportJogWheel({ time, duration, fps, disabled, contextKey, seek
     onMove: distance => {
       const start = origin.current;
       if (!start || start.version !== version) return;
-      // Like NumericEditor: two pixels per step, with Shift precision handled by the shared hook.
       seek(clamp(start.time + Math.round(distance / 2) / fps));
       setAngle(Math.max(-60, Math.min(60, distance * .65)));
     },

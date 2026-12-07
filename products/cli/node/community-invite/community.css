@@ -1,4 +1,3 @@
-/* Shared website and Studio admission tickets, with surfaces following the host theme. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  [data-slot="dialog-content"].studio-community-dialog{--community-surface:color-mix(in srgb,var(--studio-panel) 94%,#958973);--community-card-bg:var(--studio-panel);--community-stub-bg:color-mix(in srgb,var(--community-card-bg) 94%,#ed6415);--community-paper-edge:var(--studio-line-2);--community-grid:var(--studio-line);width:min(760px,calc(100vw - 32px));max-width:760px;max-height:calc(100dvh - 32px);overflow-y:auto;padding:32px;gap:22px;background:linear-gradient(90deg,var(--community-grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(var(--community-grid) 1px,transparent 1px) 0 0/32px 32px,var(--community-surface);border:1px solid var(--community-paper-edge);border-radius:14px;box-shadow:var(--studio-shadow);font-family:var(--studio-sans)}
  :scope[data-studio-theme="light"] .studio-community-dialog{--community-surface:#f7f6f2;--community-card-bg:#f6f5f1;--community-stub-bg:#f1ece4;--community-grid:#14141908;box-shadow:0 1px 0 #fff inset,0 50px 100px -40px #0009,0 0 0 1px #ffffff40}
@@ -37,7 +36,6 @@
  .studio-community-stamp{flex:none;margin-top:4px;padding:3px 6px;border:1.5px solid var(--community-accent);border-radius:3px;font:700 8.5px/1.4 var(--studio-mono);letter-spacing:.18em;color:var(--community-accent);transform:rotate(-6deg);opacity:.85}
  .studio-community-stub-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--studio-muted);font:500 9px/1.2 var(--studio-mono);letter-spacing:-.035em}
  .studio-community-stub-caption>span:last-child{color:var(--community-accent);letter-spacing:.04em}
- /* Keep the original QR pixels and white quiet space readable in both themes. */
  .studio-community-qr-frame{display:grid;place-items:center;align-self:center;width:100%;aspect-ratio:1;padding:12px;border:0;border-radius:4px;background:#fff;color:#24262a;isolation:isolate}
  .studio-community-qr-frame a{display:block;width:100%;aspect-ratio:1}
  .studio-community-codes img{display:block;width:100%;height:100%;aspect-ratio:1;object-fit:contain}

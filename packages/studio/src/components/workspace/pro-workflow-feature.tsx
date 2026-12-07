@@ -7,8 +7,6 @@ const Banner = lazyFeature(async () => (await import('./ProWorkflow.js')).ProWor
 
 export function ProWorkflowProvider({ disabled, children, ...props }: ProWorkflowProps & { disabled?: boolean }) {
   const [flow, setFlow] = useState<Workflow | null>(null);
-  // Load the controller alongside the workspace. Its Suspense boundary must
-  // not hide the canvas, timeline or the main element Standard mounts into.
   return <ProWorkflowContext.Provider value={disabled ? null : flow}>
     {!disabled && <Controller {...props} report={setFlow}/>}
     {children}

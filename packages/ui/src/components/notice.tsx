@@ -6,7 +6,6 @@ import {UiSurface} from '../provider.js';
 
 const NoticeHost=createContext<HTMLDivElement|null|undefined>(undefined);
 
-/** Declarative feedback shares an unscaled outlet and follows its owner's lifetime. */
 export function NoticeStack({children,...props}:ComponentProps<'div'>){
  const [host,setHost]=useState<HTMLDivElement|null>(null);
  return <NoticeHost.Provider value={host}>
@@ -58,7 +57,6 @@ function CopyButton({value,label,labels}:{value:string;label:string;labels:Diagn
  </>;
 }
 
-/** A themed, actionable error. Products supply context and recovery; the UI owns the disclosure and copy controls. */
 export function DiagnosticNotice({advice,steps,diagnostic,labels,action,command,collapseLabels,defaultCollapsed=false,id,...props}:
  Omit<NoticeProps,'children'|'tone'> & {
   advice:ReactNode; steps?:readonly string[]; diagnostic?:string; labels:DiagnosticNoticeLabels; action?:ReactNode;

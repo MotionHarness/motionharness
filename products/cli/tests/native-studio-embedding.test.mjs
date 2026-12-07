@@ -29,8 +29,6 @@ export default defineComposition({id:'http-embedding',component:Poster,width:320
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  // Serve only the test's product shell through routing. All host operations,
-  // registrations, controls, builds and originals use the real daemon HTTP API.
   await page.route('**/embedding-proof.js', route => route.fulfill({ contentType: 'text/javascript', body: js }));
   await page.route('**/embedding-proof.css', route => route.fulfill({ contentType: 'text/css', body: css }));
   await page.route(url => url.href === project.url + '/embedded-proof', route => route.fulfill({

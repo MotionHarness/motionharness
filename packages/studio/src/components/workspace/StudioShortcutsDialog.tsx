@@ -10,7 +10,6 @@ import { changeStudioShortcut, expandShortcutKey, performanceShortcut, resetStud
 type Shortcut = ({ action: string; keys: readonly string[]; diagnostics?: boolean } | { id: StudioShortcutId }) & { context?: string };
 type Group = { title: string; pro?: boolean; agent?: boolean; entries: readonly Shortcut[] };
 
-// Local editing and navigation keys are documented alongside the configurable commands.
 const groups: readonly Group[] = [
   { title: "工作区", entries: [
     { id: "playback", context: "用鼠标操作按钮、筛选或滑块后可播停。输入框、打开的菜单和对话框，以及用 Tab 聚焦的控件优先。" },
@@ -121,7 +120,6 @@ export function StudioShortcutsDialog({ open, onOpenChange, returnFocusTo, diagn
   const save = (id: StudioShortcutId, chord?: string) => {
     const error = changeStudioShortcut(id, chord);
     if (error) { setSaveIssue(error); return; }
-    // A search for the old key may hide this row as soon as it changes.
     if (query) { searchInput.current?.focus({ preventScroll: true }); clearEdit(); }
     else finishEdit();
   };

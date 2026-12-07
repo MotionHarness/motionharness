@@ -15,7 +15,6 @@ test('Standard notes persist attachments, ranges, types and batch policy; export
  const request=async(path,body)=>{const response=await fetch(api+'/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert(response.ok,JSON.stringify(value));return value;};
  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
  await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
- // A note written in the To Agent row becomes a marker at the current time; its card in 修改单 edits the rest.
  const compose=page.locator('[data-telemetry-id="markers.compose"]');
  await compose.fill('Preserve this attachment and interval');
  await page.locator('.studio-agent-input [data-telemetry-id="markers.attachment.file"]').setInputFiles({name:'reference.txt',mimeType:'text/plain',buffer:Buffer.from('A real marker attachment')});
@@ -29,7 +28,6 @@ test('Standard notes persist attachments, ranges, types and batch policy; export
  const attachment=await fetch(api+'/assets/'+marker.attachments[0].$asset);assert.equal(await attachment.text(),'A real marker attachment');
  assert.match(marker.screenshot.name,/^marked-frame-/,'manual attachments retain separate frame context');
  const flag=page.locator(`.studio-time-marker[data-time-marker-id="${marker.id}"]`);assert.equal(await flag.getAttribute('data-interval'),'true');await flag.click();
- // A clicked marker opens in place; the conflict-aware full form is in 修改单.
  await page.locator('[data-telemetry-id="markers.quick-edit"] .studio-point-note').waitFor();await page.keyboard.press('Escape');
  await page.locator('[data-telemetry-id="markers.quick-edit"]').waitFor({state:'detached'});
  await card.locator('[data-telemetry-id="markers.manager.edit"]').click();
@@ -42,7 +40,6 @@ test('Standard notes persist attachments, ranges, types and batch policy; export
  assert.equal(await page.locator('[data-telemetry-id="markers.settings.default-policy"]').count(),0);
  await page.locator('[data-slot="select-content"]').waitFor({state:'detached'});
  await page.locator('.studio-notes-settings').getByRole('button',{name:'完成',exact:true}).click();await page.locator('.studio-notes-settings').waitFor({state:'hidden'});
- // A second note, then both cards selected together for a batch policy.
  await compose.fill('Second request');await compose.press('Enter');await page.locator('.studio-note').nth(1).waitFor();
  const second=await f.until(async()=>Object.values((await request('state')).document.timeMarkers).find(item=>item.id!==marker.id),'second note saved');assert.equal(second.number,2);assert.equal(second.onResolve,'delete','each new note starts with auto-resolution');
  assert.equal(second.screenshot.name,`marked-frame-${Number(second.start.toFixed(3))}s.jpg`);assert.equal(second.attachments,undefined);

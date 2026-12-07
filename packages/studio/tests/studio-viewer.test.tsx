@@ -129,7 +129,6 @@ it('exposes five real-time playback speeds in StudioViewer, advances at the chos
   expect(select.hasAttribute('data-active')).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
-  // First tick starts waitForFrame playback at now=0; second tick at 250ms advances 0.5s at 2x.
   tick(0);
   tick(250);
   expect(setTarget.mock.calls.at(-1)![0].time).toBeCloseTo(0.5, 5);

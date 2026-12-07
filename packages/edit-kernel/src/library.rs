@@ -277,7 +277,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
     Ok(())
 }
 
-/// Resolve shorthand only from known originals; never guess asset kind or name.
 pub fn resolve_reference(document: &Value, schema: &Value, input: &Value) -> Result<Value> {
     if let Some(hash) = input.as_str() {
         if let Some(reference) = document["assetLibrary"][hash].get("reference") {

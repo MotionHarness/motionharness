@@ -240,18 +240,15 @@ it('restricts experimental native video playback in Standard Studio to 1x real-t
  mocks.clock.started(false);
  expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:true});
 
- // Switching to 2x disables native video playback immediately and writes frame-playback=false.
  mocks.actions.playbackMode(2);
  expect(first.invalidate).toHaveBeenCalled();
  expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:false});
  expect(localStorage.getItem('mh.studio.frame-playback')).toBe('false');
 
- // Switching to sequential keeps native video off and writes frame-playback=true.
  mocks.actions.playbackMode('sequential');
  expect(localStorage.getItem('mh.studio.frame-playback')).toBe('true');
  expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:false});
 
- // Returning to 1x re-enables native video playback and clears frame-playback.
  mocks.actions.playbackMode(1);
  expect(localStorage.getItem('mh.studio.frame-playback')).toBe('false');
  expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:true});

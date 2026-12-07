@@ -29,8 +29,6 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
  const shown=useMemo(()=>time===undefined?[]:(services?.markers??[]).flatMap(marker=>{if(marker.intent?.kind==='pro-edit')return [];const motion=canvasMarkerPresentation(marker,time,document.settings.fps,playing,reduced);return motion?[{marker,motion}]:[];}),[services?.markers,time,document.settings.fps,playing,reduced]);
  const previous=useRef({shown,time,playing});
  const [leaving,setLeaving]=useState<Array<{marker:ListedTimeMarker;motion:MarkerPresentation;expires:number;pause:boolean}>>([]);
- // Removal has one visual exit, regardless of actor or reason. The real marker
- // disappears immediately; these non-interactive copies last at most 600 ms.
  useLayoutEffect(()=>{
   const before=previous.current;previous.current={shown,time,playing};
   const paused=before.playing&&!playing;
@@ -57,7 +55,6 @@ function OrdinaryCanvasMarkers({document,time,viewport,playing=false}:CanvasMark
  useEffect(()=>{cancel();},[document.revision,time,services?.locked,services?.showCanvas,viewport]);
  useEffect(()=>{const blur=(event:Event)=>{if(blurLeftPage(event))cancel();};window.addEventListener('blur',blur);return()=>{window.removeEventListener('blur',blur);cancel();};},[]);
  if(!services||!services.showCanvas||time===undefined)return null;
- // An opened plate stays over the picture: the room to each edge, a little inside the gate.
  const pictureLeft=viewport.x+6,pictureRight=viewport.x+document.settings.width*viewport.scale-6;
  const move=(event:PointerEvent<HTMLDivElement>)=>{
   const current=gesture.current;if(!current||event.pointerId!==current.pointer||!current.ready)return;

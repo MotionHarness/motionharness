@@ -131,7 +131,6 @@ it('reuses controls for a presentation-only parent update while routing writes t
  expect(renderControl).toHaveBeenLastCalledWith(1);
 });
 
-
 it('rejects a retained asset replacement after the bound document changes',async()=>{
  vi.stubGlobal('IntersectionObserver',class {observe(){} disconnect(){}});
  const replacements:Array<(file:File)=>Promise<void>>=[];
@@ -149,7 +148,6 @@ it('rejects a retained asset replacement after the bound document changes',async
  expect(replaceAsset).not.toHaveBeenCalled();
  await replacements.at(-1)!(new File(['x'],'current.png'));expect(replaceAsset).toHaveBeenCalledOnce();
 });
-
 
 it('keeps the visible command port while a replacement render suspends, then publishes it on commit',async()=>{
  const Root=defineComponent({id:'suspended-port',parameters:{value:field.number({label:'Value',default:1})},component:()=>null,
@@ -211,7 +209,6 @@ it('does not overwrite an accepted write lock with a render whose pending state 
  expect(command).toHaveBeenCalledTimes(2);
  await act(async()=>{finish();await write;});
 });
-
 
 it('accepts child layout effect writes on mount and routes update effects to the committed version and port',async()=>{
  const failures:unknown[]=[];
@@ -346,8 +343,6 @@ it("preserves native fields and author UI state across saved revisions while ret
  expect(screen.queryByRole("alert")).toBeNull();
 });
 
-
-// The companion may be outside the control's scope even when aspect lock is on.
 for(const parameter of ["width","height"] as const)for(const bothBound of [false,true]){
  it(`matches scoped ${parameter} preview to the saved edit with aspect lock (both bound: ${bothBound})`,async()=>{
   const Root=defineComponent({id:"scoped-size",parameters:{...basicTransformParameters(),...basicSizeParameters(200,100)},component:()=>null,

@@ -2,7 +2,6 @@ import {expect,it,vi} from 'vitest';
 import type {AudioLayout} from '@motionharness/project-format';
 import {createProAudioLayout,proAudioKey,type ProAudioClip} from '../src/studio/pro-audio-layout.js';
 
-// Music, voice and effects as an agent places them in one group.
 const owner='root';
 const placed:[string,number,number,string?][]=[
  ['musicA',0,10,'music-a'],['voice1',1,4,'voice'],['hit',2,2.5,'hit'],
@@ -20,7 +19,6 @@ it('keeps every remaining clip on its row when one sound is deleted, and restore
  sync(store,clipsOf(placed.filter(([id])=>id!=='musicA')));
  const {musicA:_removed,...expected}=before;
  expect(lanes(store)).toEqual(expected);
- // Undo brings the same instance back to its row.
  sync(store,clipsOf(placed));
  expect(lanes(store)).toEqual(before);
 });
@@ -28,7 +26,6 @@ it('keeps every remaining clip on its row when one sound is deleted, and restore
 it('moves only the edited clip when its new range collides, to the nearest free row',()=>{
  const store=createProAudioLayout();sync(store,clipsOf(placed));const before=lanes(store);
  const moved=placed.map(item=>item[0]==='hit'?['hit',3,3.5,'hit'] as typeof item:item);
- // The voice on the hit's former neighbour row keeps its row; the hit moves.
  store.setRows(new Map([[proAudioKey(owner,'hit'),before.voice1]]));sync(store,clipsOf(moved));
  const after=lanes(store);
  expect(after.voice1).toBe(before.voice1);expect(after.hit).not.toBe(before.voice1);

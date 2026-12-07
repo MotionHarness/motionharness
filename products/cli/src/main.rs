@@ -109,7 +109,6 @@ fn main() {
         }
         return;
     }
-    // Hook commands do not start update checks or a project host.
     let args: Vec<_> = std::env::args_os().collect();
     if args.windows(3).any(|parts| parts[0] == "studio" && parts[1] == "home" && parts[2] == "--first-install") {
         if let Err(error) = cli::run(&args) { eprintln!("{error:#}"); std::process::exit(1); }
@@ -148,7 +147,6 @@ fn main() {
     let command = tracked_command.unwrap_or_default();
     let operation = telemetry::operation_id();
     let started = Instant::now();
-    // Only the outcome is recorded; it carries the operation ID that child events reference.
     let result = run();
     if let Err(error) = &result { telemetry::command_failure(error,error.downcast_ref::<host::updates::Interrupted>().map(|error|128+error.signal).unwrap_or(1)); }
     if command == "preview" {
@@ -199,7 +197,6 @@ fn main() {
                     eprintln!("{}", serde_json::json!(failure));
                 }
             } else if error.is::<host::doctor::Unready>() {
-                // The report on stdout already explains the result.
             } else if sandbox::denied(&error) {
                 eprintln!("{}", serde_json::json!({"error": format!("{error:#}"), "errorCode": "permission_denied", "next": sandbox::DOCTOR_NEXT}));
             } else {

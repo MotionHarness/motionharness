@@ -86,7 +86,6 @@ it('renders product actions in the supplied slot, with theme and language in the
  expect(bar.getAttribute('data-studio-theme')).toBe('light');
  await user.click(within(bar).getByRole('button',{name:'工程菜单'}));
  expect(screen.getByRole('menuitem',{name:'切换暗色'})).toBeTruthy();
- // The language submenu, by keyboard: open it, move to English, choose it.
  screen.getByRole('menuitem',{name:/界面语言/}).focus();
  await user.keyboard('{ArrowRight}');
  expect(await screen.findByRole('menuitemradio',{name:'English'})).toBeTruthy();

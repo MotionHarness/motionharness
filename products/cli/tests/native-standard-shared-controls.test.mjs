@@ -32,7 +32,6 @@ test('Standard shares canvas selection/drag and timeline geometry; edits survive
  await pin.waitFor();assert.equal(await page.locator('.standard-canvas-marks').count(),0);
  assert.equal(await pin.locator('.studio-mark').count(),1);assert.equal(await pin.getAttribute('aria-pressed'),'true');assert.equal(await flag.getAttribute('aria-pressed'),'true');
  assert.equal(await page.locator(`.studio-note[data-note-id="${marker.id}"]`).getAttribute('data-selected'),'true');
- // A click elsewhere on the picture clears the selection, everywhere at once.
  await page.mouse.click(box.x+box.width*.8,box.y+box.height*.8);
  assert.equal(await pin.getAttribute('aria-pressed'),'false');assert.equal(await flag.getAttribute('aria-pressed'),'false');
  assert.equal(await page.locator('.studio-time-marker[aria-pressed="true"],.studio-canvas-marker[aria-pressed="true"]').count(),0);
@@ -44,7 +43,6 @@ test('Standard shares canvas selection/drag and timeline geometry; edits survive
  await page.locator('[data-telemetry-id="toolbar.redo"]').click();await f.until(async()=>JSON.stringify((await state()).document.timeMarkers[marker.id].anchor)===JSON.stringify(moved.anchor),'redo restores dragged anchor');
  await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.005"]:visible').click();
  const surface=page.locator('.studio-standard-timeline-surface'),surfaceBox=await surface.boundingBox();
- // The scene spans the whole duration, so the scrolled content is the scene's width.
  const scroll=page.getByRole('region',{name:'时间轴横向滚动',exact:true});
  const sceneWidth=await scroll.evaluate(node=>node.scrollWidth);
  assert(Math.abs(sceneWidth/surfaceBox.width-1.25)<.01,'timeline geometry uses the same zoom as the toolbar');await scroll.evaluate(node=>{node.scrollLeft=100;node.dispatchEvent(new Event('scroll',{bubbles:true}));});

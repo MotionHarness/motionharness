@@ -76,7 +76,7 @@ it.each(['request first', 'document first'] as const)('holds edits until both th
     expect(options.clear).not.toHaveBeenCalled();
   } else {
     rerender({...options, revision: 1});
-    expect(options.clear).toHaveBeenCalled(); // Saved data replaces the old draft immediately.
+    expect(options.clear).toHaveBeenCalled();
   }
   expect(result.current.pending).toBe(true);
   const second = vi.fn(async () => 2);

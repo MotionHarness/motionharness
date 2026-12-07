@@ -32,9 +32,6 @@ export function PickReticleGlyph({ className }: { className?: string }) {
  </svg>;
 }
 
-/** Compact progressive-disclosure drawing controls rendered inside the upper floating tray:
- * Pen + active/more tools popover, 1 colour dot popover, 1 size dot popover, and Clear when strokes exist.
- * The fixed base-bar "点选标记" button stays outside and toggles marking on/off without changing size. */
 export function MarkerSketchToolbar({
  sketch,
  locked,
@@ -48,7 +45,6 @@ export function MarkerSketchToolbar({
  const [toolsOpen, setToolsOpen] = useState(false);
  const [sizeOpen, setSizeOpen] = useState(false);
  const styled = sketch.tool !== 'pick' && sketch.tool !== 'eraser';
- // One marker is one kind: once something is drawn, returning to point/box pick waits until saved or cleared.
  const pickBlocked = sketch.hasContent && sketch.tool !== 'pick';
 
  const companionId = sketch.tool !== 'pick' && sketch.tool !== 'pen' ? sketch.tool : sketch.secondaryTool;
@@ -198,7 +194,6 @@ export function MarkerSketchToolbar({
  </div>;
 }
 
-/** Leaving marking: sits at the far left of the upper sketch row, directly above [点选标记]. */
 export function SketchExitButton({ locked, onExit }: { locked: boolean; onExit(): void }) {
  const { text } = useStudioI18n();
  return <Button

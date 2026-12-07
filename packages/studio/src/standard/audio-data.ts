@@ -17,13 +17,10 @@ function mediaDuration(src:string,signal:AbortSignal):Promise<number>{
  });
 }
 
-/** Vite media names contain a content fingerprint. A configuration-only rebuild
- * changes its generation URL but must reuse the same original-media peaks. */
 export function standardAudioSourceKey(track:StandardAudioTrack){
  const src=track.src.replace(/\/build\/[^/]+\/(?=assets\/[^/?#]+-[\w-]{8,}\.[^/?#]+(?:[?#]|$))/,'/build/media/');
  return `${src}:${track.stream??0}`;
 }
-/** Project-owned metadata and a bounded peak cache; offscreen clips never request peaks. */
 export function createStandardAudioCache({maxBytes=32*1024*1024,decode=decodeAudioOriginal,metadata=mediaDuration}:{maxBytes?:number;decode?:typeof decodeAudioOriginal;metadata?:typeof mediaDuration}={}){
  const controller=new AbortController(),waveQueue=createWaveformTaskQueue({concurrency:2}),metadataQueue=createWaveformTaskQueue({concurrency:4,timeoutMs:10000});
  const durations=new Map<string,Promise<number>>(),peaks=new Map<string,{promise:Promise<StandardAudioPeaks>;bytes:number}>();

@@ -2,10 +2,6 @@ import { domWorkScene } from './work-scene-dom.js';
 import { mirroredAttribute, mirroredTag, type MirrorNode, type MirrorPayload, type RelayedHits } from './work-runtime-protocol.js';
 import type { WorkScene, WorkSceneStyle } from './work-runtime.js';
 
-/**
- * Local copy of the runtime's tagged scene in a detached, inert document.
- * Element identity is kept across pushes so Studio may hold on to nodes.
- */
 export class SceneMirrorStore {
   readonly document: Document;
   private readonly elements = new Map<number, HTMLElement>();
@@ -27,7 +23,6 @@ export class SceneMirrorStore {
       this.nodes.set(element, node);
       next.set(node.id, element);
     }
-    // Rebuild ancestry in payload order; parents precede children.
     for (const element of next.values()) element.replaceChildren();
     this.document.documentElement?.remove();
     for (const node of payload.nodes) {
@@ -44,15 +39,11 @@ export class SceneMirrorStore {
   id(element: Element): number | undefined { return this.node(element) ? this.ids.get(element) : undefined; }
 }
 
-/** Studio's link to one runtime iframe as seen by scene queries. */
 export interface SceneFrameLink {
   readonly iframe: HTMLIFrameElement;
   readonly store: SceneMirrorStore;
-  /** The frame is the displayed buffer; candidates are not part of the scene. */
   visible: boolean;
-  /** Last relayed hit chains in host client coordinates. */
   hits?: { x: number; y: number; chains: RelayedHits };
-  /** Pointers pressed inside the frame and not yet released. */
   readonly pressed: Set<number>;
   capture(pointer: number, capture: boolean): void;
   toggle(id: number, name: string, force: boolean): void;
@@ -68,7 +59,6 @@ export function registerSceneFrame(link: SceneFrameLink): () => void {
   frames.set(link.iframe, link); mirrors.set(link.store.document, link);
   return () => { frames.delete(link.iframe); mirrors.delete(link.store.document); };
 }
-/** Call after a mirror push or a buffer swap. */
 export function notifySceneFrame(link: SceneFrameLink) { for (const listener of [...listeners]) listener(link); }
 
 function linkOf(element: Node): SceneFrameLink | undefined {
@@ -80,7 +70,6 @@ function visibleLinks(root: ParentNode): SceneFrameLink[] {
     return link?.visible && link.store.root && !iframe.closest('[inert]') ? [link] : [];
   });
 }
-/** Host client transform of the frame's logical viewport, as for same-origin viewport frames. */
 export function frameTransform(iframe: HTMLIFrameElement) {
   const bounds = iframe.getBoundingClientRect();
   return { x: bounds.x, y: bounds.y, sx: iframe.offsetWidth ? bounds.width / iframe.offsetWidth : 1, sy: iframe.offsetHeight ? bounds.height / iframe.offsetHeight : 1 };
@@ -130,7 +119,7 @@ export const isolatedWorkScene: WorkScene = {
     const link = visibleLinks(root)[0];
     if (capture) {
       if (link?.pressed.has(pointer)) link.capture(pointer, true);
-      else try { root.setPointerCapture(pointer); } catch { /* The pointer is no longer active. */ }
+      else try { root.setPointerCapture(pointer); } catch { }
     } else {
       link?.capture(pointer, false);
       if (root.hasPointerCapture?.(pointer)) root.releasePointerCapture(pointer);

@@ -61,7 +61,6 @@ function fixture(standard: boolean, animated = false, count = 4, withAudio = fal
   return { project, document, calls, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
 }
 
-
 function timelineOf(container: HTMLElement) { return container.querySelector<HTMLElement>('.studio-timeline-mode > fieldset .studio-timeline')!; }
 function toggleCurve(container: HTMLElement) { fireEvent.click(container.querySelector<HTMLButtonElement>('.studio-transport-curves')!); }
 function searchTimeline(timeline: HTMLElement, query: string) {
@@ -104,7 +103,6 @@ it('keeps the same ordered picture tracks and independent audio section across c
   const picture = timeline.querySelector('.studio-timeline-surfaces')!;
   const audio = timeline.querySelector('[data-pro-audio]')!;
   const pictureRows = [...picture.querySelectorAll('[data-timeline-instance]')].map(row => row.getAttribute('data-timeline-instance'));
-  // Groups start collapsed; the expanded state survives curve mode in both directions.
   const group = audio.querySelector<HTMLButtonElement>('[data-audio-owner] > button')!;
   expect(group.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(group);

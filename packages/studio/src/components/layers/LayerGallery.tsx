@@ -9,7 +9,6 @@ import type { InstanceNode } from "../../studio/instance-tree.js";
 import type { GalleryGroup, layerGalleryModel } from "../../studio/layer-gallery.js";
 import {PendingDeletionHint} from './PendingDeletionHint.js';
 
-/** Full-width sections express group membership without indenting the thumbnail grid. */
 export function LayerGallery({ tree, model, collapsed, onToggleGroup, included, selected, select, hiddenTimelineInstances, onTimelineDisplay, thumbnail, locked, operate, rename, pendingInstances,cameraId }: {
   pendingInstances?:ReadonlySet<string>;cameraId?:string;
   tree: InstanceNode;

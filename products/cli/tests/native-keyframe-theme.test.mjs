@@ -5,7 +5,6 @@ import {PNG} from 'pngjs';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {nativeFixture} from './native-harness.mjs';
 
-// Sample the painted diamond: the button's text color doesn't determine its fill.
 async function orangeFace(key) {
   const {data,width,height}=PNG.sync.read(await key.screenshot({scale:'css'})),colors=new Map();
   for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){

@@ -14,7 +14,6 @@ type FrameOptions<Parameters extends ParameterMap> = {
   failed: NonNullable<ViewportWindow['__mhFrameFailed']>;
 };
 
-/** Shared author viewport, with playback as its only operation. */
 export function createCompositionPlaybackFrame<Parameters extends ParameterMap>(options: FrameOptions<Parameters>) {
   const root = createRoot(options.root);
   const frames = createCompositionFrameScope();

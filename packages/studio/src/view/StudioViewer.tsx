@@ -17,9 +17,7 @@ import type { StandardViewSource, StudioViewSource } from './source.js';
 import { ViewerScene } from './Scene.js';
 
 export interface StudioViewerPosition {
-  /** Current target in project seconds. */
   time: number;
-  /** Last fully presented picture, if any. Can lag behind time during a seek. */
   completed?: number;
   duration: number;
   playing: boolean;
@@ -30,7 +28,6 @@ export interface StudioViewerProps {
   initialTime?: number;
   locale?: Locale;
   theme?: StudioTheme;
-  /** Pause and temporarily disable user playback controls. */
   disabled?: boolean;
   onPositionChange?(position: StudioViewerPosition): void;
   onError?(message: string): void;
@@ -38,7 +35,6 @@ export interface StudioViewerProps {
   style?: CSSProperties;
 }
 
-/** View-only: no ProjectSession, edit controls or write operations. */
 export function StudioViewer(props: StudioViewerProps) {
   const { source } = props;
   const [buildId, generation, revision] = source.kind === 'standard'

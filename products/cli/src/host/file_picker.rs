@@ -50,8 +50,6 @@ pub(crate) async fn pick(
             "A file picker is already open. Complete or cancel that selection first.",
         ))
     })?;
-    // AppKit requires the main thread. Own the helper's process tree so
-    // closing the session also ends any Linux fallback dialog it started.
     let executable = std::env::current_exe()?;
     let unavailable = || {
         picker.text(
@@ -115,14 +113,10 @@ pub(crate) async fn pick(
     Ok(selection)
 }
 
-// RFD returns None for both cancellation and failure. Capture its errors
-// inside the helper so an unavailable desktop does not look like a cancel.
 struct PickerLog(AtomicBool);
 static LOG: PickerLog = PickerLog(AtomicBool::new(false));
 impl log::Log for PickerLog {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        // Ignore portal connection errors: a successful fallback can still
-        // return None when the user cancels the dialog.
         metadata.level() == log::Level::Error
             && metadata.target() == "rfd::backend::xdg_desktop_portal"
     }
@@ -151,8 +145,6 @@ pub(crate) fn run() -> Result<()> {
             MainThreadMarker::new().context("Picker must run on the main thread")?,
         );
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-        // The request came from a browser click; ask for keyboard focus in
-        // addition to making the panel visible. Retain support for older macOS.
         if app.respondsToSelector(sel!(activate)) {
             app.activate();
         } else {

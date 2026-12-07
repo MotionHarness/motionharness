@@ -135,8 +135,6 @@ test('an accepted native mutation replays its exact task after identity changes 
     if (operation === 'media_identity') return { fingerprint: 'confirmed-media' };
     assert.equal(operation, 'timeline'); return { fingerprint: 'confirmed-timeline' };
   };
-  // Only the worker is substituted: exercise the real selection validation,
-  // normalized submission, durable receipt and acknowledgement paths.
   Bridge.prototype.submit = async function(...args) {
     const submitted = await originalSubmit.apply(this, args);
     await this.store.mutate(catalog => { catalog.jobs[submitted.taskId].phase = 'completed'; });
@@ -324,7 +322,6 @@ test('source render tasks survive selected-binding filters while foreign binding
   for (const filter of [{}, { bindingId: f.binding.id }]) { const status = await scoped('status', filter); assert.equal(status.activeTask.taskId, rendered.taskId); assert.equal((await scoped('task', { taskId: rendered.taskId })).taskId, rendered.taskId); }
   const foreign = await scoped('status', { bindingId: second.binding.id }); assert.equal(foreign.binding, null); assert.equal(foreign.activeTask, null);
 });
-
 
 test('OFX update freezes its path target and guards, then replays after the artifact becomes historical without host calls', async t => {
   const f = await fixture(t), originalResolve = OfxEntry.prototype.resolve, originalHost = ResolveAdapter.prototype.call;

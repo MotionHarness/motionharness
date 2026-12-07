@@ -109,7 +109,6 @@ test('saved-video preview reads the encoded file without opening a project', { t
     '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-map', '2:a',
     '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', '-threads', '1', video], f.env, f.root);
   const project = join(f.root, 'broken-project');
-  // Matroska retains the same streams but does not declare a container frame count.
   const uncounted = join(f.root, 'uncounted.mkv');
   await execute(process.env.MH_FFMPEG ?? 'ffmpeg', ['-v', 'error', '-nostdin', '-i', video,
     '-map', '0', '-c', 'copy', uncounted], f.env, f.root);
@@ -187,7 +186,6 @@ test('saved-video preview reads the encoded file without opening a project', { t
   assert.deepEqual(await readFile(receipt.frames[0].output), await readFile(receipt.frames[2].output));
   const sheet = PNG.sync.read(await readFile(receipt.contactSheet.output));
   assert.equal(sheet.width, 960); assert.equal(sheet.height, 784);
-  // The white label strip contains dark time text, above the decoded frame.
   let dark = 0;
   for (let y = 0; y < 32; y++) for (let x = 0; x < 120; x++) {
     const i = (y * sheet.width + x) * 4;

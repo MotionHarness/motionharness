@@ -120,7 +120,6 @@ pub fn read(entry: &Entry) -> Option<Record> {
     Some(record)
 }
 
-/// Publish complete files only. Both producers and the uploader use this rule.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| {

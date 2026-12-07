@@ -1,6 +1,4 @@
 import type { AssetInfo } from "../components/assets/types.js";
-/** Immutable originals make completed previews reusable. Limit browser-backed
- * decoding, and skip queued requests whose visible consumer disappeared. */
 export function createAssetPreviewLoader(
   read: (path: string, signal: AbortSignal) => Promise<AssetInfo>,
   route = "assets/info",

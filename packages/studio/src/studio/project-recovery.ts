@@ -3,8 +3,6 @@ import {projectFailure,responseError,StudioRequestError,type ProjectFailure} fro
 import type { ProjectSessionSnapshot } from './project-session.js';
 import {emitStudioTelemetry,telemetryId} from './ui-telemetry.js';
 
-/** Keep the project entry usable even while its directory is unavailable.
- * Losing a heartbeat cannot prove that a sleeping page has been closed. */
 export function retainProjectEntry(entry: string, options: { events: Window; fetch?: typeof fetch; available?(): void }) {
   const clientId = randomUuid();
   let closed = false;
@@ -14,7 +12,7 @@ export function retainProjectEntry(entry: string, options: { events: Window; fet
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId, released }),
         keepalive: released, signal: AbortSignal.timeout(10000) });
       if (!closed && !released && response.ok) options.available?.();
-    } catch { /* The next heartbeat or wake can observe the service returning. */ }
+    } catch { }
   };
   const retain = () => { if (!closed) void send(false); };
   const dispose = () => {
@@ -33,8 +31,6 @@ export function retainProjectEntry(entry: string, options: { events: Window; fet
   return dispose;
 }
 
-/** Product-owned recovery can locate a replacement session. Ordinary Studio
- * polling only reconnects the existing host and never retries a data write. */
 export type ProjectRecoveryState = ProjectFailure & {pending:boolean};
 
 export function createProjectRecovery(options: {
@@ -59,7 +55,7 @@ export function createProjectRecovery(options: {
   const notify = (next: typeof snapshot) => {
     if (closed) return;
     snapshot = Object.freeze(next);
-    for (const listener of listeners) try { listener(); } catch { /* Observers cannot cancel recovery. */ }
+    for (const listener of listeners) try { listener(); } catch { }
   };
   const reopen = (manual = true): Promise<void> => {
     if (closed) return Promise.reject(new Error('Project recovery is closed'));
@@ -69,7 +65,7 @@ export function createProjectRecovery(options: {
     const started=performance.now(),operation_id=telemetryId();report('studio.reopen_started',{operation_id});
     running = (async () => {
       let connected = false;
-      try { await options.project.reconnect(); connected = true; } catch { /* Resolve the project entry next. */ }
+      try { await options.project.reconnect(); connected = true; } catch { }
       if (closed) return;
       if (connected) waitingForHost = false;
       if (connected && !manual) {report('studio.reopen_completed',{operation_id,duration_ms:Math.round(performance.now()-started)});return;}
@@ -113,9 +109,6 @@ export function createProjectRecovery(options: {
   };
   for (const event of ['focus', 'online', 'pageshow']) options.events?.addEventListener(event, wake);
   options.events?.document.addEventListener('visibilitychange', wake);
-  // A failed open can exhaust retries during an outage shorter than the page
-  // heartbeat interval. Its next success must wake recovery even if that heartbeat
-  // never observed the outage. Source/draft errors do not replenish the budget.
   const releaseEntry = options.events ? retainProjectEntry(options.entry, { events: options.events, fetch: options.fetch,
     available: () => { if (waitingForHost) wake(); },
   }) : undefined;

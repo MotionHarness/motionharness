@@ -52,8 +52,6 @@ export function createTemplateAudio(options: {
   };
 }
 
-/** Injected into the template's own page: a shadow root keeps its styles out of
- * the template and the template's styles off the button. */
 const soundButtonStyle = `
 :host{all:initial}
 button{position:fixed;left:12px;bottom:12px;z-index:2147483647;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px 0 11px;

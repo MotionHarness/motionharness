@@ -1,7 +1,6 @@
 import { evaluateEasing } from './easing.js';
 import type { ParameterEasing } from './authoring-types.js';
 
-/** Input seconds are before this instance's remap; values are content seconds. */
 export interface TimeRemapKeyframe {
   readonly id: string;
   readonly time: number;
@@ -10,7 +9,6 @@ export interface TimeRemapKeyframe {
   readonly curveSlice?: TimeRemapCurveSlice;
 }
 export interface TimeRemap { readonly keyframes: readonly TimeRemapKeyframe[] }
-/** Exact easing subcurve, stored as deviation from the current endpoint chord. */
 export interface TimeRemapCurveSlice {
   readonly easing: ParameterEasing;
   readonly from: number;
@@ -37,7 +35,6 @@ export function evaluateTimeRemapSegment(left: TimeRemapKeyframe, right: TimeRem
   return left.value + (right.value - left.value) * progress + slice.scale * (original - a - (b - a) * progress);
 }
 
-/** Pure, seekable mapping. Outside the curve the nearest endpoint is held. */
 export function evaluateTimeRemap(time: number, remap?: TimeRemap): number {
   if (!Number.isFinite(time)) throw new Error('Time must be finite');
   if (!remap) return time;

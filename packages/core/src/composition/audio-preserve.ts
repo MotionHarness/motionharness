@@ -3,7 +3,6 @@ import {isComputedParameter,projectTimeIntervals,type CompositionDocument} from 
 import type {createAudioSourceClock} from './audio-source.js';
 import {canonicalStretchSegments,type StretchSegment} from './audio-stretch.js';
 
-/** Validate and plan deterministic, forward piecewise-constant pitch preservation. */
 export function planPreservedAudio(
   document:CompositionDocument,
   schema:CompositionSchema,
@@ -46,8 +45,6 @@ export function planPreservedAudio(
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i];if(b<=a||!active(a,b,.01))continue;
     if([a,a+(b-a)*.25,a+(b-a)*.5,a+(b-a)*.75].some(time=>source.parametersAt(time).loop))throw new Error('保持音高目前不支持循环素材；请使用随速度改变模式。');
-    // Endpoints can belong to the next media-control segment (hold/rate/offset).
-    // Fit the interior line, then keep exact endpoints only when continuous.
     const first=sourceTime(a+(b-a)*.25),last=sourceTime(a+(b-a)*.75);
     const fittedFrom=first-(last-first)/2,fittedTo=last+(last-first)/2;
     const left=sourceTime(a),right=sourceTime(b);

@@ -10,8 +10,6 @@ const configuration = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'
 const packageCommand = (name, script) => ['pnpm', '--filter', name, 'run', script];
 const node = path => ['node', path];
 
-/** Turbo owns cacheable tasks in one graph. Native, release, browser and
- * package-consumer checks remain sequential, after all artifact writers finish. */
 export function createPlan(command, args = [], config = configuration) {
   const members = config.members.map(path => JSON.parse(readFileSync(join(root, path, 'package.json'), 'utf8')));
   const shared = members.filter(pkg => pkg.name !== '@motionharness/cli');
@@ -34,6 +32,7 @@ export function createPlan(command, args = [], config = configuration) {
   const add = (id, argv) => serial.set(id, { id, argv });
   const native = () => add('build:native', packageCommand('@motionharness/cli', 'build:native'));
   const integration = command === 'test:integration' || command === 'check';
+  if (command === 'check') add('lint:comments', node('scripts/lint-no-comments.mjs'));
   if (command === 'build' || command === 'check') { for (const pkg of members.filter(pkg => hasTask(pkg, 'build'))) target(pkg, 'build'); native(); }
   if (command === 'typecheck' || command === 'check') {
     for (const pkg of members.filter(pkg => hasTask(pkg, 'typecheck'))) target(pkg, 'typecheck');

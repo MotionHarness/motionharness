@@ -1,4 +1,3 @@
-/** Optional local-product UI. The embeddable Studio never selects filesystem paths. */
 export { ProjectLaunchDialog } from './components/history/ProjectLaunchDialog.js';
 export { ProjectSavePanel } from './components/history/ProjectSavePanel.js';
 export { saveProjectFile } from './studio/project-download.js';

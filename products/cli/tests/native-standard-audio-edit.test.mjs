@@ -51,8 +51,6 @@ test('Standard audio writes authoritative config with undo and reference-specifi
  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
  await clip.click();assert.equal(await page.locator('[data-telemetry-id="timeline.standard.audio.lock"]').getAttribute('aria-pressed'),'true','reopening relocks audio');
  assert.deepEqual(errors,[]);
- // Retire the Studio lease explicitly; fast audio writes must not rely on
- // compilation delays letting a browser.close() lease expire before CLI pack.
  await page.goto('about:blank');await browser.close();
  await run('history','undo');assert.deepEqual((await disk()).audio,config.audio);
  const before=await state();
@@ -60,7 +58,6 @@ test('Standard audio writes authoritative config with undo and reference-specifi
  assert.equal(edited.generation,before.generation,'configuration-independent scenes reuse immutable build output');assert.deepEqual((await disk()).audio,edited.document.audio);assert.deepEqual(edited.document.audio[1],config.audio[1]);
  await run('history','undo');assert.deepEqual((await disk()).audio,config.audio);
  await run('history','redo');assert.deepEqual((await disk()).audio,edited.document.audio);
- // The public command uses the same config mutation, without introducing layers.
  await run('audio','config','--json',JSON.stringify({index:1,patch:{volume:-3}}));
  assert((await exportSamples('edited')).some(byte=>byte!==0),'the edited reference is audible at its new position');
  const requested=await mutate('audio/config',{operation:'delete',index:0});
@@ -69,7 +66,6 @@ test('Standard audio writes authoritative config with undo and reference-specifi
  assert.equal(requested.document.audio[0].muted,true);assert.equal(requested.document.audio[1].muted,true);assert.equal(requested.document.audio[1].referenceId,undefined);
  assert((await exportSamples('pending')).every(byte=>byte===0),'the same range exports silence while deletion is pending');
  await assert.rejects(()=>run('marker','complete','--json',JSON.stringify({completions:[{id:marker.id,requestVersion:marker.requestVersion}]})),/still exists/);
- // Marker removal is cancellation; it persists the original mute state in mh.json.
  await mutate('markers',{operation:'remove',ids:[marker.id]});assert.equal((await disk()).audio[0].muted,undefined);assert.equal((await disk()).audio[1].muted,true);
  await run('history','undo');assert.equal((await disk()).audio[0].muted,true);
  await run('history','redo');assert.equal((await disk()).audio[0].muted,undefined);
@@ -81,7 +77,6 @@ test('Standard audio writes authoritative config with undo and reference-specifi
  const archive=join(f.root,'pending.vmg');await run('pack',archive);const restored=join(f.root,'restored');await f.run('unpack',archive,restored);await f.run('open',restored);
  const reopened=(await f.run('inspect','--view','full','--project',restored)).document;assert.equal(reopened.audio[0].muted,true);assert.equal(reopened.timeMarkers[pendingMarker.id].intent.reference.id,identity);
  assert.deepEqual(JSON.parse(await readFile(join(restored,'mh.json'),'utf8')).audio,reopened.audio);
- // Removing the exact identity permits confirmation; other uses of the file survive.
  const cleaned=await disk();cleaned.audio=cleaned.audio.filter(track=>track.referenceId!==identity);await writeFile(join(directory,'mh.json'),JSON.stringify(cleaned));
  await f.until(async()=>{const current=await state();return current.sourceCurrent&&current.document.audio.length===1;},'cleaned configuration prepared');
  await run('marker','complete','--json',JSON.stringify({completions:[{id:pendingMarker.id,requestVersion:pendingMarker.requestVersion}]}));

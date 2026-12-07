@@ -24,8 +24,6 @@ function submit(f,directory,agent,session='sync-test'){
 }
 test('Studio repairs an unavailable Hook, reports its first run and preserves opt-out',{timeout:180000},async t=>{
  const f=await nativeFixture(t,'agent-sync');
- // Every write and status probe is confined to this fixture, including Codex
- // discovery. Never alter the real home or CODEX_HOME for integration tests.
  f.env.MH_SETTINGS_DIR=join(f.root,'settings');
  f.env.CODEX_HOME=join(f.root,'codex');f.env.CLAUDE_CONFIG_DIR=join(f.root,'claude');f.env.KIMI_CODE_HOME=join(f.root,'kimi');
  if(process.platform==='win32'){
@@ -115,7 +113,7 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   assert.equal((await hookStatus()).connection,'pending','a failed read is not a successful run');
   await writeFile(join(offline,'document.json'),'{}');
   assert.equal(await submit(f,offline,'codex'),'','an empty project still stays quiet');
-  await codex.getByText('Has run',{exact:true}).waitFor(); // updates without manual refresh or a receipt
+  await codex.getByText('Has run',{exact:true}).waitFor();
   await trigger.waitFor({state:'attached'});
   await manager.getByRole('region',{name:'Kimi Code',exact:true}).getByText('Configured',{exact:true}).waitFor();
   assert.match(await submit(f,project.directory,'codex'),/User request/);
@@ -140,7 +138,6 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   await manager.getByRole('button',{name:'Resume automatic sync for Claude Code',exact:true}).click();
   await manager.getByRole('region',{name:'Claude Code',exact:true}).getByText('Configured',{exact:true}).waitFor();
   assert.match(await context('claude-code'),/User request/);
-  // Direct setup from Studio merges a missing Hook into the existing config.
   await writeFile(join(f.env.KIMI_CODE_HOME,'config.toml'),"# retain this comment\nmodel = 'keep'\n");
   await manager.getByRole('button',{name:'Refresh sync status',exact:true}).click();
   await manager.getByRole('button',{name:'Set up Kimi Code',exact:true}).click();

@@ -9,8 +9,6 @@ inline bool executableFile(id value) {
     && [NSFileManager.defaultManager isExecutableFileAtPath:value];
 }
 
-// The installed npm wrapper resolves the current platform binary on every
-// invocation. A CLI upgrade can move that binary without stranding Resolve.
 inline NSArray<NSString*>* cliInvocation(NSDictionary* config) {
   NSDictionary* launcher = [config[@"cliLauncher"] isKindOfClass:NSDictionary.class] ? config[@"cliLauncher"] : @{};
   NSString* script = [launcher[@"script"] isKindOfClass:NSString.class] ? launcher[@"script"] : @"";

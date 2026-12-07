@@ -17,13 +17,10 @@
  [data-slot="marker-token"][data-bare]{height:auto;padding:0;gap:0;border-radius:3px;background:none;box-shadow:none}
  [data-slot="marker-chip"]{
   position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;height:16px;padding:0 5px;border-radius:var(--mh-ui-marker-radius-chip);
-  /* a glass tag with the type's light on two corners and the type colour in the number: the hue identifies, the area stays quiet */
   --lit:var(--tone);--lit-ring:.75px;background:rgb(var(--mh-ui-neutral) / .06);
   color:color-mix(in oklab,var(--tone) var(--mh-ui-marker-tint),var(--mh-ui-marker-ink));font:600 10.5px/1 var(--mh-ui-mono);letter-spacing:.02em;font-variant-numeric:tabular-nums;
   transition:box-shadow var(--mh-ui-marker-duration) var(--mh-ui-ease);
  }
- /* Colour shifts from one lit corner to the other. The mask alone controls the
-    fade, so the whole edge participates even when a label expands on hover. */
  [data-mh-ui-marker-edge]{
   --lit-edge:color-mix(in oklab,var(--lit) 74%,var(--mh-ui-marker-edge-ink));
  }
@@ -42,24 +39,17 @@
  [data-slot="marker-card"][data-save-state="saving"] [data-slot="marker-save-status"]{border-right-color:transparent;animation:mh-ui-marker-saving .8s linear infinite}
  [data-slot="marker-card"][data-save-state="error"] [data-slot="marker-save-status"]{color:var(--mh-ui-danger,#ed7770)}
  @keyframes mh-ui-marker-saving{to{transform:rotate(360deg)}}
- /* chosen, or being written: the orange ring */
  [data-slot="marker-token"]:not([data-bare]):is([data-state="selected"],[data-state="writing"]){box-shadow:inset 0 0 0 1px rgba(255,138,61,.95),0 0 0 3px rgba(255,106,26,.16),0 0 20px rgba(255,106,26,.32)}
  [data-slot="marker-token"][data-bare]:is([data-state="selected"],[data-state="writing"])>[data-slot="marker-chip"]{box-shadow:0 0 0 1.5px var(--mh-ui-background),0 0 0 3px var(--mh-ui-marker-accent),0 0 12px rgba(255,106,26,.55)}
 
- /* The mark: a small plate of the Studio's one glass, rounded, with the type colour on
-    two corners as light and in its number, held on a hairline leader over an anchor dot
-    that sits exactly on the place or moment. Hovering opens the plate itself to show
-    the note; on the picture it opens to both sides of the leader. */
  [data-slot="marker-card"]{--round:6px;position:absolute;left:0;bottom:0;pointer-events:none;interpolate-size:allow-keywords}
  [data-slot="marker-card-body"]{--lit:var(--mark);--lit-ring:1.5px;position:absolute;left:0;bottom:var(--tip-h);display:flex;align-items:flex-start;overflow:hidden;pointer-events:auto;
   color:var(--mh-ui-highlight);background:var(--mh-ui-glass-dense);border-radius:var(--round);
   width:var(--cell-w);height:var(--cell-h);transition:width .2s var(--mh-ui-ease),height .2s var(--mh-ui-ease),box-shadow var(--mh-ui-marker-duration) var(--mh-ui-ease)}
- /* an Agent's mark: a broken edge */
  [data-slot="marker-card"][data-agent] [data-slot="marker-card-body"]{outline:2px dashed var(--lit-edge);outline-offset:-2px}
  [data-slot="marker-card"][data-agent] [data-slot="marker-card-body"]::before{display:none}
  [data-slot="marker-card-body"]>b{position:relative;flex:none;display:grid;place-items:center;width:var(--cell-w);height:var(--cell-h);color:color-mix(in oklab,var(--mark) var(--mh-ui-marker-tint),var(--mh-ui-marker-ink));font:650 var(--num-size)/1 var(--mh-ui-mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
  [data-slot="marker-comment"]{flex:none;opacity:0;text-align:left;transition:opacity .16s ease}
- /* the leader: a hairline down from the plate to an anchor dot in the type colour */
  [data-slot="marker-tip"]{position:absolute;bottom:0;left:calc(var(--cell-w) / 2 - var(--tip-w) / 2);width:var(--tip-w);height:calc(var(--tip-h) + 1px)}
  [data-slot="marker-tip"]::before,[data-slot="marker-tip"]::after{content:"";position:absolute;left:50%}
  [data-slot="marker-tip"]::before{top:0;bottom:calc(var(--dot) / 2);width:1px;margin-left:-.5px;background:var(--mh-ui-thread)}
@@ -69,9 +59,6 @@
  [data-slot="marker-card"] [data-slot="marker-check"] path{stroke-width:1.6}
  [data-slot="marker-card"][data-size="canvas"]{--cell-w:24px;--cell-h:22px;--strip:0px;--tip-w:10px;--tip-h:9px;--dot:5px;--num-size:11px}
  [data-slot="marker-card"][data-size="canvas"][data-wide]{--cell-w:96px;--cell-h:32px;--tip-h:12px;--round:8px}
- /* On the picture the plate is centred on its leader and opens to both sides, as the
-    note a click opens does. Near an edge of the picture it slides inward (the room to
-    each edge comes from the marker), but never so far that it leaves its leader. */
  [data-slot="marker-card"][data-size="canvas"] [data-slot="marker-card-body"]{left:calc(var(--cell-w) / 2);text-shadow:var(--mh-ui-glass-text-shadow);
   --marker-plate-shadow:0 6px 16px light-dark(#24282e24,rgba(0,0,0,.4));box-shadow:var(--marker-plate-shadow);
   --slide:max(calc(50% - var(--room-l,9999px)),min(0px,calc(var(--room-r,9999px) - 50%)));
@@ -85,12 +72,10 @@
  [data-slot="marker-card"][data-size="lane"] [data-slot="marker-comment"]{max-width:240px;padding:0 7px 0 1px;line-height:13px;padding-top:var(--strip);font:500 9.5px/11px var(--mh-ui-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  [data-slot="marker-card"][data-size="lane"] [data-slot="marker-check"]{display:none}
  [data-slot="marker-card"][data-size="lane"][data-done] [data-slot="marker-card-body"]>b{opacity:.55}
- /* open on hover: the glass grows to fit the note */
  :is([data-marker-anchor="canvas"],[data-marker-anchor="lane"]):is(:hover,:focus-visible)>[data-slot="marker-card"]:has([data-slot="marker-comment"]) [data-slot="marker-card-body"]{width:auto;height:auto;min-height:var(--cell-h)}
  :is([data-marker-anchor="canvas"],[data-marker-anchor="lane"]):is(:hover,:focus-visible)>[data-slot="marker-card"] [data-slot="marker-comment"]{opacity:1;transition-delay:.06s}
  [data-marker-anchor="lane"]:is(:hover,:focus-visible){z-index:6}
  [data-marker-anchor="lane"]:is(:hover,:focus-visible)>[data-slot="marker-card"] [data-slot="marker-card-body"]{height:var(--cell-h)}
- /* A wider canvas card can also open on hover. */
  [data-slot="marker-card"][data-size="canvas"][data-wide] [data-slot="marker-card-body"]{width:var(--marker-plate-width,224px);max-width:min(calc(100cqw - 32px),calc(100vw - 32px))}
  [data-marker-anchor="canvas"]>[data-slot="marker-card"][data-size="canvas"][data-wide] [data-slot="marker-card-body"]{transition-property:width,height,box-shadow}
  [data-slot="marker-card"][data-size="canvas"][data-wide] [data-slot="marker-card-body"]>b{width:72px}
@@ -99,7 +84,6 @@
 
  [data-marker-anchor="canvas"]{position:absolute;width:24px;height:29px;transform:translate(-12px,-29px);padding:0;border:0;background:none;color:inherit;cursor:pointer;pointer-events:auto;outline:none;touch-action:none}
  [data-marker-anchor="canvas"]:is(:hover,:focus-visible){z-index:3}
- /* The orange selection glow sits outside the marker’s own colour. */
  [data-marker-anchor="canvas"]:is([aria-pressed="true"],[data-pending]) [data-slot="marker-card-body"]{box-shadow:0 0 16px rgba(255,106,26,.3),var(--marker-plate-shadow)}
  [data-marker-anchor="canvas"]:focus-visible [data-slot="marker-card-body"]{box-shadow:inset 0 0 0 1.5px var(--mh-ui-focus),0 0 0 3px rgba(255,138,61,.2)}
  [data-marker-anchor="canvas"][data-done]:not([aria-pressed="true"]) [data-slot="marker-card"]{opacity:.85}
@@ -117,7 +101,6 @@
  [data-marker-anchor="lane"][data-interval]>[data-slot="marker-card"]{left:-9px}
  [data-marker-anchor="lane"][aria-pressed="true"]{z-index:3;cursor:grab}
  [data-marker-anchor="lane"][aria-pressed="true"] [data-slot="marker-card-body"]{box-shadow:inset 0 0 0 1px var(--mh-ui-marker-accent)}
- /* the note being written glows in its own type colour, as it does in To Agent */
  [data-marker-anchor="lane"]:focus-visible [data-slot="marker-card-body"]{box-shadow:inset 0 0 0 1.2px var(--mh-ui-focus)}
  [data-marker-anchor="lane"]:not([data-dragging]):active>[data-slot="marker-card"]{transform:translateY(.7px) scale(.94)}
  [data-marker-anchor="lane"]:focus{outline:none;box-shadow:none}
@@ -163,9 +146,7 @@
   min-height:46px;padding:10px;overflow:hidden;transition:box-shadow .38s var(--mh-ui-ease);
  }
  [data-mh-ui-marker-note][data-tip-hidden]>[data-slot="marker-note-leader"]{display:none}
- /* its number is the mark itself, the same rounded glass plate with its type light on two corners */
  [data-slot="marker-note-number"]{--lit:var(--mark);--lit-ring:1px;position:relative;align-self:center;display:grid;place-items:center;min-width:24px;height:22px;padding:0 4px;border-radius:6px;background:rgb(var(--mh-ui-neutral) / .06);color:color-mix(in oklab,var(--mark) var(--mh-ui-marker-tint),var(--mh-ui-marker-ink));font:650 11px/1 var(--mh-ui-mono)}
- /* the leader and its anchor dot, on the picked place */
  [data-slot="marker-note-leader"]{position:absolute;left:calc(50% - var(--shift,0px));top:100%;width:0;height:var(--leader)}
  [data-slot="marker-note-leader"]::before{content:"";position:absolute;left:-.5px;top:0;bottom:2.5px;width:1px;background:var(--mh-ui-thread)}
  [data-slot="marker-note-leader"]::after{content:"";position:absolute;left:-2.5px;bottom:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 0 8px color-mix(in oklab,var(--mark) 70%,transparent)}

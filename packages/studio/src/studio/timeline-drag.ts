@@ -3,7 +3,6 @@ import {inStudioScope, useStudioScope} from './scope.js';
 
 type Context = {revision?: number; context?: string; disabled?: boolean};
 
-/** Only owns pointer delivery. Each editor keeps its own coordinates and math. */
 export function useTimelinePointerDrag(options: Context & {
   move(event: PointerEvent): void;
   end(event: PointerEvent): void;
@@ -39,7 +38,6 @@ export function useTimelinePointerDrag(options: Context & {
     };
     const end = (event: PointerEvent) => {
       if (event.pointerId !== pointer.current?.id) return;
-      // Detach before submitting: duplicate up/cancel events cannot finish twice.
       release(); latest.current.end(event);
     };
     const cancelled = (event: PointerEvent) => {
@@ -50,8 +48,6 @@ export function useTimelinePointerDrag(options: Context & {
       if (event.key !== 'Escape' || !inStudioScope(scope, event)) return;
       event.preventDefault(); event.stopPropagation(); cancel();
     };
-    // Capture loss and removal of the dragged element do not mean cancellation.
-    // Window listeners keep the final release coordinates in both cases.
     owner.addEventListener('pointermove', move, true);
     owner.addEventListener('pointerup', end, true);
     owner.addEventListener('pointercancel', cancelled, true);
@@ -70,7 +66,6 @@ export function useTimelinePointerDrag(options: Context & {
   return {start, capture, cancel};
 }
 
-/** A void callback waits for the next revision; commands can return the exact saved revision. */
 export type TimelineCommitResult = number | void;
 export function useTimelineDragCommit(options: Context & {
   revision: number;
@@ -90,12 +85,9 @@ export function useTimelineDragCommit(options: Context & {
   useLayoutEffect(() => {
     const saved = saving.current;
     if (!saved) return;
-    // A new editor context owns neither the old preview nor its completion.
     if (saved.context !== options.context || options.disabled) {
       saving.current = null; setPending(false); options.clear();
     } else {
-      // New document data must not be combined with the previous draft, even if
-      // the request Promise is still completing. Keep edits locked until then.
       if (saved.done) finish();
       else if (options.revision >= saved.revision) options.clear();
     }

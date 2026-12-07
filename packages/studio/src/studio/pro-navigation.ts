@@ -1,5 +1,4 @@
 export interface ProDestination { instanceId: string; parameter?: string; channel?: 'parameter' | 'time-remap'; effectId?: string; name?: string; focusText?: boolean }
-/** Reveal existing editor DOM. No source, document, keyframe or history writes. */
 export function revealProDestination(inspector: HTMLElement, target: ProDestination,focus=true) {
   const group=Array.from(inspector.querySelectorAll<HTMLElement>('[data-instance-id]')).find(el=>el.dataset.instanceId===target.instanceId);
   if(!group)return;

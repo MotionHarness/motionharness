@@ -8,19 +8,15 @@ import sys
 import uuid
 from pathlib import Path
 
-
 _translations = {}
-
 
 def tr(source):
     return _translations.get(source, source)
-
 
 class SelectionError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
-
 
 def command_environment(config):
     environment = dict(os.environ)
@@ -42,7 +38,6 @@ def command_environment(config):
         environment["MH_BRIDGE_DIR"] = bridge_directory
     environment["MH_UI_LOCALE"] = os.environ.get("MH_UI_LOCALE", config.get("locale", "zh-CN"))
     return environment
-
 
 def selected_target(application, management=False):
     if not application:
@@ -92,7 +87,6 @@ def selected_target(application, management=False):
         "projectId": project.GetUniqueId(), "mediaPoolItemId": media.GetUniqueId(),
         "sourceId": link["sourceId"], "artifactId": link["artifactId"]}}
 
-
 def resolve_application():
     application = globals().get("resolve")
     if application:
@@ -100,13 +94,11 @@ def resolve_application():
     try:
         import DaVinciResolveScript
     except ImportError:
-        # Installed SDK locations, as documented by the Resolve scripting API.
         sdk = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules"
         if sys.platform == "darwin" and sdk not in sys.path:
             sys.path.append(sdk)
         import DaVinciResolveScript
     return DaVinciResolveScript.scriptapp("Resolve")
-
 
 def main():
     config_path = Path(__HOTION_CONFIG_PATH_JSON__)
@@ -131,8 +123,6 @@ def main():
             pass
     if not status_path.is_absolute() or not status_path.is_file() or not os.access(status_path, os.X_OK):
         raise RuntimeError(tr("缺少 MotionHarness 状态窗口，请运行 mh bridge davinci install 修复组件。"))
-    # The shared helper resolves the installed CLI launcher. Checking the old
-    # platform-binary path here would incorrectly reject a completed npm upgrade.
     request = {}
     if isinstance(config.get("workspace"), str):
         request["workspace"] = config["workspace"]
@@ -158,7 +148,6 @@ def main():
     print(request["message"] if action == "error" else tr("正在打开 MotionHarness 工程…") if action == "edit" else
           tr("正在读取所选 MotionHarness 片段…") if action == "manage" else
           tr("正在提交 MotionHarness 请求，状态窗口将显示进度。"))
-
 
 if __name__ == "__main__":
     main()

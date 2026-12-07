@@ -12,18 +12,13 @@ export type PendingMarkerSave={phase:'saving'|'error';error?:string;retry():void
 type Entry={marker:ListedTimeMarker&NoteMarker;status:PendingMarkerSave;run():Promise<void>;work?:Promise<void>};
 type Prepared={key:string;controller:AbortController;work:Promise<MarkerAttachmentDraft|undefined>;claimed:boolean};
 
-// Annotation commits may advance the revision while another note is prepared.
-// Only a change to the actual picture invalidates its captured context.
 function pictureKey(state:State){
  const {revision,timeMarkers,markerTypes,markerSequence,...picture}=state.document as State['document']&{markerTypes?:unknown;markerSequence?:unknown};
  return JSON.stringify([state.buildId,picture]);
 }
 
-/** Draft capture overlaps typing. Submitted notes own their bytes and stable ID
- * until one atomic marker/attachment commit succeeds, including a lost receipt. */
 export function useMarkerNotes({state,draft,capture,command,track,enabled=true,captureFrames=true}:{
  state:State;draft?:PendingAnchor;capture:MarkerFrameCapture;enabled?:boolean;
- /** Off: notes carry no frame (review comments; the CLI captures one when it pulls them). */
  captureFrames?:boolean;
  command(body:Record<string,unknown>):Promise<unknown>;
  track?(work:Promise<void>):Promise<void>;
@@ -73,8 +68,6 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
   const region=marker.anchor?.width!==undefined;
   const hasSketch=Boolean(marker.sketch?.items.length);
   let frame=prepare(at);frame.claimed=true;
-  // The composer releases its object URLs as soon as Enter returns. Pending
-  // saves retain only immutable upload data, never those UI-owned URLs.
   const files=attachments.map(({reference,upload})=>({reference,upload}));
   const entry:Entry={marker:{...marker,stale:false,occurrences:[{start:marker.start,end:marker.end??marker.start}]},
    status:{phase:'saving',retry(){

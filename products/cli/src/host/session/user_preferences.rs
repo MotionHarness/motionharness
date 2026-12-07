@@ -1,7 +1,3 @@
-//! Studio appearance belongs to the person, not to a project or a browser:
-//! one file in the settings directory, shared by every project, Studio Home and
-//! the software update page. Language and keyboard shortcuts follow the
-//! person in the same file; an unset language means the browser's language.
 use crate::{host::files, platform};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -33,15 +29,12 @@ fn normalize(stored: &Value) -> Value {
     })
 }
 
-/// Action ids map to one chord each. Studio checks conflicts and reserved keys;
-/// the host only keeps the record small and well formed.
 fn valid_shortcuts(value: &Value) -> bool {
     let Some(map) = value.as_object() else { return false };
     let short = |text: &str| !text.is_empty() && text.len() <= 48 && text.bytes().all(|byte| byte.is_ascii_graphic());
     map.len() <= MAX_SHORTCUTS && map.iter().all(|(id, chord)| short(id) && chord.as_str().is_some_and(short))
 }
 
-/// Read on every use, so a change made in one tab reaches every project.
 pub(crate) fn read() -> Value {
     normalize(&directory().ok().and_then(|path| files::json(&path.join(RECORD)).ok()).unwrap_or(Value::Null))
 }
@@ -66,7 +59,6 @@ pub(crate) fn validate(input: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Validates first, then writes under the directory lock; returns the full record.
 pub(crate) fn update(input: &Value) -> Result<Value> {
     validate(input)?;
     let directory = directory()?;

@@ -38,7 +38,6 @@ it('keeps one centred ball until the first frame arrives, then reveals and finis
  expect(lastOpeningBallProps?.centered).toBe(true);
  expect(onDone).not.toHaveBeenCalled();
 
- // Normal without a presented first frame still waits behind the curtain.
  view.rerender(
   <StudioThemeProvider>
    <OpeningCurtain phase="normal" opening firstFrame={false} onDone={onDone}/>
@@ -46,7 +45,6 @@ it('keeps one centred ball until the first frame arrives, then reveals and finis
  );
  expect(curtain.getAttribute('data-state')).toBe('loading');
 
- // First frame arrives: curtain starts revealing while the same ball folds into To Agent.
  view.rerender(
   <StudioThemeProvider>
    <OpeningCurtain phase="normal" opening firstFrame onDone={onDone}/>
@@ -87,7 +85,6 @@ it('reveals stage-1 errors without completing, resets on retry, and cuts fade sh
  act(()=>{vi.advanceTimersByTime(1000);});
  expect(onDone).not.toHaveBeenCalled();
 
- // Retrying resumes loading cleanly on the same curtain instance.
  view.rerender(
   <div data-mh-studio="">
    <StudioThemeProvider>
@@ -97,7 +94,6 @@ it('reveals stage-1 errors without completing, resets on retry, and cuts fade sh
  );
  expect(curtain.getAttribute('data-state')).toBe('loading');
 
- // Once active and first frame arrives, a keypress skips the fade immediately.
  view.rerender(
   <div data-mh-studio="">
    <StudioThemeProvider>

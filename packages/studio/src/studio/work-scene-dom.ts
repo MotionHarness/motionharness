@@ -1,7 +1,6 @@
 import { viewportBounds, viewportContains, viewportElements, viewportHits, viewportParent, viewportPointerCapture } from '@motionharness/core/composition-surface';
 import type { WorkScene } from './work-runtime.js';
 
-/** Direct scene: the real same-origin viewport DOM. */
 export const domWorkScene: WorkScene = {
   elements: viewportElements,
   parent: viewportParent,
@@ -25,7 +24,6 @@ export const domWorkScene: WorkScene = {
   style: element => getComputedStyle(element),
   layout(element) {
     const html = element as HTMLElement, style = getComputedStyle(element);
-    // offsetWidth rounds fractional CSS sizes; use the border box for accurate anchor compensation.
     const box = (axis: 'width' | 'height') => {
       const base = Number.parseFloat(style[axis]); if (!Number.isFinite(base)) return axis === 'width' ? html.offsetWidth : html.offsetHeight;
       if (style.boxSizing === 'border-box') return base;

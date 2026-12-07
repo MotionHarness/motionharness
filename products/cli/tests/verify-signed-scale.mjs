@@ -6,8 +6,6 @@ import {chromium} from 'playwright-core';
 import {createVerifier} from './verification-harness.mjs';
 import {seekTime} from './native-verification-ui.mjs';
 
-// CSS scale(-1, 1) mirrors; scale(0, 1) collapses. These remain ordinary
-// renderable/persistable values even when pointer inversion is unavailable.
 const root=resolve(process.argv[2]);await mkdir(root,{recursive:true});
 const project=join(root,'project'),report={status:'running',steps:[],errors:[]};
 const {run,prepareProject,launch,stop,until}=createVerifier();

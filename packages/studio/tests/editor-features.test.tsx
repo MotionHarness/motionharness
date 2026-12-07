@@ -86,7 +86,6 @@ it('the host can omit project files, export, Checkpoints, assets, the Agent and 
   expect(within(bar).queryByRole('button', { name: '加入内测群' })).toBeNull();
   expect(screen.queryByRole('button', { name: '软件更新' })).toBeNull();
   expect(root.querySelector('.studio-agent-row')).toBeNull();
-  // Undo and redo stay.
   expect(has(root, 'toolbar.undo') && has(root, 'toolbar.redo')).toBe(true);
 
   await user.click(within(bar).getByRole('button', { name: '工程菜单' }));
@@ -98,7 +97,6 @@ it('the host can omit project files, export, Checkpoints, assets, the Agent and 
   await user.keyboard('{ArrowLeft}');
   expect(screen.queryByRole('menuitem', { name: /标记自动同步/ })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: '版本与历史' }));
-  // Edit history stays; Checkpoints and project files do not.
   await waitFor(() => expect(root.querySelector('.studio-unified-history')).not.toBeNull());
   for (const id of ['checkpoint.label', 'project.save-copy', 'components.history.project-history-panel.button.002']) expect(has(root, id), id).toBe(false);
   expect(calls).not.toContain('agent-sync');
@@ -117,11 +115,9 @@ it('keeps playback and speed controls active in Pro read-only mode and syncs seq
   expect(play.disabled).toBe(false);
   expect(rate.disabled).toBe(false);
   expect(rate.textContent).toBe('1×');
-  // Authoring controls stay absent when editing is disabled.
   expect(root.querySelector('[data-telemetry-id="components.timeline.timeline-transport.button.002"]')).toBeNull();
   expect(root.querySelector('[data-telemetry-id="components.timeline.timeline-transport.button.003"]')).toBeNull();
 
-  // Enabling sequential in PreviewSettingsMenu updates the transport button and localStorage.
   await user.click(screen.getByRole('button', { name: '预览设置' }));
   const seqItem = await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' });
   expect(seqItem.getAttribute('aria-checked')).toBe('false');
@@ -130,7 +126,6 @@ it('keeps playback and speed controls active in Pro read-only mode and syncs seq
   expect(rate.hasAttribute('data-active')).toBe(true);
   expect(localStorage.getItem(framePlaybackPreference)).toBe('true');
 
-  // Selecting 2x in transport exits sequential mode and unchecks it in PreviewSettingsMenu.
   await user.click(rate);
   expect(screen.queryByRole('radio', { name: '逐帧' })).toBeNull();
   await user.click(screen.getByRole('radio', { name: '2×' }));
@@ -141,7 +136,6 @@ it('keeps playback and speed controls active in Pro read-only mode and syncs seq
   expect((await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' })).getAttribute('aria-checked')).toBe('false');
   await user.keyboard('{Escape}');
 
-  // Play toggle works in read-only mode.
   await user.click(play);
   expect(play.hasAttribute('data-playing')).toBe(true);
   await user.click(play);

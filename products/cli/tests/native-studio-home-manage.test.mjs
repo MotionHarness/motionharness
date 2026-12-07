@@ -26,7 +26,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
     body: JSON.stringify(body),
   });
 
-  // Security guard: deleting an unregistered directory must fail.
   const outsideDir = join(fixture.root, 'outside-dir');
   await mkdir(outsideDir);
   const blockedDelete = await postApi('project/delete', { directory: outsideDir });
@@ -44,7 +43,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   const cards = page.locator('.home-project-tile');
   assert.equal(await cards.count(), 3);
 
-  // Filter by Pro / Standard and clear filters.
   await page.locator('[data-telemetry-id="studio.home.recent.filter.pro"]').click();
   assert.equal(await cards.count(), 1);
   assert.match(await cards.first().innerText(), /gamma-pro/);
@@ -52,14 +50,12 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   await page.locator('[data-telemetry-id="studio.home.recent.filter.standard"]').click();
   assert.equal(await cards.count(), 2);
 
-  // Search with no match -> empty state -> clear filters.
   const searchInput = page.locator('[data-telemetry-id="studio.home.recent.search"]');
   await searchInput.fill('nonexistent-xyz');
   await page.getByRole('heading', { name: '没有匹配的工程', exact: true }).waitFor();
   await page.locator('[data-telemetry-id="studio.home.recent.clear-filters"]').click();
   assert.equal(await cards.count(), 3);
 
-  // Pin alpha-standard and verify it stays first after reload.
   const alphaCard = cards.filter({ hasText: 'alpha-standard' });
   await alphaCard.locator('[data-telemetry-id="studio.home.recent.menu"]').click();
   await page.getByRole('menuitem', { name: '置顶工程', exact: true }).click();
@@ -68,7 +64,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   await page.getByRole('heading', { name: '最近工程', exact: true }).waitFor();
   assert.match(await cards.first().innerText(), /alpha-standard/);
 
-  // Rename alpha-standard via menu dialog and verify document.json updates on disk.
   await cards.first().locator('[data-telemetry-id="studio.home.recent.menu"]').click();
   await page.getByRole('menuitem', { name: '重命名…', exact: true }).click();
   const renameInput = page.locator('[data-telemetry-id="studio.home.recent.rename-input"]');
@@ -79,7 +74,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   const updatedDoc = JSON.parse(await readFile(join(alphaDir, 'document.json'), 'utf8'));
   assert.equal(updatedDoc.title, '品牌开场动画');
 
-  // Remove beta-standard from recent list (files must remain on disk).
   const betaCard = cards.filter({ hasText: 'beta-standard' });
   await betaCard.locator('[data-telemetry-id="studio.home.recent.menu"]').click();
   await page.getByRole('menuitem', { name: '从最近列表移除', exact: true }).click();
@@ -87,7 +81,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   assert.equal(await cards.count(), 2);
   await access(join(betaDir, 'mh.json'));
 
-  // Trash alpha-standard (has .git and active session): confirm warnings and verify moved to MH_TRASH_DIR.
   await cards.filter({ hasText: '品牌开场动画' }).locator('[data-telemetry-id="studio.home.recent.menu"]').click();
   await page.getByRole('menuitem', { name: '移至废纸篓…', exact: true }).click();
   await page.getByText('检测到工程目录包含 Git 仓库（.git）', { exact: false }).waitFor();
@@ -99,7 +92,6 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   const trashedNames = await readdir(fixture.env.MH_TRASH_DIR);
   assert.ok(trashedNames.some(name => name.startsWith('alpha-standard')));
 
-  // Batch management mode: reopen beta-standard, select both beta and gamma, batch trash them.
   await fixture.run('open', betaDir);
   await page.reload();
   await page.getByRole('heading', { name: '最近工程', exact: true }).waitFor();

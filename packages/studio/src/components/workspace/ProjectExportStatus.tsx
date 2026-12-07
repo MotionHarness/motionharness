@@ -1,8 +1,6 @@
 import {ProgressRail} from '@motionharness/ui/progress-rail';
 import {useStudioI18n} from '../../lib/i18n.js';
 
-/** Topbar feedback while an editable project (.vmg) is being packed. The size of the
- * archive is not known up front, so the bar is striped and indeterminate. */
 export function ProjectExportStatus({active}:{active:boolean}){
  const {text}=useStudioI18n();
  if(!active)return null;

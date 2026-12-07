@@ -64,7 +64,6 @@ fn history_handles_match_native_undo_redo_and_seek() {
     assert_eq!(sought["revision"], 5);
     assert_eq!(call(json!({"operation":"historyRead","handle":handle})).unwrap()["undoHistory"], json!({"undo":1,"redo":1}));
 
-    // A failed step leaves the history unchanged.
     let error = call(json!({"operation":"historyStep","handle":handle,"direction":"redo","document":original,"schema":schema})).unwrap_err();
     assert!(error.to_string().contains("Undo target changed"), "{error}");
     assert_eq!(call(json!({"operation":"historyRead","handle":handle})).unwrap()["undoHistory"], json!({"undo":1,"redo":1}));
@@ -107,7 +106,6 @@ fn undo_assets(before: &Value, after: &Value, schema: &Value) -> Vec<Value> {
 fn marker_completion_history_is_exposed() {
     let (schema, original) = fixture();
     let handle = call(json!({"operation":"historyCreate"})).unwrap();
-    // Not a marker-only change, so the native rule records nothing.
     let one = renamed(&original, "One");
     call(json!({"operation":"historyRecordMarkerCompletion","handle":handle,"before":original,"after":one,"schema":schema})).unwrap();
     assert_eq!(call(json!({"operation":"historyRead","handle":handle})).unwrap()["undoHistory"], json!({"undo":0,"redo":0}));
@@ -125,7 +123,6 @@ fn component_apply_matches_native_cases() {
             Ok(mut native) => {
                 normalize_numbers(&mut native);
                 let wasm = wasm.unwrap();
-                // Generated identities differ between calls; compare shape.
                 assert_eq!(wasm["revision"], native["revision"], "{case}");
                 assert_eq!(wasm["instances"].as_object().unwrap().len(), native["instances"].as_object().unwrap().len(), "{case}");
             }

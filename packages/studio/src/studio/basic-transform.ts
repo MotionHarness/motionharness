@@ -11,8 +11,6 @@ export function evaluatedBasicTransform(document:CompositionDocument,schema:Comp
  const bindings=basicBindings(document,schema,id);if(!bindings)throw new Error('This component has no independent basic transform');
  return basicTransformValue(evaluateInstanceValues(document.instances[id],schema,instanceLocalTime(document,schema,id,time)),bindings);
 }
-/** Canvas gestures operate on the visible pose. Persist only changed base axes;
- * the presentation offset captured at pointer-down must never become a key. */
 export function basicTransformEdits(instanceId:string,bindings:Partial<Record<BasicProperty,string>>,origin:BasicTransformValue,value:BasicTransformValue,time:number,offset:TransformOffset={}):CompositionOperation[]{
  return Object.entries(bindings).flatMap(([axis,parameter])=>{
   const next=value[axis as BasicProperty],previous=origin[axis as BasicProperty];
@@ -22,7 +20,6 @@ export function basicTransformEdits(instanceId:string,bindings:Partial<Record<Ba
  });
 }
 
-/** Resize the explicitly authored box; scaling remains a separate pair of tracks. */
 export function basicSizeEdits(document:CompositionDocument,schema:CompositionSchema,id:string,parameter:string,value:unknown,time:number):CompositionOperation[]{
  const bindings=basicBindings(document,schema,id),axis=schema.components[document.instances[id].componentId].parameters[parameter].basicProperty;
  if(!bindings||!['width','height'].includes(axis??'')||typeof value!=='number')return [{type:'edit',instanceId:id,parameter,value:value as import('@motionharness/sdk').EditableValue,time}];
@@ -32,7 +29,6 @@ export function basicSizeEdits(document:CompositionDocument,schema:CompositionSc
  return basicTransformEdits(id,bindings,origin,next,time);
 }
 
-/** Resolve the editable companion once for both linked edits and resets. */
 function scaleCompanion(document:CompositionDocument,schema:CompositionSchema,id:string,parameter:string){
  const instance=document.instances[id],component=schema.components[instance.componentId];
  const axis=component.parameters[parameter].basicProperty;
@@ -42,7 +38,6 @@ function scaleCompanion(document:CompositionDocument,schema:CompositionSchema,id
  return companion;
 }
 
-/** Linked scale edits share one batch/undo and use the evaluated ratio at the playhead. */
 export function basicParameterEdits(document:CompositionDocument,schema:CompositionSchema,id:string,parameter:string,value:unknown,time:number,scaleLinked=false):CompositionOperation[]{
  const edits=basicSizeEdits(document,schema,id,parameter,value,time);
  const companion=scaleLinked&&typeof value==='number'?scaleCompanion(document,schema,id,parameter):undefined;
@@ -56,7 +51,6 @@ export function basicParameterEdits(document:CompositionDocument,schema:Composit
  return [...edits,{type:'edit',instanceId:id,parameter:companion,value:other*value/origin,time}];
 }
 
-/** Reset linked axes to each channel's source default in a single reset operation. */
 export function basicParameterResetTargets(document:CompositionDocument,schema:CompositionSchema,id:string,parameter:string,scaleLinked=false){
  const targets=[{instanceId:id,parameter}];
  const companion=scaleLinked?scaleCompanion(document,schema,id,parameter):undefined;

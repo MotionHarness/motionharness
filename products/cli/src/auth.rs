@@ -1,4 +1,3 @@
-//! Account commands are independent of project sessions, Node and the local daemon.
 use anyhow::{bail, ensure, Context, Result};
 use clap::ArgMatches;
 use fs2::FileExt;
@@ -22,7 +21,6 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-// Persisted deadlines have second precision; round up to respect the minimum interval.
 fn after_interval(interval: u64) -> u64 {
     now().saturating_add(interval).saturating_add(1)
 }
@@ -599,8 +597,6 @@ fn wait(api: &Api, once: bool) -> Result<serde_json::Value> {
                 std::thread::sleep(Duration::from_secs(delay));
                 continue;
             }
-            // Keep the lock through the bounded request and credential persistence.
-            // A second waiter must not cancel an issuance whose reply is still in flight.
             pending.next_poll_at = after_interval(pending.interval);
             files.write(&files.pending, &pending)?;
             (files, pending)
@@ -647,8 +643,6 @@ fn wait(api: &Api, once: bool) -> Result<serde_json::Value> {
                     }
                     "authorization_pending" => {}
                     "invalid_grant" | "expired_token" => {
-                        // Issuance is single-use. If its reply was lost, revoke the orphan
-                        // with the retained private device code before forgetting the flow.
                         cancel(api, &pending)?;
                         files.remove(&files.pending)?;
                         return Err(e);
@@ -715,7 +709,6 @@ pub(crate) fn configured_server(server: Option<String>) -> Result<Url> {
     ensure!(!server.is_empty(), "No account server is configured. Pass --server <HTTPS origin> or set MH_API_BASE_URL.");
     origin(&server)
 }
-/// The saved hub-scope bearer token for this server, as written by `mh auth login`.
 pub(crate) fn saved_token(server: &Url) -> Result<String> {
     let files = Files::open(server)?;
     match files.saved()? {
@@ -740,7 +733,6 @@ pub fn command(command: &str, matches: &ArgMatches) -> Result<()> {
     crate::cli::output(&value)
 }
 
-/// Studio uses the same credential files, cadence and device authorization as the CLI.
 pub(crate) fn studio_account(action: &str) -> Result<serde_json::Value> {
     let api = Api::new(configured_server(None)?);
     match action {

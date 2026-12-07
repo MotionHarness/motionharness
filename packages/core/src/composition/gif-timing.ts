@@ -1,5 +1,3 @@
-/** GIF89a delays are integer hundredths of a second. Parsing timing separately
- * avoids browser playback-delay heuristics changing the authored timeline. */
 export interface GifTiming {
   width: number;
   height: number;

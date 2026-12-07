@@ -45,16 +45,11 @@ export const compositionMutations = Object.freeze({
   list: editCompositionList,
 });
 type MutationMap = typeof compositionMutations;
-// Distribute over discriminated requests so scale keeps required anchor/factor
-// while move retains delta, rather than collapsing to only their shared fields.
 type WithoutRevision<T> = T extends unknown ? Omit<T, 'expectedRevision'> : never;
 export type CompositionOperation = { [K in keyof MutationMap]: { type: K } & WithoutRevision<Parameters<MutationMap[K]>[2]> }[keyof MutationMap];
-/** The shared kernel decides between immediate removal and a pending source edit. */
 export function deleteCompositionInstances(document:CompositionDocument,schema:CompositionSchema,request:{expectedRevision:number;instanceIds:readonly string[]}):CompositionDocument {
   return kernelEdit('instances/delete',document,schema,request);
 }
-/** No persistence or author callback occurs here. The host validates the complete
- * candidate through Runtime, then publishes it once under the same write lock. */
 export function applyCompositionBatch(document: CompositionDocument, schema: CompositionSchema, request: {
   expectedRevision: number; operations: readonly CompositionOperation[];
 }): CompositionDocument {

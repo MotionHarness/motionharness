@@ -76,7 +76,7 @@ jobs:
             if (result.error) throw result.error;
             if (result.status !== 0) process.exit(result.status ?? 1);
           }
-          if (plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root')) {
+          if (plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root' || command.id === 'lint:comments')) {
             const prefix = resolve('.tmp/contribution-checks/tools');
             run('npm', ['install', '--global', '--ignore-scripts', '--prefix', prefix, 'pnpm@10.33.0']);
             const bin = resolve(prefix, 'bin');
@@ -120,7 +120,7 @@ jobs:
           import { spawnSync } from 'node:child_process';
           import { readFileSync } from 'node:fs';
           const plan = JSON.parse(readFileSync('.tmp/contribution-checks/plan.json', 'utf8'));
-          const packages = plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root');
+          const packages = plan.selectedPackages.length || plan.commands.some(command => command.id === 'test:root' || command.id === 'lint:comments');
           const args = ['--base', process.env.CONTRIBUTION_BASE || '', '--head', process.env.CONTRIBUTION_HEAD];
           const result = spawnSync(packages ? 'pnpm' : process.execPath, [packages ? 'check:pr' : 'scripts/check-contribution.mjs', ...args], { stdio: 'inherit' });
           if (result.error) throw result.error;

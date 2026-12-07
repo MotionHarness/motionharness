@@ -7,10 +7,6 @@ import {MARKER_COLORS,markerTone} from './MarkerToken.js';
 
 const stagger=(index:number):CSSProperties=>({'--stagger-i':index} as CSSProperties);
 
-/** Marker tag colour picker:
- * - When `number` is provided (To Agent / sketch dock), the numbered tag itself (`01`) is
- *   the interactive trigger, opening a capsule of coloured `01` tags + custom colour wheel.
- * - Otherwise (canvas PointNote), folds to a single current-colour square SwatchGroup. */
 export function MarkerTypePicker({color,types,disabled,onChange,telemetry,number}:{
  color:string;types:Record<string,string>;disabled?:boolean;onChange(color:string):void;telemetry:string;number?:number;
 }){

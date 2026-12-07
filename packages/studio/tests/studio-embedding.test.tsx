@@ -151,7 +151,6 @@ it.each([false, true])('deletes a timeline selection before and during marker ho
   act(() => ref.current!.dispatch({ type: 'select', markers: [{ id: 'third' }, { id: 'fourth' }] }));
   timeline.focus();
   fireEvent.pointerEnter(view.container.querySelector('.studio-time-marker[data-time-marker-id="third"]')!);
-  // Hovering opens the marker's own card; no information popover takes over.
   expect(view.container.querySelector('[aria-label="AI marker information"]')).toBeNull();
   expect(document.activeElement).toBe(timeline);
   fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });

@@ -13,9 +13,6 @@ function isExecutableFile(path, platform) {
   }
 }
 
-/** Resolve the same installed Chrome/Chromium for all browser checks.
- * Explicit overrides must be valid; never silently launch a different browser.
- * Options keep discovery tests independent of the host's installed browsers. */
 export function findBrowserExecutable({
   env = process.env, platform = process.platform, home = homedir(),
   isExecutable = path => isExecutableFile(path, platform),

@@ -46,7 +46,6 @@ it('protects an uncommitted render when the following resource request fails', a
   const make = (name: string) => ({ document: { revision: 1, assets: [name] }, schema, buildId: 'b', generation: '1', draft: false, time: 0, pixelRatio: 1, source: { assets: [], assetUrl: () => '' } });
   const a = make('a'); bridge.update(a);
   await vi.waitFor(() => expect(runtime.render).toHaveBeenCalledOnce());
-  // No layout-effect acknowledgement: React has not committed A yet.
   runtime.prepare.mockRejectedValueOnce(new Error('B failed')); bridge.update(make('b'));
   await vi.waitFor(() => expect(host.__mhFrameFailed).toHaveBeenCalled());
   expect(runtime.retain.mock.calls.at(-1)![0]).toContain('a');

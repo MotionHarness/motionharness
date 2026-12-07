@@ -2,8 +2,6 @@ import { chmod } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-// mkdtemp's Unix 0700 contract does not set a Windows DACL. Credentials and
-// telemetry fixtures must create genuinely private storage on both platforms.
 export async function privateTestDirectory(path) {
   if (process.platform !== 'win32') { await chmod(path, 0o700); return; }
   const { PSModulePath, ...env } = process.env;

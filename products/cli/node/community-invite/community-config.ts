@@ -1,9 +1,3 @@
-/**
- * Shared community remote-config contract (schemaVersion 1). Pure module with
- * no browser or server dependencies so Studio and external config publishers
- * validate configs with the exact same rules. Keep this module free of imports
- * so standalone tooling can transpile it directly with esbuild.
- */
 export interface CommunityQr{
  imagePath:string;
  expiresAt:string|null;
@@ -24,7 +18,6 @@ const RFC3339=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
 export function isCommunityImagePath(value:unknown):value is string{
  return typeof value==='string'&&IMAGE_PATH.test(value);
 }
-/** RFC 3339 timestamp with an explicit timezone offset; rejects naive dates. */
 export function isCommunityTimestamp(value:unknown):value is string{
  if(typeof value!=='string'||!RFC3339.test(value))return false;
  const year=Number(value.slice(0,4)),month=Number(value.slice(5,7)),day=Number(value.slice(8,10));
@@ -69,7 +62,6 @@ export function validateCommunityConfig(input:unknown):CommunityConfigValidation
  const qqRaw=(qq as Record<string,unknown>).qr;
  const qqQr=qqRaw===null?null:validateQr(qqRaw,'qq.qr');
  if(qqQr!==null&&'error'in qqQr)return{ok:false,error:qqQr.error};
- // Also read configs saved during the QQ layout transition.
  const international=root.international;
  if(international!==undefined&&(typeof international!=='object'||international===null||Array.isArray(international)))
   return{ok:false,error:'international must be an object'};
@@ -92,18 +84,15 @@ export function validateCommunityConfig(input:unknown):CommunityConfigValidation
   qq:{groupNumber,qr:qqQr},...(discord?{discord}:{}),
  }};
 }
-/** Wall-clock expiry: `now >= expiresAt` means expired. `null` never expires. */
 export function isCommunityQrExpired(qr:CommunityQr,now:number):boolean{
  return qr.expiresAt!==null&&now>=Date.parse(qr.expiresAt);
 }
-/** Earliest upcoming expiry across both groups (epoch ms), or null. Used to schedule re-checks. */
 export function nextCommunityExpiry(config:CommunityConfig,now:number):number|null{
  const times=[config.wechat.qr,config.qq.qr,config.discord?.qr??null]
   .map(qr=>qr?.expiresAt===null||qr===null?null:Date.parse(qr.expiresAt))
   .filter((time):time is number=>time!==null&&time>now);
  return times.length===0?null:Math.min(...times);
 }
-/** Resolve a config-relative image path against the config service URL. */
 export function communityImageUrl(configUrl:string,qr:CommunityQr):string{
  return new URL(qr.imagePath,configUrl).toString();
 }

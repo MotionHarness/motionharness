@@ -15,8 +15,6 @@ export function localHome(page?:'community'|'publish'|'tutorial') {
 }
 export function hubEnabled() {return document.querySelector<HTMLMetaElement>('meta[name="mh-hub"]')?.content==='enabled';}
 export function isDemo() {return Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));}
-// The reserved tab is about:blank until the workspace URL arrives: no requests, just the
-// project-entry card's look (Studio palette, the symbol, an orange sweep).
 const placeholderStyle = `
 :root{color-scheme:light dark;--bg:light-dark(#f3f3f2,#121315);--card:light-dark(#fff,#1d1e21);--ink:light-dark(#24262a,#e8e8e6);
  --muted:light-dark(#555a61,#a5a6aa);--line:light-dark(rgb(30 34 40 / .13),rgba(255,255,255,.075));--orange:light-dark(#e8621d,#ff6a1a)}
@@ -63,10 +61,10 @@ function reserveWorkspaceTab(label: string) {
   try {
     const popup = window.open('about:blank', '_blank');
     if (popup && !popup.closed) {
-      try { paintWorkspacePlaceholder(popup.document, label); } catch {/* Ignore cross-context access errors. */}
+      try { paintWorkspacePlaceholder(popup.document, label); } catch {}
       return popup;
     }
-  } catch {/* Fallback to current tab navigation. */}
+  } catch {}
   return null;
 }
 
@@ -92,7 +90,7 @@ function createHomeWorkspaceLauncher(
       if (url.origin !== location.origin || url.username || url.password || url.pathname !== new URL(home).pathname)
         throw new Error(en ? invalidMessage[1] : invalidMessage[0]);
       if (popup && !popup.closed) {
-        try { popup.opener = null; } catch {/* Ignore readonly opener. */}
+        try { popup.opener = null; } catch {}
         popup.location.replace(url.href);
         popup.focus();
       } else {
@@ -140,7 +138,7 @@ export function ProjectHomeActions({prepare,navigate}:{
       const raw=sessionStorage.getItem('mh-studio-template-created');
       const value=raw ? JSON.parse(raw) : null;
       if(value?.path===location.pathname && typeof value.instructions==='string')return value.instructions as string;
-    } catch {/* Optional tab state. */}
+    } catch {}
     return '';
   });
   const run=async(work:()=>Promise<void> | void)=>{

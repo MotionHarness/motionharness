@@ -97,12 +97,11 @@ test('optional bridge installation is isolated, repairable and preserves user mo
   await writeFile(catalogPath, JSON.stringify({...activeCatalog,jobs:{}}));
   const repairedConnection = run('bridge','davinci','doctor','--json',JSON.stringify({repairConnection:true}));
   assert.equal(repairedConnection.repaired, true);
-  assert.equal(repairedConnection.connected, false); // refreshed launcher is not a live Resolve connection
+  assert.equal(repairedConnection.connected, false);
   assert.equal(repairedConnection.restartResolveRequired, false);
   assert.equal(await readFile(join(workspace,'source-preserved.txt'),'utf8'),'editable source');
   const script=join(root,'scripts','编辑工程.py'),contents=await readFile(script,'utf8');assert(contents.includes('"edit"'));assert(!contents.includes('__HOTION_'));
   const nativeConfig=JSON.parse(await readFile(join(root,'native-entry.json'),'utf8'));assert.equal((await stat(nativeConfig.statusExecutable)).mode&0o777,0o755);
-  // Missing menus can be repaired from the verified pinned package offline.
   await rm(script);
   const offline=spawnSync(binary,['bridge','davinci','install'],{env:{...env,PATH:'/usr/bin:/bin:/usr/sbin:/sbin'},encoding:'utf8',timeout:15000});
   assert.equal(offline.status,0,offline.stderr);assert.equal(await readFile(script,'utf8'),contents);
@@ -191,8 +190,6 @@ test('interrupted native publication retains its lease and repairs before activa
     const directory=join(root,name),manifest=await completePackageFixture(directory,name);
     if(hold){
       const path=join(directory,'dist/runner.mjs');
-      // Intercept only this disposable package's successful install reply. The
-      // real installer has published its files, but the CLI has not activated.
       const prelude=`import{writeFileSync as fixtureWrite}from'node:fs';
 const fixtureOutput=process.stdout.write.bind(process.stdout);process.stdout.write=(bytes,...args)=>{let value;try{value=JSON.parse(String(bytes))}catch{}if(value?.ok&&value.result?.entry){fixtureWrite(process.env.MH_TEST_INSTALL_MARKER,JSON.stringify({node:process.pid,guard:process.ppid}));setInterval(()=>{},1000);return true;}return fixtureOutput(bytes,...args);};\n`;
       const bytes=prelude+await readFile(path,'utf8');await writeFile(path,bytes);

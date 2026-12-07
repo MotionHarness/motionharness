@@ -6,12 +6,10 @@
 
 namespace hotion {
 
-// Keep a source-path hint in a separate namespace from persisted binding IDs.
 inline std::string ofxSourceIdentity(const std::string& path) { return "ofx-source:" + path; }
 
 inline std::string ofxReviewIdentity(const std::string& instance) { return "selected-review:" + instance; }
 
-// Used only to coalesce local status windows, never as an authentication token.
 inline std::string statusIdentity(const std::string& action, const std::string& workspace,
                                   const std::string& binding) {
   const auto value = action + "\n" + workspace + "\n" + binding;
@@ -22,4 +20,4 @@ inline std::string statusIdentity(const std::string& action, const std::string& 
   return text.str();
 }
 
-}  // namespace hotion
+}

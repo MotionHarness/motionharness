@@ -169,7 +169,6 @@ export function CompositionTimeline({
   selectedMarkers?:TimelineSelection['markers'];beginMarquee?():void;
   operation?(op: TimelineOperation): void;
   locked?: boolean;
-  /** Seeking, panning and zooming. Defaults to `locked`; a read-only Studio keeps navigation. */
   navigationLocked?: boolean;
 }) {
   const { text } = useStudioI18n();
@@ -236,8 +235,6 @@ export function CompositionTimeline({
   const commitPending = keyCommit.pending;
   const selectedKeySignature=selectedKeys?.length?JSON.stringify(selectedKeys):'';
   const followedSelection=useRef<{selectedKeySignature:string;time:number}>(undefined);
-  // Reconnecting an Activity restores its viewport. Only subsequent selection
-  // or playhead changes should navigate away from that remembered position.
   useLayoutEffect(()=>{if(followedSelection.current)followedSelection.current={selectedKeySignature,time};},[]);
   useLayoutEffect(()=>{
     const previous=followedSelection.current;
@@ -247,8 +244,6 @@ export function CompositionTimeline({
     const pixel=timelineTimeToPixel(current,time),margin=Math.min(24,current.width/2);
     if(pixel<0)operation({type:'scroll',delta:pixel-margin});
     else if(pixel>current.width)operation({type:'scroll',delta:pixel-current.width+margin});
-    // A pointer click seeks on release, after selection can open the curve pane.
-    // Follow that playhead update too; changing scroll alone stays free.
   },[playing,selectedKeySignature,current.width,time]);
   useLayoutEffect(() => {
     const element = ruler.current;
@@ -391,8 +386,6 @@ export function CompositionTimeline({
     return new Set([...siblings.values()].filter(group=>group.length>1).flat());
   },[rows,owners,document.instances]);
   reorderLayoutRef.current = { rows, offsets: virtualRows.offsets, movableInstances };
-  // Rows depend on display state. All gestures use one port updated only after
-  // commit, so time-only renders refresh commands without repainting controls.
   const keyPointer = useTimelinePointerDrag({revision:document.revision,context:contextKey,disabled:locked||labelsOnly||!active,
     cancel:clear,
     move(event) {
@@ -412,7 +405,6 @@ export function CompositionTimeline({
       if (!active) return;
       drag.current = null;
       if (Math.abs(event.clientX - active.startX) > 1) {
-        // Use release coordinates too: a fast drag may have no final move event.
         const delta = dragDelta(active, event.clientX, event.altKey);
         setGhost({ id: active.id, time: active.original + delta, delta, ids: active.keys.map(key => key.keyframeId) });
         setLayerError('');
@@ -535,8 +527,6 @@ export function CompositionTimeline({
         if(!row.property)markerRows.set(row.instanceId,{y,height:19*scale});
         if(y>box.y+box.height||y+height<box.y)return;
         if(!row.property){const range=shownRanges.get(row.instanceId);if(range){for(const interval of range.intervals??[range]){const bounds=timelineRangeBounds(current,rulerRect,interval.start,interval.end,y+6*scale,34*scale);if(bounds)items.push({kind:'instance',id:row.instanceId,bounds});}}}
-        // Existing property-track marquee continues to select keys. Summary
-        // glyphs keep their own click/drag behavior rather than selecting twice.
         if(row.property||!selectMarquee)for(const marker of row.markers){const pixel=timelineTimeToPixel(current,marker.time);if(pixel<0||pixel>current.width)continue;items.push({kind:'key',keys:marker.members,bounds:{x:rulerRect.left+pixel*rulerRect.width/current.width-6*scale,y:y+height/2-6*scale,width:12*scale,height:12*scale}});}
       });
       if(aiMarkers?.showTimeline!==false){
@@ -549,11 +539,9 @@ export function CompositionTimeline({
   });
   const displayedInstances=marquee.preview?.instances??selectedInstances;
   const displayedKeys=marquee.preview?new Set(marquee.preview.keys.map(key=>key.keyframeId)):selectedKeyIds;
-  // Sounds show their keyframes on their own clips, as layers show theirs on their bars.
   const audioKeyRows=useMemo(()=>new Map(audioResources&&!labelsOnly?timelineRows(shownAnimation,schema,new Set(),[],shownAnimation.layerOrder).filter(row=>row.audio&&!row.property&&row.markers.length).map(row=>[row.instanceId,row]):[]),[shownAnimation,schema,audioResources,labelsOnly]);
   const renderAudioKeys=(id:string,within?:readonly {start:number;end:number}[])=>{const row=audioKeyRows.get(id);return row?<TimelineKeyMarkers row={row} ports={rowPorts} geometry={geometry} ghost={ghost} selectedKeys={displayedKeys} within={within}
     disabled={locked||curveMode||timing.pending||timing.active||Boolean(previewDocument)} range={shownRanges.get(id)}
-    // A clip move previews against the original keys; shift them with it, as layer bars do.
     timeShift={rangeMove?.instances.has(id)?rangeMove.delta:0}/>:null;};
   return (
     <TimelineSelectionPreview.Provider value={marquee.preview}><PlayheadPosition.Provider value={timelineTimeToPixel(current,time)}><section

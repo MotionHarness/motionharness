@@ -55,10 +55,8 @@ for(const type of ['standard','pro'])test(`${type}: motion blur preserves straig
  assert.equal(Array.from({length:12},(_,i)=>pixel(single,54+i,60)).filter(p=>p[3]>0&&p[3]<255).length,0);
  await render(f,p,'later.png',{...request,start:.75});
  const again=await readFile(await render(f,p,'again.png',request));assert.deepEqual(PNG.sync.read(again).data,image.data,'Backward seeking must be deterministic');
- // The shutter at .25 must still extend to both sides of the selected frame.
  const matching=await preview(f,p,{format:'mov',start:0,duration:.5,alpha:'straight',motionBlur:blur},{kind:'frame',time:.25});
  assert.deepEqual(PNG.sync.read(matching).data,image.data,'Preview must use the final native alpha-weighted pipeline');
- // A cut exactly outside the selected range must never bleed into its first frame.
  const bounded=PNG.sync.read(await preview(f,p,{format:'mov',start:.5,duration:.25,alpha:'straight',motionBlur:{shutterAngle:360,samples:8}},{kind:'frame',time:.5}));
  assert.deepEqual(pixel(bounded,140,60),[0,0,255,255]);
  const clip=await preview(f,p,{format:'mp4',start:.5,duration:.1001,fps:30000/1001,motionBlur:blur},{kind:'clip',time:.5});
@@ -78,7 +76,6 @@ test('blurred exports validate options, cancel cleanly and keep PNG independent 
  const p=await project(f,'standard');
  await render(f,p,'independent.png',{start:.25,alpha:'straight',motionBlur:blur});
  for(const motionBlur of [{samples:1,shutterAngle:180},{samples:8.5,shutterAngle:180},{samples:8,shutterAngle:361}])await assert.rejects(render(f,p,'invalid.png',{motionBlur}),/motionBlur/);
- // Cancel while subframes are in flight, without relying on encoder availability.
  const output=join(f.root,'cancelled.png');
  const pending=f.run('render',output,'--json',JSON.stringify({width:1920,height:1080,start:.25,motionBlur:{shutterAngle:180,samples:32}}),'--project',p.directory);pending.catch(()=>{});
  await f.until(async()=>{const status=await f.run('render','status','--project',p.directory);return status?.locked;},'blur lock');
@@ -94,7 +91,6 @@ for(const type of ['standard','pro'])test(`${type}: Studio effect previews remai
  await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(p.url);
  await page.getByRole('button',{name:type==='standard'?'导出视频':'导出',exact:true}).click();
  await page.locator('.studio-export-dialog').waitFor();
- // At phone widths both editors must keep the controls reachable below the picture.
  const grid=page.locator('.studio-export-workspace');
  await page.locator('.studio-export-dialog').evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
  assert.equal(await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2);

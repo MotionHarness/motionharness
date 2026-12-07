@@ -36,14 +36,12 @@ function waitForMediaEvent(
 const decodedImages = new WeakMap<HTMLImageElement, string>();
 const imageCloneSources = new WeakMap<HTMLImageElement, HTMLImageElement>();
 
-/** A raster clone uses the same decoded resource as its prepared live image. */
 export function registerMhImageClone(clone: HTMLImageElement, source: HTMLImageElement) {
   if (clone !== source) imageCloneSources.set(clone, source);
 }
 
 const imageRequest = (image: HTMLImageElement) => `${image.src}\n${image.srcset}\n${image.sizes}\n${image.crossOrigin}`;
 
-/** Readiness shared by DOM images, texture inputs and application renderers. */
 export async function prepareMhImage(image: HTMLImageElement, options: MediaPreparationOptions & { message?: string } = {}) {
   const message = options.message ?? "图片素材无法解码";
   const source = `${image.src}\n${image.currentSrc}\n${image.srcset}\n${image.sizes}`;
@@ -53,8 +51,6 @@ export async function prepareMhImage(image: HTMLImageElement, options: MediaPrep
   if (sharedRequest) await prepareMhImage(original, options);
   if (!image.complete) await waitForMediaEvent(image, "load", message, options.timeoutMs);
   if (!image.naturalWidth) throw new Error(message);
-  // The clone still waits for intrinsic dimensions, while its original owns
-  // decode/error readiness. Avoid another decode task for every raster stage.
   if (!sharedRequest || imageRequest(original) !== imageRequest(image)) {
     try { await image.decode?.(); } catch { throw new Error(message); }
   }
@@ -65,8 +61,6 @@ export function mhVideoFrameTime(video: HTMLVideoElement, time: number, loop = v
   const target = Math.max(0, time);
   const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
   const resolved = duration ? (loop ? target % duration : Math.min(target, duration)) : target;
-  // Container timestamps are microsecond-scale; avoid modulo roundoff seeking
-  // just before an exact encoded frame boundary (for example 2.9 % 1).
   const microsecond = Math.round(resolved * 1e6) / 1e6;
   const rounded = Math.abs(microsecond - resolved) < 1e-10 ? microsecond : resolved;
   return duration && loop && rounded >= duration ? 0 : duration && !loop ? Math.min(rounded, duration) : rounded;
@@ -74,15 +68,12 @@ export function mhVideoFrameTime(video: HTMLVideoElement, time: number, loop = v
 
 export interface MhVideoFrameOptions extends MediaPreparationOptions {
   loop?: boolean;
-  /** Skip writes when a preview frame was replaced while media was loading. */
   isCurrent?(): boolean;
   tolerance?: number;
   messages?: { load?: string; seek?: string; decode?: string };
-  /** Internal texture identity included in a failure report. */
   inputId?: string;
 }
 
-/** Setting currentTime starts a seek; only seeked + decoded data complete it. */
 export async function prepareMhVideoFrame(
   video: HTMLVideoElement,
   time: number | ((video: HTMLVideoElement) => number),

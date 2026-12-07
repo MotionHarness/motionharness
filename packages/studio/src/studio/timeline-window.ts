@@ -11,8 +11,6 @@ function lowerBound<T>(items: readonly T[], value: number, at: (item: T) => numb
   return left;
 }
 
-/** Rows store markers sorted by project time. Query the visible span directly,
- * including dragged keys which can enter it from outside the original span. */
 export function visibleTimelineKeys(markers: TimelineRow['markers'], view: TimelineGeometry,
   ghost?: { ids: readonly string[]; delta: number }) {
   const from = view.scroll / view.pixelsPerSecond, to = (view.scroll + view.width) / view.pixelsPerSecond;
@@ -27,7 +25,6 @@ export function visibleTimelineKeys(markers: TimelineRow['markers'], view: Timel
     .filter(marker => dragged.has(marker.members[0].keyframeId))])];
 }
 
-/** Prefix maxima preserve long ranges crossing the viewport's left edge. */
 export function timelineIntervalIndex<T extends { start: number; end: number }>(items: readonly T[]) {
   const sorted = [...items].sort((a, b) => a.start - b.start), ends: number[] = [];
   let maximum = -Infinity;

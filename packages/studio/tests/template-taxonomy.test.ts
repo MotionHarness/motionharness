@@ -19,7 +19,7 @@ it('keeps ids and labels unique, with short names and a fallback purpose', () =>
 
 it('accepts only known ids', () => {
   expect(isTemplatePurpose('product')).toBe(true);
-  expect(isTemplatePurpose('intro')).toBe(false); // the retired category
+  expect(isTemplatePurpose('intro')).toBe(false);
   expect(isTemplateStyle('dark')).toBe(true);
   expect(isTemplateStyle('product')).toBe(false);
   expect(purposeLabel('data')).toBe('数据图表');

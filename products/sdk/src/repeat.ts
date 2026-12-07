@@ -3,11 +3,8 @@ import { isTransformValue } from './authoring-values.js';
 
 export interface RepeatTransformOptions {
   from?: Partial<TransformValue>;
-  /** Per-item position/angle increments and scale multipliers (default 1). */
   step?: Partial<TransformValue>;
 }
-/** Use the current list index, with stable instance IDs as React keys.
- * This is arithmetic over parameters, not a new persistent object type. */
 export function repeatTransform(index: number, options: RepeatTransformOptions = {}): TransformValue {
   if (!Number.isSafeInteger(index) || index < 0) throw new Error('Repeat index must be a nonnegative safe integer');
   const identity = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };

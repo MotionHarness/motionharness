@@ -3,9 +3,6 @@ import { Pause, Play } from 'lucide-react';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { Annot } from '../common/Annot.js';
 
-/** The render monitor: the frame being encoded, and the time it has covered.
- * An orange caret travels the rail as frames finish; encoding draws the rail in
- * to its end; a finished file closes its frame and a pulse runs once around it. */
 export function ExportMonitor({preview,progress,status,complete=false,phase,audioOnly=false,audioUrl}:{
  audioOnly?:boolean;audioUrl?:string;
  preview?:{frame:number;time:number;base64:string};
@@ -53,7 +50,6 @@ export function ExportMonitor({preview,progress,status,complete=false,phase,audi
 }
 
 const clock=(seconds:number)=>{const whole=Math.max(0,Math.floor(Number.isFinite(seconds)?seconds:0));return `${Math.floor(whole/60)}:${String(whole%60).padStart(2,'0')}`;};
-/** The finished mix: play, scrub and time on the export rail's orange. */
 function MixPlayer({src}:{src:string}){
  const {text}=useStudioI18n();
  const audio=useRef<HTMLAudioElement>(null);
@@ -82,9 +78,6 @@ function MixPlayer({src}:{src:string}){
 
 const STRANDS=280,MARGIN=26;
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
-/** Frames become lines: as the render covers the time, strands grow one by one
- * round the picture, clockwise from the top left; a finished file is fully ringed.
- * Each progress update draws only the new strands. */
 function ProgressStrands({ratio}:{ratio:number}){
  const canvas=useRef<HTMLCanvasElement>(null),drawn=useRef(0),wanted=useRef(0);
  const draw=(to:number)=>{

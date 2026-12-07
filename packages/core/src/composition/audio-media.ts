@@ -5,7 +5,6 @@ export interface AudioStreamInfo {index:number;id:number;codec:string|null;sampl
 
 type OriginalSource = ArrayBuffer | string;
 
-/** Find the movie index using only top-level ISO box headers. */
 async function urlAudioWindow(url:string,total:number,signal?:AbortSignal) {
   async function read(start:number,end:number) {
     const response=await fetch(url,{headers:{Range:`bytes=${start}-${end-1}`},signal});
@@ -21,18 +20,16 @@ async function urlAudioWindow(url:string,total:number,signal?:AbortSignal) {
   for(let offset=0;offset+8<=total;){
     const header=new DataView(await read(offset,Math.min(total,offset+16)));
     const kind=header.getUint32(4),shortSize=header.getUint32(0);
-    if(offset===0&&kind!==0x66747970)return; // ftyp
+    if(offset===0&&kind!==0x66747970)return;
     const extended=shortSize===1;
     if(extended&&header.byteLength<16)return;
     const size=extended?Number(header.getBigUint64(8)):shortSize||total-offset;
     if(!Number.isSafeInteger(size)||size<(extended?16:8)||size>total-offset)return;
-    if(kind===0x6d6f6f76)return movieAudioWindow(new Uint8Array(await read(offset,offset+size))); // moov
+    if(kind===0x6d6f6f76)return movieAudioWindow(new Uint8Array(await read(offset,offset+size)));
     offset+=size;
   }
 }
 
-/** Container metadata is read before decoding, so source rate is never confused
- * with the monitor's resampling rate. Index addresses a stream of this original. */
 export async function inspectAudioOriginal(original:OriginalSource,signal?:AbortSignal):Promise<AudioStreamInfo[]>{
   signal?.throwIfAborted();
   const source=typeof original==='string'?new UrlSource(original,{getRetryDelay:()=>null}):new BufferSource(original);
@@ -67,8 +64,6 @@ export async function decodeAudioOriginal(bytes:ArrayBuffer,stream=0,signal?:Abo
       try{
         signal?.throwIfAborted();if(sample.sampleRate!==sampleRate)throw new Error('Changing audio sample rates within one stream is unsupported');
         const timestamp=sample.timestamp-(gapless?.start??0)/sampleRate;let from=Math.round(timestamp*sampleRate);
-        // Coarse container clocks can round adjacent packet timestamps. Preserve
-        // contiguous PCM within that documented precision, but keep real gaps.
         if(next!==undefined&&resolution<sampleRate&&Math.round(timestamp*resolution)===Math.round(next/sampleRate*resolution)&&Math.abs(from-next)*2*resolution<sampleRate)from=next;
         next=from+sample.numberOfFrames;
         const skip=Math.max(0,-from),count=Math.min(sample.numberOfFrames-skip,exact?length-Math.max(0,from):Infinity);

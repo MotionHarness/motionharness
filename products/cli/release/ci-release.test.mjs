@@ -163,7 +163,6 @@ async function mockRegistry(action) {
         if (manifest.name === state.reject) respond(response, 403, { error: 'mock publication rejected' });
         else { servePublished(state, manifest, Buffer.from(attachment.data, 'base64')); respond(response, 201, { ok: true }); }
       });
-      // No process receives success until all expected processes have reached PUT.
       if (state.waiting.length === state.barrier) for (const release of state.waiting.splice(0)) release();
     } catch (error) { respond(response, 500, { error: error.message }); }
   });
@@ -306,7 +305,6 @@ test('missing OIDC blocks publication and long-lived credentials never reach a p
 test('prerequisites publish concurrently and a retried Intel package must be downloadable before the entry is published', { timeout: 90000, skip: !npmCli && 'Set MH_RELEASE_NPM_CLI to npm 11.21.0 installed under .tmp' }, () => temporary(root => mockRegistry(async (state, registryUrl) => {
   const artifacts = await fixtures(root), plan = await planPublication(artifacts, { registryUrl });
   state.barrier = prerequisiteNames.length; state.reject = intelName;
-  // This local registry tests the npm token exchange. Its mock identity is private.
   const logs = [], options = { env: { ...oidcEnv(registryUrl), MH_RELEASE_REPOSITORY_VISIBILITY: 'private' }, npmCli, registryUrl, timeoutMs: 20000,
     availabilityTimeoutMs: 10000, availabilityPollMs: 10, log: value => logs.push(value) };
   const first = await publishPackages(plan, join(root, 'first'), options);
@@ -382,10 +380,8 @@ test('platform stages publish only their prerequisites and the entry stage publi
   const entryPlan = await planPublication(artifacts, { registryUrl });
   await assert.rejects(publishPackages({ ...entryPlan }, join(root, 'mixed'), { ...options, stage: 'prerequisites' }), /Invalid prerequisite/);
   await assert.rejects(publishPackages(entryPlan, join(root, 'unknown'), { ...options, stage: 'later' }), /Invalid publication stage/);
-  // Until every prerequisite downloads, the entry stage only waits and never publishes anything itself.
   const early = await publishPackages(entryPlan, join(root, 'early'), { ...options, stage: 'entry', availabilityTimeoutMs: 100 });
   assert.equal(early.passed, false); assert.deepEqual(published, []);
-  // A short deadline also clamps each registry request, so either timeout may end the wait.
   assert.match(early.packages.find(item => item.name === entryName).error, /CLI entry publication gate failed: (?:Timed out waiting for npm downloads|Registry query failed)/);
   const shared = ['@motionharness/cli-darwin-arm64', sdkName, bridgePackageName];
   const first = await stagePlan(shared, 'prerequisites');
@@ -397,7 +393,6 @@ test('platform stages publish only their prerequisites and the entry stage publi
     assert.equal((await publishPackages(plan, join(root, name.split('/')[1]), { ...options, stage: 'prerequisites' })).passed, true);
   }
   assert.deepEqual(new Set(published), new Set(prerequisiteNames));
-  // The plan predates the platform jobs, so registry lag leaves their items pending.
   const report = await publishPackages(entryPlan, join(root, 'entry'), { ...options, stage: 'entry' });
   assert.equal(report.passed, true); assert.deepEqual(published.slice(prerequisiteNames.length), [entryName]);
   assert.deepEqual(report.packages.map(item => item.name).sort(), [...packageNames].sort());
@@ -532,7 +527,6 @@ test('prepareGithubReleaseAssets builds deterministic standalone archives, bridg
   assert.deepEqual([...winInspected.directories], [`${winStem}/`]);
   assert.deepEqual([...winInspected.entries.keys()].sort(), [`${winStem}/LICENSE`, `${winStem}/MotionHarness.exe`]);
   assert.equal(hash(winInspected.entries.get(`${winStem}/MotionHarness.exe`).bytes), winAsset.binarySha256);
-  // Cross-check the pure-Node ZIP writer against an independent ZIP parser.
   const externalZip = unzipSync(new Uint8Array(await readFile(winAsset.path)));
   assert.equal(hash(externalZip[`${winStem}/MotionHarness.exe`]), winAsset.binarySha256);
   assert.equal(Buffer.from(externalZip[`${winStem}/LICENSE`]).toString('utf8'), 'MotionHarness\nAll rights reserved.\n');
@@ -572,7 +566,6 @@ test('standalone archive and checksum inspectors reject corruption, traversal, s
   const withSymlink = Buffer.from(validZipBytes);
   const eocdOffset = withSymlink.length - 22;
   const cdOffset = withSymlink.readUInt32LE(eocdOffset + 16);
-  // Flip the first central-directory entry's Unix file type to symlink (0o120000).
   withSymlink.writeUInt32LE(((0o120777 << 16) >>> 0), cdOffset + 38);
   await writeFile(symlinkZip, withSymlink);
   await assert.rejects(inspectZipArchive(symlinkZip), /Symlinks are not allowed/);
@@ -617,7 +610,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
 
   await assert.rejects(publishGithubRelease(prepared, { env: {}, run: async () => { throw new Error('should not run'); }, log: () => {} }), /GH_TOKEN/);
 
-  // 1. Fresh creation uploads all 7 assets and writes step summary.
   const createCalls = [];
   let state = undefined;
   const created = await publishGithubRelease(prepared, {
@@ -647,7 +639,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   assert.deepEqual(createCalls.map(args => args[1]), ['view', 'create', 'view']);
   assert.match(await readFile(summaryPath, 'utf8'), new RegExp(`## GitHub Release ${tag}`));
 
-  // 2. Already-published complete release skips every asset.
   const skipCalls = [];
   const skipped = await publishGithubRelease(prepared, {
     env: baseEnv,
@@ -662,7 +653,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   assert.equal(skipped.skipped.length, prepared.assets.length);
   assert.deepEqual(skipCalls, ['view', 'view']);
 
-  // 3. Draft release from an interrupted create uploads only missing/stale assets and publishes the draft.
   const draftCalls = [];
   let draftState = baseRelease({
     isDraft: true,
@@ -698,7 +688,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   assert.equal(resumed.uploaded.length, prepared.assets.length - 1);
   assert.deepEqual(draftCalls.map(args => args[1]), ['view', 'upload', 'edit', 'view']);
 
-  // 4. Published release missing assets backfills without calling create or edit.
   const backfillCalls = [];
   let emptyPublished = baseRelease({ assets: [] });
   const backfilled = await publishGithubRelease(prepared, {
@@ -714,7 +703,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   assert.equal(backfilled.uploaded.length, prepared.assets.length);
   assert.deepEqual(backfillCalls, ['view', 'upload', 'view']);
 
-  // 5. Published release with conflicting asset digest refuses to overwrite.
   let uploadCalled = false;
   await assert.rejects(publishGithubRelease(prepared, {
     env: baseEnv,
@@ -726,7 +714,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   }), /GitHub Release asset conflict/);
   assert.equal(uploadCalled, false);
 
-  // 6. Non-404 gh error redacts token and does not fall back to create.
   const apiError = await publishGithubRelease(prepared, {
     env: baseEnv,
     log: () => {},
@@ -739,7 +726,6 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   assert(!apiError.message.includes(token));
   assert(apiError.message.includes('[REDACTED]'));
 
-  // 7. Modified file on disk aborts before calling gh.
   await writeFile(prepared.assets[0].path, 'tampered');
   let calledAfterTamper = false;
   await assert.rejects(publishGithubRelease(prepared, {

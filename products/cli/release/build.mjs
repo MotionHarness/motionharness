@@ -32,8 +32,6 @@ try {
   await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
   await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
   const cargo = process.env.MH_CARGO || 'cargo', rustc = (await command('rustc', ['-vV'], { cwd: workspace, env, capture: true })).stdout;
-  // Apple Silicon may build darwin-x64 with native rustc; the x64 Node process
-  // (Rosetta) still executes and audits the produced binary below.
   const rustHost = /^host: (\S+)$/m.exec(rustc)?.[1];
   if (rustHost !== platform.target && !(platform.os === 'darwin' && rustHost?.endsWith('-apple-darwin'))) throw new Error('Rust host must match this tested platform');
   const graph = await dependencyGraph(cliRoot), inventory = await copyDependencyGraph(graph, stage);
@@ -85,7 +83,6 @@ try {
   const indexed = await auditRelease(stage, resourceAuditOptions);
   const indexPath = join(assembly, 'runtime-index.json'), archive = join(assembly, 'runtime.tar.gz'), list = join(assembly, 'files.list');
   await writeFile(indexPath, JSON.stringify({ files: indexed.files }));
-  // Files only, in stable order: no directory/link/extended headers to interpret.
   await writeFile(list, indexed.files.map(file => file.path + '\0').join(''));
   await writeTar(stage,indexed.files,archive);
   const payloadSha256 = sha256(await readFile(archive));

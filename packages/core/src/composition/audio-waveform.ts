@@ -7,8 +7,6 @@ import type {CompositionResources} from './resources.js';
 type Level={size:number;min:Float32Array;max:Float32Array};
 type Pyramid={promise:Promise<Level[]>;abort:AbortController;readers:number;settled:boolean};
 const pyramids=new WeakMap<AudioBuffer,Pyramid>();
-/** Computed author functions stay in their normal JS realm. Their fallback
- * waveform work yields in short slices; ordinary data runs in the Studio worker. */
 async function yieldWaveform(priority='background'){
  const scheduler=(globalThis as unknown as {scheduler?:{postTask(task:()=>void,options:{priority:string}):Promise<void>}}).scheduler;
  if(scheduler?.postTask)await scheduler.postTask(()=>{},{priority});
@@ -22,8 +20,6 @@ function pyramid(buffer:AudioBuffer,signal?:AbortSignal):Promise<Level[]>{
   created.promise=created.promise.then(levels=>{created.settled=true;return levels;},error=>{created.settled=true;if(pyramids.get(buffer)===created)pyramids.delete(buffer);throw error;});
   pyramids.set(buffer,created);work=created;
  }
- // A cut or mapped job may be cancelled while another consumer still needs
- // the same original. Only the final reader can cancel shared peak work.
  const current=work;current.readers++;
  return new Promise((resolve,reject)=>{
   let released=false;
@@ -50,8 +46,6 @@ async function buildPyramid(buffer:AudioBuffer,signal:AbortSignal):Promise<Level
 function bounds(buffer:AudioBuffer,levels:Level[],a:number,b:number):[number,number]{
  let start=Math.max(0,Math.floor(Math.min(a,b)*buffer.sampleRate)),end=Math.min(buffer.length,Math.ceil(Math.max(a,b)*buffer.sampleRate)+1),low=0,high=0;
  if(end<=start)return [0,0];
- // Use aligned complete bins and exact edge samples, so a transient outside
- // the displayed source interval never leaks in from a neighboring peak bin.
  while(start<end){const level=levels.findLast(level=>start%level.size===0&&start+level.size<=end);
   if(level){const i=start/level.size;low=Math.min(low,level.min[i]);high=Math.max(high,level.max[i]);start+=level.size;}
   else{for(let channel=0;channel<buffer.numberOfChannels;channel++){const value=buffer.getChannelData(channel)[start];low=Math.min(low,value);high=Math.max(high,value);}start++;}
@@ -61,9 +55,6 @@ function bounds(buffer:AudioBuffer,levels:Level[],a:number,b:number):[number,num
 const stepBuffer=new ArrayBuffer(8),stepFloat=new Float64Array(stepBuffer),stepInt=new BigUint64Array(stepBuffer);
 function beside(value:number,up:boolean){if(value===0)return up?Number.MIN_VALUE:-Number.MIN_VALUE;stepFloat[0]=value;stepInt[0]+=((value>0)===up)?1n:-1n;return stepFloat[0];}
 
-/** Original-media peaks, shared by every cut and constant gain/rate edit. The
- * original samples are consulted only at bin edges, preserving transients at
- * arbitrarily high zoom without a second project-time sample array. */
 export interface AudioSourceWaveform {sampleRate:number;length:number;duration:number;levels:Level[]}
 export async function audioSourceWaveform(buffer:AudioBuffer,signal?:AbortSignal):Promise<AudioSourceWaveform>{
  signal?.throwIfAborted();const levels=await pyramid(buffer,signal);signal?.throwIfAborted();
@@ -101,8 +92,6 @@ function intervalPeaks({source,buffer,levels,mediaDuration,gain,constantGain}:Pe
  }
  return [low,high];
 }
-/** Prepare the static playback clock once; navigation only queries cached
- * original peaks. Complex automation retains mappedAudioPeaks' exact path. */
 export function createAudioWaveformReader(document:CompositionDocument,schema:CompositionSchema,id:string,waveform:AudioSourceWaveform,buffer:AudioBuffer,composition?:Composition<any>,mediaDuration=waveform.duration){
  const source=createAudioSourceClock(document,schema,id,composition),gain=createAudioGainReader(source.binding,source.value,createAudioFadeReader(document,schema)(id,source.mediaId));
  const range=compositionTimeRanges(document,schema).get(source.mediaId)!,params=source.parametersAt(0),amplitude=gain(source.clock(0));
@@ -118,8 +107,6 @@ export function createAudioWaveformReader(document:CompositionDocument,schema:Co
   return result;
  };
 }
-/** Peaks follow playback's time map and clip gain, including fades and volume
- * automation. Source peak pyramids stay cached when only the gain changes. */
 export async function mappedAudioPeaks(document:CompositionDocument,schema:CompositionSchema,id:string,resources:Pick<CompositionResources,'audio'|'prepare'>&Partial<Pick<CompositionResources,'mediaDuration'>>,start:number,end:number,width:number,composition?:Composition<any>,signal?:AbortSignal,options?:{feedback?:boolean}){
  signal?.throwIfAborted();const source=createAudioSourceClock(document,schema,id,composition);
  await resources.prepare([source.reference]);const buffer=await resources.audio(source.reference,source.stream);signal?.throwIfAborted();
@@ -131,8 +118,6 @@ export async function mappedAudioPeaks(document:CompositionDocument,schema:Compo
  for(const [role,field] of Object.entries(source.mediaBinding)){if(role==='asset')continue;for(const key of source.mediaInstance.tracks[field]?.keyframes??[])for(const hit of projectTimeIntervals(document,schema,source.mediaId,key.time,key.time,false,true))breaks.push(hit.start,hit.end);}
  const dynamic=Object.entries(source.mediaBinding).some(([role,field])=>['startFrom','playbackRate','holdAt','hold','loop'].includes(role)&&(source.mediaInstance.tracks[field]||isComputedParameter(source.mediaInstance,schema,field)));
  if((dynamic||dynamicGain)&&!options?.feedback){
-  // Arbitrary authored media parameters need sample-domain evaluation: a
-  // sparse endpoint grid cannot detect an internal reversal or transient.
   const outputRate=48000,planes=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
   const first=Math.ceil(start*outputRate),last=Math.ceil(end*outputRate);
   let slice=performance.now();
@@ -151,9 +136,6 @@ export async function mappedAudioPeaks(document:CompositionDocument,schema:Compo
  let slice=performance.now();
  for(let pixel=0;pixel<count;pixel++){
   if(pixel%128===0){signal?.throwIfAborted();if(performance.now()-slice>=4){await yieldWaveform(options?.feedback?'user-visible':'background');slice=performance.now();}}const a=start+(end-start)*pixel/count,b=start+(end-start)*(pixel+1)/count;
-  // A provisional display follows edits at screen resolution while the exact
-  // sample-domain cache is being built. It is never used for audible PCM or
-  // retained as the completed waveform. Extra subdivisions show reversals.
   const points=[a,...breaks.filter(point=>point>a&&point<b),...(options?.feedback&&(dynamic||dynamicGain)?Array.from({length:7},(_,i)=>a+(b-a)*(i+1)/8):[]),b];
   points.sort((a,b)=>a-b);
   const peak=intervalPeaks({source,buffer,levels,mediaDuration,gain,constantGain},points);
@@ -163,8 +145,6 @@ export async function mappedAudioPeaks(document:CompositionDocument,schema:Compo
 }
 
 export interface AudioWaveformLevel {size:number;peaks:Float32Array}
-/** Sample-resolution data in project seconds, independent of the editor view.
- * Coarser levels accelerate display queries without discarding edge samples. */
 export interface MappedAudioWaveform {start:number;end:number;levels:AudioWaveformLevel[]}
 export async function audioWaveformLevels(peaks:Float32Array,start:number,end:number):Promise<MappedAudioWaveform> {
  const levels:AudioWaveformLevel[]=[{size:1,peaks}];
@@ -179,8 +159,6 @@ export async function audioWaveformLevels(peaks:Float32Array,start:number,end:nu
  }
  return {start,end,levels};
 }
-/** Display-only aggregation of a completed waveform. Never reads original
- * audio, evaluates media clocks, or re-applies authored gain during scrolling. */
 export function readAudioWaveform(waveform:MappedAudioWaveform,start:number,end:number,width:number):Float32Array {
  const output=new Float32Array(Math.max(1,Math.ceil(width))*2),count=output.length/2,base=waveform.levels[0],length=base.peaks.length/2;
  if(waveform.end<=waveform.start||end<=start)return output;

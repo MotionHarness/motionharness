@@ -248,7 +248,6 @@ describe("MP4 export resource ownership", () => {
   });
 });
 
-
 describe("Element Capture Renderer Job delegates to the existing transport", () => {
   const request = { format: "mp4", width: 320, height: 320, fps: 10, start: 1, duration: .2, quality: "high" as const };
   it("uses a real action gate and releases capture before encoder finalize and Scene release", async () => {
@@ -325,7 +324,6 @@ describe("Element Capture Renderer Job delegates to the existing transport", () 
     expect(await job.done).toMatchObject({ status: "failed", failure: { code: "renderer_unavailable" } }); expect(release).toHaveBeenCalledTimes(1);
   });
 });
-
 
 describe("Scene closing boundary", () => {
   it("closes synchronously when dispose is requested and shares the asynchronous cleanup promise", async () => {

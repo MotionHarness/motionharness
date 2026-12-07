@@ -7,8 +7,6 @@ export type AssetKind = "image" | "font" | "video" | "audio";
 export type AssetAccept = AssetKind | readonly AssetKind[];
 export type AssetReference<K extends AssetKind = AssetKind> = { [T in K]: { readonly $asset: string; readonly kind: T; readonly name: string } }[K];
 export interface FrameContext { time: number; signal: AbortSignal }
-/** DOM capture preserves CSS. Bitmap capture follows drawImage/texImage2D:
- * intrinsic image/video/canvas pixels, independent of CSS layout or transforms. */
 export type TextureOptions =
   | { source?: "dom"; width?:number; height?:number; region?:{x:number;y:number;width:number;height:number}; pixelRatio?:number; exclude?:readonly Element[] }
   | { source: "bitmap"; width?:never; height?:never; region?:never; pixelRatio?:never; exclude?:never };
@@ -17,22 +15,16 @@ export interface TextureFrame { readonly version:number; readonly source:HTMLCan
 export interface FrameTexture extends TextureFrame { readonly lifetime:'frame'; snapshot():Promise<ImageBitmap> }
 export interface CanvasFrameContext<C> extends FrameContext { readonly output:HTMLCanvasElement; texture(element:Element|null,options?:TextureOptions):Promise<FrameTexture>; context: C; width: number; height: number; pixelWidth: number; pixelHeight: number; pixelRatio: number }
 export type CanvasDraw = ((frame: CanvasFrameContext<CanvasRenderingContext2D>) => void | Promise<void>) | ((frame: CanvasFrameContext<WebGL2RenderingContext>) => void | Promise<void>);
-/** References distinguish original inputs from intermediate GPU outputs. */
 export type GpuTextureReference = { readonly input: string } | { readonly pass: string };
 export interface GpuShaderPass {
-  /** Complete GLSL ES 3.00 source, including #version, declarations and main(). */
   readonly fragmentShader: string;
-  /** Optional full vertex shader for a three-vertex fullscreen draw using gl_VertexID. */
   readonly vertexShader?: string;
   readonly uniforms?: Readonly<Record<string, number | boolean | readonly number[] | Float32Array | Int32Array | Uint32Array>>;
-  /** GLSL texture/output alpha convention. Defaults to straight; host converts at boundaries. */
   readonly alphaMode?: 'straight' | 'premultiplied';
 }
 export interface GpuGraphPass extends GpuShaderPass {
   readonly id: string;
-  /** Explicit sampler2D uniform bindings. Full shaders use texture(name, uv). */
   readonly textures?: Readonly<Record<string, GpuTextureReference>>;
-  /** Logical output dimensions; omitted dimensions use the enclosing canvas size. */
   readonly size?: { readonly width: number; readonly height: number };
 }
 export interface GpuGraph { readonly passes: readonly GpuGraphPass[]; readonly output: GpuTextureReference }
@@ -49,7 +41,7 @@ export type NamedEasing = (typeof import("./easing.js").NAMED_EASINGS)[number];
 export type ParameterEasing = NamedEasing | CubicBezierEasing;
 export interface AnimationLoop { readonly start: number; readonly end: number; readonly mode: "repeat" | "ping-pong" }
 export interface DefaultKeyframe<T> { time: number; value: T; easing?: ParameterEasing }
-export interface InstanceTiming { start: number; duration?: number; /** Input seconds before timeRemap at the window start. Omitted means zero. */ offset?: number }
+export interface InstanceTiming { start: number; duration?: number; offset?: number }
 export interface Parameter<T> {
   readonly basicProperty?: import("./basic-properties.js").BasicProperty;
   readonly visibleWhen?: Readonly<Record<string, readonly (string | boolean)[]>>;
@@ -81,11 +73,8 @@ export type ParameterMap = Record<string, Parameter<any>>;
 export type InferParameters<S extends ParameterMap> = {
   [K in keyof S]: S[K] extends Parameter<infer T> ? T : never;
 };
-/** Semantic data operations, validated against the host capability catalogue.
- * No filesystem, source, history or rendering operations are accepted here. */
 type CommandTarget = {readonly instanceId?:string;readonly parameter:string;readonly time?:number;readonly timeSpace?:'project'|'local'};
 type NativeTimeKeyCommand={readonly channel:'time-remap';readonly instanceId?:string;readonly time?:number;readonly timeSpace?:'project'|'local'};
-/** A clipboard snapshot; offset is in the declared paste time space. */
 export type CopiedKeyframe = {readonly instanceId:string;readonly offset:number;readonly easing:ParameterEasing} &
  ({readonly channel?:'parameter';readonly parameter:string;readonly effectId?:string;readonly name?:string;readonly value:EditableValue;readonly loop?:AnimationLoop}|
  {readonly channel:'time-remap';readonly parameter?:never;readonly effectId?:never;readonly name?:never;readonly value:number;readonly loop?:never;readonly curveSlice?:import('./time-remap.js').TimeRemapCurveSlice});
@@ -128,19 +117,14 @@ export interface ControlFieldBinding {
   readonly parameter: string;
 }
 export interface ControlFieldOptions {
-  /** Panel-specific presentation label; does not rename authored data. */
   readonly label?: string;
-  /** Apply one native editor to these additional fields in the same atomic edit. */
   readonly linked?: readonly ControlFieldBinding[];
 }
 export interface ComponentControlProps<S extends ParameterMap> extends ComponentActionContext {
   readonly values:Readonly<InferParameters<S>>;
   readonly readonlyParameters:readonly string[];
-  /** Current host UI language, for control chrome only; authored values stay unchanged. */
   readonly locale?:string;
-  /** Render the host's ordinary inspector input inside a custom control. */
   renderField(reference:InstanceReference,parameter:string,options?:ControlFieldOptions):import("react").ReactNode;
-  /** Navigate within the editor without changing authored data or history. */
   openPro(reference:InstanceReference,parameter?:string):Promise<void>;
   commit(commands:readonly ComponentCommand[]):Promise<void>;
   invoke(action:string):Promise<void>;
@@ -153,7 +137,6 @@ export interface ComponentControl<S extends ParameterMap> {
 export interface OutputContext {
   readonly instanceId: string;
   readonly time: number;
-  /** Read a declared numeric dependency at this instance's local MotionHarness seconds. */
   sampleNumber(parameter: string, localTime: number): number;
 }
 export type NamedOutputs<S extends ParameterMap> = Record<string, { readonly parameter: keyof S & string; readonly dependencies?:readonly (keyof S & string)[]; readonly evaluate: (values: Readonly<InferParameters<S>>, context: OutputContext) => EditableValue }>;
@@ -172,7 +155,6 @@ export interface Composition<S extends ParameterMap = ParameterMap> {
   readonly duration: number;
 }
 export interface ParameterSchema {
-  /** A null asset selects the component default instead of an original. */
   optional?: boolean;
   multiline?: boolean;
   basicProperty?: import("./basic-properties.js").BasicProperty;

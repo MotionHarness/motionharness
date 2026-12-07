@@ -37,7 +37,6 @@ it('retains a visible monitor, level and solo selection while disabling only pre
  act(()=>{player.setMonitorVolume(-9);result.current.toggleSolo(document.rootInstanceId);result.current.changeMonitorMuted(true);});
  expect(result.current.monitorMuted).toBe(true);expect(result.current.hasAudio).toBe(true);expect(result.current.audio).toBeUndefined();
  expect(resources.audio).not.toHaveBeenCalled();expect(player.monitorVolume).toBe(-9);expect(result.current.soloIds.has(document.rootInstanceId)).toBe(true);
- // Offline/export audio is created from the document, independently of monitoring.
  const output=await createCompositionAudio(document,schema,resources).render(0,.01);
  expect(output.channels[0].some(value=>value!==0)).toBe(true);expect(document).toEqual(before);
  act(()=>result.current.changeMonitorMuted(false));

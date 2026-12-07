@@ -1,6 +1,5 @@
 export interface GraphValueRange {min:number;max:number}
 
-/** Keep the value under the zoom anchor at the same screen position. */
 export function zoomGraphValueRange(range:GraphValueRange,factor:number,anchor=(range.min+range.max)/2):GraphValueRange{
  const span=range.max-range.min;
  if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(span)||span<=0)return range;
@@ -10,7 +9,6 @@ export function zoomGraphValueRange(range:GraphValueRange,factor:number,anchor=(
  return Number.isFinite(next.min)&&Number.isFinite(next.max)&&next.max>next.min?next:range;
 }
 
-/** A positive fraction reveals higher values without changing the scale. */
 export function panGraphValueRange(range:GraphValueRange,fraction:number):GraphValueRange{
  const offset=(range.max-range.min)*fraction,next={min:range.min+offset,max:range.max+offset};
  return Number.isFinite(next.min)&&Number.isFinite(next.max)&&next.max>next.min?next:range;

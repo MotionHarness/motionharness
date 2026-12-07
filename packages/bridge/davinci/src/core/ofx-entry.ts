@@ -18,13 +18,11 @@ function verifyMetadata(metadata: Record<string, string>, binding: Binding, arti
   try {
     const value: unknown = JSON.parse(metadata?.['motionharness.bridge'] ?? 'null');
     if (value && typeof value === 'object' && !Array.isArray(value)) link = value as Record<string, unknown>;
-  } catch { /* A copied or malformed tag never chooses another binding. */ }
+  } catch { }
   assert(link?.schemaVersion === 1 && link.bindingId === binding.id && link.sourceId === binding.sourceId && link.artifactId === artifact.id,
     'BINDING_CONFLICT', '原素材的关联缺失或与当前视频不一致，请从菜单核对关联。');
 }
 
-/** An OFX input identifies a file. Resolve its current media-pool binding once;
- * timeline instances, source content and video integrity are not read gates. */
 export class OfxEntry {
   constructor(readonly store: Store, readonly host: Host) {}
 

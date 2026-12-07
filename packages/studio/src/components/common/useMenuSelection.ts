@@ -1,6 +1,5 @@
 import { useCallback, useRef } from 'react';
 
-/** Let the menu release focus before opening a dialog or starting an action. */
 export function useMenuSelection() {
   const next = useRef<{run():void;restoreFocus:boolean}>(undefined);
   const afterClose = useCallback((run: () => void, restoreFocus = false) => {

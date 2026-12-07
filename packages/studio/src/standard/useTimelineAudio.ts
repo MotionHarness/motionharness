@@ -2,8 +2,6 @@ import {useEffect,useMemo,useState} from 'react';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import {createStandardAudioCache,type StandardAudioCache} from './audio-data.js';
 
-/** The workspace owns audio data; folding a timeline only pauses its view.
- * Source fingerprints still invalidate edited originals across build generations. */
 export function useStandardTimelineAudio(audioTracks:(()=>Promise<readonly StandardAudioTrack[]>)|undefined,generation:string,audioKey?:string){
  const [cache,setCache]=useState<StandardAudioCache>();
  const [audio,setAudio]=useState<{tracks:readonly StandardAudioTrack[];durations:ReadonlyMap<number,number>;failed:number;generation?:string}>({tracks:[],durations:new Map(),failed:0});

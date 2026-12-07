@@ -1,7 +1,6 @@
 import { archiveCheck } from "./archive-path.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-/** Accept byte views from another realm while rejecting shared memory and impostors. */
 export function isNonSharedByteView(value: unknown): value is Uint8Array<ArrayBuffer> {
   if (!ArrayBuffer.isView(value)) return false;
   try {
@@ -20,7 +19,6 @@ export function dataRecord(value: unknown, allowed: readonly string[], context: 
     "value" in descriptors[key] && descriptors[key].enumerable), "invalid_writer_input", `${context} contains unsupported fields or accessors`);
   return value as Record<string, unknown>;
 }
-/** Clone plain JSON without invoking getters/toJSON, while bounding its encoded size. */
 export function snapshotJson(value: unknown, maxBytes: number): Json {
   let size = 0;
   const ancestors = new Set<object>();

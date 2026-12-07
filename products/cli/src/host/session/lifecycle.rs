@@ -1,4 +1,3 @@
-//! Monotonic activity accounting. Polling holds a lease but never renews it.
 use super::*;
 use std::{sync::Mutex as SyncMutex, time::Instant};
 
@@ -85,8 +84,6 @@ impl Session {
         let studios = self.studios.lock().await;
         let now = super::super::studio::now();
         let remaining = self.activity.remaining().max(studios.remaining(now).map_or(0, |remaining| remaining.as_secs()));
-        // A live page continuously renews its grace. A countdown is useful
-        // only after its heartbeat stops, and keeps healthy snapshots stable.
         json!({"idleTimeoutSeconds":SESSION_IDLE.as_secs(),"idleRemainingSeconds":if studios.connected(now) { None } else { Some(remaining) },"studioRetained":studios.retained(now),"saveError":self.save_error.lock().unwrap().clone()})
     }
     async fn browser_failed(&self) -> bool {
@@ -95,8 +92,6 @@ impl Session {
             && self.chrome.lock().await.as_ref().is_some_and(|chrome| !chrome.connected())
     }
     pub(super) async fn claim_close(&self, idle: Option<Duration>) -> Result<()> {
-        // Lock ordering matches mutations: mutation -> export/Studio. Acquiring
-        // the activity claim last prevents new requests crossing the decision.
         let _mutation = self
             .mutation
             .try_lock()
@@ -180,8 +175,6 @@ impl Manager {
             claimed.push(session.clone());
         }
         self.stopping.store(true, Ordering::SeqCst);
-        // shutdown() flushes and closes these already claimed sessions. New
-        // sessions use the same map lock and cannot cross this stopping fence.
         Ok(())
     }
     pub async fn prepare_update(&self) -> Result<()> {
@@ -189,7 +182,6 @@ impl Manager {
         if !sessions.is_empty() || !self.operations.is_empty() {
             bail!("Close active MotionHarness sessions and finish exports before updating");
         }
-        // Opening a session checks stopping under this same lock.
         self.stopping.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -255,12 +247,9 @@ impl Manager {
         if self.empty_since.lock().unwrap().elapsed() < daemon_timeout {
             return false;
         }
-        // open/launch check stopping while holding the same sessions lock.
         self.stopping.store(true, Ordering::SeqCst);
         true
     }
-    /// `keep_studio` leaves a session whose Studio page is open, reconnecting or
-    /// still loading; background commands use it to release only unused sessions.
     pub(super) async fn close_idle_safe(&self, id: &str, keep_studio: bool) -> Result<Value> {
         let session = self
             .sessions
@@ -364,7 +353,6 @@ mod tests {
         manager.close(&unused.id, true).await?;
         assert!(manager.close(&loading.id, true).await.is_err(), "a launched page has not connected yet");
         assert!(manager.close(&viewed.id, true).await.is_err(), "a closed tab keeps its reconnect grace");
-        // `mh close` remains an explicit request that does not wait for Studio.
         manager.close(&viewed.id, false).await?;
         assert_eq!(manager.list().await["sessions"].as_array().unwrap().len(), 1);
         Ok(())
@@ -441,7 +429,6 @@ mod tests {
         let page = session.page(Some((100, 100))).await?;
         assert_eq!(browser::evaluate(&page, "1 + 1".into(), &session.cancel, Duration::from_secs(5)).await?, json!(2));
         page.close().await?;
-        // A frozen tab's old attachment cannot pin either resource forever.
         *session.studios.lock().await = super::super::super::studio::Studios::default();
         session.studios.lock().await.attach(&attachment, 0)?;
         assert!(!manager.reap_idle().await);
@@ -450,8 +437,6 @@ mod tests {
         assert!(session.cancel.is_cancelled());
         assert!(session.page(None).await.is_err());
 
-        // An unexpected CDP/browser exit retires the whole session even while
-        // the editor's heartbeat and ordinary activity are still fresh.
         let broken = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
         *broken.chrome.lock().await = Some(Chrome::launch(broken.scratch.path(), &broken.cancel).await?);
         broken.ready.send_replace(Some(Ok(())));
@@ -504,7 +489,6 @@ mod tests {
             session.activity.state.lock().unwrap().last =
                 Instant::now() - SESSION_IDLE - Duration::from_secs(1);
         };
-        // A connected Studio pins even a session with no foreground CLI.
         session
             .studios
             .lock()

@@ -4,22 +4,17 @@ import type {CompositionAudio} from '../composition/audio.js';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 export {createCompositionAudioPlayer} from '../composition/audio-player.js';
 
-/** Build output owns immutable source URLs; each saved/exported document owns
- * its timing and gain. Source-list changes always require a new host build. */
 export function resolveStandardAudioTracks(tracks:readonly StandardAudioTrack[],sources:readonly StandardAudioTrack[]):readonly StandardAudioTrack[] {
   if(tracks.length!==sources.length||tracks.some((track,index)=>(track.stream??0)!==(sources[index].stream??0)))throw new Error('Audio sources changed; rebuild the Standard project');
   return tracks.map((track,index)=>({...track,src:sources[index].src}));
 }
 
-/** Configured tails survive editing even when a non-looping original ends earlier. */
 export function standardAudioTiming(track:StandardAudioTrack,mediaDuration:number) {
   const start=track.start??0,offset=track.offset??0,remaining=Math.max(0,mediaDuration-offset);
   const duration=track.duration??remaining;
   return {start,offset,remaining,duration,playable:track.loop?duration:Math.min(duration,remaining)};
 }
 
-/** The mixer and waveform read the same source clock and gain envelope.
- * Mute affects playback only; it must not hide the original waveform in Studio. */
 export function standardAudioPlayback(track:StandardAudioTrack,mediaDuration:number) {
   const timing=standardAudioTiming(track,mediaDuration);
   const unloopedSourceTime=(time:number)=>timing.offset+time-timing.start;
@@ -30,7 +25,6 @@ export function standardAudioPlayback(track:StandardAudioTrack,mediaDuration:num
   return {...timing,unloopedSourceTime,sourceTime,gain};
 }
 
-/** Standard supplies ordinary project-second tracks to the existing PCM mixer. */
 export function createStandardAudio(tracks:readonly StandardAudioTrack[],signal:AbortSignal):CompositionAudio {
   const sampleRate=48000,cache=new Map<string,Promise<AudioBuffer>>(),resources={};
   let clips:PreparedAudioClip[]=[],preparing:Promise<void>|undefined;

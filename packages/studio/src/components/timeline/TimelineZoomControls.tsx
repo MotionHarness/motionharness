@@ -7,7 +7,6 @@ import {useStudioI18n} from '../../lib/i18n.js';
 import type {TimelineState,TimelineOperation} from '../../studio/timeline.js';
 
 type Props={timeline:TimelineState;time:number;locked:boolean;operation(operation:TimelineOperation):void};
-/** Both presentations operate on the same timeline, scale and playhead anchor. */
 function ZoomGroup({timeline,time,locked,operation}:Props){
  const {text}=useStudioI18n(),base=timeline.width/timeline.duration,ratio=timeline.pixelsPerSecond/base;
  const pixel=time*timeline.pixelsPerSecond-timeline.scroll,anchorPixel=pixel>=0&&pixel<=timeline.width?pixel:timeline.width/2;

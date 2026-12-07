@@ -22,8 +22,6 @@ export async function mountCompositionHost(options: { composition: Composition<a
     },
     async audio(snapshot,blockSamples) {
       if(!hasCompositionAudio(snapshot.document,snapshot.schema))return;
-      // The mixer resolves visibility, mute and linked video ownership. Prepare
-      // originals only when it actually asks for their sound, including video duration.
       const mix=createCompositionAudio(snapshot.document,snapshot.schema,{
         async audio(reference,stream) {
           audioInputs.add(reference.$asset);

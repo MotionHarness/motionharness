@@ -75,8 +75,6 @@ test('higher-resolution export resolves subpixel DOM, SVG, Canvas, WebGL and per
       const white = red(high, (16 + i) * 4, y * 4), black = red(high, (16 + i) * 4 + 2, y * 4);
       assert(white > 225 && black < 30, `${name} native detail ${i}: ${white},${black}`);
     }
-    // The logical-resolution frame has no alternating pixels to enlarge into
-    // these one-pixel stripes. Dimension-only and bitmap-upscale fixes fail.
     assert(Math.abs(red(low, 30, y) - red(low, 31, y)) < 10, `${name} logical samples`);
   }
   for (let i = 4; i < 60; i++) {

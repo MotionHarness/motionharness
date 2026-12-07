@@ -32,9 +32,9 @@ it('continues at constant screen coordinates, changes Shift without jumping and 
   const input = screen.getByRole('spinbutton') as HTMLInputElement, lock = lockMock(input);
   pointer(input, 'pointerdown', 990); pointer(input, 'pointermove', 1000);
   expect(input.value).toBe('105'); lock.acquire();
-  pointer(input, 'lostpointercapture', 1000); // Lock intentionally releases pointer capture.
+  pointer(input, 'lostpointercapture', 1000);
   relative(1000); relative(20, 0, true); relative(-10);
-  pointer(input, 'pointermove', 1000); // Compatibility pointer events must not count twice.
+  pointer(input, 'pointermove', 1000);
   expect(input.value).toBe('601'); expect(commit).not.toHaveBeenCalled();
   fireEvent.mouseUp(document, { button: 0 }); fireEvent.blur(input);
   await waitFor(() => expect(commit).toHaveBeenCalledExactlyOnceWith(601));
@@ -73,13 +73,11 @@ it('keeps pointer capture when lock is denied, and never requests a lock for cli
   act(() => input.blur());
   pointer(input, 'pointerdown', 100); pointer(input, 'pointermove', 120);
   await act(async () => {});
-  // Chromium also sends a reason-less event after rejecting the promise.
-  // Keep the actual failure inspectable while retaining bounded drag fallback.
   fireEvent(document, new Event('pointerlockerror'));
   expect(input.dataset.numericDragError).toBe('UnknownError');
   expect(input.dataset.numericDragErrorMessage).toBe('Browser could not acquire pointer lock');
   pointer(input, 'lostpointercapture', 120);
-  expect((input as HTMLInputElement).value).toBe('10'); // Capture was already restored after rejection.
+  expect((input as HTMLInputElement).value).toBe('10');
   pointer(input, 'pointermove', 140); pointer(input, 'pointerup', 140);
   await waitFor(() => expect(commit).toHaveBeenLastCalledWith(20));
   await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false));

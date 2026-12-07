@@ -1,4 +1,3 @@
-//! Copyable recovery commands. Suggestions never execute commands or reserve outputs.
 use anyhow::{bail, Context, Result};
 use std::{fs, path::{Path, PathBuf}};
 
@@ -15,7 +14,6 @@ fn quote_powershell(value: &str) -> String {
     quoted.push('\'');
     for ch in value.chars() {
         quoted.push(ch);
-        // PowerShell accepts typographic single quotes as string delimiters too.
         if matches!(ch, '\'' | '‘' | '’' | '‚' | '‛') { quoted.push(ch); }
     }
     quoted.push('\'');
@@ -29,8 +27,6 @@ pub(super) fn studio_open_retry(directory: &Path, local_only: bool) -> String {
     format!("mh open --browser{flag} {quoted}")
 }
 
-// Start-Process passes this command line directly to the native executable.
-// This avoids PowerShell 5/7 differences in native JSON argument forwarding.
 fn quote_windows_argument(value: &str) -> String {
     let mut result = String::from("\"");
     let mut backslashes = 0;
@@ -51,7 +47,6 @@ fn quote_windows_argument(value: &str) -> String {
 fn command_for_shell(program: &str, arguments: &[String], windows: bool) -> String {
     if windows {
         let arguments = arguments.iter().map(|value| quote_windows_argument(value)).collect::<Vec<_>>().join(" ");
-        // Wait for the CLI itself, not the daemon descendants started on demand.
         format!("$mhProcess = Start-Process -FilePath {} -ArgumentList {} -NoNewWindow -PassThru -ErrorAction Stop; $null = $mhProcess.Handle; $mhProcess.WaitForExit(); if ($mhProcess.ExitCode -ne 0) {{ throw \"MotionHarness exited with code $($mhProcess.ExitCode)\" }}",
             quote_powershell(program), quote_powershell(&arguments))
     } else {
@@ -89,7 +84,6 @@ pub fn render_retry(root: &Path, destination: &Path, arguments: &[String]) -> Re
     if let Some(options) = arguments.get(1) {
         next.extend(["--json".into(), options.clone()]);
     }
-    // Keep explicit --owner and any future render options after the JSON payload.
     next.extend(arguments.iter().skip(2).cloned());
     Ok(command(&next))
 }
@@ -144,7 +138,6 @@ mod tests {
         assert!(command.contains("-FilePath 'C:\\Program Files\\author''s\\MotionHarness.exe'"));
         assert!(command.contains(r#"\"owner\":\"author''s task\""#));
         assert!(command.contains("-NoNewWindow -PassThru -ErrorAction Stop"));
-        // Without a cached handle, -NoNewWindow processes report no exit code.
         assert!(command.contains("$null = $mhProcess.Handle; $mhProcess.WaitForExit()"));
         assert!(!command.contains(" -Wait "));
         assert!(command.contains("$mhProcess.ExitCode -ne 0"));

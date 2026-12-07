@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Build a packed VMG into the static runtime layout accepted by MotionHub.
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {access, mkdtemp, readFile, readdir, rm, mkdir, writeFile} from 'node:fs/promises';

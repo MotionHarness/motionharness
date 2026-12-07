@@ -29,10 +29,7 @@ export interface CodexMcpAdapter {
   remove(context: CodexMcpContext, name: string): Promise<void>;
 }
 export interface LegacyMcpGate {
-  /** Read the old catalog; reject active/unknown jobs. Do not initialize it. */
   inspect(root: string): Promise<string>;
-  /** Hold the existing old operations/catalog locks, recheck idle and the exact
-   * fingerprint, then invoke action. This does not change the old catalog. */
   withIdle<T>(root: string, expectedFingerprint: string, action: () => Promise<T>): Promise<T>;
 }
 export type LegacyMcpDependencies = { store: Store; gate: LegacyMcpGate; adapter?: CodexMcpAdapter };
@@ -43,8 +40,6 @@ function safeCode(error: unknown) {
   if ((error as NodeJS.ErrnoException | undefined)?.code === 'ELOCKED') return 'TASK_BUSY';
   return error instanceof BridgeError && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'LEGACY_MCP_UNAVAILABLE';
 }
-/** Tag TOML types before hashing. Dates are deliberately retained rather than
- * compared at the parser's lossy millisecond precision. */
 function tomlValue(value: unknown): unknown {
   if (typeof value === 'bigint') return ['integer', value.toString()];
   if (typeof value === 'number') {
@@ -74,8 +69,6 @@ export function readCodexTarget(bytes: Buffer, name: string) {
   return { target, backup, fileSha256: bytesHash(bytes), targetFingerprint: target === undefined ? null : digest(backup), remainderFingerprint: digest(tomlValue(remainder)) };
 }
 
-/** This adapter never changes HOME/CODEX_HOME, rewrites TOML, starts a server,
- * or forwards child output into a diagnostic. Tests inject another adapter. */
 export function codexMcpAdapter(): CodexMcpAdapter {
   const invoke = async (context: Pick<CodexMcpContext, 'executable' | 'configPath'>, args: string[]) => {
     try { return (await run(context.executable, args, { cwd: parsePath(context.configPath).root, timeoutMs: 10000, maxBytes: 1024 * 1024, graceMs: 1000 })).stdout; }
@@ -96,7 +89,7 @@ export function codexMcpAdapter(): CodexMcpAdapter {
         for (const directory of (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)) {
           const candidate = join(directory, process.platform === 'win32' ? 'codex.exe' : 'codex');
           try { await access(candidate, constants.X_OK); if ((await stat(candidate)).isFile()) { executable = await realpath(candidate); break; } }
-          catch { /* Continue only across PATH candidates; no shell or package runner. */ }
+          catch { }
         }
         if (!executable) fail('CODEX_CLI_MISSING', '找不到 Codex CLI，请安装后重新预览；配置保持原样。');
         const version = (await invoke({ executable, configPath }, ['--version'])).trim();
@@ -246,8 +239,6 @@ async function observe(store: Store, adapter: CodexMcpAdapter, receipt: Receipt)
   await writeReceipt(store, receipt);
 }
 
-/** One local, synchronous maintenance action. Codex is the only configuration
- * writer. An attempted receipt is observed, never used to invoke remove twice. */
 export async function retireLegacyMcp(input: unknown, deps: LegacyMcpDependencies) {
   const parsed = legacyRetireMcpSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_REQUEST', '退役请求不完整或包含未支持字段。');
@@ -285,7 +276,7 @@ export async function retireLegacyMcp(input: unknown, deps: LegacyMcpDependencie
         receipt.phase = 'attempted';
         await writeReceipt(deps.store, receipt);
         try { await adapter.remove(current.plan.context, receipt.plan.serverName); }
-        catch { /* No raw stdout/stderr or adapter error text enters the receipt. */ }
+        catch { }
         await observe(deps.store, adapter, receipt);
         return result(receipt, false, true);
       });

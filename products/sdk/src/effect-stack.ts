@@ -45,7 +45,6 @@ function EffectLayer({effect,children}:{effect:EffectInstance;children?:ReactNod
  }
  return createElement('div',{'data-mh-effect':effect.id,'data-mh-effect-type':effect.type,style},children,extra);
 }
-/** Ordered, box-scoped CSS/SVG effects. First entry processes content first. */
 export function EffectStack({effects,width,height,children,style,...attributes}:{effects:readonly EffectInstance[];width:number|"100%";height:number|"100%";children?:ReactNode;style?:CSSProperties}&import("react").ComponentPropsWithRef<"div">):ReactNode{
  validateEffectStack(effects);
  if(![width,height].every(value=>value==="100%"||typeof value==="number"&&Number.isFinite(value)&&value>0))throw new Error('EffectStack requires positive dimensions');

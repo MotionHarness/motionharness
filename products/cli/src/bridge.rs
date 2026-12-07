@@ -1,5 +1,3 @@
-//! One optional Resolve component. Its runtime is installed explicitly and is
-//! never part of the core CLI payload or loaded to answer an absent status.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{fs, io::{Read, Write}, path::{Component, Path, PathBuf}, process::{Command, Stdio}, time::{Duration, Instant}};
@@ -133,8 +131,6 @@ fn installation_status(root: &Path) -> Value {
     };
     status["compatibility"] = json!({"protocol":checked["protocol"],"cliVersion":checked["cliVersion"],"cliRange":checked.get("cliRange"),"compatible":status["available"]}); status
 }
-/// Pure native read. The updater asks the candidate binary, not the old host's
-/// opinion about a future release. No runner, daemon, Resolve or telemetry.
 pub fn compatibility_report() -> Result<Value> {
     Ok(json!({"format":"mh-bridge-compatibility-v1","host":{"cliVersion":env!("CARGO_PKG_VERSION"),"protocol":1,
         "componentPackage":PACKAGE,"componentVersion":COMPONENT_VERSION},"component":installation_status(&root()?)}))
@@ -149,8 +145,6 @@ pub fn cli_update_lease() -> Result<Option<fs::File>> {
     Ok(Some(lock))
 }
 
-// Development hosts have no embedded payload archive. Fingerprint the native
-// executable and authored host/runtime modules, then verify again after render.
 pub fn runtime_identity() -> Result<String> {
     let location = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(30))?;
     let mut rows = vec![("native".to_owned(), files::hash(&fs::read(std::env::current_exe()?)?))];
@@ -189,8 +183,6 @@ fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Va
         toolchain["tools"][name].as_str().map(PathBuf::from).filter(|path|path.is_absolute() && path.is_file())
     };
     let node = std::env::var_os("MH_NODE").or_else(||saved_tool("node").map(PathBuf::into_os_string)).unwrap_or_else(|| "node".into());
-    // Reuse the host's lease guard: it keeps the Node leader waitable until its
-    // owned process group is gone. Detached task workers keep their own group.
     #[cfg(unix)]
     let (mut command, reader, writer) = {
         use std::os::{fd::AsRawFd, unix::{net::UnixStream, process::CommandExt}};
@@ -226,7 +218,6 @@ fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Va
     #[cfg(unix)]
     let mut lease = { drop(reader); Some(writer) };
     let result = (|| -> Result<Value> {
-    // Production never silently falls back to an unsupervised detached worker.
     let worker_mode = if cfg!(unix) && installation_lease.is_some() { "supervised" } else { "unavailable" };
     let envelope = json!({"operation":operation,"workspace":workspace,"projectPath":project,"input":input,"configRoot":root,"componentRoot":package,"cliPath":executable,"workerMode":worker_mode});
     child.stdin.take().context("Bridge input unavailable")?.write_all(serde_json::to_string(&envelope)?.as_bytes())?;
@@ -234,10 +225,6 @@ fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Va
     let mut stderr = child.stderr.take().context("Bridge diagnostics unavailable")?;
     let out = std::thread::spawn(move || { let mut bytes = Vec::new(); stdout.by_ref().take(16 * 1024 * 1024).read_to_end(&mut bytes).map(|_|bytes) });
     let err = std::thread::spawn(move || { let mut bytes = Vec::new(); stderr.by_ref().take(1024 * 1024).read_to_end(&mut bytes).map(|_|bytes) });
-    // Ordinary native readback can take 120 seconds. A12 Take transactions scan
-    // all original usages at each checkpoint; their explicit recovery may take
-    // up to 15 minutes. New mutations still acknowledge a detached job quickly.
-    // The lease guard retains ownership and reaps inline descendants on timeout.
     let deadline = Instant::now() + Duration::from_secs(if operation == "recover" { 1200 } else if matches!(operation,"doctor"|"inspect"|"edit") {180} else {135});
     let status = loop {
         if let Some(status) = child.try_wait()? { break status; }
@@ -289,10 +276,6 @@ fn request_inner(operation: &str, project: Option<&Path>, mut input: Value) -> R
         let status = installation_status(&root);
         if status["installed"] == false || status["available"] == false { return Ok(status); }
     }
-    // Workers inherit the same shared open-file-description before ACK. Only
-    // close descriptors: unlock would also unlock the worker's inherited lease.
-    // No writer waits behind a worker, so task/cancel can still acquire shared
-    // leases. A never-installed status remains read-only.
     let installation_lock = if root.join("install.lock").exists() || root.join("installation.json").exists() {
         let lock = files::lock_file(&root.join("install.lock"))?;
         if maintenance { try_installation_exclusive(&lock)?; } else { FileExt::lock_shared(&lock)?; }
@@ -338,8 +321,6 @@ fn install(root: &Path, input: Value) -> Result<Value> {
         let source = if let Some(path) = input["packagePath"].as_str() { fs::canonicalize(path).context("Component packagePath must be a built package directory")? }
         else if let Some(path) = cached { path }
         else {
-            // The optional package is fetched only in response to install. Its
-            // bundled runner has no lifecycle scripts and no mandatory CLI dependency.
             let mut npm = Command::new(if cfg!(windows) {"npm.cmd"} else {"npm"});
             npm.args(["install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix"])
                 .arg(&staging).arg(format!("{PACKAGE}@{COMPONENT_VERSION}"));
@@ -398,8 +379,6 @@ fn install(root: &Path, input: Value) -> Result<Value> {
         };
         let record = json!({"protocol":1,"component":"davinci","version":checked["version"],"package":relative,"manifestSha256":identity,"workspace":workspace,"cliVersion":env!("CARGO_PKG_VERSION"),"nativeTransactionToken":token});
         let activation = files::atomic_json(&root.join("installation.json"), &record);
-        // A directory sync may fail after the atomic rename. Read the activation
-        // token before deciding whether the native resources must be restored.
         let active = installation(root).ok().flatten().is_some_and(|value|value["nativeTransactionToken"] == token);
         if !active {
             finish_native().context("INSTALL_RECOVERY_REQUIRED: previous native entry could not be fully restored; backups are retained")?;
@@ -413,8 +392,6 @@ fn install(root: &Path, input: Value) -> Result<Value> {
     result
 }
 
-/// Bridge-specific detached supervisor. The original CLI can exit after ACK;
-/// its inherited shared installation lease remains held through group cleanup.
 #[cfg(unix)]
 pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
     use std::os::{fd::{AsRawFd, FromRawFd}, unix::{fs::MetadataExt, net::UnixStream, process::CommandExt}};
@@ -431,7 +408,6 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
         || !task_id.starts_with("task-") || !task_id.chars().all(|c|c.is_ascii_alphanumeric() || c == '-') {
         bail!("Invalid bridge worker context");
     }
-    // Take ownership without re-locking or unlocking the shared description.
     let installation_lease = unsafe { fs::File::from_raw_fd(installation_fd) };
     let ready = unsafe { fs::File::from_raw_fd(ready_fd) };
     let expected = fs::metadata(config_root.join("install.lock"))?;
@@ -452,8 +428,6 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
         .env("MH_BRIDGE_WORKER_READY_FD", ready_fd.to_string())
         .stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     unsafe { command.pre_exec(move || {
-        // The worker also keeps the shared lock: a lone supervisor SIGKILL
-        // must not permit installation while that worker is still alive.
         for fd in [writer_fd, installation_fd, ready_fd] {
             let flags = libc::fcntl(fd, libc::F_GETFD);
             if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 { return Err(std::io::Error::last_os_error()); }
@@ -461,15 +435,10 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
         Ok(())
     }); }
     let result = crate::host::process_guard::supervise(command, reader, move || {
-        // Only the Node worker retains this peer. Its exit/SIGKILL wakes the
-        // supervisor; external commands do not inherit extra Node stdio.
         drop(writer);
-        // The worker confirms readiness only after its task lock and durable
-        // preparing phase exist. Merely spawning Node is not an acknowledgement.
         drop(ready);
         Ok(())
     });
-    // supervise has killed the owned group and reaped its reserved leader.
     drop(installation_lease);
     result
 }
@@ -489,7 +458,6 @@ mod tests {
     }
 
     #[test] fn component_ranges_hold_internal_prereleases_and_stop_at_the_next_minor() -> Result<()> {
-        // The shape build-bundle.mjs writes: from BRIDGE_MIN_CLI to the next minor of its own CLI.
         let component = json!({"version":"0.1.9-beta.202612032143","protocol":1,"cliVersion":"0.1.9-beta.202612032143",
             "cliRange":{"minInclusive":"0.1.0","maxExclusive":"0.2.0-0"}});
         for version in ["0.1.0","0.1.9-beta.202612031741","0.1.9-beta.202612032143","0.1.9","0.1.12"] {

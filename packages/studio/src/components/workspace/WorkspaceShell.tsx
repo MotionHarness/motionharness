@@ -44,7 +44,6 @@ export interface WorkspaceLayout {
   timelineCollapsed: boolean;
   dockCollapsed: boolean;
   railExpanded: boolean;
-  /** The dock tab last opened; remembered with the sizes. */
   dockTab?: DockTab;
 }
 const dockWidth = (width: number) => width <= 1180 ? 300 : 320;
@@ -55,8 +54,6 @@ export const defaultWorkspaceLayout: WorkspaceLayout = {
   dockCollapsed: false,
   railExpanded: false,
 };
-// Each tab: id, Chinese label, English label, and the other-language tag kept in
-// its accessible name (visually hidden) so existing automation names stay stable.
 const tabs: Record<StudioProjectType, readonly (readonly [DockTab, string, string, string, string])[]> = {
   standard: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["history", "版本", "History", "FILES", "工程与历史"]],
   pro: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["global", "全局调整", "Global", "GLOBAL", "全局调整"], ["controls", "自定义控件", "Controls", "CONTROLS", "自定义控件"], ["properties", "属性", "Props", "PROP", "属性"], ["camera", "摄像机", "Camera", "CAM", "摄像机"], ["history", "版本", "History", "FILES", "工程与历史"]],
@@ -118,7 +115,6 @@ export function WorkspaceShell({
   ...metadata
 }: HTMLAttributes<HTMLElement> & {
   quickControls?: ReactNode;
-  /** @deprecated Standard has no separate control panel; its notes live in the notes tab. */
   standardPanel?: ReactNode;
   standardTimeline?: ReactNode;
   proNavigation?: object;
@@ -144,21 +140,14 @@ export function WorkspaceShell({
   canvasToolbar?: ReactNode;
   canvasOverlay?: ReactNode;
   canvasNotice?: ReactNode;
-  /** Facts about the picture, under its left edge (size, frame rate, duration). */
   stageInfo?: ReactNode;
-  /** View controls under the picture's right edge. */
   stageControls?: ReactNode;
-  /** Feedback just above the view controls. */
   stageNotice?: ReactNode;
-  /** Something is being made for the stage (a first frame, a new build). */
   stageBusy?: boolean;
-  /** The To Agent row, floating over the bottom of the picture. */
   agentInput?: ReactNode;
   notes?: ReactNode;
   notesBadge?: ReactNode;
-  /** Bring a dock tab forward (and open the dock) whenever the request changes. */
   dockRequest?: { tab: DockTab; nonce: number };
-  /** Keep an active inline editor reachable when the dock becomes a narrow-screen sheet. */
   dockEditing?: boolean;
   canvas: (
     size: { width: number; height: number; insets?: ViewInsets },
@@ -189,7 +178,6 @@ export function WorkspaceShell({
   const dockId = useId();
   const standard = projectType === "standard";
   const features = useStudioFeatures();
-  // Review: the picture, its comments and the collapsed comment timeline only.
   const review = features.layout === "review";
   const [layout, setLayout] = useState({
       ...defaultWorkspaceLayout,
@@ -229,10 +217,8 @@ export function WorkspaceShell({
     if (opener) opener.ownerDocument.defaultView?.requestAnimationFrame(() => { if (opener.isConnected) opener.focus({preventScroll: true}); });
     const acknowledge = pendingWelcome.current;
     pendingWelcome.current = undefined;
-    // An unavailable settings file must not stop the user from continuing.
     if (acknowledge) void acknowledge().catch(() => { pendingWelcome.current = acknowledge; });
   };
-  // Finishing a managed tutorial closes its project. Skipping only hides the tour.
   const skipQuickStart = managedTutorial ? () => setQuickStart(null) : finishQuickStart;
   const activeTool=markerToolActive===true?'markers':markerToolActive===false&&selectedTool==='markers'?'select':selectedTool;
   const [assetTarget,setAssetTarget]=useState<{name?:string}>();
@@ -247,7 +233,6 @@ export function WorkspaceShell({
   const activeTab = available.includes(tab) ? tab : available[0];
   useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),notes!==undefined]);
   const [compactSettings, setCompactSettings] = useState(false);
-  // Fullscreen is a temporary presentation; keep both panel preferences intact.
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const fullscreen = useMemo(() => ({
     active: previewFullscreen,
@@ -294,7 +279,6 @@ export function WorkspaceShell({
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
-  // Only a tab the user picks is remembered; falling back to an available tab is not.
   const chooseTab = (next: DockTab) => {
     setTab(next);
     const layout = { ...layoutRef.current, dockTab: next };
@@ -329,7 +313,6 @@ export function WorkspaceShell({
     else change({ dockCollapsed: dockOpen });
   };
   const openDock = (next: DockTab, commit = true) => {
-    // Standard has no settings panel: its facts open as a sheet.
     if (standard && next === "global") { setInfoOpen(true); return; }
     setPreviewFullscreen(false);
     if (commit) chooseTab(next); else setTab(next);
@@ -460,8 +443,6 @@ export function WorkspaceShell({
             </MonitorNotices>
             </StageControlsSlot.Provider>
           </div>
-          {/* The view controls and the To Agent row float over the picture; the
-              monitor runs to the board's edges so a zoomed picture is never cut short. */}
           <div className="studio-stage-float">
             <div className="studio-stage-view">
               {stageNotice}
@@ -470,8 +451,6 @@ export function WorkspaceShell({
             {agentInput&&<StudioChrome className="studio-agent-row">{agentInput}</StudioChrome>}
           </div>
         </section>
-        {/* The side panel is put away by dragging its edge to the screen's edge; this
-            frosted handle brings it back (and, on a narrow screen, puts it away). */}
         {(!dockOpen || compactDock) && <StudioChrome className="studio-dock-handle-slot" data-open={dockOpen || undefined}>
           <button type="button" className="studio-dock-handle" data-quick-start-anchor="notes-handle" data-mh-ui-backdrop="" data-telemetry-id="dock.handle" aria-controls={dockId} aria-expanded={dockOpen}
             aria-label={text(dockOpen ? (standard ? "收起修改单" : "收起侧栏") : (standard ? "展开修改单" : "展开侧栏"))}

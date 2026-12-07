@@ -1,6 +1,3 @@
-// Time projection through the edit kernel. Kept apart from document.ts so timing.ts
-// can use it without an import cycle: both load the WASM kernel with top-level await,
-// and a cycle between such modules deadlocks bundlers that wrap them (esbuild).
 import type { CompositionSchema, InstanceReference } from '@motionharness/sdk';
 import { evaluateTimeRemap } from '@motionharness/sdk';
 import type { CompositionDocument } from './document.js';
@@ -11,11 +8,9 @@ export interface ProjectTimeInterval { start: number; end: number; startInclusiv
 export function instanceTimeInputRange(document:CompositionDocument,schema:CompositionSchema,instanceId:string):ProjectTimeInterval|null {
   return kernelCall({operation:'timeRemapInputRange',document,schema,instanceId});
 }
-/** A source instant may have several occurrences or a held interval. */
 export function projectTimeIntervals(document: CompositionDocument, schema: CompositionSchema, instanceId: string, start: number, end = start, inputSpace = false, includeInactive=false): ProjectTimeInterval[] {
   return kernelCall({ operation: 'projectTimeIntervals', document, schema, instanceId, start, end, inputSpace, includeInactive });
 }
-/** Stateless projections in request order, sharing one parse and owner index. */
 export function projectTimeIntervalsBatch(document: CompositionDocument, schema: CompositionSchema, requests: readonly {
   instanceId: string; start: number; end?: number; inputSpace?: boolean; includeInactive?: boolean;
 }[]): ProjectTimeInterval[][] {

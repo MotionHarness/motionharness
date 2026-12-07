@@ -7,8 +7,6 @@ export interface TextRevealOptions {
 }
 export interface TextRevealState { text: string; cursorText: string; cursorVisible: boolean }
 let graphemes: Intl.Segmenter | undefined;
-/** Characters are grapheme clusters; words are whitespace-separated groups;
- * lines are explicit newlines, not browser-dependent visual wrapping. */
 export function segmentText(text: string, unit: TextRevealUnit = 'character'): string[] {
   if (typeof text !== 'string') throw new Error('Reveal text must be a string');
   if (unit === 'character') {
@@ -25,8 +23,6 @@ export function revealText(text: string, progress: number, unit: TextRevealUnit 
   const count = Math.min(parts.length, Math.floor(parts.length * amount + Number.EPSILON * 8 * parts.length));
   return parts.slice(0, count).join('');
 }
-/** Progress may come from a keyframed parameter or code. Cursor blinking uses
- * only local MotionHarness seconds; blinkRate is full on/off cycles per second. */
 export function textReveal(time: number, options: TextRevealOptions): TextRevealState {
   if (!Number.isFinite(time)) throw new Error('Text reveal time must be finite');
   const cursor = options.cursor || undefined, rate = cursor?.blinkRate ?? 1;

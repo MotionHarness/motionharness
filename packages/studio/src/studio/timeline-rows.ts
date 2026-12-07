@@ -26,7 +26,6 @@ export interface TimelineRow {
   holds?: ProjectTimeInterval[];
 }
 
-/** The layer tree owns structure; these rows only disclose an object's tracks. */
 function timelineRowsImpl(document: CompositionDocument, schema: CompositionSchema,
   expanded: ReadonlySet<string>, hidden: readonly string[] = [], order: readonly string[] = []) {
   const tree = instanceTree(document, schema);
@@ -37,7 +36,6 @@ function timelineRowsImpl(document: CompositionDocument, schema: CompositionSche
     const visible = !hiddenSet.has(node.id);
     if (visible) nodes.push({ node, depth, displayDepth, hiddenGroups });
     const childGroups = visible ? [] : node.id === tree.id ? hiddenGroups : [...hiddenGroups, node.label];
-    // Sort siblings only. The entire subtree follows its group's position.
     [...node.children].reverse().sort((a,b)=>{
       const textA=document.instances[a.id].componentId==='mh.text',textB=document.instances[b.id].componentId==='mh.text';
       if(textA!==textB)return textA?-1:1;
@@ -47,9 +45,6 @@ function timelineRowsImpl(document: CompositionDocument, schema: CompositionSche
       .forEach(child => visit(child, depth + 1, displayDepth + Number(visible), childGroups));
   };
   visit(tree, 0, 0, []);
-  // Project content instants through the shared clock rules. Equal endpoint
-  // values alone do not prove a hold: an exact curve slice can move in between.
-  // Only expanded time-remap rows need these ranges; parameter keys stay points.
   const holdRequests = nodes.filter(({ node }) => expanded.has(node.id)).flatMap(({ node }) =>
     [...new Set(document.instances[node.id].timeRemap?.keyframes.map(key => key.value) ?? [])]
       .map(start => ({ instanceId: node.id, start })));

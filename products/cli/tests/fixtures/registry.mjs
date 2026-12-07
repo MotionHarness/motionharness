@@ -22,8 +22,6 @@ async function packageAt(name, from) {
   }
   throw new Error(`Missing fixture dependency ${name}`);
 }
-/** Test-only npm registry serving actual pnpm-packed installed artifacts. No
- * mocked lockfile or workspace/file: dependency enters the generated project. */
 export async function createRegistry({ cliPackageJson = new URL('../../package.json', import.meta.url) } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'mh-init-registry-')), packs = join(temporary, 'packs'); await mkdir(packs);
   const rootRequire = createRequire(cliPackageJson), builder = await packageAt('@motionharness/builder', rootRequire), fromBuilder = createRequire(join(builder.path, 'package.json'));

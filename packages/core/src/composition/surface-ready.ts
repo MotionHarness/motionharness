@@ -1,6 +1,5 @@
 import type { CompositionFrameScope } from './frames.js';
 
-/** Resource readiness belongs to the frame producer, not to its display/capture consumer. */
 export async function prepareSurfaceFrame(
   scope: CompositionFrameScope | undefined,
   element: () => HTMLElement,
@@ -20,8 +19,6 @@ export async function prepareSurfaceFrame(
     await Promise.race([(async () => {
       await scope?.wait({ signal: combined, mode: 'preview' });
       combined.throwIfAborted();
-      // Parent refs attach after child layout effects. Read the committed root
-      // only after the work barrier, never during the child's effect setup.
       const root = element();
       await Promise.all([
         ...Array.from(root.querySelectorAll('img'), image => image.decode()),

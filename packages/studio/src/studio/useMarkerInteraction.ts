@@ -6,17 +6,16 @@ import type {MarkerUpdate} from '@motionharness/sdk';
 import {MARKER_COLORS} from '../components/markers/MarkerToken.js';
 
 const creationColorKey = 'mh.studio.marker-color';
-/** The colour a new marker takes is remembered in this browser, if it is still in the palette. */
 export function readCreationColor(): string {
   try {
     const stored = localStorage.getItem(creationColorKey);
     if (stored && MARKER_COLORS.some(color => color.value === stored)) return stored;
-  } catch { /* Storage is optional. */ }
+  } catch { }
   return MARKER_COLORS[0].value;
 }
 function writeCreationColor(color: string) {
   if (!MARKER_COLORS.some(entry => entry.value === color)) return;
-  try { localStorage.setItem(creationColorKey, color); } catch { /* Storage is optional. */ }
+  try { localStorage.setItem(creationColorKey, color); } catch { }
 }
 import {markerTimeAt,type MarkerEditorTarget} from './marker-occurrence.js';
 import {createMarkerCreation,type MarkerCreation} from './marker-creation.js';
@@ -32,8 +31,6 @@ export interface MarkerModel<D extends MarkerDocument> {
  update(document:D,updates:MarkerUpdate[]):D;
  drag(document:D,selection:readonly MarkerSelection[],mode?:MarkerDragMode):ReturnType<typeof createMarkerDragModel>;
 }
-/** Shared creation, selection, drafts, hover and drag lifecycle. Only projection
- * and validation depend on the authored document; both adapters use the kernel. */
 const emptyMarkers:CompositionMarkerData={markers:[],types:{}};
 export function useMarkerInteraction<D extends MarkerDocument>({document,buildId,contextKey,model,selection,selected,locked,label,pause,seek,getTime,error,command,onCreate,enabled=true}:{
  document:D;buildId:string;contextKey:string;model:MarkerModel<D>;enabled?:boolean;
@@ -60,8 +57,6 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
   const saveDetailsForArchive=async(reveal:(id?:string)=>void)=>{
     const creation=creationRef.current;
     if(creation){
-      // Joining the current save is safe. A failed creation needs the user's
-      // retry, including when its editor was hidden before the archive request.
       if(creation.saving)await creation.save().catch(()=>undefined);
       if(!creation.saved&&!latest.current.document.timeMarkers?.[creation.marker.id]){
         const {id,start}=creation.marker;
@@ -103,8 +98,6 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
     ? [...savedMarkers,markerCreation.marker]:savedMarkers,[savedMarkers,markerCreation?.marker]);
   useEffect(()=>{
     if(!moved)return;
-    // Studio synchronizes its session in a passive effect. Restore selection
-    // afterwards, using the latest occurrences if another edit arrived first.
     if(moved.context===(contextKey)){
       selection.write(movedMarkerSelection(timeMarkers,moved.selection,moved.delta));
     }
@@ -175,7 +168,6 @@ export function useMarkerInteraction<D extends MarkerDocument>({document,buildId
     if(!saved&&(!markerCreation.saved||document.revision<markerCreation.saved.revision))return;
     if(saved&&editorTarget.current?.id===saved.id&&creationSelection.current===saved.id){
       const at=markerCreation.marker.start===undefined?undefined:markerTimeAt(saved,markerCreation.marker.start);
-      // A save acknowledgement must not seek back after the user moved on.
       selection.write([{id:saved.id,...(at===undefined?{}:{occurrenceTime:at})}]);
     }
     creationSelection.current=undefined;

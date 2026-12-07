@@ -28,7 +28,6 @@ it('loads the runtime page in an opaque-origin sandbox and connects only its own
  const f=client();
  expect(f.preview.element.getAttribute('sandbox')).toBe('allow-scripts');
  expect((f.preview.element as HTMLIFrameElement).src).toBe(runtimeBase+'studio/runtime.html');
- // Another window, a real origin or another protocol cannot connect.
  f.ready({},{source:window});f.ready({},{origin:'https://preview.example'});f.ready({protocol:'mh-standard-preview-v1'});
  expect(f.connect).not.toHaveBeenCalled();
  f.ready({audio:[{src:runtimeBase+'assets/music.mp3',start:1,loop:true}]});

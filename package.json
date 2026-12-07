@@ -11,6 +11,7 @@
     "test:integration": "node scripts/workspace.mjs test:integration",
     "check": "node scripts/workspace.mjs check",
     "check:pr": "node scripts/check-contribution.mjs",
+    "lint:comments": "node scripts/lint-no-comments.mjs",
     "release:cli": "node scripts/workspace.mjs release:cli",
     "release:cli:npm": "node scripts/workspace.mjs release:cli:npm"
   },
@@ -69,6 +70,9 @@
       },
       {
         "path": "scripts/published-package-versions.test.mjs"
+      },
+      {
+        "path": "scripts/lint-no-comments.test.mjs"
       }
     ],
     "browser": [

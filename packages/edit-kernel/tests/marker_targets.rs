@@ -268,7 +268,6 @@ fn canvas_sketch_validates_normalizes_versions_and_clears_cleanly() {
     assert!(revised["timeMarkers"]["sk"].get("completion").is_none());
     let cleared = edit(&revised, &schema, json!({"operation":"upsert","markers":[{"id":"sk","sketch":null}]}));
     assert!(cleared["timeMarkers"]["sk"].get("sketch").is_none());
-    // Reject invalid sketch payloads and non-project timeSpace
     for invalid in [
         json!({"id":"bad1","timeSpace":"project","start":0,"label":"x","sketch":{"items":[]}}),
         json!({"id":"bad2","timeSpace":"project","start":0,"label":"x","sketch":{"items":[{"kind":"text","color":"#ffffff","fontSize":20,"x":1,"y":1,"text":"   "}]}}),

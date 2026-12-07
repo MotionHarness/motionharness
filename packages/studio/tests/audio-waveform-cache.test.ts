@@ -28,7 +28,6 @@ it.each([false,true])('keeps compact ranges after budget eviction without retain
  const range=cache.ranges(input),update=vi.fn(),off=range.subscribe(update);
  await vi.waitFor(()=>expect(range.read().status).toBe('ready'));
  expect(range.read()).toEqual({status:'ready',intervals:[{start:0,end:.002}],error:undefined});
- // The layout is still subscribed. Only heavy waveform ownership has ended.
  expect(cache.get(input,window).read().status).toBe('pending');
  expect(cache.ranges(input)).toBe(range);expect(update).toHaveBeenCalledOnce();
  off();cache.dispose();
@@ -157,7 +156,7 @@ it('prepares offscreen and unmounted instances and shares a pending source acros
  input.document.instances[input.instanceId].sounds=[{$instance:cut}];
  const samples=new Float32Array(4000).fill(.4),audio=vi.fn(async()=>({sampleRate:1000,duration:4,length:samples.length,numberOfChannels:1,getChannelData:()=>samples} as unknown as AudioBuffer));
  const resources={prepare:async()=>{},audio} as unknown as CompositionResources,cache=createAudioWaveformCache(resources);
- cache.prepare(input); // No row subscribes, and there is no timeline viewport.
+ cache.prepare(input);
  const first=cache.get(input,{start:10,end:12,width:200}),second=cache.get({...input,instanceId:cut},window);
  await vi.waitFor(()=>{expect(first.read().status).toBe('ready');expect(second.read().status).toBe('ready');});
  expect(audio).toHaveBeenCalledTimes(1);expect(first.read().source).toBe(second.read().source);
@@ -188,8 +187,6 @@ it('places an edited clip synchronously once its source length is known, and kee
  const cache=createAudioWaveformCache({prepare:async()=>{},audio:async()=>buffer} as unknown as CompositionResources);
  const initial=cache.ranges(input),off=initial.subscribe(()=>{});
  await vi.waitFor(()=>expect(initial.read().status).toBe('ready'));off();
- // A trim gesture creates a new document every frame. Its placement must be
- // readable during that render, before any subscription runs.
  const trimmed=structuredClone(input.document);trimmed.instances[input.instanceId].timing.start=.5;
  const placed=cache.ranges({...input,document:trimmed}).read();
  expect(placed.status).toBe('ready');expect(placed.intervals?.[0].start).toBeCloseTo(.5);
@@ -204,11 +201,9 @@ it('moves a mapped waveform with its clip instead of computing it again',async()
  const cache=createAudioWaveformCache({} as CompositionResources,{compute});
  const initial=cache.get(input,window);initial.subscribe(()=>{});await settle();
  expect(initial.read()).toMatchObject({status:'ready',waveform:data});
- // Pure translation: the visible window moves with the clip, so the envelope is reused, shifted.
  const moved=structuredClone(input.document);moved.instances[input.instanceId].timing.start=1;
  const entry=cache.get({...input,document:moved},window);
  expect(entry.read()).toMatchObject({status:'ready',waveform:data,offset:1,range:{start:1,end:3}});
- // A trim changes the window, so it is computed again.
  const trimmed=structuredClone(moved);trimmed.instances[input.instanceId].timing.duration=1;
  const recomputed=cache.get({...input,document:trimmed},window);recomputed.subscribe(()=>{});
  expect(recomputed.read().status).toBe('pending');await settle();

@@ -34,11 +34,7 @@ test('native export produces PNG/MP4, isolates projects and retains its export s
     return {width:video.videoWidth,height:video.videoHeight,duration:video.duration,pixel:[...canvas.getContext('2d').getImageData(32,24,1,1).data],bands:[2,6,10,34,38,42].map(y=>[...canvas.getContext('2d').getImageData(32,y,1,1).data])};
   },movie.toString('base64'));
   assert.equal(decoded.width,64);assert.equal(decoded.height,48);assert(Math.abs(decoded.duration-.3)<.05);assert(decoded.pixel[1]>245&&decoded.pixel[0]<10&&decoded.pixel[2]<10,JSON.stringify(decoded));
-  // H.264 chroma subsampling softens these four-pixel bands. Require clear
-  // channel dominance at each position; shifted/stretched bands still fail.
   for(const [index,channel] of [1,0,1,1,2,1].entries()) assert(decoded.bands[index][channel]>150&&decoded.bands[index].slice(0,3).every((value,component)=>component===channel||decoded.bands[index][channel]-value>100),`MP4 preserves vertical position and scale: ${JSON.stringify(decoded.bands)}`);
-  // Both axes exceed the old 1440x1000 capture window. A complete screenshot
-  // must preserve the scene at every edge, without tile rails or resampling.
   const large = join(f.root, 'frame-4k.png');
   await f.run('render', large, '--json', '{"start":0.1,"width":3840,"height":2160}', '--project', a.directory);
   const full = PNG.sync.read(await readFile(large));

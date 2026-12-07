@@ -1,4 +1,3 @@
-// Browser MP4 encoder settings; native export planning belongs to the edit kernel.
 export type MhExportQuality = "balanced" | "high" | "master";
 export const mhExportProfiles: Record<MhExportQuality, { factor: number; quantizer: number }> = {
   balanced: { factor: 0.12, quantizer: 24 },

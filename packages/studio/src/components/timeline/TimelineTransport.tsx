@@ -76,28 +76,18 @@ export function TimelineTransport({
     if(!bar||typeof ResizeObserver==='undefined')return;
     const measure=()=>{
       const width=bar.clientWidth;if(!width)return;
-      // Auto margins consume spare room. Summing their resolved values with
-      // rounded item widths can report overflow even on an almost empty bar.
       const items=[...bar.children].filter((child):child is HTMLElement=>child instanceof HTMLElement&&child.offsetWidth>0);
       const content=items.reduce((sum,item)=>sum+item.offsetWidth,0);
       const previous=lastMeasurement.current;
       lastMeasurement.current={width,content,overflow,context:layoutContext};
-      // Refit from the full toolbar when its available space or contents change.
-      // Widths cached at another breakpoint can otherwise leave tools hidden.
-      // Changing presentation can also resize an intrinsically sized parent.
-      // Only refit for size changes after the current presentation has settled.
       if(overflow>0&&previous&&(previous.context!==layoutContext||
         (previous.overflow===overflow&&(previous.width!==width||previous.content!==content)))){setOverflow(0);return;}
-      // scrollWidth and clientWidth use the same layout coordinates, including
-      // under browser zoom, CSS scaling and fractional flex-item dimensions.
       if(bar.scrollWidth>width+1&&overflow<6)setOverflow(overflow+1);
     };
     measure();const observer=new ResizeObserver(measure);observer.observe(bar);
     for(const child of bar.children)observer.observe(child);
     return ()=>observer.disconnect();
   },[overflow,layoutContext]);
-  // Labels yield first, then audio, then secondary editing tools. Zoom retains
-  // a dedicated control even when only its compact popover fits on the bar.
   const compact=overflow>=1,hideMonitor=overflow>=2,hideEditing=overflow>=3,hideTime=overflow>=5,hideRate=overflow>=6;
   useEffect(()=>{if(locked||hideRate)setRateOpen(false);},[locked,hideRate]);
   const frames = timeUnit === "frames";

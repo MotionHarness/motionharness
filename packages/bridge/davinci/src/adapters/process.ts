@@ -18,10 +18,7 @@ export async function runBytes(executable: string, args: string[], options: RunO
     const stop = (error: Error) => {
       if (failure) return;
       failure = error;
-      // A descendant can retain pipes after the owned leader has exited.
-      // Do not wait for another exit event which will never arrive.
       if (exited) { finish(child.exitCode, child.signalCode); return; }
-      // Only this owned process receives SIGINT. Never use project-wide `mh render cancel`.
       child.kill('SIGINT');
       const grace = options.graceMs ?? 10000;
       termTimer = setTimeout(() => {
@@ -49,8 +46,6 @@ export async function runBytes(executable: string, args: string[], options: RunO
       clearTimeout(termTimer); clearTimeout(killTimer);
       options.signal?.removeEventListener('abort', abort);
       if (failure) {
-        // Close only our descriptors. The process supervisor retains ownership
-        // of the group and kills remaining descendants before releasing its lease.
         child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy();
         reject(failure);
       }

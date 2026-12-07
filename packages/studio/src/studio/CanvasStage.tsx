@@ -122,7 +122,6 @@ export function CanvasStage({
   commit(edit: CanvasEdit): Promise<void>;
   reportError(message: string): void;
   editable?: boolean;
-  /** Dragging handles edits transforms. Off in read-only Studio; selection and view gestures remain. */
   transforms?: boolean;
   locked?: boolean;
   selectionSuspended?: boolean;
@@ -214,7 +213,6 @@ export function CanvasStage({
       );
     }
   }, [selected, selectedInstances, document, time, draft, editable, scene]);
-  // Blank-space panning and a layer drag must agree on the same pointer press.
   const pressHit = useRef<{event: PointerEvent; hit?: CanvasHit}>(undefined);
   function pointerHit(root: HTMLElement, event: ReactPointerEvent<HTMLElement>) {
     if (pressHit.current?.event === event.nativeEvent) return pressHit.current.hit;
@@ -228,8 +226,6 @@ export function CanvasStage({
     handleMode?: Gesture["mode"],
     corner?: { x: 0 | 1; y: 0 | 1 },
   ) {
-    // Capture runs before an overlay can stop bubbling. Its controls own their
-    // pointer gesture even while continuous Pro picking is armed underneath.
     const root = stage.current;
     if (!root || (!override && (isCanvasOverlay(event.target) || !scene.contains(root, event.target as Node)))) return;
     if(proWorkflow?.active&&!proWorkflow.marking)return;
@@ -247,7 +243,6 @@ export function CanvasStage({
     const hit = picked?.element, instanceId = picked?.owner;
     const instance = instanceId ? document.instances[instanceId] : undefined;
     onReadonly?.(null);
-    // Selecting an instance is independent of whether its transform is editable.
     if (instanceId && instance && onSelect && (event.shiftKey || event.metaKey || event.ctrlKey)) {
       const current = selectedInstances ?? [];
       onSelect(current.includes(instanceId) ? current.filter(id => id !== instanceId) : [...current, instanceId]);
@@ -353,8 +348,6 @@ export function CanvasStage({
       stage.current && scene.pointerCapture(stage.current, event.pointerId, true);
       reportError("");
     } catch (error) {
-      // Selection does not require an invertible 2D transform. Keep 3D or
-      // otherwise non-draggable objects reachable by an ordinary click too.
       pause();
       setSelected(instanceId + ":" + parameter);
       onSelect?.([instanceId]);
@@ -478,7 +471,6 @@ export function CanvasStage({
       setDraft(undefined);
     }
   }
-  // The same clear area the workspace fits the picture into (see CompositionStudio).
   const clearArea = (() => {
     if (!stageSize) return undefined;
     try { return viewportSafeArea(stageSize, stageSize.insets ?? 12); } catch { return undefined; }
@@ -565,7 +557,6 @@ export function CanvasStage({
   );
   return (
     <>
-      {/* In the workspace the controls sit under the picture, where Standard has them too. */}
       {controlsSlot ? createPortal(viewControls, controlsSlot) : viewControls}
       <div
         {...viewGestures.handlers}
@@ -659,7 +650,6 @@ export function CanvasStage({
         />
         {aiMarkers&&<CanvasMarkers document={document} time={annotationTime} playing={playing} viewport={viewport??{x:0,y:0,scale:1}}/>}
         <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={markerSelection??markerDraft?.anchor} viewport={viewport??{x:0,y:0,scale:1}} color={markerSelection?aiMarkers?.creationColor??'#169cff':markerDraft?.color??'#169cff'}/></StudioChrome>
-        {/* Gate marks frame the picture from outside; they never paint over authored pixels. */}
         {viewport && <div className="studio-canvas-gate" aria-hidden="true" style={{
           left: 0,
           top: 0,

@@ -71,7 +71,6 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
   return Array.isArray(value) && value.length <= 5000 ? value.map(parse) : invalid();
 }
 
-/** Daemon calls for community browsing. The device credential never leaves the daemon. */
 export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}: {
   request: HomeRequest; scopeNow(): AccountScope; site: string; apiOrigin?: string;
 }): StudioCommunityClient {
@@ -107,7 +106,6 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       ...(row.previewVideoUrl == null ? {} : {previewVideoUrl:url(row.previewVideoUrl)}),
       ...curation(row)};
   }
-  // Curation is optional: an older service simply leaves it out.
   function curation(row: Record<string, unknown>): Pick<TemplateCard, 'purpose' | 'styles' | 'featured' | 'favoriteCount'> {
     return {
       ...(row.purpose == null ? {} : isTemplatePurpose(row.purpose) ? {purpose:row.purpose} : invalid()),
@@ -116,7 +114,6 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       ...(row.favoriteCount == null ? {} : {favoriteCount:count(row.favoriteCount)}),
     };
   }
-  // Counts per id; ids this client does not know are an invalid response, like any other curation value.
   function facets(row: Record<string, unknown>): TemplateFacets {
     const counts = <Id extends string>(value: unknown, known: (id: unknown) => id is Id) => {
       const out: Partial<Record<Id, number>> = {};

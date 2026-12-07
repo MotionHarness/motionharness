@@ -3,12 +3,6 @@ import { mountScene, type SceneOptions } from './scene.js';
 import { standardStudioProtocol } from './preview-protocol.js';
 import { servePreviewTargets } from './preview-server.js';
 
-/**
- * Template code side of the isolated Standard Studio: runs inside
- * `studio/runtime.html`, a sandboxed opaque-origin iframe. It announces its build
- * and declared audio, accepts one connection from the embedding Studio and then
- * prepares requested frames with the same port protocol as the local preview.
- */
 export function mountStandardStudioRuntime(options: SceneOptions & { audio?: readonly StandardAudioTrack[] }) {
   const root = document.getElementById('root')!;
   let closed = false, connected = false;
@@ -42,7 +36,6 @@ export function mountStandardStudioRuntime(options: SceneOptions & { audio?: rea
   window.addEventListener('message', connect);
   window.addEventListener('pagehide', dispose, { once: true });
   const audio = (options.audio ?? []).map(track => ({ ...track, src: new URL(track.src, location.href).href }));
-  // The parent's origin is not known to a published file; frame-ancestors limits who embeds it.
   parent.postMessage({ protocol: standardStudioProtocol, type: 'ready', buildId: options.buildId, audio }, '*');
   return { dispose };
 }

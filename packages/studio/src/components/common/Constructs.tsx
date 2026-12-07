@@ -1,8 +1,6 @@
 import type {CSSProperties,ReactNode} from 'react';
 import {Annot} from './Annot.js';
 
-/** A small constructivist poster for an empty place: stone and rock slabs leaning
- * at the logo's 22°, an optional sun, two construction lines and a guide annotation. */
 export function EmptyPoster({en,zh,title,children,hideSun}:{en:string;zh:string;title:ReactNode;children?:ReactNode;hideSun?:boolean}){
  return <div className="studio-poster">
   <div className="studio-poster-art" aria-hidden="true">
@@ -16,8 +14,6 @@ export function EmptyPoster({en,zh,title,children,hideSun}:{en:string;zh:string;
  </div>;
 }
 
-/** The project canvas as a dimensioned drawing: the frame, its two measures and
- * the timing, set as guide annotations around it. */
 export function CanvasDrawing({width,height,fps,duration}:{width:number;height:number;fps:number;duration:number}){
  const seconds=Number(duration.toFixed(2));
  return <figure className="studio-drawing" aria-hidden="true" style={{'--ratio':width/height} as CSSProperties}>
@@ -31,7 +27,6 @@ export function CanvasDrawing({width,height,fps,duration}:{width:number;height:n
  </figure>;
 }
 
-/** The orange sun of the logo, as a small status light. */
 export function SunDot({className}:{className?:string}){
  return <i className={['studio-sun-dot',className].filter(Boolean).join(' ')} aria-hidden="true"/>;
 }

@@ -33,7 +33,6 @@ for(const withAudio of [false,true])test(`Standard recovers a lost preview chann
     if(window===window.top){
       window.testDocumentId=crypto.randomUUID();window.fastPreviewDeadlines=false;
       const original=window.setTimeout;
-      // Exercise the production deadline callbacks without waiting a real minute.
       window.setTimeout=function(callback,delay,...args){
         if(window.fastPreviewDeadlines){if(delay===60000)delay=600;else if(delay===30000)delay=3000;}
         return original(callback,delay,...args);
@@ -54,7 +53,6 @@ for(const withAudio of [false,true])test(`Standard recovers a lost preview chann
     await currentHost().evaluate(()=>{if(!window.testPreviewPort)throw new Error('Missing preview channel');window.testPreviewPort.close();});
   };
   const play=page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]');
-  // Keep the replacement loading long enough to check that the old scene is released.
   let release;
   const held=new Promise(resolve=>{release=resolve;});t.after(()=>release());
   await page.route('**/preview/*',async route=>{if(route.request().isNavigationRequest())await held;await route.continue();});
@@ -76,8 +74,6 @@ for(const withAudio of [false,true])test(`Standard recovers a lost preview chann
   await play.click();await f.until(async()=>!(await report()).playback.playing,'Pause after recovery');
   await page.unrouteAll({behavior:'wait'});
 
-  // Both a dead connected host and a replacement that never initializes must
-  // terminate after one automatic attempt, keeping the editor itself usable.
   await page.route('**/preview/*',route=>route.request().isNavigationRequest()?route.fulfill({contentType:'text/html',body:'<!doctype html><title>Unresponsive preview</title>'}):route.continue());
   await disconnect();await play.click();
   await page.waitForSelector('main[data-preview-error]');

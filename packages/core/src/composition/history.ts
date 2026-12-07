@@ -1,4 +1,3 @@
-// Read-only history returned by the Rust daemon.
 export interface CompositionEditHistoryEntry {
  id: string;
  timestamp: number;

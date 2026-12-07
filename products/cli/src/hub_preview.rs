@@ -1,6 +1,3 @@
-//! Capture style reference frames directly from a Hub template's prebuilt online
-//! runtime (`frame.html`) over the standard `mh-template-preview-v1` protocol.
-//! No `.vmg` download, dependency install or local build is required.
 use crate::host::{browser, domain, files};
 use anyhow::{bail, ensure, Context, Result};
 use axum::{response::Html, routing::get, Router};
