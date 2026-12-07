@@ -53,3 +53,53 @@ it('acknowledges only the latest seek and disposes its scene and resize observer
   expect(dispose).toHaveBeenCalledOnce();
   expect(disconnect).toHaveBeenCalledOnce();
 });
+
+it('exposes five real-time playback speeds in StudioViewer, advances at the chosen rate, and obeys disabled', async () => {
+  let now = 0, rafId = 0;
+  const rafs = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { rafs.set(++rafId, fn); return rafId; });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id));
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  type Create = StandardPlaybackRuntime['createPreview'];
+  type Preview = ReturnType<Create>;
+  const setTarget = vi.fn<Preview['setTarget']>();
+  const createPreview = vi.fn<Create>(element => ({ element, setTarget, dispose: vi.fn(async () => {}), invalidate() {} }));
+  const runtime: StandardPlaybackRuntime = { createPreview, audioSources: vi.fn(async () => []) };
+
+  const view = render(<StudioViewer source={{ kind: 'standard', state, runtime }} locale="en" />);
+  const report = createPreview.mock.calls[0][2];
+  const present = () => act(() => {
+    const target = setTarget.mock.calls.at(-1)![0];
+    report.presented({ ...target, id: 1, buildId: state.buildId, generation: state.generation });
+  });
+  const tick = (ms: number) => act(() => {
+    now = ms;
+    const work = [...rafs.values()];
+    rafs.clear();
+    work.forEach(fn => fn(now));
+  });
+
+  const select = screen.getByRole('combobox', { name: 'Playback speed' }) as HTMLSelectElement;
+  expect([...select.options].map(option => option.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
+  expect(select.value).toBe('1');
+  expect(select.hasAttribute('data-active')).toBe(false);
+  expect(select.disabled).toBe(false);
+
+  present();
+  fireEvent.change(select, { target: { value: '2' } });
+  expect(select.value).toBe('2');
+  expect(select.hasAttribute('data-active')).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
+  // First tick starts waitForFrame playback at now=0; second tick at 250ms advances 0.5s at 2x.
+  tick(0);
+  tick(250);
+  expect(setTarget.mock.calls.at(-1)![0].time).toBeCloseTo(0.5, 5);
+
+  view.rerender(<StudioViewer source={{ kind: 'standard', state, runtime }} locale="zh-CN" disabled />);
+  const zhSelect = screen.getByRole('combobox', { name: '播放倍速' }) as HTMLSelectElement;
+  expect(zhSelect.disabled).toBe(true);
+});

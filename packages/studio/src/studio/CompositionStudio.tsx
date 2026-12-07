@@ -809,14 +809,14 @@ function StudioView({
     if(settings.doubleBuffered!==previewSettings.doubleBuffered){setDisplayed(undefined);setFrameError('');}
     setPreviewSettings(settings); savePreviewSettings(settings);
   };
-  const {sequential: framePlayback, changeSequential: changeFramePlayback, slow: slowPlayback} = usePreviewPlayback({
+  const {mode: playbackMode, setMode: changePlaybackMode, sequential: framePlayback, changeSequential: changeFramePlayback, slow: slowPlayback} = usePreviewPlayback({
     playing, playback, audio, audioPlayer, fps: previewFramesPerSecond(state.document.settings.fps, previewSettings.frameRate), buildId,
     generation: state.generation, revision: state.document.revision, displayed: displayedRef, displayedAt: displayedAtRef,
     once: !previewSettings.loopPlayback,
   });
 
   const nativeVideoPlaying = work.mode === 'direct' && nativeVideoExperimentEnabled() && playing && !playbackView.starting
-    && !controlLocked.current && !framePlayback && !previewSettings.doubleBuffered && !drafting && !parameterDraft && !curvePreview && !timingPreview;
+    && !controlLocked.current && playbackMode === 1 && !previewSettings.doubleBuffered && !drafting && !parameterDraft && !curvePreview && !timingPreview;
 
   const edit = async (
     instanceId: string,
@@ -2188,7 +2188,9 @@ function StudioView({
           timeline={timelineView}
           timelineOpen={timelineOpen}
           fps={state.document.settings.fps}
-          locked={editingLocked}
+          locked={sessionLocked}
+          playbackMode={playbackMode}
+          onPlaybackModeChange={changePlaybackMode}
           playback={(operation) => {
             if (operation.type !== "advance" && operation.type !== "configure")
               guardPlayhead(operation,()=>studioSession.dispatch({ type: "playback", operation }));

@@ -19,7 +19,7 @@ async function resumeAudio(context:AudioContext,signal:AbortSignal,pending?:Prom
 /** Real-time previews use the AudioContext clock; sequential previews use a bounded PCM cursor. */
 export function createCompositionAudioPlayer({ metering = true }: { metering?: boolean } = {}){
   let context:AudioContext|undefined,timer:ReturnType<typeof setTimeout>|undefined;
-  let generation=0,base=0,initial=0,duration=0,nextFrame=0,playing=false,once=false;
+  let generation=0,base=0,initial=0,duration=0,nextFrame=0,playing=false,once=false,playbackRate=1;
   let framePlayback:Awaited<ReturnType<typeof createFrameAudioPlayback>>|undefined;
   let playbackCancellation:AbortController|undefined;
   let activation:{context:AudioContext;cancellation:AbortController;promise:Promise<void>}|undefined;
@@ -30,7 +30,7 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
     if(context?.state==='closed'){activation?.cancellation.abort();activation=undefined;context.onstatechange=null;unlistenError?.();unlistenError=undefined;monitor?.disconnect();splitter?.disconnect();analysers.forEach(node=>node.disconnect());monitor=undefined;splitter=undefined;analysers=[];context=undefined;}
     return context??=new AudioContext({sampleRate});
   };
-  const clock=()=>{const at=initial+Math.max(0,(context?.currentTime??base)-base);return once?Math.min(at,duration):at%duration;};
+  const clock=()=>{const at=initial+Math.max(0,(context?.currentTime??base)-base)*playbackRate;return once?Math.min(at,duration):at%duration;};
   const stop=(keepActivation=false)=>{if(framePlayback){initial=framePlayback.time;framePlayback.stop();framePlayback=undefined;}else if(playing&&context)initial=clock();generation++;playbackCancellation?.abort();playbackCancellation=undefined;if(!keepActivation){activation?.cancellation.abort();activation=undefined;}playing=false;if(timer)clearTimeout(timer);for(const node of nodes){node.onended=null;try{node.stop();}catch{}node.disconnect();}nodes.clear();};
   return {
     /** Call synchronously from a play/unmute interaction, before loading audio or
@@ -58,11 +58,14 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
     get monitorVolume(){return monitorDb;},
     setMonitorVolume(db:number){const gain=10**(db/20);if(!Number.isFinite(db)||!Number.isFinite(gain))throw new Error('Monitor volume must produce a finite gain');monitorDb=db;if(monitor&&context)monitor.gain.setTargetAtTime(gain,context.currentTime,.01);},
     meter(){if(!playing||!meterData)return [0,0];return analysers.map(analyser=>{analyser.getFloatTimeDomainData(meterData);let peak=0;for(const sample of meterData)peak=Math.max(peak,Math.abs(sample));return peak;});},
-    async play(audio:CompositionAudio,time:number,span:number,failed:(error:unknown)=>void,options?:{frameFps:number;once?:true}|{once:true}){
+    async play(audio:CompositionAudio,time:number,span:number,failed:(error:unknown)=>void,options?:{frameFps:number;once?:true}|{once?:true;rate?:number}){
       // Retire old PCM, but keep the device activation begun by this interaction.
       stop(true);const token=generation,cancellation=new AbortController();playbackCancellation=cancellation;const signal=cancellation.signal;
       try {
       once=options?.once===true;
+      const requestedRate=options&&'frameFps' in options?1:(options?.rate??1);
+      if(!Number.isFinite(requestedRate)||requestedRate<=0)throw new Error('Playback rate must be positive');
+      playbackRate=requestedRate;
       const totalFrames=Math.round(span*audio.sampleRate),initialFrame=once?Math.min(totalFrames-1,Math.max(0,Math.round(time*audio.sampleRate))):Math.round(time*audio.sampleRate)%totalFrames;
       if(totalFrames<1)throw new Error('Playback range must contain an audio sample');
       // PCM offsets use whole samples; the one-shot transport keeps the exact requested seconds.
@@ -89,7 +92,10 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
         if(token!==generation){sequential.stop();return;}
         framePlayback=sequential;playing=true;return;
       }
-      const blockFrames=Math.max(1,Math.round(.12*audio.sampleRate));
+      const samplesPerSecond=audio.sampleRate*playbackRate;
+      const atDeviceTime=(frames:number)=>base+frames/samplesPerSecond;
+      const toSamples=(seconds:number)=>seconds*samplesPerSecond;
+      const blockFrames=Math.max(1,Math.round(.12*Math.max(1,playbackRate)*audio.sampleRate));
       const firstCount=Math.min(blockFrames,totalFrames-initialFrame);
       let prefetched:AudioChunk|undefined=await audio.render(initialFrame/audio.sampleRate,firstCount/audio.sampleRate,signal);
       if(token!==generation)return;requireRunning();
@@ -98,8 +104,8 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
         if(token!==generation||!context)return;
         try{
           let blocks=0;
-          while(blocks++<4&&base+nextFrame/audio.sampleRate<context.currentTime+.45){
-            if(!prefetched&&base+nextFrame/audio.sampleRate<context.currentTime)nextFrame=Math.ceil((context.currentTime-base+.04)*audio.sampleRate);
+          while(blocks++<4&&atDeviceTime(nextFrame)<context.currentTime+.45){
+            if(!prefetched&&atDeviceTime(nextFrame)<context.currentTime)nextFrame=Math.ceil(toSamples(context.currentTime-base+.04));
             // One-shot previews use the absolute project clock and never schedule past the selected end.
             if(once&&initialFrame+nextFrame>=totalFrames)break;
             const projectFrame=(initialFrame+nextFrame)%totalFrames;
@@ -107,15 +113,15 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
             const chunk=prefetched??await audio.render(projectFrame/audio.sampleRate,count/audio.sampleRate,signal);prefetched=undefined;
             if(token!==generation)return;
             const frames=chunk.channels[0].length;if(frames!==count)throw new Error('Audio renderer returned an incomplete sample block');
-            const scheduled=base+nextFrame/audio.sampleRate;nextFrame+=frames;
+            const scheduled=atDeviceTime(nextFrame);nextFrame+=frames;
             // Rendering can finish after its deadline. Never start old blocks together
             // "now": discard elapsed samples while keeping the same project clock.
-            const skipped=Math.max(0,Math.ceil((context.currentTime+.005-scheduled)*audio.sampleRate));
+            const skipped=Math.max(0,Math.ceil(toSamples(context.currentTime+.005-scheduled)));
             if(skipped>=frames)continue;
             const buffer=context.createBuffer(2,frames-skipped,chunk.sampleRate);
             chunk.channels.forEach((channel,index)=>buffer.getChannelData(index).set(channel.subarray(skipped)));
-            const node=context.createBufferSource();node.buffer=buffer;node.connect(monitor!);nodes.add(node);
-            node.onended=()=>{nodes.delete(node);node.disconnect();};node.start(scheduled+skipped/audio.sampleRate);
+            const node=context.createBufferSource();node.buffer=buffer;node.playbackRate.value=playbackRate;node.connect(monitor!);nodes.add(node);
+            node.onended=()=>{nodes.delete(node);node.disconnect();};node.start(scheduled+skipped/samplesPerSecond);
           }
           if(!once||initialFrame+nextFrame<totalFrames)timer=setTimeout(()=>void schedule(),40);
         }catch(error){if(token===generation){stop();failed(error);}}

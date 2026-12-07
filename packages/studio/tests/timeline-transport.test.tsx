@@ -8,6 +8,8 @@ import { PlaybackProgress } from '../src/components/timeline/PlaybackProgress.js
 import { TimelineTransport } from '../src/components/timeline/TimelineTransport.js';
 import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
+import { setLocale } from '@motionharness/core/i18n';
+import type { PreviewPlaybackMode } from '../src/studio/preview-settings.js';
 import { applyPlaybackOperation, createPlaybackState, type PlaybackOperation } from '../src/studio/playback.js';
 import { createTimelineState } from '../src/studio/timeline.js';
 const originalScrollIntoView=Element.prototype.scrollIntoView;
@@ -22,7 +24,7 @@ beforeEach(()=>{
   return Math.max(this.clientWidth,Math.ceil(needed));
  });
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();Element.prototype.scrollIntoView=originalScrollIntoView;});
+afterEach(()=>{cleanup();setLocale('zh-CN');vi.restoreAllMocks();vi.unstubAllGlobals();Element.prototype.scrollIntoView=originalScrollIntoView;});
 it('retains play, seek, keyframe and curve actions without preview range, loop or step buttons',()=>{
  const playback=vi.fn(),operation=vi.fn(),onAddKeyframe=vi.fn(async()=>{}),onCurveToggle=vi.fn();
  render(<TimelineTransport state={createPlaybackState({duration:3})} timeline={createTimelineState({duration:3,fps:30,width:400})}
@@ -259,4 +261,62 @@ it('keeps an action-owned dialog alive after More closes and releases Escape to 
  fireEvent.change(input,{target:{value:'42'}});expect((input as HTMLInputElement).value).toBe('42');
  fireEvent.keyDown(input,{key:'Escape'});
  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Tool editor'})).toBeNull());
+});
+
+it('omits the playback speed trigger when the host does not supply onPlaybackModeChange', () => {
+ render(<TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+  fps={30} locked={false} playback={vi.fn()} operation={vi.fn()} />, { wrapper: StudioThemeProvider });
+ expect(screen.queryByRole('button', { name: '播放倍速' })).toBeNull();
+});
+
+it('presents the playback speed horizontal segmented popover in slow-to-fast order, highlights non-1x states, and translates in English', async () => {
+ const changes: PreviewPlaybackMode[] = [];
+ function Harness() {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(1);
+  return <TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={next => { changes.push(next); setMode(next); }} />;
+ }
+ render(<Harness />, { wrapper: StudioThemeProvider });
+ const trigger = screen.getByRole('button', { name: '播放倍速' });
+ expect(trigger.textContent).toBe('1×');
+ expect(trigger.hasAttribute('data-active')).toBe(false);
+
+ fireEvent.click(trigger);
+ const group = screen.getByRole('radiogroup', { name: '播放倍速' });
+ const radios = within(group).getAllByRole('radio');
+ expect(radios.map(item => item.textContent)).toEqual(['逐帧', '0.5×', '1×', '1.5×', '2×', '3×']);
+ expect(radios[2].getAttribute('aria-checked')).toBe('true');
+ expect(screen.getByText('仅影响预览速度，不改变工程与导出。')).toBeTruthy();
+
+ // Arrow key navigation moves focus horizontally across options without closing the popover.
+ radios[2].focus();
+ fireEvent.keyDown(radios[2], { key: 'ArrowRight' });
+ expect(document.activeElement).toBe(radios[3]);
+ fireEvent.keyDown(radios[3], { key: 'Home' });
+ expect(document.activeElement).toBe(radios[0]);
+
+ // Selecting sequential highlights the trigger and closes the popover.
+ fireEvent.click(radios[0]);
+ expect(changes).toEqual(['sequential']);
+ expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull();
+ expect(trigger.textContent).toBe('逐帧');
+ expect(trigger.hasAttribute('data-active')).toBe(true);
+
+ // Reopening in sequential mode shows the sequential hint, and selecting 2x switches back to real-time.
+ fireEvent.click(trigger);
+ expect(screen.getByText('按预览帧率等待完整画面，不丢帧。')).toBeTruthy();
+ fireEvent.click(screen.getByRole('radio', { name: '2×' }));
+ expect(changes).toEqual(['sequential', 2]);
+ expect(trigger.textContent).toBe('2×');
+ expect(trigger.hasAttribute('data-active')).toBe(true);
+
+ // English locale translates labels cleanly.
+ act(() => setLocale('en'));
+ expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('2×');
+ fireEvent.click(screen.getByRole('button', { name: 'Playback speed' }));
+ expect(screen.getByRole('radio', { name: 'Frame' })).toBeTruthy();
+ expect(screen.getByText('Affects preview speed only; project timing and exports are unchanged.')).toBeTruthy();
+ fireEvent.click(screen.getByRole('radio', { name: 'Frame' }));
+ expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('Frame');
 });

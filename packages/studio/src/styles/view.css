@@ -87,6 +87,23 @@
 .mh-viewer-controls button:not(:disabled):active, .mh-viewer-status button:not(:disabled):active { transform: scale(.96); }
 .mh-viewer-controls button:focus-visible, .mh-viewer-status button:focus-visible { outline: 2px solid var(--mh-viewer-focus); outline-offset: 2px; }
 .mh-viewer-controls button:disabled, .mh-viewer-status button:disabled { opacity: .45; cursor: default; }
+.mh-viewer-controls .mh-viewer-rate {
+  height: 32px;
+  padding: 0 8px;
+  color: inherit;
+  font: 500 12px/1 var(--mh-ui-mono, "SF Mono", ui-monospace, Menlo, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid var(--mh-viewer-edge);
+  border-radius: var(--mh-viewer-radius);
+  cursor: pointer;
+  transition: background-color .16s var(--mh-viewer-ease), border-color .16s var(--mh-viewer-ease), color .16s var(--mh-viewer-ease);
+}
+.mh-viewer-controls .mh-viewer-rate option { background: var(--mh-viewer-background); color: var(--mh-viewer-ink); }
+.mh-viewer-controls .mh-viewer-rate[data-active] { border-color: var(--mh-viewer-accent); color: var(--mh-viewer-accent); }
+.mh-viewer-controls .mh-viewer-rate:not(:disabled):hover { background: var(--mh-viewer-hover); border-color: var(--mh-viewer-accent); color: var(--mh-viewer-ink); }
+.mh-viewer-controls .mh-viewer-rate:focus-visible { outline: 2px solid var(--mh-viewer-focus); outline-offset: 2px; }
+.mh-viewer-controls .mh-viewer-rate:disabled { opacity: .45; cursor: default; }
 .mh-viewer-controls small { color: var(--mh-viewer-muted); font: 500 11.5px/1 var(--mh-ui-mono, "SF Mono", ui-monospace, Menlo, Consolas, monospace); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .mh-viewer-volume { display: flex; align-items: center; gap: 6px; color: var(--mh-viewer-muted); }
 .mh-viewer-volume .mh-viewer-range { width: 64px; flex: none; }
@@ -144,7 +161,7 @@
 @keyframes mh-viewer-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .mh-viewer-status { animation: none; }
-    .mh-viewer-controls button, .mh-viewer-status button,
+    .mh-viewer-controls button, .mh-viewer-controls .mh-viewer-rate, .mh-viewer-status button,
   .mh-viewer-controls .mh-viewer-range::-webkit-slider-thumb,
   .mh-viewer-controls .mh-viewer-range::-moz-range-thumb { transition: none; }
 }

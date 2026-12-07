@@ -1,5 +1,9 @@
 export const previewResolutions = [1, .5, .25] as const;
 export const previewFrameRates = ['project', 30, 15, 8] as const;
+export const previewPlaybackRates = [0.5, 1, 1.5, 2, 3] as const;
+export type PreviewPlaybackRate = typeof previewPlaybackRates[number];
+export type PreviewPlaybackMode = PreviewPlaybackRate | 'sequential';
+export const defaultPreviewPlaybackRate: PreviewPlaybackRate = 1;
 export interface PreviewSettings {
   resolution: typeof previewResolutions[number];
   frameRate: typeof previewFrameRates[number];

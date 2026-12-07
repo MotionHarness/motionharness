@@ -10,6 +10,7 @@ import type { StandardAudioTrack } from '@motionharness/sdk/standard';
 import type { StudioTheme } from '../lib/theme.js';
 import { timecode } from '../lib/timecode.js';
 import { createPlaybackController } from '../studio/playback.js';
+import { defaultPreviewPlaybackRate, previewPlaybackRates, type PreviewPlaybackRate } from '../studio/preview-settings.js';
 import { usePreviewPlayback } from '../studio/usePreviewPlayback.js';
 import type { StandardViewSource, StudioViewSource } from './source.js';
 import { ViewerScene } from './Scene.js';
@@ -54,6 +55,7 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
   const [playback] = useState(() => createPlaybackController({ duration, time: initialTime }));
   const { view } = useSyncExternalStore(playback.subscribe, playback.read, playback.read);
   const [player] = useState(() => createCompositionAudioPlayer({ metering: false }));
+  const [rate, setRate] = useState<PreviewPlaybackRate>(defaultPreviewPlaybackRate);
   const [volume, setVolume] = useState(1);
   const [attempt, setAttempt] = useState(0), [epoch, setEpoch] = useState(0);
   const [completed, setCompleted] = useState<number>(), [firstFrame, setFirstFrame] = useState(false), [frameError, setFrameError] = useState('');
@@ -73,7 +75,7 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
     return async () => runtime.createAudio(frame.document, frame.schema, frame.resources);
   }, [hasAudio, runtime, standard, document, schema, resources]);
   usePreviewPlayback({ playing: view.playing, playback, audio: loadAudio, audioPlayer: player, fps, buildId, generation,
-    revision: document.revision, displayed, displayedAt, once: true, framePlayback: false, waitForFrame: true });
+    revision: document.revision, displayed, displayedAt, once: true, framePlayback: false, mode: rate, waitForFrame: true });
   useLayoutEffect(() => { if (disabled) playback.dispatch({ type: 'pause' }); }, [disabled, playback]);
   useLayoutEffect(() => {
     const element = monitor.current!;
@@ -128,6 +130,12 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
       <button type="button" data-telemetry-id="viewer.play" aria-label={view.playing ? en ? 'Pause preview' : '暂停预览' : en ? 'Play preview' : '播放预览'}
         disabled={disabled || completed === undefined && !view.playing || Boolean(error)}
         onClick={() => playback.dispatch({ type: view.playing ? 'pause' : 'play' })}>{view.playing ? <Pause size={16}/> : <Play size={16}/>}</button>
+      <select className="mh-viewer-rate" data-telemetry-id="viewer.rate" data-active={rate !== 1 || undefined}
+        aria-label={en ? 'Playback speed' : '播放倍速'} title={en ? 'Playback speed' : '播放倍速'}
+        value={String(rate)} disabled={disabled}
+        onChange={event => { const next = Number(event.currentTarget.value) as PreviewPlaybackRate; if (previewPlaybackRates.includes(next)) setRate(next); }}>
+        {previewPlaybackRates.map(option => <option key={option} value={String(option)}>{`${option}×`}</option>)}
+      </select>
       <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-range mh-viewer-progress" style={fill(duration > 0 ? view.time / duration : 0)} min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
         aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
       <small>{timecode(view.time)} / {timecode(duration)}</small>

@@ -20,7 +20,7 @@ class Context {
  createChannelSplitter(){return {connect:vi.fn(),disconnect:vi.fn()};}
  createAnalyser(){return {fftSize:2048,getFloatTimeDomainData:vi.fn(),disconnect:vi.fn()};}
  createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}
- createBufferSource(){return {buffer:null,onended:null,connect:vi.fn(),disconnect:vi.fn(),start:()=>{scheduled++;},stop:vi.fn()};}
+ createBufferSource(){return {buffer:null,playbackRate:{value:1},onended:null,connect:vi.fn(),disconnect:vi.fn(),start:()=>{scheduled++;},stop:vi.fn()};}
 }
 beforeEach(()=>{
  gesture=false;scheduled=0;contexts.length=0;players.length=0;vi.useFakeTimers();

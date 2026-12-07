@@ -59,7 +59,7 @@ import {timecode} from '../lib/timecode.js';
 import {MarkerCard} from '../components/markers/MarkerCard.js';
 import {ViewportControls} from '../components/canvas/ViewportControls.js';
 import {PreviewSettingsMenu} from '../components/canvas/PreviewSettingsMenu.js';
-import {previewFramesPerSecond,type PreviewSettings} from '../studio/preview-settings.js';
+import {previewFramesPerSecond,type PreviewPlaybackMode,type PreviewSettings} from '../studio/preview-settings.js';
 import {Annot} from '../components/common/Annot.js';
 import {CanvasDrawing} from '../components/common/Constructs.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
@@ -90,6 +90,7 @@ export interface StandardWorkspaceView {
   connectionError?:ProjectFailure;
   player:ReturnType<typeof createCompositionAudioPlayer>; monitorMuted:boolean; pointMode:boolean; proMode:boolean;
   previewSettings:PreviewSettings;
+  playbackMode:PreviewPlaybackMode;
 }
 interface Actions {
   request:StudioRequest;
@@ -124,6 +125,7 @@ interface Actions {
   setZoom(value:number):void; fit():void; hand():void; fail(error:unknown):void;
   monitorMute(value:boolean):void;
   previewSettings(value:PreviewSettings):void;
+  playbackMode(value:PreviewPlaybackMode):void;
   playback(operation:PlaybackOperation):void; pointMarker(active:boolean):void;
   proMarker(active:boolean):void;
   annotate(x:number,y:number):void;
@@ -215,7 +217,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const {sequential,changeSequential,slow}=usePreviewPlayback({playing,playback:runtime.playback,audio:playbackAudio,audioPlayer:view.player,
       fps:previewFramesPerSecond(state.document.settings.fps,view.previewSettings.frameRate),
       buildId:state.buildId,generation:state.generation,revision:state.document.revision,
-      displayed:runtime.displayed,displayedAt:runtime.displayedAt,once:true});
+      displayed:runtime.displayed,displayedAt:runtime.displayedAt,once:true,
+      mode:view.playbackMode,onModeChange:actions.playbackMode});
     const audio=useStandardTimelineAudio(actions.audioTracks,state.generation,audioKey);
     useStandardAudioLayout(audioLayout,state,audio);
     const audioEditor=useStandardAudioEditor({state,locked:editingLocked,
@@ -371,6 +374,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const playback=useSyncExternalStore(subscribeClock,readClock,readClock),settings=view.state.document.settings;
     const timelineView=useSyncExternalStore(timeline.subscribe,timeline.read,timeline.read).view;
     return <TimelineTransport state={{...playback,starting:playback.starting?true:undefined,duration:settings.duration}} timeline={timelineView} timelineOpen={timelineOpen} fps={settings.fps} locked={view.locked}
+      playbackMode={view.playbackMode} onPlaybackModeChange={actions.playbackMode}
       playback={actions.playback} operation={timelineOperation}
       audioControls={editor.hasAudio?<StandardAudioControls editor={editor} audio={audio} revision={view.state.document.revision} locked={view.locked}/>:undefined}
       monitor={view.state.document.audio.length>0?<AudioMonitor player={view.player} muted={view.monitorMuted} onMutedChange={actions.monitorMute}/>:undefined}/>;

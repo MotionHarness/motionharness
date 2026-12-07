@@ -3478,4 +3478,8 @@ export default {
   "画面标注文字": "Canvas annotation text",
   "输入文字…": "Type text…",
   "还有未保存的标记内容，继续将清空": "Unsaved marker changes will be cleared",
+  "播放倍速": "Playback speed",
+  "逐帧": "Frame",
+  "仅影响预览速度，不改变工程与导出。": "Affects preview speed only; project timing and exports are unchanged.",
+  "按预览帧率等待完整画面，不丢帧。": "Waits for every complete frame at the preview frame rate without dropping frames.",
 } as const;
