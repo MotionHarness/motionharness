@@ -1,5 +1,3 @@
-//! Host-owned content shares instance identity, ownership and lifecycle with sounds.
-//! Keep the existing sound storage readable; visual elements have an explicit mount.
 use crate::{commands, object, string};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};

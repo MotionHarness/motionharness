@@ -1,7 +1,6 @@
 import type { CompositionSchema, InstanceReference } from '@motionharness/sdk';
 import type { CompositionDocument, CompositionInstance } from './document.js';
 
-/** Shared traversal of native content, including legacy sound ownership. */
 export function attachedInstanceReferences(instance: Pick<CompositionInstance, 'sounds' | 'elements'>): InstanceReference[] {
   return [...instance.sounds ?? [], ...instance.elements ?? []];
 }

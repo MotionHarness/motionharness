@@ -37,8 +37,6 @@ for(const type of ['standard','pro'])test(`${type} keeps exporting its original 
  assert.match(await page.locator('.studio-topbar-export').innerText(),kind==='agent'?/Agent 导出/:/用户导出/);
  await f.until(async()=>{const j=await api(`exports/${job.id}/state`);return j.progress?.completed>0;},'first exported frame');
  const time=page.getByLabel('Time (seconds)',{exact:true});await time.fill('1');await time.press('Enter');
- // Both editors retain their scene while preparing a seek; the current-frame
- // receipt is their shared readiness contract, independent of loading styling.
  const pending=page.locator('main[data-preview-current="false"]');
  await pending.waitFor();
  if(process.env.MH_TEST_ARTIFACTS){await mkdir(process.env.MH_TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:join(process.env.MH_TEST_ARTIFACTS,`${type}-preview-loading.png`)});}

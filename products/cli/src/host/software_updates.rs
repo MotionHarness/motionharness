@@ -1,5 +1,3 @@
-//! Product updates live at user/installation scope, outside project documents.
-//! A detached Node worker survives the host and owns replacement and recovery.
 use super::{files, process, session::Manager, studio};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -159,9 +157,6 @@ fn directory() -> Result<PathBuf> {
     files::private_directory(&path)?;
     Ok(path)
 }
-/// Automatic update choices belong to the person, not to one installation path:
-/// a new Node version or install method keeps them. The channel stays per install.
-/// An isolated update directory (tests, sandboxes) keeps its own choices.
 fn policy_file() -> Result<PathBuf> {
     if std::env::var_os("MH_SOFTWARE_UPDATE_DIR").is_some() { return Ok(directory()?.join("preferences.json")); }
     Ok(crate::platform::settings_directory()?.join("software-update.json"))
@@ -185,8 +180,6 @@ pub(super) fn terminal_check_enabled() -> bool {
 }
 fn write_policy(file: &std::path::Path, input: &Value) -> Result<Value> {
     let mut input = input.as_object().context("Update preferences must be an object")?.clone();
-    // The shared Studio transport attaches provenance to every POST body.
-    // It is request metadata, not an installation preference.
     input.remove("origin");
     if input.is_empty() { bail!("Specify an update preference"); }
     if input.get("autoInstall") == Some(&json!(true)) && (input.get("autoCheck") == Some(&json!(false)) || input.get("autoDownload") == Some(&json!(false))) {
@@ -201,7 +194,6 @@ fn write_policy(file: &std::path::Path, input: &Value) -> Result<Value> {
         if input.get("autoInstall") == Some(&json!(true)) { result["autoCheck"] = json!(true); result["autoDownload"] = json!(true); }
         else { result["autoInstall"] = json!(false); }
     }
-    // The settings directory may not exist yet on a first change.
     if let Some(parent) = file.parent().filter(|parent| !parent.is_dir()) { files::private_directory(parent)?; }
     files::atomic_json(file, &result)?;
     Ok(result)
@@ -239,7 +231,6 @@ impl Service {
             if let (Some(name),Some(finished))=(name,result["finishedAt"].as_u64()) {
                 crate::telemetry::record_system_once(name,&finished.to_string(),json!({"source":"system","action":"install"}));
             }
-            // A failure is shown once per person and attempt, in any browser.
             let acknowledged = files::json(&path.join("acknowledged.json")).ok().map(|value| value["finishedAt"].clone());
             let mut result = result;
             result["acknowledged"] = json!(acknowledged.is_some_and(|finished| finished == result["finishedAt"] && !finished.is_null()));
@@ -285,8 +276,6 @@ impl Service {
                 self.status().await
             }
             "start" => {
-                // A browser disconnect must not cancel a partially prepared
-                // multi-view transition or strand its maintenance state.
                 if !self.busy.swap(true, Ordering::SeqCst) {
                     let service = self.clone(); let manager = manager.clone();
                     tokio::spawn(async move { let _ = service.run_start(&manager, false).await; });
@@ -352,8 +341,6 @@ impl Service {
             anyhow::Ok(())
         }.await;
         if let Err(error) = &result {
-            // The worker writes this after a successful query. Read it even if
-            // it exited before the progress poll saw the file.
             let detected = detection_started.then(|| files::json(&detected).ok()).flatten();
             let mut report = detected.unwrap_or_else(|| json!({
                 "currentVersion": env!("CARGO_PKG_VERSION"), "updateAvailable": false,
@@ -401,8 +388,6 @@ impl Service {
         result
     }
     async fn launch(self: &Arc<Self>, manager: &Arc<Manager>, automatic: bool) -> Result<Value> {
-        // Finish an already running check before choosing its prepared tree.
-        // busy prevents queued background checks from crossing this boundary.
         { let _pending_check = self.check.lock().await; }
         if self.state.read().await["prepared"] != true { self.perform_check(manager, true, true).await?; }
         if self.state.read().await["prepared"] != true { bail!("An installable update is not prepared yet; check for updates again"); }
@@ -425,10 +410,6 @@ impl Service {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // Parent job teardown must not kill an updater that has already
-            // stopped the daemon. A job forbidding breakaway fails before any
-            // installation changes, with the ordinary CLI as the fallback.
-            // https://learn.microsoft.com/windows/win32/procthread/process-creation-flags
             command.creation_flags(0x01000000 | 0x08000000 | 0x00000200);
         }
         let mut child = command.spawn().context("Could not start the independent updater; update from a terminal with mh update")?;
@@ -437,7 +418,6 @@ impl Service {
             if let Ok(handoff) = files::json(&run_directory.join("handoff.json")) {
                 let mut state = self.state.write().await; state["phase"] = json!("restarting"); state["handoffUrl"] = handoff["handoffUrl"].clone();
                 drop(state);
-                // Reap the independent child without tying it to host shutdown.
                 std::thread::spawn(move || { let _ = child.wait(); });
                 return self.status().await;
             }

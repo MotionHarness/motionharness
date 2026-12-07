@@ -1,6 +1,4 @@
 import type { CompositionSchema } from "./authoring-types.js";
-/** Studio-owned output camera. It is created lazily and never becomes a prop
- * or source-code requirement for an authored React component. */
 export const CAMERA_COMPONENT_ID = "mh.camera";
 export interface CameraValue {
   zoom: number;

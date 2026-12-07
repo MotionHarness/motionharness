@@ -37,7 +37,6 @@ pub fn plan(settings: &Value, options: &Value) -> Result<Value> {
     let codec = provided("codec").and_then(Value::as_str).unwrap_or(if format == "mov" { "prores-4444" } else { "h264" });
     let preserves_alpha = animated || format == "png" || format == "mov" && matches!(codec, "prores-4444" | "prores-4444-xq");
     let alpha = provided("alpha").and_then(Value::as_str).unwrap_or(if preserves_alpha && format != "png" { "straight" } else { "none" });
-    // Name the container or codec that the request actually needs.
     if format == "mp4" && codec.starts_with("prores") { bail!("ProRes needs a .mov output; MP4 uses h264 or hevc"); }
     if format == "mov" && matches!(codec, "h264" | "hevc") { bail!("{codec} needs an .mp4 output; MOV uses ProRes (prores-4444, prores-4444-xq, prores-422 or prores-422-hq)"); }
     if alpha == "straight" && format == "mp4" { bail!("MP4 has no alpha channel; for transparency use a .zip PNG sequence, .webp, .apng or .mov with prores-4444"); }
@@ -112,8 +111,6 @@ pub fn plan(settings: &Value, options: &Value) -> Result<Value> {
                 .clamp(2_400_000.0, 60_000_000.0),
         )
     };
-    // ProRes has no target bitrate; Apple's typical 1080p rates per pixel and
-    // frame, with headroom for 16-bit alpha (one real 4444 alpha export: 1.74x).
     let prores = (format == "mov").then(|| {
         let bits = match codec { "prores-422" => 2.4, "prores-422-hq" => 3.6, "prores-4444-xq" => 8.1, _ => 5.4 };
         let alpha_factor = if alpha == "straight" { 1.75 } else { 1.0 };
@@ -161,7 +158,6 @@ mod tests {
         assert_eq!(value["frameCount"], 30);
         assert_eq!(value["request"]["alpha"], "straight");
         assert!(value["targetBitrate"].is_null());
-        // 64x48 pixels x 30 frames x 8.1 bits x 1.75 for alpha / 8.
         assert_eq!(value["estimatedBytes"], 163296);
         let opaque = plan(&settings, &json!({"format":"mov","codec":"prores-422-hq","alpha":"none"})).unwrap();
         assert_eq!(opaque["estimatedBytes"], (64.0_f64 * 48.0 * 90.0 * 3.6 / 8.0).ceil() as u64);

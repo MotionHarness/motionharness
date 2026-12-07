@@ -3,7 +3,6 @@ import { createStandardViewport, type StandardState } from './viewport.js';
 import { previewProtocol } from './preview-protocol.js';
 import { servePreviewTargets } from './preview-server.js';
 
-/** One preview owner, reusing the existing scene buffers and latest-target drain. */
 export function mountStandardPreview(options: { config: StandardConfig; buildId: string }) {
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
   const parentOrigin = meta('mh-parent-origin'), base = meta('mh-base');

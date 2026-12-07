@@ -27,7 +27,6 @@ export function sidebarHintForLocale(locale: BridgeLocale = bridgeLocale()) {
     alternative: 'You can also open the project from Workspace → Scripts → Utility → MotionHarness Bridge Component → Edit project.' };
 }
 
-/** The Studio iframe and installed offline file must not rely on a second request. */
 export async function readSidebarGuideDocument(guidePath: string) {
   const html = await readFile(guidePath, 'utf8');
   const link = '<link rel="stylesheet" href="guide.css">';

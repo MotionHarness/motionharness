@@ -20,7 +20,6 @@ export function InstanceContextMenu({target,close,document,schema,locked,select,
  const aiMarkers=useAiMarkers();
  useEffect(()=>{close();},[document.revision,locked]);
  const open=target!==undefined;
- // Keep tree/name/owner derivation off every playback frame until the menu opens.
  const tree=useMemo(()=>open?instanceTree(document,schema):undefined,[open,document,schema]);
  const node=target&&tree?findInstanceNode(tree,target.id):undefined,instance=node?document.instances[node.id]:undefined;
  const sound=instance?schema.components[instance.componentId].audio:undefined;

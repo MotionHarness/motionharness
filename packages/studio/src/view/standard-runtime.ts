@@ -2,7 +2,6 @@ import type { StandardAudioTrack } from '@motionharness/sdk/standard';
 import { createStandardPreview } from '@motionharness/core/standard-preview';
 import type { StandardPlaybackRuntime } from './source.js';
 
-/** Use the local host's read-only preview page, not its Studio page. */
 export function createDirectStandardPlaybackRuntime({ base, previewOrigin }: { base: string; previewOrigin?: string }): StandardPlaybackRuntime {
   let built: { generation: string; tracks: Promise<readonly StandardAudioTrack[]> } | undefined;
   return {

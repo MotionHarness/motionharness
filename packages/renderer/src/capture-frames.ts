@@ -80,8 +80,6 @@ async function nextMarkedFrame(
       pulseCapture();
       pulseTimer = globalThis.setTimeout(pulseWhilePending, 8);
     };
-    // The state-changing operation already emitted one pulse. Only add more
-    // if Chrome has not returned a frame, and stop the moment it does.
     pulseTimer = globalThis.setTimeout(pulseWhilePending, 8);
     let frame: VideoFrame;
     try {
@@ -125,10 +123,6 @@ export async function captureTileWithRecovery(
       );
       precommitFrame.close();
 
-      // The small marker can reach Element Capture before the large scene
-      // layer has rasterized its new time/scroll position. Requiring one
-      // distinct pre-commit frame gives that compositor transaction an
-      // explicit capture-stream barrier without waiting for duplicate frames.
       const finalBarrier = reader.serial();
       const finalToken = await surface.commitTile(tile);
       surface.pulseCapture();

@@ -1,5 +1,3 @@
-/* Restored from afbed67 packages/editor/editor.css. Dimensions are the old
-   1.08-scaled chrome dimensions; authored scenes are excluded by the build. */
 @scope ([data-studio-chrome]){
  .studio-edit-history{margin-top:19.44px;color:var(--studio-title)}
  .studio-edit-history>header{display:flex;justify-content:space-between;align-items:center;font-size:12.96px}
@@ -18,9 +16,6 @@
  .studio-history-entry-label>small{color:var(--studio-focus);font-size:10.368px}
  .studio-history-initial-state{margin-top:10.8px;padding-top:10.8px;border-top:1px solid var(--studio-border);color:var(--studio-muted);font-size:10.368px}
 
- /* Property density and controls use the old numeric/text-field geometry. */
- /* The title sits on the dock's glass without a fill of its own, so it scrolls with
-    the properties instead of pinning over them. */
  .studio-parameter-panel>.studio-parameter-group>legend{position:relative;padding:12.96px 0;margin-bottom:10.8px;border:0;color:var(--studio-title);font:600 16.848px/1.4 var(--studio-sans)}
  .studio-parameter-panel>.studio-parameter-group>legend::after{content:"";position:absolute;left:0;bottom:-1px;width:45.36px;height:1px;background:var(--studio-primary)}
  .studio-parameter-panel>.studio-parameter-group>legend{flex-direction:column;align-items:flex-start;gap:5px}
@@ -61,7 +56,6 @@
  .studio-component-media>[data-slot="button"]{width:100%}
  .studio-timeline{--timeline-heading-width:180px}
  .studio-timeline-row{position:relative;height:46px;border-bottom:0}
- /* Draw above lane backgrounds so the full-width row divider cannot be covered. */
  .studio-timeline-ruler-row::after,.studio-timeline-row::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--studio-row-edge);pointer-events:none;z-index:2}
  .studio-timeline-track-heading{min-width:0;display:flex;align-items:center;padding-left:calc(var(--node-depth,0)*10.8px);border-right:1px solid var(--studio-track-edge)}
  .studio-timeline-track-heading>.studio-timeline-heading{flex:1;min-width:0;width:100%;height:46px;min-height:0;padding:5.4px 6.48px;border:0;border-radius:0;background:transparent;box-shadow:none;display:block;text-align:left;transform:none;overflow:hidden}
@@ -101,14 +95,11 @@
  @container studio-workspace (max-width:1274px){.studio-action-label{display:none}}
 }
 
-
-/* Timeline summary rows and property disclosure follow the legacy track layout. */
 @scope ([data-studio-chrome]){
  .studio-timeline-track-heading{display:grid;grid-template-columns:21.6px minmax(0,1fr) 25.92px;padding-left:0;height:100%;overflow:hidden}
  .studio-timeline-title-group{display:flex;min-width:0;height:100%;align-items:center}
  .studio-timeline-title-group>.studio-timeline-heading{flex:1;min-width:0;width:100%;height:100%;min-height:0;padding:5.4px 6.48px;border:0;border-radius:0;background:transparent;box-shadow:none;display:block;text-align:left;transform:none;overflow:hidden}
  .studio-timeline-expand,.studio-timeline-expand-spacer{display:grid;place-items:center;flex:0 0 14px;width:14px;height:32.4px;padding:0;border:0;border-radius:0;background:transparent;color:light-dark(var(--studio-dim),#b8aa98);transform:none}
- /* Fixed SVG outline traced from the legacy glyph; rotation keeps one shape mounted. */
  .studio-timeline-expand svg{display:block;width:12px;height:12px;fill:currentColor;stroke:none;transform:rotate(0deg);transform-origin:50% 50%;transition:transform 140ms ease-out}
  .studio-timeline-expand[aria-expanded="true"] svg{transform:rotate(90deg)}
  @media(prefers-reduced-motion:reduce){.studio-timeline-expand svg{transition:none}}
@@ -138,7 +129,6 @@
  :is(.studio-layer-drag-handle,.studio-timeline-expand,.studio-timeline-heading,.studio-timeline-visibility,.studio-info-help):focus-visible{outline:2px solid var(--studio-focus);outline-offset:-2px}
 }
 
-/* Grouped timeline: ownership is conveyed by structure, not repeated badges. */
 @scope ([data-studio-chrome]){
  .studio-timeline{position:relative}
  .studio-timeline-title-group{padding-left:calc(var(--timeline-depth,0) * 14px)}
@@ -147,7 +137,6 @@
  .studio-timeline-row[data-group-row]:not([data-selected])>.studio-timeline-track-heading{background:var(--studio-panel)}
  .studio-timeline-row[data-group-row] .studio-timeline-heading>b{font-weight:650}
  .studio-timeline-type>.studio-timeline-group-path{flex:1;letter-spacing:0;color:var(--studio-muted);text-align:left}
- /* Layer drag-reordering: pickup handle, recessed origin slot, sibling scope rail, top-layer insertion beam, floating ghost plate, and settle pulse. */
  .studio-layer-drag-handle{display:grid;place-items:center;align-self:center;flex:none;width:21.6px;height:32.4px;padding:0;border:0;border-radius:0;background:transparent;color:light-dark(var(--studio-faint),#5e5a53);box-shadow:none;cursor:grab;touch-action:none;user-select:none;transition:color var(--studio-fast) ease}
  .studio-layer-drag-handle svg{width:12.96px;height:19.44px;fill:currentColor;stroke:none}
  .studio-layer-drag-handle:not(:disabled):is(:hover,:focus-visible,:active){color:var(--studio-adjust-accent);background:transparent}
@@ -247,25 +236,20 @@
  .studio-preview-settings-help{max-width:230px;margin:4px 8px 6px;color:var(--studio-muted);font-size:11px;line-height:1.5}
  :scope.studio-view-controls>.studio-view-fit[data-slot="button"]{min-width:40px}
  .studio-view-hand>svg{width:14px;height:14px;stroke-width:1.5}
- /* The hint also separates the left editing tools from the right view tools. */
 }
 
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
- /* The native thumb hides at rest; its reserved gutter must blend into the panel. */
  .studio-timeline-scrollbar{position:sticky;bottom:0;z-index:5;margin-left:var(--timeline-heading-width);height:13px;min-height:13px;overflow-x:scroll;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:transparent transparent;background:transparent;overscroll-behavior-x:contain}
  .studio-timeline-scrollbar:is(:hover,:focus-visible,[data-scrolling]){scrollbar-color:auto}
  .studio-timeline-scrollbar:focus-visible{outline:1px solid var(--studio-focus);outline-offset:-1px}
  .studio-timeline-scrollbar[data-locked]{overflow-x:hidden}
 }
 
-/* Selected states must outrank the shared primitive's hover surface. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  :scope.studio-view-controls>.studio-view-hand[data-slot="button"][aria-pressed="true"]{color:var(--studio-chrome-key);border-color:var(--studio-focus);background:var(--studio-selected-row);box-shadow:inset 0 1px var(--studio-control-highlight)}
  .studio-table-actions>[data-slot="button"][aria-pressed="true"],.studio-option-buttons>[data-slot="button"][aria-pressed="true"],.studio-anchor-control [data-slot="button"][aria-pressed="true"]{color:var(--studio-segment-text);background:var(--studio-segment);border-color:var(--studio-focus);box-shadow:inset 0 1px var(--studio-control-highlight)}
- /* the shared chosen-option looks: segment for option rows, selected row for lists */
  .studio-asset-picker-list>button[data-slot="button"][aria-pressed="true"]{border-color:var(--studio-focus);background:var(--studio-selected-row);color:var(--studio-title);box-shadow:none}
 
- /* Same-row choices share width; form fields fill their own grid column. */
  .studio-option-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:3.24px;padding:3.24px;border:1px solid var(--studio-border);border-radius:var(--studio-radius);background:var(--studio-recess)}
  .studio-option-buttons>[data-slot="button"]{min-width:0;width:100%;height:auto;min-height:33.48px;padding:6.48px;border-color:transparent;box-shadow:none;white-space:normal;overflow-wrap:anywhere}
  .studio-table-actions>[data-slot="button"][aria-pressed]{min-width:51.84px}
@@ -274,14 +258,10 @@
 
 }
 
-/* Secondary captions and the two independent save/preview receipts. */
-
-/* Adjustable controls share the current UI accent. */
 [data-studio-shell],[data-studio-chrome]{--studio-adjust-accent:var(--mh-ui-adjust-accent);--studio-adjust-glow:var(--mh-ui-adjust-glow);--studio-adjust-grip:var(--studio-ink-2)}
 
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-timeline-ruler:focus{outline:none}
- /* A stable top accent marks the ruler in both timeline modes. */
 
  .studio-timeline-key:not(:disabled):hover>i{border-color:var(--studio-key-active-edge);box-shadow:0 0 5px var(--studio-adjust-glow)}
  .studio-timeline-key:focus-visible{outline:none}
@@ -291,10 +271,8 @@
  .studio-timeline-label-resizer>.studio-divider:is(:hover,:focus-visible,:active)::after{background:var(--studio-adjust-accent);box-shadow:0 0 7px var(--studio-adjust-glow)}
 }
 
-/* Compact time-unit menu and a consistent hierarchy for inspector controls. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
 
- /* A popover trigger remains a button even when Radix changes data-slot. */
  button[data-mh-button]{border-radius:var(--studio-radius)}
  .studio-parameter-panel button[data-mh-button][data-size="sm"]{height:28px;min-height:28px;padding:0 8px;font-size:11.664px;line-height:1.3;font-weight:400;gap:5px}
  .studio-parameter-panel button[data-mh-button][data-size="xs"]{height:24px;padding:0 7px;font-size:10.8px;line-height:1.3;font-weight:400}
@@ -314,7 +292,6 @@
  .studio-asset-picker-controls>.studio-asset-picker-current[data-mh-button]{font-size:11.664px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
 }
 
-/* All inspector tabs share the same page / card / field hierarchy. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-inspector-page{min-width:0}
  .studio-inspector-page-heading{position:relative;margin:0 0 12px;padding:12px 0 14px;border-bottom:1px solid var(--studio-border)}
@@ -348,7 +325,6 @@
  .studio-inspector-section>details>summary:focus-visible{outline:1px solid var(--studio-focus);outline-offset:-2px}
 }
 
-/* Project files and one chronological history, with checkpoint milestones. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-project-save-status{display:inline-flex;align-items:center;gap:5px;color:var(--studio-muted);font-size:10.8px}
  .studio-project-save-status>i{width:5px;height:5px;flex:none;border-radius:50%;background:var(--studio-muted)}
@@ -397,7 +373,6 @@
  .studio-history-event-main>button[data-mh-button]{flex:none;height:25px;min-height:25px;padding:0 7px;font-size:10.8px}
 }
 
-/* Value graph replaces the keyframe lanes, sharing their horizontal time scale. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-timeline-track-area{display:flex;flex-direction:column;min-height:calc(var(--timeline-viewport-height,220px) - 13px)}
  .studio-timeline-surfaces{flex:1 0 auto;display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);align-items:start}
@@ -540,10 +515,8 @@
  .studio-timeline-audio-controls{display:flex;align-items:center;gap:2px}
  .studio-timeline-audio-controls button{width:24px;height:24px;min-width:0;padding:0;font-size:10px}
  .studio-timeline-audio-controls button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--studio-focus);font-weight:700}
- /* A group whose sounds disagree: some muted or soloed, some not. */
  .studio-timeline-audio-controls button[aria-pressed=mixed]{box-shadow:inset 0 0 0 1px var(--studio-focus);background:linear-gradient(135deg,rgb(255 106 26 / .28) 50%,transparent 50%);font-weight:700}
 
-/* Marker annotations share Studio chrome; colors belong to the authored marker. */
 .studio-timeline{user-select:none;-webkit-user-select:none}
 .studio-timeline :is(input,textarea,[contenteditable=true]){user-select:text;-webkit-user-select:text}
 .studio-marquee-selection{position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;border:1px solid var(--studio-primary,#df762a);background:color-mix(in srgb,var(--studio-primary,#df762a) 12%,transparent);border-radius:2px}
@@ -559,7 +532,6 @@
 .studio-marker-layer-jump[data-slot=button]>svg{width:11px;height:11px}
 @keyframes studio-marker-select{0%{transform:translateY(.7px) scale(.92,.9)}42%{transform:translateY(-.1px) scale(1.17,1.1)}72%{transform:translateY(-.3px) scale(1.02,1.04)}100%{transform:translateY(-.5px) scale(1.06)}}
 
-/* Annotation panels use the same machined edges and recessed controls as Studio. */
 .studio-marker-popover{display:flex;flex-direction:column;width:368px!important;max-width:calc(100vw - 24px)!important;max-height:min(calc(100dvh - 28px),var(--radix-popover-content-available-height,calc(100dvh - 28px)));padding:0!important;overflow:hidden;border-radius:var(--studio-radius)!important;background:var(--studio-panel)!important;box-shadow:inset 0 1px var(--studio-control-highlight),var(--studio-shadow)!important}
 .studio-marker-popover[data-pinned]{max-height:calc(100dvh - 24px);translate:var(--studio-marker-offset-x,0px) var(--studio-marker-offset-y,0px)}
 .studio-marker-popover:not([data-pinned]){width:312px!important}
@@ -747,14 +719,11 @@
 }
 @media(max-width:520px){.studio-marker-table :is(th,td):nth-child(5){display:none}}
 
-/* Timeline annotations. Compound instrument geometry lives in @motionharness/ui. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-info-tooltip[data-help-content]>strong{color:inherit}
 }
 .studio-timeline-ruler-wrap{position:relative;min-width:0}
 .studio-timeline[data-labels-only] .studio-timeline-ruler-wrap{display:none}
-/* A bound sound edits its video: this strip spans that video while its row is off screen.
-   The bright ends are the video's edges; an edge past the timeline is simply cut off. */
 .studio-linked-video-band{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;opacity:.55;transition:opacity 140ms ease}
 .studio-linked-video-band[data-pressed]{opacity:1}
 .studio-linked-video-span{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,rgba(255,106,26,.03),rgba(255,106,26,.22));box-shadow:inset 0 -1.5px var(--studio-orange)}
@@ -765,7 +734,6 @@
 .studio-time-range[data-linked]>[data-slot="timeline-range-visible"]{box-shadow:inset 0 0 0 2px var(--studio-orange),0 0 8px rgba(255,106,26,.45)}
 .studio-audio-clip[data-linked]>[data-slot="audio-clip-frame"]{border-width:2px;border-color:var(--studio-orange);box-shadow:0 0 8px rgba(255,106,26,.45)}
 @media(prefers-reduced-motion:reduce){.studio-linked-video-band{transition:none}}
-/* One playhead crosses the layer rows, the audio section and its headings, as in Standard. */
 .studio-timeline-track-area{position:relative}
 .studio-timeline-playhead-layer{position:absolute;top:0;bottom:0;left:var(--timeline-heading-width);right:0;overflow:hidden;pointer-events:none;z-index:4}
 .studio-timeline-snap-option{display:flex;align-items:center;gap:7px;border-top:1px solid var(--studio-border);margin-top:10px;padding-top:10px;font-size:11px;cursor:pointer}
@@ -807,7 +775,6 @@
  .studio-parameter-keyframe-navigation .studio-parameter-keyframe-arrow{width:18px;min-width:18px;padding-inline:1px}
 }
 
-/* Unified AI annotations are editor chrome, outside the rendered composition. */
 .studio-ai-target{position:relative;min-width:0}
 .studio-ai-target-markers{position:absolute;right:4px;top:4px;display:flex;gap:2px;z-index:2}
 .studio-ai-target-marker{display:inline-flex;align-items:center;justify-content:center;width:18px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;cursor:pointer}

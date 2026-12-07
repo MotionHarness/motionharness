@@ -8,16 +8,12 @@ type RenderOptions={width:number;height:number;pixelRatio:number;time:number;tok
 type Target={texture:WebGLTexture;framebuffer:WebGLFramebuffer;width:number;height:number;refs:number};
 export interface GpuInput {target:Target;source:HTMLCanvasElement;pixelWidth:number;pixelHeight:number;token?:object;release():void}
 export interface GpuStats {deviceId:string;contextsCreated:number;contextLosses:number;recoveries:number;programsCompiled:number;targetsCreated:number;storageChanges:number;passes:number;uploads:number;directInputs:number;presentations:number;liveOutputs:number;pooledTargets:number;disposed:boolean}
-/** One opaque device per Scene. All access is serialized; only final presentation
- * touches a visible canvas. Intermediate outputs remain framebuffer textures. */
 export function createSceneGpu(){
  const deviceId=randomUuid();let canvas=document.createElement('canvas');let gl:WebGL2RenderingContext|undefined,closed=false,queue=Promise.resolve();
  const stats={contextsCreated:0,contextLosses:0,recoveries:0,programsCompiled:0,targetsCreated:0,storageChanges:0,passes:0,uploads:0,directInputs:0,presentations:0};
  const targets=new Set<Target>(),pool:Target[]=[],outputs=new Map<HTMLCanvasElement,{target:Target;token?:object}>(),programs=new Map<string,WebGLProgram>();
  const active=()=>{if(closed)throw new Error('Scene GPU device is disposed');};
  function device(){active();if(!gl){gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:true})??undefined;if(!gl)throw new Error('WebGL2 is unavailable');stats.contextsCreated++;}if(gl.isContextLost())throw new Error('Scene GPU context was lost');return gl;}
- // Lost handles must never enter a fresh context. Visible completed outputs remain
- // available as same-frame CPU snapshots for downstream passes.
  function recover(){active();stats.contextLosses++;targets.clear();pool.length=0;programs.clear();canvas.width=canvas.height=0;canvas=document.createElement('canvas');gl=undefined;device();stats.recoveries++;}
  function shader(type:number,source:string){const g=device(),s=g.createShader(type);if(!s)throw new Error('Cannot allocate GPU shader');g.shaderSource(s,source);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS)){const message=g.getShaderInfoLog(s);g.deleteShader(s);throw new Error(`GPU shader compilation failed: ${message}`);}return s;}
  function fullProgram(definition:GpuShaderPass){
@@ -58,8 +54,6 @@ void main(){vec4 c=texture(source,vUV);color=${straight===undefined?'c':straight
   if(closed){destroy(target);return;}
   pool.push(target);
   let bytes=pool.reduce((sum,value)=>sum+value.width*value.height*4,0);
-  // Retain compatible sizes across graphs instead of resizing eight targets on
-  // every pyramid pass. Both entry count and allocated pixel bytes are bounded.
   while(pool.length>64||bytes>128*1024*1024){const oldest=pool.shift()!;bytes-=oldest.width*oldest.height*4;destroy(oldest);}
  }
 

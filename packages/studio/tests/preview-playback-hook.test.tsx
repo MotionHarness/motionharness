@@ -247,11 +247,9 @@ it.each([true, false])('continues from the exact unquantized clock without rewin
  if (withAudio) {
   expect(f.player.play).toHaveBeenLastCalledWith(f.audio, 1.240, 10, expect.any(Function), { rate: 2 });
  } else {
-  // At 1240 + 125 = 1365ms at 2x from 1.240 -> 1.490s -> quantized at 8fps to 1.375s (never rewinding to 1.125s + 0.25 = 1.375? Wait check 1240 + 100ms = 1.44s vs 1.325s; check 1240 + 125ms -> 1.490 vs 1.375 -> 1.375; check 1240 + 150ms -> 1.540 -> 1.5s whereas rewound 1.125 + 0.3 = 1.425 -> 1.375s!)
   await tick(1390);
   expect(f.playback.read().view.time).toBe(1.5);
  }
- // Switching from 2x into sequential mode must align startTime to view.time so frame grants never deadlock.
  if (withAudio) {
   await act(async () => f.hook.result.current.setMode('sequential'));
   expect(f.player.play).toHaveBeenLastCalledWith(f.audio, 1.125, 10, expect.any(Function), { frameFps: 8 });
@@ -284,11 +282,9 @@ it('preserves unquantized resume time across rapid double speed switches while a
  audioTime = 1.240; await tick(1240);
  await act(async () => hook.result.current.setMode(2));
  expect(player.play).toHaveBeenLastCalledWith(audio, 1.240, 10, expect.any(Function), { rate: 2 });
- // Switch again to 3x before the 2x audio start has resolved.
  await act(async () => hook.result.current.setMode(3));
  expect(player.play).toHaveBeenLastCalledWith(audio, 1.240, 10, expect.any(Function), { rate: 3 });
  releaseSecond();
- // External seek discards any pending resume and restarts from the explicit seek target.
  await act(async () => playback.dispatch({ type: 'seek', time: 4.5 }));
  expect(player.play).toHaveBeenLastCalledWith(audio, 4.5, 10, expect.any(Function), { rate: 3 });
 });
@@ -323,7 +319,6 @@ it('keeps sequential and numeric playback rates mutually exclusive, syncs localS
  expect(f.hook.result.current.mode).toBe(1);
  expect(localStorage.getItem(framePlaybackPreference)).toBe('false');
 
- // Locked to real-time (StudioViewer): framePlayback=false rejects 'sequential' while still applying rate.
  const playback = createPlaybackController({ duration: 10, playing: true });
  const viewer = renderHook(({ mode }: { mode: PreviewPlaybackMode }) => usePreviewPlayback({
   playing: true, playback, audio: undefined,
@@ -388,11 +383,9 @@ it('hands off live audio cursor when switching speed while initial multi-block p
   playing: true, playback, audio, audioPlayer: player,
   fps: 30, buildId: 'b', generation: 'g', revision: 1, displayed, displayedAt,
  }));
- // Flush microtasks so block 1 is scheduled (playing=true from 0.04s) while block 2 stays pending.
  await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
  expect(player.running).toBe(true);
  expect(calls).toBe(2);
- // Device clock advances to 105ms -> 65ms into block 1. Switching to 2x must resume from 0.065s, not 0s.
  deviceTime = 0.105;
  await act(async () => hook.result.current.setMode(2));
  await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
@@ -403,7 +396,6 @@ it('hands off live audio cursor when switching speed while initial multi-block p
 });
 
 it('keeps short-loop 3x picture updates within preview fps and resumes smoothly when switching speed right after a loop wrap', async () => {
- // 0.5s loop at 8 fps and 3x wraps 6 times/sec, yet automatic seeks stay <= 8/sec.
  const shortLoop = setup(false, false, 0.5);
  await act(async () => { shortLoop.setFps(8); shortLoop.hook.result.current.setMode(3); });
  const seeks: number[] = [];
@@ -415,7 +407,6 @@ it('keeps short-loop 3x picture updates within preview fps and resumes smoothly 
  expect(seeks.length).toBeGreaterThanOrEqual(6);
  shortLoop.hook.unmount();
 
- // 2s loop at 8 fps: switch speed to 2x right after wall-clock wraps past 2.000s (at 2.005s) while view.time is 1.875s.
  now = 0; callbacks.clear();
  const wrapSwitch = setup(false, false, 2);
  await act(async () => wrapSwitch.setFps(8));
@@ -423,7 +414,6 @@ it('keeps short-loop 3x picture updates within preview fps and resumes smoothly 
  expect(wrapSwitch.playback.read().view.time).toBe(1.875);
  now = 2005;
  await act(async () => wrapSwitch.hook.result.current.setMode(2));
- // Next allowed 8 fps fence is 2005 + 125 = 2130ms (at = 0.005 + 0.125 * 2 = 0.255 -> target 0.25s).
  await tick(2130);
  expect(wrapSwitch.playback.read().view.time).toBe(0.25);
 });
@@ -440,7 +430,6 @@ it.each([1, 2, 3] as const)('does not treat an earlier RAF timestamp than perfor
   fps: 8, buildId: 'b', generation: 'g', revision: 1,
   displayed, displayedAt, once: true, framePlayback: false, mode: rate, waitForFrame: true,
  }));
- // RAF callback timestamp (1000.0) precedes performance.now() (1000.6) by 0.6ms.
  await act(async () => {
   const work = [...callbacks.values()];
   callbacks.clear();
@@ -451,7 +440,7 @@ it.each([1, 2, 3] as const)('does not treat an earlier RAF timestamp than perfor
 
 it('does not write localStorage in controlled mode when the host rejects a mode change', async () => {
  localStorage.setItem(framePlaybackPreference, 'false');
- const onModeChange = vi.fn(); // Host rejects (e.g. locked) without updating controlled mode.
+ const onModeChange = vi.fn();
  const f = setup(false, false, 10);
  await act(async () => f.setControlledMode(1, onModeChange));
  await act(async () => f.hook.result.current.setMode('sequential'));

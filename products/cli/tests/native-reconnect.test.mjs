@@ -42,8 +42,6 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   assert.equal(renamed.status, 200, await renamed.clone().text());
   await page.waitForFunction(() => document.querySelector('main')?.getAttribute('data-document-revision') === '1');
 
-  // Successful reads cannot conceal a broken control heartbeat. The editor
-  // stays present and exposes a large, usable recovery action.
   disconnected = true; blockRecovery = true;
   const reconnect = page.getByRole('button', { name: 'Reopen project', exact: true });
   await reconnect.waitFor();
@@ -65,7 +63,6 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   assert.equal((await f.run('inspect', '--view', 'full', '--project', opened.directory)).undoHistory.undo, 1);
   assert.equal(new URL(page.url()).pathname, new URL(opened.url).pathname.replace('/project/', '/retained-project/') + '/');
 
-  // Returning to an existing page reconnects immediately without reloading it.
   disconnected = true; blockRecovery = true;
   await reconnect.waitFor();
   let loads = 0; const loaded = () => { loads++; }; page.on('load', loaded);
@@ -75,14 +72,12 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   assert.equal(loads, 0); page.off('load', loaded);
   assert.equal((await f.run('inspect', '--view', 'full', '--project', opened.directory)).undoHistory.undo, 1);
 
-  // Preserve both sides of the history cursor, not just a nonempty undo stack.
   const retained = await f.run('inspect', '--view', 'full', '--project', opened.directory);
   const temporaryRename = await fetch(opened.url + opened.api + '/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origin: 'studio', title: 'Temporary title', expectedRevision: retained.document.revision, expectedBuildId: retained.buildId }) });
   assert.equal(temporaryRename.status, 200, await temporaryRename.clone().text());
   await f.run('history', 'undo', '--project', opened.directory);
   assert.deepEqual((await f.run('inspect', '--view', 'full', '--project', opened.directory)).undoHistory, { undo: 1, redo: 1 });
 
-  // Both open tabs must converge on one replacement, with the old API fenced.
   const second = await context.newPage();
   await second.goto(opened.url + '/');
   await second.waitForFunction(() => document.querySelector('main')?.getAttribute('data-preview-current') === 'true');
@@ -91,9 +86,6 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   await f.run('close', opened.directory);
   await reconnect.waitFor();
   assert.equal((await f.run('daemon', 'status')).historyCache.projects, 1);
-  // Opening incomplete saved work now intentionally succeeds in the recovery
-  // UI (covered by native-config-recovery). Reconnect tests keep the source snapshot intact
-  // so restoring its cached undo/redo cursor has an unchanged-input contract.
   const [firstOpen, secondOpen] = await Promise.all([fetch(opened.url + '/open', { method: 'POST' }), fetch(opened.url + '/open', { method: 'POST' })]);
   const firstSession = await firstOpen.json(), secondSession = await secondOpen.json();
   assert.equal(firstSession.sessionId, secondSession.sessionId);
@@ -116,8 +108,6 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   assert.equal((await f.run('daemon', 'status')).sessions.length, 1);
   await page.screenshot({ path: join(report, 'reconnected.png') });
 
-  // Kill only this fixture's owned background Chrome. The visible editor
-  // automatically replaces the whole session and keeps its undo/redo cursor.
   const profiles = (await readdir(firstSession.scratch)).filter(name => name.startsWith('chrome-'));
   assert.equal(profiles.length, 1);
   const port = (await readFile(join(firstSession.scratch, profiles[0], 'DevToolsActivePort'), 'utf8')).split('\n')[0];
@@ -132,8 +122,6 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   assert.deepEqual((await f.run('inspect', '--view', 'full', '--project', opened.directory)).undoHistory, { undo: 1, redo: 1 });
   await second.close(); await page.close();
 
-  // Reloading the bookmarked entry after a daemon restart still resolves its
-  // registered directory. The HTTP listener keeps its previous origin.
   await f.run('daemon', 'stop');
   const restarted = await f.run('open', opened.directory);
   assert.equal(restarted.url, opened.url.replace('/project/', '/retained-project/'));

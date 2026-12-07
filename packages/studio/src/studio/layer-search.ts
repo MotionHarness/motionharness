@@ -22,7 +22,6 @@ export function layerFilterCount(filter: LayerSearchFilter) {
 }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
 
-/** Matches never change membership or visibility. Ancestors are retained as context. */
 export function searchLayers(document: CompositionDocument, schema: CompositionSchema, tree: InstanceNode,
   filter: LayerSearchFilter, selected: readonly string[], time: number, searchProperties = false) {
   const tokens = normalize(filter.query).trim().split(/\s+/).filter(Boolean);
@@ -75,7 +74,6 @@ export function useLayerSearch(document: CompositionDocument, schema: Compositio
   const snapshot = animationDocument(document, schema);
   const tree = instanceTree(snapshot, schema);
   const groups = useMemo(() => layerGalleryModel(tree).groups, [tree]);
-  // Deleted groups must not leave an invisible, stale scope active.
   const groupId = groups.some(group => group.node.id === filter.groupId) ? filter.groupId : '';
   const effective = useMemo(() => ({ ...filter, groupId }), [filter, groupId]);
   const selectedSignature = effective.state === 'selected' ? JSON.stringify(selected) : '[]';

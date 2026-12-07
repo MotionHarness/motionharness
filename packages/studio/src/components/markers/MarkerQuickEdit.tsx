@@ -15,21 +15,12 @@ import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
 import {MarkerNote,type MarkerNoteHandle} from './MarkerNote.js';
 import type {QuickEditAnchor} from './quick-edit-anchor.js';
 
-/** A marker clicked on the picture or the timeline opens in place: its plate widens
- * into the same note the pick key writes, with the note and the type to change.
- * The glass grows out of the plate the pointer had opened, centred where it stood,
- * so hovering and clicking are one movement. It shares the point-note layout,
- * wrapping text up to four lines. Opened on the picture, a thread ties it
- * to the marker's moment on the timeline. Enter or a click elsewhere keeps the
- * change, Escape drops it; both fold the note back into its plate. The full form
- * stays in 修改单. */
 export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLocked,command,close,access}:{
  marker:ListedTimeMarker;anchor:QuickEditAnchor;types:Record<string,string>;revision:number;locked:boolean;
  command(route:string,body:Record<string,unknown>):Promise<unknown>;close():void;access?:MarkerAttachmentAccess;
 }){
  const comments=useStudioFeatures().comments;
  const aiMarkers=useAiMarkers();
- // A comment others wrote can be read here; the product decides who may change or delete it.
  const locked=sessionLocked||Boolean(comments&&!comments.canEdit(marker.id)),deleteLocked=sessionLocked||Boolean(comments&&!comments.canDelete(marker.id));
  const original=markerColor(marker);
  const opened=useRef(marker).current;
@@ -39,7 +30,6 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
  const composer=useComposer({locked,editing:true,range:opened.start===undefined?undefined:{id:opened.id,start:opened.start,...(opened.timeSpace==='source'?{maximum:opened.source.duration}:{})},initial:{notes:opened.notes??'',attachments:savedMarkerAttachments(opened.attachments),duration:opened.start===undefined||opened.end===undefined?0:opened.end-opened.start,onResolve:opened.onResolve??'keep'},submit:save});
  const source=anchor.source;
  const size=(source?.plate?.closest('.studio-mark') as HTMLElement|null)?.dataset.size==='lane'?'lane':'canvas';
- // the clicked mark: on the picture, or on the timeline
  const origin=source?.plate?(source.plate.closest('.studio-canvas-marker')?'.studio-canvas-marker':'.studio-time-marker'):undefined;
  useTimelineLink(origin==='.studio-canvas-marker',element,timelineMarkOf(marker.id),{glass:body,delay:source?.32:.1});
  const finish=()=>{
@@ -71,9 +61,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
   await command('markers',{operation:'remove',ids:[marker.id],expectedRevision:revision});
   finish();
  };
- // the listener below outlives renders; it saves against the current revision and marker
  const saveLatest=useRef(composer.send);saveLatest.current=composer.send;
- // A click anywhere else keeps what was written, as the To Agent row does.
  useEffect(()=>{
   const outside=(event:PointerEvent)=>{
    const target=event.target as Element;
@@ -84,7 +72,6 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
   document.addEventListener('pointerdown',outside,true);return()=>document.removeEventListener('pointerdown',outside,true);
  },[]);
  return <StudioChrome className="studio-quick-edit-layer" data-marker-note-area="">
-  {/* the clicked mark has become this note; its plate stays out of sight until the note closes */}
   {origin&&<style>{`${origin}[data-time-marker-id="${CSS.escape(marker.id)}"]>.studio-mark{visibility:hidden}`}</style>}
   <div ref={element} className="studio-pending-point studio-quick-edit" data-telemetry-id="markers.quick-edit" data-studio-draft={hasDraft||undefined} style={{left:anchor.x,top:anchor.y} as CSSProperties}>
    <MarkerNote ref={note} color={color} source={source} close={close} card={<MarkerCard size={size} number={marker.number} color={original} agent={marker.origin==='agent'} done={Boolean(marker.completion)} note={marker.notes||marker.label}/>}>

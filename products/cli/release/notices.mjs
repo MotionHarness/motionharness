@@ -14,7 +14,6 @@ export async function releaseNoticeFiles(root) {
   return files;
 }
 
-/** Collect Rust crate license/notice files; synthesize LICENSE-METADATA.txt when an upstream crate archive omits them. */
 export async function collectRustCrateNotices(packages, destinationRoot) {
   const seen = new Set();
   const recorded = [];

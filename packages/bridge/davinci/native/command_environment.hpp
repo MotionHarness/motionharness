@@ -31,4 +31,4 @@ inline NSMutableDictionary<NSString*, NSString*>* commandEnvironment(NSDictionar
   return environment;
 }
 
-}  // namespace hotion
+}

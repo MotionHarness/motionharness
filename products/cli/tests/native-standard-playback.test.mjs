@@ -22,8 +22,6 @@ async function realAudioFixture(t,name) {
   await writeFile(join(project,'assets/tone.wav'),tone());
   await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:30,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:30}]}));
   const session=await f.run('open',project),api=session.sessionUrl+'/api';
-  // A fresh browser/context uses normal autoplay policy, without a permission
-  // override or a previous page interaction granting this origin audio access.
   const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];
   page.on('pageerror',error=>errors.push(String(error)));
@@ -45,8 +43,6 @@ async function realAudioFixture(t,name) {
 test('Standard preserves a truly cold CLI audio failure until trusted playback activates the page', {timeout:120000}, async t=>{
   const {f,project,session,page,observe,view,ready,meter,errors}=await realAudioFixture(t,'standard-real-cold-audio');
   await page.goto(session.url,{waitUntil:'commit'});await ready();
-  // Playwright evaluate/query helpers may send userGesture:true. Before this
-  // assertion and the cold CLI command, use only Node HTTP and explicit CDP.
   assert.deepEqual(await observe('({active:navigator.userActivation.isActive,sticky:navigator.userActivation.hasBeenActive})'),{active:false,sticky:false});
   await assert.rejects(f.run('studio','play','--project',project),error=>{
     assert.match(error.message,/点击/);assert.doesNotMatch(error.message,/acknowledgement timed out/);return true;
@@ -97,8 +93,6 @@ for(const sequential of [false,true])test(`Standard activates the same audio con
   },sequential);
   let releaseModule,heldRequests=0;
   const held=new Promise(resolve=>{releaseModule=resolve;});
-  // Timeline waveforms can request this import before the first picture arrives.
-  // Install the gate before navigation, while allowing the iframe's same URL.
   await page.route('**/build/*/project.js',async route=>{
     if(route.request().frame()===page.mainFrame()){heldRequests++;await held;}
     await route.continue();
@@ -129,8 +123,6 @@ for(const sequential of [false,true])test(`Standard activates the same audio con
     assert(outputs.length>0);assert(outputs.every(output=>output.id===id));assert(after.resumes.every(call=>call.id===id));
     await f.run('studio','pause','--project',project);assert.deepEqual(errors,[]);
   }finally{
-    // The old implementation intentionally fails before release; always unblock
-    // the route first so the red regression run can close cleanly as well.
     releaseModule();await page.unrouteAll({behavior:'wait'});await page.close();
   }
 });
@@ -177,8 +169,6 @@ test('Standard keeps reporting during blocked audio, acknowledges failure, cance
   await page.locator('[data-monitor-state="error"]').waitFor({state:'detached'});
   assert.equal((await f.run('studio','pause','--project',project)).state.playback.playing,false);
   assert.equal((await sessions()).sessions[0].state.playback.playing,false);
-  // A pending decode also respects the existing command expiry. A late asset
-  // response must not turn an expired request into playback.
   let releaseAudio,arrivedAudio;
   const heldAudio=new Promise(resolve=>{releaseAudio=resolve;}),audioRequested=new Promise(resolve=>{arrivedAudio=resolve;});
   await page.route('**/api/studio/report',async route=>{
@@ -189,10 +179,7 @@ test('Standard keeps reporting during blocked audio, acknowledges failure, cance
   await page.route('**/assets/**',async route=>{arrivedAudio();await heldAudio;await route.continue();});
   await page.reload();await page.waitForSelector('main[data-preview-current="true"]');
   await page.evaluate(()=>{window.resumeMode='normal';});
-  // The real click grants browser audio permission; then pause before the asset
-  // is ready so the following CLI request owns the pending start.
   await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').click();await audioRequested;
-  // Muting during preparation keeps the play intent while sound remains blocked.
   await page.locator('[data-telemetry-id="timeline.audio.monitor-mute"]').click();
   await f.until(async()=>{const value=(await sessions()).sessions[0].state.playback;return value.playing&&!value.starting&&value.time>.1;},'Muted preparation continues silently');
   await page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').click();

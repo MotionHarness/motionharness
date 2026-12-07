@@ -40,7 +40,6 @@ export function hubErrorMessage(error: unknown): CommunityMessage {
   return Object.hasOwn(errors, code) ? errors[code] : '模板服务暂时不可用，请稍后重试。';
 }
 
-/** Starts a browser download of a granted `.vmg` without sending a referrer. */
 export function saveDownload(url: string, versionId: string) {
   const anchor = document.createElement('a'); anchor.href = url; anchor.rel = 'noreferrer'; anchor.referrerPolicy = 'no-referrer'; anchor.download = `MotionHarness-${versionId}.vmg`;
   document.body.append(anchor); anchor.click(); anchor.remove();
@@ -53,12 +52,10 @@ export function ErrorNotice({error, retry}: {error: unknown; retry?: () => void}
     {code && <code>{code}</code>}{retry && <Button variant="outline" data-telemetry-id="studio.community.shared.retry" className="hub-button" onClick={retry}><RefreshCw size={14}/>{t('重新加载')}</Button>}</div>;
 }
 
-/** A loading line with a spinner; pass what is loading when it is not templates. */
 export function Loading({label}: {label?: string}) {
   const {t} = useCommunity();
   return <div className="hub-loading" role="status"><RefreshCw size={18}/>{label ?? t('正在加载模板…')}</div>;
 }
-/** The empty state of every hub page: a framed mark, a title, then any hint or action. */
 export function Empty({title, icon, children}: {title: string; icon?: ReactNode; children?: ReactNode}) {
   return <div className="hub-empty"><span className="hub-empty-mark" aria-hidden="true">{icon ?? <LayoutGrid size={22}/>}</span><h2>{title}</h2>{children}</div>;
 }
@@ -75,7 +72,6 @@ export function PageHeading({title, description, action}: {title: ReactNode; des
 
 const HOVER_PREVIEW_DELAY_MS = 250;
 
-/** Ensures at most one card instance plays a hover preview per page, and pauses on blur/hide. */
 const hoverPreviewCoordinator = (() => {
   let active: {id: string; stop: () => void} | null = null;
   let globalBound = false;
@@ -162,7 +158,6 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
       video.removeAttribute('src');
       video.load();
     } catch {
-      /* Ignore media teardown errors in non-media environments. */
     }
   }, []);
 
@@ -270,7 +265,6 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     try {
       video.currentTime = 0;
     } catch {
-      /* Seeking before metadata is optional. */
     }
     const maybeShow = () => {
       if (sessionRef.current !== session || !hoveringRef.current) return;
@@ -388,14 +382,12 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     </article>
   </CornerFrame>;
 }
-/** The Motion Hub heading shared by the catalog and the favourites. */
 export function CommunityHeading({action}: {action?: ReactNode} = {}) {
   const {t, headingAction} = useCommunity();
   return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={action ?? headingAction}/>;
 }
 
 type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};
-/** Switches the community between all templates and the signed-in account's favourites. */
 export function CommunityViews({current, catalog, favorites}: {current: 'catalog' | 'favorites'; catalog: ViewTarget; favorites: ViewTarget}) {
   const {t} = useCommunity();
   const item = (id: 'catalog' | 'favorites', target: ViewTarget, content: ReactNode) => {

@@ -1,5 +1,3 @@
-// Exercise the real callback and child argv with minimal local OFX suites.
-// No Resolve, browser, installed CLI, or user's native configuration is used.
 #include "../entry.mm"
 #include <cassert>
 #include <cstdarg>
@@ -39,7 +37,6 @@ void waitForCommand(Instance& data) {
 }
 int main(int argc, char** argv) {
   @autoreleasepool {
-    // The same executable acts as a harmless status helper to observe exact argv.
     if (argc == 7 && std::strcmp(argv[1], "--config") == 0) {
       NSDictionary* capture = @{ @"action": [NSString stringWithUTF8String:argv[4]],
         @"request": dictionary([NSJSONSerialization JSONObjectWithData:[[NSString stringWithUTF8String:argv[6]] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]) };
@@ -89,7 +86,6 @@ int main(int argc, char** argv) {
       }
     }
     assert(describeResponse("{\"statusMessage\":\"更新完成\"}", 0).message == "更新完成");
-    // Old helpers must not receive an unrecognized request that could trigger an action.
     NSMutableDictionary* oldConfiguration = [configuration mutableCopy];
     [oldConfiguration removeObjectForKey:@"ofxSourceProtocol"];
     [[NSJSONSerialization dataWithJSONObject:oldConfiguration options:0 error:nil] writeToFile:config atomically:YES];
@@ -97,19 +93,16 @@ int main(int argc, char** argv) {
     click(editName); assert(!instanceData.command.busy());
     assert(![[NSFileManager defaultManager] fileExistsAtPath:capturePath]);
     assert(displayed.find("新版桥接组件") != std::string::npos);
-    // A lost executable is reported on the first click, even with no later host callback.
     NSMutableDictionary* missing = [configuration mutableCopy]; missing[@"cliPath"] = @"/missing/mh";
     [[NSJSONSerialization dataWithJSONObject:missing options:0 error:nil] writeToFile:config atomically:YES];
     sourceReads = 0; click(editName); assert(!instanceData.command.busy() && sourceReads == 0);
     assert(displayed.find("修复连接") != std::string::npos);
-    // Repair works without a source path and never supplies a media target.
     click(repairName); waitForCommand(instanceData);
     NSDictionary* repair = dictionary([NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:capturePath] options:0 error:nil]);
     assert([repair[@"action"] isEqual:@"repair"] && !repair[@"request"][@"ofxSource"] && sourceReads == 0);
-    // The stable launcher remains usable when npm removes the old native path.
     missing[@"cliLauncher"] = @{@"executable":@"/usr/bin/true", @"script":config};
     [[NSJSONSerialization dataWithJSONObject:missing options:0 error:nil] writeToFile:config atomically:YES];
-    refreshConnection(effect); // consume completion, then show current local readiness
+    refreshConnection(effect);
     refreshConnection(effect); assert(displayed.find("入口就绪") != std::string::npos);
     click(statusName); waitForCommand(instanceData); assert(sourceReads == 1);
     puts("OFX routing passed: own host source, ignored copied ID, duplicate clicks and protocol gating.");

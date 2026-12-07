@@ -2,7 +2,6 @@ import {createElement, type CSSProperties} from 'react';
 import {Layer, basicTransformValue, type AssetReference, type ComponentDefinition, type CompositionSchema} from '@motionharness/sdk';
 import * as authoringHost from '@motionharness/sdk/host';
 
-/** Canvas text is a normal React layer; preview and export share this renderer. */
 function CanvasText(values: Record<string, unknown>) {
   const runtime = authoringHost.useAuthoringRuntime();
   const font = values.font as AssetReference<'font'> | null;
@@ -22,8 +21,6 @@ function CanvasText(values: Record<string, unknown>) {
   });
 }
 
-// Projects retain their locked SDK. Probe the optional host export without a
-// named import so an older platform module still loads existing compositions.
 const contract = Reflect.get(authoringHost,'textContract') as (()=>CompositionSchema['components'][string]) | undefined;
 export const canvasTextDefinition = typeof contract==='function' ? Object.assign(CanvasText, {
   definition: {id:'mh.text', parameters:contract().parameters},

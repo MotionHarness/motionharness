@@ -15,7 +15,6 @@ export interface ProjectMenuItem {
 
 export const ProjectMenu = createContext<((id: string, item?: ProjectMenuItem) => void) | null>(null);
 
-/** Host controls stay mounted while the menu opens and closes. */
 export function useProjectMenuItem(id: string, item?: ProjectMenuItem): boolean {
   const setItem = useContext(ProjectMenu);
   const select = useRef(item?.select);

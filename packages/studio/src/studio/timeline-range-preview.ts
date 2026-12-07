@@ -1,8 +1,6 @@
 import type { CompositionSchema } from '@motionharness/sdk';
 import { compositionInstanceOwners, isComputedParameter, type CompositionDocument, type InstanceTimeRange } from '@motionharness/core/composition';
 
-/** A gesture-local display snapshot. Editing and monitor rendering still use
- * the real draft document; nothing here changes authored times or samples. */
 export interface TimelineRangeMove {
   document: CompositionDocument;
   schema: CompositionSchema;
@@ -13,8 +11,6 @@ export interface TimelineRangeMove {
   waveforms: ReadonlySet<string>;
 }
 
-/** Decide once at pointer-down. Mapped clocks keep the existing projection
- * path, including mappings inside the moved subtree. */
 export function prepareTimelineRangeMove(document: CompositionDocument, schema: CompositionSchema, id: string,
   originalRanges: ReadonlyMap<string, InstanceTimeRange>): ((delta: number) => TimelineRangeMove) | undefined {
   if (originalRanges.get(id)?.origin == null) return;
@@ -37,8 +33,6 @@ export function prepareTimelineRangeMove(document: CompositionDocument, schema: 
   }));
   return delta => {
     const ranges = new Map(originalRanges);
-    // Keep the same contents and offsets. Reclip against the current parent,
-    // so dragging across a parent/project boundary can reveal hidden content.
     for (const child of instances) {
       const before = originalRanges.get(child)!, owner = ranges.get(owners.get(child)!);
       if (document.instances[child].linkedVideo && owner) {
@@ -55,8 +49,6 @@ export function prepareTimelineRangeMove(document: CompositionDocument, schema: 
   };
 }
 
-/** Reuse a waveform only while its sampled window translates unchanged.
- * Newly revealed audio and computed author parameters use the normal reader. */
 export function timelineWaveformShift(move: TimelineRangeMove, id: string): number | undefined {
   if (!move.instances.has(id)) return 0;
   if (!move.waveforms.has(id)) return;

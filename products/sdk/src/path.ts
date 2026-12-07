@@ -5,8 +5,6 @@ import { isTransformValue } from './authoring-values.js';
 export interface Point { x: number; y: number }
 export interface Bounds extends Point { width: number; height: number }
 const point = (value:Point) => {if(!value||![value.x,value.y].every(Number.isFinite))throw new Error('Path points must be finite');};
-/** Resolve normalized box anchors in the same coordinate system as the path.
- * Matches Layer's translate -> rotate -> scale CSS transform about its origin. */
 export function pointAtFraction(bounds:Bounds, anchor:Point={x:.5,y:.5}, options:{transform?:TransformValue;origin?:Point}={}):Point {
  point(bounds);point(anchor);
  if(![bounds.width,bounds.height].every(Number.isFinite)||bounds.width<0||bounds.height<0)throw new Error('Invalid anchor bounds');
@@ -35,21 +33,12 @@ export function pathData(points:readonly Point[], options:{kind?:'polyline'|'cub
  return d+(options.closed?' Z':'');
 }
 export interface PathTrim { start?:number;end?:number;offset?:number }
-/** Normalized stroke interval, repeated every path length when offset wraps. */
 export function trimPath({start=0,end=1,offset=0}:PathTrim={}){
  if(![start,end,offset].every(Number.isFinite))throw new Error('Path trim values must be finite');
  const from=Math.max(0,Math.min(1,start)),to=Math.max(from,Math.max(0,Math.min(1,end))),length=to-from;
  const shift=((from+offset)%1+1)%1;
  return {pathLength:1,strokeDasharray:`${length} ${1-length}`,strokeDashoffset:-shift,strokeOpacity:length===0?0:1};
 }
-/** Draw a normalized interval of an SVG path. Owns pathLength, strokeDasharray
- * and strokeDashoffset; do not supply those attributes or override them in style.
- * Defaults fill to none. For a static dashed outline, use a normal SVG path.
- * To move a marker with the drawing tip, sample the same d and trim end with
- * usePath(d) and followPath(path, progress) inside the React component.
- * @example <TrimPath d="M0,0 L100,0" stroke="black" trim={{end:0.5}} />
- * @example <path d="M0,0 L100,0" fill="none" stroke="black" strokeDasharray="6 4" />
- */
 export function TrimPath({trim,style,...props}:Omit<SVGProps<SVGPathElement>,'pathLength'|'strokeDasharray'|'strokeDashoffset'> & {trim?:PathTrim}){
  const value=trimPath(trim);
  return createElement('path',{...props,fill:props.fill??'none',pathLength:1,style:{...style,strokeDasharray:value.strokeDasharray,strokeDashoffset:value.strokeDashoffset,...(value.strokeOpacity===0?{strokeOpacity:0}:{})}});

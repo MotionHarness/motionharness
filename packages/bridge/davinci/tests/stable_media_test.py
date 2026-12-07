@@ -22,7 +22,6 @@ class StableMediaTest(unittest.TestCase):
             self.assertEqual(live.read_bytes(), b'new')
             self.assertEqual(source.read_bytes(), b'new')
             self.assertNotEqual(live.stat().st_ino, source.stat().st_ino)
-            # Interrupted after publication: an exact repeat is safe.
             rpc.publish_playback(str(live), publication, str(live))
             live.write_bytes(b'foreign')
             with self.assertRaises(Exception): rpc.publish_playback(str(live), publication, str(live))

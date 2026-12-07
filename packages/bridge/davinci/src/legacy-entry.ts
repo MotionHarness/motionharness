@@ -12,13 +12,10 @@ const identity = z.string().min(1).max(200).refine(value => !['__proto__', 'cons
 export const legacyEntrySchema = z.strictObject({ action: z.enum(['edit', 'more']), workspaceKey: sha, sourceId: identity, bindingId: identity, clicked: z.strictObject({ projectId: identity, timelineId: identity, itemId: identity }).optional() });
 export const legacyEntryRegistrationSchema = z.strictObject({ schemaVersion: z.literal(1), legacyRoot: z.string().refine(isAbsolute), workspaceKeys: z.array(sha).min(1).max(16) });
 export function legacyEntryRegistration(legacyRoot: string, requestedWorkspace: string) {
-  // The migration caller has proved that the lexical path resolves to this root.
-  // Old inspector-only installations could retain a symbolic-link spelling.
   return { schemaVersion: 1 as const, legacyRoot, workspaceKeys: [...new Set([digest(resolve(requestedWorkspace)), digest(legacyRoot)])] };
 }
 const own = <T>(values: Record<string, T>, key: string) => Object.hasOwn(values, key) ? values[key] : undefined;
 
-/** Read a unique migrated workspace identity and its retained catalog proof. */
 export async function registeredLegacyMigration(store: Store, workspaceKey: string) {
   const catalog = await store.read();
   const registrations = Object.entries(catalog.idempotency).flatMap(([key, receipt]) => {
@@ -39,7 +36,6 @@ export async function registeredLegacyMigration(store: Store, workspaceKey: stri
   return { catalog, key, receipt, origin, fingerprint, backup };
 }
 
-/** Resolve the clicked old entry without opening the source or changing Resolve. */
 export async function resolveLegacyEntry(bridge: Bridge, input: unknown) {
   const request = legacyEntrySchema.parse(input);
   const { catalog, key, receipt, backup } = await registeredLegacyMigration(bridge.store, request.workspaceKey);

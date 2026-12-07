@@ -102,8 +102,6 @@ fn iso_media_kind(ftyp: &[u8], tracks: impl FnOnce() -> Result<(bool, bool)>) ->
     bail!("Unsupported ISO media brand");
 }
 
-/// Same result as `identify` on the whole file, reading only its prefix and,
-/// for ISO media, the top-level `moov` boxes that `iso_tracks` inspects.
 pub fn identify_file(path: &Path) -> Result<(&'static str, &'static str)> {
     let file = fs::File::open(path)?;
     identify_open_file(&file)
@@ -169,7 +167,6 @@ impl Media {
 
 pub struct Original {
     file: std::sync::Mutex<fs::File>,
-    // The reading handle is dropped first so the temporary file can be unlinked on Windows.
     _staging: Option<tempfile::TempPath>,
     pub size: u64,
     pub media: Media,
@@ -185,7 +182,6 @@ impl Original {
         Self { _staging: Some(staging), ..Self::new(file, size, media) }
     }
 
-    /// Keep the cursor private to one operation, including overlapping HTTP reads.
     pub fn read_at<T>(&self, offset: u64, read: impl FnOnce(&mut fs::File) -> Result<T>) -> Result<T> {
         let mut file = self.file.lock().unwrap();
         file.seek(SeekFrom::Start(offset))?;
@@ -468,8 +464,6 @@ impl Assets {
         }
         Ok(self.root.join(".mh/objects").join(hash))
     }
-    /// Opens a known original for streaming. Callers must hash what they read
-    /// and reject content that differs from the reference.
     pub fn open_original(&self, reference: &Value) -> Result<(fs::File, u64)> {
         let mut file = fs::File::open(self.known_path(reference)?)?;
         let media = detect_original(&mut file)?;
@@ -479,8 +473,6 @@ impl Assets {
         let len = file.metadata()?.len();
         Ok((file, len))
     }
-    /// Records originals already placed at `.mh/objects/<hash>` after the caller
-    /// verified each SHA-256, without reading them into memory.
     pub fn register_verified_originals(&mut self, originals: &[(String, u64)]) -> Result<()> {
         let mut entries = self.entries.clone();
         for (hash, len) in originals {
@@ -493,7 +485,6 @@ impl Assets {
         self.entries = entries;
         Ok(())
     }
-    /// Editing needs integrity, not another copy of every original media file.
     pub fn verify(&self, reference: &Value) -> Result<()> {
         self.open_verified(reference)?;
         Ok(())
@@ -526,7 +517,6 @@ impl Assets {
         let (kind, mime) = identify(bytes)?;
         self.store(bytes, name, kind, mime)
     }
-    /// Annotation files are stored as-is; media recognition only selects presentation.
     pub fn import_attachment(&mut self, bytes: &[u8], name: &str) -> Result<Value> {
         let (kind, mime) = identify(bytes).unwrap_or(("file", "application/octet-stream"));
         self.store(bytes, name, kind, mime)
@@ -537,7 +527,6 @@ impl Assets {
         self.store_original(&reference, mime, bytes.len() as u64, bytes)?;
         Ok(reference)
     }
-    /// The caller identified and hashed the original before committing its reference.
     pub fn store_original(&mut self, reference: &Value, mime: &str, size: u64, mut source: impl Read) -> Result<()> {
         let hash = reference["$asset"].as_str().context("Original hash required")?;
         if !values::original(reference) {

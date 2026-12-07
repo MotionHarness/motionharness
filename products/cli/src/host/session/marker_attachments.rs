@@ -26,8 +26,6 @@ fn uploads(operation: &str, input: &Value, result: &mut BTreeMap<String, (Value,
 }
 
 impl Session {
-    /// Originals stay outside document data, undo history and Hook text.
-    /// Shared retention checks verify that the committed references exist.
     pub(super) async fn save_marker_attachments(&self, operation: &str, input: &Value) -> Result<()> {
         let mut originals = BTreeMap::new();
         uploads(operation, input, &mut originals)?;

@@ -4,12 +4,10 @@ export interface LinearMatrix { a: number; b: number; c: number; d: number }
 export class Canvas3DTransformError extends Error {
   constructor() { super('Canvas gestures do not support perspective or 3D ancestors'); }
 }
-/** Read the offset of the displayed complete frame, not a later requested time. */
 export function layerTransformOffset(element: HTMLElement): TransformOffset {
  const raw=element.getAttribute('data-mh-transform-offset');
  return raw?JSON.parse(raw) as TransformOffset:{};
 }
-/** Normalize before inversion so small, nonzero CSS scales remain editable. */
 export function inverseLinear(matrix: LinearMatrix): LinearMatrix {
   const scale = Math.max(...[matrix.a, matrix.b, matrix.c, matrix.d].map(Math.abs));
   if (!Number.isFinite(scale) || scale === 0) throw new Error("Transform is singular; edit scale numerically or reset it in the parameter panel");
@@ -21,7 +19,6 @@ export function inverseLinear(matrix: LinearMatrix): LinearMatrix {
   return inverse;
 }
 export type CanvasGestureKind = "move" | "scale" | "rotate" | "resize" | "anchor";
-/** Only resize and anchor dragging require the layer's own inverse. */
 export function gestureDisabledReason(parent: LinearMatrix, own: LinearMatrix, kind: CanvasGestureKind): string | undefined {
   try { inverseLinear(parent); } catch { return "Ancestor transform cannot be inverted. Edit or reset the ancestor scale in the parameter panel."; }
   if (kind === "resize" || kind === "anchor") {
@@ -31,8 +28,6 @@ export function gestureDisabledReason(parent: LinearMatrix, own: LinearMatrix, k
 export function vector(matrix: LinearMatrix, x: number, y: number) {
   return { x: matrix.a * x + matrix.c * y, y: matrix.b * x + matrix.d * y };
 }
-/** Translation deltas are expressed in the parent's CSS space, independently
- * of the Layer's own rotation/scale. Unsupported geometry never gets guessed. */
 export function parentLinear(scene: WorkScene, element: HTMLElement): LinearMatrix {
   let matrix = new DOMMatrixReadOnly();
   for (let parent = scene.parent(element); parent; parent = scene.parent(parent)) {
@@ -61,7 +56,6 @@ export function assertLayerGeometry(scene: WorkScene, element: HTMLElement, expe
   if (!actual.is2D || (["a", "b", "c", "d", "e", "f"] as const).some(key => Math.abs(actual[key] - declared[key]) > 1e-4 * Math.max(1, Math.abs(declared[key])))) throw new Error("Layer CSS overrides its declared transform; canvas editing is unavailable");
 }
 
-/** Border-box layout size; offsetWidth rounds fractional CSS sizes. */
 export function layoutSize(scene: WorkScene, element: HTMLElement) {
   const { width, height } = scene.layout(element);
   return { width, height };

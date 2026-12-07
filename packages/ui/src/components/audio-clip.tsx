@@ -4,8 +4,6 @@ type Control = ButtonHTMLAttributes<HTMLButtonElement> & {'data-telemetry-id'?: 
 
 export const audioClipHeight = 40;
 
-/** Clip coordinates are pixels relative to the viewport. Trim grips are
- * available only at actual endpoints, including endpoints on its boundary. */
 export function AudioClip({startPx, endPx, viewportWidth, move, start, end, contentClassName, children, style, ...props}: HTMLAttributes<HTMLDivElement> & {
   startPx: number;
   endPx: number;

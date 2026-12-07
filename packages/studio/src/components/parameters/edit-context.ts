@@ -1,8 +1,5 @@
 import {useCallback, useLayoutEffect, useMemo, useRef} from 'react';
 
-/** Editing identity is explicit in editor props, independent of DOM test IDs.
- * A live source lets idle displays stay memoized while active gestures observe
- * source, document and time changes. Ordinary editors can pass a string key. */
 export interface EditContext {
   read(): string;
   subscribe(listener: () => void): () => void;
@@ -23,7 +20,6 @@ export function createEditContext(initial: string) {
   };
 }
 
-/** Read the latest committed identity even from a retained gesture callback. */
 export function useEditContext(source: EditContextSource): EditContext {
   const current = useRef(source);
   useLayoutEffect(() => { current.current = source; }, [source]);

@@ -1,4 +1,3 @@
-/** GLOBAL always edits the root, even while an object or keyframe is selected. */
 export function inspectorInstanceIds(
   rootInstanceId: string,
   selection: { instances: readonly string[]; keys: readonly unknown[] },

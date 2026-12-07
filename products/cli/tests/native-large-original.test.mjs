@@ -90,7 +90,6 @@ test('Pro imports and replaces 81 MB WAV originals in CLI and Studio, and keeps 
       assert.equal(response.status(), 200, response.ok() ? undefined : await response.text());
       assert.match(response.request().headers()['content-type'], /^multipart\/form-data; boundary=/);
     };
-    // Select a disk file by path. Playwright can otherwise send the entire fixture over CDP.
     await submit('import', () => selectFile('[data-telemetry-id="components.assets.asset-center.input.001"]', studioWave));
     await page.getByText('已导入 1 个素材', {exact:true}).waitFor();
     await page.getByTestId(`asset-${studioHash}`).waitFor();
@@ -133,8 +132,6 @@ test('Pro serves byte ranges and inspects a large MP4 whose track metadata is ne
   const free = Buffer.from([0,0,0,0,0x66,0x72,0x65,0x65]);
   free.writeUInt32BE(padding);
   const path = join(fixture.root, 'video metadata at end.mp4');
-  // Keep the sample offsets in the fixture valid while adding a sparse box
-  // before a copy of its track index. This forces metadata reads past 160 MB.
   const file = await open(path, 'wx');
   try {
     const leading = Buffer.from(small);

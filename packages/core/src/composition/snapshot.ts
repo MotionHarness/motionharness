@@ -1,7 +1,6 @@
 import { rasterizeDomTexture } from './dom-texture.js';
 import type { CompositionResources } from './resources.js';
 
-/** Capture in the scene's own realm; the caller owns the returned thumbnail. */
 export async function captureCompositionSnapshot(scene: HTMLElement, options: {
   instanceId: string;
   rootInstanceId: string;

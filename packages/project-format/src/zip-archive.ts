@@ -2,15 +2,6 @@ import { isNonSharedByteView } from "./input-snapshot.js";
 import { Inflate } from "fflate";
 import { archiveCheck, ArchiveValidationError, assertUniqueArchivePaths, type ArchiveEntryKind } from "./archive-path.js";
 
-/**
- * A deliberately bounded ZIP profile, independent of the MotionHarness document schema.
- * Supports single-volume ZIP32, Stored/Deflate, ASCII or flagged UTF-8 names,
- * regular files/directories, comments, and signed/unsigned ZIP32 descriptors.
- * Rejects ZIP64, encryption, extra fields, unknown creator OS/file types,
- * self-extracting prefixes, orphan records, overlapping records and trailers.
- * Specification: https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
- * No code execution, filesystem writes, permission restoration or link creation.
- */
 export interface ArchiveLimits {
   maxArchiveBytes: number;
   maxExpandedBytes: number;
@@ -18,8 +9,6 @@ export interface ArchiveLimits {
   maxEntries: number;
   maxPathBytes: number;
 }
-// Byte sizes are unbounded by default; ZIP32 itself caps offsets and sizes at 4 GiB.
-// Callers such as the Hub worker pass their own byte budgets.
 export const DEFAULT_ARCHIVE_LIMITS: Readonly<ArchiveLimits> = Object.freeze({
   maxArchiveBytes: Number.MAX_SAFE_INTEGER, maxExpandedBytes: Number.MAX_SAFE_INTEGER,
   maxEntryBytes: Number.MAX_SAFE_INTEGER, maxEntries: 4096, maxPathBytes: 1024,
@@ -40,7 +29,6 @@ export interface ZipArchiveIndex {
   readonly expandedBytes: number;
   readonly centralDirectoryOffset: number;
 }
-/** Shared internal limit validation for readers and writers. */
 export function resolveArchiveLimits(options: Partial<ArchiveLimits>): ArchiveLimits {
   archiveCheck(Object.keys(options).every(key => Object.hasOwn(DEFAULT_ARCHIVE_LIMITS, key)), "invalid_limits", "Unknown archive limit");
   const limits = { ...DEFAULT_ARCHIVE_LIMITS, ...options };
@@ -78,7 +66,6 @@ function entryKind(path: string, madeBy: number, attributes: number): ArchiveEnt
   return directory ? "directory" : "file";
 }
 
-/** Checks structure and declared sizes only. Use readZipArchive to verify actual output and CRC. */
 export function inspectZipArchive(bytes: Uint8Array, options: Partial<ArchiveLimits> = {}): ZipArchiveIndex {
   const limits = resolveArchiveLimits(options);
   archiveCheck(isNonSharedByteView(bytes), "invalid_input", "Expected ZIP bytes");
@@ -106,8 +93,6 @@ export function inspectZipArchive(bytes: Uint8Array, options: Partial<ArchiveLim
     archiveCheck(cursor + 46 <= end && u32(cursor) === 0x02014b50, "truncated_zip", "Missing/truncated ZIP central header");
     const madeBy = u16(cursor + 4), version = u16(cursor + 6), flags = u16(cursor + 8), method = u16(cursor + 10);
     archiveCheck([10, 20, 45].includes(version), "unsupported_version", `Unsupported ZIP extraction version: ${version}`);
-    // client-zip uses version 45 even without ZIP64. Reject actual ZIP64 fields,
-    // rather than mistaking the version hint alone for the feature.
     archiveCheck(method === 0 || method === 8, "unsupported_compression", `Unsupported ZIP compression: ${method}`);
     archiveCheck((flags & ~(0x808 | (method === 8 ? 6 : 0))) === 0, "unsupported_flags", "Encrypted or unsupported ZIP flags");
     const compressedSize = u32(cursor + 20), size = u32(cursor + 24), localOffset = u32(cursor + 42);
@@ -171,7 +156,6 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
   return crc >>> 0;
 });
-/** Returns regular-file bytes only, after all entries pass actual size/CRC checks. */
 export function readZipArchive(bytes: Uint8Array, options: Partial<ArchiveLimits> = {}): { index: ZipArchiveIndex; files: ReadonlyMap<string, Uint8Array> } {
   const limits = resolveArchiveLimits(options), index = inspectZipArchive(bytes, limits);
   const files = new Map<string, Uint8Array>();
@@ -189,9 +173,6 @@ export function readZipArchive(bytes: Uint8Array, options: Partial<ArchiveLimits
     const compressed = bytes.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
     if (entry.compression === 0) receive(compressed);
     else {
-      // Small compressed chunks bound decoder work between output-limit checks.
-      // fflate may allocate one output chunk before this callback: this is not
-      // an operating-system heap/CPU sandbox or a strict peak-memory guarantee.
       const inflate = new Inflate(receive);
       try {
         if (!compressed.length) inflate.push(compressed, true);

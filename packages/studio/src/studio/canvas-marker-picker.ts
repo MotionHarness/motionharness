@@ -3,13 +3,11 @@ import type {MarkerLocation} from './ai-markers.js';
 
 type Pointer=Pick<PointerEvent,'pointerId'|'clientX'|'clientY'>;
 type Capture=Pick<HTMLElement,'hasPointerCapture'|'setPointerCapture'|'releasePointerCapture'>;
-/** Host controls retain pointer and wheel events while the canvas picker is armed. */
 export const isCanvasOverlay=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('[data-studio-canvas-overlay]'));
 export function markerAnchorFrom(value?:{x?:number;y?:number;width?:number;height?:number}):MarkerAnchor|undefined{
  if(value?.x===undefined||value.y===undefined)return;
  return value.width!==undefined&&value.height!==undefined?{x:value.x,y:value.y,width:value.width,height:value.height}:{x:value.x,y:value.y};
 }
-/** One gesture for both renderers. Clicks remain points; drags select a normalized pixel rectangle. */
 export function createCanvasMarkerPicker(changed:(anchor?:MarkerAnchor)=>void){
  let gesture:{pointer:number;x:number;y:number;location:MarkerLocation&{anchor:MarkerAnchor};capture:Capture;anchor:MarkerAnchor}|undefined;
  const clear=()=>{const current=gesture;gesture=undefined;changed();if(current?.capture.hasPointerCapture?.(current.pointer))current.capture.releasePointerCapture(current.pointer);};

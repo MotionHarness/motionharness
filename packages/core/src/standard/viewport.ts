@@ -1,10 +1,7 @@
 import type { StandardConfig, StandardAudioLayout, AudioLayout } from '@motionharness/project-format';
 export interface StandardState {
-  /** Internal build certificate; never an author-supplied project option. */
   standardAudioMutable?:boolean;
-  /** Studio display rows, matched per clip; see `AudioLayout`. */
   audioLayout?:AudioLayout|null;
-  /** Legacy rows the host matched to this exact audio, read once to migrate. */
   standardAudioLayout?:StandardAudioLayout|null;
   projectType: 'standard'; schema: StandardConfig; buildId: string; generation: string; styles: string[];
   document: { revision: number; title?: string; settings: {width:number;height:number;duration:number;fps:number}; audio: unknown[]; markerTypes?:Record<string,string>; timeMarkers?: Record<string,any> };
@@ -18,8 +15,6 @@ function bounded<T>(work:Promise<T>,milliseconds:number,message:string):Promise<
 }
 const escape = (text: string) => text.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
 
-/** Single-scene preview by default; optional double buffering retains a complete
- * picture during preparation. The caller fences completion receipts. */
 export function createStandardViewport(container: HTMLElement, base: string, state: StandardState, target?: {width:number;height:number;pixelRatio?:number}, doubleBuffered = false, drawingPixelRatio?: number) {
   if (drawingPixelRatio !== undefined && (!Number.isFinite(drawingPixelRatio) || drawingPixelRatio <= 0)) throw new Error('Drawing pixel ratio must be positive');
   const {width,height} = state.document.settings;
@@ -65,15 +60,11 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
         if (disposed || !current()) return false;
         await bounded(frame.__mhStandard!.prepareFrame(time, nativeVideoPlaying && !doubleBuffered),20000,'Scene frame preparation timed out');
         if(disposed || !current()) return false;
-        // Double buffering reveals only completed scenes; a single scene may
-        // already be visible while preparing. Receipts still wait for completion.
         buffer.element.style.opacity='1';
         if(front>=0 && buffers[front]!==buffer) buffers[front]!.element.style.opacity='0';
         front=back;
         return true;
       } catch(error) {
-        // A timed-out author callback may never settle. Retire its scene so the
-        // blocked queue cannot trap every subsequent seek.
         buffers[back]=undefined;
         if(front===back)front=-1;
         const frame=buffer.element.contentWindow as FrameWindow|null;

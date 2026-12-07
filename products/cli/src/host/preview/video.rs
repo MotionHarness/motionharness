@@ -1,4 +1,3 @@
-//! Optional inspection of a saved audio/video file. No project session is opened.
 use super::super::{encoders, files, process};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -25,8 +24,6 @@ pub fn run(options: &Value, project: &Path) -> Result<Value> {
     })
 }
 
-/// Media facts stay complete; image paths are shortened as in project previews.
-/// The on-disk manifest keeps absolute paths and the requested times.
 fn cli_view(result: &Value) -> Value {
     let mut view = result.clone();
     let object = view.as_object_mut().unwrap();
@@ -44,8 +41,6 @@ fn cli_view(result: &Value) -> Value {
     view
 }
 
-/// Mean and sample peak of the first audio stream from FFmpeg volumedetect,
-/// decoding audio only. Unknown when FFmpeg is unavailable or reports no level.
 async fn audio_level(file: &Path, cancel: &CancellationToken) -> Value {
     let Ok(program) = encoders::ffmpeg() else { return Value::Null };
     let Some(program) = program.to_str() else { return Value::Null };
@@ -80,7 +75,7 @@ fn frame_rate(value: &Value) -> Option<f64> {
 fn display_size(width: &Value, height: &Value, rotation: f64) -> (Value, Value) {
     let quarter_turns = rotation / 90.0;
     if (quarter_turns - quarter_turns.round()).abs() > 0.0001 {
-        return (Value::Null, Value::Null); // A non-right-angle rotation needs decoded dimensions.
+        return (Value::Null, Value::Null);
     }
     if (quarter_turns.round() as i64).rem_euclid(2) == 1 { (height.clone(), width.clone()) }
     else { (width.clone(), height.clone()) }
@@ -158,7 +153,6 @@ async fn sheet(paths: &[PathBuf], times: &[f64], columns: u64, cancel: &Cancella
         filters.push("[f0]null[out]".into());
     } else {
         let inputs = (0..count).map(|i| format!("[f{i}]")).collect::<String>();
-        // xstack uses sums for layout coordinates, rather than multiplication.
         let layout = (0..count).map(|i| {
             let y = std::iter::repeat_n("h0", (i / columns) as usize).collect::<Vec<_>>().join("+");
             format!("{}_{}", (i % columns) * 480, if y.is_empty() { "0" } else { &y })
@@ -171,8 +165,6 @@ async fn sheet(paths: &[PathBuf], times: &[f64], columns: u64, cancel: &Cancella
         .context("Contact sheets require an FFmpeg build with drawtext and xstack filters; omit --contact-sheet to extract frames only")
 }
 
-// The bundled drawtext build uses FreeType without a separately installed
-// fontconfig database. Use an existing OS font; no system font is redistributed.
 fn contact_sheet_font() -> Option<PathBuf> {
     let paths: Vec<PathBuf> = if cfg!(windows) {
         let root = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:/Windows"));
@@ -186,8 +178,6 @@ fn contact_sheet_font() -> Option<PathBuf> {
 }
 
 fn filter_value(value: &str) -> String {
-    // FFmpeg parses the graph and the filter options separately. Escape each
-    // layer, including drive colons and quotes, without involving a shell.
     let escape = |text: &str, special: &str| text.chars().flat_map(|c| {
         if special.contains(c) || c.is_whitespace() { vec!['\\',c] } else { vec![c] }
     }).collect::<String>();

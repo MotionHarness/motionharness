@@ -2,7 +2,6 @@ import type { InstanceNode } from './instance-tree.js';
 
 export interface GalleryGroup { node: InstanceNode; path: InstanceNode[]; layerCount: number }
 
-/** The composition is context, while groups and their drawable leaves have separate counts. */
 export function layerGalleryModel(tree: InstanceNode, groupId = '', included?: ReadonlySet<string>) {
   const groups: GalleryGroup[] = [];
   function visit(node: InstanceNode, path: InstanceNode[]): number {

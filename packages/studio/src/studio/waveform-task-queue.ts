@@ -3,8 +3,6 @@ const scores:Record<WaveformPriority,number>={background:0,visible:1,interaction
 export interface WaveformTask<T>{promise:Promise<T>;setPriority(priority:WaveformPriority):void}
 type Job={priority:WaveformPriority;sequence:number;controller:AbortController;started:boolean;finish(failure?:{error:unknown}):void;run():void};
 
-/** Bounded project work. Losing a row subscriber never cancels a task; project
- * close, replacement and deadlines do. Every exit releases its queue slot. */
 export function createWaveformTaskQueue({concurrency=2,timeoutMs=30_000}:{concurrency?:number;timeoutMs?:number}={}){
  const jobs=new Set<Job>();let active=0,serial=0,closed=false;
  const pump=()=>{

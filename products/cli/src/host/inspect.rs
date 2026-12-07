@@ -1,4 +1,3 @@
-//! Read-only views of the host snapshot; identities and clocks come from the kernel.
 use super::domain;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -89,7 +88,6 @@ pub fn keyframes(state: &Value, options: &Value) -> Result<Value> {
 
 pub fn inspect(state: &Value, options: &Value) -> Result<Value> {
     let standard = state["projectType"] == "standard";
-    // Pro documents reach hundreds of KB; the complete state is opt-in.
     let view = option(options, "view").unwrap_or("summary");
     let allowed: &[&str] = match view {
         "full" | "summary" => &["view"],
@@ -141,7 +139,6 @@ pub fn inspect(state: &Value, options: &Value) -> Result<Value> {
             }
             status["saveError"] = state["lifecycle"]["saveError"].clone();
             if let Some(export) = state.get("export").filter(|value| value.is_object()) {
-                // Do not include export preview pixels or the full job plan.
                 status["export"] = json!({"id":export["id"],"phase":export["phase"],"locked":export["locked"],"progress":export["progress"],"saved":export["saved"],"error":export["error"]});
             }
             status["migration"] = state
@@ -155,8 +152,6 @@ pub fn inspect(state: &Value, options: &Value) -> Result<Value> {
         }
         "instances" => {
             domain::document::validate(document, schema)?;
-            // The kernel's name map is in ownership traversal order, including camera.
-            // Paths can therefore be propagated directly from each parent to its children.
             let mut locations = HashMap::new();
             locations.insert(
                 domain::string(&document["rootInstanceId"])?,

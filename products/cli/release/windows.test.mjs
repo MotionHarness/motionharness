@@ -154,8 +154,6 @@ test('real npm installation, PowerShell/CMD entry, missing packages, and awaited
     const items=await processSnapshot(), result=[], owner=items.find(item=>item.ProcessId===pid);
     assert(owner,'process owner is still running');
     const parents=new Map([[pid,BigInt(owner.Started)]]);
-    // Windows quickly reuses PIDs. An older process's parent PID is not evidence
-    // that it belongs to a newly created owner with that same PID.
     for(let changed=true;changed;) {
       changed=false;
       for(const item of items)if(parents.has(item.ParentProcessId)&&!parents.has(item.ProcessId)&&BigInt(item.Started)>=parents.get(item.ParentProcessId)){

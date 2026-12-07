@@ -98,8 +98,6 @@ test('Standard scenes reuse mh.json timing through ordinary JSON imports for pre
   await preview(project, 'before-preview', [true, false, true, true]);
   await rendered(project, 'before', [1.1, 2.1]);
   config.audio[0] = { ...config.audio[0], start: 1.5, offset: .5, duration: 1 };
-  // One ordinary config edit moves/trims both sound and picture. No scene edit,
-  // explicit reload, source patching or synchronization helper is involved.
   const changedConfig = JSON.stringify(config); await writeFile(configPath, changedConfig);
   await preview(project, 'after-preview', [false, true, false, false]);
   await rendered(project, 'after', [1.6]);

@@ -1,7 +1,6 @@
 import type {CompositionSchema} from './authoring-types.js';
 import {basicTransformParameters} from './basic-properties.js';
 
-/** @internal Host-owned canvas text, using ordinary editable parameters. */
 export const TEXT_COMPONENT_ID = 'mh.text';
 export function textContract(): CompositionSchema['components'][string] {
   const transforms = Object.fromEntries(Object.entries(basicTransformParameters()).map(([name, field]) => [name, {

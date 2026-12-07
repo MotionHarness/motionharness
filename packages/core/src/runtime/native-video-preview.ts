@@ -31,7 +31,6 @@ function observeFrames(video: HTMLVideoElement, state: NativePlayback) {
   });
 }
 
-/** Opt-in for a single muted 1× DOM video with no frame-dependent consumers. */
 export async function preparePreviewVideo(video: HTMLVideoElement, time: number, projectTime: number | undefined, options: MhVideoFrameOptions) {
   const previous = nativePlayback.get(video);
   const eligible = projectTime !== undefined && !options.loop && video.muted
@@ -81,7 +80,6 @@ export async function preparePreviewVideo(video: HTMLVideoElement, time: number,
     }
     signal.throwIfAborted();
   } catch (error) {
-    // A late rejection from an obsolete start must never pause its replacement.
     if (nativePlayback.get(video) === state) stopNativeVideoPreview(video);
     throw error;
   } finally {

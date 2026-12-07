@@ -29,7 +29,6 @@ type Decoration={
  clear():void;
 };
 
-/** These callouts leave the real editor controls in charge of pointer and keyboard input. */
 export function StudioQuickStartCallout({root,stage,step,selector,placement,visible,focusOnOpen,limitToDock,kicker,progress,heading,description,nextLabel,decoration,onNext,onSkip}:CalloutProps&{
  stage:'overview'|'workflow';step:string;selector:string;placement:Placement;limitToDock?:boolean;
  kicker:string;progress:string;heading:string;description:string;nextLabel:string;decoration?:Decoration;
@@ -50,7 +49,6 @@ export function StudioQuickStartCallout({root,stage,step,selector,placement,visi
   if(!placeDecoration)anchor.setAttribute('data-quick-start-highlight','');
   let active=true,focused=false;
   const place=()=>{
-   // Keep the handoff inside Notes, away from the narrow drawer's close handle.
    content.style.maxWidth=dock?Math.max(0,dock.clientWidth-16)+'px':'';
    void computePosition(anchor,content,{strategy:'fixed',placement,middleware:[offset(12),flip({padding:12,crossAxis:false,fallbackAxisSideDirection:'start'}),shift({padding:12}),arrow({element:caret,padding:10})]}).then(position=>{
     if(!active)return;

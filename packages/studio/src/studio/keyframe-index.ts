@@ -4,8 +4,6 @@ import type { CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from '@motionharness/core/composition';
 import { listCompositionKeyframeData, type ListedKeyframe,type KeyframeReference } from '@motionharness/core/composition-keyframes';
 
-// Studio documents are immutable snapshots. Identity also distinguishes drafts
-// with the same revision, undo/redo snapshots and replacement schemas.
 export type DisplayKeyframe=ListedKeyframe & {time:number;occurrenceStart?:number;occurrenceEnd?:number;occurrenceStartInclusive?:boolean;occurrenceEndInclusive?:boolean;occurrenceId:string};
 export interface StudioKeyframeTrack {sourceKeys:ListedKeyframe[];keys:DisplayKeyframe[]}
 export interface StudioKeyframeIndex {sourceKeys:ListedKeyframe[];keys:DisplayKeyframe[];tracks:ReadonlyMap<string,StudioKeyframeTrack>}
@@ -18,8 +16,6 @@ export function studioKeyframeIndex(document: CompositionDocument, schema: Compo
   if (!schemas) { schemas = new WeakMap(); cache.set(document, schemas); }
   const hit = schemas.get(schema);
   if (hit?.revision === document.revision) return hit.index;
-  // Listings include inactive keys. Trimming a window does not move its clock:
-  // only start - offset affects projection, including nested remapped clocks.
   const signature = JSON.stringify([document.rootInstanceId, document.cameraInstanceId, document.settings.duration,
     Object.entries(document.instances).map(([id, { timing, ...instance }]) => [id, instance, timing.start - (timing.offset ?? 0)])]);
   const previous = latest.get(schema);

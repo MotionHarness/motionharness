@@ -42,9 +42,6 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
     if (['node', 'node.exe'].includes(basename(file.path))) throw new Error(`Bundled Node executable is forbidden: ${file.path}`);
     if (file.path.startsWith('node/') && !allowedRuntimeFiles.has(file.path.slice(5))) throw new Error(`Legacy or unexpected Node runtime payload: ${file.path}`);
     if (file.path.startsWith('node_modules/playwright-core/')) throw new Error('CDP belongs to the Rust host; Playwright must remain a test dependency');
-    // Upstream native dependencies may contain their own public runner home paths.
-    // Our actual workspace stays forbidden in every file; home paths additionally
-    // stay forbidden in our resources and packages without rewriting vendor bytes.
     const owned = firstParty || !file.path.startsWith('node_modules/');
     for (const path of [...forbiddenPaths, ...(owned ? firstPartyForbiddenPaths : [])]) if (path && bytes.includes(Buffer.from(path))) throw new Error(`Build directory leaked into ${file.path}`);
     files.push({ path: file.path, size: bytes.length, mode: platform.os==='win32'?(file.path.endsWith('.exe')?0o700:0o600):(await stat(file.absolute)).mode & 0o777, sha256: sha256(bytes) });

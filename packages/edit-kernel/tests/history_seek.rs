@@ -66,7 +66,6 @@ fn seek_rejects_missing_or_changed_history_without_committing() {
     let mut conflict = third.clone();
     conflict["title"] = json!("External change");
     let snapshot = history.entries();
-    // The newest width edit can be undone, but the older title patch conflicts.
     assert!(history.seek(&id, &conflict, &schema).is_err());
     assert_eq!(history.entries(), snapshot);
     assert_eq!(history.read(), json!({"undo":3,"redo":0}));

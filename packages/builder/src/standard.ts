@@ -6,22 +6,16 @@ import { validateProjectConfig, type StandardConfig } from '@motionharness/proje
 import { importPath } from './host-path.js';
 import { prebuiltHostImport, prebuiltHostPrefix, type ReactCompositionBuild } from './composition.js';
 
-/** Ordinary browser modules and optional Vite configuration. No TSX discovery,
- * component schema, React adapter or Pro runtime enters a Standard scene. */
 export async function buildStandardProject(options: {
   projectRoot: string; directory: string; config: StandardConfig;
   hostEntries: Record<string, string>;
-  /** Host entries that receive the author's scene factory. */
   sceneEntries?: readonly string[];
   performance?: boolean;
-  /** Build-time constants provided by the host product. */
   define?: Record<string, string>;
-  /** `hostEntries` values are prebuilt modules (paths relative to the output root), imported and never bundled. */
   prebuiltHosts?: boolean;
 }): Promise<ReactCompositionBuild & {standardAudioMutable:boolean}> {
   if (validateProjectConfig(options.config) !== 'standard') throw new Error('Expected a Standard project');
   const root = resolve(options.projectRoot), hash = createHash('sha256');
-  // Match Pro: ordinary builds retain opt-in diagnostics for distributed users.
   const diagnostics = options.performance ?? true;
   if (diagnostics) hash.update('MH_PERF=1');
   async function digest(directory: string) {
@@ -37,14 +31,8 @@ export async function buildStandardProject(options: {
   }
   await digest(root);
   const buildId = hash.digest('hex');
-  // Snapshot roots may be reached through a symlink (macOS /var is /private/var).
   const sourceRoots = [root, await realpath(root).catch(() => root)];
-  // Ordinary JSON/asset imports and workers may read the audio configuration.
-  // Custom Vite plugins can read arbitrary files without declaring dependencies,
-  // so only the default pipeline can certify configuration-independent scenes.
   let standardAudioMutable=true;
-  // Case-insensitive filesystems also accept MH.json (or a differently cased
-  // parent directory). Reject those aliases conservatively on every platform.
   const configs=new Set(sourceRoots.map(base=>importPath(join(base,'mh.json')).toLowerCase()));
   const observe=(id:string)=>{if(configs.has(importPath(id.split(/[?#]/)[0]!).toLowerCase()))standardAudioMutable=false;};
   const audioDependencies=():Plugin=>({name:'mh-standard-audio-dependencies',enforce:'pre',
@@ -73,8 +61,6 @@ export async function buildStandardProject(options: {
         if (!entry) return;
         const scene = (options.sceneEntries ?? ['frame','execution']).includes(entry[0]);
         const sceneImport = JSON.stringify(importPath(resolve(root, options.config.entry)));
-        // Publish readiness before evaluating the author's module. An iframe's
-        // load event does not wait for a dependency's top-level await.
         const initialize = scene ? `
 let disposed = false;
 addEventListener('pagehide', () => { disposed = true; }, { once: true });
@@ -101,9 +87,7 @@ globalThis.__mhMount.catch(() => {});`;
       },
     }],
     build: {
-      // URL assets may be inlined without entering the module graph.
       assetsInlineLimit(path){observe(path);return undefined;},
-      // Source maps let scene failures name the author's file and line.
       outDir: importPath(options.directory), emptyOutDir: true, target: 'es2022', minify: false, sourcemap: true,
       rollupOptions: { preserveEntrySignatures: 'strict', input: {project:'mh:standard:project',...Object.fromEntries(entries.map(([name]) => [name, `mh:standard:${name}`]))},
         output: { entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]',

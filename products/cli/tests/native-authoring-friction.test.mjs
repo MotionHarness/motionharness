@@ -26,7 +26,6 @@ const Scene=defineComponent({id:'scene',parameters:{background:field.color({labe
 function assertColor(actual,expected){assert(actual.every((v,i)=>Math.abs(v-expected[i])<=1),`${actual} != ${expected}`);}
 function pixel(png,x,y){x=Math.floor(x*png.width/64);y=Math.floor(y*png.height/48);const offset=(y*png.width+x)*4;return [...png.data.subarray(offset,offset+4)];}
 async function previewManifest(result){
- // Receipts name images and deviations; the disk manifest keeps versions and paths.
  assert.equal(result.userMarkers,undefined,'an empty marker snapshot stays out of ordinary receipts');
  for(const key of ['buildId','revision','manifest','studioUrl'])assert.equal(result[key],undefined);
  const directory=resolve(result.directory),manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
@@ -42,7 +41,6 @@ test('focused public queries discover and scale keys, then capture a consistent 
  const guide=await f.run('skill','--output-format','json','--reference','authoring','--section','SVG path trim and endpoint binding',...args);
  assert.match(guide.content,/TrimPath/);assert(!guide.content.includes('Three.js and React Three Fiber'));
  assert.equal((await f.run('skill','--output-format','json','--reference','audio',...args)).file,'pro/references/audio.md');
- // Pro discovery starts from its guide; the index carries the Pro notice instead of Standard topics.
  const index=await f.run('skill','--output-format','json','--list',...args);assert.match(index.content,/This is a Pro project/);assert.match(index.content,/--section "Common edits"/);assert.deepEqual(index.index,[]);assert.equal(index.file,null);
  await assert.rejects(f.run('skill','--reference','unknown',...args),/possible values: pro, materials, audio, rendering\]/);
  const pathApi=await f.run('skill','--output-format','json','--symbol','TrimPath',...args);assert.match(pathApi.signature,/strokeDasharray/);assert.match(pathApi.documentation,/Owns pathLength/);assert.equal(pathApi.sdk.version,sdkManifest.version);
@@ -72,7 +70,6 @@ test('focused public queries discover and scale keys, then capture a consistent 
  const afterExport=await f.run('preview','--times','[1.2,0.2]','--output-dir',join(f.root,'after-export'),...args);assert.equal(afterExport.complete,true,'a completed export dialog must not block independent previews');
  await assert.rejects(f.run('preview','--times','[0]','--output-dir',poses,...args),/already exists/);
  await assert.rejects(f.run('preview','--time','0','--times','[0]','--output','x.png',...args));
- // Save and preview immediately, without sleeps or waiting for a watcher event.
  const changed=source.replace('ctx.fillStyle=background;',"ctx.fillStyle='#ff0000';");
  await writeFile(join(project.directory,'src/project.tsx'),changed);
  const immediate=await f.run('preview','--time','.2','--output',join(f.root,'immediate.png'),...args);
@@ -110,7 +107,6 @@ test('oversized preview offers executable independent batches without losing tim
  await assert.rejects(access(out));
  const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
  const result=await execute('sh',['-c','mh() { "$MH_NATIVE_TEST_BINARY" "$@"; }; '+report.retry],{...f.env,MH_NATIVE_TEST_BINARY:binary});
- // Each invocation emits its own receipt; inspect its full saved manifest.
  const receipts=result.trim().split('\n').map(line=>JSON.parse(line));assert.equal(receipts.length,2);
  const manifests=await Promise.all(receipts.map(previewManifest));
  assert.deepEqual(manifests.flatMap(manifest=>manifest.requestedTimes),times);
@@ -131,7 +127,6 @@ test('multi-frame failure preserves a marked partial manifest and rejects invali
  assert.deepEqual(await readFile(manifest.frames[0].output),firstFrame);
  await assert.rejects(access(join(out,'contact-sheet.png')));
  await assert.rejects(f.run('preview','--times','[0.2,9]','--output-dir',join(f.root,'invalid'),...args),/project times/);
- // A clean source rebuild must not be affected by the failed preview browser.
  await writeFile(join(project.directory,'src/project.tsx'),source);
  const next=await f.run('preview','--times','[1.2]','--output-dir',join(f.root,'recovered'),...args);assert.equal(next.complete,true);
 });
@@ -238,8 +233,6 @@ test('saved duration edits reach CLI, Studio writes, previews and exports withou
   assert.equal(frames.length,5);assert(frames.every(frame=>frame.width===128&&frame.height===96));
   assert.equal(frames[0].timestamp,0);assert(frames.at(-1).timestamp<200000);
   const decoded=PNG.sync.read(Buffer.from(frames[0].png.split(',')[1],'base64'));
-  // H.264 is lossy. Strong green dominance still rejects the red frame produced
-  // by stale composition settings without requiring lossless RGB equality.
   const color=pixel(decoded,32,24);
   assert(color[1]>230&&color[0]<40&&color[2]<40&&color[3]===255,`Decoded duration-dependent color: ${color}`);
  }finally{await browser.close();}

@@ -6,8 +6,6 @@ export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerCompletion,MarkerAnchor,
 export * from './marker-sketch.js';
 export type ListedTimeMarker=TimeMarker&{stale:boolean;occurrences:ProjectTimeInterval[];projectionError?:string;targetStatus?:'valid'|'missing';targetInfo?:MarkerContext;targetError?:string};
 export type CompositionMarkerData={markers:ListedTimeMarker[];types:Record<string,string>};
-/** Standard annotations share the kernel's project-time projection and types,
- * without constructing a Pro document or an instance tree. */
 export function listStandardMarkerData(document:StandardState['document'],schema:StandardState['schema']):CompositionMarkerData{
  return kernelCall<CompositionMarkerData>({operation:'markers',document,schema,request:{}});
 }

@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: 0BSD
-// Standalone rebuild recipe: Node + a native C/C++ toolchain, CMake >=3.25,
-// Ninja, Meson >=0.49 and make. No npm libraries or installed media libraries.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -33,8 +30,6 @@ export function assertAuditedConfiguration(text) {
 }
 
 export function assertWindowsLibraries(libraries) {
-  // Vfw32.lib is an import library, not a DLL name. Microsoft documents its
-  // capture/codec functions in Avicap32.dll and Msvfw32.dll respectively.
   const system=new Set(['advapi32','avicap32','avrt','bcrypt','crypt32','d3d11','d3d12','dxgi','gdi32','kernel32','mf','mfplat','mfreadwrite','msvcrt','msvfw32','ntdll','ole32','oleaut32','psapi','secur32','setupapi','shell32','shlwapi','user32','userenv','winmm','ws2_32'].map(name=>`${name}.dll`));
   for(const name of libraries)if(!system.has(name.toLowerCase())&&!/^(?:api-ms-win-|ext-ms-win-)[a-z0-9-]+\.dll$/i.test(name))throw new Error(`Media binary depends on a non-system Windows DLL: ${name}`);
 }
@@ -84,8 +79,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     if(cached.recipeHash===recipeHash){await auditMedia(result);return result;}
   }
   const prefix=join(work,'prefix'),src=join(work,'src'),build=join(work,'build'),logs=join(work,'logs'),tmp=join(work,'tmp');
-  // A changed recipe always starts from the pinned archives. Do not silently
-  // compile edits or leftover libraries from a previous source extraction.
   for(const dir of [prefix,src,build])await rm(dir,{recursive:true,force:true});
   for(const dir of [sourceCache,prefix,src,build,logs,tmp])await mkdir(dir,{recursive:true});
   const slash=p=>p.replaceAll('\\','/');
@@ -94,8 +87,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     PATH:join(prefix,'bin')+delimiter+process.env.PATH,PKG_CONFIG_PATH:'',PKG_CONFIG_LIBDIR:[join(prefix,'lib/pkgconfig'),join(prefix,'share/pkgconfig')].join(delimiter),
     TMPDIR:tmp,TEMP:tmp,TMP:tmp,LC_ALL:'C',SOURCE_DATE_EPOCH:'1790985600'};
   if(process.platform==='darwin')env.MACOSX_DEPLOYMENT_TARGET='11.0';
-  // Paths stay out of shipped binaries. The public configure line uses stable
-  // paths; compiler-only remapping/include flags are passed via the environment.
   env.CFLAGS=`-O2 -ffile-prefix-map=${slash(work)}=mh-media-build`;
   env.CXXFLAGS=env.CFLAGS;
   env.LDFLAGS=process.platform==='win32'?'-static -static-libgcc -static-libstdc++':'';
@@ -121,7 +112,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     await execute('patch',['-p1','--forward','-i',shellPath(file)],`patch-${patch.source}`,source(patch.source));
     if(sha256(await readFile(target))!==patch.after)throw new Error('Patched source digest differs');
   }
-  // Build pkgconf locally; do not resolve libraries from Homebrew or MSYS2.
   if(!await exists(join(prefix,'bin',process.platform==='win32'?'pkg-config.exe':'pkg-config'))){
     await execute('meson',['setup',join(build,'pkgconf'),source('pkgconf'),`--prefix=${prefix}`,'--libdir=lib','--buildtype=release','--default-library=static','-Dtests=disabled'],'pkgconf');
     await execute('meson',['compile','-C',join(build,'pkgconf'),'-j',String(jobs)],'pkgconf');
@@ -136,7 +126,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     await execute('cmake',['--install',join(build,name)],name);
   }
   await cmake('zlib',['-DZLIB_BUILD_EXAMPLES=OFF']);
-  // zlib 1.3.1 installs both targets. Keep only its static library in the prefix.
   for(const dir of ['bin','lib'])for(const file of await readdir(join(prefix,dir)))if(/\.(?:dylib|dll)(?:\.|$)|\.dll\.a$/.test(file))await rm(join(prefix,dir,file));
   if(process.platform==='win32'&&await exists(join(prefix,'lib/libzlibstatic.a')))await cp(join(prefix,'lib/libzlibstatic.a'),join(prefix,'lib/libz.a'));
   await cmake('webp',['-DWEBP_LINK_STATIC=ON',...['ANIM_UTILS','CWEBP','DWEBP','GIF2WEBP','IMG2WEBP','VWEBP','WEBPINFO','WEBPMUX','EXTRAS'].map(x=>`-DWEBP_BUILD_${x}=OFF`)]);
@@ -152,15 +141,11 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   await execute('meson',['compile','-C',join(build,'dav1d'),'-j',String(jobs)],'dav1d');
   await execute('meson',['install','-C',join(build,'dav1d')],'dav1d');
   const ffbuild=join(build,'ffmpeg');await mkdir(ffbuild,{recursive:true});
-  // pkgconf escapes non-ASCII absolute prefixes byte by byte. Give FFmpeg
-  // relative include/library paths, also keeping workspace paths out of output.
   const ffpc=join(ffbuild,'pkgconfig');await mkdir(ffpc,{recursive:true});
   for(const directory of ['lib/pkgconfig','share/pkgconfig'])for(const name of await readdir(join(prefix,directory)).catch(()=>[])){
     if(name.endsWith('.pc'))await writeFile(join(ffpc,name),(await readFile(join(prefix,directory,name),'utf8')).replaceAll(shellPath(prefix),'../../prefix').replaceAll(slash(prefix),'../../prefix').replaceAll(prefix,'../../prefix'));
   }
   env.PKG_CONFIG_LIBDIR=ffpc;
-  // Native Windows pkgconf relocates .pc prefixes by default. These deliberately
-  // relative paths belong to the build directory, not pkgconf's guessed prefix.
   env.PKG_CONFIG_DONT_DEFINE_PREFIX='1';
   await execute(join(prefix,'bin',process.platform==='win32'?'pkg-config.exe':'pkg-config'),['--static','--cflags','--libs','freetype2','harfbuzz','x264','x265','dav1d','libwebp'],'pkg-config-flags',ffbuild);
   await writeFile(join(source('ffmpeg'),'VERSION'),'9.0.2\n');
@@ -168,8 +153,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   env.CXXFLAGS=env.CFLAGS;
   env.LDFLAGS+=` -L${slash(join(prefix,'lib'))}`;
   const configure=['--prefix=/motionharness-media','--disable-autodetect','--enable-gpl','--disable-nonfree','--disable-version3','--disable-debug','--disable-doc','--disable-ffplay','--disable-network','--disable-shared','--enable-static','--pkg-config-flags=--static','--enable-zlib','--enable-libwebp','--enable-libx264','--enable-libx265','--enable-libdav1d','--enable-libfreetype','--enable-libharfbuzz',
-    // FFmpeg 9's Media Foundation encoder uses D3D11 types even for its CPU
-    // input path; explicitly enable that system API with autodetection off.
     ...(process.platform==='darwin'?['--enable-videotoolbox','--enable-audiotoolbox','--extra-libs=-lc++']:['--target-os=mingw32','--enable-mediafoundation','--enable-d3d11va','--extra-libs=-lstdc++ -lwinpthread'])];
   console.log('Building GPL FFmpeg and ffprobe');
   try { await execute('bash',[shellPath(join(source('ffmpeg'),'configure')),...configure],'ffmpeg-configure',ffbuild); }
@@ -215,8 +198,6 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   for(const patch of sourceLock.patches??[]){const target=join(staging,'licenses/media/rebuild',patch.file);await mkdir(dirname(target),{recursive:true});await cp(join(here,patch.file),target);}
   const runtimeNotices={};let runtimePackages;
   if(process.platform==='win32'){
-    // Static MinGW runtime code still carries notices. Resolve the actual
-    // compiler installation rather than assuming a machine-wide C: location.
     let compilerRoot=dirname(await realpath((await execute(env.CC,['-print-file-name=crt2.o'],'toolchain')).trim()));
     while(!await exists(join(compilerRoot,'share/licenses/crt/COPYING'))){
       const parent=dirname(compilerRoot);

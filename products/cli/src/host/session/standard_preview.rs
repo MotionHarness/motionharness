@@ -1,13 +1,10 @@
 use super::*;
 
 impl Session {
-    /// Read-only cross-site surface. It has no Studio API or project controls.
     pub(in crate::host) async fn standard_preview_route(&self, path: &str, parent_origin: &str, headers: &axum::http::HeaderMap) -> Result<Response> {
         if self.cancel.is_cancelled() { bail!("Session is closing"); }
         if self.is_publication_preview() {
             if path == "/preview/publication" {
-                // The browser only gets the immutable scene data. Keep home actions
-                // and the publishing session's write API on the Studio origin.
                 let active = self.active.read().await;
                 let state = &active.as_ref().context("Publication preview is preparing")?.state;
                 let state_json = serde_json::to_string(&json!({

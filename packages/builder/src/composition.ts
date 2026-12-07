@@ -12,38 +12,27 @@ export interface ReactCompositionBuild {
   buildId: string;
   directory: string;
   styles: string[];
-  /** Entry-owned host CSS (e.g. Studio chrome), kept separate from author composition styles. */
   hostStyles?: Record<string, string[]>;
   assets: { reference: AssetReference; file: string; mime: string }[];
 }
-/** A module a prebuilt host imports from the template build by URL, emitted as entry `entry`. */
 export interface ExposedModule {
   specifier: string;
   entry: string;
-  /** CommonJS modules are exposed as `default` (`module.exports`); ES modules with every export. */
   format: "commonjs" | "module";
-  /** Bindings the host imports; `*` takes the whole namespace. */
   bindings: readonly string[];
 }
-/** Host entries whose values are prebuilt module paths relative to the output root. */
 export const prebuiltHostPrefix = "mh-prebuilt-host:";
 export function prebuiltHostImport(entry: string, path: string): string {
   const depth = entry.split("/").length - 1;
   return prebuiltHostPrefix + (depth ? "../".repeat(depth) : "./") + path;
 }
-/** Normal TSX compilation. The returned discovery module must be evaluated in a
- * controlled browser before the host accepts its contract or initializes data. */
 export async function buildReactComposition(options: {
   projectRoot: string; entry: string; directory: string; hostEntries: Record<string, string>; externalRuntime?: string[]; performance?: boolean;
-  /** Build-time constants provided by the host product. */
   define?: Record<string, string>;
-  /** `hostEntries` values are prebuilt modules (paths relative to the output root), imported and never bundled. */
   prebuiltHosts?: boolean;
-  /** Template modules the prebuilt hosts import; they must share identity with the author's code. */
   exposedModules?: readonly ExposedModule[];
 }): Promise<ReactCompositionBuild> {
   const root = importPath(resolve(options.projectRoot));
-  // Ship diagnostics for support; the Studio shortcut reveals them and sampling stays opt-in.
   const performanceEnabled = options.performance ?? true;
   const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json");
   if (!configPath) throw new Error("A React composition requires tsconfig.json");
@@ -123,7 +112,6 @@ globalThis.__mhMount.catch(() => {});`;
         output: { entryFileNames: "[name].js", chunkFileNames: "chunks/[name]-[hash].js", assetFileNames: "assets/[name]-[hash][extname]" } },
     },
   });
-  // A missing ES export would only fail when the browser links the host; name it at build time.
   const chunks = (Array.isArray(output) ? output : [output]).flatMap(result => "output" in result ? result.output : []);
   for (const module of exposed) {
     const chunk = chunks.find(item => item.type === "chunk" && item.fileName === `${module.entry}.js`);

@@ -1,7 +1,5 @@
 import type { CSSProperties } from 'react';
 import type { TransformValue } from './authoring-types.js';
-/** x/y locate the untransformed top-left box, matching CSS left/top.
- * Anchor coordinates always use local pixels; unit applies to position and size. */
 export interface GeometryValue extends TransformValue {width:number;height:number;anchorX:number;anchorY:number;unit:'px'|'composition-percent';aspectLocked:boolean}
 export interface GeometryReference {width:number;height:number}
 export const GEOMETRY_AXES=['x','y','width','height','anchorX','anchorY','scaleX','scaleY','rotation'] as const;
@@ -30,8 +28,6 @@ export function changeGeometryAnchor(value:GeometryValue,anchor:{x:number;y:numb
  const p=convertGeometryUnit(value,'px',reference),delta=preserveAppearance?vector(p,anchor.x-p.anchorX,anchor.y-p.anchorY):{x:0,y:0};
  return convertGeometryUnit(geometryValue({...p,x:p.x+delta.x-(preserveAppearance?anchor.x-p.anchorX:0),y:p.y+delta.y-(preserveAppearance?anchor.y-p.anchorY:0),anchorX:anchor.x,anchorY:anchor.y}),value.unit,reference);
 }
-/** Width/height are in the value's current unit. fixedFraction identifies the
- * normalized box point that must stay put; otherwise keep the pixel pivot fixed. */
 export function resizeGeometry(value:GeometryValue,options:{width?:number;height?:number;lockAspect?:boolean;fixedFraction?:{x:number;y:number}},reference:GeometryReference):GeometryValue{
  const p=convertGeometryUnit(value,'px',reference),locked=options.lockAspect??value.aspectLocked,fixed=options.fixedFraction;
  if(typeof locked!=='boolean'||fixed!==undefined&&(!fixed||![fixed.x,fixed.y].every(Number.isFinite))||options.width===undefined&&options.height===undefined)throw new Error('Resize requires a dimension and valid anchor/lock');

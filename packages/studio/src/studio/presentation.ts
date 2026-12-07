@@ -1,6 +1,5 @@
 import type {StudioSaveState} from './transport.js';
 import type {DisplayedFrame} from './CompositionPreview.js';
-/** A successful write is not a successful preview. Keep both receipts explicit. */
 export function studioPresentation(options:{save:StudioSaveState;documentConflict?:{message:string};sourceCurrent?:boolean;preparing?:boolean;sourceError?:string;frameError?:string;locked:boolean;draft?:boolean;displayed?:DisplayedFrame;requested?:{generation:string;revision:number};target:{buildId:string;generation:string;revision:number;time:number}}){
  const {save,displayed,target}=options;
  const savePhase=options.documentConflict?'conflict':save.phase;

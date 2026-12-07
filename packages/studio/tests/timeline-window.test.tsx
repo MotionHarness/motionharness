@@ -91,7 +91,6 @@ it('fills a distant destination during its scroll event before background buffer
  act(()=>{
   viewport.scrollTop=15000;
   viewport.dispatchEvent(new Event('scroll'));
-  // This assertion runs inside the event, before act can flush queued work.
   expect(screen.getByText('scroll-323')).toBeTruthy();
   expect(screen.getByText('scroll-331')).toBeTruthy();
   expect(screen.queryByText('scroll-0')).toBeNull();
@@ -131,7 +130,6 @@ it('replaces an uncommitted forward buffer when reversing into the still-mounted
  now=16;viewport.scrollTop=10000;fireEvent.scroll(viewport);
  act(()=>{
   now+=16;viewport.scrollTop=11000;viewport.dispatchEvent(new Event('scroll'));
-  // Leave the forward buffer queued, then reverse within the committed DOM.
   now+=1000;viewport.scrollTop=10000;viewport.dispatchEvent(new Event('scroll'));
   expect(screen.getByText('scroll-215')).toBeTruthy();
  });
@@ -169,9 +167,9 @@ it('accumulates wheel destinations before native scroll acknowledgements and ret
  act(()=>{
   now+=16;viewport.dispatchEvent(new WheelEvent('wheel',{deltaY:15000,bubbles:true,cancelable:true}));
   now+=16;viewport.dispatchEvent(new WheelEvent('wheel',{deltaY:-10000,bubbles:true,cancelable:true}));
-  expect(screen.getByText('scroll-107')).toBeTruthy(); // Current native position.
-  expect(screen.getByText('scroll-430')).toBeTruthy(); // First, unacknowledged wheel.
-  expect(screen.getByText('scroll-215')).toBeTruthy(); // Accumulated destination.
+  expect(screen.getByText('scroll-107')).toBeTruthy();
+  expect(screen.getByText('scroll-430')).toBeTruthy();
+  expect(screen.getByText('scroll-215')).toBeTruthy();
  });
  expect(screen.getAllByRole('button').length).toBeLessThan(100);
  now+=16;viewport.scrollTop=10000;fireEvent.scroll(viewport);

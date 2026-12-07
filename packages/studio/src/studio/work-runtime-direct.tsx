@@ -9,7 +9,6 @@ import { createDirectPlaybackRuntime } from '../view/runtime-direct.js';
 import { domWorkScene } from './work-scene-dom.js';
 import type { WorkRuntime, WorkSnapshotSceneProps } from './work-runtime.js';
 
-/** Same-page runtime for trusted local projects. Behaviour matches calling the author module directly. */
 export function createDirectWorkRuntime(options: { composition: Composition<any>; viewport?: CompositionViewportSource }): WorkRuntime {
   const { composition, viewport: source } = options;
   function SnapshotScene({ frame, buildId, ready, failed }: WorkSnapshotSceneProps) {

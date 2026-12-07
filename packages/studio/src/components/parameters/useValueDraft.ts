@@ -13,8 +13,6 @@ export interface ValueEditorProps<T> {
   onPreview?(value: T | undefined): void;
   onCommit(value: T): Promise<void>;
 }
-/** Text is local until a single explicit commit. Other fields may update while
- * editing; only this field's source/time/value fingerprint invalidates the draft. */
 export function useValueDraft<T>(
   options: ValueEditorProps<T> & {
     format(value: T): string;
@@ -33,7 +31,6 @@ export function useValueDraft<T>(
     } | null>(null),
     [error, setError] = useState<string>(),
     [pending, setPending] = useState(false);
-  // Only an active draft/pending write needs a render when time alone changes.
   const observing = Boolean(draft || pending) && editContext;
   const observedContext = useSyncExternalStore(observing ? observing.subscribe : noSubscription,
     observing ? observing.read : idleSnapshot, observing ? observing.read : idleSnapshot);

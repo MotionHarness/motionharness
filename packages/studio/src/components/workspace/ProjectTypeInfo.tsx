@@ -7,7 +7,6 @@ import { useStudioI18n } from '../../lib/i18n.js';
 
 export type StudioProjectType = 'standard' | 'pro';
 
-/** Shows the saved project type; opening the explanation never converts a project. */
 export function ProjectTypeInfo({ projectType }: { projectType: StudioProjectType }) {
   const { locale } = useStudioI18n();
   const [open, setOpen] = useState(false);

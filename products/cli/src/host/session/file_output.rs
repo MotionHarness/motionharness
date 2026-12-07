@@ -1,5 +1,3 @@
-//! Native lossless image writers, PCM mix output and WebP loop timing.
-//! The APNG/ZIP writers consume one ordered frame at a time.
 use anyhow::{bail, Context, Result};
 use image::RgbaImage;
 use serde_json::{json, Value};
@@ -30,7 +28,6 @@ impl ImageOutput {
                 enc.set_compression(png::Compression::Fast);
                 enc.set_animated(count.try_into()?, 0)?;
                 enc.validate_sequence(true);
-                // Replace the entire canvas, including pixels that disappear.
                 enc.set_blend_op(png::BlendOp::Source)?;
                 enc.set_dispose_op(png::DisposeOp::None)?;
                 Ok(Some(Self::Apng {
@@ -69,7 +66,6 @@ impl ImageOutput {
             }
             Self::Sequence { writer, digits } => {
                 let filename = format!("frame-{:0width$}.png", index + 1, width = *digits);
-                // PNG is already compressed; store the original CDP bytes unchanged.
                 writer
                     .start_file(filename, SimpleFileOptions::default().compression_method(CompressionMethod::Stored))?;
                 if let Some(image) = pixels {
@@ -94,8 +90,6 @@ impl ImageOutput {
     }
 }
 
-// APNG delays are two u16s. Prefer an exact rational (e.g. 1001/30000);
-// otherwise round *boundaries*, not each delay, so errors don't accumulate.
 pub(super) enum Delay {
     Exact(u16, u16),
     Rounded { fps: f64, den: u16 },
@@ -126,9 +120,6 @@ impl Delay {
     }
 }
 
-/// libwebp_anim optimizes an entirely static selection into a still, dropping
-/// its duration and loop. Wrap the existing bitstream in an animated container.
-/// For moving clips, adjust only the last frame delay to the rounded end time.
 pub(super) fn finish_webp(path: &Path, width: u32, height: u32, count: u64, fps: f64) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     let mut src = File::open(path)?;
@@ -139,8 +130,6 @@ pub(super) fn finish_webp(path: &Path, width: u32, height: u32, count: u64, fps:
     }
     let mut millis = (count as f64 * 1000.0 / fps).round().max(1.0) as u64;
     if &head[12..16] == b"VP8X" && head[20] & 2 != 0 {
-        // FFmpeg may round the last duration separately instead of rounding
-        // the endpoint (12 fps for 1 s can otherwise become 999 ms).
         let (mut pos, mut sum, mut last) = (12u64, 0u64, None);
         let length = src.metadata()?.len();
         while pos + 8 <= length {
@@ -265,7 +254,6 @@ pub(super) fn finish_webp(path: &Path, width: u32, height: u32, count: u64, fps:
     Ok(())
 }
 
-// The browser mixer already produces interleaved stereo float PCM at 48 kHz.
 pub(super) fn wav_header(frames: u64) -> Result<Vec<u8>> {
     let len = frames.checked_mul(6).and_then(|n| u32::try_from(n).ok()).context("WAV exceeds the RIFF size limit")?;
     let mut h = Vec::with_capacity(44);

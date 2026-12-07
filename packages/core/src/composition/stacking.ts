@@ -1,7 +1,5 @@
 import { createElement, useLayoutEffect, useRef, type ReactNode } from 'react';
 
-/** Keep authored layout/transform ancestry. Only change painting order among
- * siblings; this deliberately cannot lift content out of an ancestor context. */
 export function CompositionStackingBoundary({ order, children }: { order: number; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

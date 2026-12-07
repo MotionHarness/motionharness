@@ -178,7 +178,6 @@ it('replaces the WeChat ticket with QQ, keeps Discord and lets users copy the gr
  expect(screen.queryByRole('heading',{name:'微信内测群'})).toBeNull();
  expect(screen.getByRole('heading',{name:'Discord 社群'})).toBeTruthy();
  expect(screen.getByText('如果想加微信内测群，请添加微信号 PrimaryContact 或 SecondContact。')).toBeTruthy();
- // The group number stays copyable even before the image finishes loading.
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制群号'})));
  expect(writeText).toHaveBeenLastCalledWith('555000111');
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'复制运营微信'})));

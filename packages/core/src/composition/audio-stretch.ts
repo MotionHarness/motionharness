@@ -1,7 +1,5 @@
 import { Stretch } from '@soundtouchjs/core';
 
-// Bound a single synchronous DSP job before allocating PCM or filling its FIFOs.
-// Cache eviction cannot protect transient processor memory.
 const processingBudget=64*1024*1024,inputChunkFrames=4096;
 function requireProcessingBudget(frames:number,channels:number,processor:Stretch){
   const fifoFrames=Math.ceil((inputChunkFrames+processor.sampleReq)/processor.tempo)+processor.outputChunkSize;
@@ -11,8 +9,6 @@ function requireProcessingBudget(frames:number,channels:number,processor:Stretch
   }
 }
 
-/** Offline PCM processing avoids worklet startup silence. The same output is
- * consumed by preview and export. This adapter owns draining and tail padding. */
 export function stretchAudio(input: readonly Float32Array[], sampleRate: number, frames: number, window?:{start:number;length:number},output?:{start:number;length:number}): Float32Array[] {
   if(!Number.isSafeInteger(frames)||frames<1||!input.length)throw new Error('Invalid audio stretch size');
   const sourceLength=input[0].length,length=window?.length??sourceLength;
@@ -34,8 +30,6 @@ export function stretchAudio(input: readonly Float32Array[], sampleRate: number,
   const result=Array.from({length:input.length},()=>new Float32Array(outputLength));
   let written=0,read=0;
   const chunk=inputChunkFrames;
-  // A bounded tail flush is sufficient for the processor's public overlap and
-  // input window. Missing FIFO data is never emitted as output silence.
   const tail=Math.max(processor.sampleReq*4,Math.ceil(sampleRate));
   while(written<outputEnd && read<length+tail){
     const data=new Float32Array(chunk*2);
@@ -62,8 +56,6 @@ export function stretchSegment(channels:readonly Float32Array[],sampleRate:numbe
 
     const rate=(segment.sourceEnd-segment.sourceStart)/(segment.end-segment.start);
     const probe=new Stretch({sampleRate,createBuffers:true});probe.tempo=rate;
-    // A short slow segment still needs complete input analysis windows. Size
-    // context in source samples, then convert it to output samples for trimming.
     const padding=Math.ceil(Math.max(sampleRate*.1*rate,probe.sampleReq*2)/rate),sourcePadding=Math.round(padding*rate);
     const from=Math.round(segment.sourceStart*sampleRate),to=Math.round(segment.sourceEnd*sampleRate);
     const count=to-from+2*sourcePadding;
@@ -77,8 +69,6 @@ export function stretchSegment(channels:readonly Float32Array[],sampleRate:numbe
       channels:stretched};
 }
 
-// Canonical processing blocks are independent of clip cuts, playback chunks and
-// export frame boundaries. Only PCM is cached; source buffers are weakly keyed.
 const sourceIds=new WeakMap<object,number>();let nextSourceId=0;
 const processingCaches=new WeakMap<object,{bytes:number;entries:Map<string,{channels:Float32Array[];bytes:number}>}>();
 export function clearAudioProcessingCache(owner:object){processingCaches.delete(owner);}
@@ -104,8 +94,6 @@ export function stretchedAudioWindow(owner:object,source:object,channels:readonl
    const sourceStart=segment.sourceStart+(from-segment.start)*rate,sourceEnd=sourceStart+blockSeconds*rate;
    const probe=new Stretch({sampleRate,createBuffers:true});probe.tempo=rate;
    const padding=Math.ceil(Math.max(sampleRate*.1*rate,probe.sampleReq*2)/rate),sourcePadding=Math.round(padding*rate);
-   // These are exactly the integer inputs consumed by the DSP. Split-window
-   // reconstruction may differ by one floating-point ULP, but not by a sample.
    const key=JSON.stringify([sourceId,sampleRate,Math.round(sourceStart*sampleRate),Math.round(sourceEnd*sampleRate),padding,sourcePadding]);
    let entry=processed.get(key);
    if(entry){processed.delete(key);processed.set(key,entry);}else{

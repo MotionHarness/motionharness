@@ -37,7 +37,6 @@ function errorText(error: unknown, key: "name" | "message") {
   } catch { return ""; }
 }
 
-/** Keep source identity useful without copying URL credentials, query tokens or data payloads. */
 function sourceDescription(source: string, base: string) {
   if (!source) return { sourceKind: "missing", source: "" };
   try {
@@ -51,7 +50,6 @@ function sourceDescription(source: string, base: string) {
   } catch { return { sourceKind: "unknown", source: "[unrecognized source]" }; }
 }
 
-/** Classify only observed browser failures. A zero-sized frame does not identify its codec or root cause. */
 export function videoFrameFailure(video: HTMLVideoElement, stage: MhVideoFailureStage, options: {
   reason?: MhMediaFailureReason; cause?: unknown; message?: string;
   targetTime?: number; timeoutMs?: number; inputId?: string;

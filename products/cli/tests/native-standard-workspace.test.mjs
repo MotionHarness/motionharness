@@ -13,10 +13,8 @@ const screenshots = fileURLToPath(new URL('../../../.tmp/native-tests/standard-w
 async function screenshot(page, name) {
   await page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(animation=>Number(animation.effect?.getComputedTiming().iterations)!==Infinity).map(animation=>animation.finished.catch(()=>{})));});
   await mkdir(screenshots, {recursive:true});
-  // Capture the workspace chrome only, with scene pixels masked out.
   await page.screenshot({path:join(screenshots, name), mask:[page.locator('.standard-stage')], maskColor:'#d8d8d5'});
 }
-// Geometry alone cannot detect a head hidden behind the sticky ruler.
 async function assertVisiblePlayhead(page) {
   const ruler=page.locator('.studio-standard-ruler'), bounds=await ruler.boundingBox();
   await ruler.click({position:{x:Math.round(bounds.width*.43),y:26}});
@@ -33,8 +31,6 @@ async function assertVisiblePlayhead(page) {
 }
 async function projectMenu(page, item, group) {
   const menu = page.locator('[data-slot="dropdown-menu-content"]');
-  // Radix keeps a closed menu mounted during its exit animation. Wait for
-  // that interaction to finish before opening the next menu.
   await menu.waitFor({state:'detached'});
   await control(page, 'topbar.project-menu').click();
   if (group) await page.locator(`[data-project-menu-group="${group}"]`).press('ArrowRight');
@@ -78,8 +74,6 @@ test('floating glass stays stable on marker hover and only blurs its backdrop', 
     await page.mouse.move(5,5);
     const closed=(await tag.boundingBox()).width;
     const pane=page.locator(selector);
-    // Put the same fine stripes behind the pane and inside it, below its tint.
-    // Only the first set should be part of the blurred backdrop.
     const clip=await pane.evaluate((node,offsetY)=>{
       const r=node.getBoundingClientRect(),parent=node.parentElement.getBoundingClientRect();
       const x=Math.round(r.x+r.width*.6),y=Math.round(r.y+offsetY);
@@ -114,9 +108,6 @@ test('floating glass stays stable on marker hover and only blurs its backdrop', 
     assert((await sample()).contrast>45,`${selector} must not blur its own paint`);
     await page.locator('[data-glass-probe]').evaluateAll(nodes=>nodes.forEach(n=>n.remove()));
   }
-  // Floating controls paint after the dock. If the board flattens the picture
-  // and controls together, the dock blurs this edge as part of its backdrop;
-  // overlapping filter surfaces also leave damage when timeline notes repaint.
   const clip=await page.locator('.studio-stage-hud').evaluate(node=>{
     const hud=node.getBoundingClientRect(),dock=document.querySelector('.studio-right-dock').getBoundingClientRect();
     const x=Math.round(dock.x+12),y=Math.round(hud.y+12),probe=document.createElement('i');

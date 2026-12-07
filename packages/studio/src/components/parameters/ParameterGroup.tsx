@@ -89,7 +89,6 @@ export function ParameterGroup({
               <RotateCcw size={13} />
             </Button>}>
             {content}
-            {/* Extension components may render null; show this only when no controls render. */}
             <p className="studio-parameter-empty">{tr(sectionLabel === "内容与外观" ? "暂无可调整的内容与外观参数。" : "暂无可调整的参数。")}</p>
         </PanelSection></CornerFrame>
         {supplementaryControls}

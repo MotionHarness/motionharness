@@ -18,7 +18,6 @@ export async function mountStandardHost(options:{config:StandardConfig;buildId:s
     async surface(snapshot,signal){
       const root=document.getElementById('root')!;
       const zoom=(window.visualViewport?.scale??1)*(window.devicePixelRatio||1);
-      // Native capture uses device/page density; logical iframe dimensions remain fixed.
       const target={width:snapshot.request.width/zoom,height:snapshot.request.height/zoom,pixelRatio:Math.max(snapshot.request.width/options.config.width,snapshot.request.height/options.config.height)};
       document.body.style.background=snapshot.request.alpha==='straight'?'transparent':'#000';
       viewport=createStandardViewport(root,base,{...snapshot,projectType:'standard',sourceCurrent:true},target);

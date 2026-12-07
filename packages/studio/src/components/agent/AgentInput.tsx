@@ -38,7 +38,6 @@ const PH_DECODE_POOL = {
 };
 const PH_STATIC_CHAR = /^[\s，,。…·/（）()\-—]$/;
 
-/** Slogan-style rolling character decode engine (zero React re-renders per frame via single rAF loop). */
 function DecodeText({ text, active = true, animateOnMount = false, delayMs = 0, className }: {
  text: string;
  active?: boolean;
@@ -126,7 +125,6 @@ function DecodeText({ text, active = true, animateOnMount = false, delayMs = 0, 
  </span>;
 }
 
-/** Slogan-style rolling character decode overlay for placeholder transitions. */
 function AnimatedPlaceholder({ text, visible, rest = false, animateOnMount = false, delayMs = 0 }: {
  text: string;
  visible: boolean;
@@ -139,7 +137,6 @@ function AnimatedPlaceholder({ text, visible, rest = false, animateOnMount = fal
  </span>;
 }
 
-/** Review comments: who wrote one, shown where the comment is read or edited. */
 export function CommentAuthor({author}:{author?:StudioCommentAuthor}){
  if(!author)return null;
  return <span className="studio-comment-author">{author.avatar?<img src={author.avatar} alt="" referrerPolicy="no-referrer"/>:<i aria-hidden="true">{Array.from(author.name.trim())[0]??'?'}</i>}<b>{author.name}</b></span>;
@@ -164,14 +161,10 @@ export function ProControlOptions({controls,onChange,disabled}:{controls:readonl
 }
 
 export type AgentNote={notes:string;attachments:MarkerAttachmentDraft[];start?:number;duration?:number;onResolve?:'keep'|'delete';sketch?:MarkerSketch;color?:string;proControls?:readonly ProControlKey[]};
-/** A note being written: its moment, its number-to-be and colour, and, for a
- * point on the picture, where it points. It is shown as a marker but saved only
- * when the note is sent. */
 export type PendingAnchor={time:number;number:number;color:string;x?:number;y?:number;width?:number;height?:number;sketch?:MarkerSketch;proSplit?:boolean;timelineAnchor?:{x:number;y:number}};
 
 type ComposerProps={
  locked:boolean;
- /** The note this composer is writing, if any. */
  pending?:PendingAnchor;
  onCancelPending():void;
  submit(note:AgentNote):Promise<void>;
@@ -180,7 +173,6 @@ type ComposerProps={
 
 type NotesSetter = (next: string, options?: { discrete?: boolean; composing?: boolean; selection?: readonly [number, number]; prevSelection?: readonly [number, number] }) => void;
 
-/** Text, attachments and sending, shared by the row and the card on the picture. */
 export function useComposer({locked,submit,initial,editing=false,allowEmpty=false,range:rangeOptions,externalValue}:Pick<ComposerProps,'locked'|'submit'>&{initial?:AgentNote;editing?:boolean;allowEmpty?:boolean;range?:{id?:string;start:number;maximum?:number;duration?:number};externalValue?:{value:string;setValue:NotesSetter}}){
  const {text}=useStudioI18n();
  const [internalValue,setInternalValue]=useState(initial?.notes??'');
@@ -192,7 +184,6 @@ export function useComposer({locked,submit,initial,editing=false,allowEmpty=fals
  const attachmentState=useMarkerAttachments({initial:initial?.attachments,disabled:locked||busy});
  const {attachments,setAttachments,drafts,preparing}=attachmentState;
  const field=useRef<HTMLTextAreaElement>(null),sending=useRef(false);
- // One to four lines of the user's text; an empty field stays one line.
  useLayoutEffect(()=>{const node=field.current;if(!node)return;if(!value){node.style.height='';return;}node.style.height='0px';node.style.height=`${Math.min(node.scrollHeight,4*20+12)}px`;},[value]);
  const add=(files:File[])=>{setError('');return attachmentState.add(files);};
  const send=async()=>{
@@ -220,15 +211,11 @@ export type PointNoteComposer=Omit<ReturnType<typeof useComposer>,'add'|'send'|'
  remove(operation:()=>void|Promise<void>):Promise<unknown>;
 };
 type Composer=PointNoteComposer;
-/** Focuses the note once no menu is left to hand the focus back: a note started from a
- * context menu would otherwise be focused while the closing menu still returns focus to
- * where it was opened, lose the focus at once and, still empty, be dropped. */
 function focusNote(node:HTMLTextAreaElement|null){
  let frames=0,menu=false,raf=0,cancelled=false;
  const attempt=()=>{
   if(cancelled||!node?.isConnected)return;
   if(node.ownerDocument.querySelector('[role="menu"]')&&frames++<40){menu=true;raf=requestAnimationFrame(attempt);return;}
-  // the menu's last act, returning the focus, follows its removal: one frame more
   if(menu){menu=false;raf=requestAnimationFrame(attempt);return;}
   node.focus();const end=node.value.length;node.setSelectionRange(end,end);
  };
@@ -246,7 +233,6 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
  const sketchHistoryRef=useRef(sketchHistory);
  sketchHistoryRef.current=sketchHistory;
  useLayoutEffect(()=>{if(autoFocus)return focusNote(field.current);},[]);
- // Restore caret position after chronological sketch undo/redo.
  useLayoutEffect(()=>{
   if(!sketchNotes||!sketchHistory||sketchHistory.historyNonce===lastAppliedNonce.current)return;
   lastAppliedNonce.current=sketchHistory.historyNonce;
@@ -264,7 +250,6 @@ function NoteField({composer,locked,placeholder,onCancel,onFocus,onBlur,autoFocu
   const node=field.current;
   if(node)prevSelection.current=[node.selectionStart??node.value.length,node.selectionEnd??node.value.length];
  };
- // Attach native beforeinput listener so cut (deleteByCut), paste, and browser native historyUndo/historyRedo are reliably captured.
  useEffect(()=>{
   const node=field.current;
   if(!sketchNotes||!node)return;
@@ -336,12 +321,8 @@ function NoteRange({composer,locked}:{composer:Composer;locked:boolean}){
  </div>;
 }
 
-/** New and saved point notes share the same compact 440px glass language as the bottom dock:
- * - Top row: raised TO AGENT / custom header on left; Range / Keep + Delete on right (no horizontal divider)
- * - Bottom row: clickable vertically-centered [01] tag color picker + input + Attach + Send */
 export function PointNoteBody({composer,number,color,types,onTypeChange,locked,onCancel,onDelete,access,bodyRef,children,timed=true,deleteLabel,policyLocked=false,pro=false,header,options,deleteDisabled=false,deleteLocked=locked}:TypeProps&{
  composer:Composer;number?:number;color:string;locked:boolean;onCancel():void;onDelete?():void|Promise<void>;access?:MarkerAttachmentAccess;bodyRef?:Ref<HTMLDivElement>;children?:ReactNode;timed?:boolean;deleteLabel?:string;policyLocked?:boolean;pro?:boolean;header?:ReactNode;options?:ReactNode;deleteDisabled?:boolean;
- /** Deleting can stay open when the text cannot be changed (a product owner removing a comment). */
  deleteLocked?:boolean;
 }){
  const {text,attachments,setAttachments,drafts,busy,preparing,empty,editing,add,send,attachmentState}=composer,comments=Boolean(useStudioFeatures().comments);
@@ -389,47 +370,30 @@ export function PointNoteBody({composer,number,color,types,onTypeChange,locked,o
   {!pro&&<NoteRange composer={composer} locked={locked}/>}
  </MarkerNoteSurface><NoteStatus composer={composer} locked={locked}/></>;
 }
-/** The type of the note being written: named types, and a switch that also becomes the type of the next note. */
 type TypeProps={types?:Record<string,string>;onTypeChange?(color:string):void};
 
-/** Leaving an untouched draft (focus moving outside the composer) drops it. */
 const leaveEmpty=(composer:Composer,pending:PendingAnchor|undefined,cancel:()=>void)=>(event:React.FocusEvent<HTMLElement>)=>{
  const note=event.currentTarget,doc=note.ownerDocument;
  const related=event.relatedTarget as Element|null;
  if(note.contains(related))return;
- // Clicking or focusing a portaled swatch/options popover belongs to this composer.
  if(related?.closest?.('[data-swatch-popover],[data-sketch-popover]'))return;
  if(!related&&doc.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
- // Switching apps or tabs blurs the window while the field still owns DOM focus.
  if(!event.relatedTarget&&!doc.hasFocus()&&note.contains(doc.activeElement))return;
  if(composer.range?.owner&&related?.getAttribute?.('data-marker-range-draft')===composer.range.owner)return;
  if(pending&&composer.empty&&!composer.busy)cancel();
 };
 
-/** Unified To Agent dock under the picture:
- * One single glass bar that smoothly expands upward (grid-template-rows: 0fr -> 1fr) and widens
- * cleanly when writing or marking:
- * - Bottom row (always anchored): fixed-size [点选标记 M] toggle on the left, then [01] + tag color
- *   swatch right beside it, the text input, attachment picker at the input's end, and Send.
- * - Top row (revealed inside the expanding glass box): timestamp + Range/Keep + Delete when writing,
- *   or progressive-disclosure drawing tools + timestamp + Range/Keep + Exit when marking. */
 export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPending,onActivate,submit,timeLabel,currentTime=0,access,showPointShortcut=true,upcoming,focusRequest,types,onTypeChange,sketch,sketchTime,proSplit=false,onSubmitSketch,onCancelSketch}:ComposerProps&TypeProps&{
- /** Changing the value focuses the row (a note started from the toolbar or a shortcut). */
  focusRequest?:number;
  pointing:boolean;
  onPointingChange(active:boolean):void;
- /** Starts a note at the current moment. */
  onActivate():void;
  timeLabel:ReactNode;
  currentTime?:number;
  showPointShortcut?:boolean;
- /** The number and colour the next marker will have. */
  upcoming:{number:number;color:string};
- /** Optional sketch controller enabling the unified upper Pick + Draw tray. */
  sketch?:MarkerSketchController;
- /** When the sketch being drawn was started, formatted for display. */
  sketchTime?:string;
- /** Active when marking choices in Pro Split mode. */
  proSplit?:boolean;
  onSubmitSketch?(note:AgentNote):Promise<void>;
  onCancelSketch?():void;
@@ -512,7 +476,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   composer.discard();
   if(onCancelSketch)onCancelSketch();
   else{sketch?.reset('pick');onPointingChange(false);}
-  // Hand focus to the toggle button on discard confirmation so ConfirmStrip's unmount focus restore never re-focuses the textarea.
   if(fromConfirm){
    node?.querySelector<HTMLButtonElement>('.studio-agent-point')?.focus({preventScroll:true});
   }
@@ -522,7 +485,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   sketch?.requestExit(doExitSketch,hasExtraSketchDirty);
  };
 
- // Sync existing marker fields when entering edit-sketch mode.
  const prevEditingId=useRef<string|undefined>(undefined);
  useEffect(()=>{
   setEditColor(editing?markerColor(editing):upcoming.color);
@@ -538,7 +500,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   prevEditingId.current=editing?.id;
  },[editing?.id,upcoming.color]);
 
- // Carry any text already typed in the idle To Agent bar into the sketch chronological stack once on entry.
  const prevSketchPanel=useRef(sketchPanel);
  useLayoutEffect(()=>{
   if(sketchPanel&&!prevSketchPanel.current&&sketch&&!editing){
@@ -559,31 +520,24 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  },[sketchPanel,editing]);
 
  useEffect(()=>{if(focusRequest)return focusNote(composer.field.current);},[focusRequest]);
- // A note for a place on the picture is written there; the row stays at rest.
  const elsewhere=Boolean(pending&&(pending.x!==undefined||pending.timelineAnchor));
  useEffect(()=>{if(!sketchPanel){composer.setKeep(false);composer.range?.reset();}},[own?.number,own?.time,sketchPanel]);
  const elsewhereText=text(comments?(pending?.timelineAnchor?'正在时间线上写评论':'正在画面上写评论'):(pending?.timelineAnchor?'正在时间线上写修改要求':'正在画面上写修改要求'));
  const noteOpen=Boolean(!sketchPanel&&(own||focused||!empty));
  const held=!sketchPanel&&elsewhere;
 
- // Whatever is drawn or typed belongs to this note.
  const showSketchComposer=Boolean(sketchPanel&&sketch&&(editing||sketch.hasContent));
  const mode=!sketchPanel||!sketch?(noteOpen?'open':'note'):sketch.exitRequest?'confirm':showSketchComposer?'composing':'marking';
  const trayOpen=Boolean(sketchPanel||noteOpen);
  const activeTrayKind:'confirm'|'sketch'|'note'|undefined=sketchPanel?(sketch?.exitRequest?'confirm':'sketch'):noteOpen?'note':undefined;
- // Keep the last rendered tray kind alive during its close transition so folding down is silky,
- // while synchronously reflecting any active tray kind on the very first render (preventing 1-frame unmounts of shared controls).
  const [renderedTray,setRenderedTray]=useState<'confirm'|'sketch'|'note'|undefined>(activeTrayKind);
  useLayoutEffect(()=>{if(activeTrayKind)setRenderedTray(activeTrayKind);},[activeTrayKind]);
  const displayTray=activeTrayKind??renderedTray;
- // Fallback clear for reduced-motion environments where transitionend does not fire.
  useEffect(()=>{
   if(trayOpen||!renderedTray)return;
   const timer=window.setTimeout(()=>setRenderedTray(undefined),320);
   return()=>clearTimeout(timer);
  },[trayOpen,renderedTray]);
- // Distinguish opening from rest (wait until box finishes expanding before staggering Row 1)
- // vs switching modes while already open (immediate left-side wave; right-side stays mounted & still).
  const wasTrayOpenRef=useRef(trayOpen);
  const [settledOpen,setSettledOpen]=useState(trayOpen);
  useLayoutEffect(()=>{
@@ -594,13 +548,10 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  },[trayOpen]);
  const alreadyOpen=settledOpen&&trayOpen;
 
- // Flowing timeline thread: connects from a lit dot under the bar down to the draft or edited marker on the timeline,
- // both when writing a To Agent note and when picking/drawing on the canvas.
  const linkTarget=sketchPanel&&editing?timelineMarkOf(editing.id):draftMark;
  const linkEnabled=Boolean(!locked&&!isPro&&(own||(sketchPanel&&!elsewhere&&(!editing||editing.start!==undefined))));
  useTimelineLink(linkEnabled,pair,linkTarget,{under:true,delay:.08});
 
- // Allow pressing Enter right after finishing a stroke (even without clicking into the textarea).
  const saveLatest=useRef(composer.send); saveLatest.current=composer.send;
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
@@ -618,7 +569,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   return()=>window.removeEventListener('keydown',onKeyDown);
  },[sketchPanel,sketch?.hasContent,sketch?.exitRequest,editing]);
 
- // Handle Escape globally while the marking/sketch tray is active.
  useEffect(()=>{
   if(!sketchPanel||!sketch)return;
   const onKeyDown=(event:KeyboardEvent)=>{
@@ -627,7 +577,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    const shell=pair.current?.closest('[data-studio-shell]');
    if(shell&&target&&target!==pair.current?.ownerDocument.body&&!shell.contains(target)&&!target.closest('[data-studio-portal]'))return;
    if(sketch.exitRequest){event.preventDefault();event.stopPropagation();sketch.resolveExit(false);return;}
-   // Let any open tool/colour/size popover consume Escape first.
    if(pair.current?.ownerDocument.querySelector('[data-swatch-popover][data-state="open"],[data-sketch-popover][data-state="open"]'))return;
    if(target?.closest('.studio-sketch-text-editor,[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    if(elsewhere&&sketch.tool==='pick'&&!editing)return;
@@ -668,7 +617,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   :(comments?(own?text('写下评论，回车发布'):text('写评论')):(own?text('写下要改的地方，回车保存'):text('写下要改的地方')));
 
  const hasSketchClearable=Boolean(sketch&&(sketch.items.length>0||Boolean(sketch.textEditor?.text.trim())||Boolean(composer.value.trim())||attachments.length>0));
- // Lock the initial meta stagger index on rest -> open so switching note <-> sketch never changes animation-delay on the persistent right cluster.
  const metaStaggerOffsetRef=useRef(0);
  if(!wasTrayOpenRef.current&&trayOpen)metaStaggerOffsetRef.current=sketchPanel?5:0;
  const metaStaggerOffset=metaStaggerOffsetRef.current;
@@ -773,17 +721,14 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
   onDrop={event=>{if(!event.dataTransfer.files.length||comments)return;event.preventDefault();if(!sketchPanel&&!own)onActivate();void add(Array.from(event.dataTransfer.files));}}
   onTransitionEnd={event=>{if(event.target===event.currentTarget&&!trayOpen)setRenderedTray(undefined);}}
  >
-  {/* Single persistent TO AGENT badge: glides smoothly via GPU transform from Row 2 up into Row 1 on open. */}
   <span className="studio-agent-to studio-agent-to-glide" data-pos={toAgentPos} aria-hidden="true" onMouseDown={writeHere}>{comments?'COMMENT':'TO AGENT'}</span>
 
-  {/* Row 1 (inside the SAME expanding glass box): smoothly expands upward via grid-template-rows 0fr -> 1fr. */}
   <div className="studio-agent-expand" data-open={trayOpen||undefined} data-already-open={alreadyOpen||undefined} data-tray-kind={displayTray} inert={!trayOpen||undefined}>
    <div className="studio-agent-expand-body">
     {trayContent}
    </div>
   </div>
 
-  {/* Row 2 (anchored bottom row): inert while discard confirmation is active so Tab/Enter cannot submit behind the prompt. */}
   <div className="studio-agent-base" onMouseDown={writeHere} inert={Boolean(sketch?.exitRequest)||undefined}>
    <Button
     type="button"
@@ -799,7 +744,6 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
     aria-keyshortcuts={showPointShortcut?shortcutAria('pointMarker',shortcuts):undefined}
     title={sketchPanel?text('点击关闭点选标记（Esc）'):showPointShortcut?text('{0}（{1}）',[text('点选标记'),pointKey]):text('点选标记')}
     onMouseDown={event=>{
-     // Prevent active textarea blur from firing leaveEmpty before this button's click runs.
      event.preventDefault();
     }}
     onClick={()=>{
@@ -881,18 +825,13 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
  </div>;
 }
 
-/** A note for a place on the picture, written where the place is: the marker
- * card opens into this, its tip still on the point, and a thread runs from the point
- * to its moment on the timeline. */
 export function PointNote({locked,pending,onCancelPending,submit,access,types,onTypeChange}:ComposerProps&TypeProps&{pending:PendingAnchor}){
  const isPro=Boolean(pending.proSplit);
  const [proControls,setProControls]=useState<ProControlKey[]>([]);
  const composer=useComposer({locked,allowEmpty:isPro,submit:note=>submit({...note,...(isPro?{proControls}:{})}),range:isPro?undefined:{start:pending.time}});
  const element=useRef<MarkerNoteHandle>(null),body=useRef<HTMLDivElement>(null),point=useRef<HTMLElement|null>(null);
- // the note stands in the point's own (zero-sized) box
  useLayoutEffect(()=>{point.current=element.current?.element?.parentElement??null;},[]);
  useTimelineLink(!locked,point,draftMark,{glass:body,delay:.45});
- // Keep focus inside the draft when clicking a label or blank space in the note.
  return <MarkerNote ref={element} color={isPro?'var(--studio-orange)':pending.color} close={onCancelPending} tabIndex={-1} onBlur={isPro?undefined:leaveEmpty(composer,pending,onCancelPending)}>
   <PointNoteBody composer={composer} pro={isPro} number={pending.number} color={isPro?'var(--studio-orange)':pending.color} types={isPro?undefined:types} onTypeChange={isPro?undefined:onTypeChange} locked={locked} onCancel={onCancelPending} access={access} bodyRef={body}
    options={isPro?<ProControlOptions controls={proControls} onChange={setProControls} disabled={locked||composer.busy}/>:undefined}/>

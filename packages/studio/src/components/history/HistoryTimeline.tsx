@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import { useStudioI18n } from '../../lib/i18n.js';
 
-/** Presentation shared by Studio history and embedded product demonstrations.
- * Hosts supply records; this component does not change undo or checkpoint semantics. */
 export interface HistoryTimelineItem {
   id: string;
   kind: 'edit' | 'checkpoint';
@@ -17,7 +15,6 @@ export interface HistoryTimelineItem {
 
 export function HistoryTimeline({ items, compactTime = false }: { items: readonly HistoryTimelineItem[]; compactTime?: boolean }) {
   const { text, locale } = useStudioI18n();
-  // Rows count down from the newest; the stylesheet numbers them from this.
   return <ol className="studio-history-timeline" style={{ counterReset: `studio-version ${items.length + 1}` }}>{items.map(item => {
     const value = typeof item.timestamp === 'number' ? item.timestamp : Date.parse(item.timestamp);
     const date = Number.isFinite(value) ? new Date(value) : undefined;

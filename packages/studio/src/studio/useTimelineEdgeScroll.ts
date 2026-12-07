@@ -9,7 +9,6 @@ export function timelineEdgeScrollDelta(view: TimelineState, pixel: number, elap
   return Math.sign(proximity) * speed * Math.min(32, elapsedMs) / 1000;
 }
 
-/** Keep a captured pointer moving through project time as the viewport scrolls. */
 export function useTimelineEdgeScroll(options: {
   view: TimelineState | undefined;
   coordinateElement: RefObject<HTMLElement | null>;
@@ -21,7 +20,6 @@ export function useTimelineEdgeScroll(options: {
   latest.current = options;
   const viewScroll = options.view?.scroll;
   const position = useRef({ viewScroll, offset: viewScroll });
-  // Use the dispatched offset until the next view arrives.
   if (position.current.viewScroll !== viewScroll) position.current = { viewScroll, offset: viewScroll };
   const loop = useRef<{clientX: number; frame?: number; lastFrame?: number}>({clientX:0});
   const stop = () => {

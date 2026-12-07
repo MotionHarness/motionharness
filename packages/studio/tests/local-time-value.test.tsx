@@ -1,5 +1,5 @@
-import {UiProvider} from '@motionharness/ui/provider';
 // @vitest-environment jsdom
+import {UiProvider} from '@motionharness/ui/provider';
 import {expect,it,vi} from 'vitest';
 import {createElement} from 'react';
 import {render,fireEvent,cleanup} from '@testing-library/react';

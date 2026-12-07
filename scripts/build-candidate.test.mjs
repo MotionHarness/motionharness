@@ -83,8 +83,6 @@ test('refuses existing outputs, non-temporary destinations and escaping symlinks
   }
 });
 
-// A tiny repository exercises real child processes through the production entry:
-// the fixture installer and builder need no network, SDK, Rust or media toolchain.
 function buildFixture(t, behavior = 'success') {
   const root = fixture(t), bin = join(root, '.tmp/tools');
   write(join(bin, 'pnpm'), `#!/usr/bin/env node

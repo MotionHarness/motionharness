@@ -15,21 +15,17 @@ export interface TemplateCard {
   author: string;
   projectType: ProjectType;
   coverUrl: string;
-  /** Optional silent short MP4 for card hover preview; absent when not yet generated. */
   previewVideoUrl?: string;
-  /** Curation the host's catalog may report; tiles and the detail page show what is present. */
   purpose?: TemplatePurpose;
   styles?: TemplateStyle[];
   featured?: boolean;
   favoriteCount?: number;
 }
 
-/** The catalog's front page: this week's most used templates and the editors' picks. */
 export interface HomeCatalog {
   weeklyHot: TemplateCard[];
   featured: TemplateCard[];
   hasMoreFeatured: boolean;
-  /** Per-purpose and per-style template counts; absent when the service does not report them. */
   facets?: TemplateFacets;
 }
 
@@ -51,12 +47,10 @@ export interface RuntimePreview {
   manifestSha256: string;
 }
 
-/** Operations required by the shared community views. Credentials belong to each host. */
 export interface CommunityClient {
-  catalog(input: RequestOptions & {projectType?: ProjectType; purpose?: TemplatePurpose; /** Matches templates carrying any of these styles. */ styles?: TemplateStyle[]; sort?: CatalogSort; featured?: boolean; q?: string; cursor?: string; limit?: number}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
+  catalog(input: RequestOptions & {projectType?: ProjectType; purpose?: TemplatePurpose; styles?: TemplateStyle[]; sort?: CatalogSort; featured?: boolean; q?: string; cursor?: string; limit?: number}): Promise<{items: TemplateCard[]; nextCursor: string | null}>;
   home(options: RequestOptions): Promise<HomeCatalog>;
   template(input: RequestOptions & {templateId: string; versionId?: string}): Promise<TemplateDetail>;
-  /** Requires a signed-in account. */
   experienceRuntime(input: RequestOptions & {templateId: string; versionId: string; sourceSha256: string; manifestSha256: string}): Promise<RuntimePreview>;
   download(input: {templateId: string; versionId: string; sourceSha256: string}, options: MutationOptions): Promise<{url: string}>;
   favorites(options: RequestOptions): Promise<{userId: string; items: TemplateCard[]; unavailableTemplateIds: string[]}>;
@@ -67,7 +61,6 @@ export class HubError extends Error {
   constructor(public readonly code: string, public readonly status = 0) { super(code); this.name = 'HubError'; }
 }
 
-/** The same operation keeps its key across duplicate clicks and lost responses. */
 export class OperationKeys {
   private keys = new Map<string, string>();
   for(content: string): string {

@@ -42,11 +42,9 @@ export default defineComposition({id:'range',width:320,height:180,duration:${dur
  const expected=Math.min(geometry.width/pps/3,5);
  await field.fill('A range using the current zoom');
  await row.locator('[data-telemetry-id="markers.compose.range"]').click();
- // Browser CSSOM serializes pixel positions with fewer digits than the timeline's seconds.
  const actual=Number(await endField(row).inputValue());await snapshot('zoom-default');assert(Math.abs(actual-expected)<1e-4,JSON.stringify({actual,expected,geometry,pps}));
  assert(await page.locator('[data-time-marker-draft] .studio-marker-range:visible').count());
  assert.equal(Object.keys((await state()).document.timeMarkers).length,2,'the range is an unsaved draft');
- // Pointer movement changes the composer draft, with no intermediate writes.
  const handle=page.locator('[data-marker-range-draft]:visible').first(),box=await handle.boundingBox();assert(box);
  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2,{steps:4});await page.mouse.up();
  assert(Number(await endField(row).inputValue())>expected);assert.equal(Object.keys((await state()).document.timeMarkers).length,2);
@@ -63,7 +61,6 @@ export default defineComposition({id:'range',width:320,height:180,duration:${dur
  await page.keyboard.press('Escape');await editor.waitFor({state:'detached'});
  assert.equal((await state()).document.timeMarkers[saved.id].end,12,'Escape keeps the original range');
  await snapshot('cancelled');
- // Saved times are ordinary project data, independent of zoom and package reopen.
  const archive=join(f.root,'range.vmg'),unpacked=join(f.root,'unpacked');await f.run('pack',archive,'--project',session.directory);await f.run('unpack',archive,unpacked);
  const copy=await f.run('open',unpacked),restored=await fetch(copy.sessionUrl+'/api/state').then(response=>response.json());assert.deepEqual(restored.document.timeMarkers[saved.id],saved);
  await ready(copy.url,'en');await marker(saved.id).click({position:{x:5,y:8}});await editor.locator('.studio-point-note').waitFor();assert.equal(await endField(editor).inputValue(),'12');assert.equal(await endField(editor).getAttribute('aria-label'),'AI marker range end');

@@ -15,7 +15,6 @@ sys.path.insert(0, str(SCRIPTS))
 import resolve_rpc as rpc
 import legacy_conversion as legacy
 
-
 class Media:
     def __init__(self, identity, path):
         self.identity = identity
@@ -32,11 +31,9 @@ class Media:
     def SetThirdPartyMetadata(self, value): self.metadata = copy.deepcopy(value); return True
     def GetTimeline(self): return None
 
-
 class Graph:
     def GetNumNodes(self): return 1
     def GetToolsInNode(self, index): return []
-
 
 class Item:
     def __init__(self, identity, media, start, source, duration, intrinsic=False):
@@ -107,7 +104,6 @@ class Item:
                 "markers": {frame + (self.source if self.intrinsic else 0): copy.deepcopy(marker) for frame, marker in self.markers.items()},
                 "enabled": self.enabled, "media_reference": reference}
 
-
 class Timeline:
     def __init__(self, identity, project, items):
         self.identity, self.project, self.items, self.name = identity, project, items, "Original"
@@ -156,7 +152,6 @@ class Timeline:
         document = {"OTIO_SCHEMA": "Timeline.1", "name": self.name, "tracks": {"OTIO_SCHEMA": "Stack.1", "children": [{"kind": "Video", "children": children}]}}
         Path(path).write_text(json.dumps(document)); return True
 
-
 class Pool:
     def __init__(self, project, media): self.project, self.media, self.fail_properties = project, [media], False
     def GetRootFolder(self): return self
@@ -174,7 +169,6 @@ class Pool:
         self.project.current.items.append(item)
         return [item]
 
-
 class Project:
     def __init__(self, media):
         self.pool, self.timelines, self.duplicate_calls = Pool(self, media), [], 0
@@ -189,7 +183,6 @@ class Project:
     def IsRenderingInProgress(self): return False
     def GetSettings(self): return {"nodeStackLayers": "1", "perfOptimisedMediaOn": "0"}
 
-
 class Resolve:
     EXPORT_OTIO = 1
     EXPORT_LUT_17PTCUBE = 2
@@ -199,7 +192,6 @@ class Resolve:
     def GetCurrentDatabase(self): return {"DbName": "test"}
     def GetCurrentPage(self): return self.page
     def OpenPage(self, value): self.page = value; return True
-
 
 class LegacyTests(unittest.TestCase):
     def setUp(self):
@@ -298,7 +290,7 @@ class LegacyTests(unittest.TestCase):
         self.timeline.items.append(Item("eligible-second", self.media, 160, 0, 10, True))
         preview = legacy.preview(self.resolve, self.project, self.scope, self.request, self.api)
         self.assertTrue(preview["copySafety"]["supported"])
-        params = self.params()  # Caller requests only the first eligible generator.
+        params = self.params()
         with self.assertRaises(rpc.BridgeFailure) as error: legacy.convert(self.resolve, self.project, self.scope, params, self.api)
         self.assertEqual(error.exception.details["copySafety"]["blockers"][0]["itemId"], "eligible-second")
         self.assertEqual(self.project.native_writes, [])
@@ -325,7 +317,6 @@ class LegacyTests(unittest.TestCase):
 
     def test_completed_older_native_journal_is_read_back_without_replaying_copy(self):
         self.target.fades = {"FadeIn": 2, "FadeOut": 3}
-        # Model a transaction accepted before persistence checks were introduced.
         with patch.object(legacy, "_copy_safety", return_value={"supported": True, "fusionItems": [], "blockers": []}):
             params = self.params()
             result = legacy.convert(self.resolve, self.project, self.scope, params, self.api)
@@ -370,6 +361,5 @@ class LegacyTests(unittest.TestCase):
         self.assertFalse(state["mappings"][0]["verified"])
         with self.assertRaises(rpc.BridgeFailure): legacy.convert(self.resolve, self.project, self.scope, params, self.api)
         self.assertEqual(self.project.duplicate_calls, 1)
-
 
 if __name__ == "__main__": unittest.main()

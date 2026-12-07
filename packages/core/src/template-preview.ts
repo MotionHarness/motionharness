@@ -114,7 +114,6 @@ export function createTemplateExperience(options: {
   versionId: string;
   manifestSha256: string;
   locale?: 'zh-CN' | 'en';
-  /** `contain`: fit the scene inside the container's own box (letterboxed) so the stage never resizes. Default fits the width. */
   fit?: 'width' | 'contain';
 }): TemplateExperience {
   const runtime = readPreviewRuntime(options.runtime);
@@ -215,7 +214,6 @@ export function createTemplateExperience(options: {
     iframe.style.cssText = `display:block;width:100%;height:${runtime.settings.height}px;border:0;`;
     surface = window.document.createElement('div'); surface.style.cssText = 'width:100%;overflow:hidden;position:relative;';
     surface.append(iframe); options.container.append(surface);
-    // Pro also loads only the scene frame: the online experience plays the published defaults without a parameter panel.
     {
       iframe.style.width = runtime.settings.width + 'px'; iframe.style.transformOrigin = 'top left';
       const layout = () => {

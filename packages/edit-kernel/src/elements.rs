@@ -1,4 +1,3 @@
-//! Visual instances inserted on the composition canvas without author source edits.
 use crate::{attached, number, object, string, uuid};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};

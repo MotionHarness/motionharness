@@ -1,26 +1,15 @@
-/* The detail layer: the website's drawing language laid over the confirmed layout.
-   Corner brackets in two weights, numbered annotations, a lit selection and grain;
-   the picture's surround stays plain. Static images and pseudo-elements
-   only; the frosted glass of the dock and To Agent is left as it is, and motion
-   stays with events that already exist (playback). Generated images: .tmp tooling,
-   from the site's closing backdrop (threads) and an SVG noise tile (grain). */
 [data-studio-shell],[data-studio-chrome]{
  --studio-detail-threads:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='l' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='740' y2='0'%3E%3Cstop offset='0' stop-color='%23e9ebef'/%3E%3Cstop offset='.55' stop-color='%23e9ebef' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23e9ebef' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' gradientUnits='userSpaceOnUse' x1='1600' y1='0' x2='860' y2='0'%3E%3Cstop offset='0' stop-color='%23e9ebef'/%3E%3Cstop offset='.55' stop-color='%23e9ebef' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23e9ebef' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='lw' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='740' y2='0'%3E%3Cstop offset='0' stop-color='%23ff7a2c'/%3E%3Cstop offset='.55' stop-color='%23ff7a2c' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23ff7a2c' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='rw' gradientUnits='userSpaceOnUse' x1='1600' y1='0' x2='860' y2='0'%3E%3Cstop offset='0' stop-color='%23ff7a2c'/%3E%3Cstop offset='.55' stop-color='%23ff7a2c' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23ff7a2c' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M-10 -80Q485 318 631 463' stroke='url(%23l)' stroke-width='0.65' opacity='0.21'/%3E%3Cpath d='M-10 717Q362 530 654 469' stroke='url(%23l)' stroke-width='0.61' opacity='0.26'/%3E%3Cpath d='M-10 317Q526 433 661 473' stroke='url(%23l)' stroke-width='0.92' opacity='0.19'/%3E%3Cpath d='M-10 776Q300 548 743 468' stroke='url(%23lw)' stroke-width='0.80' opacity='0.26'/%3E%3Cpath d='M-10 602Q304 503 679 479' stroke='url(%23l)' stroke-width='0.88' opacity='0.17'/%3E%3Cpath d='M-10 272Q429 429 739 463' stroke='url(%23l)' stroke-width='0.75' opacity='0.29'/%3E%3Cpath d='M-10 693Q469 511 637 457' stroke='url(%23l)' stroke-width='0.69' opacity='0.20'/%3E%3Cpath d='M-10 125Q445 394 633 456' stroke='url(%23l)' stroke-width='0.92' opacity='0.23'/%3E%3Cpath d='M-10 466Q466 466 737 466' stroke='url(%23l)' stroke-width='0.65' opacity='0.18'/%3E%3Cpath d='M-10 484Q304 466 674 461' stroke='url(%23lw)' stroke-width='0.80' opacity='0.26'/%3E%3Cpath d='M-10 835Q406 552 671 471' stroke='url(%23l)' stroke-width='0.92' opacity='0.24'/%3E%3Cpath d='M-10 341Q387 439 661 462' stroke='url(%23l)' stroke-width='0.68' opacity='0.17'/%3E%3Cpath d='M-10 762Q327 499 637 458' stroke='url(%23l)' stroke-width='0.57' opacity='0.18'/%3E%3Cpath d='M1610 3Q1224 393 979 461' stroke='url(%23r)' stroke-width='0.77' opacity='0.19'/%3E%3Cpath d='M1610 66Q1292 356 969 478' stroke='url(%23r)' stroke-width='0.84' opacity='0.28'/%3E%3Cpath d='M1610 212Q1080 431 841 461' stroke='url(%23r)' stroke-width='0.60' opacity='0.22'/%3E%3Cpath d='M1610 706Q1122 542 909 473' stroke='url(%23r)' stroke-width='0.67' opacity='0.15'/%3E%3Cpath d='M1610 868Q1061 589 857 468' stroke='url(%23r)' stroke-width='0.91' opacity='0.23'/%3E%3Cpath d='M1610 -58Q1312 339 966 460' stroke='url(%23r)' stroke-width='0.62' opacity='0.24'/%3E%3Cpath d='M1610 156Q1074 384 869 470' stroke='url(%23rw)' stroke-width='0.80' opacity='0.26'/%3E%3Cpath d='M1610 663Q1069 496 940 468' stroke='url(%23r)' stroke-width='0.56' opacity='0.28'/%3E%3Cpath d='M1610 649Q1290 512 965 456' stroke='url(%23r)' stroke-width='0.93' opacity='0.30'/%3E%3Cpath d='M1610 731Q1249 541 899 461' stroke='url(%23r)' stroke-width='0.61' opacity='0.18'/%3E%3Cpath d='M1610 349Q1151 440 964 470' stroke='url(%23r)' stroke-width='0.65' opacity='0.25'/%3E%3Cpath d='M1610 689Q1141 533 899 460' stroke='url(%23r)' stroke-width='0.78' opacity='0.30'/%3E%3Cpath d='M1610 845Q1228 517 969 460' stroke='url(%23r)' stroke-width='0.75' opacity='0.20'/%3E%3C/svg%3E");
  --studio-detail-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='.5' intercept='.25'/%3E%3CfeFuncG type='linear' slope='.5' intercept='.25'/%3E%3CfeFuncB type='linear' slope='.5' intercept='.25'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
- /* two diagonal corners, as on the site's token frames: top-left and bottom-right */
  --studio-bracket-size:6px;
  --studio-bracket:rgb(var(--studio-neutral) / .75);
 }
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
- /* grain on the solid chrome, blended soft-light around mid grey so the surface keeps its
-    own darkness; the monitor stays plain black and the glass keeps its own material */
  :is(.studio-topbar,.studio-transport,.studio-timeline-panel,.studio-standard-timeline,.studio-timeline-ruler-row){background-image:var(--studio-chrome-grain,var(--studio-detail-grain));background-blend-mode:soft-light}
 
- /* the picture's gate: a faint frame joins the four corners, the corners brighten */
  .studio-canvas-gate::before{content:"";position:absolute;inset:-12px;border:1px solid rgb(var(--studio-neutral) / .07)}
  .studio-canvas-gate>i{border-color:rgb(var(--studio-neutral) / .55)}
 
- /* corner brackets: one recipe, drawn as four short strokes */
  :is(.studio-history-timeline>li,.studio-layer-row,.studio-timeline-track-heading,.studio-pro-audio-group-heading,.studio-pro-audio-sound-heading)::after{
   --c:var(--studio-bracket);--s:var(--studio-bracket-size);
   content:"";position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity var(--studio-base) var(--studio-ease);
@@ -30,32 +19,25 @@
  }
  .studio-timeline-track-heading{position:relative}
  :is(.studio-history-timeline>li,.studio-layer-row):hover::after,.studio-timeline-row:not([data-property-row]):hover>.studio-timeline-track-heading::after,:is(.studio-pro-audio-group-heading,.studio-pro-audio-sound-heading):hover::after{opacity:.5}
- /* lit: the site's hot frame — orange corners on the chosen thing */
  :is(.studio-history-timeline>li:is([aria-current="step"],[data-current]),.studio-layer-row[data-selected])::after,
  .studio-timeline-row[data-selected]>.studio-timeline-track-heading::after,:is(.studio-pro-audio-group-heading,.studio-pro-audio-sound-heading)[data-selected]::after{--c:var(--studio-orange);opacity:1}
  .studio-note:is([data-selected],[data-expanded]) .studio-note-where{color:var(--studio-orange-label)}
 
- /* annotations read like the site's layer labels: the name, then its value */
  .studio-gate-annot>b{color:rgb(var(--studio-neutral) / .85)}
  .studio-dock-annot{display:inline-flex;align-items:center;gap:8px}
  .studio-dock-annot>b{order:-1;font-weight:500;color:var(--studio-accent-text)}
  .studio-standard-clip-face>.studio-clip-annot{color:var(--studio-accent-text)}
 
- /* playback: the playhead burns a little brighter while time is running */
  .studio-timeline-panel:has(.studio-transport-play[data-playing]) [data-slot="timeline-playhead"]{--mh-ui-playhead-shadow:0 0 14px rgba(255,106,26,.95),0 0 3px #ff6a1a}
 
 }
 
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
- /* a marker at 0 s keeps its whole card: the Standard lane may overhang its left edge */
  .studio-standard-ruler-wrap>.studio-time-marker-lane{overflow:visible}
- /* the dock's tab row fades at the edge it scrolls past, instead of cutting a word */
  :scope[data-mode="pro"] .studio-dock-tabs{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
 }
 
 @scope ([data-studio-chrome],[data-studio-shell]) to ([data-mh-scene]) {
- /* the empty poster in the same language: the threads, a horizon, two corners, a patch of
-    halftone and the sun; the 22° slabs stay with the brand plate at the top */
  .studio-poster-art{height:112px;background:var(--studio-detail-threads) 50% 52%/260% auto no-repeat,light-dark(#edeef0,#111214);box-shadow:inset 0 0 0 1px rgb(var(--studio-neutral) / .07)}
  .studio-poster-art::after{inset:0;mix-blend-mode:normal;opacity:1;
   background:
@@ -68,13 +50,10 @@
  .studio-poster-line[data-line="level"]{top:52%;background:rgb(var(--studio-neutral) / .12)}
 }
 
-/* Material rendering is shared by @motionharness/ui. The monitor owns its proportions. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  :is(.studio-stage-hud,.studio-playback-notice){--mh-ui-rim-size-a:78% 120%;--mh-ui-rim-size-b:70% 108%}
 }
 
-/* Leave the daylight bevel clear so it picks up the picture beneath it. Only the
-   two moving reflections catch light; their faint warm shoulders also read on white. */
 @scope ([data-studio-theme="light"]) to ([data-mh-scene]) {
 
  :is(.studio-agent-pair,.studio-stage-hud)::after,.studio-point-note-body{border:1px solid transparent;background-clip:padding-box}

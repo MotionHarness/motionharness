@@ -20,7 +20,6 @@ export async function queryDeviceFonts(): Promise<LocalFont[]> {
   catch { throw new Error("未能读取本机字体，请允许字体访问，或使用文件替换导入字体。"); }
 }
 
-/** Persist the font bytes, never just a machine-specific CSS family name. */
 export function LocalFontPicker({ disabled, contextKey, onChoose, onImport, query = queryDeviceFonts }: {
   disabled: boolean;
   contextKey: string;
@@ -53,7 +52,6 @@ export function LocalFontPicker({ disabled, contextKey, onChoose, onImport, quer
     try {
       const blob = await font.blob();
       if (token !== epoch.current) return;
-      // The importer identifies the actual SFNT/WOFF signature; preserve those bytes.
       submitting.current = true;
       await onChoose(new File([blob], `${font.postscriptName.replace(/[^a-zA-Z0-9_-]/g, "_") || "local-font"}.otf`, { type: blob.type || "font/otf" }));
       if (token === epoch.current) setOpen(false);

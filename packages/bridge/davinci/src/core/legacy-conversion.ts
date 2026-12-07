@@ -68,8 +68,6 @@ async function atomicJson(path: string, value: unknown) {
   } finally { await rm(pending, { force: true }); }
 }
 
-/** Conversion is a separate, explicitly requested job. It never renders, rewrites
- * an existing binding, or applies edits to the original native timeline. */
 export class LegacyConversion {
   constructor(readonly store: Store, readonly host: Host) {}
 
@@ -141,8 +139,6 @@ export class LegacyConversion {
       }
       bindings[binding.id] = { binding, artifact, nativePath: media.path };
     }
-    // Catalog/bytes checks can demote an eligible generator. It would then be
-    // retained by DuplicateTimeline, whose persistence we cannot guarantee.
     const convertedIds = new Set(native.candidates.filter(item => item.status === 'convert').map(item => item.itemId));
     const blockers = native.copySafety.blockers.filter(item => item.code !== 'legacy-unconverted-fusion');
     for (const item of native.copySafety.fusionItems) {
@@ -230,8 +226,6 @@ export class LegacyConversion {
         journal.nativeStarted = true;
         await save(journal, 'applying', '在复制时间线中转换旧生成器');
       }
-      // Repeating an interrupted call addresses the same durable native journal.
-      // The native boundary never starts a second DuplicateTimeline for it.
       const native = journal.nativeResult ?? await this.host.call<NativeResult>('legacy_convert', {
         ...preview.request, expectedFingerprint: preview.native.fingerprint,
         convertItemIds: preview.native.candidates.filter(item => item.status === 'convert').map(item => item.itemId),

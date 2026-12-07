@@ -3,12 +3,8 @@ import {Check} from 'lucide-react';
 
 export type StepperStage='done'|'current'|'failed'|'pending';
 
-/** Numbered steps toward one outcome: done steps are ticked, the current one is lit,
- * a failed step is marked. It lays itself out by its own width (2, 3 or 6 columns)
- * unless `columns` pins it. A cancelled flow keeps its place but ticks nothing. */
 export function Stepper({steps,current,failed=false,cancelled=false,label,completedLabel,message,columns,style,...props}:Omit<ComponentProps<'div'>,'children'>&{
  steps:ReactNode[];current:number;failed?:boolean;cancelled?:boolean;label:string;
- /** Read after a done step by screen readers. */
  completedLabel:string;message?:ReactNode;columns?:number;
 }){
  const stage=(index:number):StepperStage=>index<current?(cancelled?'pending':'done'):index>current?'pending':failed?'failed':'current';

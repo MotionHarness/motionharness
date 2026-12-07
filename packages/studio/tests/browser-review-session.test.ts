@@ -19,7 +19,6 @@ const content: ProjectContent = {
 const sessions: BrowserProjectSession[] = [];
 afterEach(() => { sessions.splice(0).forEach(session => session.dispose()); });
 
-/** A server that numbers comments itself and keeps them in creation order. */
 function server() {
   const stored: Record<string, Record<string, unknown>> = {}, calls: { before: number; after: number }[] = [];
   let next = 40, reject = false;

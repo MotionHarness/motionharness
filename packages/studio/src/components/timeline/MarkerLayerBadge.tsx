@@ -4,7 +4,6 @@ import {Button} from '@motionharness/ui/button';
 import {Popover,PopoverTrigger,PopoverContent} from '@motionharness/ui/popover';
 import {useStudioI18n} from '../../lib/i18n.js';
 
-/** An interactive hover bubble; inspecting the association never navigates. */
 export function MarkerLayerBadge({name,available,reveal,style,onInspect}:{name:string;available:boolean;reveal?():void;style?:CSSProperties;onInspect?():void}){
  const {text}=useStudioI18n(),[open,setOpen]=useState(false);
  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);

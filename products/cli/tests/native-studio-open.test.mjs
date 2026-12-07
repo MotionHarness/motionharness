@@ -6,8 +6,6 @@ import { chromium } from 'playwright-core';
 import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { nativeFixture } from './native-harness.mjs';
 
-// The PATH shim replaces xdg-open. macOS launches /usr/bin/open by absolute
-// path, so there these tests would open real browser tabs and see no launches.
 const OPENER_SHIM = process.platform === 'linux';
 async function recordBrowserLaunches(f, exitCode = 0) {
   const bin = join(f.root, 'bin'), launches = join(f.root, 'launches');
@@ -95,8 +93,6 @@ for (const kind of ['standard', 'pro']) test(`${kind} background preparation sta
     await writeFile(sourcePath, source);
   }
   assert.deepEqual(await launches(), [], 'scaffolding and opted-out preparation do not open a page');
-  // The daemon was started with MH_NO_BROWSER=1. Each CLI call must carry its
-  // own preference, including implicit preparation without an open command.
   delete f.env.MH_NO_BROWSER;
   for (const args of [
     ['render', 'plan', '--json', '{"duration":0.2}'],
@@ -135,7 +131,6 @@ for (const kind of ['standard', 'pro']) test(`${kind} background preparation sta
   assert.equal((await f.run('status', '--project', project)).sessionId, session.sessionId);
   assert.equal((await launches()).length, 1, 'edits, hot reload and export preserve the existing page');
   await page.close();
-  // Preview keeps its own capture page warm; it is never a user-facing Studio tab.
   await f.until(async () => !(await clients()).sessions.some(client => client.purpose === 'interactive'), 'user closes the page');
   await f.run('inspect', '--project', project);
   await f.run('preview', '--time', '0.5', '--output', join(f.root, 'after-close.png'), '--project', project);
@@ -310,15 +305,12 @@ for (const kind of ['standard', 'pro']) test(`${kind} repeated browser open reus
   assert.equal((await clients()).sessions.length, 3);
 });
 
-// A controlled platform opener lets this test delay attachment without opening
-// an actual desktop window or adding a production test hook.
 test('first concurrent browser opens wait for one delayed interactive page before seek', { timeout:120000, skip:!OPENER_SHIM }, async t => {
   const f = await nativeFixture(t, 'open-delayed');
   const launches = await recordBrowserLaunches(f);
   const project = join(f.root, 'project');
   await f.run('new', project);
   const requests = Array.from({length:3}, () => f.run('open', project, '--browser'));
-  // Observe rejection immediately if setup fails before awaiting the receipts.
   const completed = Promise.all(requests);
   completed.catch(() => {});
   let settled = false;

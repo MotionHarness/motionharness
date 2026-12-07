@@ -8,7 +8,6 @@ import {DialogHeading} from './dialog-heading.js';
 export type ConfirmTone='default'|'danger';
 
 type ConfirmActions={
- /** The safe answer. It holds focus on open, and Escape chooses it. */
  cancelLabel:ReactNode;
  confirmLabel:ReactNode;
  onCancel():void;
@@ -19,8 +18,6 @@ type ConfirmActions={
  cancelTelemetryId?:string;
 };
 
-/** A question that interrupts the whole window: the dialog surface with the neutral
- * corner frame, an icon beside the title, and the safe answer focused. */
 export function ConfirmDialog({open,title,description,icon,children,cancelLabel,confirmLabel,onCancel,onConfirm,tone='default',busy=false,confirmTelemetryId,cancelTelemetryId,className,returnFocusTo}:ConfirmActions&{
  open:boolean;title:ReactNode;description?:ReactNode;icon?:ReactNode;children?:ReactNode;className?:string;returnFocusTo?:HTMLElement|null;
 }){
@@ -40,20 +37,16 @@ export function ConfirmDialog({open,title,description,icon,children,cancelLabel,
  </Dialog>;
 }
 
-/** The same question asked in place, inside the surface that raised it: one row that
- * replaces the row it covers, so nothing else moves and the picture is not dimmed. */
 export function ConfirmStrip({message,icon,cancelLabel,confirmLabel,onCancel,onConfirm,tone='danger',busy=false,confirmTelemetryId,cancelTelemetryId,...props}:ConfirmActions&Omit<ComponentProps<'div'>,'children'>&{
  message:ReactNode;icon?:ReactNode;
 }){
  const cancel=useRef<HTMLButtonElement>(null);
- // Read before the surface it covers turns inert, so the user gets their place back.
  const [previous]=useState(()=>typeof document==='undefined'?null:document.activeElement);
  useEffect(()=>{
   cancel.current?.focus({preventScroll:true});
   return()=>{
    if(!(previous instanceof HTMLElement))return;
    const view=previous.ownerDocument.defaultView;
-   // After the strip goes, the covered surface is no longer inert; give focus back if nothing took it.
    const restore=()=>{const active=previous.ownerDocument.activeElement;if(previous.isConnected&&!previous.closest('[inert]')&&(!active||active===previous.ownerDocument.body))previous.focus({preventScroll:true});};
    if(view?.requestAnimationFrame)view.requestAnimationFrame(restore);else restore();
   };

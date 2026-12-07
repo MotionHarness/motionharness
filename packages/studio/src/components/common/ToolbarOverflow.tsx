@@ -8,8 +8,6 @@ export function ToolbarOverflow({label,telemetryId,side='bottom',size='icon',cla
  label:string;telemetryId:string;side?:'top'|'bottom';size?:'icon'|'icon-sm';className?:string;children:ReactNode;
 }){
  const [open,setOpen]=useState(false),parking=useRef<HTMLDivElement>(null);
- // Actions can own an open editor. Keep their React subtree mounted, but only
- // mount the popover's focus/dismiss layer while its list is actually open.
  const [host]=useState(()=>document.createElement('div'));
  const attach=useCallback((node:HTMLDivElement|null)=>{(node??parking.current)?.appendChild(host);},[host]);
  useLayoutEffect(()=>{if(!open)parking.current?.appendChild(host);},[host,open]);

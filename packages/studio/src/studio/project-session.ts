@@ -9,7 +9,6 @@ import type { DisplayedFrame } from './CompositionPreview.js';
 import type { StudioOperation, createStudioSession } from './session.js';
 import type { StudioSaveState, StudioTransport, StudioRequest } from './transport.js';
 
-/** Host/session metadata shared by Standard and Pro; authored documents stay distinct. */
 export interface HostProjectState {
   document: {revision: number}; schema: unknown; buildId: string; generation: string;
   sourceRevision?: number; history?: {revision: number}; error?: string; preparing?: boolean;
@@ -25,14 +24,11 @@ export interface ProjectState {
   uiPreferences?: {
     theme: 'dark' | 'light';
     markerAgentDecides?: boolean;
-    /** The person's language; null follows the browser. Browser-only Studio omits it. */
     locale?: 'zh-CN' | 'en' | null;
-    /** Keyboard shortcut overrides by action id. Browser-only Studio omits it. */
     shortcuts?: Record<string, string>;
     previewPerformanceNoticeDismissed?: boolean;
   };
   export?: StudioExport | null;
-  /** Studio display rows for sounds; editor metadata, never authored data. */
   audioLayout?: import('@motionharness/project-format').AudioLayout | null;
   history: { revision: number; cursor: string | null; entries: { id: string; label: string; created: string }[] };
   historyOperation?: { kind: string };
@@ -40,7 +36,6 @@ export interface ProjectState {
   schema: CompositionSchema;
   buildId: string;
   generation: string;
-  /** Product-owned readable browser entry, independent of this runtime. */
   projectEntry?: string;
   styles: string[];
   sourceRevision?: number;
@@ -68,14 +63,11 @@ export interface StudioControlRequest {
   expectedRevision?: number;
   expectedBuildId?: string;
   expectedDocumentRevision?: number;
-  /** Host-selected frame identity; not an author request option. */
   expectedGeneration?: string;
   expiresAt: number;
 }
 export interface PreparedComposition {
-  /** The only access to this build's author code (see work-runtime.ts). */
   runtime: import('./work-runtime.js').WorkRuntime;
-  /** Activate only after resources are ready. Releasing an old build must not affect a newer one. */
   activate(): void;
   dispose(): void;
 }
@@ -97,7 +89,6 @@ export interface ProjectView {
   playbackFailed?(error: Error): void;
   cancelPlayback?(): void;
 }
-/** A connection to one authoritative host. The product owns its lifetime; Studio only attaches a view. */
 export interface ProjectSession<S extends HostProjectState = ProjectState, C = ProjectContent> {
   readonly id: string;
   readonly content: C;
@@ -106,7 +97,6 @@ export interface ProjectSession<S extends HostProjectState = ProjectState, C = P
   getSnapshot(): ProjectSessionSnapshot<S>;
   subscribe(listener: () => void): () => void;
   refresh(): Promise<S>;
-  /** Reattach existing views and read current state. Never replay edits. */
   reconnect(): Promise<void>;
   createClientId(): string;
   attachView(view: ProjectView): () => void;
@@ -120,7 +110,6 @@ function compare(left: HostProjectState, right: HostProjectState) {
   const previous = rank(right);
   return rank(left).map((value, index) => value - previous[index]).find(value => value !== 0) ?? 0;
 }
-/** Host versions identify document/schema contents; status fields can change at the same version. */
 function stateIdentity(state: HostProjectState) {
   return JSON.stringify([rank(state), state.buildId, state.error, state.preparing, state.sourceCurrent,
     state.documentConflict, state.historyOperation, state.assets, state.export, state.uiPreferences]);
@@ -153,12 +142,10 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
     if (closed) return;
     if (Object.entries(change).every(([key, value]) => Object.is(snapshot[key as keyof ProjectSessionSnapshot<S>], value))) return;
     snapshot = Object.freeze({ ...snapshot, ...change });
-    for (const listener of listeners) try { listener(); } catch { /* Observers cannot roll back host state. */ }
+    for (const listener of listeners) try { listener(); } catch { }
   };
   const accept = (state: S, serial: number, connected = true) => {
     const order = snapshot.state ? compare(state, snapshot.state) : 1;
-    // Document/build versions outrank request order. At the same version, a late
-    // read must not restore diagnostics or export state from an older request.
     if (order < 0 || order === 0 && serial < acceptedSerial) return;
     acceptedSerial = Math.max(acceptedSerial, serial);
     const nextIdentity = stateIdentity(state);
@@ -175,7 +162,6 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
     return result;
   };
   const unsubscribeSave = transport.subscribe(() => notify({ save: transport.read() }));
-  // Preserve prototype methods and their receiver for injected transports.
   const publicTransport: StudioTransport = {
     request,
     track: work => transport.track ? transport.track(work) : work,
@@ -226,15 +212,9 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
         visibility:typeof document==='undefined'?undefined:document.visibilityState,control:controlProgress,...(ack?{ack}:{})});
       let reporting=Promise.resolve();
       const report=(ack?:{id:string;error?:string})=>{
-        // Keep reports ordered and read the latest view only when sending. An
-        // immediate completion must not race an older heartbeat snapshot.
         const result=reporting.then(()=>disposed?{command:null}:request<{command:StudioControlRequest|null}>('studio/report',reportBody(ack),{signal:controller.signal}));
         reporting=result.then(()=>{},()=>{});return result;
       };
-      // Completion must not wait for the next heartbeat timer. Background tabs
-      // may throttle that timer beyond the command's acknowledgement deadline.
-      // A failed send keeps the completed ledger; the next report retries the
-      // receipt without dispatching the operation again.
       const acknowledge=(id:string,error?:string):Promise<void>=>{
         if(disposed)return Promise.resolve();
         const pending=acknowledging.get(id);if(pending)return pending;
@@ -252,8 +232,6 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
           sourceCurrent:source?.sourceCurrent!==false&&source?.buildId===current.buildId&&source?.generation===current.generation&&source?.document.revision===current.documentRevision});
       };
       const host = view.read().generation;
-      // A build/state read can take longer than the view lease. Keep command
-      // delivery and acknowledgements live while that independent read waits.
       let readingState:Promise<void>|undefined, stateError:string|undefined;
       const refreshState=()=>{
         if(disposed||readingState)return;
@@ -373,7 +351,6 @@ export function createProjectSession<S extends HostProjectState = ProjectState, 
           document.removeEventListener('visibilitychange', wake);
         }
         views.delete(view.clientId);
-        // Release only this viewer. Never close the host or cancel its jobs.
         void transport.request('clients/release', attachment, { keepalive: true }).catch(() => {});
       };
       views.set(view.clientId, dispose);

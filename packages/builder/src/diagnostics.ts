@@ -3,7 +3,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-/** Diagnose JSX in .ts without changing TypeScript's parsing semantics. */
 export async function compositionDiagnostics(program: ts.Program, diagnostics: readonly ts.Diagnostic[], root: string): Promise<string> {
   const host = { getCurrentDirectory: () => root, getCanonicalFileName: (path: string) => path, getNewLine: () => "\n" };
   const full = ts.formatDiagnostics(diagnostics, host);
@@ -20,8 +19,6 @@ export async function compositionDiagnostics(program: ts.Program, diagnostics: r
     };
     visit(parsed);
     if (!jsx) continue;
-    // A valid TSX parse plus a JSX node is stronger evidence than a '<' token:
-    // ordinary comparisons, generics and malformed TypeScript retain their errors.
     const reparsed = ts.transpileModule(file.text, { fileName: name, compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ESNext }, reportDiagnostics: true });
     if (reparsed.diagnostics?.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)) continue;
     const position = parsed.getLineAndCharacterOfPosition(jsx.getStart(parsed));
@@ -29,7 +26,6 @@ export async function compositionDiagnostics(program: ts.Program, diagnostics: r
   }
   if (!hints.size) return full;
   const introduction = [...hints.values()].join("\n") + "\n";
-  // Keep all diagnostics available while reducing the cascade from each .ts file.
   try {
     const directory = join(root, ".tmp", "build-diagnostics");
     await mkdir(directory, { recursive: true });
@@ -45,7 +41,6 @@ export async function compositionDiagnostics(program: ts.Program, diagnostics: r
     });
     return introduction + ts.formatDiagnostics(visible, host) + `\n${diagnostics.length} TypeScript diagnostics; ${visible.length} shown. Complete diagnostics: ${path}\n`;
   } catch {
-    // A read-only project must still receive the diagnosis and the complete errors.
     return introduction + full;
   }
 }

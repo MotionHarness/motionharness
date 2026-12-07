@@ -41,7 +41,7 @@ it('bounds intermediate allocations and releases outputs on disposal', async () 
 });
 it('leaves the prior output intact after shader errors, cancellation and stale-frame rejection', async () => {
   const f=fixture();await f.gpu.renderGraph(f.output,{source:f.input},f.graph,f.options);
-  f.setFailure(true);const changed=structuredClone(f.graph);(changed.passes[1] as any).fragmentShader+=' '; // force a new program
+  f.setFailure(true);const changed=structuredClone(f.graph);(changed.passes[1] as any).fragmentShader+=' ';
   await expect(f.gpu.renderGraph(f.output,{source:f.input},changed,{...f.options,time:1})).rejects.toThrow(/shader compilation/);
   f.setFailure(false);const abort=new AbortController();abort.abort();
   await expect(f.gpu.renderGraph(f.output,{source:f.input},f.graph,{...f.options,signal:abort.signal})).rejects.toMatchObject({name:'AbortError'});

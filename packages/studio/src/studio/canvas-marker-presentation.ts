@@ -5,7 +5,6 @@ export type MarkerPresentation={glass:number;stem:number;dot:number;opacity:numb
 const unit=(value:number)=>Math.max(0,Math.min(1,value));
 const pop=(value:number,amount:number)=>{const t=unit(value)-1;return 1+(amount+1)*t*t*t+amount*t*t;};
 const close=(value:number)=>{const t=unit(value);return (1-t)*(1-t)*(1+.12*Math.sin(Math.PI*t));};
-/** UI anticipation follows the presented project time and never changes authored marker timing. */
 export function canvasMarkerPresentation(marker:ListedTimeMarker,time:number,fps:number,playing:boolean,reduced=false):MarkerPresentation|undefined{
  if(marker.timeSpace!=='project'||(!marker.anchor&&!marker.sketch?.items.length))return;
  const actual=marker.end===undefined?sameMarkerFrame(marker.start,time,fps):time>=marker.start&&time<=marker.end;

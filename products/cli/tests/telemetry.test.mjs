@@ -46,7 +46,6 @@ async function fixture(callback) {
     const installationId = randomUUID();
     const environment = { product: 'cli', product_version: '0.0.8', os: 'darwin', os_version: 'test', arch: 'arm64', node_version: null, browser_version: null, sdk_version: null, release_channel: 'development' };
     const contextId = createHash('sha256').update(JSON.stringify(environment)).digest('hex');
-    // Persisted queue fixtures exercise the Rust uploader without an old collector.
     const seed = async (count = 1, policyEpoch) => {
       await mkdir(join(directory, 'outbox'), { recursive: true });
       await privateTestDirectory(join(directory, 'outbox'));
@@ -68,7 +67,6 @@ async function fixture(callback) {
       await run(binary, ['--internal-telemetry-upload'], clientEnv);
     }
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    // Detached bounded workers can finish a final lock read during teardown.
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   }
 }
@@ -162,8 +160,6 @@ test('concurrent Rust uploaders share one lock and do not send duplicate batches
   assert.ok(results.every(result => result.code === 0)); assert.equal(requests.length, 1); assert.equal((await queued()).length, 0);
 }));
 
-
-
 test('native command exits before a slow upload and redirects retain the queue', () => fixture(async ({ env, requests, queued, respond }) => {
   let respondLater;
   respond((_body, response) => { respondLater = () => { response.writeHead(302, { Location: env.MH_TELEMETRY_ENDPOINT }); response.end(); }; });
@@ -174,8 +170,6 @@ test('native command exits before a slow upload and redirects retain the queue',
   await waitFor(async () => { try { return JSON.parse(await readFile(join(env.MH_TELEMETRY_DATA_DIR, 'upload-state.json'))).next_attempt_ms > Date.now(); } catch { return false; } });
   assert.equal(requests.length, 1); assert.equal((await queued()).length, 2);
 }));
-
-
 
 test('concurrent native CLI collectors publish one complete installation id', () => fixture(async ({ directory, env, requests, queued, flush }) => {
   const results = await Promise.all(Array.from({ length: 12 }, () => run(binary, ['--help'], env)));

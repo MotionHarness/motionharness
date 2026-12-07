@@ -1,4 +1,3 @@
-//! Small UTF-8 JSON ABI. Allocations are boxed byte slices owned by one side at a time.
 #[link(wasm_import_module = "mh")]
 extern "C" {
     fn next_id(instance: u32) -> u64;
@@ -22,7 +21,6 @@ pub extern "C" fn mh_alloc(length: usize) -> *mut u8 {
     Box::into_raw(vec![0u8; length].into_boxed_slice()) as *mut u8
 }
 
-/// The caller returns exactly the pointer/length received from alloc or call.
 #[no_mangle]
 pub unsafe extern "C" fn mh_free(pointer: *mut u8, length: usize) {
     drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(

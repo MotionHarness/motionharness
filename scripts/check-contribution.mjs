@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runProcesses } from './processes.mjs';
 import { findBrowserExecutable } from './browser-executable.mjs';
+import { isSupportedCodeFile } from './lint-no-comments.mjs';
 
 const workspace = fileURLToPath(new URL('../', import.meta.url));
 const within = (path, root) => path === root || path.startsWith(`${root}/`);
@@ -73,7 +74,6 @@ function publicGraph(root) {
       ...Object.keys(pkg.peerDependencies ?? {}),
     ]).filter(name => graph.has(name));
   }
-  // The CLI loads this optional bundle without declaring a workspace dependency.
   graph.get('@motionharness/cli').dependencies.push('@motionharness/bridge-davinci');
   return graph;
 }
@@ -94,7 +94,7 @@ export function createContributionPlan({
   if (fullFallback) selectAll('Incomplete change information selects the complete public scope.');
   for (const path of sorted(changedFiles)) {
     if (rootConfiguration.includes(path) || within(path, '.github/workflows') || within(path, '.github/actions')
-        || path === 'scripts/check-contribution.mjs') {
+        || path === 'scripts/check-contribution.mjs' || path === 'scripts/lint-no-comments.mjs') {
       selectAll(`Global public configuration: ${path}`);
       kernel = true;
       continue;
@@ -105,7 +105,6 @@ export function createContributionPlan({
     } else if (documentation(path)) {
       lightweight = true;
     } else if (within(path, 'packages/edit-kernel')) {
-      // WASM and native consumers share Rust source, outside the JS manifest graph.
       selected.add('@motionharness/core');
       selected.add('@motionharness/cli');
       kernel = true;
@@ -168,6 +167,8 @@ export function createContributionPlan({
     }
     add('test:native-smoke', ['node', '--test', '--test-concurrency=1', ...smoke]);
   }
+  const lintComments = fullFallback || changedFiles.some(isSupportedCodeFile) || rootTests;
+  if (commands.length && lintComments) commands.unshift({ id: 'lint:comments', argv: ['node', 'scripts/lint-no-comments.mjs'] });
   if (commands.length) commands.unshift({ id: 'check:versions', argv: ['node', 'scripts/published-package-versions.mjs'] });
   return {
     changedFiles: sorted(changedFiles), selectedPackages, buildPackages,

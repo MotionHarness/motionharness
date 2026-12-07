@@ -1,4 +1,3 @@
-//! Host-specific mechanisms. Authored projects retain portable paths and semantics.
 use anyhow::{bail, Context, Result};
 use std::{
     fs::{self, File, OpenOptions},
@@ -46,13 +45,11 @@ pub fn settings_directory() -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Where a disposable host directory was placed for this process.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateDirectory {
     pub purpose: &'static str,
     pub path: PathBuf,
-    /// "default", "environment" or "fallback".
     pub source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_from: Option<PathBuf>,
@@ -69,8 +66,6 @@ fn writable_private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Check whether `path` (or, before it exists, its nearest existing parent)
-/// accepts new files without creating the directory itself.
 pub fn probe_writable(path: &Path) -> Result<()> {
     let existing = path.ancestors().find(|candidate| candidate.is_dir()).context("No existing parent directory")?;
     tempfile::Builder::new()
@@ -80,12 +75,6 @@ pub fn probe_writable(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Resolve a directory whose contents the host can rebuild (runtime cache,
-/// daemon registration). An explicit environment path is authoritative. When an
-/// agent sandbox denies writes to the default location, use a private directory
-/// under the process temporary directory instead of failing every command.
-/// Settings, credentials and telemetry consent never fall back: a fresh copy
-/// would silently replace the user's choices.
 pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOnce() -> Result<PathBuf>) -> Result<StateDirectory> {
     static RESOLVED: std::sync::Mutex<Vec<StateDirectory>> = std::sync::Mutex::new(Vec::new());
     if let Some(path) = std::env::var_os(variable) {
@@ -102,8 +91,6 @@ pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOn
     let entry = match writable_private_directory(&path) {
         Ok(()) => StateDirectory { purpose, path, source: "default", fallback_from: None, fallback_reason: None },
         Err(error) if crate::sandbox::denied(&error) => {
-            // Unix may share /tmp between users; Windows TEMP is per user, and
-            // Codex's Windows sandbox gives each sandbox its own writable TEMP.
             #[cfg(unix)]
             let owner = format!("mh-{}", unsafe { libc::geteuid() });
             #[cfg(windows)]
@@ -132,8 +119,6 @@ pub fn is_link(metadata: &fs::Metadata) -> bool {
     }
 }
 
-/// Copying or moving a project as an administrator (for example to another
-/// drive) can leave `.mh` owned by the Administrators group.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn ownership_hint(path: &Path, account: &str) -> String {
     let path = path.display().to_string();
@@ -184,8 +169,6 @@ pub fn lock_file(path: &Path) -> Result<File> {
     validate_lock_file(path, file)
 }
 
-// Callers must have already validated the parent. A private file does not
-// make a shared parent safe for locking.
 pub fn lock_file_in_private_directory(path: &Path) -> Result<File> {
     #[cfg(windows)]
     return windows::open_private_lock(path);
@@ -232,20 +215,14 @@ pub fn lock_contended(error: &std::io::Error) -> bool {
 pub fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     File::open(path)?.sync_all()?;
-    // Windows persists the replacement using a write-through rename. Directory
-    // handles do not support the Unix fsync contract.
     #[cfg(windows)]
     let _ = path;
     Ok(())
 }
 
-/// Move `source` to the new path `target` without replacing an existing file.
-/// `Ok(false)` means no move is possible here (another volume, or a file system
-/// without links); the caller copies instead.
 pub fn move_new_file(source: &Path, target: &Path) -> Result<bool> {
     #[cfg(windows)]
     let moved = windows::move_new_file(source, target);
-    // Link, then unlink: a rename that never replaces (as tempfile's persist_noclobber).
     #[cfg(unix)]
     let moved = match std::fs::hard_link(source, target) {
         Ok(()) => {
@@ -295,9 +272,6 @@ fn macos_url_command(url: &str, handler: Option<&Path>, renderer: Option<&Path>)
     if let Some(app) = handler.filter(|app| {
         renderer.and_then(Path::parent).is_some_and(|dir| dir == app.join("Contents/MacOS"))
     }) {
-        // A URL Apple event can activate our headless instance of this very app.
-        // Launch Chromium with the URL on its command line so its normal profile
-        // receives it, including when a user browser is already running.
         command.arg("-n").arg("-a").arg(app).arg("--args");
     }
     command.arg(url);
@@ -637,7 +611,6 @@ pub fn resource_mode(file: &File, mode: u32) -> Result<()> {
 }
 
 pub fn utc_timestamp() -> String {
-    // httpdate already supplies a portable UTC calendar conversion.
     let now = std::time::SystemTime::now();
     let date = httpdate::fmt_http_date(now);
     let months = [
@@ -680,7 +653,6 @@ mod transfer_tests {
         assert!(move_new_file(&source, &target).unwrap_err().to_string().contains("Output already exists"));
         assert_eq!(fs::read(&target)?, b"video", "an existing output is never replaced");
         assert!(source.exists());
-        // A missing source cannot be linked; the caller then copies and reports the real error.
         assert!(!move_new_file(&root.path().join("missing.mp4"), &root.path().join("other.mp4"))?);
         Ok(())
     }

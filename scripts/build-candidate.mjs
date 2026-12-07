@@ -31,7 +31,6 @@ function inventory(root, paths = names(root)) {
     if (symlink && (isAbsolute(data.toString()) || !inside(root, resolve(dirname(path), data.toString())))) {
       throw new Error(`Source symlink must stay within the snapshot: ${name}`);
     }
-    // Also check chains of relative links. Dangling internal links are preserved.
     if (symlink && existsSync(path) && !inside(root, realpathSync(path))) throw new Error(`Source symlink escapes snapshot: ${name}`);
     return [{ path: name, sha256: hash(data), bytes: data.length, mode: stat.mode & 0o777, symlink }];
   });
@@ -61,7 +60,6 @@ function assertFiles(expected, actual, label) {
 }
 function save(path, value) { writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' }); }
 
-/** Freeze the working tree, not HEAD. Never build in the user's live checkout. */
 export function prepareCandidate(root, destination) {
   root = realpathSync(root);
   if (realpathSync(git(root, 'rev-parse', '--show-toplevel').toString().trim()) !== root) throw new Error('Source must be a Git workspace root');
@@ -73,7 +71,7 @@ export function prepareCandidate(root, destination) {
   mkdirSync(dirname(output), { recursive: true });
   const realTemporary = realpathSync(temporary), realParent = realpathSync(dirname(output));
   if (realParent !== realTemporary && !inside(realTemporary, realParent)) throw new Error('Candidate output cannot escape .tmp through a symlink');
-  mkdirSync(output); // Refuse to overwrite a previous snapshot, including failed attempts.
+  mkdirSync(output);
   const baseCommit = git(root, 'rev-parse', 'HEAD').toString().trim();
   const gitStatus = git(root, 'status', '--porcelain=v1', '--untracked-files=all').toString();
   const files = inventory(root);
@@ -85,7 +83,7 @@ export function prepareCandidate(root, destination) {
     throw new Error('Git state changed during freeze; use a fresh output directory');
   }
   copy(source, build, files);
-  git(build, 'init', '--quiet'); // Prevent tools from discovering the ancestor's Git root.
+  git(build, 'init', '--quiet');
   const manifest = { format: 1, baseCommit, gitStatus, sourceWorkspace: root,
     frozenAt: new Date().toISOString(), includesUncommittedAndUntracked: true,
     sourceFingerprint: fingerprint(files), files };
@@ -94,7 +92,6 @@ export function prepareCandidate(root, destination) {
   return { output, sourceFingerprint: manifest.sourceFingerprint, files: files.length };
 }
 
-/** Check the frozen source and build copy; concurrent edits to the original are irrelevant. */
 export function verifyCandidate(output) {
   output = realpathSync(output);
   const manifest = JSON.parse(readFileSync(join(output, 'source-manifest.json')));
@@ -130,7 +127,6 @@ export function candidateEnvironment(output, inherited = process.env) {
 export async function buildCandidate(output, { env = process.env } = {}) {
   output = realpathSync(output);
   const manifest = verifyCandidate(output), cwd = join(output, 'build'), native = join(output, 'native');
-  // A failed build stays available for diagnosis; never reuse its output or record success.
   if (existsSync(join(output, 'build-started.json')) || existsSync(native)) throw new Error('Candidate build already attempted; prepare a fresh snapshot');
   save(join(output, 'build-started.json'), { startedAt: new Date().toISOString(), sourceFingerprint: manifest.sourceFingerprint });
   const buildEnv = candidateEnvironment(output, env);

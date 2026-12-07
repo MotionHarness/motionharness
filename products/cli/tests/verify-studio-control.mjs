@@ -31,7 +31,6 @@ try{
  const two=await browser.newPage();await two.goto(session.url);await until(async()=> (await list()).length===2,'second Studio');await assert.rejects(control({type:'playback',operation:{type:'pause'}}),/Multiple/);
  await control({type:'playback',operation:{type:'seek',time:.9}},{clientId:one});assert.equal(await page.getByLabel('Time (seconds)',{exact:true}).inputValue(),'0.9');assert.equal(await two.getByLabel('Time (seconds)',{exact:true}).inputValue(),'0');
  await two.close();await until(async()=> (await list()).length===1,'closed Studio released');
- // The independent preview renderer must not move or join the current Studio.
  await run(["preview", "--time", '1.2', "--output", join(root,'independent.png'), "--project", project]);assert.equal((await list()).length,1);assert.equal(await page.getByLabel('Time (seconds)',{exact:true}).inputValue(),'0.9');
  assert.equal(await readFile(join(project,'document.json'),'utf8'),original);
  assert((await run(["capabilities", "--project", project])).actions.some(action=>action.id==='studio.control'));assert.equal((await run(["describe", 'studio.control', "--project", project])).route,'studio/control');

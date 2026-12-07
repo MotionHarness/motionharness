@@ -4,10 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { nativeFixture } from './native-harness.mjs';
 
-// Exercise the current TypeScript connection against a real native HTTP host
-// without rebuilding shared dist files or mocking registration/report routes.
 async function moduleFromSource(name) {
-  // Bundle local imports such as frame-commit.ts; a data: URL cannot resolve relative paths.
   const entry = fileURLToPath(new URL(`../../../packages/studio/src/studio/${name}.ts`, import.meta.url));
   const { outputFiles: [output] } = await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent' });
   return import(`data:text/javascript;base64,${Buffer.from(output.contents).toString('base64')}`);
@@ -38,7 +35,6 @@ test('shared HTTP connection registers viewers and fences delayed operations acr
     const current = await connection.refresh();
     const makeView = clientId => {
       let revision = 0, time = 0;
-      // A real view acknowledges a seek after presenting that saved frame; this one presents it at once.
       const frame = () => ({ buildId: current.buildId, generation: current.generation, revision: current.document.revision, time });
       return { clientId,
         read: () => ({ revision, buildId: current.buildId, documentRevision: current.document.revision, generation: current.generation, locked: false, preview: { displayed: frame() }, playback: { time } }),
@@ -53,8 +49,6 @@ test('shared HTTP connection registers viewers and fences delayed operations acr
     assert.equal((await control(0.5)).state.playback.time, 0.5);
     assert.equal(second.read().playback.time, 0);
     detachOne();
-    // Match React effect reconnect: attach immediately, before release has
-    // necessarily arrived at the host, with the same logical view identity.
     const again = makeView(first.clientId);
     detachAgain = connection.attachView(again);
     await fixture.until(async () => attachments.filter(value => value.clientId === first.clientId).length === 2 && (await json('studio/sessions')).sessions.some(view => view.clientId === first.clientId && view.state.revision === 0), 'reattached view resets transient state');

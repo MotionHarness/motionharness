@@ -1,9 +1,7 @@
 import{validateCommunityConfig}from'./community-config.js';
 import type{CommunityConfig}from'./community-config.js';
 
-/** The product supplies the public invitation configuration URL. */
 export const COMMUNITY_FETCH_TIMEOUT_MS=5000;
-/** Cache is keyed by service origin+path and schema so a changed endpoint never reads stale entries. */
 function cacheKey(url:string):string{
  return `mh.studio.community.v1:${url}`;
 }
@@ -18,10 +16,9 @@ export function readCommunityCache(url:string):CommunityConfig|null{
  }
 }
 export function writeCommunityCache(url:string,config:CommunityConfig):void{
- try{localStorage.setItem(cacheKey(url),JSON.stringify(config));}catch{/* storage unavailable: keep serving from memory */}
+ try{localStorage.setItem(cacheKey(url),JSON.stringify(config));}catch{}
 }
 export type CommunityFetchResult={ok:true;config:CommunityConfig}|{ok:false;error:'network'|'invalid'|'timeout'};
-/** Fetch and validate the remote config. Only a complete valid config succeeds. */
 export async function fetchCommunityConfig(url:string,options?:{timeoutMs?:number;signal?:AbortSignal;fetchImpl?:typeof fetch}):Promise<CommunityFetchResult>{
  const fetcher=options?.fetchImpl??fetch;
  const timeoutMs=options?.timeoutMs??COMMUNITY_FETCH_TIMEOUT_MS;

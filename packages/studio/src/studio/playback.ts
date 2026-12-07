@@ -9,14 +9,11 @@ export function createPlaybackState(options:PlaybackOptions):Readonly<PlaybackSt
  if(playing&&time>=options.duration)time=0;
  return Object.freeze({duration:options.duration,time,playing});
 }
-/** Explicit elapsed seconds from the viewer's single MotionHarness playback clock.
- * This module creates no timers and never writes composition/keyframe data. */
 export function advancePlayback(state:PlaybackState,seconds:number):Readonly<PlaybackState>{
  finite(seconds);if(seconds<0)throw new Error('Playback elapsed time must be nonnegative');
  if(!state.playing||seconds===0)return state;
  const remaining=state.duration-state.time;
  if(seconds<remaining)return createPlaybackState({...state,time:state.time+seconds});
- // Preview always repeats the full composition until explicitly paused.
  const span=state.duration;let offset=(seconds-remaining)%span;
  const tolerance=Math.min(span*1e-9,Number.EPSILON*8*Math.max(seconds,remaining,span));
  if(offset<tolerance||span-offset<tolerance)offset=0;
@@ -56,7 +53,6 @@ export function createPlaybackController(options:PlaybackOptions,onObserverError
   dispatch(operation:PlaybackOperation,expectedRevision=snapshot.revision){
    active();if(expectedRevision!==snapshot.revision)throw new Error('Playback changed; read the current viewing session');
    const next=applyPlaybackOperation(snapshot.view,operation);
-   // Publish intent before React effects start audio, so controls cannot acknowledge early.
    if(operation.type==='play'&&!snapshot.view.playing)starting=true;
    if(operation.type==='pause')starting=false;
    const view={...next,...diagnostics.read(starting)};if(JSON.stringify(view)===JSON.stringify(snapshot.view))return snapshot;

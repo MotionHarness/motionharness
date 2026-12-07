@@ -1,7 +1,4 @@
-/* Transport and the Standard time strip. Orange belongs to time: the playhead,
-   the play state and progress. Everything else is ivory on near-black. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- /* play */
  .studio-transport-play[data-slot="button"]{
   position:relative;flex:none;padding:0;border-radius:50%;
   border:1px solid var(--studio-line-3);background:transparent;color:var(--studio-highlight);box-shadow:none;
@@ -36,7 +33,6 @@
  @media (prefers-reduced-motion: reduce){.studio-transport-rate[data-mh-button],.studio-rate-option{transition:none}}
  .studio-transport-divider{flex:none;width:1px;height:18px;background:var(--studio-line-2)}
 
- /* timecode */
  .studio-transport-time{display:flex;align-items:baseline;gap:6px;flex:none}
  .studio-transport-time>span:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
  .studio-time-entry{display:flex;align-items:center;height:28px;border:1px solid transparent;border-radius:6px;transition:border-color var(--studio-fast),background-color var(--studio-fast)}
@@ -45,7 +41,6 @@
  .studio-time-entry{position:relative}
  .studio-timecode{position:absolute;left:9px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--studio-highlight);font:500 15px/1 var(--studio-mono);font-variant-numeric:tabular-nums;letter-spacing:.02em}
  .studio-time-entry:focus-within>.studio-timecode{display:none}
- /* Only the transport has a formatted timecode over the input; export range fields show their own value. */
  .studio-time-entry:has(>.studio-timecode):not(:focus-within) [data-slot="input"]{color:transparent}
  .studio-time-entry [data-slot="input"]{width:84px;text-align:left;height:26px;padding:0 4px 0 8px;border:0;background:transparent;box-shadow:none;color:var(--studio-highlight);font:500 15px/1 var(--studio-mono);font-variant-numeric:tabular-nums;letter-spacing:.02em;caret-color:var(--studio-accent-text)}
  .studio-time-entry [data-slot="input"]:focus-visible{box-shadow:none;background:transparent;outline:0}
@@ -56,7 +51,6 @@
  .studio-transport-tooltip-trigger{display:inline-flex;flex:none;border-radius:var(--studio-radius-control)}
  .studio-transport-tooltip-trigger:focus-visible{outline:2px solid var(--studio-focus);outline-offset:2px}
 
- /* zoom */
  .studio-timeline-zoom-controls{margin-left:auto;display:flex;align-items:center;flex:none}
  .studio-transport-rate+.studio-timeline-zoom-controls{margin-left:0}
  .studio-timeline-zoom-controls .studio-zoom-trigger{display:none}
@@ -65,7 +59,6 @@
  .studio-zoom-popover[data-slot="popover-content"]{display:grid;gap:8px;padding:10px 12px}
  .studio-zoom-title{font:500 10px/1 var(--studio-sans);letter-spacing:.14em;color:var(--studio-faint)}
 
- /* listening */
  .studio-audio-monitor{display:flex;align-items:center;gap:6px;flex:none}
  .studio-audio-controls+.studio-audio-monitor{margin-left:0}
  .studio-audio-monitor>span{display:none}
@@ -79,7 +72,6 @@
  .studio-transport-rate~.studio-timeline-toggle[data-slot="button"][aria-expanded="false"]{margin-left:0}
  .studio-timeline-toggle[data-slot="button"]:hover{color:var(--studio-highlight)}
 
- /* Collapsed timeline: marker tips land on the rail, and the playhead rides the end of its fill. */
  .studio-playback-progress{min-width:0;padding:0 16px;background:var(--studio-bg)}
  .studio-playback-surface{position:relative;height:40px}
  .studio-playback-surface>.studio-time-marker-lane{top:auto;bottom:50%;overflow:visible}
@@ -95,32 +87,24 @@
  .studio-playback-scrubber:focus-visible .studio-playback-thumb{background-color:var(--studio-focus)}
 }
 
-/* Standard shares Pro’s ruler placement, then shows the scene and its sound. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- /* the timeline fills its panel: the ruler on top, the sound lanes sharing the rest */
  .studio-standard-timeline{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 16px 6px;overflow:auto;scrollbar-width:thin;scrollbar-color:rgb(var(--studio-neutral) / .14) transparent;background:var(--studio-bg);color:var(--studio-dim)}
  .studio-standard-timeline,.studio-standard-timeline *{user-select:none;-webkit-user-select:none}
  .studio-standard-timeline-surface{position:relative;flex:1 0 auto;display:flex;flex-direction:column;min-width:0;overflow:clip;overflow-clip-margin:10px;touch-action:none}
  .studio-standard-ruler-wrap{position:sticky;top:0;z-index:8;flex:none;height:32px;background:var(--studio-bg)}
  .studio-standard-clips{position:relative;flex:none}
- /* Fixed-height rows are reused by non-overlapping sounds; a faint edge shows each clip's real extent. */
  .studio-standard-audio-status{position:sticky;left:8px;top:40px;padding:4px 8px;color:var(--studio-muted);font:11px/1.5 var(--studio-sans)}
  .studio-standard-clip-face{display:flex;align-items:flex-start}
- /* before the waveform arrives: a hairline where the sound will be */
  .studio-standard-clip-face:not(:has(>.studio-standard-waveform))::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgb(var(--studio-neutral) / .16)}
  .studio-standard-waveform{position:absolute;top:0;height:100%;pointer-events:none}
  .studio-standard-clip-face>.studio-standard-waveform~*{position:relative}
  .studio-standard-clip-face>span{display:block;min-width:0;padding:3px 8px 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:500 10px/12px var(--studio-sans);letter-spacing:.04em;color:var(--studio-ink-2);text-shadow:var(--studio-glass-text-shadow)}
- /* the lane's name, as a guide annotation before the file */
  .studio-standard-clip-face>.studio-clip-annot{flex:none;padding:3px 0 0 2px;font:500 9px/12px var(--studio-mono);letter-spacing:.18em;overflow:visible;text-shadow:var(--studio-glass-text-shadow)}
  .studio-standard-clip-face>.studio-clip-annot:lang(zh-CN){font:400 10px/12px var(--studio-sans);letter-spacing:.2em}
  .studio-standard-clip-face>.studio-clip-annot+span{padding-left:8px}
  .studio-standard-clip:has(>[data-slot="audio-clip-move"]:disabled){opacity:.55;cursor:default}
  .studio-standard-clip[data-locked]>[data-slot="audio-clip-move"]{cursor:pointer}
- /* Match the ruler cap: left is the 1px stem edge in both elements. */
  .studio-standard-timeline .studio-timeline-scrollbar{flex:none;margin-left:0;height:10px;min-height:10px}
- /* No sound: one silent lane across the piece, a flat line where a waveform would swing,
-    named like a lane, with a quiet word on how sound is added. */
  .studio-standard-silence{position:absolute;top:4px;bottom:2px;pointer-events:none}
  .studio-standard-silence::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:linear-gradient(90deg,rgb(var(--studio-neutral) / .2),rgb(var(--studio-neutral) / .12) 70%,rgb(var(--studio-neutral) / .05))}
  .studio-standard-silence-label{position:absolute;left:0;top:0;display:flex;align-items:baseline;gap:8px;max-width:100%;white-space:nowrap;overflow:hidden}
@@ -134,8 +118,6 @@
 }
 
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
- /* Clip selection uses the same neutral surfaces as the surrounding timeline.
-    Orange stays on the time cursor; trim grips are small marks inside the cut. */
  .studio-standard-clip[data-selected] .studio-clip-annot+span{color:var(--studio-ink)}
  .studio-audio-controls{align-self:center}
  .studio-audio-controls:not([data-locked])>.studio-audio-lock[data-slot="button"]{color:var(--studio-orange)}
@@ -162,15 +144,11 @@
  .studio-pro-audio-title{height:var(--audio-section-height);display:flex;align-items:center;gap:16px;padding:0 12px;border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-title>b{font-size:11px;color:var(--studio-orange);font-weight:500;letter-spacing:.12em}
  .studio-pro-audio-title>span{font-size:10px;color:var(--studio-muted)}
- /* One block per owning group: its heading spans every lane the group needs. */
  .studio-pro-audio-group-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:content-box;border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-group-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 4px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
  .studio-pro-audio-group-heading[data-selected]{background:var(--studio-selected-row)}
- /* The layer rows' own triangle and spacer, unchanged, so both timelines disclose alike. */
  .studio-timeline-expand.studio-pro-audio-toggle{cursor:pointer}
- /* A sound's keyframes sit above its clip, as on a layer bar. */
  :is(.studio-pro-audio-row,.studio-pro-audio-sound-row) .studio-timeline-key{top:50%;z-index:4}
- /* Clicking a name selects the whole group or the one sound; the button fills the free heading. */
  :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name){flex:1;display:grid;align-content:center;min-width:0;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;line-height:1.25}
  :is(.studio-pro-audio-group-name,.studio-pro-audio-sound-name):disabled{cursor:default}
  .studio-pro-audio-sound-name{cursor:grab;touch-action:none}
@@ -183,9 +161,7 @@
  .studio-pro-audio-row{box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-row:last-child{border-bottom:0}
  .studio-pro-audio-row>.studio-timeline-lane,.studio-pro-audio-sound-row>.studio-timeline-lane,.studio-pro-audio-summary{height:100%;min-height:0}
- /* Expanded: the group keeps a compact heading row; each sound has its own row below it. */
  .studio-pro-audio-group-row[data-expanded] .studio-pro-audio-group-name>small:first-child{display:none}
- /* A sound's keyframe tracks: ordinary timeline rows, closed off beneath that sound. */
  .studio-pro-audio-details{border-bottom:1px solid var(--studio-border)}
  .studio-pro-audio-sound-row{display:grid;grid-template-columns:var(--timeline-heading-width) minmax(0,1fr);box-sizing:border-box;border-bottom:1px solid var(--audio-row-edge)}
  .studio-pro-audio-sound-heading{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding:0 10px 0 18px;border-right:1px solid var(--studio-border);background:var(--studio-panel)}
@@ -228,8 +204,6 @@
  .studio-pro-audio-name[data-sort-target]{outline:1px solid var(--studio-orange);outline-offset:1px}
 }
 
-/* Both project types use one axis and one audio display. Project-specific time
-   mapping stays in their adapters; visual preferences never edit the document. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-audio-amplitude-option{margin-left:auto;display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;font:10px/1.4 var(--studio-sans);color:var(--studio-ink-2)}
  .studio-audio-amplitude-option>input{width:12px;height:12px;margin:0;accent-color:var(--studio-orange);cursor:pointer}

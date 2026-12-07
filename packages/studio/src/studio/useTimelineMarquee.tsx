@@ -3,7 +3,6 @@ import {createPortal} from 'react-dom';
 import {selectionRect,intersectSelectionRect,visibleSelectionBounds,mergeTimelineSelection,type SelectionRect,type TimelineSelection} from './timeline-selection.js';
 export const TimelineSelectionPreview=createContext<TimelineSelection|undefined>(undefined);
 export const useTimelineSelectionPreview=()=>useContext(TimelineSelectionPreview);
-/** One owner for ruler-marker whitespace and all rows of a timeline. */
 export function useTimelineMarquee(options:{root:RefObject<HTMLElement|null>;disabled?:boolean;contextKey?:unknown;selection:TimelineSelection;canStart(event:ReactPointerEvent<HTMLElement>):boolean;hit(box:SelectionRect):TimelineSelection;commit(selection:TimelineSelection):void;start?():void;click?(event:ReactPointerEvent<HTMLElement>,target:Element,additive:boolean):void}){
  const latest=useRef(options);latest.current=options;
  const [preview,setPreview]=useState<{box?:SelectionRect;selection:TimelineSelection}>();

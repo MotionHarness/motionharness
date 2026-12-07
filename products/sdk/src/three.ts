@@ -10,11 +10,8 @@ import type { CanvasFrameSession, FrameScopePort } from './host.js';
 import type { CanvasFrameContext } from './authoring-types.js';
 import { colorChannels } from './color.js';
 
-// Register the ordinary R3F catalogue once, only when the optional entry is used.
 extend(THREE as unknown as Catalogue);
 
-/** Three.Color stores RGB only and does not accept CSS #RGBA/#RRGGBBAA.
- * Preserve a MotionHarness color's alpha explicitly using ordinary material properties. */
 export function materialColor(value:string):{color:string;opacity:number;transparent:boolean} {
   const [r,g,b,a]=colorChannels(value);
   return {color:'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join(''),opacity:a/255,transparent:a<255};
@@ -23,14 +20,10 @@ export function materialColor(value:string):{color:string;opacity:number;transpa
 export type ThreeCanvasProps = Omit<ComponentPropsWithRef<'canvas'>, 'children'|'width'|'height'> & DrawingSurfaceOptions &
   Pick<RenderProps<HTMLCanvasElement>, 'camera'|'orthographic'|'shadows'|'linear'|'flat'> & {
     children?: ReactNode;
-    /** Logical CSS pixels. Defaults to the composition dimensions. */
     width?: number;
     height?: number;
   };
 
-/** R3F content driven by MotionHarness seconds and its shared frame preparation barrier.
- * Geometry, materials, lights, camera units and R3F hooks retain their semantics.
- * Renderer, DPR and frame-loop ownership belong to the host. */
 export function ThreeCanvas(props: ThreeCanvasProps) {
   return createElement(FiberProvider, null, createElement(ThreeCanvasImpl, props));
 }
@@ -43,12 +36,10 @@ class SceneErrorBoundary extends Component<{children?:ReactNode; reject(error:un
 }
 
 function Committed({ready,children}:{ready():void;children?:ReactNode}) {
-  // The parent passive effect runs after descendants' layout and passive setup.
   useEffect(ready, [ready]);
   return children;
 }
 
-/** Snapshot values rather than retaining a live context map across asynchronous frames. */
 function ContextSnapshot({entries,children}:{entries:readonly [Context<unknown>,unknown][];children?:ReactNode}):ReactNode {
   return entries.reduceRight((node,[context,value])=>createElement(context.Provider,{value},node),children);
 }
@@ -84,7 +75,6 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
       if(canvas)await new Promise<void>(resolve=>unmountComponentAtNode(canvas,()=>resolve()));
     };
     owned.surface=frames.canvas(element.current!,'webgl2',width,height,ratio,{dispose:release});
-    // The surface may supply a replacement context after device loss.
     session.current=owned;
     return()=>{session.current=null;frames.cleanup(owned.surface.dispose());};
   },[frames,width,height,ratio]);
@@ -97,8 +87,6 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
       const canvas=gl.canvas as HTMLCanvasElement;
       const bounded=AbortSignal.any([frame.signal,AbortSignal.timeout(20000)]);
       if(owned.failed&&owned.canvas){
-        // A fixed parameter/source must be able to recover from a failed tree.
-        // R3F releases its old context on unmount; the host then replaces it.
         await new Promise<void>(resolve=>unmountComponentAtNode(owned.canvas!,()=>resolve()));
         owned.root=undefined;owned.canvas=undefined;owned.failed=undefined;owned.previousTime=undefined;
         throw new Error('Rebuilding ThreeCanvas after a failed frame.');
@@ -121,13 +109,10 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
       await root.configure({camera,orthographic,shadows,linear,flat,frameloop:'never',dpr:ratio,size:{width,height,top:0,left:0}});
       bounded.throwIfAborted();
 
-      // Only work produced by this 3D tree precedes its draw. Waiting on the
-      // enclosing scope would include this surface's own promise and deadlock.
       const pending=new Set<Promise<unknown>>();
       const localFrames:FrameScopePort={...frames,signal:bounded,track(work,childSignal,owner){
         const guarded=childSignal?work.catch(error=>{if(!childSignal.aborted)throw error;}):work;
         pending.add(guarded);
-        // Consume rejections immediately; the pre-draw drain below rethrows them.
         void guarded.catch(()=>{});
       }};
       let ready!:()=>void,reject!:(error:unknown)=>void;
@@ -139,11 +124,9 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
             createElement(Suspense,{fallback:null},createElement(Committed,{ready},children)))));
       const state=flushSync(()=>root.render(content)).getState();
       await abortable(committed,bounded);
-      // Drain work queued by the completed commit before drawing.
       await Promise.resolve();
       while(pending.size){const batch=[...pending];pending.clear();await abortable(Promise.all(batch),bounded);}
       bounded.throwIfAborted();
-      // The R3F clock must not resume wall time if a component calls getElapsedTime.
       state.clock.autoStart=false;state.clock.running=false;
       state.clock.elapsedTime=owned.previousTime??time;
       state.gl.resetState?.();

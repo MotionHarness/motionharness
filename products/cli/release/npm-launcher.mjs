@@ -33,7 +33,6 @@ export function resolveBinary(packageJson, platform = process.platform, arch = p
   return join(dirname(manifestPath), 'bin', platform==='win32'?'MotionHarness.exe':'MotionHarness');
 }
 
-// Optional diagnostic entry; the unified Node launcher imports this resolver.
 if (process.argv[1] && pathToFileURL(realpathSync(resolve(process.argv[1]))).href === import.meta.url) {
   try {
     const manifest = process.argv[2];

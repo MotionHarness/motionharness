@@ -112,7 +112,6 @@ test('progress servers avoid Chromium-blocked ports', () => {
   for (const port of [1024, 3000, 8000, 49152, 65535]) assert.equal(browserPortAllowed(port), true);
 });
 
-// Runs the page's inline script against a minimal DOM and a scripted status feed.
 async function renderProgress(statuses, { brokenTitle = false, locale = null, navigator } = {}) {
   const token = 'a'.repeat(64), html = progressPage(token, 'tab-"a', 'dark', locale);
   const element = () => ({ dataset: {}, attributes: {}, textContent: '', hidden: false, setAttribute(name, value) { this.attributes[name] = value; } });
@@ -219,7 +218,6 @@ test('the update progress page stops on failures, retries dropped requests and l
   assert.equal(rolledBack.snapshots.length, 1, 'polling stops');
   assert.deepEqual(rolledBack.snapshots[0], { phase: 'rolled-back', title: '更新未完成', version: '→ 0.8.4', message: '更新未完成，已恢复原版本。Startup failed',
     steps: ['done', 'failed', 'pending'], rail: ['done', 'pending', 'pending'], valuetext: '第 2 步，共 3 步：安装更新', failed: true, retry: true });
-  // A dropped request is retried; only five in a row call the connection lost, and then the user can reconnect.
   const lost = await renderProgress([{ phase: 'installing', message: '工程已保存，正在安装更新…' }]);
   assert.equal(lost.snapshots.length, 6);
   assert.equal(lost.requests.length, 6);
@@ -379,11 +377,9 @@ test('a failed DaVinci co-update keeps or restores a component the previous CLI 
   const calls = [], ok = fakeRunner({ 'new bridge davinci install': () => { installs++; return '{}'; }, 'new --internal-bridge-compatibility': bridgeReport('1.1.0', installed) }, calls);
   await coUpdateBridge('new', 'old', undefined, { runner: ok });
   assert.equal(installs, 1);
-  // The new install failed before activation: the previous CLI still accepts its component, so nothing is reinstalled.
   const failed = [], broken = fakeRunner({ 'new bridge davinci install': new Error('download failed'), 'old --internal-bridge-compatibility': bridgeReport('1.0.0', installed) }, failed);
   await assert.rejects(coUpdateBridge('new', 'old', undefined, { runner: broken }), /could not be updated with the new CLI: download failed/);
   assert(!failed.includes('old bridge davinci install'));
-  // The previous CLI rejects what is installed now: it reinstalls its own version.
   const restored = [], reinstall = fakeRunner({ 'old --internal-bridge-compatibility': bridgeReport('1.0.0', { installed: true, available: false, code: 'COMPONENT_INCOMPATIBLE' }) }, restored);
   await restoreBridge('old', undefined, reinstall);
   assert(restored.includes('old bridge davinci install'));

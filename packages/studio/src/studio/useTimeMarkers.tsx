@@ -23,10 +23,8 @@ type Options = {
   reveal?(target:ProDestination,time?:number):void;
   pause():void; seek(time:number):void; error(message:string):void;
   command(body:Record<string,unknown>):Promise<{document:CompositionDocument}>;
-  /** A To Agent note or active sketch being written, shown on the project lane until it is sent. */
   draft?:{time:number;number?:number;color?:string};
   pendingMarkers?:readonly import('@motionharness/core/composition-markers').ListedTimeMarker[];
-  /** Opens a clicked marker; by default the shared marker editor. */
   open?:AiMarkerServices['open'];
 };
 const noHiddenInstances:readonly string[]=[];
@@ -65,7 +63,6 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
       revision={document.revision} contextKey={contextKey} types={marker.data.types} command={command} seek={at=>{pause();seek(at);}}/>:null;
   const renderMarkerLane = (view:TimelineGeometry, instanceId?:string,visible?:ReadonlySet<string>,includeHidden=false) =>{
     if(!showTimeline)return <></>;
-    // Search can temporarily show unchecked rows without changing other timeline views.
     const hidden=instanceId!==undefined&&((visible&&!visible.has(instanceId))||!includeHidden&&hiddenTimelineInstances.includes(instanceId));
     return renderMarkers(hidden?emptyLane:markerLanes.get(instanceId)??emptyLane,view,instanceId===undefined,timelineSource);
   };

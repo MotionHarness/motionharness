@@ -1,5 +1,3 @@
-/** Private diagnostic format. Times are durations unless explicitly page-relative.
- * Host/page clocks are independent. Nested stages and packet latency are not additive. */
 export interface ExportFrameMetrics {
   index: number;
   time: number;
@@ -47,7 +45,6 @@ export interface ExportPerformanceReport {
 }
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** Imported reports are data, never trusted code or project commands. */
 export function parseExportPerformance(value: unknown, legacySide: 'baseline'|'current' = 'current'): ExportPerformanceReport {
   if (object(value) && value.format === 'MH_EXPORT_BENCHMARK_V1') {
     const plan = object(value.plan) ? value.plan : {};

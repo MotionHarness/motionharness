@@ -18,9 +18,6 @@ const source = `import {defineComponent,defineComposition,field} from '@motionha
 const Scene=defineComponent({id:'update-scene',parameters:{color:field.color({label:'Color',default:'#41b58a'})},component:({color})=><div style={{width:'100%',height:'100%',background:color}}>MotionHarness update</div>});
 export default defineComposition({id:'update-qa',component:Scene,width:320,height:180,duration:4,fps:30});`;
 
-// Set MH_UPDATE_CANDIDATE_BINARY to a newer native candidate to exercise the
-// complete installed product. Ordinary runs use the updater's isolated npm,
-// UI and native lifecycle tests without building a second Rust product.
 test('installed Studio updates from Standard and reopens both Standard and Pro views', {
   skip: !candidate || process.platform !== 'darwin' || process.arch !== 'arm64', timeout: 240000,
 }, async t => {
@@ -114,8 +111,6 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
       await item.waitFor();
       return item;
     };
-    // A tab may be suspended after saving while another tab blocks updating.
-    // Returning later must release its transition lock without a page reload.
     const frozenClient = await liveClient(page, a);
     const preparedView = await fetch(a.url + a.api + '/studio/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ clientId: frozenClient, operation: { type: 'project-transition', phase: 'prepare' } }) });
@@ -139,7 +134,6 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     await page.getByRole('button', { name: '检查更新', exact: true }).click();
     await page.getByText('更新已准备好。安装后将重新打开当前工程。').waitFor({ timeout: 60000 });
     await (await updateEntry(standardPage)).press('Escape');
-    // Use the real Studio transport: it adds origin metadata to preferences.
     const autoCheck = page.getByRole('checkbox', { name: '自动检查更新', exact: true });
     const autoDownload = page.getByRole('checkbox', { name: '后台下载更新', exact: true });
     const autoInstall = page.getByRole('checkbox', { name: '所有工程会话结束后自动安装', exact: true });
@@ -178,7 +172,6 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     const beforeFrame = join(report, 'before-update.png');
     await f.run('preview', '--time', '1.25', '--output', beforeFrame, '--project', a.directory);
 
-    // A background destination owns its export UI; it must still block updates.
     const pending = f.run('render', join(f.root, 'busy.mp4'), '--owner', 'bridge-davinci:update-qa', '--json', '{"duration":4,"fps":240,"width":1920,"height":1080}', '--project', a.directory);
     let exportFailure;
     void pending.catch(error => { exportFailure = error; });
@@ -249,8 +242,6 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     await standardPage.locator('[data-note-id="update-note"] .studio-note-head').click();
     const note = standardPage.locator('[data-note-id="update-note"][data-expanded="true"] textarea');
     assert.equal(await note.inputValue(), savedNote.notes);
-    // An unconfirmed edit to a saved note still blocks preparation. Reverting
-    // the edit leaves the same form open without blocking the actual update.
     await note.fill('Unconfirmed change to saved note');
     const standardClient = await liveClient(standardPage, b);
     const dirty = await fetch(b.url + b.api + '/studio/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({

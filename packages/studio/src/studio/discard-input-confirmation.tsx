@@ -2,8 +2,6 @@ import {useSyncExternalStore} from 'react';
 import {ConfirmDialog} from '@motionharness/ui/confirm';
 import {useStudioI18n} from '../lib/i18n.js';
 
-/** Asks once whether a manual reopen may discard unconfirmed input. The host awaits
- * `request()`; the rendered dialog settles it. A newer request answers the older one "no". */
 export type DiscardInputConfirmation={
  request():Promise<boolean>;
  settle(confirmed:boolean):void;

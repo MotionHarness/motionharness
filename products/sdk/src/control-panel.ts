@@ -1,7 +1,6 @@
 import type { InstanceReference } from './authoring-types.js';
 import {createElement, useState, type ReactElement, type ComponentPropsWithoutRef, type ReactNode, type ToggleEvent, type ChangeEvent} from 'react';
 
-/** Layout for author-defined controls; the host supplies its current theme. */
 export function ControlPanel(props: ComponentPropsWithoutRef<'div'>): ReactElement {
   return createElement('div', {...props, 'data-mh-control-panel': ''});
 }
@@ -14,7 +13,6 @@ export type ControlGroupProps = Omit<ComponentPropsWithoutRef<'details'>, 'child
   proTargets?: readonly ControlProTarget[];
   onOpenPro?(reference: InstanceReference, parameter?: string): Promise<void>;
 };
-/** Native details/summary semantics, with expansion retained across parameter edits. */
 export function ControlGroup({label, description, children, defaultOpen = true, open, onToggle, proTargets = [], onOpenPro, ...props}: ControlGroupProps): ReactElement {
   const [expanded, setExpanded] = useState(defaultOpen);
   const [navigating, setNavigating] = useState(false), [error, setError] = useState('');
@@ -39,8 +37,6 @@ export function ControlGroup({label, description, children, defaultOpen = true, 
   return createElement('details', {...props, 'data-mh-control-group': '', open: open ?? expanded,
     onToggle: (event: ToggleEvent<HTMLDetailsElement>) => {setExpanded(event.currentTarget.open);onToggle?.(event);},
   }, createElement('summary', null, createElement('span', null, label), link,
-    // The native summary owns activation and keyboard focus. Reuse the host's
-    // shared button skin without adding a private UI dependency to the SDK.
     createElement('span', {'data-mh-control-toggle':'', 'data-mh-button':'', 'data-variant':'outline', 'data-size':'icon', 'aria-hidden':true}, (open ?? expanded) ? '−' : '+')),
   createElement('div', {'data-mh-control-group-content': ''},
     error && createElement('p', {role: 'alert'}, error),

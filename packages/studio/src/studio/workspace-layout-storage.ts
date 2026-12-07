@@ -1,7 +1,5 @@
 import type {DockTab,WorkspaceLayout} from '../components/workspace/WorkspaceShell.js';
 
-/** Panel sizes depend on the screen, so they stay in this browser. Each Studio
- * variant keeps its own layout; a stored value is only a hint, clamped on read. */
 export type WorkspaceLayoutVariant='standard'|'pro';
 const key=(variant:WorkspaceLayoutVariant)=>`mh.studio.layout.${variant}`;
 const DOCK_TABS:readonly DockTab[]=['properties','controls','notes','global','camera','history'];
@@ -23,5 +21,5 @@ export function readWorkspaceLayout(variant:WorkspaceLayoutVariant):Partial<Work
 
 export function writeWorkspaceLayout(variant:WorkspaceLayoutVariant,layout:WorkspaceLayout){
  const {dockWidth,timelineHeight,standardTimelineHeight,timelineCollapsed,dockCollapsed,railExpanded,dockTab}=layout;
- try{localStorage.setItem(key(variant),JSON.stringify({dockWidth,timelineHeight,standardTimelineHeight,timelineCollapsed,dockCollapsed,railExpanded,dockTab}));}catch{/* Storage is optional. */}
+ try{localStorage.setItem(key(variant),JSON.stringify({dockWidth,timelineHeight,standardTimelineHeight,timelineCollapsed,dockCollapsed,railExpanded,dockTab}));}catch{}
 }

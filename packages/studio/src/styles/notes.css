@@ -1,4 +1,3 @@
-/* 修改单: every note for the Agent, as a list of cards. One card opens to edit. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-notes{display:flex;flex-direction:column;flex:1;min-height:0;container-type:inline-size}
  .studio-notes-head{display:flex;align-items:center;gap:4px;min-height:40px;padding:6px 10px 6px 16px;border-bottom:1px solid var(--studio-line)}
@@ -27,7 +26,6 @@
  .studio-notes-error{margin:8px 16px 0}
  .studio-notes-list{flex:1;min-height:0;overflow-y:auto;padding:4px 0 12px;scrollbar-width:thin;scrollbar-color:rgb(var(--studio-neutral) / .14) transparent}
 
- /* a note: one row of the list, divided by hairlines */
  .studio-note-unsaved{padding:8px 12px;color:var(--studio-ink)}
  .studio-note-unsaved>small{color:var(--studio-ink-2)}
  .studio-note-unsaved>p{margin:4px 0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -57,7 +55,6 @@
  .studio-note-draft-heading>small{color:var(--studio-dim)}
  @keyframes studio-unfold{from{opacity:0;transform:translateY(-4px)}}
 
- /* the empty state */
  .studio-notes-empty{display:grid;justify-items:start;gap:8px;padding:28px 20px;color:var(--studio-dim);font-size:12.5px;line-height:1.65}
  .studio-notes-empty b{font-size:13.5px;font-weight:600;color:var(--studio-ink)}
  .studio-notes-empty p{margin:0}
@@ -68,7 +65,6 @@
  .studio-notes-prompt-hint>[data-slot="button"]{margin-top:-4px;color:var(--studio-dim)}
  .studio-notes-prompt-hint>[data-slot="button"]:hover{color:var(--studio-ink)}
 
- /* settings popover */
  .studio-notes-settings[data-slot="popover-content"]{width:300px;padding:0;overflow:hidden}
  .studio-notes-settings>header{padding:12px 14px 0;font-size:13px;color:var(--studio-highlight)}
  .studio-notes-settings>header b{font-weight:600}
@@ -83,7 +79,6 @@
  .studio-marker-colors{display:flex;flex-wrap:wrap;gap:6px}
 }
 
-/* The marker form, wherever it opens: flat fields, the note first. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-note-editor .studio-marker-form{display:grid;gap:12px;padding:0;border:0;background:transparent}
  .studio-note-editor .studio-marker-form-body{display:flex;flex-direction:column;gap:10px;padding:0;max-height:none;overflow:visible}
@@ -109,7 +104,6 @@
  .studio-note-editor .studio-marker-type-control [data-slot="select-trigger"]{height:28px}
  .studio-note-editor .studio-marker-color-dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--marker-color);box-shadow:0 0 0 1px rgba(0,0,0,.3)}
  .studio-note-editor [data-slot="action-bar"]{justify-content:space-between;gap:8px;padding-top:4px}
- /* delete waits in grey and only turns red when the pointer is on it */
  .studio-note-editor .studio-marker-form footer>.studio-marker-delete[data-slot="button"]{color:var(--studio-dim);padding:0 8px;border-radius:var(--studio-radius-control)}
  .studio-note-editor .studio-marker-form footer>.studio-marker-delete[data-slot="button"]:hover:not(:disabled){color:var(--studio-error-text);background:rgba(255,98,82,.08)}
  .studio-note-editor .studio-marker-resolve-actions{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--studio-dim)}
@@ -125,7 +119,6 @@
  .studio-comment-inline-actions{display:flex;justify-content:flex-end;gap:6px}
 }
 
-/* 版本: the history list, without boxes. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-unified-history[data-slot="panel-section"]{border:0;background:transparent}
  .studio-unified-history [data-slot="panel-heading"]{min-height:0;padding:2px 0 10px;cursor:default}
@@ -134,8 +127,6 @@
  .studio-unified-history [data-slot="panel-actions"]>small{font:500 10.5px var(--studio-mono);color:var(--studio-faint)}
  .studio-unified-history [data-slot="panel-body"]{padding:0;display:grid;gap:12px}
  .studio-unified-history .studio-field-description{font-size:11.5px;line-height:1.6;color:var(--studio-dim);margin:0}
- /* Versions read like 修改单: a recessed name field and a lit key, then a numbered list of
-    rows on a hairline spine, newest first; the current state is lit as a chosen note is. */
  .studio-checkpoint-create{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:0;border:0;border-radius:0;background:transparent}
  .studio-checkpoint-create>label{grid-column:1/-1;font-size:11.5px;color:var(--studio-dim)}
  .studio-checkpoint-create [data-slot="input"]{height:30px;border:1px solid var(--studio-line-2);border-radius:var(--studio-radius-control);background:var(--studio-input-well);box-shadow:none;color:var(--studio-ink)}
@@ -144,16 +135,13 @@
  .studio-history-timeline{display:grid;gap:0;margin:0;padding:0;list-style:none;border:0;border-top:1px solid rgb(var(--studio-neutral) / .07)}
  .studio-history-timeline>li{position:relative;display:grid;gap:5px;padding:11px 10px 11px 30px;border-bottom:1px solid rgb(var(--studio-neutral) / .07);counter-increment:studio-version -1;
   background:linear-gradient(rgb(var(--studio-neutral) / .1),rgb(var(--studio-neutral) / .1)) 11px 0/1px 100% no-repeat;transition:background-color var(--studio-fast)}
- /* a checkpoint is a row like the others, told apart by its stop and its label */
  .studio-history-timeline>li[data-history-kind="checkpoint"]{padding:11px 10px 11px 30px;border:0;border-bottom:1px solid rgb(var(--studio-neutral) / .07);border-radius:0;background:linear-gradient(rgb(var(--studio-neutral) / .1),rgb(var(--studio-neutral) / .1)) 11px 0/1px 100% no-repeat}
  .studio-history-timeline>li:first-child{background-position:11px 17px}
  .studio-history-timeline>li:last-child{background-size:1px 17px}
  .studio-history-timeline>li:only-child{background:none}
  .studio-history-timeline>li:hover{background-color:rgb(var(--studio-neutral) / .035)}
- /* the stop on the spine: a dot for an edit, a hollow square for a checkpoint */
  .studio-history-timeline>li::before{content:"";position:absolute;left:8.5px;top:14.5px;width:6px;height:6px;border-radius:50%;background:var(--studio-faint);box-shadow:0 0 0 2px var(--studio-bg)}
  .studio-history-timeline>li[data-history-kind="checkpoint"]::before{left:7.5px;top:13.5px;width:8px;height:8px;border-radius:1px;background:var(--studio-bg);box-shadow:inset 0 0 0 1.5px var(--studio-ink-2),0 0 0 2px var(--studio-bg)}
- /* the current state: lit ground, the glowing bar of a chosen note, an orange stop */
  .studio-history-timeline>li:is([aria-current="step"],[data-current]){background-color:transparent;background-image:linear-gradient(rgb(var(--studio-neutral) / .1),rgb(var(--studio-neutral) / .1)),linear-gradient(90deg,rgba(255,106,26,.08),transparent 85%);background-size:1px 100%,100% 100%}
  .studio-history-timeline>li:is([aria-current="step"],[data-current]):first-child{background-size:1px calc(100% - 17px),100% 100%}
  .studio-history-timeline>li:is([aria-current="step"],[data-current])::before{background:var(--studio-orange);box-shadow:0 0 0 2px var(--studio-bg),0 0 8px var(--studio-orange)}
@@ -161,7 +149,6 @@
  .studio-history-timeline>li:is([aria-current="step"],[data-current])>.studio-history-event-meta::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:0 2px 2px 0;background:var(--studio-orange);box-shadow:0 0 8px var(--studio-orange)}
  .studio-history-timeline>li[data-undone]{opacity:.5}
  .studio-history-event-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--studio-dim)}
- /* numbered like the notes, counting down from the newest */
  .studio-history-event-meta>:first-child::before{content:counter(studio-version,decimal-leading-zero);margin-right:8px;font:600 10px/1 var(--studio-mono);letter-spacing:.04em;color:var(--studio-faint)}
  .studio-history-timeline>li:is([aria-current="step"],[data-current]) .studio-history-event-meta>:first-child::before{color:var(--studio-accent-text)}
  .studio-history-timeline>li[data-history-source="agent"] .studio-history-event-meta>span{color:var(--studio-orange-hot)}
@@ -171,7 +158,6 @@
  .studio-history-event-main{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;font-size:12.5px;color:var(--studio-ink)}
  .studio-history-event-main>strong{font-weight:500;min-width:0;overflow-wrap:anywhere}
  .studio-history-event-main [data-slot="button"][data-slot]{flex:none;height:24px;padding:0 8px;gap:5px;font-size:11px}
- /* states are tags: the current one lit, an undone one quiet */
  .studio-history-event-main>small:empty{display:none}
  .studio-history-event-main>small,.studio-history-checkpoint-current{display:inline-block;margin:0;justify-self:start;flex:none;padding:2px 6px;border-radius:var(--studio-radius-tag);box-shadow:inset 0 0 0 1px var(--studio-line-2);font-size:10.5px;line-height:14px;color:var(--studio-faint)}
  .studio-history-timeline>li[aria-current="step"] .studio-history-event-main>small,.studio-history-checkpoint-current{box-shadow:inset 0 0 0 1px rgba(255,106,26,.55);background:rgba(255,106,26,.1);color:var(--studio-orange-label)}
@@ -183,7 +169,6 @@
  .studio-notes-head>.studio-notes-order[data-slot="button"]:hover{color:var(--studio-highlight)}
 }
 
-/* ---------- review comments: who wrote them ---------- */
 .studio-comment-author { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--studio-muted); }
 .studio-comment-author > img, .studio-comment-author > i { width: 18px; height: 18px; flex: none; border-radius: 50%; object-fit: cover; }
 .studio-comment-author > i { display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 600; color: var(--studio-text); background: var(--studio-recess); border: 1px solid var(--studio-border); }

@@ -14,15 +14,12 @@ export interface KeyframeClipboardSnapshot {
  readonly keyframes:readonly CopiedKeyframe[];
 }
 
-/** A projected key can appear repeatedly; the first selected occurrence owns
- * the clipboard position, while its source data is copied only once. */
 export function uniqueKeyframeReferences(keys:readonly KeyframeReference[]):KeyframeReference[]{
  const unique=new Map<string,KeyframeReference>();
  for(const key of keys)if(!unique.has(keyframeIdentity(key)))unique.set(keyframeIdentity(key),key);
  return [...unique.values()];
 }
 
-/** Copy each source key once, preserving the first chosen occurrence. */
 export function resolveClipboardKeys(document:CompositionDocument,schema:CompositionSchema,keys:readonly KeyframeReference[]):KeyframeReference[]{
  return resolveCompositionKeyframeSelection(document,{keys:uniqueKeyframeReferences(keys)},schema);
 }
@@ -74,5 +71,4 @@ export function createKeyframeClipboard(){
  };
 }
 
-/** Menus and workspace shortcuts share the same in-app clipboard. */
 export const keyframeClipboard=createKeyframeClipboard();

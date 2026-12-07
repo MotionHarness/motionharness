@@ -179,7 +179,6 @@ it('keeps the Pro timeline open on narrow screens and preserves manual visibilit
  expect(onLayoutChange).toHaveBeenCalledTimes(2);
 });
 
-/** Moves the dock's edge toward the screen edge by keyboard until it is put away. */
 const putDockAway=()=>{const divider=screen.getByRole('separator',{name:'调整设置面板宽度'});for(let i=0;i<20&&screen.queryByRole('separator',{name:'调整设置面板宽度'});i++)fireEvent.keyDown(divider,{key:'ArrowRight'});};
 it('puts the dock away at the screen edge and brings it back from its handle in both modes',()=>{
  render(<StudioThemeProvider><WorkspaceShell {...props} quickControls={<p>Standard controls</p>}/></StudioThemeProvider>);
@@ -225,7 +224,6 @@ it('collapses Standard on entering compact layout without losing the desktop doc
  act(()=>{width=390;resize();});
  expect(shell.getAttribute('data-dock-collapsed')).toBe('true');
 });
-
 
 it('preserves timeline state across quick-control panels and current props',()=>{
  function Tracks({time}:{time:number}){const [count,setCount]=useState(0);return <button onClick={()=>setCount(n=>n+1)}>Tracks {count} at {time}</button>;}

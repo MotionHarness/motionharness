@@ -6,7 +6,6 @@ import { useTimelineEdgeScroll } from './useTimelineEdgeScroll.js';
 
 export function timelineOverlayOpen(document: ParentNode) {
   const scope = document instanceof Element ? document.closest('[data-mh-studio]') ?? document.ownerDocument : document;
-  // Non-modal dialogs leave background selection and navigation active.
   return Boolean(scope.querySelector('[role="dialog"][data-state="open"]:not([aria-modal="false"]),[role="menu"][data-state="open"],[role="listbox"][data-state="open"]'));
 }
 
@@ -38,7 +37,6 @@ export function useTimelinePositionKeys({view, locked, seek, operation}: {
   };
 }
 
-/** Shared seek, capture and keyboard routing for both timeline presentations. */
 export function useTimelineNavigation({ view, locked, coordinateElement, focusElement = coordinateElement, contextKey, seek, operation }: {
   view: TimelineState; locked: boolean; coordinateElement: RefObject<HTMLElement | null>;
   focusElement?: RefObject<HTMLElement | null>; contextKey?: unknown;
@@ -70,7 +68,6 @@ export function useTimelineNavigation({ view, locked, coordinateElement, focusEl
     const element = coordinateElement.current, bounds = element?.getBoundingClientRect();
     const {view,locked,seek} = latest.current;
     if(locked || !element || !bounds?.width || timelineOverlayOpen(element)) return;
-    // The same continuous project-time mapping as PRO, independent of CSS scaling.
     seek(timelinePixelToTime({...view,scroll},timelineClientToPixel(view,clientX,bounds)));
   };
   const scrubHandlers = {

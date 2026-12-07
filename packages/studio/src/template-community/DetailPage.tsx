@@ -17,7 +17,6 @@ import type {ReactNode} from 'react';
 
 type DetailExtension = (template: TemplateDetail, refresh: () => void, openLogin?: (returnTo?: string) => void) => ReactNode;
 
-/** undefined while the session loads; null when signed out. */
 export type DetailAccount = {userId?: string; identityKey?: string | number} | null | undefined;
 
 function Detail({client, template, account, renderMeta, renderSecondary, renderExtra, renderFooter, refresh}: {
@@ -185,7 +184,6 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     </Dialog>}</>;
 }
 
-/** `renderSecondary` places a host action right below the primary Agent handoff; `renderExtra` appends host tools at the bottom. */
 export function DetailPage({client, templateId, versionId, account, renderMeta, renderSecondary, renderExtra, renderFooter}: {
   client: CommunityClient;
   templateId: string;
@@ -197,7 +195,6 @@ export function DetailPage({client, templateId, versionId, account, renderMeta, 
   renderFooter?: DetailExtension;
 }) {
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
-  // Only remount Detail when the settled account actually changes; resolving initial undefined -> ready keeps the page steady.
   const accountIdentity = account === undefined ? undefined : JSON.stringify([account?.userId ?? null, account?.identityKey ?? null]);
   const settledAccount = useRef<string | undefined>(accountIdentity);
   const accountEpoch = useRef(0);

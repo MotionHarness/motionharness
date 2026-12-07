@@ -62,8 +62,6 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const pending=useRef<Promise<boolean>|undefined>(undefined),notesInput=useRef<HTMLTextAreaElement>(null);
  const savedNewNote=useRef(false);
  const committedRevision=useRef(revision);committedRevision.current=Math.max(committedRevision.current,revision);
- // A new time marker carries the frame the user saw, so an Agent with image
- // input needs no preview. Only saving waits for it; failure leaves the marker as typed.
  const [capturingFrame,setCapturingFrame]=useState(false);
  const frame=useRef<{time:number;work:Promise<void>;draft?:MarkerAttachmentDraft}>(undefined);
  useEffect(()=>{
@@ -74,21 +72,18 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   frame.current=current;setCapturingFrame(true);
   current.work=(async()=>{
    try{
-    // The marker's own save changes the revision, which a capture must not straddle.
     if(!creation.error)await creation.save().catch(()=>undefined);
     const {image,width}=await captureFrame(time,controller.signal);
     const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor:marker.anchor,sketch:marker.sketch,width,...(marker.anchor?.width!==undefined?{color}: {})}));
     if(alive.current&&!controller.signal.aborted&&draft.reference.kind==='image')current.draft={...draft,url:undefined,thumbnail:undefined};
     if(draft.url)URL.revokeObjectURL(draft.url);
-   }catch{/* The frame is optional context. */}
+   }catch{}
    finally{clearTimeout(timer);if(alive.current&&frame.current===current)setCapturingFrame(false);}
   })();
   return()=>{clearTimeout(timer);controller.abort();};
  },[]);
  useEffect(()=>{if(focusNotes)notesInput.current?.focus();},[focusNotes]);
  useLayoutEffect(()=>{const node=notesInput.current;if(!pointNote||!node)return;node.style.height=notes?'0px':'';if(notes)node.style.height=`${Math.min(node.scrollHeight,4*20+12)}px`;},[notes,Boolean(pointNote)]);
- // A drag may move the marker while this pinned form has a note draft. Rebase
- // unchanged fields onto the current document and retain only the user's edits.
  useEffect(()=>{
   if(busy||revision===initial.revision)return;
   const currentControls=marker.intent?.kind==='pro-edit'?marker.intent.controls??[]:[];
@@ -142,7 +137,6 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   if(savedNewNote.current)return true;
   if(!await attachmentState.settled())return false;
   await frame.current?.work;
-  // The frame shows the time it was taken at; a marker moved before saving drops it.
   const captured=frame.current?.draft;
   const screenshot=captured&&(startEdited?Number(start):initial.marker.start)===frame.current?.time&&captured.reference.kind==='image'?captured:undefined;
   if(conflict)return false;
@@ -169,8 +163,6 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const attachmentFeedback=<MarkerAttachmentFeedback state={attachmentState} locked={locked} busy={busy}/>;
  const reloadDraft=()=>{setInitial({marker:structuredClone(marker),revision});setProControls(marker.intent?.kind==='pro-edit'?marker.intent.controls??[]:[]);setColor(markerColor(marker));setNotes(marker.notes??'');setStart(displayMarkerSeconds(marker.start??0));setDuration(displayMarkerSeconds(marker.end===undefined?0:marker.end-(marker.start??0)));setStartEdited(false);setDurationEdited(false);setTypeChanges({});setOnResolve(marker.onResolve??'keep');setTarget(marker.target);attachmentState.reset(savedMarkerAttachments(marker.attachments));setConflict(false);setError('');};
  const proOptions=proEditing&&<fieldset className="studio-pro-options"><legend>{locale==='en'?'What would you like to edit?':'你希望自己编辑什么？'}</legend><div className="studio-pro-options-grid">{proChoices.map(([value,zh,en])=><label key={value}><Checkbox data-telemetry-id={`pro.marker.${value}`} aria-label={locale==='en'?en:zh} checked={proControls.includes(value)} disabled={locked||busy} onCheckedChange={checked=>setProControls(current=>checked?[...current,value]:current.filter(item=>item!==value))}/>{locale==='en'?en:zh}</label>)}</div>{!pointNote&&<p>{locale==='en'?'Optional shortcuts help your Agent understand the request. Add details below.':'可选，帮助 Agent 理解需求；也可以直接在下方说明。'}</p>}</fieldset>;
- // The Pro workspace presents the same draft, uploads, capture and versioned save
- // through the point-note glass. The ordinary details form keeps its existing UI.
  if(pointNote&&proEditing){
   const composer:PointNoteComposer={text,value:notes,setValue:setNotes,attachments,setAttachments,drafts:attachmentDraft,preparing:preparingAttachments,attachmentState,busy,error,field:notesInput,add:addAttachments,send:()=>save(),remove:async operation=>{await operation();},discard:close,empty:!notes&&!attachments.length,editing:true,ranged:Number(duration)>0,setRanged:enabled=>{setDuration(enabled?'3':'0');setDurationEdited(true);},keep:onResolve==='keep',setKeep:keep=>setOnResolve(keep?'keep':'delete')};
   const editSketchAction=marker.timeSpace==='project'&&!locked&&aiMarkers?.editSketch?<Button type="button" variant="ghost" size="sm" className="studio-edit-sketch-btn" data-telemetry-id="markers.sketch.edit" onClick={()=>{close();aiMarkers.editSketch!(marker.id);}}><Pencil size={12}/><span>{text(marker.sketch?.items.length?'编辑笔迹':'画布写画')}</span></Button>:undefined;

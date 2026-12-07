@@ -28,8 +28,6 @@ function normalizePublishRegistry(value = DEFAULT_PUBLIC_REGISTRY) {
   return parsed.href;
 }
 
-/** Package only a previously assembled release. The public entrypoint below
- * always builds it first; exported separately for offline artifact verification. */
 export async function packNpmRelease(output, { platforms: platformIds, registry } = {}) {
   output = resolve(output);
   const targetRegistry = normalizePublishRegistry(registry);
@@ -80,7 +78,6 @@ export async function packNpmRelease(output, { platforms: platformIds, registry 
       if (index === 1) { await cp(new URL('./npm-install-studio.mjs', import.meta.url), join(root, 'bin/install-studio.mjs')); await cp(new URL('./npm-launcher.mjs', import.meta.url), join(root, 'bin/npm-resolve.mjs')); await cp(new URL('./windows-update.mjs',import.meta.url),join(root,'bin/windows-update.mjs')); }
       const expectedFilename = `${manifest.name.replace('@', '').replace('/', '-')}-${manifest.version}.tgz`;
       const archive = join(output, expectedFilename);
-      // Exclusive reservation prevents overwriting a previous reviewed tarball.
       await writeFile(archive, '', { flag: 'wx' }); artifacts.push(archive);
       const packed = JSON.parse((await command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', root], { cwd: root, env, capture: true })).stdout);
       assert.equal(packed.length, 1);

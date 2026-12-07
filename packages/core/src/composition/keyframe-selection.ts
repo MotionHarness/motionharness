@@ -24,14 +24,11 @@ export function editCompositionKeyframeSelection(document: CompositionDocument, 
 export function listCompositionKeyframes(document: CompositionDocument, schema: CompositionSchema): ListedKeyframe[] {
   return listCompositionKeyframeData(document, schema).keys;
 }
-/** One validated kernel response contains keys. Callers own the
- * result; immutable Studio snapshots may retain it in their derived index. */
 export function listCompositionKeyframeData(document: CompositionDocument, schema: CompositionSchema): CompositionKeyframeListing {
   const list = () => kernelCall<CompositionKeyframeListing>({ operation: 'keyframes', document, schema });
   return typeof __MH_PERF__ !== 'undefined' && __MH_PERF__ ? measureMetric('studio.keyframe-list', list) : list();
 }
 
-/** Apply with transient occurrence targets from the same kernel transaction. */
 export function editCompositionWithReceipt(document:CompositionDocument,schema:CompositionSchema,command:string,request:Record<string,unknown>):{document:CompositionDocument;keyframeOccurrences:KeyframeReference[]} {
   return kernelCall({operation:'mutateWithReceipt',document,schema,command,request});
 }

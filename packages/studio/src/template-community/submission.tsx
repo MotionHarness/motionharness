@@ -16,9 +16,7 @@ export type SubmissionMetadata = {
   description: string;
   license: string;
   attribution: string;
-  /** What the template is for; the author picks one before submitting. */
   purpose?: TemplatePurpose | null;
-  /** What it looks like: one to three. */
   styles?: TemplateStyle[];
 };
 export type SubmissionField = keyof SubmissionMetadata;
@@ -32,7 +30,6 @@ export function normalizeSubmissionMetadata(value: SubmissionMetadata) {
   };
 }
 
-/** Report whether the user can continue; service validation remains authoritative. */
 export function submissionMetadataReady(value: SubmissionMetadata): boolean {
   const {title, description, license, attribution, purpose, styles} = normalizeSubmissionMetadata(value);
   return isTemplatePurpose(purpose) && styles.length >= 1 && styles.length <= MAX_TEMPLATE_STYLES && styles.every(isTemplateStyle) && new Set(styles).size === styles.length
@@ -192,7 +189,6 @@ export function SubmissionFields({value, onChange, disabled, authorName, showAut
 }
 
 export type SubmissionTargetOption = {templateId: string; title: string; version?: number};
-/** Templates that can take a new version: the newest title per template, without withdrawn templates. */
 export function submissionTargets(items: readonly {templateId: string; title: string; versionNumber: number; templateVisibility?: string | null}[]): Required<SubmissionTargetOption>[] {
   const newest = new Map<string, Required<SubmissionTargetOption>>();
   const withdrawn = new Set(items.filter(item => item.templateVisibility === 'withdrawn').map(item => item.templateId));

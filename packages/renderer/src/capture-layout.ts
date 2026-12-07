@@ -1,6 +1,5 @@
 import { t } from "@motionharness/core/i18n";
 export type MhCaptureTile = {
-  /** Destination rectangle in the final output. */
   x: number;
   y: number;
   width: number;
@@ -11,26 +10,19 @@ export type MhCapturePixelDensity = { x: number; y: number };
 export type MhCaptureLayout = {
   targetWidth: number;
   targetHeight: number;
-  /** Complete target canvas expressed in browser CSS pixels. */
   cssTargetWidth: number;
   cssTargetHeight: number;
-  /** Technical margin reserved outside the observation content. */
   observationGuard: number;
-  /** Maximum output-pixel block captured in one observation. */
   contentWidth: number;
   contentHeight: number;
-  /** The same block expressed in browser CSS pixels. */
   cssContentWidth: number;
   cssContentHeight: number;
-  /** Captured physical pixels supplied for each browser CSS pixel. */
   captureDensityX: number;
   captureDensityY: number;
-  /** Capture target size in browser CSS pixels. */
   frameWidth: number;
   frameHeight: number;
   columns: number;
   rows: number;
-  /** Horizontal means a portrait frame is cut into top/bottom strips. */
   splitDirection: MhCaptureSplitDirection;
   tiles: MhCaptureTile[];
 };
@@ -40,7 +32,6 @@ export type MhExportResolutionOption = {
   height: number;
   label: string;
   source: boolean;
-  /** Present and true only for the current-window no-tile recommendation. */
   recommended?: boolean;
 };
 export type MhExportResolutionContext = {
@@ -57,7 +48,6 @@ export const MH_MAX_RECOMMENDED_ASPECT_DRIFT = 0.006;
 export const MH_CAPTURE_SYNC_RAILS = 2;
 export const MH_CAPTURE_SYNC_MARKER_SIZE = 12;
 export const MH_CAPTURE_SYNC_TOKEN_BITS = 24;
-/** Fixed capture-pixel margin that keeps sync markers outside copied content. */
 export const MH_CAPTURE_OBSERVATION_GUARD = MH_CAPTURE_SYNC_MARKER_SIZE;
 export const MH_CAPTURE_WINDOW_WIDTH_OFFSET = 6;
 export const MH_CAPTURE_WINDOW_HEIGHT_OFFSET = 4;
@@ -300,12 +290,8 @@ export function mhMaximumSingleCaptureDimensions(
         );
         if (layout.tiles.length === 1) return candidate;
       } catch {
-        // Integer guard rounding can put a candidate one pixel over.
       }
     }
-    // Cross only the nearest even-pixel threshold. Reducing both axes at once
-    // can skip a larger valid candidate when guard rounding is the only reason
-    // the first estimate does not fit (especially for very tall/wide canvases).
     const nextScale =
       Math.max(
         floorWidth / logicalWidth,
@@ -455,9 +441,6 @@ export function mhCaptureTileLayout(
   const cssContentHeight = contentHeight / captureDensity.y;
   const columns = Math.ceil(targetWidth / contentWidth);
   const rows = Math.ceil(targetHeight / contentHeight);
-  // Preserve the short axis whenever it fits. Portrait output therefore splits
-  // into top/bottom strips, landscape output into left/right strips, and only
-  // uses a grid when neither complete axis can fit the current browser.
   const splitDirection: MhCaptureSplitDirection =
     columns === 1 && rows === 1
       ? "none"
@@ -467,10 +450,6 @@ export function mhCaptureTileLayout(
           ? "vertical"
           : "grid";
   const tiles: MhCaptureTile[] = [];
-  // Advance by the largest block that fits the current browser. Observation
-  // coordinates exactly match output coordinates, so scene pixels are never
-  // captured twice. The final partial row/column simply leaves unused space
-  // in the fixed-size observation window.
   for (let y = 0; y < targetHeight; y += contentHeight)
     for (let x = 0; x < targetWidth; x += contentWidth)
       tiles.push({
@@ -520,9 +499,6 @@ export function mhPlanCaptureLayout(
   availableHeight: number,
   density?: Partial<MhCapturePixelDensity>,
 ) {
-  // Keep the logical-size parameters in the public signature for project
-  // adapters compiled against older Kit versions. Unified observation plans
-  // in output pixels, so logical scale no longer changes the capture guard.
   void logicalWidth;
   void logicalHeight;
   return mhCaptureTileLayout(
@@ -587,11 +563,6 @@ export function mhCapturedContentRect(
   sourceHeight: number,
   layout: MhCaptureLayout,
 ) {
-  // Element Capture follows the target element's rectangle. Chrome can still
-  // report a frame whose horizontal and vertical capture densities differ by
-  // a few percent while the track settles. Those pixels are not letterboxing:
-  // center-cropping them shifts every tile after the first one. Map each axis
-  // independently back to the target's CSS-pixel coordinate system instead.
   const pixelWidth = sourceWidth / layout.frameWidth;
   const pixelHeight = sourceHeight / layout.frameHeight;
   return {
@@ -602,11 +573,6 @@ export function mhCapturedContentRect(
   };
 }
 
-/**
- * Returns the integer-aligned browser-pixel rectangle for one observation.
- * The technical guard and sync rail are excluded; the exact output rectangle
- * is copied once to the equally integer-aligned destination.
- */
 export function mhCapturedTileSourceRect(
   sourceWidth: number,
   sourceHeight: number,
@@ -628,11 +594,6 @@ export function mhCapturedTileSourceRect(
   };
 }
 
-/**
- * Returns an integer-aligned source/destination pair for one captured tile.
- *
- * The unified capture path copies its exact output rectangle with no overlap.
- */
 export function mhCapturedTileCopyRect(
   sourceWidth: number,
   sourceHeight: number,
@@ -659,11 +620,6 @@ export type MhCapturedTileCopyRect = ReturnType<
   typeof mhCapturedTileCopyRect
 >;
 
-/**
- * Writes one captured rectangle straight into the final opaque canvas.
- * There is deliberately no intermediate alpha canvas, mask, overlap or second
- * raster copy in this composition path.
- */
 export function mhCompositeCapturedTile(
   outputContext: CanvasRenderingContext2D,
   frame: CanvasImageSource,
@@ -702,11 +658,6 @@ export function mhCapturePixelDensity(
   };
 }
 
-/**
- * Shrinks the logical tile to the actual pixels supplied by browser capture.
- * This prevents a lower-resolution screen capture from being silently enlarged
- * to the requested output dimensions.
- */
 export function mhNativeCaptureLayout(
   layout: MhCaptureLayout,
   sourceWidth: number,

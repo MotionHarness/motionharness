@@ -1,5 +1,5 @@
-import { keyframeClipboard } from '../src/studio/keyframe-clipboard.js';
 // @vitest-environment jsdom
+import { keyframeClipboard } from '../src/studio/keyframe-clipboard.js';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {Activity} from 'react';
@@ -54,7 +54,6 @@ it('routes playback and zoom from the graph ruler without duplicating local navi
 it('sizes the graph in layout pixels when its parent is rotated or scaled',()=>{
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('studio-graph-plot')?700:0;});
  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('studio-graph-plot')?220:0;});
- // During a 3D turn the projected height can be almost zero while layout is unchanged.
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({x:0,y:0,left:0,top:0,right:1050,bottom:2,width:1050,height:2,toJSON:()=>({})});
  const {container,props}=setup();
  expect(container.querySelector('svg[aria-label="值图表"]')?.getAttribute('viewBox')).toBe('0 0 700 220');

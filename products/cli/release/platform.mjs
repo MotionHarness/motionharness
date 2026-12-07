@@ -32,7 +32,6 @@ export function assertNativeArchitecture(bytes, { os, cpu }) {
   }
 }
 
-/** Keep the shared entry manifest identical across builds of one release. */
 export function selectReleasePlatforms(ids = Object.keys(releasePlatforms), requiredPlatform) {
   const supported = Object.keys(releasePlatforms);
   if (!Array.isArray(ids) || ids.length === 0 || ids.some(id => !supported.includes(id))) {

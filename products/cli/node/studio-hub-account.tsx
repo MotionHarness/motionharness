@@ -27,7 +27,6 @@ export function StudioHubAccount({
   onAuthChange,
 }: {
   home: string;
-  /** `home` is the Studio Home top bar: the account name in the accent frame, as on the website. */
   variant?: 'compact' | 'topbar' | 'home';
   busy?: boolean;
   cloudReview?: () => Promise<void>;

@@ -32,9 +32,7 @@ export type RecentProject = {
 
 export type HomeState = {
   tutorialPending: boolean; hubUrl: string; hubApiOrigin?:string|null; version: string; hubEnabled?:boolean; handoff?:Handoff;
-  /** The person's saved theme, shared by Studio Home and project pages. */
   theme?: 'dark' | 'light';
-  /** The person's saved language; null follows the browser. */
   locale?: 'zh-CN' | 'en' | null;
   recent: RecentProject[];
 };
@@ -60,7 +58,6 @@ export function createHomeRequest(base: string, fetcher = fetch): HomeRequest {
     if (!response.ok || value?.ok === false) {
       const message = value?.message ?? value?.hint ?? value?.error?.message ?? (typeof value?.error === 'string' ? value.error : undefined) ?? `Studio request failed (${response.status})`;
       const code = typeof value?.errorCode === 'string' ? value.errorCode : /^([a-z][a-z0-9_]+):/.exec(message)?.[1];
-      // Older daemons put the device authorization code in the diagnostic string.
       const prefix = `${code}: `;
       const text = action.startsWith('account/') && code && message.startsWith(prefix) ? message.slice(prefix.length) : message;
       throw new HomeRequestError(text,code,response.status);
@@ -88,7 +85,7 @@ export function readStored<T>(key: string, fallback: T): T {
   try { const value = sessionStorage.getItem(key); return value ? JSON.parse(value) as T : fallback; } catch {return fallback;}
 }
 export function writeStored(key: string, value: unknown) {
-  try {sessionStorage.setItem(key, JSON.stringify(value));} catch {/* Storage is optional. */}
+  try {sessionStorage.setItem(key, JSON.stringify(value));} catch {}
 }
 export function errorMessage(error: unknown) {
   return error == null ? '' : error instanceof Error ? error.message : String(error);
@@ -100,7 +97,6 @@ export function authorizationEnded(error: unknown) {
   );
 }
 
-/** Messages for coded service and CLI errors shown while preparing, previewing and submitting templates. */
 const codedErrors: Record<string, [string, string]> = {
   login_required: ['登录已失效，请重新登录后继续。', 'Your sign-in expired. Sign in again to continue.'],
   invalid_token: ['登录已失效，请重新登录后继续。', 'Your sign-in expired. Sign in again to continue.'],
@@ -164,7 +160,6 @@ const codedErrors: Record<string, [string, string]> = {
   review_result_required: ['上一版本有审核结果后才能准备新版本。', 'The previous version needs a review result before you prepare a new one.'],
 };
 
-/** A coded error in the page language; uncoded errors keep their own text. */
 export function localizedError(error: unknown, copy: Copy) {
   const code = typeof error === 'string' ? error : error instanceof HomeRequestError ? error.code : undefined;
   if (code && Object.hasOwn(codedErrors, code)) return copy(...codedErrors[code]);

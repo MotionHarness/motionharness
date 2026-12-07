@@ -19,7 +19,6 @@ it('ignores legacy validators and schema metadata across edits, rendering, reads
   controls:{budget:{label:'Budget',parameters:['needed'],component:()=>null}},
   component(){return createElement('span',null,useNumberSampler('clock')(.25));}});
   expect(declared.definition).not.toHaveProperty('validate');
-  // Also exercise a definition from an old bundle, bypassing new SDK discovery.
   const child=Object.assign((props:any)=>createElement(declared,props),{definition:{...declared.definition,validate}});
   const root=defineComponent({id:'root',parameters:{child:field.component({label:'Child',component:child})},component({child:ref}){
     return createElement('div',{'data-clock':useInstance(ref).values.clock},createElement(Instance,{value:ref}));
@@ -49,7 +48,6 @@ it.each([20,NaN,Infinity,'12'])('passes computed result %s through caches, depen
   for(const time of [1,0,1])expect(evaluator.values(time)).toEqual({source:value,copy:value});
   expect(renderToStaticMarkup(createElement(CompositionView,{composition,schema,document,time:0}))).toContain(`<span>${String(value)}</span>`);
   expect(sampleCompositionOutputs(composition,schema,document,{targets:[{instanceId:id,output:'source'}],start:0,end:1,sampleRate:1,expectedRevision:0})[0].values).toEqual([value,value]);
-  // Stored inputs still obey the document rules, including computed defaults.
   expect(()=>editCompositionParameter(document,schema,{instanceId:id,parameter:'source',value:20,expectedRevision:0})).toThrow();
 });
 

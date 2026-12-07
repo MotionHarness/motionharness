@@ -1,5 +1,3 @@
-//! Only closed projects' edit history lives here. Never retain a Session, its
-//! Chrome, a writer lock, or build data after retiring the project runtime.
 use super::*;
 
 const CACHE_LIMIT: usize = 64 * 1024 * 1024;
@@ -37,8 +35,6 @@ impl HistoryCache {
         if history.read() == json!({"undo":0,"redo":0}) { return; }
         let bytes = history.estimated_memory_bytes() + std::mem::size_of::<CachedHistory>()
             + root.as_os_str().len() * 2 + document_hash.capacity() + schema_hash.capacity() + 128;
-        // Active histories retain the kernel's existing 100-step policy. Only
-        // inactive entries compete for this budget, oldest closed project first.
         if bytes > self.limit { return; }
         while self.bytes + bytes > self.limit {
             let oldest = self.entries.iter().min_by_key(|(_, entry)| entry.used).unwrap().0.clone();
@@ -69,7 +65,6 @@ impl Session {
     }
     pub(super) async fn retain_history(&self) {
         if self.ephemeral.load(Ordering::SeqCst) { return; }
-        // Failed initialization must leave an earlier valid cache untouched.
         if !self.ready.borrow().as_ref().is_some_and(Result::is_ok) { return; }
         let Some(manager) = self.manager.upgrade() else { return; };
         if manager.stopping.load(Ordering::SeqCst) { return; }

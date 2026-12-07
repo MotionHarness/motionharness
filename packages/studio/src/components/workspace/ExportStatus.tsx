@@ -7,7 +7,6 @@ export const exportVersionNotice='本次导出使用开始时的版本，可继�
 export function exportInitiator(task:StudioExport){
  return task.initiator?.kind??(task.owner?.startsWith('cli-')?'cli':'user');
 }
-/** Shared by Standard and Pro; job activity never disables the editor. */
 export function ExportStatus({task,open}:{task?:StudioExport|null;open():void}){
  const {text}=useStudioI18n();
  if(!task||task.previewOnly)return null;

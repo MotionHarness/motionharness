@@ -1,5 +1,3 @@
-/** Timeline view/playhead state is transient. All stored animation times remain
- * project seconds; FPS is only the stepping/snapping grid. Pixels are CSS pixels. */
 export interface TimelineState {
   readonly duration: number; readonly fps: number; readonly width: number;
   readonly pixelsPerSecond: number; readonly scroll: number; readonly time: number;
@@ -21,8 +19,6 @@ export function timelinePixelToTime(state: TimelineState, pixel: number, bounded
   finite(pixel); const time = (pixel + state.scroll) / state.pixelsPerSecond; finite(time); return bounded ? clamp(time, 0, state.duration) : time;
 }
 export function timelinePixelDeltaToSeconds(state: TimelineState, pixels: number): number { finite(pixels); return pixels / state.pixelsPerSecond; }
-/** Map screen coordinates into the timeline's local CSS pixels, including a
- * scaled embedding container. Deltas pass left=0 and their captured width. */
 export function timelineClientToPixel(state:Pick<TimelineState,'width'>,clientX:number,bounds:{left:number;width:number}):number {
   return (clientX-bounds.left)*state.width/(bounds.width||state.width);
 }
@@ -36,7 +32,6 @@ export function resizeTimeline(state: TimelineState, width: number): TimelineSta
   const next = createTimelineState({ ...state, width });
   const centered=createTimelineState({ ...next, scroll: center * next.pixelsPerSecond - width / 2 });
   const oldPlayhead=timelineTimeToPixel(state,state.time),newPlayhead=timelineTimeToPixel(centered,state.time);
-  // Opening the curve pane must not scroll the selected key/playhead out of view.
   if(oldPlayhead>=0&&oldPlayhead<=state.width&&(newPlayhead<0||newPlayhead>width))
     return createTimelineState({...centered,scroll:state.time*centered.pixelsPerSecond-oldPlayhead/state.width*width});
   return centered;
@@ -103,7 +98,7 @@ export function createTimelineController(options: TimelineOptions, onObserverErr
       const view = applyTimelineOperation(snapshot.view, operation);
       if (Object.keys(view).every(key => view[key as keyof TimelineState] === snapshot.view[key as keyof TimelineState])) return snapshot;
       snapshot = Object.freeze({ revision: snapshot.revision + 1, view });
-      for (const observer of [...observers]) try { observer(); } catch (error) { try { onObserverError?.(error); } catch { /* View state was already committed. */ } }
+      for (const observer of [...observers]) try { observer(); } catch (error) { try { onObserverError?.(error); } catch { } }
       return snapshot;
     },
     subscribe(observer: () => void) { active(); observers.add(observer); return () => { observers.delete(observer); }; },

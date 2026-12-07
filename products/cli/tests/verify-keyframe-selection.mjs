@@ -35,7 +35,6 @@ try{
  assert.deepEqual((await run(['studio','sessions','--project',project])).sessions[0].state.selection.instances,[id]);
  const row=page.locator(`.studio-timeline-row[data-timeline-row-id="${id}"]`);await row.locator('.studio-timeline-expand').click();
  const yrow=page.locator('.studio-timeline-row[data-property-row]').filter({has:page.locator('b',{hasText:/^Y$/})});
- // Heading text is authored; the checkbox may be localized.
  const ycheck=yrow.locator('.studio-graph-checkbox');await ycheck.uncheck();
  const xkey=page.locator(`[data-graph-key="${keys[0].keyframeId}"]`);await xkey.click();
  await until(async()=>{const view=(await run(['studio','sessions','--project',project])).sessions[0];return view?.state.selection.keys.length===1&&view.state.selection.keys[0].keyframeId===keys[0].keyframeId;},'one key selected');

@@ -19,7 +19,6 @@ function currentShape(node:SVGRectElement,otherwise:Shape){
  return {x:value('x'),y:value('y'),width:value('width'),height:value('height')};
 }
 
-/** One rectangular aperture travels between the live overview regions. */
 export function useStudioQuickStartSpotlight(){
  const id='studio-quick-start-mask-'+useId();
  const layer=useRef<HTMLDivElement>(null),corners=useRef<HTMLDivElement>(null);
@@ -45,7 +44,6 @@ export function useStudioQuickStartSpotlight(){
   if(previous?.anchor===anchor&&previous.step===step&&sameShape(previous.shape,shape))return;
   const view=overlay.ownerDocument.defaultView;
   const move=!previous||previous.anchor!==anchor||previous.step!==step||previous.animations[0]?.playState==='running';
-  // If Next is pressed mid-move, continue from the aperture currently on screen.
   const from=previous?currentShape(aperture,previous.shape):{x:-24,y:-24,width:bounds.width+48,height:bounds.height+48};
   const shadeOpening=previous?Number(view?.getComputedStyle(aperture).opacity??1):0;
   for(const animation of previous?.animations??[])animation.cancel();
@@ -55,8 +53,6 @@ export function useStudioQuickStartSpotlight(){
   if(move&&typeof aperture.animate==='function'&&!view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
    const start=frame(from),end=frame(shape),options={duration:previous?440:630,easing:'cubic-bezier(.24,.72,.24,1)'};
    animations.push(aperture.animate([start,end],options));
-   // On entry the full shade takes over from the welcome veil. Only open the
-   // cutout when its frame is near the first control, so the editor never flashes.
    if(shadeOpening<1)animations.push(aperture.animate(previous?
     [{opacity:shadeOpening},{opacity:1}]:
     [{opacity:0},{opacity:0,offset:.55},{opacity:1}],{duration:options.duration,easing:'linear'}));

@@ -18,8 +18,6 @@ struct Pixels {
   std::size_t pixelBytes;
 };
 
-// OFX data addresses the first pixel of bounds, including when rowBytes is negative.
-// Copy bytes instead of converting color or premultiplication, preserving every alpha bit.
 inline void copyPixels(const Pixels& source, const Pixels& output, Rect window) {
   if (!output.data || source.pixelBytes != output.pixelBytes || !output.pixelBytes)
     throw std::invalid_argument("Incompatible input and output images");
@@ -43,4 +41,4 @@ inline void copyPixels(const Pixels& source, const Pixels& output, Rect window) 
   }
 }
 
-}  // namespace hotion
+}

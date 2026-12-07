@@ -17,7 +17,6 @@ const fieldGroups = [
   { label: "时间与帧率", fields: fields.slice(2) },
 ];
 
-/** The version key discards drafts when a different source/document becomes current. */
 export function ProjectSettingsPanel(props: {
   settings: Settings;
   defaultSettings?: Settings;

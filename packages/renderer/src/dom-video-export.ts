@@ -34,7 +34,6 @@ import type {
   MhCaptureProbeReport,
 } from "./export-types.js";
 
-// Keep the established import path while the capture responsibilities stay separate.
 export {
   type MhCaptureTile,
   type MhCaptureSplitDirection,
@@ -98,7 +97,6 @@ export {
   type ExportMhDomVideoOptions,
 } from "./export-types.js";
 
-/** Increment the patch once for every user-testable shared exporter change. */
 export const MH_BROWSER_EXPORT_VERSION = "1.0.18";
 
 export async function exportMhDomVideo(options: ExportMhDomVideoOptions) {

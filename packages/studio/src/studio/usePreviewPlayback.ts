@@ -14,7 +14,6 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   failed?(error: unknown): void;
   once?:boolean;framePlayback?:boolean;
   mode?:PreviewPlaybackMode;onModeChange?(next:PreviewPlaybackMode):void;
-  /** Start from a completed picture and submit the latest clock sample only when it settles. */
   waitForFrame?:boolean;
 }) {
   const [internalMode, setInternalMode] = useState<PreviewPlaybackMode>(() =>
@@ -39,7 +38,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
     if (controlledMode === undefined) {
       setInternalMode(normalized);
       if (framePlayback === undefined) {
-        try { localStorage.setItem(framePlaybackPreference, String(normalized === 'sequential')); } catch { /* session preference still works */ }
+        try { localStorage.setItem(framePlaybackPreference, String(normalized === 'sequential')); } catch { }
       }
     }
     onModeChange?.(normalized);
@@ -47,19 +46,12 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
   const changeSequential = (value: boolean) => setMode(value ? 'sequential' : defaultPreviewPlaybackRate);
   useLayoutEffect(()=>()=>audioPlayer.stop(),[audioPlayer]);
   useLayoutEffect(()=>{
-    // Muting/removing the audio source ends its device preparation while the
-    // picture transport can continue under the same play intent.
     if(!audio)audioPlayer.stop();
     let wasPlaying=playback.read().view.playing;
-    // Controller observers run inside the button/keyboard event, before React
-    // effects or Standard's asynchronous scene loading can defer audio resume.
-    // Remote controls without transient activation retain play()'s single start.
     return playback.subscribe(()=>{
       const next=playback.read().view.playing,start=next&&!wasPlaying,stop=!next&&wasPlaying;wasPlaying=next;
       if(stop)audioPlayer.stop();
       if(start&&audio&&navigator.userActivation?.isActive)void audioPlayer.activate(typeof audio==='function'?undefined:audio.sampleRate).catch(()=>{
-        // play() reports the actual start result; an obsolete activation must
-        // not stop a newer play or clear its diagnostics.
       });
     });
   },[playback,audio,audioPlayer]);
@@ -108,7 +100,6 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
     });
     const fail = (error: unknown) => {
       if (cancelled) return;
-      // Before audio starts, its retained clock may belong to an earlier play.
       const at = started ? audioPlayer.time : playback.read().view.time;
       dispatch({type: 'pause'});
       if (audio) dispatch({type: 'seek', time: at});
@@ -164,8 +155,6 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
           if (preparedAudio) {
             if (ready) {
               const rate = requestedAt === undefined ? 1 : estimateRate(Math.max(0, displayedAt.current - requestedAt));
-              // Grant each frame once: waiting for the audio cursor must not
-              // repeatedly feed the same timing sample into the estimator.
               if (requestedAt !== undefined || receipt?.time === startTime && lastGranted === undefined) {
                 audioPlayer.followFrame(current.time, rate); lastGranted = current.time; requestedAt = undefined;
               }
@@ -184,8 +173,6 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
           const at=preparedAudio?audioPlayer.time:once?elapsed:elapsed%current.duration;
           if(once&&at>=current.duration){dispatch({type:'pause'});dispatch({type:'seek',time:current.duration});audioPlayer.stop();return;}
           const target = Math.floor(at * fps) / fps;
-          // Detect loops in the source clock, allowing its whole-sample precision.
-          // Sampling at a lower preview FPS must never rewind an off-grid seek.
           const sampleTolerance = preparedAudio ? 1 / preparedAudio.sampleRate : 0;
           if (!once && at + sampleTolerance < lastClock) pendingWrap = true;
           lastClock = at;
@@ -212,11 +199,7 @@ export function usePreviewPlayback({playing, playback, audio, audioPlayer, fps, 
     };
     let lastGranted: number | undefined;
     frame = requestAnimationFrame(tick);
-    // Hidden browser tabs may suspend RAF. A once-through scene still follows
-    // the audio clock and reaches its end; this is host work, not an author rule.
     const background=once&&!waitForFrame?setInterval(()=>{if(document.hidden||!frame)tick(performance.now());},200):undefined;
-    // Pause and unmount cancel activation synchronously above. Effect replacement
-    // only retires PCM, retaining a new unmute interaction for the next source.
     return () => {
       if(background)clearInterval(background);
       const current=playback.read().view;

@@ -1,6 +1,3 @@
-/* The read-only viewer. The build prepends the UI library sheet, so the root's
- * data-mh-ui-theme supplies the MotionHarness tokens; the fallbacks keep the
- * player legible if it is ever loaded without them. */
 [data-mh-studio-viewer] {
   --mh-viewer-background: var(--mh-ui-background, #17181a);
   --mh-viewer-ink: var(--mh-ui-foreground, #e8e8e6);
@@ -47,7 +44,6 @@
 .mh-viewer-frame { position: relative; overflow: hidden; }
 .mh-viewer-scene { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 
-/* Loading and failure: a quiet pill over the monitor. */
 .mh-viewer-status {
   position: absolute;
   display: flex;
@@ -66,7 +62,6 @@
 }
 .mh-viewer-status[role="alert"] { color: var(--mh-viewer-ink); border-radius: var(--mh-viewer-radius); }
 
-/* Transport. */
 .mh-viewer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--mh-viewer-line); }
 .mh-viewer-controls button, .mh-viewer-status button {
   display: grid;
@@ -109,7 +104,6 @@
 .mh-viewer-volume .mh-viewer-range { width: 64px; flex: none; }
 .mh-viewer-progress { flex: 1 1 110px; min-width: 0; }
 
-/* Range: a thin track with the played part in orange, a round thumb. */
 .mh-viewer-controls .mh-viewer-range {
   --mh-viewer-fill: 0%;
   appearance: none;

@@ -38,11 +38,6 @@ export interface StandardDialogActions {
  pointMarker(active:boolean):void;
 }
 
-/** Renderer-specific data enters the shared marker and export interactions here.
- * Notes are written in the To Agent row or on the picture; a marker clicked on the
- * picture or the timeline opens in place, and 修改单 keeps the full form. */
-
-/** Host locations: originals and export artifacts, and the key for session-scoped UI memory. */
 export interface StandardStudioUrls {storageKey:string;asset(reference:{$asset:string}):string;exportArtifact(id:string):string}
 
 export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'|'comments'>}){
@@ -76,7 +71,6 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  const preview=useMemo(()=>createAssetPreviewLoader((path,signal)=>actions.request(path,undefined,{signal})),[actions.request]);
  const latest=useRef(state);latest.current=state;
  const captureFrame=useMemo(()=>deferMarkerFrameCapture(actions.request,()=>({buildId:latest.current.buildId,revision:latest.current.document.revision,width:latest.current.document.settings.width})),[actions.request]);
- // Screenshots and attachment previews are originals the host stores; without assets there are none.
  const access={preview:features.assets?preview:undefined,captureFrame:features.assets?captureFrame:undefined,assetUrl:urls.asset};
  const notes=useMarkerNotes({state,enabled:markersEnabled(features),captureFrames:!features.comments,draft:pending,capture:captureFrame,command:body=>actions.command('markers',body),track:actions.track});
  const savePending=async()=>{if(!await marker.savePending())return false;try{await notes.flush();return true;}catch(error){actions.fail(error);return false;}};
@@ -87,21 +81,17 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  useEffect(()=>{const next=selection.current.filter(ref=>displayMarkers.some(marker=>marker.id===ref.id));if(next.length!==selection.current.length)writeSelection(next);},[displayMarkers]);
  const openNote=(id:string)=>{setExpanded(id);showNotes();};
  useEffect(()=>{if(marker.markerEditor?.id&&marker.markerEditor.pinned!==false&&!marker.timeMarkers.some(item=>item.id===marker.markerEditor?.id&&item.intent?.kind==='pro-edit'))openNote(marker.markerEditor.id);},[marker.markerEditor?.id,marker.markerEditor?.pinned]);
- /** A marker opens its card; a point waits for its note; otherwise the row takes focus. */
  const editMarker=async(id?:string,anchor?:MarkerAnchor,at=getTime(),forPro=proMode)=>{
   if(locked)return;
   actions.playback({type:'pause'});
   if(id){marker.selectMarker(id);openNote(id);return;}
   if(forPro&&anchor){setPending({...anchor,time:at,number:nextNumber(),color:'#df783e',proSplit:true});return;}
   if(forPro){setPending(undefined);await marker.addMarker({time:at,anchor,intent:{kind:'pro-edit'}});return;}
-  // A picked place opens its note on the picture; otherwise To Agent takes focus.
   if(anchor){setPending({...anchor,time:at,number:nextNumber(),color:marker.creationColor});return;}
   setPending(undefined);focusInput();
  };
  const cancelPending=()=>setPending(undefined);
- /** Switching the type of the note being written also makes it the type of the next one. */
  const setType=(color:string)=>{marker.setCreationColor(color);setPending(current=>current&&{...current,color});};
- /** Clicking into To Agent starts a note at the current moment; it shows on the timeline until sent or dropped. */
  const beginNote=()=>{if(locked||pending)return;actions.playback({type:'pause'});setPending({time:getTime(),number:nextNumber(),color:marker.creationColor});};
  const beginTimelineNote=(time:number,anchor:DOMRect)=>{
   if(locked)return;actions.playback({type:'pause'});actions.playback({type:'seek',time});
@@ -145,7 +135,6 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    if(!proMode)actions.pointMarker(false);
    return;
   }
-  // A sketch belongs to the frame it was started on, wherever the playhead is now.
   const id=randomUuid(),at=note.start??sketch.startedAt??getTime();
   const nextSketch=note.sketch?.items.length?note.sketch:undefined;
   const point=sketchAnchorBounds(nextSketch,state.document.settings);
@@ -176,7 +165,6 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
   },select:marker.selectMarker,setSelected:marker.setSelected,
   open:(id,anchor,mode='pin')=>{
    if(displayMarkers.some(item=>item.id===id&&item.intent?.kind==='pro-edit')){marker.showMarker(id,anchor,'pin');return;}
-   // A click opens the marker where it stands, growing out of the clicked mark's plate.
    if(mode==='pin'){marker.keepMarker();if(marker.markerEditor?.pinned===false)marker.setMarkerEditor(undefined);
     if(locked)return;actions.playback({type:'pause'});setQuick({...quickEditAnchor(id,anchor),n:++quickCount.current});}
    else if(!expanded&&!pending)marker.showMarker(id,anchor,'hover');
@@ -197,7 +185,6 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
  </>;
  return {savePending,prepareArchive,hasPendingMarker:()=>Boolean(pending||sketch.dirty||sketch.editingMarker||marker.hasActiveGesture()||marker.markerCreation),hasMarkerDraft:()=>Boolean(pending||quick||expanded||sketch.editingMarker||sketch.dirty||marker.markerEditor),retryTarget:notes.retryTarget,closeMarkerEditor:()=>{marker.closeMarkerEditor();setExpanded(undefined);setPending(undefined);setQuick(undefined);sketch.reset('pick');},overlays,aiMarkers,data,marker,markerDrag:marker.drag,markerBusy:marker.moving||Boolean(marker.markerCreation),creationColor:marker.creationColor,adding:marker.addingMarker,
   editMarker,openManager:showNotes,openExport,open:exportOpen,sketch,submitSketch,cancelSketch,
-  // Deselecting never pauses playback.
   clearSelection:()=>{if(selection.current.length)writeSelection([]);},expanded,setExpanded,dockRequest,pending,cancelPending,beginNote,upcoming:{number:nextNumber(),color:marker.creationColor},types:data.types,setType,createNote,focusRequest,focusInput,
   access};
 }

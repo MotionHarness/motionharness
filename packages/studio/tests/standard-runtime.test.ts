@@ -34,7 +34,6 @@ it('opens the template page under the runtime base and takes audio only from the
   const tracks=[{src:base+'assets/a.mp3'}];
   preview.callbacks.declared(tracks);preview.callbacks.declared([]);
   await expect(pending).resolves.toBe(tracks);await expect(runtime.audioSources('1')).resolves.toBe(tracks);
-  // A generation without a connected runtime reports a bounded failure.
   const missing=expect(runtime.audioSources('2')).rejects.toThrow('did not report its audio');
   await vi.advanceTimersByTimeAsync(1000);await missing;
 });
@@ -50,14 +49,12 @@ it('mounts Standard Studio on a browser session with only the isolated runtime t
   mounted.push(studio);
   const preview=mocks.sandboxed.mock.calls[0][0];
   expect(preview.targets.at(-1)).toEqual({time:0,epoch:0,revision:0});
-  // Export and project-file entries are absent rather than failing later.
   expect(document.querySelector('[data-telemetry-id="toolbar.export"]')).toBeNull();
   expect(document.querySelector('[data-telemetry-id="project.export-editable"]')).toBeNull();
   preview.callbacks.declared([]);
   preview.callbacks.presented({id:1,time:0,epoch:0,revision:0,buildId:'b',generation:'1'});
   const main=document.querySelector('main')!;
   expect([main.dataset.previewCurrent,main.dataset.previewRevision,main.dataset.previewTime]).toEqual(['true','0','0']);
-  // A document edit through the kernel asks the same runtime for the new revision; undo returns.
   await session.request('rename',{title:'Edited',expectedRevision:0,expectedBuildId:'b'});
   await vi.waitFor(()=>expect(preview.targets.at(-1)).toMatchObject({revision:1}));
   expect(main.dataset.previewCurrent).toBe('false');
@@ -66,7 +63,6 @@ it('mounts Standard Studio on a browser session with only the isolated runtime t
   await session.request('undo',{expectedRevision:1,expectedBuildId:'b'});
   await vi.waitFor(()=>expect(preview.targets.at(-1)).toMatchObject({revision:2}));
   expect(session.getSnapshot().state!.document).not.toHaveProperty('title');
-  // The embedding host keeps its session after Studio is disposed.
   studio.dispose();mounted.splice(0);
   expect(preview.element.isConnected).toBe(false);
   expect(session.getSnapshot().connection).not.toBe('closed');
@@ -88,7 +84,6 @@ it('keeps the completed frame visible while a buffered sandbox prepares the next
     const second = mocks.sandboxed.mock.calls[1][0];
     expect(first.element.style.opacity).toBe('1');
     expect(second.element.style.opacity).toBe('0');
-    // A seek supersedes the preparing target; its old receipt must not swap buffers.
     preview.invalidate(1);
     preview.setTarget({time: 2, epoch: 1, revision: 0});
     second.callbacks.presented(receipt(1));
@@ -101,8 +96,6 @@ it('keeps the completed frame visible while a buffered sandbox prepares the next
     expect(mocks.sandboxed).toHaveBeenCalledTimes(2);
     expect(first.targets.at(-1)).toEqual({time: 3, epoch: 1, revision: 0});
     expect(second.element.style.opacity).toBe('1');
-    // Playback can advance faster than rendering. Finish this frame, then
-    // prepare the latest pending time in the other buffer without starving presentation.
     preview.setTarget({time: 3.5, epoch: 1, revision: 0});
     preview.setTarget({time: 4, epoch: 1, revision: 0});
     expect(first.targets).toHaveLength(2);
@@ -130,7 +123,6 @@ it('the host can omit Checkpoints, the Agent, marker screenshots and product act
       urls:{storageKey:'template',asset:reference=>`https://assets.invalid/${reference.$asset}`,exportArtifact:()=>{throw new Error('No exports');}},
       topbarActions:full?()=>createElement('button',null,'软件更新'):undefined});
     mounted.push(studio);
-    // Session edits keep the history panel populated.
     await session.request('rename',{title:'Edited',expectedRevision:0,expectedBuildId:'b'});
     await vi.waitFor(()=>expect(document.querySelector('[data-telemetry-id="dock.history"]')).not.toBeNull());
     (document.querySelector('[data-telemetry-id="dock.history"]') as HTMLButtonElement).click();
@@ -151,15 +143,11 @@ it('the host can omit Checkpoints, the Agent, marker screenshots and product act
 
   const {calls}=await open(false);
   expect(document.querySelector('[role="banner"] [role="note"]')?.textContent).toMatch(/^(修改保存在本浏览器，仅用于预览|Changes stay in this browser for preview only)$/);
-  // Checkpoint creation and restore, the Agent row, notes and markers, export and host extensions are absent.
   for(const id of ['toolbar.export','dock.notes','checkpoint.label','components.history.project-history-panel.button.002','components.history.project-history-panel.button.001','markers.compose','markers.point']) expect(has(id),id).toBe(false);
   expect(document.querySelector('.studio-agent-row')).toBeNull();
   expect(button('软件更新')).toBe(false);
-  // Undo, and seeking the session's edit history, stay.
   expect(has('toolbar.undo')).toBe(true);
-  // The marker shortcut cannot start an AI marker.
   document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'m',bubbles:true}));
   expect(document.querySelector('.studio-pointing-guide')).toBeNull();
-  // Nothing asked the host for an unsupported feature.
   expect(calls.filter(path=>/^(checkpoints|agent-sync|preview\/capture|assets)\b/.test(path))).toEqual([]);
 });

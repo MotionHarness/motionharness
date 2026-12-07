@@ -8,7 +8,6 @@ import { isolatedPnpmEnvironment, parsePnpmJson, pnpmCommand, run } from "./pnpm
 const workspace = fileURLToPath(new URL("..", import.meta.url));
 const sdkRoot = join(workspace, "products/sdk");
 
-/** Install the exact SDK tarball in an isolated consumer, without Core/Kit/Host. */
 export async function runSdkPackageSmoke() {
   const temporary = await mkdtemp(join(tmpdir(), "mh-sdk-package-"));
   try {
@@ -49,8 +48,6 @@ export async function runSdkPackageSmoke() {
     const tsconfig=JSON.parse(await readFile(join(consumer,'tsconfig.json'),'utf8'));tsconfig.include.push('three.tsx');
     await writeFile(join(consumer,'tsconfig.json'),JSON.stringify(tsconfig));
     await run(process.execPath,[join(consumer,'node_modules/typescript/bin/tsc'),'-p','tsconfig.json'],{cwd:consumer,env:environment,timeoutMs:60_000});
-    // Match the CLI's transient compiler and avoid Node's cached package paths
-    // from the pre-install resolution probe above.
     const threeResult=await run(process.execPath,['--input-type=module','-e',`import {buildCompositionPlatform} from ${JSON.stringify(new URL('../packages/builder/dist/composition-platform.js',import.meta.url).href)}; console.log(JSON.stringify(await buildCompositionPlatform({projectRoot:${JSON.stringify(consumer)},directory:${JSON.stringify(join(temporary,'three-platform'))}})));`],{cwd:consumer,env:environment,capture:true,timeoutMs:60_000});
     const three=JSON.parse(threeResult.stdout);
     for(const specifier of ['@motionharness/sdk/three','@react-three/fiber','three'])assert(three.imports[specifier],`Missing ${specifier}: ${JSON.stringify(three.imports)}`);

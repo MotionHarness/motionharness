@@ -92,7 +92,6 @@ test('optional OFX permission failure preserves every old bundle file while upgr
   const manifest=JSON.parse(await readFile(join(options.configRoot,'native-install.json'),'utf8'));assert(manifest.files.some(file=>file.path===join(installed,'old-support')));assert.equal((await nativeStatus(options.configRoot)).menusInstalled,true);
 });
 
-
 test('a missing protected OFX parent does not prevent required menu installation', {skip:process.platform!=='darwin'||process.getuid?.()===0},async t=>{
   const f=await fixture(t),root=join(f.root,'missing-system-parent'),component=join(root,'component'),resources=join(component,'resources');
   await mkdir(join(resources,'HotionHarness.ofx.bundle/Contents/MacOS'),{recursive:true});
@@ -196,7 +195,6 @@ test('app upgrade removes owned bare helper and old packages can fall back to a 
   assert(reverted.removed.includes(f.executable)); assert(reverted.removed.includes(f.plist));
   assert.equal(JSON.parse(await readFile(join(f.root, 'entry.json'), 'utf8')).statusExecutable, f.bare);
   assert.equal((await nativeStatus(f.options.configRoot)).statusHelper, 'installed');
-  // Pre-app manifests do not contain an active executable field.
   const record = join(f.options.configRoot, 'native-install.json'), legacy = JSON.parse(await readFile(record, 'utf8'));
   delete legacy.statusExecutable; await writeFile(record, JSON.stringify(legacy));
   assert.equal((await nativeStatus(f.options.configRoot)).menusInstalled, true);
@@ -310,7 +308,6 @@ test('CLI launcher survives native package moves and connection repair preserves
   const after = JSON.parse(await readFile(recordPath, 'utf8'));
   assert.deepEqual(after.files.filter(file => unchanged.some(old => old.path === file.path)), unchanged);
   assert.equal((await nativeStatus(f.options.configRoot)).menusInstalled, true);
-  // The repaired ownership record remains suitable for later upgrades/uninstall.
   await installNative({ ...f.options, cliPath: '/upgraded/platform/bin/mh' });
   await writeFile(configPath, (await readFile(configPath, 'utf8')) + ' ');
   await assert.rejects(repairNativeConnection(f.options), { code: 'INSTALL_CONFLICT' });

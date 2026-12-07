@@ -1,4 +1,3 @@
-//! The instance's remap is evaluated before ordinary parameter tracks.
 use crate::{animation, number, object, string, uuid};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -94,7 +93,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
     }
     validate(&remap)?;
     document["instances"][id]["timeRemap"] = remap;
-    // Older readers reject v2, rather than silently dropping the remap.
     upgrade_version(document);
     Ok(())
 }
@@ -125,7 +123,6 @@ pub struct Interval {
     pub end: f64,
 }
 
-/// Split at every curve extremum, including overshooting Bezier handles.
 fn knots(instance: &Value, low: f64, high: f64) -> Result<Vec<f64>> {
     let mut result = vec![low, high];
     if let Some(remap) = instance.get("timeRemap") {
@@ -157,7 +154,6 @@ fn bounds(instance: &Value, range: Interval) -> Result<Interval> {
         min = min.min(value);
         max = max.max(value);
     }
-    // A boundary can start a step which hides the preceding segment's limit.
     if let Some(remap) = instance.get("timeRemap") {
         for pair in remap["keyframes"].as_array().unwrap().windows(2) {
             let (a, b) = (number(&pair[0]["time"])?, number(&pair[1]["time"])?);
@@ -250,7 +246,6 @@ fn merge(mut ranges: Vec<Projection>) -> Vec<Projection> {
     }
     result
 }
-/// Evaluate the one-sided limit of the segment containing `middle`.
 fn segment_value(instance: &Value, middle: f64, time: f64) -> Result<f64> {
     let keys = instance["timeRemap"]["keyframes"]
         .as_array()
@@ -370,8 +365,6 @@ type ProjectionKey = (u64, u64, bool, bool);
 fn projection_key(range: Projection) -> ProjectionKey {
     (range.start.to_bits(), range.end.to_bits(), range.start_open, range.end_open)
 }
-/// A listing/batch owns this cache for one immutable document. Reuse common
-/// ancestor calculations, including open boundaries, without retaining edits.
 #[derive(Default)]
 pub(crate) struct ProjectionCache {
     bounds: HashMap<(*const Value, u64, u64), Interval>,
@@ -440,8 +433,6 @@ pub(crate) fn path_with_owners<'a>(document: &'a Value, id: &str, owners: &std::
     Ok(result)
 }
 
-/// All project intervals corresponding to a content interval. Point intervals
-/// return every occurrence, and held content returns a duration, not one guess.
 pub fn project_intervals(
     document: &Value,
     schema: &Value,
@@ -468,7 +459,6 @@ pub fn project_intervals_window(
         clip,
     )
 }
-/// A single request owns this index; nothing is retained between kernel calls.
 pub fn project_intervals_batch(document: &Value, schema: &Value, requests: &Value) -> Result<Value> {
     let requests = requests.as_array().context("Expected projection requests")?;
     if requests.is_empty() {
@@ -484,7 +474,6 @@ pub fn project_intervals_batch(document: &Value, schema: &Value, requests: &Valu
             request["inputSpace"].as_bool().unwrap_or(false), !request["includeInactive"].as_bool().unwrap_or(false), &mut cache)?))
     }).collect::<Result<Vec<_>>>().map(Value::Array)
 }
-/// Keep half-open source loop boundaries through every inverse mapping.
 pub fn project_projection(
     document: &Value,
     schema: &Value,
@@ -628,7 +617,6 @@ pub fn input_domain(document: &Value, schema: &Value, id: &str) -> Result<Option
     Ok(None)
 }
 
-/// The clock before this instance's remap, including every ancestor map.
 pub fn input_time(document: &Value, schema: &Value, id: &str, project: f64) -> Result<f64> {
     let chain = path(document, schema, id)?;
     let mut time = project;
@@ -671,7 +659,6 @@ pub fn request_time(
         _ => bail!("timeSpace must be project or local"),
     }
 }
-/// Native channels never reserve or shadow an authored parameter name.
 pub fn edit_key(
     document: &mut Value,
     schema: &Value,
@@ -769,8 +756,6 @@ pub fn edit_key(
     Ok(())
 }
 
-/// A derived child parameter cannot represent two different owner values at
-/// one content time. Check the actual curve segments, not the sampling grid.
 pub fn injective(instance: &Value, range: Interval) -> Result<bool> {
     if instance.get("timeRemap").is_none() {
         return Ok(true);
@@ -798,8 +783,6 @@ pub fn injective(instance: &Value, range: Interval) -> Result<bool> {
     Ok(true)
 }
 
-/// Project instants at every ancestor curve knot/extremum and active boundary.
-/// Between these points the composed content clock is monotone.
 pub fn project_breaks(document: &Value, schema: &Value, id: &str) -> Result<Vec<f64>> {
     let owners = crate::commands::owners(document, schema)?;
     let mut ids = vec![id.to_owned()];
@@ -874,7 +857,6 @@ pub fn input_domain_between(
             points.extend([point.next_down(), point, point.next_up()]);
         }
     }
-    // Include the one-sided limits at a request boundary as well.
     if start < end {
         points.extend([start.next_up(), end.next_down()]);
     }
@@ -894,8 +876,6 @@ pub fn content_bounds(instance: &Value, range: Interval) -> Result<Interval> {
     bounds(instance, range)
 }
 
-/// Stretch a containing window and its input clock together, leaving content
-/// keys and child clocks untouched. Fades stay explicit clip-edge seconds.
 pub fn stretch(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
     let id = crate::string_field(request, "instanceId")?;
     crate::retime::require_timing_editable(document, schema, id)?;
@@ -948,8 +928,6 @@ pub fn stretch(document: &mut Value, schema: &Value, request: &Value) -> Result<
     if root {
         let duration = number(&document["settings"]["duration"])? * factor;
         crate::commands::edit_settings(document, &json!({"duration":duration}))?;
-        // Root placement lives in project seconds, so it follows the same
-        // dilation as the project window. Its content offset stays unchanged.
         document["instances"][id]["timing"]["start"] =
             json!(number(&instance["timing"]["start"])? * factor);
         if let Some(duration) = instance["timing"].get("duration") {
@@ -963,8 +941,6 @@ pub fn stretch(document: &mut Value, schema: &Value, request: &Value) -> Result<
     edit(document, schema, &json!({"instanceId":id,"remap":remap}))
 }
 
-/// Move one clip's window to an explicit time; content keys and remap stay intact.
-/// Project placement tests actual projected edges, including reversed parents.
 pub fn place_clip(document: &Value, schema: &Value, request: &Value) -> Result<Value> {
     let id = crate::string_field(request, "instanceId")?;
     let instance = document["instances"].get(id).context("Unknown instance")?;

@@ -2,8 +2,6 @@ import { createContext, useContext, useEffect, type ReactNode, type RefObject } 
 
 export interface StudioScope { root: RefObject<HTMLElement | null> }
 const Context = createContext<StudioScope | null>(null);
-// Confirming an input or temporarily disabling it can leave focus on body.
-// Keep keyboard ownership until the user interacts outside that Studio.
 const keyboardOwners = new WeakMap<Document, { roots: Set<HTMLElement>; active: HTMLElement | null }>();
 function registerKeyboardOwner(root: HTMLElement) {
   const document = root.ownerDocument;
@@ -17,8 +15,6 @@ function registerKeyboardOwner(root: HTMLElement) {
     if (event.type === 'focusin' && event.target === document.body) return;
     registered.active = event.composedPath().find((node): node is HTMLElement => registered.roots.has(node as HTMLElement)) ?? null;
   };
-  // One pair of listeners per mounted provider also handles nested/sibling roots:
-  // each resolves the same innermost registered owner from the event path.
   registered.roots.add(root);
   document.addEventListener('pointerdown', interaction, true);
   document.addEventListener('focusin', interaction, true);
@@ -36,8 +32,6 @@ export function StudioScopeProvider({ children, root }: StudioScope & { children
     const element = root.current;
     if (!element) return;
     const releaseKeyboard = registerKeyboardOwner(element);
-    // Cancel browser zoom before controls/portals can stop propagation. Keep
-    // delivering the event so the monitor and timeline own their local zoom.
     const wheel = (event: WheelEvent) => { if (event.ctrlKey || event.metaKey) event.preventDefault(); };
     const pinch = (event: Event) => event.preventDefault();
     const options = { capture: true, passive: false };

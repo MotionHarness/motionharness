@@ -37,7 +37,6 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();projects.splice(0).forEach(p=>p.dispose());keyframeClipboard.clear();vi.restoreAllMocks();vi.unstubAllGlobals();for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as any)[name];});
 async function setup(){
  const f=fixture(),ref=createRef<StudioHandle>(),view=render(<Studio ref={ref} project={f.project}/>);await waitFor(()=>expect(ref.current).not.toBeNull());
- // Property interactions own their tab; the workspace may open on revision notes.
  fireEvent.click(within(view.container).getByRole('button',{name:'属性 PROP'}));
  const select=()=>act(()=>ref.current!.dispatch({type:'select',keyframes:{keys:[{instanceId:f.id,parameter:'x',keyframeId:f.key.id}]}}));
  select();return {...f,ref,select,...view,ui:within(view.container)};
@@ -59,7 +58,6 @@ it('copies a selected key, clears the selection, and pastes at the moved playhea
  const ruler=f.ui.getByRole('slider',{name:'Timeline position'});fireEvent.click(ruler);expect(f.ref.current!.getContext().selection.keys).toHaveLength(0);
  fireEvent.keyDown(ruler,{key:'v',metaKey:true});await waitFor(()=>expect(f.read().document.instances[f.id].tracks.x.keyframes).toHaveLength(4));
  const pasted=f.read().document.instances[f.id].tracks.x.keyframes.find(k=>k.time===3)!;expect(pasted.value).toBe(100);expect(pasted.id).not.toBe(f.key.id);
- // Serialized project data retains the newly pasted key using existing storage semantics.
  expect(JSON.parse(JSON.stringify(f.read().document)).instances[f.id].tracks.x.keyframes.find((k:any)=>k.time===3).value).toBe(100);
 });
 
@@ -79,7 +77,6 @@ it.each(['tracks','curves'] as const)('applies context-menu ease-in-out to every
  expect(next.tracks.y.keyframes).toEqual([{...before.tracks.y.keyframes[0],easing:'ease-in-out'},before.tracks.y.keyframes[1]]);
  expect(f.ref.current!.getContext().selection.keys).toHaveLength(4);
  expect(f.ui.queryByRole('menu')).toBeNull();
- // Check the resulting interpolation on every changed segment, including after serialization.
  for(const instance of [next,JSON.parse(JSON.stringify(next))]){
   expect(evaluateInstanceNumber(instance,f.read().schema,'x',.25)).toBeCloseTo(100*evaluateEasing('ease-in-out',.25));
   expect(evaluateInstanceNumber(instance,f.read().schema,'x',1.25)).toBeCloseTo(100+100*evaluateEasing('ease-in-out',.25));

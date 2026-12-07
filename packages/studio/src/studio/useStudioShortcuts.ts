@@ -20,16 +20,12 @@ const fieldControl=`${textInput},select,[role="textbox"],[role="combobox"]`;
 const localPlaybackControl=`input:not([type="range"]),textarea,select,${contentEditable},[role="textbox"],[role="searchbox"],[role="combobox"]:not(button),[role="spinbutton"],[role="checkbox"],[role="radio"],[role="switch"],a,summary`;
 const nonTimelineSlider=(target:Element|null)=>target?.closest('[role="slider"]')&&!target.closest('[data-timeline-position]');
 
-/** Local editors and overlays get first refusal. Never hijack text undo or IME. */
 export function useStudioShortcuts(commands:StudioShortcuts){
  const scope=useStudioScope();
  const bindings=useStudioShortcutBindings();
  const current=useRef({commands,bindings});current.current={commands,bindings};
  useEffect(()=>{
-  // Use the completed pointer interaction, not the focus at release: sliders
-  // capture the pointer and menus can restore focus after they have closed.
   let pendingPointer:number|null=null, pointerPlayback=false;
-  // Track cross-boundary undo origins so Redo replays project edits before draft steps in true LIFO order.
   const undoOrigins:Array<'draft'|'project'>=[];
   const recordUndo=(origin:'draft'|'project')=>{if(undoOrigins.length>=80)undoOrigins.shift();undoOrigins.push(origin);};
   const runUnifiedRedo=(handlers:StudioShortcuts,allowProject:boolean)=>{
@@ -72,8 +68,6 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(capture&&!mouseSpace)return;
    const trigger=target?.closest(popupTrigger);
    const expanded=trigger?.getAttribute('aria-expanded');
-   // Closed triggers handle Space themselves on keydown. Claim it before that
-   // handler only after a mouse operation. Other controls get first refusal.
    if(capture!==(mouseSpace&&expanded==='false')||expanded==='true')return;
    if(target?.closest(`dialog,${keyboardOverlay},[aria-modal="true"],${localPlaybackControl}`)||root.querySelector(openKeyboardOverlay))return;
    if(target?.closest(popover)&&!(mouseSpace&&target.closest(slider)))return;
@@ -133,14 +127,7 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    }
    const field=target?.closest('[data-studio-value-draft]'),neutral=!target||target===target.ownerDocument.body;
    const draft=field?.getAttribute('data-studio-value-draft')==='editing'||neutral&&scope?.root.current?.querySelector('[data-studio-value-draft="editing"]');
-   // Losing focus during a draft/save must not turn typing or gesture keys into
-   // playback, marker creation or project history commands.
    if(neutral&&draft){if(nativeHistory)event.preventDefault();return;}
-   // History belongs to the project once a value is committed.
-   // 1) Active text fields outside the unified sketch composer keep native browser text undo/redo.
-   // 2) Active sketch drafts undo/redo in exact chronological order across strokes and notes.
-   // 3) Once a new draft is undone back to empty, a fresh non-repeat Cmd+Z falls through to global undo,
-   //    and Redo replays the exact reverse order across that boundary.
    if(nativeHistory||history){
     if(event.isComposing)return;
     const textEntry=target?.closest(`${textInput},[role="textbox"]`);
@@ -163,13 +150,10 @@ export function useStudioShortcuts(commands:StudioShortcuts){
      event.preventDefault();
      return;
     }
-    // At the empty boundary inside marking mode, ignore key-repeat so holding Cmd+Z never overshoots into project history.
     if(event.repeat&&root.querySelector('[data-studio-sketch-active],[data-sketch-panel]')){
      event.preventDefault();
      return;
     }
-    // Suppress browser undo even when project history is empty, so a previous
-    // committed input cannot come back as a new draft on the next blur.
     event.preventDefault();
     if(history&&action==='undo'&&handlers.undo){handlers.undo();recordUndo('project');}
     return;

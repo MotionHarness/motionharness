@@ -1,5 +1,3 @@
-// The JavaScript entry points and helpers shipped with the Rust host. Host algorithms,
-// HTTP servers, CDP clients and legacy CLI dispatch are deliberately excluded.
 export const runtimeFiles = new Map([
   ['build-tool.mjs', 'build-tool.mjs'],
   ['hub-build.mjs', 'hub-build.mjs'],

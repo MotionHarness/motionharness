@@ -1,4 +1,3 @@
-/** Template and version identifiers use the same eight-character public format. */
 export function isTemplateId(value: string): boolean {
   return /^[23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(value) && /[A-Za-z]/.test(value);
 }
@@ -10,12 +9,10 @@ export function parseTemplateDetail(url: URL): {templateId: string; versionId?: 
   return {templateId, versionId};
 }
 
-/** New links use the version number within a template. */
 export function templateLink(templateId: string, version?: number | string): string {
   return `/templates/t/${encodeURIComponent(templateId)}/${version ? `?version=${encodeURIComponent(String(version))}` : ''}`;
 }
 
-/** A version selector is its number within the template or its short public ID. */
 export function matchesVersion(requested: string, version: {versionId: string; versionNumber: number}): boolean {
   return requested === String(version.versionNumber) || (isTemplateId(requested) && requested === version.versionId);
 }

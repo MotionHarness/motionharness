@@ -9,11 +9,8 @@ export interface StandardAudioActions {
   cancelDelete?(id:string,revision:number):Promise<unknown>;
 }
 
-/** Selection and the shared audio edit lock belong to the workspace. */
 export function useStandardAudioEditor({state,locked,editAudio,deleteAudio,cancelDelete}:StandardAudioActions&{state:StandardState;locked:boolean}) {
   const tracks=state.document.audio as readonly StandardAudioTrack[];
-  // The edit API uses array indices, and several references may share a source.
-  // Clear selection when indices change; the shared lock is independent of it.
   const references=tracks.map(track=>({source:JSON.stringify([track.src,track.stream??0]),id:track.referenceId,value:JSON.stringify(track,Object.keys(track).sort())}));
   const snapshot=JSON.stringify(references);
   const [access,setAccess]=useState<{snapshot:string;references:typeof references;selected?:number}>(()=>({snapshot,references}));

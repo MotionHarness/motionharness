@@ -5,8 +5,6 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
-// A deterministic original, generated with the existing encoder. This is media
-// test input, not a replacement for the real Element Capture export tests.
 const output = resolve(process.argv[2] ?? 'products/cli/tests/fixtures/frame-colors.mp4');
 const bundled = await build({ entryPoints: ['packages/renderer/src/mp4-encoder.ts'], bundle: true, write: false, platform: 'browser', format: 'iife', globalName: 'FixtureEncoder' });
 const server = createServer((request, response) => {

@@ -2,13 +2,9 @@ use super::*;
 use super::super::studio::WorkVersion;
 
 impl Session {
-    /// Source preparation and view admission precede the existing bounded
-    /// execution/ack window. Waiting never holds the document mutation lock.
     pub(super) async fn control_studio(self: &Arc<Self>, input: &Value) -> Result<Value> {
         if !input.is_object() || !input["operation"].is_object() { bail!("Invalid Studio operation"); }
         let client = self.studios.lock().await.selected_client(input, super::super::studio::now())?;
-        // Pause is cancellation of the addressed view, even if new source is
-        // invalid or still preparing. Explicit work preconditions still apply.
         if input["operation"]["type"] == "playback" && input["operation"]["operation"]["type"] == "pause" {
             let mut request=input.clone();request["clientId"]=json!(client);
             let pending=self.studios.lock().await.control(&request,super::super::studio::now(),|command,view|{
@@ -26,8 +22,6 @@ impl Session {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (client, command, completion) = loop {
             if self.cancel.is_cancelled() { bail!("Session is closing"); }
-            // Keep the current active identity stable through admission. The
-            // report path checks it again when an acknowledgement arrives.
             let active_guard = self.active.read().await;
             let active = active_guard.as_ref().context("Composition is preparing")?;
             if WorkVersion::project(&active.state) != version

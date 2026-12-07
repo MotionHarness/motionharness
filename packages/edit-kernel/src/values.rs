@@ -10,7 +10,6 @@ pub const GEOMETRY_AXES: &[&str] = &[
 pub fn asset(value: &Value) -> bool {
     original(value) && value["kind"] != "file"
 }
-/// Stored originals also include annotation files, which are not authoring assets.
 pub fn original(value: &Value) -> bool {
     value.as_object().is_some_and(|o| o.len() == 3)
         && value["$asset"].as_str().is_some_and(|hash| {

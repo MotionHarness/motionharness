@@ -27,7 +27,6 @@ async function pageWithFailingLayout(t, session, requests) {
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});
   await page.addInitScript(()=>Object.defineProperty(window,'showSaveFilePicker',{value:undefined,configurable:true}));
-  // Install before the first document request so even startup writes are seen.
   await page.route('**/api/studio/audio-layout',async route=>{
     requests.count++;
     await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Layout storage unavailable'})});

@@ -135,8 +135,6 @@
   .studio-audio-fade-curve{ width: 100%; height: 48px; color: var(--studio-primary); background: var(--studio-recess); border-radius: var(--studio-radius); }
 }
 @scope ([data-studio-chrome]){
- /* The tool panel is translucent, so the toolbar has no fill; only the list below it
-    scrolls, keeping search and the view switch in reach. */
  .studio-tool-panel-body:has(>.studio-layer-tree){display:flex;flex-direction:column;overflow:hidden;padding:12.96px 0 0;}
  .studio-layer-tree{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;}
  .studio-layer-tree ul{list-style:none;margin:0;padding:0;}
@@ -228,8 +226,6 @@
  .studio-timeline-row{border-bottom:1px solid var(--studio-border);}
  .studio-timeline-row[data-selected]{background:var(--studio-segment);}
  .studio-timeline-lane{position:relative;min-height:32px;overflow:hidden;touch-action:none;}
- /* The sticky ruler owns the head. Its top 11px stay above the marker lane,
-    including when a marker and the playhead share a frame. */
  .studio-timeline-key{position:absolute;top:7px;transform:translateX(-50%);padding:0;width:14px;height:18px;border:0;background:transparent;color:var(--studio-muted);font-size:12px;cursor:ew-resize;}
  .studio-timeline-key[aria-pressed=true]{color:var(--studio-primary);}
 }
@@ -254,7 +250,6 @@
  .studio-bezier-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px;}
 }
 @scope ([data-studio-chrome]){
- /* Keep keyframes and drag overlays below the sticky ruler, including while scrolling. */
  .studio-timeline-rows{position:relative;isolation:isolate;z-index:0;}
  .studio-keyframe-marquee{position:absolute;pointer-events:none;z-index:5;border:1px solid var(--studio-primary);background:color-mix(in srgb,var(--studio-primary) 15%,transparent);}
 }
@@ -382,10 +377,6 @@
  .studio-component-catalog small{ color: var(--studio-muted); font-size: 10px; overflow-wrap: anywhere; }
 }
 
-/* Custom panels own layout and bindings; Studio owns readable input surfaces.
-   Palette declarations override template inline skins. Color swatches and other
-   non-text controls retain their own appearance; the transport readout is outside
-   this scope. Never apply editor skins to the authored scene. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-custom-control :is(input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],[type="button"],[type="submit"],[type="reset"],[type="image"]),textarea,select){
   background:var(--mh-ui-inset-fill,var(--mh-ui-field)) !important;

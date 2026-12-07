@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "../lib/utils.js";
 
-/** Groups native buttons and controls without changing their keyboard behavior. */
 function ButtonGroup({
   className,
   variant = "joined",

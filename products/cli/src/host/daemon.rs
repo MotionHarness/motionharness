@@ -29,7 +29,6 @@ pub(super) mod network;
 
 pub const PROTOCOL: u32 = 1;
 const LOCAL_NETWORK_PERMISSION_HELP: &str = "Local network permission denied for the MotionHarness daemon (127.0.0.1); an agent sandbox or a local-network policy blocks loopback, run `mh doctor`";
-// The detached child reports a bind denial separately from its human-readable startup log.
 pub const LOCAL_NETWORK_DENIED_EXIT: i32 = 77;
 
 #[derive(Debug)]
@@ -61,9 +60,6 @@ fn transport_failure(error: ureq::Transport) -> anyhow::Error {
 }
 
 fn unavailable_probe(error: ureq::Transport) -> Result<bool> {
-    // A stale registration or a daemon that is still starting can legitimately
-    // refuse/reset/time out. Permission and other configuration failures cannot
-    // be resolved by polling, and must not look like an absent daemon.
     if transport_io_error(&error).is_some_and(|error| matches!(error.kind(),
         std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionReset |
         std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::NotConnected |
@@ -87,9 +83,6 @@ fn listener_failure(error: std::io::Error, port: u16) -> anyhow::Error {
 
 fn startup_failure(directory: &Path, start_offset: u64, message: &str) -> anyhow::Error {
     let path = directory.join("daemon.log");
-    // The shared log may contain years of old starts. Read only a bounded tail
-    // from this attempt so the CLI returns the current cause without another
-    // Agent round trip to inspect the whole log.
     let excerpt = (|| -> std::io::Result<String> {
         let mut file = fs::File::open(&path)?;
         let end = file.metadata()?.len();
@@ -125,8 +118,6 @@ pub fn directory() -> Result<PathBuf> {
     Ok(state_directory()?.path)
 }
 
-/// Recent projects and pins are the person's, so they outlive a rebuilt or
-/// temporary daemon directory. An explicitly isolated daemon keeps its own list.
 fn recent_projects_file(daemon_directory: &std::path::Path) -> PathBuf {
     if std::env::var_os("MH_DAEMON_DIR").is_none() {
         if let Ok(settings) = crate::platform::settings_directory() {
@@ -136,8 +127,6 @@ fn recent_projects_file(daemon_directory: &std::path::Path) -> PathBuf {
     daemon_directory.join("projects.json")
 }
 
-/// Registration and port records are rebuilt by a new daemon, so
-/// a sandboxed process may keep them in a temporary directory.
 pub fn state_directory() -> Result<crate::platform::StateDirectory> {
     crate::platform::state_directory("daemon", "MH_DAEMON_DIR", || {
         crate::platform::user_directory("daemon", "Library/Application Support/mh/daemon")
@@ -326,12 +315,8 @@ pub fn ensure() -> Result<Descriptor> {
             ProbeResult::Unavailable => {}
         }
     }
-    // A responsive PID alone is not identity evidence. The process-lifetime
-    // flock prevents launching a second daemon even when startup is slow.
     let lifetime = lock_file_in_private_directory(&directory.join("daemon.lock"))?;
     if lifetime.try_lock_exclusive().is_ok() {
-        // The replacement may reuse the same port. Retire the dead owner's
-        // credential before polling, so startup cannot authenticate with it.
         match fs::remove_file(directory.join("daemon.json")) {
             Ok(()) => {},
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
@@ -345,8 +330,6 @@ pub fn ensure() -> Result<Descriptor> {
         let log_offset = log.metadata()?.len();
         let mut command = Command::new(std::env::current_exe()?);
         command.env_remove("MH_WINDOWS_WRAPPER_PID");
-        // The child must register where this CLI looks, even if it would
-        // judge writability differently.
         if state_directory()?.source == "fallback" { command.env("MH_DAEMON_DIR", &directory); }
         #[cfg(mh_embedded)]
         if let Ok(cache) = crate::runtime_resources::cache_directory() {
@@ -369,10 +352,6 @@ pub fn ensure() -> Result<Descriptor> {
         #[cfg(windows)]
         let mut child = {
             use std::os::windows::process::CommandExt;
-            // Terminals and agent sandboxes (Codex) run commands in a Job that
-            // kills its members on close; leave it so the daemon outlives this
-            // command. A Job that forbids breakaway rejects the flag.
-            // https://learn.microsoft.com/windows/win32/procthread/process-creation-flags
             command.creation_flags(0x01000000 | 0x08000000 | 0x00000200);
             match command.spawn() {
                 Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -553,9 +532,6 @@ async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>
     if !authorized {
         return error(StatusCode::UNAUTHORIZED, "Daemon authentication required");
     }
-    // Consume the body of authenticated control requests before acknowledging
-    // them or shutting down. An unread body can turn the response into a TCP
-    // reset on Windows, even though the requested action already ran.
     let request = if request.method() == axum::http::Method::POST
         && matches!(request.uri().path(), "/daemon/stop" | "/daemon/software-update/commit" | "/daemon/software-update/abort" | "/daemon/prepare-update") {
         let (parts, body) = request.into_parts();
@@ -689,8 +665,6 @@ pub async fn serve() -> Result<()> {
         descriptor.url.clone(),
     );
     manager.load_home_capability(&directory)?;
-    // These roots are owned exclusively by this daemon directory. A killed
-    // prior process never resumes tutorial practice or its stale static files.
     let practice=directory.join("tutorial");
     if practice.is_dir() { fs::remove_dir_all(practice).context("Clean up abandoned tutorial")?; }
     *manager.entries.get_mut() = super::project_entries::ProjectEntries::load(recent_projects_file(&directory))?;
@@ -750,8 +724,6 @@ pub async fn serve() -> Result<()> {
     tokio::select! {
         result = &mut server => result?,
         _ = cleanup_done.cancelled() => {
-            // Resources are already reaped. Incomplete headers or a client
-            // refusing to read a response must not keep the daemon alive.
             if let Ok(result) = tokio::time::timeout(Duration::from_secs(5), &mut server).await { result?; }
         }
     }
@@ -763,9 +735,6 @@ pub async fn serve() -> Result<()> {
 }
 
 fn browser_port_allowed(port: u16) -> bool {
-    // An OS can configure its ephemeral range below 10080 (including Windows).
-    // Fetch/Chromium reject these protocol ports even on loopback:
-    // https://fetch.spec.whatwg.org/#port-blocking
     port >= 1024 && !matches!(port, 1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6697 | 10080)
 }
 

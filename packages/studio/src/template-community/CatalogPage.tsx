@@ -19,7 +19,6 @@ interface CatalogQuery {
   cursor?: string;
 }
 
-// The filters live in the page URL, so a purpose or style link (from a detail page) or a reload keeps them.
 function queryFromUrl(): CatalogQuery {
   if (typeof location === 'undefined') return {q: '', styles: [], sort: 'latest', featuredOnly: false};
   const params = new URLSearchParams(location.search);
@@ -27,7 +26,6 @@ function queryFromUrl(): CatalogQuery {
   return {
     q: (params.get('q') ?? '').trim().slice(0, 200),
     projectType: projectType === 'standard' || projectType === 'pro' ? projectType : undefined,
-    // Links made before purposes existed carry ?category=…; it keeps filtering, and the next change rewrites the URL.
     purpose: isTemplatePurpose(purpose) ? purpose : legacyCategoryPurpose(params.get('category')),
     styles: [...new Set((params.get('styles') ?? '').split(',').filter(isTemplateStyle))],
     sort: sort === 'hot' || sort === 'favorites' ? sort : 'latest',
@@ -48,7 +46,6 @@ function queryToUrl(query: CatalogQuery) {
   if (url.href !== location.href) history.replaceState(history.state, '', url.pathname + url.search + url.hash);
 }
 
-/** The template catalog: this week's trending and the editors' picks, then every template by purpose, style, sort, type and search. */
 export function CatalogPage({client, afterHeading}: {client: CommunityClient; afterHeading?: ReactNode}) {
   const {t} = useCommunity();
   const [query, setQuery] = useState(queryFromUrl);
@@ -73,9 +70,7 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
   return <>
     <CommunityHeading/>
     {afterHeading}
-    {/* Wait for the initial home response so trending, picks and facet counts appear once instead of pushing the catalog down. */}
     {home.resource.kind === 'loading' ? <Loading/> : <>
-    {/* if the front page cannot load, its sections stay hidden: the catalog below reports the service state once */}
     {home.resource.kind === 'ready' && <>
       {home.resource.value.weeklyHot.length > 0 && <section className="hub-home-section" aria-labelledby="hub-weekly-hot-heading">
         <div className="hub-section-head">
@@ -147,10 +142,6 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
   </>;
 }
 
-/**
- * One row of filter chips. Ids without any template are hidden (unless selected) so the bar never leads to an empty page;
- * a service that reports no counts shows every id.
- */
 function FacetBar<Id extends string>({label, allLabel, items, counts, selected, telemetryId, onAll, onToggle}: {
   label: string; allLabel: string; items: readonly {id: Id; label: CommunityMessage}[]; counts?: Partial<Record<Id, number>>;
   selected: readonly Id[]; telemetryId: string; onAll: () => void; onToggle: (id: Id) => void;

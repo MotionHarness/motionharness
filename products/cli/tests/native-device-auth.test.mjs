@@ -120,8 +120,6 @@ test('MotionHarness login resumes without Node/project/daemon, saves private cre
   assert.equal((await f.run(['logout'])).code, 0); assert.equal(f.state.cancels, 1);
 });
 
-// The protocol deliberately waits 6 + 12 seconds, in addition to transport
-// timeouts and process startup; keep the bound above that complete budget.
 test('polling honors slow_down and backs off after a network failure', { timeout: 60000 }, async t => {
   const f = await fixture(t, ['slow_down', 'disconnect']); f.state.approved = true;
   assert.equal((await f.run(['login', '--no-wait'])).code, 0);
@@ -153,8 +151,6 @@ test('remote revocation clears the invalid credential and permissive auth files 
   f.state.malformedSessionError = false; f.state.revoked = true;
   const revoked = await f.run(['status']); assert.equal(revoked.data[0].reason, 'revoked_or_expired'); await assert.rejects(stat(saved), { code: 'ENOENT' });
   const sentinel = join(f.dir, 'sentinel'); await writeFile(sentinel, JSON.stringify({ access_token: accessToken }), { mode: 0o600 });
-  // Windows file symlinks require a system privilege; a hard link exercises the
-  // same credential alias rejection without adding that test prerequisite.
   await (process.platform === 'win32' ? link(sentinel, saved) : symlink(sentinel, saved)); assert.equal((await f.run(['status'])).code, 1); assert.equal(JSON.parse(await readFile(sentinel)).access_token, accessToken);
 });
 

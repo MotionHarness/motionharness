@@ -2,7 +2,6 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Popover,PopoverTrigger,PopoverContent} from './popover.js';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip.js';
 
-/** Shared explanatory control; interactive content retains popover semantics. */
 export function Help({ label, description, children, triggerClassName, contentClassName, telemetryId }: { label: string; description: string | readonly string[];children?:ReactNode;triggerClassName?:string;contentClassName?:string;telemetryId?:string }) {
   const paragraphs = typeof description === "string" ? [description] : description;
   if(children)return <InteractiveInfo label={label} paragraphs={paragraphs} triggerClassName={triggerClassName} contentClassName={contentClassName} telemetryId={telemetryId}>{children}</InteractiveInfo>;
@@ -17,7 +16,6 @@ export function Help({ label, description, children, triggerClassName, contentCl
   </TooltipTrigger><TooltipContent data-help-content="" className={contentClassName} showArrow={false} sideOffset={8} collisionPadding={12}><strong>{label}</strong>{paragraphs.map((paragraph,index)=><p key={index}>{paragraph}</p>)}</TooltipContent></Tooltip></TooltipProvider>;
 }
 
-/** A hover card with real controls uses a popover, not an interactive tooltip. */
 function InteractiveInfo({label,paragraphs,children,triggerClassName,contentClassName,telemetryId}:{label:string;paragraphs:readonly string[];children:ReactNode;triggerClassName?:string;contentClassName?:string;telemetryId?:string}){
  const hoverOpen=useRef(false);
  const [open,setOpen]=useState(false),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);

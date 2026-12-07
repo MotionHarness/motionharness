@@ -40,8 +40,6 @@ fn sort_track(document: &mut Value, reference: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Describe the committed net time changes without storing reporting metadata in
-/// the document. Also works for a batch containing multiple time transforms.
 pub fn retiming_summary(before: &Value, after: &Value, schema: &Value) -> Result<Value> {
     let original = list(before, schema)?;
     let updated = list(after, schema)?;
@@ -284,8 +282,6 @@ enum ListingClock<'a> {
     Linear(f64),
     Mapped { chain: Vec<&'a Value>, input: bool },
 }
-/// A listing reads one validated document. Ownership and zero-time clocks are
-/// shared by its tracks and keys; edits never retain this context.
 struct ListingPositions<'a> {
     document: &'a Value,
     owners: std::collections::HashMap<String, &'a str>,
@@ -356,8 +352,6 @@ pub fn list(document: &Value, schema: &Value) -> Result<Value> {
     super::normalize_numbers(&mut result);
     Ok(result)
 }
-/// Update remap tracks from ancestors to descendants before placing ordinary
-/// keys. A simultaneous project transform must use the resulting clock.
 fn transform_keys(
     before: &Value,
     candidate: &mut Value,
@@ -428,8 +422,6 @@ fn transform_keys(
     }
     Ok(())
 }
-/// Clipboard records refer to destination channels, not surviving source keys.
-/// Scope checks also use these records before the shared batch is applied.
 pub fn paste_targets(request: &Value) -> Result<Vec<Value>> {
     if request.get("keys").is_some() || request.get("groupIds").is_some() {
         bail!("Paste takes keyframe snapshots, not a source selection");
@@ -474,7 +466,6 @@ pub fn paste_targets(request: &Value) -> Result<Vec<Value>> {
     Ok(targets)
 }
 
-/// Recreate a cut track only after verifying its destination can be animated.
 fn ensure_paste_track(document: &mut Value, schema: &Value, target: &Value) -> Result<bool> {
     let id = string(&target["instanceId"])?;
     let instance = document["instances"]

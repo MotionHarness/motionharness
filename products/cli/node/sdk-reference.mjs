@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Inspect public declarations from the author's installed SDK without executing it.
 import { readFileSync, realpathSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
 import { createRequire } from 'node:module';
@@ -87,7 +86,6 @@ export function inspectSymbol(project, query) {
   const relatedLimit = 16, relatedDepth = 2;
   const related = new Map(), pending = new Map(), omitted = new Map();
   function collect(node, depth) {
-    // Generic payloads describe the consumed value before their containers do.
     ts.forEachChild(node, child => collect(child, depth));
     if (!ts.isTypeReferenceNode(node)) return;
     const found = checker.getSymbolAtLocation(node.typeName);
@@ -105,8 +103,6 @@ export function inspectSymbol(project, query) {
       else pending.set(referenced, { entry, declaration, depth });
     }
   }
-  // Visit return types first, then expand every direct dependency before moving
-  // to the next level. Generic containers must not crowd out their payload types.
   for (const declaration of declarations) if (declaration.type) collect(declaration.type, 0);
   for (const declaration of declarations) collect(declaration, 0);
   for (const [referenced, { entry, declaration, depth }] of pending) {

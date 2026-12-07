@@ -1,4 +1,3 @@
-//! Media tools run as standalone processes. Linux uses tools installed on PATH.
 use anyhow::{bail, Result};
 use std::{ffi::OsString, path::Path};
 
@@ -18,8 +17,6 @@ fn select(name: &str, configured: Option<OsString>, resources: Option<&Path>) ->
 pub fn executable(name: &str) -> Result<OsString> {
     if !matches!(name, "ffmpeg" | "ffprobe") { bail!("Unknown media tool: {name}"); }
     let configured = std::env::var_os(format!("MH_{}", name.to_ascii_uppercase()));
-    // Explicit replacements live outside the immutable installation cache and
-    // are not restricted to our bundled version or digest.
     if configured.is_some() { return select(name, configured, None); }
     #[cfg(all(mh_embedded, not(target_os = "linux")))]
     {

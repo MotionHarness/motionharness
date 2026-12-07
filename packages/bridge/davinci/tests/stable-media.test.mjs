@@ -21,8 +21,6 @@ test('unchanged-source updates do not report success for altered playback bytes 
       let reads = 0;
       f.host.media = async (...args) => {
         const value = await media(...args);
-        // The first read passes preflight; another controller changes ownership
-        // before the unchanged-content fast path reads the target again.
         if (++reads === 2) value.metadata['motionharness.bridge'] = JSON.stringify({ schemaVersion: 1, bindingId: 'another-binding' });
         return value;
       };
@@ -115,7 +113,6 @@ test('interrupted publication resumes the recorded target without rendering agai
   assert.equal(binding.lastReadback.path, f.bridge.store.bindingPath(binding, (await f.bridge.store.read()).artifacts[binding.artifactId]));
 });
 
-
 test('a bound original updates through copied, trimmed, retimed and effect-bearing references without scanning them', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   const initial = await f.bridge.submit('apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'initial-edited' });
@@ -132,7 +129,7 @@ test('a bound original updates through copied, trimmed, retimed and effect-beari
   f.host.timeline = () => assert.fail('updating the original must not read timelines');
   f.mh.current.contentVersion = 'edited-source';
   f.mh.onRender = async output => {
-    media.uses[0].startFrame = 300; // The user continues cutting during rendering.
+    media.uses[0].startFrame = 300;
     media.uses.push({ id: 'new-copy', track: 5, unsupported: ['unknown-effect'] });
     await writeFile(output, 'edited motion graphic');
     return { id: 'render-edited', complete: true };

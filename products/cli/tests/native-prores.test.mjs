@@ -27,8 +27,6 @@ const pixel=(image,x,y)=>[...image.data.subarray((y*image.width+x)*4,(y*image.wi
 test('native ProRes preserves alpha, sample timing and audio, and cancellation releases ownership', {timeout:240000,skip:available?false:'Requires FFmpeg 7+ and ffprobe (MH_FFMPEG / MH_FFPROBE)'}, async t=>{
  const f=await nativeFixture(t,'prores'),project=await f.project('project',source,{'tone.wav':wav()});
  const run=(...args)=>f.run(...args,'--project',project.directory);
- // Allow the same native decoder probe to be built separately when the test
- // environment's temporary-directory settings are incompatible with swiftc.
  let appleProbe=process.platform==='darwin'?process.env.MH_TEST_PRORES_APPLE_PROBE:undefined;
  if(!appleProbe&&process.platform==='darwin'&&spawnSync('xcrun',['--find','swiftc'],{stdio:'ignore'}).status===0){
   appleProbe=join(f.root,'prores-alpha');

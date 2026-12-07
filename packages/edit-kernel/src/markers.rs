@@ -1,5 +1,3 @@
-//! Authored points/intervals. Analysis belongs to the Agent; this module owns
-//! identities, source references, projection and editable annotations.
 use crate::{
     commands, number, object, string,
     time_remap::{self, Interval, Projection},
@@ -48,10 +46,6 @@ fn validate_pro_intent(intent: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Display numbers ("#7") are kernel-owned, so Studio and an Agent name the same
-/// marker. They are assigned once, in record order, and never reused: the
-/// document keeps the last issued number in `markerSequence`. Older records
-/// without a number receive one, in the same order, on the next marker edit.
 fn numbers(document: &Value) -> Result<(Vec<(String, u64)>, u64)> {
     let mut sequence = match document.get("markerSequence") { Some(value) => sequence_value(value)?, None => 0 };
     let markers = document.get("timeMarkers").map(object).transpose()?;
@@ -79,8 +73,6 @@ pub(crate) fn assign_numbers(document: &mut Value) -> Result<()> {
     Ok(())
 }
 
-/// Shared pending-request selection. Source analysis marks made by an Agent
-/// are not user tasks; legacy marks without an origin remain eligible.
 pub fn pending(document: &Value) -> Result<Vec<Value>> {
     object(document)?;
     let mut items = Vec::new();
@@ -125,7 +117,6 @@ fn restore_deletion_visibility(document: &mut Value, marker: &Value) {
     }
 }
 
-/// Showing a pending instance explicitly cancels its deletion request.
 pub(crate) fn cancel_instance_deletion(document: &mut Value, instance_id: &str) {
     if let Some(markers) = document.get_mut("timeMarkers").and_then(Value::as_object_mut) {
         markers.retain(|_,marker| !(is_deletion(marker) && marker["target"]["instanceId"] == instance_id));
@@ -155,8 +146,6 @@ fn target_shape(target: &Value) -> Result<()> {
     if object(target)?.keys().any(|key| !fields.contains(&key.as_str())) { bail!("Unknown marker target field"); }
     Ok(())
 }
-/// Resolve saved IDs without guessing from names. Missing targets remain valid
-/// annotations so a structural edit cannot discard the user's instructions.
 fn target_context(document: &Value, schema: &Value, target: &Value) -> Result<Value> {
     target_shape(target)?;
     let component_id;
@@ -202,8 +191,6 @@ fn target_context(document: &Value, schema: &Value, target: &Value) -> Result<Va
     Ok(result)
 }
 fn request_version(marker: &Value) -> Value { marker.get("requestVersion").cloned().unwrap_or(json!(0)) }
-/// Links a pulled review comment to its cloud record so pulls stay idempotent
-/// and pushes can report the result. The time, anchor and notes stay ordinary fields.
 fn cloud_source(cloud: &Value) -> Result<()> {
     let fields = object(cloud).context("Marker cloud source must be an object")?;
     if fields.keys().any(|key| !["commentId", "buildNumber"].contains(&key.as_str())) { bail!("Marker cloud source has commentId and buildNumber only"); }
@@ -327,7 +314,6 @@ fn color(value: &str) -> Result<String> {
     }
     Ok(value.to_ascii_lowercase())
 }
-/// Resolve presentation defaults without migrating or mutating saved annotations.
 fn annotations(
     document: &Value,
 ) -> Result<(
@@ -514,7 +500,6 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
     }
     Ok(())
 }
-/// Retain edits across updates. Replacing/deleting a set always names its IDs.
 pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides: bool) -> Result<()> {
     let operation = crate::string_field(request, "operation")?;
     let (markers, mut types) = annotations(document)?;
@@ -532,7 +517,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
         let completions = request["completions"].as_array().filter(|items| !items.is_empty()).context("Specify marker IDs and request versions to complete")?;
         let mut seen = std::collections::HashSet::new();
         let mut removals = Vec::with_capacity(completions.len());
-        // Check every item before applying any completion or automatic removal.
         for completion in completions {
             let id = string(&completion["id"])?;
             if !seen.insert(id) { bail!("Duplicate completion ID: {id}"); }
@@ -550,7 +534,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
         for (completion, remove) in completions.iter().zip(removals) {
             let id = string(&completion["id"])?;
             let marker = &mut document["timeMarkers"][id];
-            // A retry of the same completion cannot change a retained result into a deletion.
             if marker.get("completion").is_some() { continue; }
             if remove {
                 document["timeMarkers"].as_object_mut().unwrap().shift_remove(id);
@@ -611,7 +594,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
                     crate::library::resolve_reference(document, schema, asset)
                         .map_err(|error| anyhow::anyhow!("Marker source.asset: {error}"))?;
             }
-            // Explicit null removes optional fields; absent fields retain user edits.
             for name in ["end", "origin", "lineageId", "source", "notes", "attachments", "screenshot", "color", "target", "anchor", "sketch", "completion", "intent", "cloud"] {
                 if marker.get(name).is_some_and(Value::is_null) {
                     marker.as_object_mut().unwrap().shift_remove(name);
@@ -641,9 +623,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
                     .unwrap_or(DEFAULT_COLOR),
             )?;
             marker["color"] = json!(chosen);
-            // The host already supplies the actor for history. New Agent
-            // annotations inherit it without requiring special author input;
-            // Studio edits adopt an Agent annotation only when data changes.
             if update.get("origin").is_none() {
                 if previous.is_none() && request["origin"] == "agent" {
                     marker["origin"] = json!("agent");

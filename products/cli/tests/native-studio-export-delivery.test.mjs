@@ -38,7 +38,6 @@ for (const mode of ['Standard', 'Pro']) test(`${mode} Studio downloads after pic
     const page = await browser.newPage({ locale: 'zh-CN', acceptDownloads: true, viewport: { width: 1440, height: 1000 } });
     await page.addInitScript(() => {
       const probe = window.__mhDeliveryProbe = { calls: 0, denyPicker: true, failAfterStart: false, faults: 0, blockReads: false, acceptedId: null };
-      // Use a real browser file handle without automating the OS dialog.
       window.showSaveFilePicker = async ({ suggestedName }) => {
         probe.calls++;
         if (probe.denyPicker) throw new DOMException('Failed to create or truncate file', 'AbortError');

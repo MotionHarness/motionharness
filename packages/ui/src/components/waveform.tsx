@@ -4,8 +4,6 @@ import {useUiTheme} from '../provider.js';
 export type WaveformReader=(start:number,end:number,columns:number)=>Float32Array;
 const pitch=2;
 
-/** Both timelines draw the same source-normalized envelope. The normalizer is
- * source-wide, never the current viewport or the clip's edited volume. */
 export function waveformEnvelope(peaks:Float32Array,height:number,sourcePeak:number,actualAmplitude=false,gain=1){
  const middle=height/2,scale=Math.max(0,middle-2)/(actualAmplitude?1:Math.max(sourcePeak,.02));
  return Array.from({length:peaks.length/2},(_,index)=>[
@@ -13,8 +11,6 @@ export function waveformEnvelope(peaks:Float32Array,height:number,sourcePeak:num
  ] as const);
 }
 
-/** A shared, viewport-sized canvas. Playback time is deliberately absent from
- * its inputs; resizing or recolouring reuses the same sampled envelope. */
 export const WaveformCanvas=memo(function WaveformCanvas({reader,start,pixelsPerSecond,width,sourcePeak,actualAmplitude=false,gain=1,...attributes}:Omit<CanvasHTMLAttributes<HTMLCanvasElement>,'width'|'height'> & {
  reader?:WaveformReader;start:number;pixelsPerSecond:number;width:number;sourcePeak:number;actualAmplitude?:boolean;gain?:number;
 }){

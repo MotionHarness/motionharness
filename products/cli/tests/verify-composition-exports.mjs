@@ -79,8 +79,6 @@ try {
   const checkpoint = (await run(["checkpoint", 'create', 'Before export', "--project", project])).checkpoint.id;
   browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
   page = await browser.newPage({ viewport: { width: 1440, height: 1050 } }); page.setDefaultTimeout(30000);
-  // Headless Chrome cannot accept a native picker. Supply the selected handle
-  // from its real origin-private filesystem and verify the actual streamed file.
   await page.addInitScript(() => {
     window.__mhSelectedExportFiles = [];
     window.showSaveFilePicker = async ({ suggestedName }) => {
@@ -174,7 +172,6 @@ try {
         const frames = [];
         for (const time of positions) {
           if (time > 0) {
-            // seeked can precede presentation; sample the target decoded frame.
             const presented = new Promise((resolve, reject) => {
               const timer = setTimeout(() => reject(new Error('Decoded video frame was not presented')), 5000);
               video.requestVideoFrameCallback((_, metadata) => { clearTimeout(timer); presentedTime = metadata.mediaTime; resolve(); });
@@ -194,8 +191,6 @@ try {
       assert(frame.pixels.every(pixel => pixel[3] === 255), 'decoded samples must be real opaque video pixels');
       assert(Math.abs(frame.pixels[1][0] - Math.round(frame.time / 3 * 255)) < 8, JSON.stringify(frame));
       assert(Math.abs(frame.pixels[2][0] - Math.round(frame.time / 3 * 255)) < 8, JSON.stringify(frame));
-      // The fixture video is already lossy. Check the rendered source against
-      // MotionHarness time, then measure the additional MP4 loss against that actual frame.
       const referencePath = join(root, `reference-${fps}-${frame.time}.png`);
       const receipt = await run(["render", referencePath, "--json", JSON.stringify({ start: frame.time }), "--project", project]);
       assert.equal(receipt.saved, true);
@@ -214,9 +209,6 @@ try {
   report.steps.push('actual 3-second MP4 exports produced 90 and 180 frames at 30/60 FPS; decoded video matched same-time PNG references and 2D/GPU pixels matched MotionHarness time at the beginning, middle and end');
   report.steps.push('opening export settings did not invoke the picker; each export streamed the exact artifact bytes into a real selected filesystem handle');
   report.steps.push('Studio preview stopped; UI and API edits, material changes and Checkpoint/restore were blocked; Esc did not dismiss the export lock');
-  // Every CLI PNG owns a fresh browser. Exercise nonzero looped-video times
-  // repeatedly: a cold, previously backgrounded worker must publish its sought
-  // texture, rather than capture the initial video frame with current canvases.
   for (let index = 0; index < 24; index++) {
     const time = [1.5, 2.9, .5][index % 3], path = join(root, `cold-video-${index}.png`);
     const receipt = await run(["render", path, "--json", JSON.stringify({ start: time }), "--project", project]);
@@ -234,8 +226,6 @@ try {
   assert.equal((await state()).export.phase, 'cancelled');
   await run(["param", "set", instanceId, 'clip', "--value", JSON.stringify(clip), "--project", project]);
   report.steps.push('cancellation terminated the owned export browser before unlocking and parameter editing resumed');
-  // Use an independently imported original. The source movie is also retained
-  // in source/Checkpoint objects and can be imported again by a pending build.
   const unavailableClip = (await run(["asset", "import", resolve('products/cli/tests/fixtures/video-original.mp4'), "--project", project])).reference;
   await run(["param", "set", instanceId, 'clip', "--value", JSON.stringify(unavailableClip), "--project", project]);
   await waitFor(async () => await page.locator('main').getAttribute('data-preview-current') === 'true' && Number(await page.locator('main').getAttribute('data-document-revision')) === (await state()).document.revision, 'independent original displayed before removing it');

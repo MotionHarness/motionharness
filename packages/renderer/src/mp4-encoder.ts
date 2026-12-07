@@ -28,7 +28,6 @@ export type MhMp4Encoder = {
   audio?: Awaited<ReturnType<typeof createAacExport>>;
 };
 
-/** Both capture transports encode the same quality profile into an MP4. */
 export async function createMhMp4Encoder(
   canvas: HTMLCanvasElement,
   options: {

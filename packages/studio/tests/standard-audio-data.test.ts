@@ -35,7 +35,6 @@ it('evicts cached peaks under the byte budget and retries failed reads',async()=
  expect((await retry.peaks({src:'retry.wav'})).duration).toBe(1);retry.dispose();
 });
 
-
 it('reuses content-fingerprinted media across configuration builds but invalidates changed originals',async()=>{
  setup();const decode=vi.fn(async()=>buffer()),metadata=vi.fn(async()=>1),cache=createStandardAudioCache({decode,metadata});
  const first={src:'http://localhost/session/build/1/assets/hit-A1B2C3D4.wav'};

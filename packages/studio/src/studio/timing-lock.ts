@@ -1,12 +1,8 @@
 import type {CompositionSchema} from '@motionharness/sdk';
 import {compositionInstanceNames,compositionInstanceOwners,type CompositionDocument} from '@motionharness/core/composition';
 
-/** An untranslated message and its values, for the caller's `text()`. */
 export interface TimingLock {message:string;values:string[]}
 
-/** Why a layer's time range cannot be dragged, in words a creator can act on.
- * Call only for a range the timeline reports as not editable. A sound bound to
- * a video is explained through that video, since it plays on the video's clock. */
 export function timingLockReason(document:CompositionDocument,schema:CompositionSchema,id:string):TimingLock{
  const names=compositionInstanceNames(document,schema),name=(at:string)=>names.get(at)??at;
  if(id===document.cameraInstanceId)return {message:'摄影机使用工程时间，不能在时间线上拖动。',values:[]};

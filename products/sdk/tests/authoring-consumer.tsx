@@ -35,9 +35,9 @@ const drawing = <><Video asset={clip} loop /><Canvas width={100} height={100} dr
   <Canvas mode="webgl2" width={100} height={100} draw={({ context }) => { context.clear(context.COLOR_BUFFER_BIT); }} /></>;
 void drawing;
 discoverComposition(defineComposition({ id: "test", component: Poster, width: 1280, height: 720, fps: 30, duration: 3 }));
-// @ts-expect-error ordinary JSX requires the component's actual props
+// @ts-expect-error
 const invalid = <Title text={123} size={10} />;
-// @ts-expect-error instance initialization is checked against the child contract
+// @ts-expect-error
 field.component({ label: "Title", component: Title, initialProps: { size: "large" } });
 void invalid;
 const Choice = defineComponent({ id: 'choice', parameters: {
@@ -45,12 +45,12 @@ const Choice = defineComponent({ id: 'choice', parameters: {
 }, component({ direction }) { const checked: 'left' | 'right' = direction; return <span>{checked}</span>; } });
 void Choice;
 field.select({ label: 'Direction', options: [{ label: 'Left', value: 'left' }],
-  // @ts-expect-error defaults must belong to the declared option values
+  // @ts-expect-error
   default: 'missing',
 });
 
 const Bounded = defineComponent({ id: 'bounded', parameters: { lower: field.number({ label: 'Lower', default: 0 }), upper: field.number({ label: 'Upper', default: 10 }) },
-  // @ts-expect-error validate was removed; migrate by deleting this declaration
+  // @ts-expect-error
   validate: () => [], component({ lower, upper }) { return <span>{lower}–{upper}</span>; },
 });
 void Bounded;
@@ -73,7 +73,7 @@ const Tilt=defineComponent({id:'tilt',parameters:{x:field.number({label:'X',defa
 const DataChart=defineComponent({id:'chart',parameters:{rows:field.table({label:'Rows',identity:'name',columns:{name:field.text({label:'Name',default:''}),amount:field.number({label:'Amount',default:0})},initialRows:[{name:'A',amount:10}]})},component({rows}){
   const total:number=rows.reduce((sum,row)=>sum+row.values.amount,0);
   const amounts:number[]=rows.map(row=>row.values.amount);
-  // @ts-expect-error table columns live inside values, not on the row wrapper
+  // @ts-expect-error
   rows[0].amount;
   void amounts;
   return <div>{total}</div>;
@@ -108,13 +108,12 @@ const pass:GpuGraphPass={id:'copy',fragmentShader:`#version 300 es
 precision highp float;in vec2 vUV;uniform sampler2D source;out vec4 color;
 void main(){color=texture(source,vUV);}`,textures:{source:{input:'source'}}};
 const managedGpu=<GpuCanvas width={100} height={100} inputs={{source:{current:textureInput}}} graph={{passes:[pass],output:{pass:'copy'}}}/>;void managedGpu;
-// Invalid contracts should be rejected before a project is launched.
-// @ts-expect-error numeric bounds do not belong to text fields
+// @ts-expect-error
 field.text({label:'Text',default:'x',min:0});
-// @ts-expect-error effect-specific parameter names are checked
+// @ts-expect-error
 createEffect({type:'blur',params:{brightness:1}},'invalid');
 const invalidCommand:import('@motionharness/sdk').ComponentCommand = {
-  // @ts-expect-error project settings are outside a component's scope
+  // @ts-expect-error
   type:'settings',
 };
 void invalidCommand;
@@ -122,51 +121,50 @@ const boundRef = {current:null as HTMLDivElement|null};
 const ordinaryProps = <Layer ref={boundRef} value={{x:1}} style={{color:'red'}} aria-label="Layer" data-example="yes"/>;
 void ordinaryProps;
 const motionLayer = <Layer value={{x:20,rotation:10}} bindings="parameters" offset={{x:2,rotation:3}} />;
-// @ts-expect-error offsets use parent pixels and degrees, not grouped percentage geometry
+// @ts-expect-error
 const percentageOffset = <Layer value={geometryValue({unit:'composition-percent'})} binding="placement" offset={{rotation:3}} />;
 void [motionLayer,percentageOffset];
 const geometryLayer=<Layer value={geometryValue({unit:'composition-percent'})} binding="placement" />;
-// @ts-expect-error grouped geometry cannot use numeric-parameter bindings
+// @ts-expect-error
 const invalidGeometryBinding=<Layer value={geometryValue()} bindings="parameters" />;
 void [geometryLayer,invalidGeometryBinding];
 const rawPixels:import('@motionharness/sdk').TextureOptions={source:'bitmap'};
 const styledPixels:import('@motionharness/sdk').TextureOptions={source:'dom',region:{x:0,y:0,width:20,height:10}};
-// @ts-expect-error raw pixels have no CSS crop/resize/exclusion semantics
+// @ts-expect-error
 const invalidPixels:import('@motionharness/sdk').TextureOptions={source:'bitmap',width:20};
 void [rawPixels,styledPixels,invalidPixels];
 
-// Effect declarations and persisted instances retain the same discriminant.
 const typedBlur = createEffect({type:'blur',params:{radius:4}},'blur');
 const radius:number = typedBlur.params.radius;
-// @ts-expect-error a blur does not acquire another effect's parameters after creation
+// @ts-expect-error
 typedBlur.params.mode = 'screen';
-// @ts-expect-error blend-mode has enabled, not an intensity control
+// @ts-expect-error
 createEffect({type:'blend-mode',intensity:1},'blend');
 const blend = createEffect({type:'blend-mode',params:{mode:'screen'}},'blend');
-// @ts-expect-error persisted blend-mode has no intensity either
+// @ts-expect-error
 blend.intensity = .5;
-// @ts-expect-error blend-mode cannot animate a nonexistent intensity
+// @ts-expect-error
 blend.tracks = {intensity:{keyframes:[{id:'a',time:0,value:0,easing:'linear'}]}};
-// @ts-expect-error boolean tracks cannot carry interpolated numeric values
+// @ts-expect-error
 typedBlur.tracks = {enabled:{keyframes:[{id:'a',time:0,value:.5,easing:'linear'}]}};
-// @ts-expect-error radius tracks are numeric
+// @ts-expect-error
 typedBlur.tracks = {radius:{keyframes:[{id:'a',time:0,value:'4',easing:'linear'}]}};
-// @ts-expect-error select track values must be one of the declared blend modes
+// @ts-expect-error
 blend.tracks = {mode:{keyframes:[{id:'a',time:0,value:'invalid',easing:'linear'}]}};
 const textureEffect = createEffect({type:'texture-overlay'},'texture');
-// @ts-expect-error managed assets are not keyframeable
+// @ts-expect-error
 textureEffect.tracks = {asset:{keyframes:[{id:'a',time:0,value:null,easing:'linear'}]}};
 void radius;
 
-// @ts-expect-error texture effects accept managed images, not videos
+// @ts-expect-error
 createEffect({type:'texture-overlay',params:{asset:videoAsset}},'invalid-video-texture');
-// @ts-expect-error frame effects accept managed images, not fonts
+// @ts-expect-error
 createEffect({type:'frame',params:{asset:{$asset:'a'.repeat(64),kind:'font',name:'font.woff2'}}},'invalid-font-frame');
 
 const ImageEffectAuthor=defineComponent({id:'image-effect-author',parameters:{image:field.asset({label:'Image',accept:'image',default:{$asset:'a'.repeat(64),kind:'image',name:'image.png'}})},component({image}){const fx=createEffect({type:'texture-overlay',params:{asset:image}},'image');return <EffectStack effects={[fx]} width={40} height={20}/>;}});
-// @ts-expect-error a single-kind image field cannot default to video
+// @ts-expect-error
 field.asset({label:'Image',accept:'image',default:videoAsset});
-// @ts-expect-error a mixed image/video field still cannot default to font
+// @ts-expect-error
 field.asset({label:'Media',accept:['image','video'],default:{$asset:'a'.repeat(64),kind:'font',name:'font.woff2'}});
 void ImageEffectAuthor;
 
@@ -175,22 +173,21 @@ void MixedEffectAuthor;
 
 const moveKey:import('@motionharness/sdk').TimeRemapRetimeAction={operation:'move',keyframeId:'point',time:1};
 const moveBoundary:import('@motionharness/sdk').TimeRemapRetimeAction={operation:'move',boundary:'start',time:1};
-// @ts-expect-error a move requires exactly one target
+// @ts-expect-error
 const missingMoveTarget:import('@motionharness/sdk').TimeRemapRetimeAction={operation:'move',time:1};
-// @ts-expect-error a key and boundary are mutually exclusive
+// @ts-expect-error
 const ambiguousMoveTarget:import('@motionharness/sdk').TimeRemapRetimeAction={operation:'move',keyframeId:'point',boundary:'end',time:1};
 
-// Multi-key commands stay explicit; persistent keyframe grouping is not public API.
 import type {ComponentCommand, CopiedKeyframe, EffectInstance} from '@motionharness/sdk';
 const selectedKeys=[{instanceId:'node',parameter:'x',keyframeId:'key'}];
 const multiMove:ComponentCommand={type:'keyframes/selection',operation:'move',keys:selectedKeys,delta:1};void multiMove;
-// @ts-expect-error Keyframe grouping commands were removed.
+// @ts-expect-error
 const groupedMove:ComponentCommand={type:'keyframes/selection',operation:'group',keys:selectedKeys};void groupedMove;
-// @ts-expect-error A selection must identify keys explicitly.
+// @ts-expect-error
 const groupTarget:ComponentCommand={type:'keyframes/selection',operation:'move',groupIds:['pose'],delta:1};void groupTarget;
-// @ts-expect-error Copied keys carry no persistent association.
+// @ts-expect-error
 const groupedSnapshot:CopiedKeyframe={instanceId:'node',parameter:'x',offset:0,value:1,easing:'linear',groupId:'pose'};void groupedSnapshot;
-// @ts-expect-error Effect keys carry no persistent association.
+// @ts-expect-error
 const groupedEffect:NonNullable<NonNullable<EffectInstance<'blur'>['tracks']>['radius']>={keyframes:[{id:'key',time:0,value:1,easing:'linear',groupId:'pose'}]};void groupedEffect;
-// @ts-expect-error A batch edit requires explicit key references.
+// @ts-expect-error
 const missingKeyTargets:ComponentCommand={type:'keyframes/selection',operation:'move',delta:1};void missingKeyTargets;

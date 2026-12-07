@@ -1,9 +1,6 @@
 import {useLayoutEffect,useRef,type RefObject} from 'react';
 import {createNetworkBall,type NetworkBall,type NetworkBallPhase} from '@motionharness/ui/network-ball';
 
-/** The shared loading ball. In the opening curtain it centres on the full viewport and
- * folds into To Agent's caret; inside the monitor it centres on the clear area and folds
- * into the warning glyph on failure. */
 export function OpeningBall({phase,notice,opening=false,firstFrame=false,centered=false,onSettled}:{
  phase:NetworkBallPhase;notice?:RefObject<HTMLDivElement|null>;opening?:boolean;firstFrame?:boolean;centered?:boolean;onSettled?:()=>void;
 }){

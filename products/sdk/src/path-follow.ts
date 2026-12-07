@@ -2,8 +2,6 @@ import { useMemo } from 'react';
 import type { Point } from './path.js';
 export interface PathSample extends Point { angle: number }
 export interface PathSampler { readonly length: number; sample(progress:number):PathSample }
-/** Uses the same SVG geometry engine as preview/export. No node is attached to
- * the DOM and no layout/frame clock is read. Suitable for Runtime output callbacks. */
 export function createPathSampler(d:string):PathSampler {
  if(typeof d!=='string')throw new Error('Expected SVG path data');
  if(typeof document==='undefined')throw new Error('SVG path sampling requires the browser Runtime');
@@ -26,14 +24,12 @@ export function createPathSampler(d:string):PathSampler {
   const delta=Math.min(length,Math.max(length*1e-4,1e-6)),before=at(Math.max(0,distance-delta)),after=at(Math.min(length,distance+delta));
   const left=Math.hypot(p.x-before.x,p.y-before.y),right=Math.hypot(after.x-p.x,after.y-p.y);
   let dx=after.x-before.x,dy=after.y-before.y;
-  // Do not derive a direction across a disconnected subpath jump.
   if(left>right*4&&left>delta*4){dx=after.x-p.x;dy=after.y-p.y;}
   else if(right>left*4&&right>delta*4){dx=p.x-before.x;dy=p.y-before.y;}
   if(dx===0&&dy===0){dx=after.x-p.x;dy=after.y-p.y;if(dx===0&&dy===0){dx=p.x-before.x;dy=p.y-before.y;}}
   return {...p,angle:Math.atan2(dy,dx)*180/Math.PI};
  }});
 }
-/** Reuse an immutable sampler while path data is unchanged. */
 export function usePath(d:string):PathSampler {return useMemo(()=>createPathSampler(d),[d]);}
 export function followPath(path:PathSampler,progress:number,options:{orientToPath?:boolean;rotation?:number;rotationOffset?:number;offset?:Point}={}):Point&{rotation:number}{
  const {orientToPath=false,rotation=0,rotationOffset=0,offset={x:0,y:0}}=options;

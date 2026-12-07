@@ -15,7 +15,6 @@ SPEC = importlib.util.spec_from_file_location('resolve_rpc', Path(__file__).pare
 rpc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(rpc)
 
-
 class Media:
     def __init__(self, path):
         self.path, self.metadata = path, {}
@@ -32,7 +31,6 @@ class Media:
     def GetName(self): return self.properties['Clip Name']
     def GetThirdPartyMetadata(self): return self.metadata
     def SetThirdPartyMetadata(self, values): self.metadata.update(values); return True
-
 
 class Item:
     def __init__(self, media, speed=100): self.media, self.speed = media, speed
@@ -55,7 +53,6 @@ class Item:
     def GetClipEnabled(self): return True
     def GetMarkers(self): return {3: {'name': 'Keep marker'}}
 
-
 class Pool:
     def __init__(self, media): self.media, self.relinks = media, 0
     def GetRootFolder(self): return self
@@ -65,11 +62,9 @@ class Pool:
         assert clips == [self.media]
         self.relinks += 1
         self.media.path = os.path.join(directory, os.path.basename(self.media.path))
-        # Host re-detection must never replace the existing cut's interpretation.
         self.media.properties['Alpha mode'] = 'Premultiplied'
         self.media.properties['Clip Name'] = 'render.mov'
         return True
-
 
 class Timeline:
     def __init__(self, items): self.items = items
@@ -83,7 +78,6 @@ class Timeline:
     def GetStartFrame(self): return 100
     def GetNodeGraph(self): return None
 
-
 class Project:
     def __init__(self, media): self.pool = Pool(media)
     def GetUniqueId(self): return 'project'
@@ -93,7 +87,6 @@ class Project:
     def IsRenderingInProgress(self): return False
     def GetSettings(self): return {'perfProxyMediaMode': '0', 'perfOptimisedMediaOn': '0', 'perfRenderCacheMode': 'none'}
 
-
 class Resolve:
     def __init__(self, project): self.project = project; self.version = [21, 1, 0, 14, '']
     def GetProjectManager(self): return self
@@ -102,7 +95,6 @@ class Resolve:
     def GetVersion(self): return self.version
     def GetVersionString(self): return '.'.join(map(str, self.version[:4]))
     def GetProductName(self): return 'DaVinci Resolve Studio'
-
 
 class HostDiagnosticsTests(unittest.TestCase):
     def test_diagnostics_report_versions_without_a_compatibility_gate(self):
@@ -134,7 +126,6 @@ class HostDiagnosticsTests(unittest.TestCase):
                     response = json.loads(output.getvalue())
                     self.assertFalse(response['ok'])
                     self.assertEqual(response['error'], {'code': 'RESOLVE_ADAPTER_ERROR', 'message': 'Native scripting call failed'})
-
 
 class AdapterTests(unittest.TestCase):
     def setUp(self):
@@ -275,8 +266,6 @@ class AdapterTests(unittest.TestCase):
              patch.object(rpc, 'otio_evidence', return_value={'hash': 'full-otio', 'reasons': [], 'clipCount': 2}), \
              patch.object(rpc, 'otio_item_reasons', return_value={}), \
              patch.object(rpc, 'grade_evidence', return_value={}) as grades:
-            # The intrinsic item has no ordinary MPI handle; its verified entry
-            # supplies the same media identity as the ordinary item.
             intrinsic.GetFusionCompCount = lambda: 1
             rpc.scan_current_timeline(timeline, self.resolve, grade_media_id='media')
         self.assertEqual(grades.call_args.args[2], [target, intrinsic])

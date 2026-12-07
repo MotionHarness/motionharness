@@ -28,8 +28,6 @@ function covers(window: RowWindow, view: Viewport, total: number) {
     Boolean(window.retained?.some(range => range.start <= view.top && range.end >= bottom));
 }
 
-/** Preserve every logical row and its scroll space; only nearby rows need DOM.
- * Pointer capture and keyboard focus keep their owning row mounted. */
 export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: ReadonlySet<string> | undefined, labelsOnly: boolean) {
   const element = useRef<HTMLDivElement>(null);
   const [window, setWindow] = useState(fullWindow);
@@ -47,8 +45,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
   const refresh = useRef<() => void>(undefined);
   const revealRow = useRef<(start: number, end: number,nearest?:boolean) => boolean>(undefined);
   const scrollPosition = useRef<number>(undefined);
-  // Only committed windows describe DOM that the native scroller can expose.
-  // A pending transition must never count as prepared content.
   useLayoutEffect(() => {
     committed.current = { window, total: offsets.at(-1) ?? 0 };
     if (pending.current === window) pending.current = undefined;
@@ -59,8 +55,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
     for(let parent=node.parentElement;parent;parent=parent.parentElement){
       if(/auto|scroll/.test(getComputedStyle(parent).overflowY)){scroller=parent;break;}
     }
-    // Hiding the tracks for the graph can collapse their shared outer scroller
-    // to zero. Remember live positions instead of reading after DOM is hidden.
     if(scrollPosition.current!==undefined)scroller.scrollTop=scrollPosition.current;
     scrollPosition.current=scroller.scrollTop;
     const readViewport=()=>{
@@ -87,8 +81,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
       const after = Math.min(total, bottom + (direction > 0 ? reserve : view.height * .5));
       const covered = covers(current, view, total);
       const prepared = pending.current ?? current;
-      // Native scrolling may acknowledge an earlier wheel while a newer one
-      // is in flight. Keep both destinations until the latest is confirmed.
       if (wheelTarget && current.height === view.height && covered) return;
       if (current.height === view.height && covered && prepared.height === view.height && prepared.start <= before && prepared.end >= after) {
         if (scrolling && prepared.retained) {
@@ -101,14 +93,10 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
       const next = bufferedWindow(view, total, direction, distance);
       if (!scrolling) { pending.current = next; setWindow(next); return; }
       if (view.height && !covered) {
-        // A scrollbar jump can skip every prefetched row. Fill the visible
-        // destination before yielding; prepare the larger buffer afterwards.
         const pad = Math.max(defaults.layer, view.height * .5);
         pending.current = undefined;
         flushSync(() => setWindow({ start: Math.max(0, view.top - pad), end: Math.min(total, bottom + pad), height: view.height }));
       }
-      // Keep the existing rows usable while preparing the next buffer. Newer
-      // scroll destinations supersede queued work through the same state slot.
       pending.current = next;
       startTransition(() => setWindow(next));
     };
@@ -132,8 +120,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
       scroller.scrollTop = Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight));
       scrollPosition.current=scroller.scrollTop;
       sample = undefined; wheelTarget = undefined; pending.current = undefined;
-      // Prepare the destination from logical offsets even when its row has no
-      // DOM yet. A later native scroll event only acknowledges this position.
       fill(false);
       return true;
     };
@@ -159,9 +145,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
       const pad = Math.max(defaults.layer, view.height * .5);
       const retained = [view.top, ...(previous ? [previous.top] : [])].map(top => ({ start: Math.max(0, top - pad), end: Math.min(total, top + view.height + pad) }));
       pending.current = undefined;
-      // Wheel scrolling can be composited before the scroll event reaches JS.
-      // Prepare its destination during dispatch and retain the current screen
-      // until scrolling confirms where the browser actually moved.
       flushSync(() => setWindow({ start: Math.max(0, destination.top - pad), end: Math.min(total, destination.top + view.height + pad), height: view.height, retained }));
       const next = { ...bufferedWindow(destination, total, Math.sign(delta), Math.abs(delta) * 2), retained };
       pending.current = next;
@@ -173,7 +156,6 @@ export function useVirtualTimelineRows(rows: readonly TimelineRow[], retime: Rea
   }, []);
   useLayoutEffect(() => { refresh.current?.(); }, [offsets]);
   const indexes = useMemo(() => {
-    // Zero-height surfaces (including hidden panes) retain their complete model.
     const visible = new Set<number>();
     const include = (start: number, end: number) => {
       const first = window.height ? Math.max(0, upperBound(offsets, start) - 1) : 0;

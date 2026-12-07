@@ -17,8 +17,6 @@ function once(operation: () => void | Promise<void>): () => Promise<void> {
   let pending: Promise<void> | undefined;
   return () => pending ??= Promise.resolve().then(operation);
 }
-/** Bind the existing surface to task lifetime. Method binding prevents accidental
- * callback reassignment, but DOES NOT freeze closures, HMR modules or resources. */
 export function createElementCaptureScene(surface: MhExportSurfaceAdapter, options: { logicalWidth: number; logicalHeight: number; audio?:CompositionAudio; release?(): void | Promise<void> }): ElementCaptureScene {
   const fit = surface.fit.bind(surface), renderFrame = surface.renderFrame.bind(surface), releaseSurface = surface.dispose?.bind(surface);
   const captureViewport = surface.captureViewport?.bind(surface), pulseCapture = surface.pulseCapture.bind(surface), renderTile = surface.renderTile.bind(surface), commitTile = surface.commitTile.bind(surface);
@@ -60,8 +58,6 @@ function checkedRequest(request: RenderRequest): RenderRequest {
 let activeJob: symbol | undefined;
 const claimedScenes = new WeakSet<SceneSession>();
 
-/** Current implementation adapter. Capture/layout/marker/encoding algorithms
- * stay in exportMhDomVideo; this layer owns user actions and task state. */
 export function createElementCaptureRenderer(options: { preview?: { maxWidth: number; maxHeight: number } } = {}): Renderer<ElementCaptureScene> {
   const previewOptions = options.preview ? Object.freeze({ ...options.preview }) : undefined;
   if (previewOptions && ![previewOptions.maxWidth, previewOptions.maxHeight].every(value => Number.isSafeInteger(value) && value > 0 && value <= 1024)) throw new Error("Invalid preview dimensions");
@@ -81,8 +77,6 @@ export function createElementCaptureRenderer(options: { preview?: { maxWidth: nu
     const request = checkedRequest(input);
     const logicalWidth = scene.logicalWidth, logicalHeight = scene.logicalHeight;
     if (![logicalWidth, logicalHeight].every(value => Number.isFinite(value) && value > 0)) throw renderError("invalid_scene_dimensions", "Scene logical dimensions must be positive");
-    // Finish every synchronous input read/bind before accepting ownership.
-    // A throwing host getter must not leave an unreturnable task reservation.
     const prepareFrame = scene.prepareFrame.bind(scene), dispose = scene.dispose.bind(scene);
     if (activeJob) throw renderError("renderer_busy", "Only one Element Capture job may own this runtime page at a time");
     if (claimedScenes.has(scene)) throw renderError("scene_already_used", "Create a fresh Scene session for each task");
@@ -94,8 +88,6 @@ export function createElementCaptureRenderer(options: { preview?: { maxWidth: nu
         const supported = capabilities();
         if (!supported.available || !supported.outputs.some(output => output.format === request.format)) throw renderError("renderer_unavailable", "This browser does not support the requested capture output");
         const surface = scene.surface;
-        // A second reference to the same physical surface is not a code or asset
-        // snapshot. Products must eventually supply their immutable Scene lease.
         const adapter: MhExportSurfaceAdapter = {
           get element() { return surface.element; },
           fit: layout => surface.fit(layout),

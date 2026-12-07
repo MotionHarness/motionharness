@@ -2,7 +2,6 @@ import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import {instanceTree,type InstanceNode} from './instance-tree.js';
 
-/** A selected ancestor owns the operation; descendants must not be edited twice. */
 export function selectedInstanceTargets(document:CompositionDocument,schema:CompositionSchema,ids:readonly string[]) {
  const selected=new Set(ids),targets:InstanceNode[]=[];
  const visit=(node:InstanceNode)=>{if(selected.has(node.id)){targets.push(node);return;}node.children.forEach(visit);};

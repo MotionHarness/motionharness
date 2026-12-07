@@ -1,6 +1,5 @@
 import type {ComponentProps,ReactNode} from 'react';
 
-/** Nothing here yet: a framed mark, a title, then any hint and action. */
 export function EmptyState({icon,title,description,action,framed='dashed',children,...props}:Omit<ComponentProps<'div'>,'title'>&{
  icon?:ReactNode;title:ReactNode;description?:ReactNode;action?:ReactNode;framed?:'dashed'|'none';
 }){

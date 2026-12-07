@@ -1,11 +1,4 @@
-/**
- * Message protocol between Studio (parent page) and the sandboxed template
- * runtime pages (`studio/runtime.html`, `studio/control.html`). Both sides
- * import this module; every inbound message is untrusted and must pass a
- * reader below before use. See docs/design/template-studio.md §9.3.
- */
 export const WORK_RUNTIME_PROTOCOL = 'mh-studio-runtime-v1';
-/** Studio accepts the current and the previous protocol version (§6). */
 export const WORK_RUNTIME_PROTOCOLS: readonly string[] = [WORK_RUNTIME_PROTOCOL];
 
 export interface WorkRuntimeIdentity {
@@ -42,7 +35,6 @@ export function text(value: unknown, what: string, max: number = limits.message)
   if (typeof value !== 'string' || value.length > max) fail(what);
   return value as string;
 }
-/** Truncating reader for display-only strings such as error messages. */
 export function message(value: unknown): string {
   return typeof value === 'string' ? value.slice(0, limits.message) : 'Template runtime error';
 }
@@ -64,7 +56,6 @@ export function identityParams(identity: WorkRuntimeIdentity, role?: WorkRuntime
   if (role) params.set('role', role);
   return params;
 }
-/** Runtime side: read the identity the parent put in the page URL. */
 export function readIdentityParams(params: URLSearchParams, buildId: string): WorkRuntimeIdentity & { role: WorkRuntimeRole } {
   const get = (name: string) => { const value = params.get(name); if (!value || value.length > limits.identity) fail('identity'); return value!; };
   const identity = { protocol: get('protocol'), session: get('session'), versionId: get('versionId'), manifestSha256: get('manifestSha256'), buildId: get('buildId') };
@@ -82,8 +73,6 @@ export function envelope(identity: WorkRuntimeIdentity, data: Record<string, unk
   return { ...data, ...identity };
 }
 
-// --- Displayed frames -------------------------------------------------------
-
 export interface RuntimeReceipt { buildId: string; generation: string; revision: number; time: number; draft: boolean; requestId?: number }
 export function readReceipt(value: unknown): RuntimeReceipt {
   const data = record(value, 'receipt');
@@ -94,18 +83,13 @@ export function readReceipt(value: unknown): RuntimeReceipt {
   };
 }
 
-// --- Scene mirror -----------------------------------------------------------
-
-/** Order matches WorkSceneStyle. */
 export const mirrorStyleKeys = ['transform', 'rotate', 'scale', 'translate', 'perspective', 'zoom', 'opacity', 'visibility', 'display'] as const;
 export type MirrorStyle = Record<(typeof mirrorStyleKeys)[number], string>;
 export interface MirrorNode {
   id: number;
-  /** 0 for the document element. Parents precede their children. */
   parent: number;
   tag: string;
   attributes: [string, string][];
-  /** Client rect in the runtime's (logical) viewport coordinates. */
   rect: [number, number, number, number];
   style: MirrorStyle;
   layout: { width: number; height: number; offsetWidth: number; offsetHeight: number; rendered: boolean };
@@ -114,11 +98,9 @@ export interface MirrorPayload { nodes: MirrorNode[] }
 
 const tagPattern = /^[a-z][a-z0-9-]{0,63}$/;
 const attributePattern = /^[a-z][a-z0-9_.:-]{0,127}$/;
-/** Attributes the mirror keeps. Everything that could load, run or style content is dropped. */
 export function mirroredAttribute(name: string): boolean {
   return attributePattern.test(name) && (name.startsWith('data-') || name === 'hidden' || name === 'inert' || name === 'id' || name === 'class' || name === 'aria-label' || name === 'aria-hidden' || name === 'role');
 }
-/** Tags that would be active in a document are mirrored as `div`. */
 const inertTags = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'style', 'meta', 'base', 'template', 'form', 'audio', 'video', 'source', 'track', 'portal', 'slot', 'noscript', 'svg', 'math', 'image', 'html', 'body', 'head', 'title']);
 export function mirroredTag(tag: string): string { return inertTags.has(tag) ? 'div' : tag; }
 
@@ -155,8 +137,6 @@ export function readMirror(value: unknown): MirrorPayload {
   return { nodes };
 }
 
-// --- Relayed input ------------------------------------------------------------
-
 export const relayedEventTypes = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'dblclick', 'contextmenu', 'wheel', 'gesturestart', 'gesturechange', 'gestureend', 'keydown', 'keyup'] as const;
 export type RelayedEventType = (typeof relayedEventTypes)[number];
 const numberFields = ['detail', 'button', 'buttons', 'pointerId', 'pressure', 'deltaX', 'deltaY', 'deltaZ', 'deltaMode', 'clientX', 'clientY', 'scale', 'rotation'] as const;
@@ -191,9 +171,6 @@ export function readHits(value: unknown): RelayedHits | undefined {
   return { plain: chain(data.plain), revealed: chain(data.revealed) };
 }
 
-// --- Author calls -------------------------------------------------------------
-
-/** Author operations are re-validated by the edit kernel; this only bounds their size. */
 export function readOperations(value: unknown): unknown[] {
   if (!Array.isArray(value) || value.length > limits.operations) fail('operations');
   let bytes: number;

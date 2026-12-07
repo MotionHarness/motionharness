@@ -18,7 +18,6 @@ it('gives every scanned UI error a Chinese translation',()=>{
   const english=sample(text);
   if(localizeMessage(english,'zh-CN')===english&&!missing.has(text))missing.set(text,`${file}:${line}`);
  }
- // Add the Chinese source to packages/core/src/i18n/host-errors.ts, or explain an exception in the scope file.
  expect([...missing].map(([text,at])=>`${at}  ${text}`)).toEqual([]);
 });
 

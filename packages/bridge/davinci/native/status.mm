@@ -51,12 +51,9 @@ NSString* conciseMessage(id value) {
   return message;
 }
 
-// Keep the passive window compact for short progress messages, but measure
-// wrapped errors instead of clipping the recovery instructions after three lines.
 CGFloat passiveMessageHeight(NSString* message) {
   NSMutableParagraphStyle* paragraph = [NSMutableParagraphStyle new];
   paragraph.lineBreakMode = NSLineBreakByWordWrapping;
-  // Leave room for NSTextField cell insets when measuring the 276pt label.
   NSRect bounds = [message boundingRectWithSize:NSMakeSize(272, CGFLOAT_MAX)
     options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
     attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightMedium],
@@ -71,8 +68,6 @@ NSString* passiveStatusHint(BOOL finished, BOOL failed) {
   return bridgeText(@"可继续使用达芬奇。关闭窗口不会取消任务。");
 }
 
-// This protocol opens a review window only. Its random instance ID coalesces
-// windows and must never become evidence for a selected media identity.
 NSDictionary* selectionReviewError(NSDictionary* config, NSString* action, NSDictionary* request) {
   if (!request[@"captureSelection"] && !request[@"entryWindowId"]) return nil;
   if (![config[@"ofxSelectionReviewProtocol"] isEqual:@1])
@@ -100,8 +95,6 @@ NSDictionary* decodeResponse(NSData* data) {
   return @{};
 }
 
-// A successfully read task can itself be failed. Preserve its phase and ID;
-// only request/transport errors are converted into a command failure envelope.
 id responseOperationError(NSDictionary* response) {
   NSDictionary* payload = unwrap(response);
   id outerError = response[@"error"], payloadError = payload[@"error"];
@@ -138,8 +131,6 @@ NSDictionary* runCommand(NSDictionary* config, NSString* action, NSDictionary* r
   NSError* error = nil;
   if (![task launchAndReturnError:&error])
     return failure(@"PROCESS_START_FAILED", bridgeText(@"无法启动 MotionHarness，请修复组件安装。"));
-  // A timeout never reports a mutation as safely failed. The task may already
-  // have been accepted; the next action must inspect the existing task state.
   BOOL timedOut = NO;
   const int descriptors[] = {outputPipe.fileHandleForReading.fileDescriptor, errorPipe.fileHandleForReading.fileDescriptor};
   for (int descriptor : descriptors) fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK);
@@ -187,14 +178,11 @@ NSDictionary* runCommand(NSDictionary* config, NSString* action, NSDictionary* r
   if (rawError == NSNull.null) rawError = nil;
   if (task.terminationStatus != 0 || rawError || (response[@"ok"] && ![response[@"ok"] boolValue])) {
     NSDictionary* errorData = asDictionary(rawError);
-    // The public CLI also emits a flat errorResult on nonzero exit.
     if (!rawError && task.terminationStatus != 0 && asString(response[@"code"]).length) errorData = response;
     NSString* message = conciseMessage([rawError isKindOfClass:NSString.class] ? rawError : errorData[@"message"] ?: response[@"message"]);
     NSString* code = asString(errorData[@"code"] ?: response[@"code"]);
     NSMutableDictionary* result = [failure(code.length ? code : @"REQUEST_FAILED", message.length ? message : bridgeText(@"操作没有完成。请运行桥接诊断查看详情。")) mutableCopy];
     NSMutableDictionary* normalizedError = [result[@"error"] mutableCopy];
-    // Preserve typed refusal metadata for narrowly scoped recovery decisions;
-    // no stage is invented for transport errors or unstructured diagnostics.
     if (asString(errorData[@"stage"]).length) normalizedError[@"stage"] = errorData[@"stage"];
     id retryable = errorData[@"retryable"];
     if (retryable && CFGetTypeID((__bridge CFTypeRef)retryable) == CFBooleanGetTypeID()) normalizedError[@"retryable"] = retryable;
@@ -204,7 +192,7 @@ NSDictionary* runCommand(NSDictionary* config, NSString* action, NSDictionary* r
   if (!response.count) return failure(@"INVALID_RESPONSE", bridgeText(@"未收到有效状态。请运行桥接诊断查看详情。"));
   return response;
 }
-}  // namespace
+}
 
 @interface QuietPanel : NSPanel
 @property(nonatomic) BOOL acceptsInteraction;
@@ -296,8 +284,6 @@ NSDictionary* runCommand(NSDictionary* config, NSString* action, NSDictionary* r
   NSRect oldFrame = self.panel.frame;
   NSRect frame = [self.panel frameRectForContentRect:NSMakeRect(0, 0, 356, contentHeight)];
   frame.origin = NSMakePoint(oldFrame.origin.x, NSMaxY(oldFrame) - frame.size.height);
-  // Grow downward from the same top edge; keep instructions on screen without
-  // activating the panel or changing the user's focused Resolve window.
   if (self.panel.screen) frame.origin.y = MAX(frame.origin.y, NSMinY(self.panel.screen.visibleFrame));
   [self.panel setFrame:frame display:YES];
 }
@@ -329,8 +315,6 @@ NSDictionary* runCommand(NSDictionary* config, NSString* action, NSDictionary* r
 }
 
 - (void)invoke:(NSString*)action request:(NSDictionary*)request {
-  // Recovery can synchronously inspect and restore several native checkpoints.
-  // Match the public CLI deadline without blocking the window's main thread.
   const NSInteger timeout = !self.headless && [action isEqualToString:@"recover"] ? MAX(self.timeoutMs, 915000) : self.timeoutMs;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     @autoreleasepool {
@@ -512,8 +496,6 @@ int main(int argc, char** argv) {
       [NSDistributedNotificationCenter.defaultCenter postNotificationName:revealNotification object:identity userInfo:nil deliverImmediately:YES];
       printResponse(@{@"ok":@YES,@"duplicate":@YES}); close(lock); return 0;
     }
-    // Keep the lock until process exit, including while a closed panel monitors
-    // its accepted task. A later click reveals the same window instead of a second task.
     StatusController* controller = ([action isEqualToString:@"manage"] || ([action isEqualToString:@"legacy"] && [asString(request[@"action"]) isEqualToString:@"more"])) ? [ManagementController new] : [StatusController new];
     controller.config = config;
     controller.request = request;

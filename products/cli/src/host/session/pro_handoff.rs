@@ -1,8 +1,6 @@
 use super::*;
 
 impl Session {
-    /// Publishing a result only links a verified, prepared Pro project. It never
-    /// converts source or manufactures editing contracts on the Agent's behalf.
     pub(super) async fn prepare_pro_handoff(self: &Arc<Self>, input: &Value) -> Result<Value> {
         let handoff = &input["handoff"];
         let directory = PathBuf::from(domain::string(&handoff["project"])?);

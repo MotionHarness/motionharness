@@ -33,7 +33,7 @@ test('agent command grammar, automatic sessions, JSON transports and package rou
   await access(join(directory,'node_modules/@motionharness/sdk/dist/host.js'));
   assert.equal((await run(['status'])).running,false);
   assert.equal((await f.run('daemon','status')).running,false);
-  const first=await run(['inspect','--view','full']); // No open prerequisite.
+  const first=await run(['inspect','--view','full']);
   const opened=await run(['open','--local-only']);assert.equal(opened.event,'project-opened');assert.equal(opened.url,undefined);assert.equal(opened.urls.length,1);assert.match(opened.urls[0],/^http:\/\/127\.0\.0\.1:/);
   assert.equal((await run(['open'])).sessionId,opened.sessionId);
   assert.deepEqual((await run(['studio','sessions'])).sessions,[],'MH_NO_BROWSER suppresses automatic browser opening');

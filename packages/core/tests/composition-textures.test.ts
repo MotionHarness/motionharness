@@ -1,5 +1,5 @@
-import type {CanvasFrameContext} from "@motionharness/sdk";
 // @vitest-environment jsdom
+import type {CanvasFrameContext} from "@motionharness/sdk";
 import {afterEach,expect,it,vi} from 'vitest';import {createCompositionFrameScope} from '../src/composition/frames.js';
 afterEach(()=>{vi.restoreAllMocks();document.body.innerHTML='';});
 function fixture(){vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation((()=>({reset(){},scale(){},clearRect(){},drawImage(){}})) as any);const root=document.createElement('div'),a=document.createElement('canvas'),b=document.createElement('canvas');root.append(a,b);document.body.append(root);const frames=createCompositionFrameScope();frames.bindRoot!(root,{time:0,token:{}});return {root,a,b,frames};}

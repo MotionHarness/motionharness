@@ -376,7 +376,6 @@ export function LayerTree({
         </Button>
         </div>
       </header>
-      {/* Only the list scrolls, so the toolbar stays in view without painting over rows. */}
       <div className="studio-layer-scroll">
       <p className="studio-layer-help">
         {text("勾选图层加入时间线，点击名称定位与调整。取消勾选组仍保留子图层。")}

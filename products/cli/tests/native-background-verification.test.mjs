@@ -16,10 +16,6 @@ function tone() {
   return wav;
 }
 
-// The off-grid failure time is never reached by normal 10 FPS playback. The
-// delay makes an owned export cancellable without changing the user's source.
-// Leave time for two background commands before once-through playback ends;
-// their wall time is independent of the short ranges they render.
 const duration=30;
 const prepare=`if(Math.abs(t-3.14159)<1e-8)throw Error('verification frame failure');if(t>.8)await new Promise(r=>setTimeout(r,80));`;
 const standard=`export default({root})=>{root.style.background='#101010';const box=document.createElement('div');box.style.cssText='position:absolute;top:8px;width:16px;height:16px;background:red';root.append(box);return{async prepareFrame(t){${prepare}box.style.left=(4+Math.round(t*8))+'px';},dispose(){root.replaceChildren();}};};`;
@@ -52,8 +48,6 @@ for(const type of ['standard','pro'])test(`${type} background frames, clips and 
   const before=await userView();
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Page.setWebLifecycleState',{state:'frozen'});
-  // Removing the fixture opt-out proves the commands remain headless on their
-  // own. A platform opener failure makes unexpected desktop opening observable.
   delete f.env.MH_NO_BROWSER;
   if(process.platform!=='win32'){
     const bin=join(f.root,'bin');await mkdir(bin);

@@ -42,7 +42,6 @@ it('uses the mixer clock at fractional clip edges and skips clips between two sa
   expect(r.audio).toHaveBeenCalledTimes(expectedReads);
  };
  f.document.instances[f.other].timing={start:.34,offset:0,duration:.58};
- // At this sum, (time - start) is still below the duration in the mixer.
  await check(.34+.58,3,1);
  f.document.instances[f.other].timing={start:.5,offset:0,duration:.25};
  await check(.75,3,0);

@@ -19,8 +19,6 @@ function write(text: string): { pointer: number; length: number } {
   return { pointer, length: bytes.length };
 }
 
-// Compile asynchronously before consumers mount. Editing remains synchronous and
-// local afterward. Bytes travel inside the normal versioned Core browser bundle.
 const bytes = Uint8Array.from(atob(kernelBase64), character => character.charCodeAt(0));
 const loaded = await WebAssembly.instantiate(bytes, { mh: {
   next_id(instance: number) {
@@ -38,9 +36,6 @@ export function kernelCall<T>(input: Record<string, unknown>, allocator?: () => 
   return callSerialized<T>(JSON.stringify(input), allocator);
 }
 
-// Static validation is a pure function of this complete JSON request. Compare
-// contents rather than object identity/revision so in-place edits also miss.
-// Retain only the last successful input; failed requests reach the kernel again.
 let validatedRequest: string | undefined;
 export function kernelValidate(document: CompositionDocument, schema: CompositionSchema): void {
   const request = JSON.stringify({operation:'validate',document,schema});

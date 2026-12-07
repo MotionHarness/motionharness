@@ -209,7 +209,6 @@ async function checkSwitch(control, label, width, height) {
 async function checkZoom(group, label) {
   const thumb = group.getByRole('slider', { name: '时间线缩放', exact: true });
   const measure = () => group.evaluate(element => {
-    // Floating menus can reposition between separate protocol calls.
     const rect = selector => {
       const { x, width } = (selector ? element.querySelector(selector) : element).getBoundingClientRect();
       return { x, width };
@@ -221,7 +220,6 @@ async function checkZoom(group, label) {
   const left = first.thumb.x - first.minus.x - first.minus.width;
   await thumb.press('End');
   const last = await measure();
-  // The live scale label can reflow the toolbar; measure travel within the group.
   const right = last.plus.x - last.thumb.x - last.thumb.width, travel = (last.thumb.x - last.group.x) - (first.thumb.x - first.group.x);
   const grip = await thumb.evaluate(element => {
     const style = getComputedStyle(element, '::before');
@@ -232,7 +230,6 @@ async function checkZoom(group, label) {
   assert(travel >= 64, `${label}: preserve useful fader travel`);
   await thumb.press('Home');
   const start = await box(thumb), y = start.y + start.height / 2 + 8;
-  // Drag just outside the visible cap: the grip must remain easy to acquire.
   assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-slot'), { x: start.x + start.width / 2, y }), 'slider-thumb', `${label}: enlarged grip receives the pointer`);
   await page.mouse.move(start.x + start.width / 2, y);
   await page.mouse.down();
@@ -400,8 +397,6 @@ async function checkGlassOwnership(primaryStyles) {
 }
 
 try {
-  // The gallery loads Studio's real NotesPanel. Serve its ES modules the same
-  // way as the local preview so the edit kernel's async imports can initialize.
   gallery = await createViteServer({
     root, configFile: false, appType: 'mpa', logLevel: 'error',
     cacheDir: resolve(output, 'vite-cache'), define: { __MH_PERF__: 'false' },
@@ -460,15 +455,11 @@ try {
     await compact.getByRole('button', { name: '更多工具' }).click(); await menu.waitFor({ state: 'hidden' });
     report.checks.push(`${theme}: compact zoom popup and uniform overflow menu rows`);
 
-    // The current transport keeps zoom separate from the overflow tools.
-    // Exercise its real responsive presentation before opening that menu.
     await fixture.locator('.fixture-workspace').evaluate(element => { element.style.width = '420px'; });
     const zoomTrigger=transport.getByRole('button',{name:'时间线缩放',exact:true});
     await zoomTrigger.waitFor({state:'visible'});await zoomTrigger.click();
     const zoomPopup=page.getByRole('dialog',{name:'时间线缩放',exact:true});await settle(zoomPopup);
     await checkZoom(zoomPopup.locator('.studio-zoom-group'),`${theme} narrow transport zoom`);
-    // Escape is covered by the dedicated compact popup above. Here close with
-    // its trigger so the just-used Fit button's tooltip cannot own that key.
     await zoomTrigger.click();await zoomPopup.waitFor({state:'hidden'});
     const more = transport.getByRole('button', { name: '更多时间线工具', exact: true });
     await more.click();
@@ -481,7 +472,6 @@ try {
   }
 
   await page.goto(galleryUrl);
-  // A light surface must override a dark host, including its body-level portals.
   await page.evaluate(() => { document.documentElement.style.colorScheme = 'dark'; });
   await page.getByRole('tab', { name: '交互状态' }).click();
   for (const theme of ['dark', 'light']) {

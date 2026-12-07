@@ -20,8 +20,6 @@ fn is_current(path: &Path, root: &Path) -> bool {
 }
 
 impl Manager {
-    /// Use the saved image for closed projects. Only an already-open session
-    /// may render a missing or outdated thumbnail.
     pub(super) async fn recent_preview(
         &self,
         token: &str,
@@ -64,8 +62,6 @@ impl Manager {
         let Ok(frame) = session.capture_preview(&json!({"time":time})).await else {
             return cached;
         };
-        // A validated frame remains useful if the project changes during
-        // encoding. Date the cache by the capture so the next visit can refresh it.
         let captured_at = SystemTime::now();
         tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
             let png = base64::engine::general_purpose::STANDARD

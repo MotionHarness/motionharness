@@ -22,8 +22,6 @@ export function standardWaveformReader(track:StandardAudioTrack,data:StandardAud
   };
 }
 
-/** Standard's adapter maps its existing config to the shared waveform display.
- * Source normalization, drawing, resizing and theme updates live in one place. */
 export const StandardAudioWaveform=memo(function StandardAudioWaveform({track,index,cache,view,start,end}:{track:StandardAudioTrack;index:number;cache:StandardAudioCache;view:TimelineState;start:number;end:number}){
  const [data,setData]=useState<StandardAudioPeaks>();
  const visibleStart=Math.max(start,view.scroll/view.pixelsPerSecond),visibleEnd=Math.min(end,(view.scroll+view.width)/view.pixelsPerSecond);

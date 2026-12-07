@@ -22,7 +22,6 @@ const transformDefaults = { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, skew:
 
 function foreground(frame, background) {
   const result = { count: 0, top: frame.height, maxRed: background[0] };
-  // The preview capture includes the Studio canvas border.
   for (let y = 1; y < frame.height - 1; y++) for (let x = 1; x < frame.width - 1; x++) {
     const offset = (y * frame.width + x) * 4;
     if (background.every((value, channel) => frame.data[offset + channel] === value)) continue;
@@ -113,10 +112,6 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
   assert(introText.maxRed < settledText.maxRed, 'the title fades in during its entrance');
   assertSameFrame(await preview(.3), intro, 'seeking back from later frames reproduces the entrance');
   assertSameFrame(await preview(expected.settledTime), settled, 'the title holds after its entrance finishes');
-  // Chromium can rasterize settled text one colour level apart depending on
-  // whether the previous preview drew it semi-transparent. Compare reopened
-  // frames with original frames captured in the same order, so the round trip
-  // checks packaging rather than which frame an earlier assertion displayed.
   const roundTrip = async (name, times) => {
     const before = (await f.run('inspect', '--view', 'full', '--project', directory)).document;
     const exportTime = times[0];
@@ -148,7 +143,6 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
       const edited = await f.run('param', 'set', id, parameter, '--value', JSON.stringify(value), '--project', directory);
       assert.equal(edited.saved, true);
     }
-    // Capture the settled poster after an entrance frame, as it is compared below.
     const editedIntro = await preview(.3), editedPoster = await preview(2.37);
     assert(!editedPoster.data.equals(settled.data), 'editing the title parameters changes the poster');
     await f.run('keyframe', 'set', mainId, 'y', '--time', '.3', '--value', '80', '--project', directory);

@@ -1,6 +1,5 @@
 use serde_json::{json, Value};
 
-/// Structured compatibility fields survive anyhow context without parsing text.
 #[derive(Debug)]
 pub enum Detail {
     Batch(usize),

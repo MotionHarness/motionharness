@@ -111,7 +111,6 @@ test('open toggles the whole existing Studio service and serves Standard and Pro
     assert.equal(new URL(page.url()).origin, origin);
     assert.deepEqual(errors, []);
 
-    // Do not let an already accepted keep-alive connection survive the switch.
     const remote = new URL(proUrl);
     const socket = createConnection({ host: remote.hostname, port: Number(remote.port) });
     try {

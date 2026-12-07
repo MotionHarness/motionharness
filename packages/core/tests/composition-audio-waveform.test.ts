@@ -84,8 +84,6 @@ it('finds an internal source reversal for authored numeric rate tracks and compu
  for(const computed of [false,true]){const f=fixture(computed);
   if(!computed)f.document.instances[f.id].tracks.playbackRate={keyframes:[{id:'a',time:0,value:1.2,easing:'linear'},{id:'b',time:1,value:.2,easing:'linear'}]};
   f.samples.fill(.5,Math.floor((computed?.249:.3595)*48000),Math.ceil((computed?.251:.3601)*48000));
-  // The endpoints stay below the transient; only the interior reversal reaches
-  // it. Sample that boundary at full PCM rate without scanning unrelated time.
   const turn=computed?.5:.6;
   const peaks=await mappedAudioPeaks(f.document,f.schema,f.id,f.resources,turn-.1,turn+.1,1,f.composition);expect(peaks[1]).toBe(.5);
  }

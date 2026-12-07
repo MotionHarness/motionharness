@@ -9,7 +9,6 @@ export function textureKey(reference: GpuTextureReference): string {
   if (!kind || typeof name !== 'string' || !identifier(name)) throw new Error('Invalid GPU texture reference');
   return `${kind}:${name}`;
 }
-/** Validate the entire graph, then schedule only output-reachable work. */
 export function planGpuGraph(graph: GpuGraph, inputNames: readonly string[]) {
   if (!graph || !Array.isArray(graph.passes)) throw new Error('Invalid GPU graph');
   if(graph.passes.length>32)throw new Error('GPU graphs support at most 32 passes');

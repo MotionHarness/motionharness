@@ -1,5 +1,3 @@
-//! One context producer for command hooks and CLI reminders. Local Hook
-//! run status never marks individual requests as read or complete.
 use crate::host::files;
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
@@ -8,7 +6,6 @@ use std::{fs, io::{IsTerminal, Read}, path::{Path, PathBuf}, time::Duration};
 
 const CONTEXT_LIMIT: usize = 24 * 1024;
 const INPUT_LIMIT: u64 = 2 * 1024 * 1024;
-/// Agent-facing snapshot versions only signal change; the full digest stays internal.
 const SHORT_VERSION: usize = 12;
 const DELIVERY_FILE: &str = "hook-delivery.json";
 const DELIVERY_LIMIT: usize = 256;
@@ -30,8 +27,6 @@ pub fn snapshot(root: &Path, document: &Value) -> Result<Value> {
 
 fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> Result<Value> {
     let mut markers = mh_edit_kernel::markers::pending(document)?;
-    // Saved request semantics only. Parameter edits, document revisions,
-    // presentation colors and live target values must not trigger rereads.
     let instructions: Vec<Value> = markers.iter().map(|marker| {
         let mut value = json!({});
         for field in ["id","number","requestVersion","label","notes","attachments","screenshot","target","anchor","sketch","timeSpace","start","end","source","intent","onResolve","agentComment"] {
@@ -49,7 +44,6 @@ fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> R
         "pendingCount":markers.len(),"complete":true,"markers":markers}))
 }
 
-/// Derived local access paths are never persisted in portable project data.
 pub fn attachment_files(root: &Path, markers: &mut [Value]) -> Result<()> {
     for marker in markers {
         marker.as_object_mut().context("Invalid marker record")?.shift_remove("attachmentFiles");
@@ -83,9 +77,6 @@ fn rounded(value: &mut Value, scale: f64) {
     }
 }
 
-/// Hook context keeps what an Agent acts on: identity, request, time, position
-/// and local file paths. Presentation fields and duplicate asset digests stay in
-/// `mh marker list`.
 fn compact(part: &mut Value) {
     let Some(object) = part.as_object_mut() else { return };
     object.shift_remove("protocol");
@@ -120,8 +111,6 @@ fn compact(part: &mut Value) {
     }
 }
 
-/// Guidance is scoped to the receiving conversation; no global read flag can
-/// hide a request from another Agent or from a compacted context.
 pub fn reading_hint(snapshot: &Value) -> &'static str {
     if snapshot["complete"] != true {
         "Filtered/incomplete: read mh marker list without filters for all pending requests."
@@ -227,9 +216,6 @@ fn context_text(mut snapshot: Value) -> Result<String> {
 #[derive(Debug, PartialEq)]
 enum Delivery { Full, Unchanged, Quiet }
 
-/// Per conversation (Agent, session and project), a snapshot reaches the model
-/// once per change. Other conversations and Agents are unaffected; a context
-/// that lost the snapshot is told to reread it. Records hold digests only.
 fn delivery(session: &str, agent: Option<&str>, root: &Path, snapshot: &Value) -> Result<Delivery> {
     if snapshot["complete"] != true { return Ok(Delivery::Full); }
     let key = files::hash(format!("{}\0{session}\0{}", agent.unwrap_or(""), root.display()).as_bytes());
@@ -246,7 +232,6 @@ fn record_delivery(directory: &Path, key: &str, fingerprint: &str, quiet: bool) 
     lock.lock_exclusive()?;
     let path = directory.join(DELIVERY_FILE);
     let mut entries: Vec<Value> = match fs::read(&path) {
-        // A damaged record only costs one full delivery.
         Ok(bytes) => serde_json::from_slice::<Value>(&bytes).ok().and_then(|value| value["entries"].as_array().cloned()).unwrap_or_default(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(error.into()),
@@ -271,8 +256,6 @@ fn prompt_session(input: &Value) -> Option<&str> {
     input["session_id"].as_str().filter(|id| !id.is_empty())
 }
 
-/// Command hooks all pass JSON on stdin; --project also permits direct probing
-/// without reading stdin. Runtime failures are visible context, never a block.
 pub fn context(project: Option<&str>, agent: Option<&str>) -> Result<()> {
     match crate::agent_hooks::enabled(agent) {
         Ok(false) => return Ok(()),
@@ -302,7 +285,6 @@ pub fn context(project: Option<&str>, agent: Option<&str>) -> Result<()> {
         }
         let session = prompt_session(&input);
         let kind = if let Some(session) = session {
-            // Recording is best effort; any failure delivers the full snapshot.
             match delivery(session, agent, &root, &current) {
                 Ok(kind) => kind,
                 Err(error) => { eprintln!("MotionHarness Hook delivery record: {error:#}"); Delivery::Full }
@@ -324,7 +306,7 @@ pub fn context(project: Option<&str>, agent: Option<&str>) -> Result<()> {
     })();
     match result {
         Ok(Some(text)) => println!("{text}"),
-        Ok(None) => {}, // Unrelated projects remain untouched and quiet.
+        Ok(None) => {},
         Err(error) => {
             eprintln!("MotionHarness Hook: {error:#}");
             println!("MotionHarness USER MARKERS — snapshot unavailable (complete=false). Before editing this MotionHarness project, read `mh marker list --project <current project directory>`. Do not assume there are no pending requests.");
@@ -493,7 +475,6 @@ mod tests {
     }
     #[test]
     fn a_conversation_receives_each_snapshot_once() {
-        // Private state needs a non-symlinked temporary root, as in agent_hooks tests.
         let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/hook-delivery");fs::create_dir_all(&root).unwrap();
         let directory=tempfile::tempdir_in(root).unwrap();let settings=directory.path().join("settings");let d=settings.as_path();
         assert_eq!(record_delivery(d,"a","v1",false).unwrap(),Delivery::Full);

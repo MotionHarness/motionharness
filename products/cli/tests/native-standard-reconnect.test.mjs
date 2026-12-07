@@ -21,7 +21,6 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const page=await browser.newPage({viewport:{width:1280,height:900},locale:'en-US'});
   await page.addInitScript(()=>{
     localStorage.setItem('mh.ui.locale','en');window.documentIdentity=crypto.randomUUID();
-    // Shorten only the recovery backoff and outer-page heartbeat in this fixture.
     const timeout=window.setTimeout,interval=window.setInterval;
     window.setTimeout=(callback,delay,...args)=>timeout(callback,[1500,5000,15000].includes(delay)?100:delay,...args);
     window.setInterval=(callback,delay,...args)=>interval(callback,delay===30000?500:delay,...args);
@@ -42,7 +41,6 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   assert.equal(stale.status,410);
   assert.deepEqual((await state(replacement)).document,before.document);
 
-  // An unsent note stays in this document even if a replacement session is ready.
   const note=page.locator('[data-telemetry-id="markers.compose"]');await note.fill('Keep this unsent note');
   const withDraft=await page.evaluate(()=>window.documentIdentity);
   const draftRequests=openRequests;
@@ -55,15 +53,12 @@ test('Standard reopens lost sessions, protects unsent notes and reconnects after
   const manual=page.waitForEvent('load');await page.getByRole('button',{name:'Reopen project',exact:true}).click();await manual;await ready();
   assert.equal(await page.locator('main').getAttribute('data-preview-time'),'1.25');
 
-  // A stopped native process cannot be launched by browser JS. Once explicitly
-  // restarted, page heartbeats recover even after all fast retries were used.
   const offlineRequests=openRequests;
   await f.run('daemon','stop');
   await page.getByRole('button',{name:'Reopen project',exact:true}).waitFor();
   await f.until(()=>openRequests===offlineRequests+3,'three bounded attempts while the daemon is offline');
   await page.waitForTimeout(1200);assert.equal(openRequests,offlineRequests+3);
   assert.equal(await page.locator('main[data-preview-error]').count(),0,'Project loss must not be reported as a renderer initialization failure');
-  // A disconnected editor still displays its last frame and frame counter.
   const toggle=page.getByRole('button',{name:'Collapse notice'});
   await toggle.click();
   const row=await page.getByRole('button',{name:/How to fix/}).boundingBox();

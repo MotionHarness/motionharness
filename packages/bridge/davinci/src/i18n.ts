@@ -10,7 +10,7 @@ export function bridgeLocale(requested: unknown = process.env.MH_UI_LOCALE): Bri
   let languages = Intl.DateTimeFormat().resolvedOptions().locale;
   if (process.platform === 'darwin') {
     try { languages = execFileSync('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000 }); }
-    catch { /* Use the runtime locale if the user has no language preference. */ }
+    catch { }
   }
   systemLocale = languages.match(/\b(en|zh)(?:[-_]|\b)/i)?.[1]?.toLowerCase() === 'en' ? 'en' : 'zh-CN';
   return systemLocale;

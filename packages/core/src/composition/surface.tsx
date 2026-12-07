@@ -94,14 +94,10 @@ interface CompositionSurfaceProps {
   failed(message: string): void;
   ready(frame: DisplayedFrame): void;
   preparing?(): void;
-  /** Identifies an explicit request, including repeated requests for the same time. */
   requestId?: number;
-  /** Used by the logical viewport host. Presentation scaling stays outside. */
   drawingPixelRatio?: number;
   transparent?: boolean;
-  /** Optional preview isolation; a single visible scene is the default. */
   doubleBuffered?: boolean;
-  /** Host resource ownership includes every mounted scene. */
   retainedDocuments?(documents: Frame['document'][]): void;
 }
 export function CompositionSurface(props: CompositionSurfaceProps) {
@@ -123,7 +119,6 @@ function PreviewSurface({
   const logical = frame.document.settings;
   const pixelRatio = drawingPixelRatio ?? 1;
   if (!Number.isFinite(pixelRatio) || pixelRatio <= 0) throw new Error('Drawing pixel ratio must be positive');
-  // The optional second scene owns a separate work barrier and GPU device.
   const [backScope] = useState(()=>doubleBuffered?createCompositionFrameScope():undefined);
   const elements = useRef<(HTMLDivElement | null)[]>([]);
   const lifetime = useRef<object | null>(null);
@@ -131,7 +126,6 @@ function PreviewSurface({
     if(!backScope)return;
     const token = {}; lifetime.current = token;
     return () => queueMicrotask(() => {
-      // A StrictMode effect replay reuses the scope rather than disposing it.
       if (lifetime.current !== token) return;
       const work = backScope.dispose();
       if (frame.frames) frame.frames.cleanup(work);
@@ -156,12 +150,9 @@ function PreviewSurface({
     const displayed=buffers.visible===null?undefined:buffers.slots[buffers.visible];
     const active = buffers.preparing === null ? undefined : buffers.slots[buffers.preparing];
     if(buffers.preparing===null&&displayed?.request!==buffers.failure&&displayed?.request.content===content&&displayed.frame.time===frame.time){
-      // A marker edit changes the receipt, not the pixels. Keep the completed
-      // buffer and acknowledge the current saved revision without redrawing it.
       const slots:Buffers['slots']=[...buffers.slots];slots[buffers.visible!]={...displayed,request};
       setBuffers({...buffers,request,slots,failure:undefined});
     } else if (active?.request.content === content) {
-      // Time-only scrubs replace one pending target, not the active render.
       setBuffers({ ...buffers, request });
     } else {
       const next = doubleBuffered && buffers.visible === 0 ? 1 : 0;
@@ -174,11 +165,8 @@ function PreviewSurface({
   useLayoutEffect(() => {
     callbacks.current.retainedDocuments?.(buffers.slots.flatMap(slot => slot ? [slot.frame.document] : []));
   }, [buffers.slots]);
-  // A single visible slot can mutate during preparation. It must not publish a
-  // successful receipt until its work barrier completes.
   const visible = buffers.visible === null ? undefined : buffers.slots[buffers.visible];
   const presented = buffers.preparing === buffers.visible || visible?.request === buffers.failure ? undefined : visible;
-  // Publish completed work after React commits, before advancing the clock.
   useLayoutEffect(() => {
     if (!presented) return;
     if (typeof __MH_PERF__ !== "undefined" && __MH_PERF__)

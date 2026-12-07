@@ -37,7 +37,6 @@ export interface TimelineRowActions {
   markerKey(event: KeyboardEvent<HTMLButtonElement>, marker: Marker, position: number): void;
   markerStart(event: PointerEvent<HTMLButtonElement>, instanceId: string, marker: Marker, position: number): void;
   ranges: ReturnType<typeof useTimelineRanges>['handlers'];
-  /** Reports a pointed or pressed video bar whose sound is bound to it. */
   linkMedia?(id: string | undefined, pressed?: boolean): void;
 }
 interface Props {
@@ -55,8 +54,6 @@ interface Props {
   timeShift?: number;
 }
 export const PlayheadPosition = createContext(0);
-/** One playhead spans the layer rows, the audio section and their headings, as
- * in Standard, instead of a segment per row that section headings interrupt. */
 export function TimelinePlayheadLayer() {
   const left = useContext(PlayheadPosition);
   return <div className="studio-timeline-playhead-layer" aria-hidden="true"><TimelinePlayhead className="studio-playhead-line" variant="overlay" x={left}/></div>;
@@ -76,18 +73,12 @@ interface RowsProps extends Pick<Props, 'ports' | 'geometry' | 'grid' | 'selecte
   ranges: ReadonlyMap<string, InstanceTimeRange>; rangeDisabled: boolean;
   rangeSelectionDisabled: boolean; draggingRange?: string; keysDisabled: boolean;
   rangeMove?: TimelineRangeMove;
-  /** The video a pointed or dragged bound sound edits. */
   linkedRange?: string;
-  /** Videos with sound bound to them: pointing at their bars shows those sounds. */
   linkSources?: { has(id: string): boolean };
-  /** False where the clip itself is drawn elsewhere, such as an audio clip's detail rows. */
   showClips?: boolean;
-  /** Why a range is not editable; asked only for ranges that are not. */
   timingLock?(id: string): TimingLock;
 }
 
-/** Keep clock ticks out of both row mapping and row rendering. Display inputs
- * are explicit props; the playhead Context still reaches the moving leaves. */
 export const TimelineRowsView = memo(function TimelineRowsView({rows, indexes, offsets, document,temporaryInstances,canAddToTimeline,renderAudio,renderRetime,renderInstanceMarkers,soloIds, selectedInstances, expanded, owners,
   movableInstances, layerDrag, settledInstance, orderDisabled, visibilityDisabled, ranges, rangeDisabled,
   rangeSelectionDisabled, draggingRange, keysDisabled, rangeMove, linkedRange, linkSources, showClips = true, timingLock, ...display}: RowsProps) {
@@ -125,8 +116,6 @@ export const TimelineRowsView = memo(function TimelineRowsView({rows, indexes, o
   return <>{visibleRows}{trailing>0&&<div aria-hidden="true" style={{height:trailing,flexShrink:0}}/>}</>;
 });
 
-/** An instance's keyframes on its own lane: layer rows, and audio clips, which
- * pass `within` so a lane shared by several sounds shows each sound's keys on its own clip. */
 export const TimelineKeyMarkers = memo(function TimelineKeyMarkers({ row, ports, geometry, ghost, selectedKeys, disabled, range, timeShift = 0, within }: {
   row: TimelineRow; ports: RefObject<TimelineRowActions>; geometry: TimelineGeometry; ghost?: { ids: readonly string[]; delta: number };
   selectedKeys: ReadonlySet<string>; disabled: boolean; range?: InstanceTimeRange; timeShift?: number; within?: readonly { start: number; end: number }[];
@@ -166,8 +155,6 @@ export const TimelineKeyMarkers = memo(function TimelineKeyMarkers({ row, ports,
   })}</>;
 });
 
-/** Display props are independent of playback time. The single command port is
- * refreshed at commit, so cached rows never retain an old command or seek time. */
 export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,markers,solo,temporary,canAddToTimeline,row, ports, geometry, grid, selectedKeys, ghost,
   pendingDeletion=false,
   root, camera, visible, selected, expanded, labelsOnly, curveCheckbox, curveLegend, locked, orderDisabled, canMove, visibilityDisabled,

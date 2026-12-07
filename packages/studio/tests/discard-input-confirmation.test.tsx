@@ -12,7 +12,6 @@ function mount(locale:'zh-CN'|'en'='zh-CN'){
  render(<StudioI18nProvider locale={locale}><StudioThemeProvider persist={false}><DiscardInputDialog confirmation={confirmation}/></StudioThemeProvider></StudioI18nProvider>);
  return confirmation;
 }
-/** Mirrors the hosts' beforeReload: a blocked reopen asks once, then retries discarding. */
 async function reopen(confirmation:ReturnType<typeof createDiscardInputConfirmation>,manual:boolean){
  const calls:string[]=[];
  const prepare=async(options?:{discardDraft?:boolean})=>{calls.push(options?.discardDraft?'discard':'check');if(!options?.discardDraft)throw new Error('blocked');};

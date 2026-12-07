@@ -14,7 +14,6 @@ const RestoreCheckpoint = lazyFeature(async () => (await import('./CheckpointCon
 export function ProjectHistoryPanel({edits = [],entries,cursor,locked,seekLocked,operation,createBlocked,create,restore,seek}: {
  edits?:readonly CompositionEditHistoryEntry[];
  entries:readonly {id:string;label:string;created:string}[];cursor:string|null;locked:boolean;seekLocked?:boolean;operation?:string;createBlocked?:string;
- /** Without these the product has no Checkpoints; only session edits are listed. */
  create?(label:string):Promise<void>;restore?(id:string):Promise<void>;seek?(id:string):Promise<void>;
 }) {
  const {text}=useStudioI18n();

@@ -5,8 +5,6 @@ import {
   type GeometryReference,
 } from "@motionharness/sdk/geometry";
 import { inverseLinear, vector, type LinearMatrix } from "./canvas-geometry.js";
-/** Pointer deltas arrive in screen CSS pixels; convert through the parent's
- * affine transform before converting composition percentages. */
 export function moveGeometry(
   value: GeometryValue,
   screenDelta: { x: number; y: number },
@@ -52,7 +50,6 @@ export function geometryPivotOffset(
     x * Math.sin(angle) + y * Math.cos(angle),
   );
 }
-/** Resize a corner while keeping its opposite corner stationary. */
 export function resizeGeometryCorner(
   value: GeometryValue,
   screenDelta: { x: number; y: number },

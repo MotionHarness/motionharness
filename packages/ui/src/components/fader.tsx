@@ -8,7 +8,6 @@ type FaderProps = Omit<ComponentProps<typeof Slider>, "appearance" | "trackAppea
   readout?: ReactNode;
 };
 
-/** A raised slider with its own endpoint clearance, backplate and optional readout. */
 function Fader({
   className,
   style,

@@ -15,7 +15,6 @@ type Options = { document: CompositionDocument; schema: CompositionSchema; view:
   commit?(id: string, timing: InstanceTiming, revision: number): Promise<TimelineCommitResult> };
 export function useTimelineRanges(options: Options) {
   const [draft, setDraft] = useState<{document: CompositionDocument; context?: string; move?: TimelineRangeMove}>(), [error, setError] = useState('');
-  // The layer pressed whose time is fixed. Pressing it again restarts the notice.
   const [notice, setNotice] = useState<{id: string; serial: number}>();
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(undefined), 5000); return () => clearTimeout(timer); }, [notice]);
   const explain = (id?: string) => setNotice(previous => id === undefined ? undefined : {id, serial: (previous?.serial ?? 0) + 1});
@@ -57,7 +56,6 @@ export function useTimelineRanges(options: Options) {
     let next = options.snapFrames?Math.round((active.origin+delta)*active.base.settings.fps)/active.base.settings.fps:active.origin+delta;
     if (active.mode === 'start') next = Math.min(next, range.end - frame);
     if (active.mode === 'end') next = Math.max(next, range.start + frame);
-    // A round trip must preserve inherited duration and optional timing fields.
     if (next === active.origin) return active.base.instances[active.id].timing;
     try{return changeCompositionTimeRange(active.base, active.schema, active.id, active.mode, next, active.occurrence, active.range);}catch(cause){setError(String(cause));return undefined;}
   };
@@ -77,8 +75,6 @@ export function useTimelineRanges(options: Options) {
       active.clientX = event.clientX;
       active.moved ||= Math.abs(event.clientX - active.x) >= 3;
       if (!active.moved || frame.current !== undefined) return;
-      // Keep the latest pointer position per display frame. Release calculates
-      // its own final position even when this frame has not run yet.
       frame.current = requestAnimationFrame(() => {
         frame.current = undefined;
         if (gesture.current !== active) return;
@@ -97,8 +93,6 @@ export function useTimelineRanges(options: Options) {
       if (changed) void save(active.id, timing, active.base); else clear();
     },
   });
-  /** `selectId` is the layer the user pressed; it differs from `id` when a
-   * sound bound to a video edits that video's time range. */
   const handlers = (id: string, mode: Mode,occurrence?:InstanceTimeRange,selectId=id) => ({
     onPointerDown(event: PointerEvent<HTMLButtonElement>) {
       if (event.button !== 0 || options.locked || gesture.current || commit.isPending()) return;
@@ -130,16 +124,12 @@ export function useTimelineRanges(options: Options) {
     },
   });
   return { shown, ranges, move: currentDraft?.move, pending:commit.pending, active: Boolean(currentDraft), draggingId: currentDraft ? gesture.current?.id : undefined, error, handlers,
-    /** The pressed layer whose time cannot be dragged, while its explanation shows. */
     notice: options.locked ? undefined : notice?.id, dismissNotice: () => explain() };
 }
 export function TimelineRangeBar({id, label, range, group, depth, selected, disabled, selectionDisabled, dragging, linked, linkHandlers, lockReason, view, handlers}: {
   id: string; label: string; range: InstanceTimeRange; group: boolean; depth: number; selected: boolean; disabled: boolean; selectionDisabled?: boolean; dragging?: boolean;
-  /** A bound sound is being pointed at or dragged; this video follows it. */
   linked?: boolean;
-  /** Pointer handlers that report this bar's bound sounds while pointed at or dragged. */
   linkHandlers?: Pick<HTMLAttributes<HTMLDivElement>, 'onPointerEnter' | 'onPointerLeave' | 'onPointerDownCapture'>;
-  /** Why this range cannot be dragged, shown in its tooltip. */
   lockReason?: string; view: TimelineGeometry;
   handlers: ReturnType<typeof useTimelineRanges>['handlers'];
 }) {

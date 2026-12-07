@@ -45,7 +45,6 @@ it('previews the latest position once per frame without cloning unchanged animat
   expect(draft.instances[id].values).toBe(document.instances[id].values);
   expect(document.instances[id].timing).toEqual({ start: 1, duration: 2 });
   move(128); flush(); expect(preview).toHaveBeenCalledOnce();
-  // Returning inside the click threshold must still restore the live preview.
   move(100); flush(); expect(hook.result.current.shown.instances[id].timing.start).toBe(1);
 });
 

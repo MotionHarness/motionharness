@@ -22,7 +22,6 @@ pub fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
 fn file_path(path: &Path) -> Vec<u16> {
-    // Verbatim Win32 paths must already have normalized separators and dots.
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let path = absolute.as_path();
     let value = path.as_os_str().to_string_lossy();
@@ -57,8 +56,6 @@ impl Drop for Handle {
 
 pub fn isolate_standard_handles() -> Result<()> {
     use windows_sys::Win32::System::Console::*;
-    // Rust duplicates explicitly selected stdio for each child. The original
-    // inherited Node pipes must not leak into an independent daemon/uploader.
     unsafe {
         for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             let handle = GetStdHandle(kind);
@@ -75,8 +72,6 @@ pub fn isolate_standard_handles() -> Result<()> {
     Ok(())
 }
 
-/// A forcibly terminated npm wrapper must not leave its native command alive.
-/// Child guards observe our exit and close their Jobs; daemons run independently.
 pub fn watch_wrapper() -> Result<()> {
     let Some(pid) = std::env::var_os("MH_WINDOWS_WRAPPER_PID") else {
         return Ok(());
@@ -128,8 +123,6 @@ fn user_sid() -> Result<Vec<u32>> {
     }
 }
 
-/// Signals that this process runs with a restricted token or in an
-/// AppContainer, as agent sandboxes on Windows do.
 pub fn token_confinement() -> Vec<&'static str> {
     let mut signals = Vec::new();
     unsafe {
@@ -150,8 +143,6 @@ pub fn token_confinement() -> Vec<&'static str> {
     signals
 }
 
-/// Whether the Job this process belongs to kills its members when it closes,
-/// and whether children may leave it. `None` outside a Job.
 pub fn job_limits() -> Option<(bool, bool)> {
     use windows_sys::Win32::System::JobObjects::*;
     unsafe {
@@ -160,7 +151,6 @@ pub fn job_limits() -> Option<(bool, bool)> {
             return None;
         }
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        // A null Job handle queries the Job of the calling process.
         if QueryInformationJobObject(std::ptr::null_mut(), JobObjectExtendedLimitInformation, (&mut limits as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32, std::ptr::null_mut()) == 0 {
             return None;
         }
@@ -177,8 +167,6 @@ impl Drop for LocalMemory {
     }
 }
 
-/// Security attributes for newly created storage. A full administrator token
-/// can default to the Administrators group as owner, even under LocalAppData.
 pub struct PrivateSecurity {
     descriptor: LocalMemory,
 }
@@ -234,8 +222,6 @@ impl PrivateSecurity {
 
     pub fn prepare_resource_parent(&self, staging: &Path, parent: &Path) -> Result<()> {
         reject_reparse_ancestors(parent)?;
-        // The parent comes from a validated archive entry. Only create
-        // private ancestors inside the extraction directory.
         let missing: Vec<_> = parent
             .ancestors()
             .take_while(|path| *path != staging && !path.exists())
@@ -295,7 +281,6 @@ impl Drop for PrivateTempDir {
 }
 
 pub(super) fn open_private_lock(path: &Path) -> Result<File> {
-    // OPEN_ALWAYS applies the descriptor only to new locks.
     let file =
         PrivateSecurity::new()?.open_file(path, GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS)?;
     super::validate_lock_file(path, file)
@@ -316,8 +301,6 @@ fn directory(path: &Path, repair_owned: bool) -> Result<()> {
             protect_owned_directory(path)?;
         }
     } else {
-        // Only the requested directory is private. Let ordinary parents
-        // inherit permissions, and resolve '..' before creating any of them.
         let absolute = std::path::absolute(path)?;
         let security = PrivateSecurity::new()?;
         let mut created = security.create_directory(&absolute);
@@ -409,7 +392,6 @@ fn protect_owned_directory(path: &Path) -> Result<()> {
             &mut dacl,
             &mut defaulted,
         ))?;
-        // The owner can repair the DACL without ordinary directory read access.
         let result = SetNamedSecurityInfoW(
             name.as_ptr(),
             SE_FILE_OBJECT,
@@ -426,8 +408,6 @@ fn protect_owned_directory(path: &Path) -> Result<()> {
     }
 }
 
-/// Windows can use Builtin Administrators as the default owner for files made
-/// by an elevated process. This is still an error for ordinary private storage.
 #[derive(Debug)]
 struct AdministratorsOwner;
 
@@ -449,10 +429,6 @@ fn studio_response_preserves_the_administrators_owner_diagnostic() {
     );
 }
 
-/// Pre-consent telemetry used the token's default owner for its directory and
-/// upload lock. Never replace them: doing so would fork the queue or its lock.
-/// Only the default telemetry store opts in, and only after strict validation
-/// identifies the owner as the *only* mismatch.
 pub(crate) fn migrate_legacy_telemetry_owner<T>(path: &Path, open: impl Fn() -> Result<T>) -> Result<T> {
     match open() {
         Err(error) if error.is::<AdministratorsOwner>() => (),
@@ -463,8 +439,6 @@ pub(crate) fn migrate_legacy_telemetry_owner<T>(path: &Path, open: impl Fn() -> 
         .access_mode(READ_CONTROL | WRITE_OWNER | FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
-    // Re-check on the very handle we modify. Another process may already have
-    // migrated it. Do not change the DACL or take ownership of another user's file.
     match validate_private_handle(&file) {
         Err(error) if error.is::<AdministratorsOwner>() => unsafe {
             let sid = user_sid()?;
@@ -533,16 +507,13 @@ pub fn validate_private_handle(file: &File) -> Result<()> {
             if !owned && EqualSid(owner, admins.as_mut_ptr().cast()) == 0 {
                 bail!("MotionHarness storage must be private and owned by this user");
             }
-            // A group owner alone does not identify this user's legacy store.
-            // Require the user's own effective grant to change the owner, not
-            // just access obtained through an elevated Administrators token.
             let mut user_can_set_owner = false;
             let mut has_deny = false;
             for index in 0..(*dacl).AceCount as u32 {
                 let mut ace = std::ptr::null_mut();
                 checked(GetAce(dacl, index, &mut ace))?;
                 let header = &*(ace.cast::<ACE_HEADER>());
-                if header.AceType == 1 { // ACCESS_DENIED_ACE_TYPE
+                if header.AceType == 1 {
                     has_deny = true;
                     continue;
                 }
@@ -610,7 +581,6 @@ pub fn reveal_directory(path: &Path) -> Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()?;
-    // explorer.exe often returns exit code 1 even when it succeeds.
     let _ = status;
     Ok(())
 }
@@ -651,10 +621,6 @@ pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Same-volume move that never replaces `target`. A moved file keeps its
-/// security descriptor, here the private `.mh` one, so it then takes the
-/// destination folder's inherited permissions as a copy would; if that fails
-/// it moves back and the caller copies.
 pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
     let (from, to) = (file_path(source), file_path(target));
     unsafe {
@@ -662,7 +628,6 @@ pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
             let error = io::Error::last_os_error();
             return match error.raw_os_error().map(|code| code as u32) {
                 Some(ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS) => Err(io::Error::new(io::ErrorKind::AlreadyExists, error)),
-                // ERROR_NOT_SAME_DEVICE and other refusals: copy instead.
                 _ => Ok(false),
             };
         }
@@ -676,7 +641,6 @@ pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-/// An empty, unprotected DACL leaves only the ACEs inherited from the parent.
 unsafe fn inherit_parent_permissions(path: &[u16]) -> io::Result<()> {
     let mut acl: ACL = std::mem::zeroed();
     checked(InitializeAcl(&mut acl, std::mem::size_of::<ACL>() as u32, ACL_REVISION))?;

@@ -1,4 +1,3 @@
-/** Host playback diagnostics; navigation and export never resolve a playback failure. */
 export interface PlaybackFailure {
  readonly operation: 'play';
  readonly time: number;
@@ -7,7 +6,6 @@ export interface PlaybackFailure {
 }
 export interface PlaybackDiagnostics {
  readonly starting?: true;
- /** Compatibility alias for the last failure until audio playback actually starts. */
  readonly error?: string;
  readonly lastFailure?: PlaybackFailure;
 }

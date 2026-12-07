@@ -20,7 +20,6 @@ test('daemon shutdown cancels stalled management/export bodies and incomplete he
   await stalled(session.pathname+'/api/exports/plan',true);
   await stalled(session.pathname+'/api/exports/unknown/finish',true);
   await stalled('/',false);
-  // Ensure complete headers/body prefixes have reached request handlers.
   await f.run('daemon','status');await new Promise(resolve=>setTimeout(resolve,100));
   const started=Date.now();await f.run('daemon','stop');
   assert(Date.now()-started<12000,'stalled clients delayed cleanup');

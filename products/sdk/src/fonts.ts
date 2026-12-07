@@ -5,7 +5,6 @@ export interface FontDefinition {
   readonly faces: readonly { readonly asset: AssetReference; readonly weight?: number; readonly style?: 'normal' | 'italic' | 'oblique' }[];
   readonly cssVariable?: `--mh-font-${string}`;
 }
-/** Static source declaration; Runtime owns registrations, aliases and loading. */
 export function defineFont(definition: FontDefinition): FontDefinition {
   if (!definition || typeof definition.family !== 'string' || !definition.family.trim() || !Array.isArray(definition.faces) || !definition.faces.length || definition.cssVariable !== undefined && !/^--mh-font-[a-z][a-z0-9-]*$/.test(definition.cssVariable)) throw new Error('Invalid font family or CSS binding');
   const descriptors = new Set<string>();

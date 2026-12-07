@@ -5,7 +5,6 @@ import {useTimelineNavigation} from '../../studio/useTimelineNavigation.js';
 import type {PlaybackOperation, PlaybackState} from '../../studio/playback.js';
 import type {TimelineGeometry} from './TimelineRanges.js';
 
-/** The collapsed timeline shares both time coordinates and marker gestures with full tracks. */
 export function PlaybackProgress({state,fps,locked,playback,renderMarkers}:{
   state:PlaybackState;fps:number;locked:boolean;playback(operation:Extract<PlaybackOperation,{type:'pause'|'seek'}>):void;
   renderMarkers?(view:TimelineGeometry):ReactNode;

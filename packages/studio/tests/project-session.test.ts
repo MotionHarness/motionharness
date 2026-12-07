@@ -135,7 +135,6 @@ it('reports and acknowledges view commands once, then detaches only the viewer',
   await vi.advanceTimersByTimeAsync(65);
   expect(dispatch).toHaveBeenCalledOnce();
   expect(calls.some(call => call.body?.ack?.id === 'seek')).toBe(false);
-  // Heartbeats continue while the target view is still preparing.
   expect(calls.filter(call=>call.path==='studio/report').length).toBeGreaterThan(1);
   displayed={buildId:initial.buildId,generation:'1',revision:initial.document.revision,time:1,draft:false};
   await vi.advanceTimersByTimeAsync(40);
@@ -347,7 +346,6 @@ it('keeps reporting a preparing play and acknowledges its actual failure or succ
  playback.failed(new Error('resume timeout; click Play'));
  await vi.advanceTimersByTimeAsync(40);
  expect(calls.some(call=>call.body?.ack?.id==='play-1'&&/resume timeout/.test(call.body.ack.error))).toBe(true);
- // Startup succeeds before the margin but its acknowledgement arrives after it.
  command={...command,id:'play-2',expiresAt:Date.now()+650};await vi.advanceTimersByTimeAsync(40);
  expect(playback.read().view.error).toMatch(/resume timeout/);
  playback.started();await vi.advanceTimersByTimeAsync(40);

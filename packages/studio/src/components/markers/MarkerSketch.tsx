@@ -52,7 +52,6 @@ const SketchSvgItem = memo(function SketchSvgItem({ item, dimming = false }: { i
  if (item.kind !== 'text') return null;
  const lines = item.text.split(/\r?\n/);
  const lineHeight = item.fontSize * 1.3;
- // Shadow only, no stroke outline — matches drawMarkerOverlay.
  const textFilter = dimming ? 'drop-shadow(0 0 6px rgba(255,59,48,0.85))' : 'drop-shadow(0 2px 5px rgba(0,0,0,0.78))';
  return <text x={item.x} y={item.y} fill={item.color} fontSize={item.fontSize} fontWeight={600}
   dominantBaseline="text-before-edge" opacity={opacity}
@@ -61,8 +60,6 @@ const SketchSvgItem = memo(function SketchSvgItem({ item, dimming = false }: { i
  </text>;
 });
 
-/** Read-only vector layer for saved canvas markers (never blocks clicks on the picture).
- * Shadow is applied once on the SVG container rather than per-stroke to keep GPU cost flat. */
 export const MarkerSketchLayer = memo(function MarkerSketchLayer({
  sketch,
  compositionSize,
@@ -109,7 +106,6 @@ export const MarkerSketchLayer = memo(function MarkerSketchLayer({
  </svg>;
 });
 
-/** Separate live-preview SVG for the single in-progress stroke so committed strokes never re-diff while dragging. */
 function LiveStrokeLayer({
  item,
  compositionSize,
@@ -137,9 +133,6 @@ function LiveStrokeLayer({
  </svg>;
 }
 
-/** Interactive monitor overlay for sketching (pen/line/arrow/rect/ellipse/text/eraser).
- * Subscribes directly to high-frequency live state so drawing never re-renders the Studio root.
- * Passes through Space+drag panning and wheel zooming so the creator can inspect details while drawing. */
 export function MarkerSketchEditorOverlay({
  sketch,
  compositionSize,
@@ -158,7 +151,6 @@ export function MarkerSketchEditorOverlay({
  const textRef = useRef<HTMLTextAreaElement>(null);
  const spaceHeld = useRef(false);
  const activePointer = useRef<number | null>(null);
- // Cache bounding rect for the duration of a pointer gesture; invalidate if viewport or stage resizes mid-drag.
  const gestureBoxRef = useRef<DOMRect | null>(null);
  const lastRawPointRef = useRef<MarkerSketchPoint | null>(null);
  useLayoutEffect(() => {
@@ -167,7 +159,6 @@ export function MarkerSketchEditorOverlay({
  const active = panelActive && sketch.tool !== 'pick';
  const live = useSyncExternalStore(sketch.subscribeLive, sketch.getLiveSnapshot);
 
- // Re-snap line/shape preview immediately when pressing or releasing Shift mid-drag without moving the mouse.
  useEffect(() => {
   if (!active) return;
   const onShift = (event: KeyboardEvent) => {
@@ -230,7 +221,6 @@ export function MarkerSketchEditorOverlay({
   if (!pt) return;
   event.preventDefault();
   event.stopPropagation();
-  // Blur any focused toolbar button so pressing Enter after finishing a stroke submits instead of re-activating the button.
   if (sketch.tool !== 'text') {
    const focused = event.currentTarget.ownerDocument.activeElement;
    if (focused instanceof HTMLButtonElement) focused.blur();

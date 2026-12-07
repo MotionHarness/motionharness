@@ -78,7 +78,6 @@ describe('runtime-side scene mirror', () => {
     expect(layer.attributes).toEqual([['data-mh-layer', 'a'], ['data-mh-parameter', 'transform']]);
     expect(image.attributes).toEqual([]);
     expect(readMirror(first)).toEqual(first);
-    // Untagged hits resolve to the nearest mirrored node; ids survive rebuilds.
     expect(mirror.nearest(document.querySelector('b')!)).toBe(layer.id);
     expect(mirror.nearest(document.querySelector('section')!)).toBe(buffer.id);
     expect(mirror.build().nodes.map(item => item.id)).toEqual(first.nodes.map(item => item.id));
@@ -119,7 +118,6 @@ describe('Studio-side isolated scene', () => {
     expect(isolatedWorkScene.contains(document.createElement('div'), layer)).toBe(false);
     expect(isolatedWorkScene.parent(store.root!)).toBe(iframe);
     expect(isolatedWorkScene.parent(layer)?.getAttribute('data-mh-preview-buffer')).toBe('visible');
-    // The iframe is drawn at half size: logical (20,10,100,50) maps to host (110,55,50,25).
     const bounds = isolatedWorkScene.bounds(layer);
     expect([bounds.x, bounds.y, bounds.width, bounds.height]).toEqual([110, 55, 50, 25]);
     expect(isolatedWorkScene.style(layer).transform).toBe('matrix(1, 0, 0, 1, 20, 10)');
@@ -127,7 +125,6 @@ describe('Studio-side isolated scene', () => {
     isolatedWorkScene.toggleAttribute(layer, 'data-mh-selected', true);
     expect(layer.hasAttribute('data-mh-selected')).toBe(true);
     expect(link.toggle).toHaveBeenCalledWith(4, 'data-mh-selected', true);
-    // Element identity is kept across pushes; removed nodes leave the scene.
     const next = scenePayload(); next.nodes.pop();
     store.apply(readMirror(next));
     expect(isolatedWorkScene.elements(stage, '[data-mh-layer]')[0]).toBe(layer);
@@ -160,12 +157,10 @@ describe('Studio-side isolated scene', () => {
     expect(hit.owner).toBe('title');
     expect(hit.element.getAttribute('data-mh-layer')).toBe('title');
     expect(canvasHitInstances(isolatedWorkScene, stage, { x: 120, y: 60 }, null, document_)).toEqual(['title']);
-    // An editable surface whose author disabled pointer events is picked through the revealed chain.
     payload.nodes.push(surface(7, 'drawn', false));
     store.apply(readMirror(payload));
     link.hits = { x: 120, y: 60, chains: { plain: [6, 4, 3, 2, 1], revealed: [7, 6, 4, 3, 2, 1] } };
     expect(canvasHitInstances(isolatedWorkScene, stage, { x: 120, y: 60 }, null, document_)).toEqual(['drawn', 'title']);
-    // A hidden viewport frame hides its whole scene from picking.
     iframe.style.visibility = 'hidden';
     expect(canvasHits(isolatedWorkScene, stage, { x: 120, y: 60 }, null, 'root')).toEqual([]);
     unregister();
@@ -218,7 +213,6 @@ describe('createIsolatedWorkRuntime', () => {
     const frame = connect(iframe);
     await settle();
     expect(frame.received.find(item => item.type === 'update')).toMatchObject({ input: { time: 0.5, generation: '1', draft: false } });
-    // Malformed and foreign messages are ignored.
     frame.send({ type: 'presented', receipt: { buildId: 'build', generation: '1', revision: 0, time: 0.5, draft: false }, mirror: { nodes: [node(2, 1, 'div')] } });
     frame.port.postMessage({ type: 'presented', receipt: { buildId: 'build', generation: '1', revision: 0, time: 0.5, draft: false }, mirror: scenePayload() });
     await settle();

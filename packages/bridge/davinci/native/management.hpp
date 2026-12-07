@@ -1,5 +1,3 @@
-// The selected-item management view shares the small status process. All
-// requests still use the public CLI and the same durable task implementation.
 namespace {
 BOOL managementIdentifier(id value) {
   NSString* text = asString(value);
@@ -25,7 +23,7 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
   }
   return YES;
 }
-} // namespace
+}
 
 @interface ManagementController : StatusController
 @property(nonatomic) BOOL sidebarMore;
@@ -63,7 +61,7 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
   self.sidebarMore = self.request[@"ofxSource"] != nil || asDictionary(self.request[@"selection"])[@"path"] != nil;
   [super applicationDidFinishLaunching:notification];
   [self.panel setContentSize:NSMakeSize(410, 240)];
-  self.panel.acceptsInteraction = YES; // Clicking can focus controls; showing the panel cannot.
+  self.panel.acceptsInteraction = YES;
   for (NSView* view in self.panel.contentView.subviews) {
     if ([view isKindOfClass:NSTextField.class] && view != self.message) view.hidden = YES;
   }
@@ -190,12 +188,7 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
     self.observingOnly = NO; self.taskId = nil; self.uncertain = NO;
     self.recoveryNeeded = NO; self.mutationPending = NO;
   }
-  // Keep the fixed native target but discard old action capabilities while it
-  // is being read again. A failed refresh must not re-enable stale controls.
   NSMutableDictionary* selected = [asDictionary(self.request[@"selection"]) mutableCopy];
-  // Another controller can update this same binding while the panel is open.
-  // Refresh reads its current version; preparation/submission still carry the
-  // newly inspected artifact and fingerprints. Stable source identity stays pinned.
   [selected removeObjectForKey:@"artifactId"];
   self.request[@"selection"] = selected;
   self.context = @{};
@@ -222,8 +215,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
   else [self primary:@"update"];
 }
 
-// This view owns its fixed control layout; inherited status text updates must
-// not resize or reposition the management panel's controls.
 - (void)layoutMessage {}
 
 - (void)show:(NSString*)message {
@@ -237,8 +228,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
   NSString* taskId = self.taskId;
   NSMutableDictionary* request = [NSMutableDictionary dictionaryWithObject:taskId forKey:@"taskId"];
   if (self.request[@"workspace"]) request[@"workspace"] = self.request[@"workspace"];
-  // Cancellation acknowledges a request; only the existing poll can establish
-  // the terminal outcome. Do not start a second polling chain from its reply.
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     @autoreleasepool {
       NSDictionary* response = runCommand(self.config, @"cancel", request, self.timeoutMs);
@@ -374,8 +363,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
     open.title = bridgeText(@"选择移动后的源工程"); open.prompt = bridgeText(@"选择工程");
     picker = open;
   }
-  // A location hint only; the selected directory still goes through the CLI's
-  // identity/content preflight before any association can change.
   NSString* sourceDirectory = asString(self.context[@"sourceDirectory"]);
   if (sourceDirectory.isAbsolutePath) {
     NSString* initialDirectory = duplicate ? sourceDirectory.stringByDeletingLastPathComponent : sourceDirectory;
@@ -385,7 +372,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
     if ([[NSFileManager defaultManager] fileExistsAtPath:initialDirectory isDirectory:&isDirectory] && isDirectory)
       picker.directoryURL = [NSURL fileURLWithPath:initialDirectory isDirectory:YES];
   }
-  // A native picker is shown only after a person's explicit menu click.
   [self setWorking:YES message:nil];
   [picker beginSheetModalForWindow:self.panel completionHandler:^(NSModalResponse response) {
     [self setWorking:NO message:nil];
@@ -409,8 +395,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
   (void)sender;
   if (self.busy || self.observingOnly) return;
   if ([self.submissionCommand isEqualToString:@"relink"] && self.submission.count) {
-    // Relink has a synchronous idempotent receipt, not a background task. The
-    // exact confirmed request recovers that receipt or finishes the same move.
     [self setWorking:YES message:bridgeText(@"正在核对源工程位置…")];
     [self invoke:@"relink" request:self.submission];
     return;
@@ -459,8 +443,6 @@ BOOL completeManagementContext(NSDictionary* payload, NSDictionary* pinned) {
       && [@[@"VERSION_CONFLICT", @"BINDING_CONFLICT"] containsObject:asString(error[@"code"])]
       && retryable && CFGetTypeID((__bridge CFTypeRef)retryable) == CFBooleanGetTypeID() && ![retryable boolValue];
     if (refusedRelink) {
-      // These relink checks precede catalog publication. Do not endlessly replay
-      // the rejected expectation, and never apply this rule after an unknown reply.
       self.mutationPending = NO; self.recoveryNeeded = NO;
       self.submission = nil; self.submissionCommand = nil;
       NSString* message = asString(error[@"message"]);

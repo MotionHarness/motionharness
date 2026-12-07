@@ -1,10 +1,3 @@
-//! Render a silent H.264 MP4 hover preview video directly from a locally built
-//! Hub runtime directory (`manifest.json` + `files/`).
-//!
-//! Sampling rules match the Hub worker and backend validator:
-//! - Starts at t = 0 s and captures min(duration, 5 s) at 24 fps (up to 120 frames).
-//! - Scales proportionally so the long edge is at most 640 px with even dimensions.
-//! - Encodes silent 8-bit 4:2:0 H.264 MP4 with `+faststart` (`moov` before `mdat`).
 use crate::{
     host::{browser, domain, encoders, files},
     hub,
@@ -161,8 +154,6 @@ fn verify_mp4_header(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Ensures `artifacts/preview.mp4` exists for the current compiled runtime (`sourceSha256`
-/// + `buildId`), reusing an already-rendered valid file across retries and cover changes.
 pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoReceipt> {
     let manifest_path = artifacts.join("manifest.json");
     let manifest_bytes = fs::read(&manifest_path)
@@ -192,8 +183,6 @@ pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoRecei
                 }
             }
         }
-        // Also reuse a pre-existing valid preview.mp4 (e.g. from `mh hub build`) even if
-        // its sibling receipt file was not copied alongside the artifacts folder.
         if let Ok(bytes) = fs::read(&video_path) {
             if verify_mp4_header(&bytes).is_ok() {
                 let settings = &manifest["settings"];
@@ -599,7 +588,6 @@ async fn render_async(
     let scratch = tempfile::tempdir()?;
     let ffmpeg = media_tools::executable("ffmpeg")?;
     let available = encoders::mp4_encoders(false, scratch.path(), cancel).await?;
-    // Prefer libx264 for tiny, deterministic CRF preview clips; fall back to the first available H.264 encoder.
     let selected_encoder = available
         .iter()
         .find(|enc| enc.name == "libx264")

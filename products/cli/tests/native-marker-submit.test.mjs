@@ -128,7 +128,7 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
  const title=page.locator('[data-telemetry-id="topbar.rename.field"]');await title.fill('Rename after failed note');await title.press('Enter');
  await page.locator('[data-telemetry-id="topbar.rename"]').waitFor();
  await f.until(async()=>(await state()).document.title==='Rename after failed note','unrelated edit saved');
- await blocked(); // The last successful write did not save the note.
+ await blocked();
  await retry.click();
  await page.waitForSelector('[data-save-state]',{state:'detached'});
  assert.equal(attempts.length,2);assert.deepEqual(attempts[1],attempts[0],'retry keeps the note, attachment and marker identity');
@@ -142,7 +142,6 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
  const copiedContext=await fetch(copy.sessionUrl+'/api/marker-context').then(r=>r.json()),copiedNote=copiedContext.markers.find(item=>item.id===note.id);
  assert(copiedNote.screenshotFile.startsWith(unpacked));assert((await readFile(copiedNote.screenshotFile)).length>0);
  assert.equal(archived.document.title,'Rename after failed note');
- // Read-back and ordinary project reopening preserve the saved annotation.
  await f.run('close',session.directory);const reopened=await f.run('open',session.directory);
  const restored=await fetch(reopened.sessionUrl+'/api/state').then(r=>r.json());assert.deepEqual(restored.document.timeMarkers[note.id],noteWithAttachment);
 });

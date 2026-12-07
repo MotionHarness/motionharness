@@ -26,7 +26,6 @@ export class Store {
     if (!/^binding-[a-zA-Z0-9-]+$/.test(bindingId)) throw new BridgeError('INVALID_ARGUMENT', '关联 ID 无效。');
     return `artifacts/media/${bindingId}/${artifact.relativePath.split('/').at(-1)}`;
   }
-  /** New imports get their own file; never hard-link mutable playback to history. */
   async createPlayback(bindingId: string, artifact: Artifact) {
     const locator = this.stableLocator(bindingId, artifact), output = this.artifactPath(locator);
     await mkdir(resolve(output, '..'), { recursive: true });

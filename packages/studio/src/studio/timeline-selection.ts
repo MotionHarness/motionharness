@@ -10,7 +10,6 @@ export function intersectSelectionRect(a:SelectionRect,b:SelectionRect):Selectio
 export function mergeMarqueeSelection<T>(previous:readonly T[],hits:readonly T[],additive:boolean,key:(item:T)=>string):T[]{return [...new Map([...(additive?previous:[]),...hits].map(item=>[key(item),item])).values()];}
 export function mergeTimelineSelection(base:TimelineSelection,hits:TimelineSelection,additive:boolean):TimelineSelection{return {instances:mergeMarqueeSelection(base.instances,hits.instances,additive,id=>id),markers:mergeMarqueeSelection(base.markers,hits.markers,additive,ref=>JSON.stringify([ref.id,ref.occurrenceTime])),keys:mergeMarqueeSelection(base.keys,hits.keys,additive,ref=>JSON.stringify([keyframeIdentity(ref),ref.occurrenceTime]))};}
 export type TimelineSelectable={bounds:SelectionRect}&({kind:'instance';id:string}|{kind:'marker';marker:MarkerSelection}|{kind:'key';keys:readonly KeyframeReference[]});
-/** Geometry comes from logical rows/time ranges, never mounted virtual rows. */
 export function hitTimelineSelection(box:SelectionRect,items:Iterable<TimelineSelectable>):TimelineSelection{
  const hits=emptyTimelineSelection();for(const item of items){if(!selectionIntersects(box,item.bounds))continue;if(item.kind==='instance')hits.instances.push(item.id);else if(item.kind==='marker')hits.markers.push(item.marker);else hits.keys.push(...item.keys);}return mergeTimelineSelection(emptyTimelineSelection(),hits,false);
 }

@@ -1,7 +1,6 @@
 import type {CompositionAudio} from './audio.js';
 import {previewAudioWorkletSource} from './audio-preview-stream.js';
 
-/** Sound grants and picture playback share the same bounded frame interval. */
 export function nextPreviewFrameTime(time: number, duration: number, fps: number) {
   return Math.min(duration, (Math.floor(time * fps + 1e-7) + 1) / fps);
 }
@@ -19,8 +18,6 @@ async function loadModule(context: AudioContext) {
   await pending;
 }
 
-/** Precompute bounded PCM ahead, but only release audio through a displayed frame.
- * The audio thread stops at that boundary even if rendering blocks the UI thread. */
 export async function createFrameAudioPlayback(context: AudioContext, output: AudioNode,
   audio: CompositionAudio, start: number, duration: number, fps: number, failed: (error: unknown) => void, signal: AbortSignal, once = false) {
   await loadModule(context);
@@ -39,8 +36,6 @@ export async function createFrameAudioPlayback(context: AudioContext, output: Au
   const controller = {
     get time() { return once ? Math.min(duration, position() / audio.sampleRate) : (position() % total) / audio.sampleRate; },
     get canAdvance() {
-      // A one-shot final frame must release its remaining PCM before the
-      // transport pauses; looping previews retain their existing grant pacing.
       const boundary = once && lastFrame !== undefined && nextPreviewFrameTime(lastFrame, duration, fps) === duration ? total : grantedStart;
       return position() + 1 >= boundary;
     },
@@ -58,7 +53,6 @@ export async function createFrameAudioPlayback(context: AudioContext, output: Au
       closed = true; clearTimeout(timer); node.removeEventListener('processorerror', onError);
       signal.removeEventListener('abort', controller.stop);
       node.port.onmessage = null; node.port.postMessage({type: 'stop'});
-      // Let the 3ms tail finish; the processor consumes no further source samples.
       setTimeout(() => { node.disconnect(); node.port.close(); }, 10);
     },
   };

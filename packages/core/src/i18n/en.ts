@@ -1,6 +1,5 @@
 import { exportPerformanceMessages } from './export-performance.js';
 import { errorMessages } from './errors.js';
-/** English translations keyed by the canonical Chinese UI messages. */
 export default {
   "反馈问题": "Report an issue",
   "使用统计与诊断": "Usage statistics and diagnostics",
@@ -3257,7 +3256,6 @@ export default {
   "当前输入尚未确认。重新打开会放弃这些输入，是否继续？": "The current inputs are unconfirmed. Reopening will discard them. Continue?",
   "放弃未确认的输入？": "Discard unconfirmed input?",
   "放弃并重新打开": "Discard and reopen",
-  // Studio redesign: To Agent row, notes list, marker settings and the new top bar.
   "写给 Agent 的修改要求": "Change request for the Agent",
   "写下这里要改的地方，回车保存": "Describe the change here; press Enter to save",
   "写下这一刻要改的地方，回车保存": "Describe what to change at this moment; press Enter to save",

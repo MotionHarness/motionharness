@@ -1,4 +1,3 @@
-/* Zoom is one instrument: shared enclosure, shared scale, and no internal wrapping. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-zoom-trigger[data-mh-button]{display:none}
  .studio-timeline-zoom-controls[data-compact]>.studio-zoom-inline{display:none}
@@ -29,10 +28,8 @@
   [data-save-complete]>.studio-save-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .studio-save-check{display:inline;font-size:14px}
  }
- /* The header stays one row; secondary identity/status yields to the controls. */
 }
 
-/* Pending deletion stays selectable and recoverable while its authored pixels are hidden. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]){
  .studio-timeline-row[data-pending-deletion] .studio-timeline-title-group,.studio-timeline-row[data-pending-deletion] .studio-layer-drag-handle,.studio-timeline-row[data-pending-deletion] .studio-timeline-lane{opacity:.42;}
  .studio-timeline-row[data-pending-deletion] .studio-timeline-heading b,.studio-timeline-row[data-pending-deletion] .studio-timeline-heading > small{text-decoration:line-through;}

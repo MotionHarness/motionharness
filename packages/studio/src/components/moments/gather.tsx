@@ -1,8 +1,6 @@
 
 const reduced=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A point being placed: a few motes converge on it, where the note then rises.
- * The same gathering as the site's opening, at the scale of a mark. */
 export function gatherInto(marker:HTMLElement){
  if(reduced()||typeof marker.animate!=='function')return;
  const layer=marker.parentElement;if(!layer)return;
@@ -18,8 +16,6 @@ export function gatherInto(marker:HTMLElement){
  setTimeout(()=>{for(const mote of motes)mote.animate([{opacity:.9},{opacity:0}],{duration:160,fill:'forwards'}).finished.then(()=>mote.remove(),()=>mote.remove());},440);
 }
 
-/** The Agent has finished a request: a light runs from its 修改单 card to the
- * marker on the picture, whose plate glows and whose tick draws as it arrives. */
 export function confirmInto(from:HTMLElement,markerId:string){
  if(reduced()||typeof from.animate!=='function')return;
  const host=from.closest<HTMLElement>('[data-studio-shell]');if(!host)return;
@@ -27,8 +23,6 @@ export function confirmInto(from:HTMLElement,markerId:string){
  const selector=`.studio-canvas-marker[data-done][data-time-marker-id="${CSS.escape(markerId)}"]`;
  const target=host.querySelector<HTMLElement>(selector);
  if(target){fly(host,a,target);return;}
- // Pro briefly removes its canvas marks while presenting the new revision.
- // Use the same moment's replacement, not a mark revealed later by a seek.
  const canvas=host.querySelector('.studio-canvas-mount');if(!canvas)return;
  const observer=new MutationObserver(()=>{
   if(time!==undefined&&host.dataset.previewTime!==undefined&&host.dataset.previewTime!==time){stop();return;}

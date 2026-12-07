@@ -86,8 +86,6 @@ test('native Studio telemetry filters fields, preserves project identity and upl
   const cancelled=await f.run('render','status','--project',project.directory);
   assert.equal(cancelled.phase,'cancelled');assert.equal(cancelled.locked,false);assert.equal(cancelled.error,undefined);
   const failingSourcePath=join(project.directory,'src/project.tsx'),workingSource=await readFile(failingSourcePath,'utf8');
-  // Export workers fail deliberately; editing the live document no longer
-  // invalidates an immutable background export snapshot.
   await writeFile(failingSourcePath,workingSource.replace('defineComponent,defineComposition','defineComponent,defineComposition,useTime').replace('component(){return',`component(){if(useTime()>.05&&useTime()<.15)throw new Error('SECRET_USER_TEXT');return`));
   await assert.rejects(f.run('render',join(f.root,'SECRET_USER_TEXT-failed.mp4'),'--project',project.directory));
   await f.until(()=>requests.flatMap(body=>body.events).some(event=>event.event_name==='export.failed'),'failed export upload',15000);

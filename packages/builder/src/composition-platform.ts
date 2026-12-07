@@ -5,7 +5,6 @@ import { join, resolve, sep } from "node:path";
 import { build } from "vite";
 import { importPath } from './host-path.js';
 
-/** One React/SDK module identity per host session, shared by every author build. */
 export async function buildCompositionPlatform(options: { projectRoot: string; directory: string }): Promise<{ imports: Record<string, string> }> {
   const root = importPath(resolve(options.projectRoot)), require = createRequire(join(root, "package.json"));
   const modules = new Map<string, string>(), imports: Record<string, string> = {};
@@ -17,9 +16,6 @@ export async function buildCompositionPlatform(options: { projectRoot: string; d
   modules.set('audio-tools',`export * from ${JSON.stringify(importPath(fileURLToPath(import.meta.resolve('@motionharness/core/composition-audio-media'))))};`);
   const sdk = join(root, "node_modules/@motionharness/sdk");
   const manifest = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
-  // Optional authoring renderers must not make a plain 2D project install 3D
-  // dependencies. When available, publish the same R3F/Three module identities
-  // to both the SDK adapter and authored components.
   const optionalEntries = manifest.mhOptionalEntries ?? {};
   const optionalModules = new Set<string>();
   let index = 0;

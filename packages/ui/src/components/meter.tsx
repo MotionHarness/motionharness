@@ -1,6 +1,5 @@
 import type {ComponentProps,CSSProperties} from 'react';
 
-/** Receives display values only. Sampling and audio resources belong to hosts. */
 export function Meter({value,min=-60,max=0,segments=18,warning=-12,clip=-3,label,valueText,...props}:
  Omit<ComponentProps<'div'>,'children'>&{value:number;min?:number;max?:number;segments?:number;warning?:number;clip?:number;label:string;valueText?:string}){
  if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||!Number.isInteger(segments)||segments<1||segments>256)throw new RangeError('Meter requires finite min < max and 1–256 integer segments');

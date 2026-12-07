@@ -33,7 +33,6 @@ it('mounts individual visible lanes within a large group, retains scroll extent 
  await waitFor(()=>expect(ui.container.querySelectorAll('.studio-pro-audio-row').length).toBeLessThan(8));
  expect(ui.container.querySelectorAll('[data-audio-clip-id]').length).toBeGreaterThan(0);
  expect(new Set(renderAudio.mock.calls.map(call=>call[0])).size).toBeLessThan(8);
- // The group's heading spans every lane, so the group row carries the full extent.
  expect((ui.container.querySelector('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('4700px');
  scroll=2400;fireEvent.scroll(ui.container.querySelector('[data-scroll-host]')!);
  await waitFor(()=>expect(ui.container.querySelector('[data-audio-lane="0"]')).toBeNull());
@@ -70,7 +69,6 @@ it('keeps the remaining clips on their rows after a sound is deleted',async()=>{
  await waitFor(()=>expect(ui.container.querySelectorAll('[data-audio-clip-id]')).toHaveLength(7));
  const {musicA:_removed,...expected}=before;
  expect(rowsOf(ui.container)).toEqual(expected);
- // Arrange audio forgets remembered rows and lays the sounds out afresh.
  act(()=>audioLayout.setRows(new Map([[`${next.rootInstanceId}/voice3`,6]])));
  await waitFor(()=>expect(rowsOf(ui.container).voice3).toBe('6'));
  fireEvent.click(ui.getByRole('button',{name:'整理音频'}));
@@ -104,7 +102,6 @@ function renderLinked(editableTiming:boolean){
 it('drags a sound bound to a video by editing that video, and says so',async()=>{
  const {ui,handlers,linkVideo,video,sound}=renderLinked(true);
  await waitFor(()=>expect(ui.container.querySelector(`[data-audio-clip-id="${sound}"]`)).toBeTruthy());
- // The video is edited from its own edges; the pressed sound stays selected.
  for(const mode of ['move','start','end'])expect(handlers).toHaveBeenCalledWith(video,mode,undefined,sound);
  expect(handlers.mock.calls.some(call=>call[0]===sound)).toBe(false);
  const clip=ui.container.querySelector<HTMLElement>(`[data-audio-clip-id="${sound}"]`)!;
@@ -144,7 +141,6 @@ it('heads each audio group with one heading spanning its lanes, marked while one
  const ui=render(<ProAudioTimeline {...props} selected={[]}/>);
  await waitFor(()=>expect(ui.container.querySelector(`[data-audio-clip-id="${fixture.sound}"]`)).toBeTruthy());
  const heading=ui.container.querySelector<HTMLElement>(`[data-audio-owner="${fixture.video}"]`)!;
- // No separate title bar: the group's name sits in the heading column beside its lane.
  expect(heading.closest('.studio-pro-audio-group-row')?.querySelector('[data-audio-lane="0"]')).toBeTruthy();
  expect(heading.textContent).toContain('Founder');expect(heading.textContent).toContain('1 段声音');
  expect(ui.container.querySelectorAll('.studio-pro-audio-row .studio-timeline-heading')).toHaveLength(0);
@@ -152,8 +148,6 @@ it('heads each audio group with one heading spanning its lanes, marked while one
  ui.rerender(<ProAudioTimeline {...props} selected={[fixture.sound]}/>);
  expect(heading.hasAttribute('data-selected')).toBe(true);
  expect(ui.container.querySelector(`[data-audio-clip-id="${fixture.sound}"] [data-slot="audio-clip"]`)?.hasAttribute('data-selected')).toBe(true);
- // Expanding never hides sounds: the group becomes an overview strip and each
- // sound gets its own row, with its clip beside its name.
  fireEvent.click(heading.querySelector('.studio-pro-audio-toggle')!);
  expect((heading.closest('.studio-pro-audio-group-row') as HTMLElement).style.height).toBe('30px');
  expect(ui.container.querySelector('.studio-pro-audio-summary>span')).toBeNull();
@@ -161,7 +155,6 @@ it('heads each audio group with one heading spanning its lanes, marked while one
  expect(row.querySelector(`[data-audio-clip-id="${fixture.sound}"]`)).toBeTruthy();
  expect(row.querySelector('.studio-pro-audio-sound-name')?.textContent).toContain('founder.mp4');
  expect(row.querySelector('.studio-pro-audio-sound-heading')?.hasAttribute('data-selected')).toBe(true);
- // As with layers, only a sound with keyframe tracks can open them; they sit beneath its row.
  expect(row.querySelector('button.studio-pro-audio-toggle')).toBeNull();
  ui.rerender(<ProAudioTimeline {...props} selected={[fixture.sound]} keyframed={new Set([fixture.sound])} renderDetails={id=><div data-testid="tracks">{id}</div>}/>);
  fireEvent.click(row.querySelector('button.studio-pro-audio-toggle')!);
@@ -186,7 +179,6 @@ it('selects, mutes and solos a whole group from its heading',async()=>{
  const ids=[declared,'a','b','c'].sort();
  fireEvent.click(ui.getByRole('button',{name:'选中整组：工程音频'}));
  expect([...selectMany.mock.calls[0][0]].sort()).toEqual(ids);
- // One muted of four: partial. Pressing mutes the rest in one saved edit.
  const mute=ui.getByRole('button',{name:'作品静音整组：工程音频'});
  expect(mute.getAttribute('aria-pressed')).toBe('mixed');
  fireEvent.click(mute);
@@ -195,12 +187,10 @@ it('selects, mutes and solos a whole group from its heading',async()=>{
  expect(revision).toBe(document.revision);
  expect(operations.map(item=>item.instanceId).sort()).toEqual(ids.filter(id=>id!=='b'));
  expect(operations.every(item=>item.type==='edit'&&item.parameter==='muted'&&item.value===true)).toBe(true);
- // Solo adds the sounds not yet soloed; it stays a preview-only session change.
  const solo=ui.getByRole('button',{name:'临时独奏整组：工程音频'});
  expect(solo.getAttribute('aria-pressed')).toBe('mixed');
  fireEvent.click(solo);
  expect(toggleSolo.mock.calls.map(call=>call[0]).sort()).toEqual(ids.filter(id=>id!=='a'));
- // With every sound selected the heading carries the selection marks.
  ui.rerender(<ProAudioTimeline {...props} document={document} ranges={compositionTimeRanges(document,schema)} selected={ids} soloIds={new Set(ids)}/>);
  expect(ui.container.querySelector(`[data-audio-owner="${document.rootInstanceId}"]`)?.hasAttribute('data-selected')).toBe(true);
  expect(ui.getByRole('button',{name:'临时独奏整组：工程音频'}).getAttribute('aria-pressed')).toBe('true');
@@ -214,10 +204,8 @@ it('shows each sound’s keyframes on its own clips, collapsed or expanded, like
   resources:{} as CompositionResources,grid:100,ranges:compositionTimeRanges(fixture.document,fixture.schema),dragging:false,locked:false,time:0,selected:[],keyframed:new Set([fixture.sound]),renderKeys,renderDetails:()=><div/>};
  const ui=render(<ProAudioTimeline {...props}/>);
  await waitFor(()=>expect(ui.container.querySelector(`[data-keys="${fixture.sound}"]`)).toBeTruthy());
- // Collapsed: on the shared lane, limited to this sound's clip.
  const keys=()=>ui.container.querySelector<HTMLElement>(`[data-keys="${fixture.sound}"]`);
  expect(keys()!.closest('[data-audio-lane]')).toBeTruthy();expect(keys()!.dataset.within).toBe('[[1,4]]');
- // Expanded: on the sound's own row; hidden while its tracks are open, as on a layer.
  fireEvent.click(ui.container.querySelector(`[data-audio-owner="${fixture.video}"] .studio-pro-audio-toggle`)!);
  expect(keys()!.closest(`[data-audio-sound="${fixture.sound}"]`)).toBeTruthy();expect(keys()!.dataset.within).toBe('null');
  fireEvent.click(ui.container.querySelector(`[data-audio-sound="${fixture.sound}"] button.studio-pro-audio-toggle`)!);

@@ -152,7 +152,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
       }
       state.share = 'share-token-001';
       if (payload.action === 'reset' && payload.preservePassword && !payload.password) {
-        // Keep existing passwordProtected state.
       } else {
         state.passwordProtected = Boolean(payload.password);
       }
@@ -189,7 +188,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  // 1. Open editor while signed out -> click Motion Hub -> Cloud review -> inline login dialog appears.
   const editorUrl = new URL(opened.url);
   editorUrl.searchParams.set('lang', 'zh-CN');
   await page.goto(editorUrl.href);
@@ -200,7 +198,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   await page.getByRole('heading', { name: '登录以使用云端审阅', exact: true }).waitFor();
   assert.equal(context.pages().length, 1, 'unauthenticated click must not open a new tab');
 
-  // 2. Verify the denied authorization, then start again and approve on the mock server.
   const startLogin = page.locator('[data-telemetry-id="studio.hub.login.start"]');
   await startLogin.click();
   await page.getByRole('dialog').getByRole('alert')
@@ -212,7 +209,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   state.authorized = true;
   await page.getByRole('button', { name: '继续云端审阅', exact: true }).waitFor({ timeout: 15000 });
 
-  // 3. Click "继续云端审阅" -> opens in a new tab while preserving the editor tab.
   const [reviewPage] = await Promise.all([
     context.waitForEvent('page'),
     page.getByRole('button', { name: '继续云端审阅', exact: true }).click(),
@@ -222,7 +218,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   await reviewPage.getByRole('heading', { name: '本地构建', exact: true }).waitFor();
   assert.equal(page.url().includes('/projects/'), true, 'original editor tab stays open');
 
-  // 4. Walk through the 3-step guided workflow: Local build -> Upload & share -> Review & set password.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.build"]').click();
   await reviewPage.getByRole('heading', { name: '上传并创建分享链接', exact: true }).waitFor({ timeout: 60000 });
   await reviewPage.getByText('0 / 1', { exact: true }).waitFor();
@@ -238,7 +233,6 @@ test('Motion Hub panel gates unauthenticated users, completes login, opens cloud
   await reviewPage.getByText('已设访问密码', { exact: true }).waitFor();
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.password-value"]').waitFor();
 
-  // 5. Return to Cloud review overview -> cloud projects appear first -> delete cloud project.
   await reviewPage.locator('[data-telemetry-id="studio.home.cloud.back"]').click();
   await reviewPage.getByRole('heading', { name: '云端项目', exact: true }).waitFor();
   await reviewPage.locator('.cloud-project-card').getByText('demo-project', { exact: false }).waitFor();

@@ -1,5 +1,4 @@
 import { t, localize } from "@motionharness/core/i18n";
-/** Preserve the native failure; conditions are observations, not an inferred cause. */
 export function captureFailure(error: unknown, conditions: { focused: boolean; visibility: string }) {
   let originalName = 'UnknownError', message = 'Unknown capture failure';
   try { if (typeof (error as Error)?.name === 'string') originalName = (error as Error).name; } catch {}

@@ -3,8 +3,6 @@ import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 
-// Browser export remains a separately buildable workspace package. Native
-// releases must not ship its encoders, even if a future dependency reintroduces it.
 export const browserExportPackages = new Set(['@motionharness/renderer', '@mediabunny/aac-encoder']);
 export function assertNativeDependencies(names) {
   for (const name of names) if (browserExportPackages.has(name)) throw new Error(`Browser export must remain a development dependency: ${name}`);
@@ -12,15 +10,12 @@ export function assertNativeDependencies(names) {
 
 export async function installedPackage(name, from) {
   if (typeof name !== "string" || !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(name)) throw new Error("Invalid installed package name");
-  // A package can share a name with a Node builtin, such as the buffer polyfill.
   for (const search of from.resolve.paths(`${name}/package.json`) ?? []) {
     const directory = join(search, name);
     try { const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')); if (manifest.name === name) return { root: await realpath(directory), manifest }; }
     catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
   }
 }
-/** Inspect the already installed graph without resolving new registry versions
- * or requiring every protocol subpath to have a runtime export. */
 export async function dependencyGraph(cliRoot) {
   const sourceManifest = JSON.parse(await readFile(join(cliRoot, 'package.json'), 'utf8'));
   const nodes = new Map(), byName = new Map(), omitted = [];
@@ -46,8 +41,6 @@ export async function dependencyGraph(cliRoot) {
   };
   const from = createRequire(join(cliRoot, 'package.json'));
   for (const name of Object.keys(sourceManifest.dependencies).sort()) { const found = await installedPackage(name, from); if (!found) throw new Error(`CLI dependency missing: ${name}`); await visit(found); }
-  // Conflicting leaf packages can safely live under each requesting package.
-  // Dependency-bearing duplicates still need a more general placement strategy.
   for (const node of nodes.values()) if (node !== byName.get(node.manifest.name) &&
     (node.edges.size || byName.get(node.manifest.name).edges.size || node.manifest.name in sourceManifest.dependencies)) {
     throw new Error(`Distinct installed instances of ${node.manifest.name} require nested release placement`);
@@ -85,8 +78,6 @@ export async function copyDependencyGraph(graph, stage) {
     const firstParty = (node.manifest.name.startsWith('@motionharness/') || node.manifest.name === '@motionharness/sdk');
     const entries = firstParty ? node.manifest.files : (await readdir(node.root)).filter(name => !['node_modules', '.git', 'package.json'].includes(name));
     if (!Array.isArray(entries) || !entries.length) throw new Error(`Missing published-file contract for ${node.manifest.name}`);
-    // A traversal may resolve back into the source while escaping a differently
-    // nested destination. Check both boundaries and all entries before writing.
     const copies = entries.map(entry => {
       if (typeof entry !== 'string' || !entry || /[*?!\\\0]/.test(entry) || isAbsolute(entry) || /^[a-z]:/i.test(entry)
         || entry.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`Unsupported package file selection: ${entry}`);

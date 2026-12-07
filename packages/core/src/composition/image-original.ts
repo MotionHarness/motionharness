@@ -1,5 +1,3 @@
-/** Image originals stay immutable. Browser-only presentation preparation must
- * never start a second animation clock. Static GIF posters are separate from MH-timed playback. */
 export function validateStaticSvg(bytes: ArrayBuffer): void {
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');

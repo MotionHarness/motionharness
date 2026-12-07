@@ -12,8 +12,6 @@ function cargoPackageVersion(source) {
   return version;
 }
 
-/** The public SDK, npm CLI and optional bridge are one release train. Platform packages
- * are generated from the CLI manifest, so packNpmRelease verifies them separately. */
 export async function assertPublishedPackageVersions(root = workspaceRoot) {
   root = resolve(root);
   const [sdk, cli, cargo, bridge, bridgeSource] = await Promise.all([

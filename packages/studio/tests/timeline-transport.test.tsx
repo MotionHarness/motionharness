@@ -15,8 +15,6 @@ import { createTimelineState } from '../src/studio/timeline.js';
 const originalScrollIntoView=Element.prototype.scrollIntoView;
 beforeEach(()=>{
  vi.stubGlobal("ResizeObserver",class {observe(){}unobserve(){}disconnect(){}});
- // jsdom has no flex layout. Tests below supply intrinsic item widths; model
- // the corresponding scroll extent without treating auto margins as content.
  vi.spyOn(HTMLElement.prototype,'scrollWidth','get').mockImplementation(function(this:HTMLElement){
   if(!this.classList.contains('studio-transport'))return 0;
   const items=[...this.children].filter((node):node is HTMLElement=>node instanceof HTMLElement&&!node.hidden&&!node.classList.contains('studio-transport-hint'));
@@ -44,7 +42,6 @@ it('switches units without seeking, converts frame edits using current FPS, and 
   fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
   fireEvent.click(await screen.findByRole('option',{name}));
  };
- // Radix scrolls the selected option into view; jsdom has no layout implementation.
  Element.prototype.scrollIntoView=vi.fn();
  await changeUnit('帧');
  expect((screen.getByRole('spinbutton',{name:'时间（帧）'}) as HTMLInputElement).value).toBe('30');
@@ -142,7 +139,6 @@ it('shows keyframe and motion-curve help tooltips after a 250ms hover without in
   expect(screen.queryByRole('button', { name: '关键帧操作说明' })).toBeNull();
   expect(document.querySelector('.studio-transport-hint')).toBeNull();
 
-  // Disabled Add Keyframe button still exposes keyframe help on 250ms hover via its wrapper.
   const keyframeTrigger = screen.getByRole('button', { name: '添加关键帧' }).parentElement as HTMLElement;
   fireEvent.pointerMove(keyframeTrigger, { pointerType: 'mouse' });
   act(() => { vi.advanceTimersByTime(200); });
@@ -158,13 +154,11 @@ it('shows keyframe and motion-curve help tooltips after a 250ms hover without in
   fireEvent.pointerLeave(keyframeTrigger, { pointerType: 'mouse' });
   expect(document.querySelector('.studio-info-tooltip')).toBeNull();
 
-  // Keyboard focus also opens the tooltip and Escape dismisses it.
   fireEvent.focus(keyframeTrigger);
   expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('关键帧操作说明');
   fireEvent.keyDown(keyframeTrigger, { key: 'Escape' });
   expect(document.querySelector('.studio-info-tooltip')).toBeNull();
 
-  // Motion Curves button shows the selection/timing hint after 250ms hover and updates when curve view opens.
   const curveButton = screen.getByRole('button', { name: '运动曲线' });
   fireEvent.pointerMove(curveButton, { pointerType: 'mouse' });
   act(() => { vi.advanceTimersByTime(200); });
@@ -231,7 +225,6 @@ it('keeps wide controls expanded when resolved auto margins and rounded widths o
 it.each([.4,1,1.5])('keeps toolbar priorities and restores tools after resizing at visual scale %s',scale=>{
  let width=840,notifyResize=()=>{};
  vi.stubGlobal('ResizeObserver',class{constructor(private callback:()=>void){}observe(element:Element){if(element.classList.contains('studio-transport'))notifyResize=this.callback;}unobserve(){}disconnect(){}});
- // The bar can shrink with its grid column when the editing group moves out.
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(function(this:HTMLElement){
   return width-(this.classList.contains('studio-transport')&&!this.querySelector('.studio-transport-editing')?30:0);
  });
@@ -331,25 +324,21 @@ it('presents the five real-time speeds in slow-to-fast order, highlights non-1x 
  expect(radios.map(item => item.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
  expect(radios[1].getAttribute('aria-checked')).toBe('true');
 
- // Arrow key navigation moves focus horizontally across options without closing the popover.
  radios[1].focus();
  fireEvent.keyDown(radios[1], { key: 'ArrowRight' });
  expect(document.activeElement).toBe(radios[2]);
  fireEvent.keyDown(radios[2], { key: 'Home' });
  expect(document.activeElement).toBe(radios[0]);
 
- // Selecting 0.5x highlights the trigger and closes the popover.
  fireEvent.click(radios[0]);
  expect(changes).toEqual([0.5]);
  expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull();
  expect(trigger.textContent).toBe('0.5×');
  expect(trigger.hasAttribute('data-active')).toBe(true);
 
- // English locale translates labels cleanly.
  act(() => setLocale('en'));
  expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('0.5×');
 
- // When sequential mode is active from Preview Settings, the trigger reflects it and opens focus on 1x.
  view.unmount();
  act(() => setLocale('zh-CN'));
  render(<Harness initial="sequential" />, { wrapper: StudioThemeProvider });
@@ -382,12 +371,10 @@ it('focuses the active speed radio with a single Tab stop, restores focus on Esc
  expect(document.activeElement).toBe(active);
  expect(radios.map(item => item.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
 
- // Escape closes the popover and returns focus to the trigger button.
  fireEvent.keyDown(active, { key: 'Escape' });
  await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull());
  expect(document.activeElement).toBe(trigger);
 
- // Locking while open clears open state so unlocking does not reopen the popover.
  fireEvent.click(trigger);
  expect(screen.getByRole('radiogroup', { name: '播放倍速' })).toBeTruthy();
  view.rerender(<Harness locked={true} />);

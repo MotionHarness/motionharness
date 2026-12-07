@@ -21,7 +21,6 @@ test('new returns readable config and entry paths without starting a daemon or o
         await mkdir(join(directory,'assets'),{recursive:true});
         await writeFile(join(directory,'assets/original.svg'),'original asset');
         await writeFile(join(directory,'.gitignore'),'custom-rule\n');
-        // Standard keeps only a custom .gitignore, so its missing .ignore is still created.
         if(kind==='pro') await writeFile(join(directory,'.ignore'),'custom-search-rule\n');
       }
       const created=await run('new',directory,'--type',kind,'--no-install');

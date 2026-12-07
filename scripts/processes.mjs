@@ -18,11 +18,6 @@ function failure(id, code, signal) {
   });
 }
 
-/** Run one command, or a group of companion services. Any exit stops its companions.
- * A command's own `stdio` (for example a log file descriptor) overrides the shared one.
- * Forward interrupts to owned process groups and wait for children to close before settling.
- * argv stays an array: callers never construct shell command strings.
- */
 export async function runProcesses(commands, {
   cwd, env = process.env, stdio = 'inherit', signalSource = process, killAfterMs = 5000,
 } = {}) {
@@ -57,7 +52,6 @@ export async function runProcesses(commands, {
       completions.push(new Promise(resolve => {
         child.once('error', error => stop(Object.assign(error, { exitCode: 1 })));
         child.once('close', (code, signal) => {
-          // A finished leader must not leave descendants behind in its process group.
           if (grouped) {
             try { signalChild(child, 'SIGKILL'); }
             catch (error) { stop(Object.assign(error, { exitCode: 1 })); }

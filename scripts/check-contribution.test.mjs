@@ -113,18 +113,24 @@ test('global and unknown changes select the whole public scope', () => {
 test('artifact writers precede package, SDK consumer and native smoke checks', () => {
   const commands = plan('pnpm-lock.yaml').commands;
   assert.deepEqual(commands[0], { id: 'check:versions', argv: ['node', 'scripts/published-package-versions.mjs'] });
-  assert.equal(commands[1].id, 'build:public');
-  assert.equal(commands[2].id, 'build:native');
-  assert(!commands[1].argv.includes('--only'));
+  assert.deepEqual(commands[1], { id: 'lint:comments', argv: ['node', 'scripts/lint-no-comments.mjs'] });
+  assert.equal(commands[2].id, 'build:public');
+  assert.equal(commands[3].id, 'build:native');
+  assert(!commands[2].argv.includes('--only'));
   const index = id => commands.findIndex(command => command.id === id);
-  assert(index(`test:${bridge}`) > 2, 'bridge test rebuilds only after shared artifact writers');
-  assert(index(`test:unit:${cli}`) > 2);
+  assert(index(`test:${bridge}`) > 3, 'bridge test rebuilds only after shared artifact writers');
+  assert(index(`test:unit:${cli}`) > 3);
   assert(index('package:sdk') > index(`test:unit:${cli}`));
   assert(index('test:native-smoke') > index('package:sdk'));
   assert(index('test:telemetry-cli') > index('build:native'));
   assert(index('test:native-smoke') > index('test:telemetry-cli'));
   assert(!commands.some(command => command.argv.join(' ').includes(`${cli} run test:run`)));
   assert(!JSON.stringify(commands).includes('run-native-tests'));
+});
+
+test('code changes schedule lint:comments while documentation-only changes skip it', () => {
+  assert(plan('packages/ui/src/button.tsx').commands.some(command => command.id === 'lint:comments'));
+  assert(!plan('README.md').commands.some(command => command.id === 'lint:comments'));
 });
 
 test('CLI telemetry regression always runs, while privacy controls smoke follows relevant entry changes', () => {
@@ -143,7 +149,6 @@ test('CLI telemetry regression always runs, while privacy controls smoke follows
 
 test('real Turbo graph orders SDK and core builds before their consumers', { skip: !existsSync(join(root, 'node_modules/turbo')) }, () => {
   const command = plan('packages/ui/src/button.tsx').commands.find(command => command.id === 'build:public');
-  // Nested pnpm prints workspace warnings, such as the bridge engine range, on the same stdout as Turbo's JSON.
   const env = { ...process.env, npm_config_loglevel: 'error' };
   const invocation = nodeCommand(command.argv[0], [...command.argv.slice(1), '--dry=json'], { env });
   const result = JSON.parse(execFileSync(invocation.program, invocation.args, { cwd: root, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));

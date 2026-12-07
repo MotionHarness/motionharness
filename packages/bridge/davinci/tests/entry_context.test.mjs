@@ -204,7 +204,6 @@ test('only exact single-binding tasks or selected duplicate instances grant cont
   for(const [operation,request,canControl]of cases){await f.bridge.store.mutate(c=>{c.jobs['task-scope']=scopedJob(operation,request);});const current=await f.context.inspect({selection:f.selection});assert.equal(current.activeTaskScope.canControl,canControl);assert.equal(current.activeTaskScope.kind,canControl?'selected-binding':'other-targets');}
 });
 
-
 function currentSnapshot(f) {
   return { scope: structuredClone(f.selection.scope), timelineId: f.selection.timelineId, selectedCount: 1,
     fingerprint: 'selected-before-open', item: { id: f.selection.itemId, name: f.target.name,
@@ -316,7 +315,6 @@ test('current selection review propagates the native ordinary-video gate instead
   assert.deepEqual(calls, ['selection']);
 });
 
-
 test('switching to an unsupported native selection during review returns a version conflict', async t => {
   const f = await setup(t);
   let reads = 0;
@@ -329,7 +327,6 @@ test('switching to an unsupported native selection during review returns a versi
   await assert.rejects(f.context.inspect({ currentSelection: true }), { code: 'VERSION_CONFLICT' });
 });
 
-
 test('review names the fixed Resolve project and timeline while retaining all-reference scope', async t => {
   const f = await setup(t);
   f.target.projectName = '剪辑工程 A'; f.target.timelineName = '时间线一';
@@ -340,7 +337,6 @@ test('review names the fixed Resolve project and timeline while retaining all-re
   assert.deepEqual(context.selection.scope, scope);
   for (const key of ['timelineId', 'itemId', 'mediaPoolItemId']) assert.equal(context.selection[key], f.selection[key]);
 });
-
 
 function routeRelinkThroughRunner(t, f) {
   const originalCall = ResolveAdapter.prototype.call, originalRelink = Bridge.prototype.relink;
@@ -353,8 +349,6 @@ function routeRelinkThroughRunner(t, f) {
     if (operation === 'timeline') return f.host.timeline(params.scope, params.timelineId);
     throw new Error(`Unexpected native operation: ${operation}`);
   };
-  // Run the real catalog relocation against the fixture's public-MH adapter;
-  // no CLI executable, editor, renderer or Resolve process is launched.
   Bridge.prototype.relink = input => originalRelink.call(f.bridge, input);
   const submit = input => execute({ operation: 'relink', workspace: f.bridge.store.root, input,
     configRoot: join(f.root, 'config'), componentRoot: join(f.root, 'component'), cliPath: '/fixture/mh', workerMode: 'manual' });
@@ -366,8 +360,6 @@ test('source relink remains valid after unrelated editing without scanning or mu
   f.host.media = async () => { throw new Error('Source relocation must not scan all native media uses'); };
   f.host.timeline = async () => { throw new Error('Source relocation must not scan native timeline edits'); };
   const prepared = await f.context.prepare({ selection: f.selection, operation: 'relink', projectPath: destination });
-  // A different native edit fingerprint is irrelevant to changing only the
-  // source locator; the explicit selected-item identity remains unchanged.
   f.host.timelineData.fingerprint = 'unrelated-new-retime-point';
   f.host.medias[f.selection.mediaPoolItemId].fingerprint = 'native-export-changed';
   const before = await f.bridge.store.read();

@@ -15,7 +15,6 @@ test('Standard guide commands read the intended reference and recover path and c
   await f.run('new', project);
   const guide = await f.run('skill', '--output-format', 'json', '--project', project);
   assert.equal(guide.file, 'SKILL.md');
-  // Guides print as text by default; JSON stays available on explicit request.
   assert.match(await execute(binary, ['skill', '--project', project], f.env), /^Source: /);
   const commands = [...guide.content.matchAll(/`mh skill --reference (\S+)(?: --section (?:"([^"]+)"|(\S+)))?`/g)]
     .map(([, reference, quotedSection, section]) => ({ reference, section: quotedSection ?? section }));
@@ -49,8 +48,6 @@ test('Standard guide commands read the intended reference and recover path and c
     assert.equal(text.match(/^Source: (.+)$/m)?.[1], join(focused.root, focused.file));
     assert(text.trim().endsWith(focused.content.trim()));
   }
-  // A creator can retain the Standard guide after moving to its new Pro project.
-  // Shared delivery commands must still resolve in that project context.
   const pro = join(f.root, 'pro');
   await f.run('new', pro, '--type', 'pro', '--no-install');
   for (const command of commands.filter(command => command.reference === 'rendering' && command.section)) {
@@ -95,7 +92,6 @@ test('discovery starts with Standard and opens Pro only through a requested topi
     assert(!catalog.actions.some(action => action.id === 'edit' || action.id.startsWith('keyframe.')));
     const help = await execute(binary, ['--help', ...args], f.env);
     assert(!/^  (param|keyframe|instance)\s/m.test(help));
-    // Standard has audio/config; only the Pro sound operations stay hidden.
     assert.match(help, /^  audio\s/m);
     const audioHelp = await execute(binary, ['audio', '--help', ...args], f.env);
     assert.match(audioHelp, /^  config\s/m);
@@ -212,7 +208,6 @@ test('agent guidance recovers SDK lookup, JSX preview and flat export payloads',
   assert.equal(repaired.currentSource, true);
   assert.notEqual(repaired.buildId, initial.buildId);
   const pixel = image => Array.from(image.data.subarray((20 * image.width + 20) * 4, (20 * image.width + 20) * 4 + 3));
-  // Export capture may round RGB channels during browser color conversion.
   const blue = image => pixel(image).forEach((channel, index) => assert(Math.abs(channel - [0, 0, 255][index]) <= 2));
   assert.deepEqual(pixel(PNG.sync.read(await readFile(initial.output))), [255, 0, 0]);
   assert.deepEqual(pixel(PNG.sync.read(await readFile(repaired.output))), [0, 0, 255]);
@@ -275,8 +270,6 @@ test('the linked shared Canvas example honors opacity keys, layer visibility, lo
     const output = join(f.root, name + '.png');
     await run('render', output, '--json', JSON.stringify({format: 'png', start: time}));
     const image = PNG.sync.read(await readFile(output));
-    // The moving background sits above y=120 and the SVG icon sits at x=404..436,
-    // so crop to the title area (x=40..400, y=120..220) to compare only title pixels.
     const titleRegion = new PNG({width: 360, height: 100});
     PNG.bitblt(image, titleRegion, 40, 120, 360, 100, 0, 0);
     return titleRegion.data;

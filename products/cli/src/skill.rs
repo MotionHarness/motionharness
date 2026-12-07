@@ -39,7 +39,6 @@ impl TypedValueParser for ReferenceParser {
     type Value = Reference;
 
     fn parse_ref(&self, cmd: &clap::Command, arg: Option<&clap::Arg>, value: &std::ffi::OsStr) -> Result<Reference, clap::Error> {
-        // Retired names and file paths give migration hints, never document aliases.
         if let Some(input) = value.to_str() {
             let stem = ["standard/", "pro/references/", "pro/", "references/"]
                 .iter().find_map(|prefix| input.strip_prefix(*prefix)).unwrap_or(input);
@@ -99,8 +98,6 @@ fn section(content: &str, query: &str) -> Result<String> {
     Ok(content.lines().skip(*start).take(end - start).collect::<Vec<_>>().join("\n") + "\n")
 }
 
-/// Builds without the account module cannot access hub/style guides or cloud
-/// projects, so the guide omits those hints and the cloud review section.
 fn without_hub(guide: &str) -> String {
     let mut cloud = false;
     guide.lines().filter(|line| {
@@ -166,7 +163,6 @@ pub fn read(project: &Path, name: Option<&str>, reference: Option<Reference>, se
     let relative = match reference {
         Some(Reference::Pro) => "pro/guide.md".to_owned(),
         Some(Reference::Conversion) => "pro/conversion.md".to_owned(),
-        // Publishing is the same for both project types.
         Some(Reference::Hub) if cfg!(feature = "auth") => "hub.md".to_owned(),
         Some(Reference::Hub) => bail!("Template community publishing is not available in this build."),
         Some(reference) if pro => format!("pro/{}", reference.file()),

@@ -1,4 +1,3 @@
-//! MotionHarness browser workflows on chromiumoxide; the library owns all CDP transport.
 use super::process::OwnedProcess;
 use anyhow::{bail, Context, Result};
 use chromiumoxide::cdp::browser_protocol::{
@@ -36,15 +35,12 @@ pub fn executable() -> Result<PathBuf> {
     discover().map(|found| found.path)
 }
 
-/// Where `executable()` found the browser; `mh doctor` reports it.
 #[derive(Debug)]
 pub struct Discovered {
     pub path: PathBuf,
     pub source: &'static str,
 }
 
-// Edge is Chromium with the same CDP and flags; it is only a fallback so an
-// installed Chrome/Chromium keeps winning.
 const PATH_BROWSERS: [&str; 7] = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "Google Chrome", "chrome.exe", "chromium.exe"];
 const PATH_FALLBACKS: [&str; 3] = ["microsoft-edge", "microsoft-edge-stable", "msedge.exe"];
 
@@ -127,8 +123,6 @@ fn resolve_executable(
     bail!("Chrome/Chromium was not found. Install Google Chrome (or Chromium, or Microsoft Edge as a fallback) on PATH or in its standard location, or set MH_BROWSER_PATH to its executable.")
 }
 
-/// Chromium's POSIX process singleton binds `$TMPDIR/<vendor>.XXXXXX/SingletonSocket`
-/// and aborts when that exceeds `sockaddr_un.sun_path`, so deep TMPDIRs fall back to `/tmp`.
 #[cfg(unix)]
 fn chrome_temporary_directory(inherited: &Path) -> Option<&'static Path> {
     const SOCKET_SUFFIX: &str = "/org.chromium.Chromium.XXXXXX/SingletonSocket";
@@ -137,9 +131,6 @@ fn chrome_temporary_directory(inherited: &Path) -> Option<&'static Path> {
         .then_some(Path::new("/tmp"))
 }
 
-/// Optional Chromium switches from `MH_BROWSER_ARGS`, separated by whitespace,
-/// for diagnosing a host (e.g. `--use-angle=d3d11`). Windows only accepts an
-/// executable in `MH_BROWSER_PATH`, so a wrapper script cannot add them there.
 fn extra_arguments() -> Result<Vec<String>> {
     parse_extra_arguments(std::env::var_os("MH_BROWSER_ARGS"))
 }
@@ -148,7 +139,6 @@ fn parse_extra_arguments(value: Option<std::ffi::OsString>) -> Result<Vec<String
     let Some(value) = value else { return Ok(Vec::new()) };
     let value = value.into_string().map_err(|_| anyhow::anyhow!("MH_BROWSER_ARGS must be valid Unicode"))?;
     let arguments: Vec<String> = value.split_whitespace().map(str::to_owned).collect();
-    // The host owns the profile, the debugging endpoint and headless mode.
     if let Some(argument) = arguments.iter().find(|argument| !argument.starts_with("--")
         || ["--headless", "--remote-debugging", "--user-data-dir"].iter().any(|owned| argument.starts_with(owned))) {
         bail!("MH_BROWSER_ARGS accepts Chromium switches other than --headless, --remote-debugging-* and --user-data-dir: {argument}");
@@ -156,8 +146,6 @@ fn parse_extra_arguments(value: Option<std::ffi::OsString>) -> Result<Vec<String
     Ok(arguments)
 }
 
-/// Chromium's own feature report (as on chrome://gpu), including GPU blocklist
-/// decisions. Values such as "enabled" or "disabled_software" describe this browser.
 pub async fn gpu_report(browser: &Browser, timeout: Duration) -> Result<Value> {
     let info = tokio::time::timeout(timeout, browser.execute(GetInfoParams::default()))
         .await.context("Browser GPU report timed out")??;
@@ -172,7 +160,6 @@ pub async fn gpu_report(browser: &Browser, timeout: Duration) -> Result<Value> {
     }))
 }
 
-/// Whether the report shows hardware compositing; `None` when Chromium omitted it.
 pub fn hardware_compositing(report: &Value) -> Option<bool> {
     report["compositing"].as_str().map(|status| status.starts_with("enabled"))
 }
@@ -182,10 +169,6 @@ impl Chrome {
         Self::launch_with_capture(scratch, cancel, false, false).await
     }
 
-    /// `unlimited_frames` removes Chromium's 60 Hz frame pacing. Each screenshot
-    /// otherwise waits about three frame intervals however simple the scene is.
-    /// Several windows of one uncapped browser can stop presenting frames, so
-    /// callers give each capture worker its own browser.
     pub async fn launch_export(scratch: &Path, cancel: &CancellationToken, unlimited_frames: bool) -> Result<Self> {
         Self::launch_with_capture(scratch, cancel, true, unlimited_frames).await
     }
@@ -203,7 +186,6 @@ impl Chrome {
         command
             .args([
                 "--headless=new",
-                // Infobars can shrink capture pixels behind an emulated viewport.
                 "--disable-infobars",
                 "--remote-debugging-port=0",
                 "--remote-debugging-address=127.0.0.1",
@@ -230,11 +212,6 @@ impl Chrome {
             command.env("TMPDIR", temporary);
         }
         if capture {
-            // Chromium's initial headless-window tile budget can be too small
-            // for 4K perspective layers and both presentation buffers. Running
-            // out silently produces screenshots with missing raster tiles.
-            // This is a per-renderer ceiling, not an eager allocation; the host
-            // also bounds the number and output pixels of capture workers.
             command.args([
                 "--force-gpu-mem-available-mb=2048",
                 "--run-all-compositor-stages-before-draw",
@@ -322,9 +299,6 @@ impl Chrome {
     pub async fn new_render_window(&self) -> Result<Page> {
         let mut target = CreateTargetParams::new("about:blank");
         target.new_window = Some(true);
-        // Each window has its own visible render surface. On macOS an open-URL
-        // event can promote headless Chrome to a regular app, so opening the
-        // window in the foreground would also take focus from the user's app.
         if cfg!(target_os = "macos") {
             target.background = Some(true);
         }
@@ -347,8 +321,6 @@ impl Chrome {
     }
 }
 
-/// Screenshot success only confirms that Chrome returned pixels. Its raster
-/// allocator can still have omitted tiles, so never encode those captures.
 pub struct CaptureDiagnostics {
     log: std::fs::File,
     tail: Vec<u8>,
@@ -364,8 +336,6 @@ impl CaptureDiagnostics {
             self.tail.extend_from_slice(&chunk[..count]);
             self.missing_tiles |= String::from_utf8_lossy(&self.tail).lines().any(|line|
                 line.contains("tile_manager.cc") && line.contains("tile memory limits exceeded"));
-            // Retain enough of a partial log line to recognize a split warning,
-            // without keeping the complete browser log in memory.
             let keep = self.tail.len().saturating_sub(512);
             self.tail.drain(..keep);
         }
@@ -461,8 +431,6 @@ pub async fn evaluate(
     }
 }
 
-/// A page exception reads as its JavaScript message, not the protocol record;
-/// scene failures already name the call, time and source location.
 pub fn page_error(error: chromiumoxide::error::CdpError) -> anyhow::Error {
     let chromiumoxide::error::CdpError::JavascriptException(details) = error else { return error.into() };
     let description = details.exception.as_ref().and_then(|exception| exception.description.clone())
@@ -473,10 +441,6 @@ pub fn page_error(error: chromiumoxide::error::CdpError) -> anyhow::Error {
 const MIN_WINDOW: i64 = 200;
 
 pub async fn viewport(page: &Page, width: i64, height: i64) -> Result<()> {
-    // Measure the real content area before emulation. An OS window's bounds
-    // include browser decorations even in new headless Chrome. If its drawable
-    // area is smaller than the requested screenshot, Viz can repeat raster
-    // tiles below that area despite returning the correct PNG dimensions.
     page.execute(chromiumoxide::cdp::browser_protocol::emulation::ClearDeviceMetricsOverrideParams::default()).await.context("Cannot reset browser viewport metrics")?;
     let insets: [i64; 2] = page.evaluate("[Math.max(0, outerWidth-innerWidth), Math.max(0, outerHeight-innerHeight)]")
         .await.context("Cannot measure browser window insets")?.into_value()?;
@@ -487,9 +451,6 @@ pub async fn viewport(page: &Page, width: i64, height: i64) -> Result<()> {
         .window_id;
     page.execute(SetWindowBoundsParams::new(
         window,
-        // Chromium stops compositing very small windows (e.g. 64x48), so
-        // keep the OS window at a floor; the emulated viewport below sets
-        // the exact capture size.
         Bounds::builder().width((width + insets[0]).max(MIN_WINDOW)).height((height + insets[1]).max(MIN_WINDOW)).build(),
     ))
     .await.context("Cannot resize browser window")?;
@@ -599,7 +560,6 @@ mod tests {
         let chrome = root.path().join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
         browser_file(&chrome, 0o755);
         let search = Some(bin.as_os_str());
-        // An installed Chrome wins over Edge even when only Edge is on PATH.
         assert_eq!(resolve_executable(None, search, &[chrome.clone()], &[edge.clone()])?.path, chrome.canonicalize()?);
         let found = resolve_executable(None, search, &[], &[edge.clone()])?;
         assert_eq!((found.path, found.source), (edge_on_path.canonicalize()?, "PATH"));
@@ -608,7 +568,6 @@ mod tests {
         browser_file(&bin.join("msedge.exe"), 0o644);
         std::fs::remove_file(&edge_on_path)?;
         assert!(resolve_executable(None, search, &[], &[]).is_err(), "Non-executable Edge is skipped");
-        // MH_BROWSER_PATH stays authoritative and does not fall back to Edge.
         assert!(resolve_executable(Some(OsStr::new("missing")), search, &[chrome], &[edge]).unwrap_err().to_string().contains("MH_BROWSER_PATH"));
         Ok(())
     }

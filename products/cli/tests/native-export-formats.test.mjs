@@ -56,14 +56,11 @@ test('without FFmpeg the native host preserves PNG sequence frames, APNG timing/
  assert.equal(wav.length,44+Math.round(.12345*48000)*6);const at=44+6*150;
  assert(wav.readIntLE(at,3)<-10000);assert.equal(wav.readIntLE(at,3),wav.readIntLE(at+3,3));
  const plan=await f.run('render','plan','--json',JSON.stringify({...params,format:'wav'}),'--project',p.dir);assert.equal(plan.frameCount,0);assert.equal(plan.sampleCount,Math.round(.12345*48000));
- // No audio tracks produces a correctly timed silent mix; no image is requested.
  const silent=await standard(f,'silent');
  await writeFile(join(silent.dir,'src/scene.js'),"export default ()=>({prepareFrame(t){if(t>0.1 && window.parent.document.querySelector('meta[name=mh-export-worker]'))throw Error('unexpected video frame');},dispose(){}})");
  await render(f,silent,'silent.wav',params);
  const zero=await readFile(join(f.root,'silent.wav'));assert(zero.subarray(44).every(x=>x===0));
  await assert.rejects(render(f,p,'invalid.wav',{motionBlur:{shutterAngle:180,samples:8}}),/audio only/i);
- // Cancel while the writer has a partial archive. A pre-existing destination
- // remains unchanged and the next export must acquire a clean session.
  const dst=join(f.root,'reserved.zip');
  const interrupted=assert.rejects(render(f,p,'reserved.zip',{fps:60,duration:1,motionBlur:{shutterAngle:180,samples:8}}),/cancelled/i);
  const job=await f.until(async()=>{const s=await(await fetch(p.url+p.api+'/state')).json();return s.export?.locked&&s.export.progress?.completed>0?s.export:null;},'a frame is written to the archive');
@@ -79,7 +76,6 @@ test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their re
  const f=await nativeFixture(t,'encoded-formats'),p=await standard(f,'source',true);
  const caps=await(await fetch(p.url+p.api+'/exports/capabilities')).json();
  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- // ImageDecoder needs only a secure origin. An idle Studio page would compete with the exports.
  const page=await browser.newPage();await page.goto(p.url+p.api+'/state');
  for(const format of ['gif','webp']){
   if(!caps.formats.includes(format)){t.diagnostic(format+' encoder unavailable');continue;}
@@ -93,8 +89,6 @@ test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their re
   assert(result.out.every(row=>row[2]===(format==='webp'?128:255)),JSON.stringify(result));
  }
  if(caps.formats.includes('webp')){
-  // libwebp_anim coalesces a stationary selection into a still. The delivered
-  // file must nevertheless contain its requested loop and display duration.
   await render(f,p,'hold.webp',{start:.5,duration:.3,fps:10});
   const data=await readFile(join(f.root,'hold.webp'));const frame=data.indexOf('ANMF');
   assert(frame>0);assert.equal(data.readUIntLE(frame+8+12,3),300);assert(data.indexOf('ANIM')>0);
@@ -150,7 +144,6 @@ export default defineComposition({id:'audio-range',component:Root,width:96,heigh
  assert.equal(silence.audio,'silent');assert((await readFile(join(f.root,'no-sounds-in-range.wav'))).subarray(44).every(x=>x===0));
 });
 
-// Hosted Windows runners can slow every step several-fold; each wait below keeps its own deadline.
 for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label} Studio exposes the format picker and generates real animation and audio previews`, {timeout:480000},async t=>{
  const f=await nativeFixture(t,'format-picker-'+mode);
  const proSource="import {defineComponent,defineComposition,useTime} from '@motionharness/sdk';const Scene=defineComponent({id:'moving',parameters:{},component(){const t=useTime();return <div style={{width:32,height:24,transform:'translateX('+Math.round(t*30)+'px)',background:'rgba(210,70,40,.5)'}}/>;}});export default defineComposition({id:'pro-output',component:Scene,width:96,height:64,duration:1,fps:20});";
@@ -172,7 +165,6 @@ for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label
   await action('studio.export-panel.settings').click();
   await action('export.format').click();
   await action('export.format.png-sequence').waitFor();
-  // Compare the picker to the response the Studio received, without starting another probe.
   const caps=await f.until(()=>capabilities,'Studio received native export capabilities',90_000).catch(async error=>{throw Error([error.message,mode,await page.locator('[role=alert]').allTextContents(),errors,JSON.stringify({failures,slow,network})].join(' | '));});
   for(const fmt of ['mp4','mov','gif','webp','apng','png-sequence','wav','png'])await action('export.format.'+fmt).waitFor({state:caps.formats.includes(fmt)?'visible':'hidden'});
   await page.keyboard.press('Escape');
@@ -190,14 +182,12 @@ for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label
   const meta=await audio.evaluate(async el=>{const blob=await(await fetch(el.src)).blob();const v=new DataView(await blob.arrayBuffer());return [blob.type,v.getUint32(24,true),v.getUint16(34,true)];});
   t.diagnostic(JSON.stringify({mode,slow}));
   assert.deepEqual(meta,['audio/wav',48000,24]);assert.deepEqual(errors,[]);
-  // The artifact can arrive before Studio's next state poll restores the previous result.
   await action('studio.export-panel.result').click();
   await action('studio.export-panel.result').and(page.locator('[aria-pressed="true"]')).waitFor();
   t.diagnostic(`${label} previous result tab is available`);
   assert.equal((await(await fetch(p.url+p.api+'/state')).json()).export.id,delivery.id);
   assert.deepEqual((await readdir(media)).sort(),before.sort(),'effect previews do not create permanent project files');
  } finally {await context.close();}
- // Stop UI polling before checking persistence across an explicit close/open.
  t.diagnostic(`${label} preview checks finished; reopening saved output`);
  await f.run('close',directory);const reopened=await f.run('open',directory);
  assert.equal((await(await fetch(reopened.url+reopened.api+'/state')).json()).export.id,delivery.id);

@@ -1,4 +1,3 @@
-// Copied outside the npm installation before the original executable exits.
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, rm, realpath, open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -14,8 +13,6 @@ const env={...process.env};delete env.MH_WINDOWS_UPDATE_REQUEST;
 const npmScript=join(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
 const interrupt=()=>{interrupted=true;activeChild?.kill();};
 process.on('SIGINT',interrupt);process.on('SIGTERM',interrupt);
-// The wrapper waits for our final result. Its IPC pipe also reports forced
-// wrapper termination, so a detached installation cannot keep running.
 process.on('disconnect',interrupt);
 const message=value=>{if(value?.type==='cancel')interrupt();};
 process.on('message',message);
@@ -69,8 +66,6 @@ try {
   if(!summary.updateAvailable) {
     console.log(json?JSON.stringify(summary):`MotionHarness is up to date (${manifest.version})`);
   } else {
-  // A stopping daemon may remove its descriptor just before exiting. Verify
-  // Windows has released the old image before asking npm to replace it.
   const platformManifest = () => createRequire(packageJson).resolve('@motionharness/cli-win32-x64/package.json');
   const oldBinary=join(dirname(platformManifest()),'bin/MotionHarness.exe');
   while(true) {

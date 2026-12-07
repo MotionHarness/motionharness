@@ -7,7 +7,6 @@ import type {MarkerSelection} from './session.js';
 import {containsProjectTime,representativeTime} from './project-time-interval.js';
 export type MarkerDragMode='move'|'end';
 
-/** A gesture changes authored markers once, even when one source has many occurrences. */
 export function createMarkerDragModel(document:CompositionDocument,schema:CompositionSchema,selection:readonly MarkerSelection[],composition?:AuthorComputed,mode:MarkerDragMode='move'){
  return createProjectedMarkerDrag(document.settings.duration,listCompositionMarkers(document,schema),selection,marker=>{
   if(marker.timeSpace!=='source')return;
@@ -52,7 +51,6 @@ export function createProjectedMarkerDrag(duration:number,available:readonly Lis
  };
  return {selection,move(requested:number){
   let delta=Math.max(min,Math.min(max,requested)),updates=updatesAt(delta);
-  // Keep the whole selection together at a source/clip boundary.
   if(!updates){let valid=0,invalid=delta;for(let i=0;i<40;i++){const next=(valid+invalid)/2;if(updatesAt(next))valid=next;else invalid=next;}delta=valid;updates=updatesAt(delta);}
   if(!updates)throw new Error('The selected markers cannot move at this position');
   return {delta,updates};

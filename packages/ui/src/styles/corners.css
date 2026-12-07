@@ -1,11 +1,9 @@
-/* Shared corner marks also load in the native Studio recovery page. */
 [data-mh-ui]{
  --mh-ui-corner-stroke:linear-gradient(var(--mh-ui-primary),var(--mh-ui-primary));
  --mh-ui-corner-images:var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke),var(--mh-ui-corner-stroke);
  --mh-ui-corner-positions:0 0,0 0,100% 100%,100% 100%;
 }
 @scope ([data-mh-ui]) to ([data-mh-scene]){
- /* SDK control groups are native details elements, including in earlier projects. */
  :where(:scope[data-mh-ui-corners]:not([data-slot="dialog-content"]),[data-mh-ui-corners]:not([data-slot="dialog-content"]),[data-mh-control-group]){position:relative}
  :scope[data-mh-ui-corners="neutral"],[data-mh-ui-corners="neutral"]{border-radius:0}
  :where(:scope[data-mh-ui-corners],[data-mh-ui-corners],[data-mh-control-group])::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;

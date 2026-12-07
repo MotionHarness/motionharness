@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-
 class Media:
     def __init__(self, linked=True):
         self.linked = linked
@@ -18,7 +17,6 @@ class Media:
     def GetThirdPartyMetadata(self):
         return {"motionharness.bridge": json.dumps({"schemaVersion": 1, "bindingId": "binding-video",
                 "sourceId": "source-video", "artifactId": "artifact-video"})} if self.linked else {}
-
 
 class Item:
     def __init__(self, kind="video", identifier="video", linked=True):
@@ -33,7 +31,6 @@ class Item:
     def GetMediaPoolItem(self):
         return self.media
 
-
 class Timeline:
     def __init__(self, selected, changes=False):
         self.selected, self.changes, self.reads = selected, changes, 0
@@ -44,7 +41,6 @@ class Timeline:
     def GetSelectedClips(self):
         self.reads += 1
         return [] if self.changes and self.reads > 1 else self.selected
-
 
 class Resolve:
     def __init__(self, selected, changes=False):
@@ -67,7 +63,6 @@ class Resolve:
 
     def IsRenderingInProgress(self):
         return False
-
 
 def main():
     repository = Path(__file__).resolve().parents[5]
@@ -173,7 +168,6 @@ def main():
         finally:
             config.write_text(saved_config)
             namespace["resolve_application"] = original_resolve
-        # The helper, not this menu, resolves the upgraded npm launcher.
         upgraded = json.loads(saved_config)
         upgraded['cliPath'] = str(root / 'removed-platform-binary')
         config.write_text(json.dumps(upgraded))
@@ -183,7 +177,6 @@ def main():
         assert calls[-1][0][calls[-1][0].index('--action') + 1] == 'update'
 
     print("Menu selection passed: unique video plus linked audio, identity snapshot, race rejection, visible preflight errors, tool environment.")
-
 
 if __name__ == "__main__":
     main()

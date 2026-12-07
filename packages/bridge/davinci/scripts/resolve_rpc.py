@@ -17,11 +17,10 @@ import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from collections import OrderedDict  # Fusion's Python table decoder evaluates ordered() tables in __main__.
+from collections import OrderedDict
 from contextlib import contextmanager
 from urllib.parse import unquote, urlparse
 
-# Runtime helpers are shipped beside this adapter; importing them is offline.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inspector_runtime as inspector
 import intrinsic_runtime as intrinsic
@@ -36,21 +35,17 @@ SUPPORTED_INSPECTOR_EFFECTS = {
 }
 ORIGINAL_PLAYBACK = {"perfProxyMediaMode": "0", "perfOptimisedMediaOn": "0", "perfRenderCacheMode": "none"}
 
-
 class BridgeFailure(Exception):
     def __init__(self, code, message, **details):
         super().__init__(message)
         self.code, self.message, self.details = code, message, details
 
-
 def require(value, code, message, **details):
     if not value:
         raise BridgeFailure(code, message, **details)
 
-
 def fingerprint(value):
     return "sha256:" + hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
-
 
 def connect():
     api = os.environ.get("RESOLVE_SCRIPT_API", "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting")
@@ -63,25 +58,19 @@ def connect():
     require(resolve, "RESOLVE_UNAVAILABLE", "请启动 Resolve Studio，并启用本机外部脚本访问。")
     return resolve
 
-
 def scope_for(manager, project):
     database = manager.GetCurrentDatabase()
     deadline = time.monotonic() + 5
-    # During StartRendering the UI can briefly return no database through the scripting bridge.
     while not database and time.monotonic() < deadline:
         time.sleep(0.05)
         database = manager.GetCurrentDatabase()
     require(isinstance(database, dict) and database, "CAPABILITY_UNAVAILABLE", "无法读取 Resolve 数据库作用域。")
     return {"databaseId": fingerprint(database), "projectId": project.GetUniqueId()}
 
-
 def project_for(resolve, requested=None, render_proof=None):
     manager = resolve.GetProjectManager()
     project = manager.GetCurrentProject()
     require(project, "PROJECT_MISSING", "Resolve 当前没有打开工程。")
-    # GetCurrentDatabase returns None throughout some renders on 21.1.0.14.
-    # Monitoring/cancelling an already-started job may use its previously
-    # verified project + complete queue fingerprint; starting still requires DB.
     if render_proof and requested and not manager.GetCurrentDatabase() and project.IsRenderingInProgress():
         require(project.GetUniqueId() == requested["projectId"], "VERSION_CONFLICT", "运行中的任务已不属于原工程。")
         job = render_job(project, render_proof["jobId"])
@@ -95,16 +84,13 @@ def project_for(resolve, requested=None, render_proof=None):
         require_active_project(resolve, project)
     return project, scope
 
-
 def timelines(project):
     return [project.GetTimelineByIndex(i) for i in range(1, project.GetTimelineCount() + 1)]
-
 
 def timeline_for(project, timeline_id):
     found = [t for t in timelines(project) if t and t.GetUniqueId() == timeline_id]
     require(len(found) == 1, "TIMELINE_MISSING", "指定时间线不存在，未按名称猜测。")
     return found[0]
-
 
 def all_media(folder):
     result = list(folder.GetClipList() or [])
@@ -112,12 +98,10 @@ def all_media(folder):
         result.extend(all_media(child))
     return result
 
-
 def media_for(project, media_id):
     found = [m for m in all_media(project.GetMediaPool().GetRootFolder()) if m.GetUniqueId() == media_id]
     require(len(found) == 1, "MEDIA_MISSING", "指定媒体池对象不存在，未按文件名猜测。")
     return found[0]
-
 
 def ofx_source_target(resolve, params):
     """Match the actual input file to its registered media-pool identity.
@@ -151,7 +135,6 @@ def ofx_source_target(resolve, params):
     project_for(resolve, requested)
     return {**result, "path": path, "unique": True}
 
-
 def fps_value(value):
     text = str(value).replace(" DF", "").strip()
     if text in ("29.97", "29.970", "29.97002997002997"):
@@ -160,17 +143,14 @@ def fps_value(value):
     require(number in (25.0, 30.0), "UNSUPPORTED_FPS", "首版只接受 25、30 和 30000/1001 fps。", actual=text)
     return {"num": int(number), "den": 1}
 
-
 def native_timeline_frames(count, source_fps, timeline_fps):
     frames = count * timeline_fps["num"] * source_fps["den"] // (timeline_fps["den"] * source_fps["num"])
     require(frames > 0, "INVALID_RANGE", "源区间不足一个目标时间线帧。")
     return frames
 
-
 def sample_end_time(start, timeline_frames, source_fps, timeline_fps, source_frames):
     source_rate, timeline_rate = source_fps["num"] / source_fps["den"], timeline_fps["num"] / timeline_fps["den"]
     return min(source_frames / source_rate, start / source_rate + (timeline_frames - 1) / timeline_rate + 1 / source_rate)
-
 
 def item_snapshot(item, timeline_id, track, media_index=None, timeline_fps=None):
     media = item.GetMediaPoolItem()
@@ -216,9 +196,6 @@ def item_snapshot(item, timeline_id, track, media_index=None, timeline_fps=None)
         except (BridgeFailure, TypeError, ValueError):
             unsupported.append("source-fps-unverified")
         cross_fps = source_fps and timeline_fps and source_fps != timeline_fps
-        # 21.1.0.14 clamps GetSourceEndFrame to the last inclusive media frame at
-        # EOF, although AppendToTimeline and GetSourceEndTime stay half open.
-        # Normalize only that observed case, with independent time/offset proof.
         if percentage == 100 and not cross_fps and source_out - source_in + 1 == item.GetEnd() - item.GetStart():
             try:
                 rate = fps_value(props.get("FPS"))
@@ -238,8 +215,6 @@ def item_snapshot(item, timeline_id, track, media_index=None, timeline_fps=None)
                 if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in (sample_start, sample_end)) or abs(sample_end - expected_end) > 1e-6:
                     unsupported.append("source-sampling-or-variable-retime-unverified")
                 else:
-                    # Source frames may be fractional on a different-rate timeline.
-                    # These half-open sample bounds come from the native time API.
                     source_in, source_out = sample_start * source_rate, sample_end * source_rate
         elif percentage == 100 and source_out - source_in != item.GetEnd() - item.GetStart():
             unsupported.append("source-sampling-or-variable-retime-unverified")
@@ -261,14 +236,12 @@ def item_snapshot(item, timeline_id, track, media_index=None, timeline_fps=None)
         **({"intrinsicEntry": intrinsic_entry} if intrinsic_entry else {}),
     }
 
-
 def otio_seconds(value):
     try:
         rate, number = float(value["rate"]), float(value["value"])
         return number / rate if rate > 0 and math.isfinite(rate) and math.isfinite(number) else None
     except (KeyError, TypeError, ValueError):
         return None
-
 
 def otio_effect_reasons(effects):
     reasons = []
@@ -290,7 +263,6 @@ def otio_effect_reasons(effects):
         if name not in ("Video Faders", "Dynamic Zoom") and any(len(parameter.get("Key Frames", {})) > 1 for parameter in metadata.get("Parameters", []) if isinstance(parameter, dict)):
             reasons.append("animated-inspector-unverified")
     return sorted(set(reasons))
-
 
 def inspect_otio(document):
     """Conservative semantic digest, independent of the artifact's new filename/path."""
@@ -336,8 +308,6 @@ def inspect_otio(document):
             else:
                 track_reasons.extend(child_reasons)
             reasons.extend(child_reasons)
-            # Resolve's OTIO duration already represents the timeline span, even
-            # for LinearTimeWarp. Transitions overlap adjacent spans, not gaps.
             if kind != "Transition":
                 cursor = cursor + duration if cursor is not None and duration is not None and duration >= 0 else None
             children.append({"kind": kind, "range": child.get("source_range"), "inOffset": child.get("in_offset"), "outOffset": child.get("out_offset"), "transitionType": child.get("transition_type"), "effects": effects,
@@ -348,7 +318,6 @@ def inspect_otio(document):
     reasons = sorted(set(reasons + global_reasons))
     return {"complete": not reasons, "reasons": reasons, "globalReasons": sorted(set(global_reasons)),
             "hash": fingerprint({"tracks": semantics, "stackEffects": tracks.get("effects", [])}), "clipCount": len(clips), "tracks": coverage}
-
 
 def otio_item_reasons(evidence, items, paths, timeline_start, fps):
     """Match each exported clip to a native track/span/path before scoping effects.
@@ -384,16 +353,12 @@ def otio_item_reasons(evidence, items, paths, timeline_start, fps):
         for item, clip in zip(native, exported):
             clip_reasons = list(clip["reasons"])
             if matched and item.get('intrinsicEntry') and clip['referenceType'].startswith('MissingReference.'):
-                # Native generators export MissingReference even when their
-                # separately verified MediaIn reads an online media-pool item.
                 clip_reasons = [r for r in clip_reasons if r != 'offline-media-reference']
             entry = item.get("inspectorEntry")
             if matched and entry and inspector.experimental_enabled():
                 effects = clip.get("effects", [])
                 own = inspector.unknown_effects(effects, SUPPORTED_INSPECTOR_EFFECTS)
                 if inspector.signature(own) == entry.get("otioEffectsFingerprint"):
-                    # Only the exact effects captured after attaching to a plain
-                    # clip can be waived. Other effects/animation stay guarded.
                     ordinary = [effect for effect in effects if effect not in own]
                     clip_reasons = sorted((set(clip_reasons) - set(otio_effect_reasons(effects))) | set(otio_effect_reasons(ordinary)))
             if matched:
@@ -414,13 +379,10 @@ def otio_item_reasons(evidence, items, paths, timeline_start, fps):
             result[item["id"]].append("otio-item-coverage-mismatch")
     return result
 
-
 def otio_evidence(resolve, timeline):
     project = resolve.GetProjectManager().GetCurrentProject()
     previous = project.GetCurrentTimeline()
     try:
-        # Export has a current-timeline context on this build even when called
-        # through another Timeline object. Never fingerprint the selected tab.
         require(project.SetCurrentTimeline(timeline), "CAPABILITY_UNAVAILABLE", "无法明确设置结构检查时间线。")
         await_timeline(project, timeline, resolve=resolve)
         with tempfile.TemporaryDirectory(prefix="mh-bridge-otio-") as directory:
@@ -441,7 +403,6 @@ def otio_evidence(resolve, timeline):
             project.SetCurrentTimeline(previous)
             await_timeline(project, previous, resolve=resolve)
 
-
 def identity_lut(data):
     if not data or data[0] != "LUT_3D_SIZE 17" or len(data) != 4914:
         return False
@@ -449,17 +410,12 @@ def identity_lut(data):
         for index, line in enumerate(data[1:]):
             values = [float(value) for value in line.split()]
             expected = ((index % 17) / 16, ((index // 17) % 17) / 16, (index // 289) / 16)
-            # Resolve may export its identity cube on a 16-bit floor-quantized
-            # grid (4095/65535 instead of 1/16). Accept these exact two grids,
-            # with text serialization tolerance; a broad color tolerance would
-            # incorrectly accept a real primary correction as identity.
             if len(values) != 3 or any(not math.isfinite(value) or min(abs(value - wanted), abs(value - math.floor(wanted * 65535) / 65535)) > .000001
                                       for value, wanted in zip(values, expected)):
                 return False
         return True
     except (TypeError, ValueError):
         return False
-
 
 def grade_evidence(resolve, timeline, native_items, intrinsic_ids=None):
     """ExportLUT is a public Color-page API; select and restore its context explicitly."""
@@ -510,7 +466,6 @@ def grade_evidence(resolve, timeline, native_items, intrinsic_ids=None):
                 await_page(resolve, project, page)
     return result
 
-
 @contextmanager
 def timeline_context(resolve, timeline):
     project = resolve.GetProjectManager().GetCurrentProject()
@@ -527,11 +482,9 @@ def timeline_context(resolve, timeline):
             project.SetCurrentTimeline(previous)
             await_timeline(project, previous, resolve=resolve)
 
-
 def scan_timeline(timeline, resolve, grade_media_id=None):
     with timeline_context(resolve, timeline):
         return scan_current_timeline(timeline, resolve, grade_media_id)
-
 
 def scan_current_timeline(timeline, resolve, grade_media_id=None):
     items, native_items, paths = [], [], {}
@@ -556,9 +509,6 @@ def scan_current_timeline(timeline, resolve, grade_media_id=None):
         evidence["reasons"] = sorted(set(evidence["reasons"] + ["otio-item-coverage-mismatch"]))
         evidence["globalReasons"] = sorted(set(evidence.get("globalReasons", evidence["reasons"]) + ["otio-item-coverage-mismatch"]))
     scoped_reasons = otio_item_reasons(evidence, items, paths, timeline.GetStartFrame(), fps_value(timeline.GetSetting("timelineFrameRate"))) if items else {}
-    # A media readback retains grades only for that media's uses. Keep every
-    # native item and OTIO check for indirect references, but avoid exporting
-    # unrelated LUTs. Whole-timeline snapshots still inspect all grades.
     grade_items = [native for native, item in zip(native_items, items)
                    if grade_media_id is None or item["mediaPoolItemId"] == grade_media_id]
     grades = grade_evidence(resolve, timeline, grade_items, {i['id'] for i in items if i.get('intrinsicEntry')}) if grade_items and any(i["kind"] == "video" for i in items) else {}
@@ -579,12 +529,10 @@ def scan_current_timeline(timeline, resolve, grade_media_id=None):
         for item in items: item["unsupported"] = sorted(set(item["unsupported"] + ["timeline-grade-unverified"]))
     return items
 
-
 def publish_playback(path, publication, before_path):
     """Publish only a validated private copy. History is never overwritten or linked."""
     source = os.path.realpath(publication["sourcePath"])
     require(path == os.path.abspath(path) and not os.path.islink(path), "INVALID_ARTIFACT_PATH", "固定视频不能是符号链接。")
-    # artifacts/<version>/<file> -> artifacts/media/<binding>/<same file>
     root = os.path.dirname(os.path.dirname(source))
     require(os.path.dirname(os.path.dirname(os.path.dirname(path))) == root
             and os.path.basename(os.path.dirname(os.path.dirname(path))) == "media"
@@ -617,7 +565,6 @@ def publish_playback(path, publication, before_path):
         if os.path.exists(pending):
             os.unlink(pending)
 
-
 def media_identity(project, scope, media):
     """The original media owns the binding, independently of its timeline uses."""
     try:
@@ -637,7 +584,6 @@ def media_identity(project, scope, media):
         "properties": {key: value for key, value in data["clipProperties"].items() if key != "Clip Name"}})
     return data
 
-
 def media_snapshot(project, scope, media, resolve):
     data = media_identity(project, scope, media)
     media_id = media.GetUniqueId()
@@ -649,7 +595,6 @@ def media_snapshot(project, scope, media, resolve):
             continue
         items = scan_timeline(timeline, resolve, grade_media_id=media_id)
         uses.extend(i for i in items if i["mediaPoolItemId"] == media_id)
-        # A nested timeline could reference this media indirectly.
         if any(any(reason in i["unsupported"] for reason in ("nested-or-compound-timeline", "no-plain-media-source", "nested-or-unknown-otio-item", "nested-media-reference", "otio-inspection-unavailable", "otio-item-coverage-mismatch")) for i in items):
             complete = False
     settings = project.GetSettings()
@@ -657,17 +602,13 @@ def media_snapshot(project, scope, media, resolve):
                  "playbackPolicy": {key: settings.get(key) for key in ("perfProxyMediaMode", "perfOptimisedMediaOn", "perfRenderCacheMode")}})
     return data
 
-
 def timeline_snapshot(project, scope, timeline, resolve):
     with timeline_context(resolve, timeline):
         return current_timeline_snapshot(project, scope, timeline, resolve)
 
-
 def current_timeline_snapshot(project, scope, timeline, resolve):
     items = scan_timeline(timeline, resolve)
     sources = []
-    # Rebuild once per snapshot, not once per source. Do not cache across calls:
-    # imports/replacements and edits by another controller must remain visible.
     media_index = {}
     for media in all_media(project.GetMediaPool().GetRootFolder()):
         media_id = media.GetUniqueId()
@@ -696,12 +637,10 @@ def current_timeline_snapshot(project, scope, timeline, resolve):
     data["fingerprint"] = fingerprint(data)
     return data
 
-
 def set_metadata(media, metadata):
     require(media.SetThirdPartyMetadata(metadata), "APPLY_OUTCOME_UNKNOWN", "媒体已可能变更，但第三方关联元数据写入失败。")
     actual = media.GetThirdPartyMetadata() or {}
     require(all(actual.get(k) == v for k, v in metadata.items()), "APPLY_OUTCOME_UNKNOWN", "关联元数据读回不一致。")
-
 
 def save_insert_progress(params, before, stage, media=None, item=None):
     path = params.get("nativeJournal")
@@ -717,7 +656,6 @@ def save_insert_progress(params, before, stage, media=None, item=None):
     os.makedirs(scratch, mode=0o700, exist_ok=True)
     atomic_json(path, record)
 
-
 def frame_timecode(frame, fps, drop_frame=False):
     require(isinstance(frame, int) and frame >= 0, "INVALID_RANGE", "帧坐标必须是非负整数。")
     nominal = round(fps["num"] / fps["den"])
@@ -731,11 +669,9 @@ def frame_timecode(frame, fps, drop_frame=False):
     seconds, frames = divmod(rest, nominal)
     return "%02d:%02d:%02d%s%02d" % (hours, minutes, seconds, ";" if drop_frame else ":", frames)
 
-
 def require_active_project(resolve, project):
     active = resolve.GetProjectManager().GetCurrentProject()
     require(active and active.GetUniqueId() == project.GetUniqueId(), "VERSION_CONFLICT", "操作期间当前 Resolve 工程发生变化。")
-
 
 def await_page(resolve, project, page, timeout=3):
     deadline = time.monotonic() + timeout
@@ -745,7 +681,6 @@ def await_page(resolve, project, page, timeout=3):
             return
         time.sleep(0.02)
     raise BridgeFailure("VERSION_CONFLICT", "Resolve 未就绪到明确指定的检查页面。", page=page)
-
 
 def await_timeline(project, timeline, timeout=3.0, resolve=None):
     deadline = time.monotonic() + timeout
@@ -757,7 +692,6 @@ def await_timeline(project, timeline, timeout=3.0, resolve=None):
             return
         time.sleep(0.02)
     raise BridgeFailure("VERSION_CONFLICT", "Resolve 未就绪到明确指定的时间线。")
-
 
 def seek_timecode(project, timeline, requested, timeout=3.0, resolve=None):
     deadline = time.monotonic() + timeout
@@ -775,7 +709,6 @@ def seek_timecode(project, timeline, requested, timeout=3.0, resolve=None):
             return actual
         time.sleep(0.02)
     raise BridgeFailure("PREVIEW_READBACK_MISMATCH", "播放头未停在请求帧。", expected=requested, actual=actual)
-
 
 def preview_frame(resolve, project, scope, params, before=None):
     require_active_project(resolve, project)
@@ -821,17 +754,14 @@ def preview_frame(resolve, project, scope, params, before=None):
     return {"origin": "resolve-composite", "timelineId": timeline.GetUniqueId(), "frame": frame,
             "timecode": requested_timecode, "fingerprint": before["fingerprint"], "uiRestored": restored}
 
-
 def render_job(project, job_id):
     found = [job for job in project.GetRenderJobList() or [] if job.get("JobId") == job_id]
     require(len(found) == 1, "RENDER_JOB_MISSING", "指定渲染任务不存在，未启动其他队列项。", jobId=job_id)
     return found[0]
 
-
 def playback_policy(project):
     settings = project.GetSettings()
     return {key: settings.get(key) for key in ORIGINAL_PLAYBACK}
-
 
 def render_preset_evidence(resolve, project):
     name = "MotionHarness Bridge delivery check " + str(uuid.uuid4())
@@ -845,7 +775,6 @@ def render_preset_evidence(resolve, project):
             return fields
     finally:
         project.DeleteRenderPreset(name)
-
 
 def create_render(resolve, project, scope, params):
     require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "Resolve 已有输出任务在运行。")
@@ -868,8 +797,6 @@ def create_render(resolve, project, scope, params):
         await_page(resolve, project, "deliver")
         require(project.LoadRenderPreset("H.264 Master"), "CAPABILITY_UNAVAILABLE", "缺少经过验证的 H.264 Master 导出预设。")
         require(project.SetCurrentRenderFormatAndCodec("mp4", "H264") and project.SetCurrentRenderMode(1), "CAPABILITY_UNAVAILABLE", "MP4/H.264 单文件输出不可用。")
-        # 21.1.0.14 rejects SelectAllFrames=False and string VideoQuality despite its declarations.
-        # Explicit marks select the range; the resulting job is checked before it can start.
         settings = {"MarkIn": bounds["startFrame"], "MarkOut": bounds["endFrame"] - 1,
                     "TargetDir": os.path.dirname(path), "CustomName": os.path.splitext(os.path.basename(path))[0],
                     "UseUniqueFilenames": False, "ExportVideo": True, "ExportAudio": False,
@@ -904,7 +831,6 @@ def create_render(resolve, project, scope, params):
                 await_timeline(project, previous, resolve=resolve)
     return {"jobId": job_id, "job": job, "jobFingerprint": fingerprint(job), "presetEvidence": preset_evidence}
 
-
 def start_render(resolve, project, scope, params):
     require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "Resolve 正在执行其他渲染；未启动队列。")
     job = render_job(project, params["jobId"])
@@ -930,7 +856,6 @@ def start_render(resolve, project, scope, params):
         raise
     return {"jobId": params["jobId"], "job": job, "previousPolicy": previous, "deliveryPolicy": "originals"}
 
-
 def finish_render(resolve, project, params):
     render_job(project, params["jobId"])
     require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "仍有渲染运行，保留原始画面模式直至可核对的终态。")
@@ -940,7 +865,6 @@ def finish_render(resolve, project, params):
         require(actual == ORIGINAL_PLAYBACK, "VERSION_CONFLICT", "播放设置已被其他控制端修改，未覆盖其新设置。", actual=actual, original=expected)
         require(project.SetSettings(expected) and playback_policy(project) == expected, "APPLY_OUTCOME_UNKNOWN", "输出已经结束，但原播放设置尚未恢复。")
     return {"jobId": params["jobId"], "playbackPolicy": playback_policy(project), "restored": True}
-
 
 def export_references(resolve, project, scope, params):
     require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "输出后画面核对需要已完成渲染的目标工程。")
@@ -968,7 +892,6 @@ def export_references(resolve, project, scope, params):
             require(project.SetSettings(original) and playback_policy(project) == original, "APPLY_OUTCOME_UNKNOWN", "参考图片已生成，但原始播放设置未恢复。")
     return {"frames": frames, "origin": "resolve-composite-original-media", "timelineFingerprint": before["fingerprint"]}
 
-
 def preview_original(resolve, project, scope, params):
     require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "不能在导出期间改变合成画面检查策略。")
     timeline = timeline_for(project, params["timelineId"])
@@ -988,7 +911,6 @@ def preview_original(resolve, project, scope, params):
             require(project.SetSettings(original) and playback_policy(project) == original, "APPLY_OUTCOME_UNKNOWN", "检查完成，但播放设置未恢复。")
     require(timeline_snapshot(project, scope, timeline, resolve)["fingerprint"] == before["fingerprint"], "VERSION_CONFLICT", "原始合成截图后的时间线已改变。")
     return {**result, "fingerprint": before["fingerprint"], "captureFingerprint": current["fingerprint"], "mediaPolicy": "originals", "playbackPolicyRestored": True}
-
 
 def selection_snapshot(resolve, plain_media_only=False):
     def plain_item(item):
@@ -1064,7 +986,6 @@ def selection_snapshot(resolve, plain_media_only=False):
     data["fingerprint"] = fingerprint(data)
     return data
 
-
 def entry_target(resolve, project, scope, params):
     """Resolve one captured menu target without selecting pages or scanning edits."""
     selection = params.get("selection") or {}
@@ -1098,11 +1019,8 @@ def entry_target(resolve, project, scope, params):
             "VERSION_CONFLICT", "读取管理入口期间素材身份或文件发生变化。")
     return result
 
-
 def inspector_operation(resolve, params):
     require(params.get("experimental") is True, "CAPABILITY_UNAVAILABLE", "检查器入口尚待实机验收，仅开放明确的隔离实验操作。")
-    # A composition imported through the API is not an Edit-page Fusion effect.
-    # Keep the graph experiment separate from the product's Inspector entry.
     require(params.get("remove") or params.get("compositionOnly") is True, "CAPABILITY_UNAVAILABLE",
             "ImportFusionComp 不能创建 Edit 检查器效果，请通过原生特效库应用 MotionHarness Bridge 模板。")
     identity = params["identity"]
@@ -1145,8 +1063,6 @@ def inspector_operation(resolve, params):
     require(hashlib.sha256(data).hexdigest() == params["compositionSha256"] and data.startswith(b"-- MH Resolve Bridge inspector v1\n"),
             "VERSION_CONFLICT", "待挂载入口文件已改变。")
     require(selection_snapshot(resolve)["fingerprint"] == selected["fingerprint"], "VERSION_CONFLICT", "导入前所选片段已改变。")
-    # From this point a native object may exist even when readback fails. Never
-    # blindly import again or roll back another controller's composition.
     try:
         comp = item.ImportFusionComp(params["compositionPath"])
         require(comp and item.GetFusionCompCount() == 1, "APPLY_OUTCOME_UNKNOWN", "入口导入结果不明。")
@@ -1178,10 +1094,7 @@ def inspector_operation(resolve, params):
     except Exception as error:
         raise BridgeFailure("APPLY_OUTCOME_UNKNOWN", "检查器挂载可能已部分完成，请先检查目标片段，不要直接重放导入。", diagnostic=str(error), itemId=item.GetUniqueId())
 
-
 def dispatch(resolve, operation, params):
-    # Resolve version and process architecture are diagnostic information only.
-    # Operations use the host APIs directly and report actual failures.
     if operation == "ofx_source_target":
         return ofx_source_target(resolve, params)
     if operation == "selection":
@@ -1310,7 +1223,6 @@ def dispatch(resolve, operation, params):
                 require_active_project(resolve, project)
                 require(media_identity(project, scope, media)["fingerprint"] == before["fingerprint"],
                         "VERSION_CONFLICT", "发布前原素材的身份或关联已改变。")
-                # Require the still-current metadata; no selection or effect-stored ID is consulted.
                 old_link = json.loads(before["metadata"].get("motionharness.bridge") or "{}")
                 new_link = json.loads(params["metadata"].get("motionharness.bridge") or "{}")
                 require(not old_link or all(old_link.get(k) == new_link.get(k) for k in ("schemaVersion", "bindingId", "sourceId")),
@@ -1320,8 +1232,6 @@ def dispatch(resolve, operation, params):
             require(media_identity(project, scope, media)["fingerprint"] == before["fingerprint"],
                     "APPLY_OUTCOME_UNKNOWN" if publication else "VERSION_CONFLICT", "重连前原素材的身份或关联已改变。")
             require(project.GetMediaPool().RelinkClips([media], os.path.dirname(path)), "APPLY_OUTCOME_UNKNOWN", "Resolve 未确认重连版本目录，需读回核对后处理。")
-            # Clip interpretation belongs to the existing cut. Relinking may
-            # re-read container defaults; preserve the user's native settings.
             current_properties = media.GetClipProperty() or {}
             for key in ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance", "Clip Name"):
                 wanted = before["clipProperties"].get(key)
@@ -1354,7 +1264,6 @@ def dispatch(resolve, operation, params):
         require(os.path.isfile(path), "ARTIFACT_MISSING", "插入产物不存在。")
         require(project.SetCurrentTimeline(timeline), "VERSION_CONFLICT", "无法明确切换到目标时间线。")
         await_timeline(project, timeline, resolve=resolve)
-        # Resolve's insertion API is current-timeline based: select explicitly and read back.
         require(project.GetCurrentTimeline().GetUniqueId() == params["timelineId"], "VERSION_CONFLICT", "当前时间线与目标不一致。")
         save_insert_progress(params, before, "prepared")
         if track == timeline.GetTrackCount("video") + 1:
@@ -1406,7 +1315,6 @@ def dispatch(resolve, operation, params):
         return {"media": media_snapshot(project, scope, media, resolve), "item": item}
     raise BridgeFailure("CAPABILITY_UNAVAILABLE", "该脚本操作尚未实现。", operation=operation)
 
-
 def main():
     try:
         scratch = os.environ.get("MH_BRIDGE_SCRATCH")
@@ -1421,7 +1329,6 @@ def main():
     except Exception as error:
         response = {"ok": False, "error": {"code": "RESOLVE_ADAPTER_ERROR", "message": str(error)}}
     print(json.dumps(response, ensure_ascii=False))
-
 
 if __name__ == "__main__":
     main()

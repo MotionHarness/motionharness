@@ -102,7 +102,6 @@ pub fn apply(document: &Value, schema: &Value, operation: &str, request: &Value)
     apply_with_occurrences(document, schema, operation, request, &mut Vec::new())
 }
 
-/// Transaction-local UI receipt. Never persisted in authored documents or history.
 pub fn apply_with_occurrences(document: &Value, schema: &Value, operation: &str, request: &Value, occurrences: &mut Vec<Value>) -> Result<Value> {
     apply_with_marker_policy(document, schema, operation, request, occurrences, false)
 }
@@ -399,8 +398,6 @@ pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &st
         }
         _ => bail!("Unknown operation type: {operation}"),
     }
-    // Time/audio commands upgrade their own data. Only structural edits can
-    // instantiate an authored sound without passing through those commands.
     let structural = matches!(operation, "list" | "reset" | "library" | "audio" | "elements" | "instances/delete");
     if structural
         && object(&next["instances"])?.values().any(|instance| {
@@ -415,8 +412,6 @@ pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &st
     if structural {
         crate::markers::prune_removed(document, &mut next);
     }
-    // Linked asset references change only with asset/structure writes. Nested
-    // batches have already finalized each child edit.
     if structural || operation == "edit" {
         crate::audio::synchronize(&mut next, schema)?;
     }
@@ -641,7 +636,6 @@ pub fn owners_for_context(document: &Value, schema: &Value) -> Result<HashMap<St
     owners(document, schema)
 }
 
-/// Mutate within the caller's transaction; validation and revision belong to apply.
 pub(crate) fn edit_settings(document: &mut Value, settings: &Value) -> Result<()> {
     for (key, value) in object(settings)? {
         if !["width", "height", "fps", "duration"].contains(&key.as_str()) {

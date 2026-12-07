@@ -6,9 +6,6 @@ type Ranges = ReturnType<typeof compositionTimeRanges>;
 const snapshots = new WeakMap<CompositionDocument, WeakMap<CompositionSchema, { revision: number; ranges: Ranges }>>();
 const latest = new WeakMap<CompositionSchema, { signature: string; ranges: Ranges }>();
 
-/** Only the host's declared containment and clocks are read by time ranges.
- * Author JavaScript and parameter animation are not evaluated here. Schema
- * replacement always invalidates; commands still use the complete document. */
 export function studioTimeRanges(document: CompositionDocument, schema: CompositionSchema): Ranges {
   document = animationDocument(document, schema);
   let schemas = snapshots.get(document);

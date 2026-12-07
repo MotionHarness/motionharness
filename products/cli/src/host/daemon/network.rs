@@ -1,6 +1,3 @@
-//! A switchable browser listener and its read-only Standard preview origin.
-//! Keep the loopback socket alive so a network change cannot interrupt the CLI,
-//! local Studio pages, or the host's rendering browsers.
 use super::super::files;
 use anyhow::{bail, Context, Result};
 use axum::{http::Request, Extension, Router};
@@ -26,8 +23,6 @@ pub(in crate::host) struct Socket {
     pub is_preview: bool,
 }
 
-/// Set only after the network listener has checked Host and Origin against its
-/// actual socket address, not a client-supplied forwarding or Host header.
 #[derive(Clone)]
 pub(in crate::host) struct StudioAddress {
     pub origin: String,
@@ -118,7 +113,6 @@ impl Server {
                 }
             }
             drop((studio, preview));
-            // Wait for existing keep-alive/streaming connections to close too.
             connections.shutdown().await;
         });
         Ok(Self {
@@ -158,7 +152,7 @@ fn candidate(ip: IpAddr, ipv6: bool) -> bool {
         && !ip.is_multicast()
         && match ip {
             IpAddr::V4(ip) => !ip.is_link_local(),
-            IpAddr::V6(ip) => ipv6 && !ip.is_unicast_link_local(), // Zone IDs are not supported by browsers.
+            IpAddr::V6(ip) => ipv6 && !ip.is_unicast_link_local(),
         }
 }
 

@@ -1,5 +1,5 @@
-import {StudioThemeProvider} from '../src/lib/theme.js';
 // @vitest-environment jsdom
+import {StudioThemeProvider} from '../src/lib/theme.js';
 import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
 import {useState} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';

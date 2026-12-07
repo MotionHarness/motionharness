@@ -74,7 +74,6 @@ it('syncs Standard Studio transport speed, PreviewSettingsMenu sequential toggle
   expect(rate.textContent).toBe('1×');
   expect(rate.hasAttribute('data-active')).toBe(false);
 
-  // Switch to 2x in transport and verify live Standard playback advances at 2x.
   fireEvent.click(rate);
   const radios = within(screen.getByRole('radiogroup', { name: '播放倍速' })).getAllByRole('radio');
   expect(radios.map(item => item.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
@@ -88,7 +87,6 @@ it('syncs Standard Studio transport speed, PreviewSettingsMenu sequential toggle
   expect(mocks.targets.at(-1)?.time).toBeCloseTo(1, 5);
   fireEvent.click(play);
 
-  // Toggling sequential in PreviewSettingsMenu updates the transport button and persists frame-playback=true.
   fireEvent.keyDown(screen.getByRole('button', { name: '预览设置' }), { key: 'Enter' });
   const seqMenu = await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' });
   expect(seqMenu.getAttribute('aria-checked')).toBe('false');
@@ -97,7 +95,6 @@ it('syncs Standard Studio transport speed, PreviewSettingsMenu sequential toggle
   expect(rate.hasAttribute('data-active')).toBe(true);
   expect(localStorage.getItem(framePlaybackPreference)).toBe('true');
 
-  // Switching to 0.5x in transport unchecks sequential in settings menu and writes frame-playback=false.
   fireEvent.click(rate);
   fireEvent.click(screen.getByRole('radio', { name: '0.5×' }));
   expect(rate.textContent).toBe('0.5×');
@@ -105,13 +102,11 @@ it('syncs Standard Studio transport speed, PreviewSettingsMenu sequential toggle
   fireEvent.keyDown(screen.getByRole('button', { name: '预览设置' }), { key: 'Enter' });
   expect((await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' })).getAttribute('aria-checked')).toBe('false');
 
-  // Remounting after a real-time rate resets to 1x (rate is session-only).
   act(() => window.dispatchEvent(new Event('pagehide')));
   document.body.innerHTML = '<div id="root"></div>';
   await mount();
   expect(document.querySelector('[data-telemetry-id="components.timeline.timeline-transport.button.rate"]')?.textContent).toBe('1×');
 
-  // Remounting after sequential mode restores sequential via mh.studio.frame-playback.
   localStorage.setItem(framePlaybackPreference, 'true');
   act(() => window.dispatchEvent(new Event('pagehide')));
   document.body.innerHTML = '<div id="root"></div>';

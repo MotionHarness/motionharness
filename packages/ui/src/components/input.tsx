@@ -1,4 +1,3 @@
-// Adapted from shadcn/ui (MIT). See SHADCN_PROVENANCE.md.
 import * as React from "react"
 import { cn } from "../lib/utils.js"
 

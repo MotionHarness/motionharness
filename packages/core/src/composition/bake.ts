@@ -24,7 +24,6 @@ export function planCompositionBake(document:CompositionDocument,schema:Composit
  if(times.some((time,index)=>!Number.isFinite(time)||index>0&&time<=times[index-1]))throw new Error('Bake sampling exceeds time precision');
  return times;
 }
-/** Invoked only inside the fixed-source Runtime realm, not during daemon persistence. */
 export function sampleCompositionOutputs(composition:Composition<any>,schema:CompositionSchema,document:CompositionDocument,request:BakeRequest):BakedSamples[]{
  const times=planCompositionBake(document,schema,request),definitions=compositionDefinitions(composition);
  return request.targets.map(target=>{

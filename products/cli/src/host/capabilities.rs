@@ -4,7 +4,6 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{path::Path, sync::OnceLock};
 
-/// Discovery defaults to Standard; existing and legacy project identities remain authoritative.
 pub fn project_type(directory: &Path) -> Result<&'static str> {
     for name in ["mh.json", "vmg.json"] {
         let path = directory.join(name);
@@ -20,8 +19,6 @@ pub fn project_type(directory: &Path) -> Result<&'static str> {
     Ok("standard")
 }
 
-/// Read-only discovery remains available when a project's identity cannot be read.
-/// Execution continues to use the strict project_type function.
 pub fn discovery_project_type(directory: &Path) -> (&'static str, Option<String>) {
     match project_type(directory) {
         Ok(kind) => (kind, None),
@@ -34,7 +31,6 @@ fn offline_command(id: &str) -> Option<&'static Value> {
     definitions()["catalog"]["offlineCommands"].as_array()?.iter()
         .find(|command| command["id"].as_str().is_some_and(|name| crate::cli::operation_id(name) == id))
 }
-
 
 fn definitions() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
@@ -553,7 +549,6 @@ fn standard_description(result: &mut Value, id: &str) {
     }
 }
 
-/// The CLI presents its arguments; the HTTP endpoint retains its full request contract.
 pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Value {
     let standard = result["projectType"].as_str().map_or(standard, |kind| kind == "standard");
     result["projectType"] = json!(if standard { "standard" } else { "pro" });
@@ -599,7 +594,6 @@ pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Val
         schema["properties"]["file"] = json!({"type":"string","description":"Existing audio/video path relative to the terminal working directory. Inspect without a project session."});
         schema["properties"]["checkPlayback"] = json!({"type":"boolean","default":false,"description":"CLI --check-playback requires --file. Play to completion in a silent isolated browser and report technical playback facts; does not verify listening or visual quality."});
         schema["dependentRequired"] = json!({"checkPlayback":["file"]});
-        // A saved video's duration is independent of the current project.
         schema["properties"]["time"].as_object_mut().unwrap().shift_remove("maximum");
         schema["properties"]["times"]["items"].as_object_mut().unwrap().shift_remove("maximum");
         schema["oneOf"].as_array_mut().unwrap().push(json!({"required":["file"],"not":{"anyOf":[{"required":["time"]},{"required":["times"]},{"required":["output"]},{"required":["outputDir"]},{"required":["contactSheet"]},{"required":["columns"]}]}}));

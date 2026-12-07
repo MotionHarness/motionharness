@@ -20,7 +20,6 @@ export interface CompositionAudio {
   render(start:number,duration:number,signal?:AbortSignal):Promise<AudioChunk>;
 }
 
-/** Immutable data snapshot; collecting clips does not depend on mounted JSX. */
 export function createCompositionAudio(document:CompositionDocument,schema:CompositionSchema,resources:Pick<CompositionResources,'audio'>&Partial<Pick<CompositionResources,'mediaDuration'>>,options:{sampleRate?:number;solo?:ReadonlySet<string>;composition?:Composition<any>;range?:{start:number;duration:number;blockSamples?:number}}={}):CompositionAudio {
   document=structuredClone(document);schema=structuredClone(schema);
   const fadeWindowFor=createAudioFadeReader(document,schema);
@@ -34,8 +33,6 @@ export function createCompositionAudio(document:CompositionDocument,schema:Compo
     const lastIndex=Math.max(0,Math.round(range.duration*sampleRate)-1),step=1/sampleRate;
     const blockSamples=range.blockSamples??lastIndex+1;
     if(!Number.isSafeInteger(blockSamples)||blockSamples<=0)throw new Error('Audio block size must be a positive integer');
-    // Match render(blockStart, duration): regrouping these additions can move
-    // the last sample across a clip edge when the selection starts between ticks.
     const sampleTime=(n:number)=>{const offset=n-n%blockSamples;return (range.start+offset/sampleRate)+(n-offset)/sampleRate;};
     const lastSample=sampleTime(lastIndex);
     const ranges=compositionTimeRanges(document,schema);
@@ -45,9 +42,6 @@ export function createCompositionAudio(document:CompositionDocument,schema:Compo
       const spans=clip.intervals??[{start:clip.visibleStart,end:clip.visibleEnd}];
       return spans.some(({start,end})=>{
         if(end<range.start-step || start>lastSample+step) return false;
-        // Each span is contiguous. Test the nearest actual samples at its
-        // entrance: the mixer's clock decides the open edge, even in reverse.
-        // Adding a duration and subtracting a start need not round identically.
         const first=Math.min(lastIndex,Math.max(0,Math.ceil((start-range.start)*sampleRate)));
         for(let n=Math.max(0,first-1);n<=Math.min(lastIndex,first+1);n++){
           if(clock(sampleTime(n)).active) return true;

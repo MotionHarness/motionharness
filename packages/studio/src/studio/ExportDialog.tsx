@@ -14,7 +14,6 @@ import {exportPhases} from './export-phases.js';
 
 export interface StudioExport {
   id: string; phase: string; locked: boolean; cancelRequested: boolean; rendered: boolean; saved: boolean;
-  /** Optional host-owned workflow identity, retained across page reloads. */
   owner?: string;
   initiator?: {kind: 'user'|'agent'|'cli';name?:string};
   startedAt?: number;
@@ -25,7 +24,6 @@ export interface StudioExport {
   preview?:{frame:number;time:number;base64:string};
   request?:{format:string;codec?:NativeExportCodec;width:number;height:number;fps:number;start:number;duration:number};
 }
-/** Result content; ExportPanel owns the dialog and dismissal lifecycle. */
 export function ExportDialog({ task, cancel, artifactUrl, downloadName, saveFile, delivery, onBusyChange, onClose, onConfigure }: {
   onBusyChange?(busy:boolean):void;onClose():void;onConfigure():void;
   task: StudioExport | null | undefined; cancel(): void; artifactUrl?:string;downloadName?:string;

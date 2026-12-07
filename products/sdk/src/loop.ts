@@ -6,8 +6,6 @@ export function isAnimationLoop(value: unknown): value is AnimationLoop {
     && typeof loop.start === "number" && typeof loop.end === "number" && Number.isFinite(loop.start) && Number.isFinite(loop.end)
     && loop.end > loop.start && Number.isFinite(loop.end - loop.start) && (loop.mode === "repeat" || loop.mode === "ping-pong");
 }
-/** Preserve the first forward pass (including its endpoint), then repeat or
- * reverse the selected local-time interval. No wall clock or playback state. */
 export function mapAnimationTime(time: number, loop?: AnimationLoop): number {
   if (!Number.isFinite(time) || loop !== undefined && !isAnimationLoop(loop)) throw new Error("Invalid animation time or loop range");
   if (!loop || time <= loop.end) return time;

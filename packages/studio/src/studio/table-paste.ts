@@ -1,7 +1,6 @@
 import type { ParameterSchema, TableCell, TableRow } from "@motionharness/sdk";
 import { parseDelimitedTable } from "@motionharness/core/composition-commands";
 
-/** Produce a full candidate; the host still validates and commits it atomically. */
 export function pasteTableCells(rows:readonly TableRow[],parameter:ParameterSchema,startRow:number,startColumn:number,text:string):Record<string,TableCell>[] {
   const columns=Object.keys(parameter.columns??{}),matrix=parseDelimitedTable(text,"\t");
   if(!Number.isSafeInteger(startRow)||!Number.isSafeInteger(startColumn)||startRow<0||startRow>=rows.length||startColumn<0||startColumn>=columns.length)throw new Error("粘贴起点已失效，请重新选择单元格。");

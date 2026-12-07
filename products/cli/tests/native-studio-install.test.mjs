@@ -43,7 +43,6 @@ child.on('exit',code=>{process.exitCode=code??1});
   assert.equal((await state()).tutorialPending,true);
   assert.deepEqual((await state()).recent,[]);
   await install('1.0.1');
-  // Manual launch stays available while the guide is unfinished.
   const manual=await f.run('studio','home','--no-browser');
   assert.equal(manual.url,home);
   await access(join(f.env.MH_SETTINGS_DIR,'studio-install.json'));

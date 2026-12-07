@@ -5,7 +5,6 @@ import { loadCompositionGeneration } from './source-update.js';
 import { requestProjectDownload } from './project-download.js';
 import { createDirectWorkRuntime } from './work-runtime-direct.js';
 
-/** HTTP is one connection adapter, not a dependency of the Studio React component. */
 export function createHttpProjectSession(options: {
   id: string;
   apiUrl: string;

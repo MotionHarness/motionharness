@@ -1,6 +1,5 @@
 import type {MarkerAnchor,MarkerSketch,MarkerSketchItem,MarkerSketchPoint} from '@motionharness/sdk';
 
-/** High-contrast preset stroke colors for monitor sketching. */
 export const MARKER_SKETCH_COLORS = [
  { value: '#ff3b30', label: '红' },
  { value: '#ff9500', label: '橙' },
@@ -58,7 +57,6 @@ function rdp(points: readonly MarkerSketchPoint[], epsilon: number): MarkerSketc
  return [first, last];
 }
 
-/** Simplify a freehand stroke via Ramer-Douglas-Peucker and enforce the kernel point cap. */
 export function simplifySketchPoints(
  points: readonly MarkerSketchPoint[],
  epsilon = 1.6,
@@ -88,7 +86,6 @@ export function simplifySketchPoints(
  return current;
 }
 
-/** Estimate text dimensions in composition pixels without requiring DOM layout. */
 export function estimateSketchTextBox(item: Extract<MarkerSketchItem, { kind: 'text' }>): { width: number; height: number } {
  const lines = item.text.split(/\r?\n/);
  let maxCols = 1;
@@ -141,7 +138,6 @@ export function sketchItemBounds(item: MarkerSketchItem): { minX: number; minY: 
  return { minX: item.x, minY: item.y, maxX: item.x + box.width, maxY: item.y + box.height };
 }
 
-/** Bounding box of all sketch items in composition pixels, clamped to optional canvas size. */
 export function sketchAnchorBounds(
  sketch: MarkerSketch | undefined,
  canvasSize?: { width: number; height: number },
@@ -167,7 +163,6 @@ export function sketchAnchorBounds(
  return { x: roundCoord(minX), y: roundCoord(minY), width, height };
 }
 
-/** Shift every item in a sketch by (dx, dy) in composition pixels. */
 export function translateSketch(sketch: MarkerSketch, dx: number, dy: number): MarkerSketch {
  if (dx === 0 && dy === 0) return sketch;
  return {
@@ -187,7 +182,6 @@ export function translateSketch(sketch: MarkerSketch, dx: number, dy: number): M
  };
 }
 
-/** Hit-test a single sketch item for the object eraser (distance in composition pixels). */
 export function hitTestSketchItem(item: MarkerSketchItem, x: number, y: number, tolerance: number): boolean {
  if (item.kind === 'pen') {
   const threshold = tolerance + item.strokeWidth / 2;
@@ -253,8 +247,6 @@ export function arrowHeadGeometry(from: MarkerSketchPoint, to: MarkerSketchPoint
  return { left, right, shaftEnd, len };
 }
 
-/** Draw marker anchor or vector sketch onto a 2D canvas context.
- * Text uses a soft drop shadow only (no stroke outline) for readability on any frame. */
 export function drawMarkerOverlay(
  context: CanvasRenderingContext2D,
  { anchor, sketch, width, canvasWidth, color }: {
@@ -368,7 +360,6 @@ export function drawMarkerOverlay(
     context.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif`;
     context.textBaseline = 'top';
     context.fillStyle = item.color;
-    // Shadow only, no stroke outline
     context.shadowColor = 'rgba(0, 0, 0, 0.78)';
     context.shadowBlur = Math.max(4, fontSize * 0.28);
     context.shadowOffsetX = 0;

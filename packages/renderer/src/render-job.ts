@@ -23,13 +23,9 @@ function failure(error: unknown): RenderFailure {
     const value = error as { code?: unknown; message?: unknown; details?: RenderFailure["details"] } | null;
     return Object.freeze({ code: typeof value?.code === "string" ? value.code : "render_failed", message: typeof value?.message === "string" ? value.message : String(error), ...(value?.details ? { details: Object.freeze({ ...structuredClone(value.details), conditions: Object.freeze({ ...value.details.conditions }) }) } : {}) });
   } catch {
-    // Rejection reasons need not be Error objects or support string conversion.
-    // Reporting them must never skip cleanup or leave done pending.
     return Object.freeze({ code: "render_failed", message: "Render failed" });
   }
 }
-/** Lifecycle engine for adapters. It owns no DOM, capture stream, filesystem or
- * download destination and does not assert immutable module/resource inputs. */
 export function createRenderJob(executor: RenderJobExecutor): RenderJob {
   type Observer = { listener: (event: RenderJobEvent) => void; active: boolean; revision: number };
   const controller = new AbortController(), listeners = new Set<Observer>();
@@ -55,10 +51,8 @@ export function createRenderJob(executor: RenderJobExecutor): RenderJob {
             observer.revision = notification.event.state.revision;
           }
           try {
-            // Async listeners are legal even with a void callback signature.
-            // Do not await them or let their rejection escape the observer edge.
             void Promise.resolve(observer.listener(notification.event)).catch(() => {});
-          } catch { /* Observers cannot change task ownership. */ }
+          } catch { }
         }
       }
     } finally { notifying = false; }
@@ -75,9 +69,6 @@ export function createRenderJob(executor: RenderJobExecutor): RenderJob {
     finishing = true;
     action?.cancel(); action = undefined;
     for (const cancel of acquisitions.values()) cancel();
-    // An action may have opened a native permission prompt which cannot itself
-    // be aborted. Keep the Scene/realm reservation until it settles and any
-    // late result cleanup finishes, even though run already observed abort.
     while (acquisitions.size) await Promise.all([...acquisitions.keys()]);
     try { await executor.dispose(); } catch (error) { cleanupFailures.push(error); }
     const result: RenderOutcome = cleanupFailures.length ? { status: "failed", failure: failure(cleanupFailures.length === 1 ? cleanupFailures[0] : new AggregateError(cleanupFailures, "Render resource cleanup failed")) } : controller.signal.aborted ? { status: "cancelled" } : outcome;
@@ -121,8 +112,6 @@ export function createRenderJob(executor: RenderJobExecutor): RenderJob {
           const acquired = () => { acquisitions.delete(acquisition); finishAcquisition(); };
           let pending: unknown;
           try {
-            // Do not defer this call through .then/queueMicrotask: native capture
-            // acquisition must begin on the performAction caller's click stack.
             pending = perform();
           } catch (error) {
             settled = true; controller.signal.removeEventListener("abort", cancel); reject(error); acquired(); return;
@@ -156,7 +145,6 @@ export function createRenderJob(executor: RenderJobExecutor): RenderJob {
       if (started || finishing || controller.signal.aborted || terminal(state.phase)) return;
       started = true; publish({ phase: "preparing" });
       if (controller.signal.aborted) { void finish({ status: "cancelled" }); return; }
-      // run may synchronously throw even though the adapter declares a Promise.
       let running: Promise<RenderArtifact>;
       try { running = executor.run(context); }
       catch (error) { void finish({ status: "failed", failure: failure(error) }); return; }

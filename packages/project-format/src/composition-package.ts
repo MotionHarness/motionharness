@@ -12,10 +12,7 @@ export type CompositionPackageManifest = (
 ) & {
   workState: "previewable" | "unverified";
   files: ArchiveFileDeclaration[];
-  /** Optional Studio display metadata. `audioLayout` is current for both
-   * project types; `standardAudioLayout` is read from older Standard packages. */
   editor?: {audioLayout?:AudioLayout;standardAudioLayout?:StandardAudioLayout};
-  /** Optional handoff notes. File integrity remains independently verified. */
   delivery?: {
     createdWithMh?: string;
     runtimeVersion: number;
@@ -36,7 +33,6 @@ function allowed(path: string): boolean {
 function checkPayload(paths: string[]) {
   assertUniqueArchivePaths([{ path: "manifest.json", kind: "file" }, ...paths.map(path => ({ path, kind: "file" as const }))]);
   archiveCheck(paths.every(allowed), "invalid_project_payload", "Only current work and original assets belong in a project package");
-  // Packages exported before the rename carry the config as work/vmg.json.
   if (!paths.includes("work/mh.json") && !paths.includes("work/vmg.json")) {
     archiveCheck(false, "missing_project_file", "Project package is missing work/mh.json");
   }
@@ -48,8 +44,6 @@ function checkProject(files: ReadonlyMap<string, Uint8Array>, manifest?: Composi
   const type = projectType(config);
   if (manifest?.version === 1) archiveCheck(type === "pro" && config.version === 2 && (manifest.projectType === undefined || manifest.projectType === "pro"), "project_type_conflict", "Legacy packages may only contain Pro projects");
   if (manifest?.version === 2) archiveCheck(manifest.projectType === type && config.projectType === type, "project_type_conflict", "manifest projectType and mh.json projectType differ");
-  // Source can be unfinished. The config still needs an identity; only a runnable
-  // package promises a valid entry and metadata.
   if (manifest?.workState === "previewable") {
     validateProjectConfig(config);
     archiveCheck(files.has(`work/${config.entry.replace(/^(\.\/)+/, "")}`), "missing_project_file", "Project entry is missing");
@@ -64,15 +58,12 @@ function checkProject(files: ReadonlyMap<string, Uint8Array>, manifest?: Composi
 async function digest(bytes: Uint8Array) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
-/** Keep only valid display metadata. A current layout supersedes the legacy
- * Standard row vector, which applies only to the exact audio it was saved for. */
 function editorMetadata(editor:CompositionPackageManifest['editor'],type:ProjectType,config:{audio?:unknown}):CompositionPackageManifest['editor'] {
   const audioLayout=readAudioLayout(editor?.audioLayout);
   if(audioLayout)return {audioLayout};
   const standardAudioLayout=type==='standard'?readStandardAudioLayout(editor?.standardAudioLayout,Array.isArray(config.audio)?config.audio.length:0):undefined;
   return standardAudioLayout?{standardAudioLayout}:undefined;
 }
-/** This format stores source materials only; no compile/discovery is needed. */
 export async function createCompositionPackage(input: readonly CompositionPackageFile[], workState: CompositionPackageManifest["workState"], options: Partial<ArchiveLimits> & {editor?:CompositionPackageManifest['editor']} = {}) {
   const {editor,...archiveOptions}=options;
   const limits = resolveArchiveLimits(archiveOptions);
@@ -87,7 +78,6 @@ export async function createCompositionPackage(input: readonly CompositionPackag
   }
   const files = input.map(file => ({ path: file.path, bytes: new Uint8Array(file.bytes) }));
   const type = checkProject(new Map(files.map(file => [file.path, file.bytes])));
-  // Upgrade only the stored identity; source and current unfinished work remain intact.
   const configFile = files.find(file => file.path === "work/mh.json" || file.path === "work/vmg.json")!;
   const config = JSON.parse(decoder.decode(configFile.bytes));
   if (config.projectType === undefined) { config.projectType = type; configFile.bytes = encoder.encode(JSON.stringify(config, null, 2) + "\n"); }
@@ -100,7 +90,6 @@ export async function createCompositionPackage(input: readonly CompositionPackag
     const sha256 = await digest(file.bytes);
     archiveCheck(!file.path.startsWith("originals/") || file.path === `originals/${sha256}`, "original_integrity", "Original asset identity differs from its content");
     declarations.push({ path: file.path, size: file.bytes.length, sha256 });
-    // Deflate authored text and keep already encoded or unknown media as-is.
     const text = file.path.startsWith("work/") && /\.(?:[cm]?[jt]sx?|css|html|json|ya?ml|svg|md|txt)$/i.test(file.path);
     payload[file.path] = [file.bytes, { level: text && file.bytes.length >= 256 ? 6 : 0 }];
   }
@@ -118,7 +107,6 @@ export async function inspectCompositionPackage(bytes: Uint8Array, options: Part
   const encoded = archive.files.get("manifest.json");
   archiveCheck(encoded && encoded.length <= 4 * 1024 * 1024, "missing_manifest", "Missing or oversized project manifest");
   const manifest = JSON.parse(decoder.decode(encoded)) as CompositionPackageManifest;
-  // Read side stays compatible with packages exported before the rename.
   archiveCheck(manifest && ((["mh-react-project", "vmg-react-project"].includes(manifest.format) && manifest.version === 1) || (manifest.format === "mh-project" && manifest.version === 2 && ["standard", "pro"].includes(manifest.projectType!))) && ["previewable", "unverified"].includes(manifest.workState), "invalid_project_manifest", "Unsupported project manifest");
   await verifyArchiveFileIndex(archive.files, manifest.files);
   checkPayload(manifest.files.map(file => file.path));

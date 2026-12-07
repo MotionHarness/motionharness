@@ -19,8 +19,6 @@ export function parameterValueReader(document:CompositionDocument,schema:Composi
  const definition=computed&&composition?compositionDefinitions(composition).get(instance.componentId):undefined;
  if(computed&&!definition)throw new Error('Audio computed parameters require the composition definitions');
  const evaluator=definition?createComputedEvaluator(instance,schema,definition,id):undefined;
- // Audio readers sample immutable tracks many thousands of times. Prepare the
- // numeric key list once, rather than copying every key for every PCM sample.
  const numbers=new Map(Object.entries(instance.tracks).filter(([field])=>schema.components[instance.componentId].parameters[field].kind==='number').map(([field,track])=>[field,track.keyframes.map(key=>({...key,value:key.value as number}))]));
  let cachedTime=NaN,cachedValues:Record<string,unknown>={};
  return (field:string,time:number):unknown=>{

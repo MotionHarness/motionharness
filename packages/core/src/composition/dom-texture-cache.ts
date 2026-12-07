@@ -1,5 +1,3 @@
-/** Scene-owned, byte-bounded cache. Keys describe immutable data, never DOM identity.
- * Returned canvases are copies: frame cleanup must not clear cached pixels. */
 export function createDomTextureCache(maxBytes = 64 * 1024 * 1024) {
   type Entry = { bytes: number; value: string | HTMLCanvasElement };
   const entries = new Map<string, Entry>();
@@ -20,7 +18,6 @@ export function createDomTextureCache(maxBytes = 64 * 1024 * 1024) {
     while (bytes > maxBytes) remove(entries.keys().next().value!);
   };
   return {
-    // Blob URLs identify immutable bytes. Mutable HTTP URLs must be fetched again.
     resource(url: string): string | undefined {
       if (!url.startsWith('blob:')) return;
       const value = get('resource:' + url); return typeof value === 'string' ? value : undefined;

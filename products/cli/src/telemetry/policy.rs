@@ -115,7 +115,6 @@ fn open_policy_lock(base: &Path, name: &str) -> io::Result<File> {
 fn open_policy_lock(base: &Path, name: &str) -> io::Result<File> {
     crate::platform::private_directory(base).map_err(io::Error::other)?;
     let path = base.join(name);
-    // Earlier upload workers created this lock with the process umask.
     if name == "upload.lock" {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)

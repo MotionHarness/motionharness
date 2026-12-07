@@ -1,4 +1,3 @@
-/** Portable, context-free CSS color subset. Contextual CSS values are rejected. */
 export function colorChannels(input:string):readonly [number,number,number,number] {
   if(typeof input!=='string')throw new Error('Color must be a string');
   let value=input.trim().toLowerCase();
@@ -20,7 +19,6 @@ export function colorChannels(input:string):readonly [number,number,number,numbe
   throw new Error(`Unsupported color ${JSON.stringify(input)}; use #RGB, #RGBA, #RRGGBB, #RRGGBBAA or rgb()/rgba()`);
 }
 export function normalizeColor(value:string):string {return '#'+colorChannels(value).map(v=>v.toString(16).padStart(2,'0')).join('');}
-/** Interpolate encoded sRGB with premultiplied alpha. */
 export function interpolateColor(left:string,right:string,amount:number):string {
   const a=colorChannels(left),b=colorChannels(right),alpha=a[3]+(b[3]-a[3])*amount;
   const channels=[0,1,2].map(i=>alpha>0?(a[i]*a[3]*(1-amount)+b[i]*b[3]*amount)/alpha:0);

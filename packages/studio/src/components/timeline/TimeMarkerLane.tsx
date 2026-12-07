@@ -65,8 +65,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
   const lane=event.currentTarget.parentElement!,rect=lane.getBoundingClientRect();
   const pixel=(event.clientX-rect.left)*view.width/(rect.width||view.width);
   let chosen=fallback,distance=Math.abs(fallback.hit.start*view.pixelsPerSecond-view.scroll-pixel);
-  // Dense flags overlap their hit boxes. The center closest to the pointer owns
-  // a point click, independent of DOM order or selection stacking.
   if(event.clientX!==0&&fallback.hit.start===fallback.hit.end)for(const candidate of query(view.scroll/view.pixelsPerSecond,(view.scroll+view.width)/view.pixelsPerSecond)){
    if(candidate.start!==candidate.end||services?.pendingSaves?.has(candidate.marker.id))continue;const next=Math.abs(candidate.start*view.pixelsPerSecond-view.scroll-pixel);
    if(next<=7&&next<distance){chosen={marker:candidate.marker,at:representativeTime(candidate),hit:candidate};distance=next;}
@@ -96,7 +94,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  function visibleDelta(delta:number,{start,end}:MarkerSpan){
   if(!zoomed)return delta;
   const scroll=edgeScroll.readScroll()??view.scroll;
-  // A flag or handle can be grabbed off center. Keep it visible at the edge.
   return Math.max(scroll/view.pixelsPerSecond-end,Math.min((scroll+view.width)/view.pixelsPerSecond-start,delta));
  }
  function moveAt(time:number){
@@ -120,7 +117,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  }
  function finishGesture(event:globalThis.PointerEvent){
   edgeScroll.stop();
-  // Include the release position, even when no final pointermove was delivered.
   moveGesture(event,false);
   if(rangeGesture.current){rangeGesture.current=undefined;return;}
   const pending=gesture.current;if(!pending)return;clearTimeout(pending.timer);gesture.current=undefined;
@@ -129,7 +125,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  const beginGesture=(event:PointerEvent<HTMLButtonElement>,id:string,at:number,mode:MarkerDragMode,span:MarkerSpan)=>{
   event.stopPropagation();if(!drag||!pointer.start(event,event.currentTarget))return;event.preventDefault();skipClick.current=false;
   const pending={id,at,x:event.clientX,time:pointerTime(event.clientX),span,ready:mode==='end',started:false,additive:event.shiftKey||event.metaKey||event.ctrlKey,mode,timer:setTimeout(()=>{pending.ready=true;},200)};
-  // The stable lane keeps capture as a resized range becomes a point or is reordered.
   gesture.current=pending;
  };
  const beginRangeGesture=(event:PointerEvent<HTMLButtonElement>)=>{
@@ -141,7 +136,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
  if(!visible&&!splitting)return null;
  const markerPixel=(time:number)=>{
   const pixel=time*view.pixelsPerSecond-view.scroll;
-  // A time mapped to either edge can round just outside the visible lane.
   if(Math.abs(pixel)<1e-7)return 0;
   if(Math.abs(pixel-view.width)<1e-7)return view.width;
   return pixel;
@@ -182,7 +176,6 @@ export const TimeMarkerLane=memo(function TimeMarkerLane({visible=true,draft,mar
   }{layerId&&layerName&&<MarkerLayerBadge name={layerName} available={available} style={{left:Math.min(Math.max(0,start)+1,Math.max(0,view.width-8)),top:marker.origin==='agent'?8:0,color}}
    onInspect={leave} reveal={revealLayer?()=>revealLayer({instanceId:layerId},at):undefined}/>}</Fragment>;
  })}
- {/* The note being written: shown at its moment as a marker before it is saved. */}
  {draft&&<span data-marker-anchor="lane" className="studio-time-marker studio-time-marker-draft" data-time-marker-draft="" data-interval={draftInterval||undefined} aria-hidden="true" style={{left:draftInterval?Math.max(0,draftStart):draftStart-9,width:draftInterval?Math.max(0,Math.min(view.width,draftEnd)-Math.max(0,draftStart)):18,color:markerTone(draft.color)}}>
   {draftInterval&&<MarkerRange showEnd={draftEnd<=view.width}/>}
   {(!draftInterval||draftStart>=0)&&<MarkerCard size="lane" number={draft.number} color={markerTone(draft.color)}/>}</span>}

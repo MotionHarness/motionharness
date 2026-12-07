@@ -1,4 +1,3 @@
-/** Portable archive paths. Validation never renames or normalizes the stored name. */
 export type ArchiveEntryKind = "file" | "directory";
 export class ArchiveValidationError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -12,7 +11,6 @@ export function archiveCheck(condition: unknown, code: string, message: string):
 const encoder = new TextEncoder();
 const forbidden = /[<>:"\\|?*\p{Cc}\p{Cf}]/u;
 const reserved = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(?:\.|$)/i;
-/** Conservative NFKC/case equivalence, also used for every parent directory. */
 export function archivePathKey(path: string): string {
   return path.normalize("NFKC").toUpperCase().toLowerCase();
 }
@@ -27,8 +25,6 @@ export function assertArchivePath(path: string, kind: ArchiveEntryKind = "file",
   const segments = body.split("/");
   archiveCheck(segments.length <= 64, "path_limit", "Archive path is too deeply nested");
   for (const segment of segments) {
-    // Validate both spellings to reject compatibility characters that turn into
-    // separators, traversal or reserved device names on a target filesystem.
     for (const value of [segment, archivePathKey(segment)]) {
       archiveCheck(value !== "" && value !== "." && value !== ".." && !value.includes("/") &&
         !forbidden.test(value) && !/[. ]$/.test(value) && !reserved.test(value) &&

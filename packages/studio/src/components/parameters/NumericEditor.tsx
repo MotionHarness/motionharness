@@ -55,11 +55,8 @@ export function NumericEditor({
   unit?: string;
   displayPrecision?: number;
   showRange?: boolean;
-  /** Accept decimal input only and revert invalid drafts without inline messages. */
   restrictInput?: boolean;
-  /** Display an external preview without changing the saved comparison value. */
   previewValue?: number;
-  /** For live controls such as the playhead. Its own value changes do not end the drag. */
   scrub?: {contextKey:string;change(value:number):void;cancel():void};
   dial?: NumericDialKind;
 }) {

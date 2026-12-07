@@ -27,7 +27,6 @@ import { ProjectMenu, type ProjectMenuItem, type ProjectMenuSection } from "./pr
 
 export type StudioTopbarActions = (context: { busy: boolean }) => ReactNode;
 
-// The mark writes itself once per page load, not on every remount.
 let markWritten = false;
 
 export function WorkspaceTopbar({
@@ -86,8 +85,6 @@ export function WorkspaceTopbar({
   const performanceMenu=performanceControls?.menu;
   const {locale,setLocale,text}=useStudioI18n();
   const [writing]=useState(()=>{const first=!markWritten;markWritten=true;return first;});
-  // Callback identity changes with parent renders; events must still use the
-  // latest committed handlers without invalidating static chrome subtrees.
   const callbacks=useRef({onDock,onExportProject,onLaunchProject,onToggleDock,onRename,onQuickStart});
   const {afterClose,onCloseAutoFocus}=useMenuSelection();
   useLayoutEffect(()=>{callbacks.current={onDock,onExportProject,onLaunchProject,onToggleDock,onRename,onQuickStart};});
@@ -237,7 +234,6 @@ function ProjectImportInfo(){
   </Tooltip></TooltipProvider>;
 }
 
-/** Click the name to rename in place; Enter commits, Escape restores. */
 function ProjectTitle({title,rename}:{title:string;rename?(title:string):Promise<void>|void}){
   const {text}=useStudioI18n();
   const [draft,setDraft]=useState<string>();

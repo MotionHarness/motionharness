@@ -14,7 +14,6 @@ function ProGlass({className,...props}:HTMLAttributes<HTMLDivElement>){
 
 function useWorkflow({projectType,projectDirectory,marking,onMarkingChange,onDiscard,onReveal,markers,handoff,request,locked,editor}:Omit<ProWorkflowProps,'children'>):Workflow{
  const {locale}=useStudioI18n(),zh=locale!=='en';
- // The host's owned capture tab must seek without an interactive focus trap.
  const capturing=new URLSearchParams(location.search).get('telemetry')==='preview';
  const pending=proRequestIds(markers).length;
  const [active,setActive]=useState(!capturing&&(marking||pending>0)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false),[dismissed,setDismissed]=useState(false);

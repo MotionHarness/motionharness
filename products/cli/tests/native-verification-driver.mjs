@@ -1,7 +1,3 @@
-// Test-only lifecycle adapter for pre-daemon verification scripts. Every product
-// operation runs the Rust CLI. This process owns no HTTP, CDP or project logic;
-// it only keeps the test host handle alive and closes its isolated daemon.
-// All commands of one verifier process share discovery, including on-demand startup.
 import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';

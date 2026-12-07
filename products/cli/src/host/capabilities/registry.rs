@@ -1,4 +1,3 @@
-//! One authored operation registry; public descriptions and batch schemas are derived.
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -111,8 +110,6 @@ pub(super) fn build() -> Value {
         }
         if matches!(operation.id.as_str(), "render" | "render.plan") {
             let mut payload = expand(&registry.schemas["exportRequest"], &registry.schemas);
-            // Both CLI commands accept export options directly. Render infers the
-            // format from its output path; plan defaults to MP4.
             payload["required"] = json!([]);
             if operation.id == "render.plan" {
                 payload["properties"]["format"]["default"] = json!("mp4");
@@ -272,8 +269,6 @@ mod tests {
         let outputs=&generated["definitions"]["render"]["requestSchema"]["properties"]["request"]["properties"];
         assert_eq!(outputs["format"]["enum"],json!(["png","mp4","mov","gif","webp","apng","png-sequence","wav"]));
         assert_eq!(outputs["codec"]["enum"],json!(["h264","hevc","prores-422","prores-422-hq","prores-4444","prores-4444-xq"]));
-        // Digest of the unified authoring contract, including all 28 batch variants.
-        // This avoids keeping a second expanded definition tree in test fixtures.
         let bytes = serde_json::to_vec(&canonical(generated["definitions"].clone())).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),

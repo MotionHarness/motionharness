@@ -20,16 +20,12 @@ export function ExportPreviewMonitor({ input, rendered, time, width, height, dis
   const sound = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const video = clip.current ?? sound.current;
-    // A detached media element can keep playing until collection. Stop the
-    // owned clip when settings change, live preview returns or the dialog closes.
     return () => video?.pause();
   }, [rendered?.url]);
-  // Moving one portal host preserves the frame scope, iframe and decoded media.
   const [surface] = useState(() => document.createElement('div'));
   const attach = useCallback((element: HTMLDivElement) => {
     if (surface.parentElement === element) return;
     if (surface.isConnected && 'moveBefore' in element) {
-      // Ordinary reparenting reloads an iframe and invalidates its message channel.
       (element as HTMLDivElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(surface, null);
     } else {
       if (surface.isConnected) setSurfaceVersion(value => value + 1);
@@ -62,7 +58,6 @@ export function ExportPreviewMonitor({ input, rendered, time, width, height, dis
     <Dialog open={expanded} onOpenChange={resize}>
       <DialogContent className="studio-export-preview-dialog" returnFocusTo={opener.current} closeLabel={text('缩小预览')}
         onKeyDownCapture={event => {
-          // The focused preview owns Escape even when a hidden toolbar popover keeps a global layer mounted.
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); resize(false); }
         }}>
         <DialogTitle>{text('导出预览')}</DialogTitle><DialogDescription className="sr-only">{text('检查导出画面，按 Esc 返回导出设置。')}</DialogDescription>

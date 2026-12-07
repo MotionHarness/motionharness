@@ -1,6 +1,3 @@
-// Exercise the production controller without creating windows, running a CLI,
-// or connecting to Resolve. Headless mode is deliberately disabled: it exits
-// before the management view's completion and recovery transitions.
 #define main hotion_status_program_main
 #include "../status.mm"
 #undef main
@@ -33,8 +30,6 @@
 - (void)quit { self.quitRequested=YES; }
 @end
 
-// Minimal view doubles exercise real show/layout dispatch without creating
-// an NSWindow or bringing an application to the foreground.
 @interface LayoutViewProbe : NSObject
 @property(nonatomic) NSRect frame;
 @property(nonatomic, copy) NSString* stringValue;
@@ -456,8 +451,6 @@ StateProbe* reviewController() {
   return probe;
 }
 void failedTaskRecordKeepsTerminalRecovery() {
-  // Same public task shape as the real proxy rejection: a failed job with its
-  // own error, request, progress and validation journal, not failure(...).
   NSDictionary* job = @{@"id":@"task-proxy-rejection",@"taskId":@"task-proxy-rejection",@"operation":@"update",
     @"request":@{@"bindingId":@"binding",@"idempotencyKey":@"proxy-request"},@"phase":@"failed",
     @"cancelRequested":@NO,@"progress":@{@"completed":@0,@"total":@1,@"stage":@"failed"},@"results":@[],
@@ -467,7 +460,6 @@ void failedTaskRecordKeepsTerminalRecovery() {
   for (NSDictionary* response in @[job,@{@"ok":@YES,@"result":job},@{@"ok":@YES,@"data":job}]) {
     check(!responseOperationError(response), "task error was mistaken for a command failure");
     StateProbe* probe = controller(); [probe primary:@"update"];
-    // A prior query timeout must also unlock once the actual failed job arrives.
     [probe received:failure(@"OUTCOME_UNKNOWN",@"等待超时")]; [probe checkTask:nil];
     [probe received:response];
     expectAction(probe,@"entry-inspect");
@@ -609,7 +601,7 @@ void passiveErrorsKeepRecoveryInstructionsVisible() {
     check(probe.calls.count == 0, "displaying a passive error launched another request");
   }
 }
-}  // namespace
+}
 
 int main() {
   @autoreleasepool {

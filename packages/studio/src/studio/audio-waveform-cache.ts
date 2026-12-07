@@ -9,12 +9,9 @@ import {createWaveformTaskQueue,type WaveformPriority,type WaveformTask} from '.
 
 type Input={document:CompositionDocument;schema:CompositionSchema;instanceId:string;composition:AuthorComputed|undefined};
 interface Dependency {key:string;neutralKey:string;
- /** The key without where the clip sits in project time, and that position. Equal
-  * placement keys with shifted origins describe the same sound moved in time. */
  placementKey:string;origin:number|null;gain:number;worker:boolean;reference:AssetReference;stream:number;start:number;end:number}
 type SourceData={waveform:AudioSourceWaveform;buffer:AudioBuffer;mediaDuration:number;backend:'worker'|'cooperative'};
 export interface WaveformSnapshot {intervals?:AudioPlaybackInterval[];status:'pending'|'ready'|'error';source?:SourceData;range?:{start:number;end:number};waveform?:MappedAudioWaveform;preview?:MappedAudioWaveform;gain:number;error?:string;backend?:'worker'|'cooperative';
- /** Seconds to add to `waveform` times: a moved clip reuses its mapped result. */
  offset?:number}
 export interface WaveformEntry {read():WaveformSnapshot;subscribe(listener:()=>void,priority?:WaveformPriority,view?:WaveformWindow):()=>void}
 export type AudioRangeSnapshot=Pick<WaveformSnapshot,'intervals'|'status'|'error'>;
@@ -43,8 +40,6 @@ function dependency({document,schema,instanceId}:Input):Dependency{
  const neutral=Boolean(binding.volume&&!instance.tracks[binding.volume]&&!isComputedParameter(instance,schema,binding.volume)&&!computed);
  const content={duration:document.settings.duration,chain,definition,mediaDefinition};
  const key=JSON.stringify({...content,audio:fields(instanceId,binding),media:fields(mediaId,mediaBinding)});
- // A constant dB edit is exactly a scalar gain. It can reuse completed sample
- // data immediately, even when fades or the source clock are animated.
  const neutralKey=neutral?JSON.stringify({...content,audio:fields(instanceId,binding,true),media:fields(mediaId,mediaBinding,mediaId===instanceId)}):key;
  const placementKey=JSON.stringify({...content,chain:placement,audio:fields(instanceId,binding),media:fields(mediaId,mediaBinding)}),origin=context.ranges.get(instanceId)?.origin??null;
  const range=context.ranges.get(mediaId)!,result={key,neutralKey,placementKey,origin,gain:neutral?10**(Number(instance.values[binding.volume!])/20):1,worker:!computed,reference:media.values[mediaBinding.asset] as AssetReference,stream:binding.stream?Number(instance.values[binding.stream]):0,start:Math.max(0,range.visibleStart),end:Math.min(document.settings.duration,range.visibleEnd)};
@@ -52,12 +47,8 @@ function dependency({document,schema,instanceId}:Input):Dependency{
 }
 
 type Compute=(work:WaveformWork,composition:AuthorComputed|undefined,signal:AbortSignal,preview:(data:MappedAudioWaveform)=>void)=>Promise<MappedAudioWaveform>;
-/** One project owns source peaks, complex mapped results and their bounded
- * queue. Original-media work survives row unmounts and constant gain/rate edits. */
 export function createAudioWaveformCache(resources:CompositionResources,options:{compute?:Compute;byteBudget?:number;concurrency?:number;timeoutMs?:number}={}){
  const entries=new Map<string,Entry>(),latest=new Map<string,Entry>(),sources=new Map<string,SourceEntry>(),workerSources=new Set<string>(),sourceWork=new Map<string,Promise<AudioBuffer>>();
- // Decoded lengths outlive evicted samples, so a fixed source clock can place
- // an edited clip synchronously instead of waiting for decoding again.
  const lengths=new Map<string,{mediaDuration:number;audioDuration:number}>();
  const ranges=new Map<string,RangeEntry>();
  const jobs=new Map<number,{preview?:(data:MappedAudioWaveform)=>void;resolve(data:MappedAudioWaveform|AudioSourceWaveform):void;reject(error:unknown):void}>();
@@ -95,8 +86,6 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
    catch{workerFailed=true;return undefined;}
    const created=worker;let online!:()=>void,reject!:(error:unknown)=>void;
    const promise=new Promise<void>((resolve,fail)=>{online=resolve;reject=fail;});
-   // Module imports include asynchronous WASM initialization. Messages sent
-   // before the handler is installed can be lost during that startup await.
    void promise.catch(()=>{});workerReady={worker:created,promise,reject};
    worker.onmessage=event=>{
     const message=event.data as {type:string;token:number;key?:string;waveform:MappedAudioWaveform|AudioSourceWaveform;error?:string};
@@ -198,15 +187,9 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
   refreshPriority(entry.task);
  }
  const cache={
-  /** Group layout observes only compact intervals. Its temporary background
-   * subscription ends as soon as ranges arrive, so collapsed/offscreen groups
-   * cannot pin decoded audio, peak arrays or mapped waveform results. */
   ranges(input:Input):AudioRangeEntry{
    if(disposed)throw new Error('Waveform cache is closed');
    const dep=dependency(input),hit=ranges.get(input.instanceId);if(hit?.dependency===dep.key&&hit.composition===input.composition)return hit;
-   // Timing edits and gesture previews create a new key on every frame. A fixed
-   // source clock is placed synchronously; otherwise the previous placement stays
-   // on screen until the new one is ready, so a clip never drops out mid-edit.
    const length=lengths.get(sourceKey(dep));let fixed:AudioPlaybackInterval[]|undefined;
    if(length)try{fixed=staticAudioPlaybackIntervals(input.document,input.schema,input.instanceId,length,input.composition);}catch{fixed=undefined;}
    const previous=hit?.read().intervals;
@@ -230,7 +213,6 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
     }
     return()=>{listeners.delete(listener);if(!listeners.size){range.stop?.();range.stop=undefined;}};
    }};
-   // Keep one compact result per instance, including during timing previews.
    ranges.set(input.instanceId,range);return range;
   },
   get(input:Input,view:WaveformWindow):WaveformEntry{
@@ -248,13 +230,9 @@ export function createAudioWaveformCache(resources:CompositionResources,options:
     start(this,activePriority);
     return()=>{listeners.delete(listener);refreshPriority(this.task);if(latest.get(this.input.instanceId)!==this&&this.snapshot.status==='pending'&&!listeners.size)stop(this);trim();};
    }};
-   // An audio rename, markers, or other layers do not invalidate this key.
-   // Reuse constant volume edits without waiting for either computation pass.
    const source=sources.get(sourceKey(dep))?.data;
    const direct=!options.compute&&canReadAudioSourceWaveform(input.document,input.schema,input.instanceId);
    const reusable=!direct&&previous!==undefined&&previous.input.composition===input.composition&&previous.neutralKey===dep.neutralKey&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.sourceGain>0&&Number.isFinite(previous.sourceGain)&&Number.isFinite(dep.gain);
-   // Moving a clip only translates its mapped result: reuse it, shifted, instead
-   // of computing the same envelope again. The visible window must move with it.
    const shift=!direct&&previous&&previous.input.composition===input.composition&&previous.snapshot.status==='ready'&&previous.snapshot.waveform&&previous.dep.placementKey===dep.placementKey&&previous.dep.origin!==null&&dep.origin!==null?dep.origin-previous.dep.origin:undefined;
    const translated=shift!==undefined&&shift!==0&&Math.abs(previous!.dep.start+shift-dep.start)<1e-9&&Math.abs(previous!.dep.end+shift-dep.end)<1e-9;
    if(direct&&source){const intervals=staticAudioPlaybackIntervals(input.document,input.schema,input.instanceId,{mediaDuration:source.mediaDuration,audioDuration:source.buffer.duration},input.composition);if(intervals)entry.snapshot={status:'ready',source,intervals,range:{start:dep.start,end:dep.end},gain:1,backend:source.backend};}

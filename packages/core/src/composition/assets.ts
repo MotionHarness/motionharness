@@ -2,7 +2,6 @@ import { effectAssetReferences, type EffectInstance } from "@motionharness/sdk/e
 import type { AssetKind, AssetReference, CompositionSchema } from "@motionharness/sdk";
 import type { CompositionDocument } from "./document.js";
 
-/** Read declared track handlers, never text that happens to occur in mdat. */
 function isoTrackKinds(bytes:Uint8Array){
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let audio=false,video=false;
  const visit=(from:number,end:number,depth:number)=>{for(let at=from;at+8<=end;){let size=view.getUint32(at),header=8;const type=String.fromCharCode(...bytes.subarray(at+4,at+8));
@@ -34,8 +33,6 @@ export function identifyCompositionAsset(bytes: Uint8Array): { kind: AssetKind; 
     if (brands.some(brand => /^(?:isom|iso[2-9]|mp4[12]|avc1|dash|M4V |qt  )$/.test(brand))) return { kind: "video", mime: "video/mp4" };
     throw new Error("Unsupported ISO media brand");
   }
-  // Sniff the root rather than relying on a filename. XML validity and static
-  // resource policy are checked by the browser before any SVG becomes visible.
   const prefix = new TextDecoder().decode(bytes.subarray(0, 65536)).replace(/^\uFEFF/, "")
     .replace(/^\s*<\?xml[\s\S]*?\?>/, "").replace(/^(?:\s*<!--[\s\S]*?-->)*\s*/, "");
   if (/^<svg(?:\s|>)/.test(prefix)) return { kind: "image", mime: "image/svg+xml" };
@@ -46,7 +43,6 @@ export function identifyCompositionAsset(bytes: Uint8Array): { kind: AssetKind; 
   if (starts(26, 69, 223, 163)) return { kind: "video", mime: "video/webm" };
   throw new Error("Unsupported original: expected PNG, JPEG, WebP, SVG, GIF, AVIF, WOFF/WOFF2, TTF, OTF, MP4, WebM, WAV, MP3 or M4A/AAC");
 }
-/** Interpret asset references by their declared fields, never by scanning arbitrary JSON. */
 export function compositionAssetReferences(document: CompositionDocument, schema: CompositionSchema, sourceAssets: readonly AssetReference[] = []): AssetReference[] {
   const references = new Map(sourceAssets.map(asset => [asset.$asset, asset]));
   for (const font of schema.fonts ?? []) for (const face of font.faces) references.set(face.asset.$asset, face.asset);

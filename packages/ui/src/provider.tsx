@@ -13,12 +13,10 @@ type UiContextValue = {
 
 const UiContext = createContext<UiContextValue | null>(null);
 
-/** Provides portal placement and labels; the host owns theme persistence. */
 export function UiProvider({ children, theme = "dark", labels, portalContainer }: {
   children: ReactNode;
   theme?: UiTheme;
   labels?: Partial<UiLabels>;
-  /** Pass an existing themed UI container, or omit to create a body-level portal. */
   portalContainer?: HTMLElement | null;
 }) {
   const [ownedPortal, setOwnedPortal] = useState<HTMLDivElement | null>(null);
@@ -55,7 +53,6 @@ export function useUiPortalContainer() { return useUiContext().portalContainer; 
 export function useUiLabels() { return useUiContext().labels; }
 export function useUiTheme() { return useContext(UiContext)?.theme ?? "dark"; }
 
-/** Applies the shared visual skin only to this subtree. */
 export function UiSurface({ children, ...props }: HTMLAttributes<HTMLDivElement>) {
   const { theme } = useUiContext();
   return <div {...props} data-mh-ui="" data-mh-ui-theme={theme}>{children}</div>;

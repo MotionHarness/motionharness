@@ -19,8 +19,6 @@ scope.onmessage=event=>{
  if(!source){scope.postMessage({type:'error',token:message.token,error:'Waveform source is unavailable'});return;}
  sources.delete(message.key);sources.set(message.key,source);
  const controller=new AbortController();jobs.set(message.token,controller);
- // Keep the buffer identity with the original, so Core's source peak pyramid
- // survives gain/time-map jobs instead of being rebuilt for each request.
  const buffer=source.buffer??={sampleRate:source.sampleRate,duration:source.duration,length:source.channels[0].length,numberOfChannels:source.channels.length,getChannelData:(channel:number)=>source.channels[channel]} as AudioBuffer;
  if(message.type==='peaks'){
   void audioSourceWaveform(buffer,controller.signal)
@@ -35,5 +33,4 @@ scope.onmessage=event=>{
   .catch(error=>{if(!controller.signal.aborted)scope.postMessage({type:'error',token:message.token,error:String(error)});})
   .finally(()=>jobs.delete(message.token));
 };
-// Install the handler before accepting source uploads or compute requests.
 scope.postMessage({type:'online'});

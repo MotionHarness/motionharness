@@ -1,5 +1,3 @@
-/** Best-effort thumbnails have their own reusable canvas and a fixed cadence.
- * They must never hold up the output artifact or export cancellation. */
 export function createFramePreview(options: { maxWidth: number; maxHeight: number }, emit: (blob: Blob, frame: number) => void, signal: AbortSignal) {
   let canvas: HTMLCanvasElement | undefined;
   let pending = false, disposed = false, nextAt = -Infinity;
@@ -28,7 +26,7 @@ export function createFramePreview(options: { maxWidth: number; maxHeight: numbe
         canvas.toBlob(blob => {
           pending = false;
           if (blob && !disposed && !signal.aborted) {
-            try { emit(blob, frame); } catch { /* Best effort. */ }
+            try { emit(blob, frame); } catch { }
           }
         }, 'image/png');
       } catch { pending = false; }

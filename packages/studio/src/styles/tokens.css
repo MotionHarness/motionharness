@@ -1,6 +1,3 @@
-/* MotionHarness Studio design tokens. Neutral graphite zones (the picture's surround is the
-   darkest and quietest), ivory ink, orange as light for what is happening or about
-   to happen. Small mono annotations decorate in the other language. 4px grid. */
 [data-studio-shell], [data-studio-chrome] {
   color-scheme: dark;
   --studio-neutral: 255 255 255;
@@ -46,21 +43,10 @@
   --studio-slow: 380ms;
   --studio-radius: 6px;
   --studio-radius-inner: 4px;
-  /* Corners follow the role of a thing. Whatever floats over the work (bubbles,
-     popovers, menus, dialogs, hints) is soft; controls you press or type into are
-     moderately round; marks drawn on the work (marker plates, numbered chips,
-     corner brackets, the gate) are square, as is a mark opened into its note;
-     list rows run edge to edge without corners. */
   --studio-radius-float: 12px;
   --studio-radius-control: 6px;
   --studio-radius-tag: 4px;
-  /* One frosted glass for everything that floats over the monitor: the 修改单 dock,
-     To Agent, the view controls, notes opened on the picture and the marks on it.
-     Light falls from the top left: the glass carries a faint glow in that corner and a
-     fainter one at the bottom right, and its rim (drawn by the shared UI) catches the light
-     at those two corners and fades away along the sides. */
   --studio-glass:var(--mh-ui-glass);
-  /* the same glass, denser, for what is drawn on the picture itself, so a note reads on a bright frame */
   --studio-glass-dense:var(--mh-ui-glass-dense);
   --studio-glass-caption:var(--mh-ui-glass-caption);
   --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
@@ -71,7 +57,6 @@
   --studio-glass-sheen:var(--mh-ui-glass-sheen);
   --studio-glass-lift:var(--mh-ui-glass-lift);
 }
-/* Shared names used across Studio stylesheets resolve to the palette above. */
 [data-studio-chrome], [data-studio-shell] {
   --studio-action-bottom: var(--mh-ui-action-bottom);
   --studio-action-edge: var(--mh-ui-action-edge);
@@ -118,7 +103,6 @@
   --studio-track-background: rgba(255, 255, 255, .03);
   --studio-track-edge: var(--studio-line);
   --studio-row-edge: var(--studio-line);
-  /* A key stays orange in every lane; the brighter face is the selection. */
   --studio-key-color: #cb722f;
   --studio-key-edge: #f3b47a;
   --studio-key-active: #ffad66;
@@ -153,8 +137,6 @@
   --studio-meter-clip: var(--studio-danger);
 }
 
-/* The same surfaces in daylight: paper for tools, a grey surround for the picture,
-   orange for time and selection. Glass over arbitrary footage needs a denser fill. */
 :is([data-studio-shell],[data-studio-chrome])[data-studio-theme="light"] {
   color-scheme: light;
   --studio-neutral: 30 34 40;

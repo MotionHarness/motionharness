@@ -33,7 +33,6 @@ it("rejects content substitution even when ZIP CRC is recalculated", async () =>
   await expect(inspectCompositionPackage(zipSync(files))).rejects.toThrow(/size|SHA-256/);
 });
 it("accepts packages exported before the mh rename", async () => {
-  // Pre-rename packages store the config as work/vmg.json with format vmg-react-project.
   const packed = await createCompositionPackage(source(), "unverified");
   const files = Object.fromEntries(readZipArchive(packed.bytes).files);
   files["work/vmg.json"] = files["work/mh.json"];

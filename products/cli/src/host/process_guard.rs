@@ -1,5 +1,3 @@
-//! A lease-backed owner for a daemon subprocess. Its child remains waitable
-//! until the process group is cleaned, so a recycled PID is never targeted.
 use anyhow::{bail, Context, Result};
 use std::{
     ffi::OsString,
@@ -37,11 +35,8 @@ pub fn run(args: &[OsString]) -> Result<i32> {
     supervise(command, lease, || Ok(()))
 }
 
-/// Retain caller-owned resources until the child's process group is cleaned.
-/// Normal guards use a no-op callback; bridge supervisors confirm startup here.
 pub(crate) fn supervise<F>(mut command: Command, lease: UnixStream, after_spawn: F) -> Result<i32>
 where F: FnOnce() -> Result<()> {
-    // Confirm the descriptor is a connected Unix socket before spawning work.
     lease.peer_addr()?;
     lease.set_nonblocking(true)?;
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
@@ -54,7 +49,6 @@ where F: FnOnce() -> Result<()> {
         let pid = child.id() as i32;
         let signal = |signal| unsafe { libc::kill(-pid, signal); };
         let outcome = async {
-            // Handshake failures take the same owned-group cleanup path.
             after_spawn()?;
             let mut grace: Option<Instant> = None;
             let mut byte = [0u8];
@@ -67,7 +61,6 @@ where F: FnOnce() -> Result<()> {
                 if grace.is_some_and(|since| since.elapsed() >= Duration::from_secs(2)) { break; }
                 let deadline = grace.map(|since| since + Duration::from_secs(2));
                 tokio::select! {
-                    // EOF also arrives after an uncatchable daemon SIGKILL.
                     _ = lease.read(&mut byte) => break,
                     _ = interrupt.recv() => { signal(libc::SIGINT); grace.get_or_insert_with(Instant::now); },
                     _ = terminate.recv() => { signal(libc::SIGTERM); grace.get_or_insert_with(Instant::now); },
@@ -77,8 +70,6 @@ where F: FnOnce() -> Result<()> {
             }
             anyhow::Ok(())
         }.await;
-        // Even a successful leader can leave compiler/browser descendants.
-        // WNOWAIT above keeps that leader's PID reserved through this kill.
         signal(libc::SIGKILL);
         let status = child.wait()?;
         outcome?;

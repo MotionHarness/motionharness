@@ -4,7 +4,6 @@ type Tick = {time: number; pixel: number; label: ReactNode};
 type Control = ButtonHTMLAttributes<HTMLButtonElement> & {'data-telemetry-id'?: string};
 type RangePosition = {left: number; width: number};
 
-/** The host supplies ruler semantics, time mapping and scrub handlers. */
 export function TimelineRuler(props: HTMLAttributes<HTMLDivElement> & {ref?: Ref<HTMLDivElement>}) {
   return <div {...props} data-slot="timeline-ruler"/>;
 }
@@ -43,7 +42,6 @@ export function TimelinePlayhead({x, variant = 'line', ...props}: HTMLAttributes
   return <i {...props} style={{...props.style, left: x}} data-slot="timeline-playhead" data-variant={variant} aria-hidden="true"/>;
 }
 
-/** Range positions are in pixels. The host owns clipping against time bounds. */
 export function TimelineRange({position, visible, depth = 0, move, start, end, ...props}: HTMLAttributes<HTMLDivElement> & {
   position: RangePosition;
   visible: RangePosition;

@@ -1,7 +1,3 @@
-/** AAC random-access recovery is distinct from its presentation edit list.
- * ISO BMFF roll sample groups let decoders recover the priming count, including
- * Apple's readers which otherwise assume 2112 samples for every AAC encoder.
- * This handles our nonfragmented MP4 output; encoded media is never rewritten. */
 type Box={type:string;bytes:Uint8Array;children?:Box[];offset:number};
 const containers=new Set(['moov','trak','mdia','minf','stbl']);
 const view=(bytes:Uint8Array)=>new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -48,8 +44,6 @@ export function aacRollRecoveryParts(buffer:ArrayBuffer, options:{preserveMediaO
   if(!changed)return [buffer];
   const mediaAfter=options.preserveMediaOffsets?Infinity:movie.offset+movie.bytes.length;
   let delta=encode(movie).length-movie.bytes.length;
-  // Adding metadata can push a formerly 32-bit media offset across 4 GiB.
-  // Upgrade those tables and recompute the shift until their sizes are stable.
   for(;;){
     let widened=false;
     const widen=(node:Box)=>{
@@ -68,7 +62,6 @@ export function aacRollRecoveryParts(buffer:ArrayBuffer, options:{preserveMediaO
 
 export function addAacRollRecovery(buffer:ArrayBuffer):ArrayBuffer{const parts=aacRollRecoveryParts(buffer);return parts.length===1?buffer:concatenate(parts as Uint8Array[]).buffer as ArrayBuffer;}
 
-/** Patch only reserved metadata; media chunk offsets and encoded bytes stay put. */
 export async function aacRollRecoveryPatch(file: Blob): Promise<{ position: number; bytes: Uint8Array<ArrayBuffer> } | undefined> {
   const header = async (at: number) => {
     const bytes = new Uint8Array(await file.slice(at, at + 16).arrayBuffer());

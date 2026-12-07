@@ -10,8 +10,8 @@ const render = (element: ReactElement) => renderUi(element, { wrapper: StudioThe
 afterEach(() => { cleanup(); setLocale('zh-CN'); localStorage.removeItem('mh.davinci.sidebar-hint.dismissed.v1'); });
 const options: StudioExportActionContext['options'] = { format: 'mp4', width: 800, height: 450, fps: 30, start: 1, duration: 2, quality: 'high' };
 const context: StudioExportActionContext = { options, busy: false,
-  run: async action => { try { await action(options); } catch { /* The real export panel displays the error. */ } },
-  observe: async action => { try { await action(); } catch { /* The real export panel displays the error. */ } } };
+  run: async action => { try { await action(options); } catch { } },
+  observe: async action => { try { await action(); } catch { } } };
 const fixedScope = { databaseId: 'database-a', projectId: 'resolve-a' };
 const inspection = (id = 'binding-a', current = 'content-v1') => ({ state: current === 'content-v1' ? 'ready-final' : 'stale', current: { contentVersion: current }, binding: { id, appliedContentVersion: 'content-v1' }, actual: { associationVerified: true } });
 const inspectInput = (payload?: unknown) => inspection((payload as { bindingId: string }).bindingId);
@@ -25,7 +25,6 @@ const preparation = (payload?: unknown) => {
         request: { ...common, scope: fixedScope, timelineId: 'timeline-a', track: 2, recordFrame: 108000, expectedTimelineFingerprint: 'timeline-v1',
           outputSpec: { format: output.format, width: output.width, height: output.height, fps: { num: output.fps, den: 1 }, startFrame: Math.round(output.start * output.fps), frameCount: Math.round(output.duration * output.fps), quality: output.quality } } };
 };
-// Fixtures explicitly allow routes. Missing routes never receive a success fallback.
 const request = (routes: Record<string, (payload?: unknown) => unknown>) => vi.fn(async (path: string, payload?: unknown) => {
   const route = path.startsWith('bridge/davinci/') ? path.slice('bridge/davinci/'.length) : path;
   if (!routes[route]) throw new Error('Unexpected route: ' + path);
@@ -338,8 +337,6 @@ it('releases observation when the hydration lookup completes after status alread
   expect(routeCalls(call, 'task')[0][1]).toEqual({ taskId: 'hydration-task' });
   void observe.mock.results[0].value.then(() => { released = true; });
   expect(released).toBe(false);
-  // The manual hydration read must settle the waiter itself. No poll reply can
-  // settle it first or replace the captured task object and hide this race.
   await act(async () => resolveFirst(completed));
   await waitFor(() => expect(released).toBe(true));
   await expect(observe.mock.results[0].value).resolves.toBeUndefined();

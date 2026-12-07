@@ -51,8 +51,6 @@ for(const kind of ['standard','pro'])test(`${kind} checkpoint prepares a changed
   assert.equal(action.available,true);assert.match(action.warning,/waits for current source/);
   const direct=await request(project,'describe?action=checkpoint.create');
   assert.equal(direct.body.available,false,'direct clients retain their explicit-version precondition');
-  // The preparation's browser is held at a real network barrier, so neither a
-  // stale successful checkpoint nor an early failure is an acceptable result.
   const result=await Promise.race([running.then(()=> 'completed',()=> 'failed'),new Promise(resolve=>setTimeout(()=>resolve('waiting'),500))]);
   assert.equal(result,'waiting','create must wait for the current source, rather than failing or saving the old build');
   hold.release();

@@ -2,8 +2,6 @@ import { createContext, useContext, type ReactNode } from "react";
 
 const RenderPixelRatio = createContext<number | undefined>(undefined);
 
-/** Output pixels per logical pixel. Unlike display DPR this may change for
- * each export, without changing project geometry or editor preview settings. */
 export function MhRenderResolutionProvider({ pixelRatio, children }: {
   pixelRatio?: number;
   children: ReactNode;

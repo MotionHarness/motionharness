@@ -30,7 +30,6 @@ const defaultBindings = Object.fromEntries(ids.map(id => {
   return [id, [...action.keys, ...('extra' in action ? action.extra : [])].flatMap(expandShortcutKey)];
 })) as Record<StudioShortcutId, string[]>;
 
-/** Use the layout's character. Option can produce a symbol or dead key for a letter on macOS. */
 export function studioShortcutKey(event: KeyboardEvent): string {
   if (event.isComposing || event.getModifierState?.('AltGraph')) return '';
   const key = performanceShortcutPressed(event) ? 'P'
@@ -79,7 +78,6 @@ export function timelineZoomShortcut(chord: string, overrides: Overrides) {
   return matchingShortcut(chord, 'zoomIn', overrides) ? 'in' : matchingShortcut(chord, 'zoomOut', overrides) ? 'out' : matchingShortcut(chord, 'zoomFit', overrides) ? 'fit' : null;
 }
 
-// Focused editors own navigation keys. Reserve common browser/window commands and native text history.
 export function shortcutIssue(id: StudioShortcutId, chord: string | undefined, overrides: Overrides): ShortcutIssue | undefined {
   if (chord !== undefined && (!/^(Cmd\+)?(Ctrl\+)?(Alt\+)?(Shift\+)?([!-~]|Plus|Space)$/.test(chord)
     || /^(Cmd|Ctrl)\+(Shift\+)?[\dBDFGHJLMNOPQRSTUW]$/.test(chord)
@@ -95,8 +93,6 @@ const defaults: Overrides = {};
 let cached: Overrides = defaults, lastStored: string | null | undefined;
 const listeners = new Set<() => void>();
 
-// A local host keeps shortcuts with the person's other settings; a browser-only
-// Studio keeps them in this browser. Once a host answers, storage is not read.
 let host: ((next: Overrides) => void) | undefined;
 
 function validBindings(saved: unknown): Overrides {
@@ -108,7 +104,6 @@ function validBindings(saved: unknown): Overrides {
   return ids.some(id => next[id] !== undefined && shortcutIssue(id, next[id], next)) ? defaults : next;
 }
 
-/** Adopts the host's saved shortcuts and sends later changes to it. */
 export function applyHostShortcuts(saved: unknown, save: (next: Overrides) => void) {
   host = save;
   const next = validBindings(saved);
@@ -119,7 +114,6 @@ export function applyHostShortcuts(saved: unknown, save: (next: Overrides) => vo
 
 function readBindings(): Overrides {
   if (host) return cached;
-  // Studio projects share one browser origin. Keep this outside project data.
   let raw: string | null;
   try { raw = localStorage.getItem(preference); }
   catch { return cached; }
@@ -153,7 +147,7 @@ function saveBindings(next: Overrides) {
     if (raw === null) localStorage.removeItem(preference);
     else localStorage.setItem(preference, raw);
     lastStored = raw;
-  } catch { /* Keep the choice in this tab if storage is unavailable. */ }
+  } catch { }
   cached = next;
   notify();
 }
@@ -161,8 +155,6 @@ function saveBindings(next: Overrides) {
 export function changeStudioShortcut(id: StudioShortcutId, chord?: string) {
   const current = readBindings();
   const keys = studioShortcutActions[id].keys;
-  // Re-entering the only displayed default also restores its legacy aliases,
-  // unless another action currently owns one of those aliases.
   const restore = chord === undefined || keys.length === 1 && keys[0] === chord;
   const defaultIssue = restore ? shortcutIssue(id, undefined, current) : undefined;
   if (restore && !defaultIssue) chord = undefined;

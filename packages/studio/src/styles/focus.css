@@ -1,12 +1,10 @@
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
-  /* Keep text-entry borders visible on pointer focus, too. */
   :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea):focus-visible {
     border-color: var(--studio-focus);
   }
 }
 
 @scope (:root[data-studio-keyboard-nav] [data-studio-chrome]) to ([data-mh-scene]) {
-  /* A fine edge marks explicit Tab keyboard navigation while the surface shows its own state. */
   :focus-visible,
   :is([data-timeline-position], .studio-graph-plot):focus-visible {
     outline: 1px solid var(--studio-ink-2);
@@ -30,8 +28,6 @@
 }
 
 @scope (:root:not([data-studio-keyboard-nav]) [data-studio-chrome]) to ([data-mh-scene]) {
-  /* Non-Tab shortcuts (such as Space playback) must not light up focus rings
-   * on controls that only hold residual pointer focus. */
   :focus-visible {
     outline: none !important;
     --tw-ring-shadow: 0 0 transparent !important;

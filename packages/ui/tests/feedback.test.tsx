@@ -68,7 +68,9 @@ it('names the dialog from its heading and offers a count badge',()=>{
 it('ships every new primitive in the scoped stylesheet with a reduced-motion fallback',()=>{
  const css=readFileSync(resolve(__dirname,'../dist/styles.css'),'utf8');
  for(const slot of ['spinner','loading-line','kbd','empty-state','progress-rail','stepper','dialog-heading'])expect(css).toContain(`[data-slot="${slot}"]`);
- const feedback=css.slice(css.indexOf('/* Feedback and wayfinding'));
+ const feedbackStart=css.indexOf('[data-slot="spinner"]');
+ expect(feedbackStart).toBeGreaterThan(-1);
+ const feedback=css.slice(feedbackStart);
  expect(feedback).toMatch(/prefers-reduced-motion/);
  expect(feedback).not.toMatch(/--studio-|--hub-/);
 });

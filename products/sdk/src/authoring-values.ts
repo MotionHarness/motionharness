@@ -14,7 +14,6 @@ export function isAssetReference(value: unknown): value is AssetReference {
     && ["image", "font", "video", "audio"].includes(ref.kind) && typeof ref.name === "string" && ref.name.length > 0;
 }
 
-/** Shared validation for discovered defaults and saved table data. */
 export function validateTableValue(parameter: ParameterSchema, value: unknown, path: string): asserts value is TableRow[] {
   if (!Array.isArray(value) || value.length < (parameter.minItems ?? 0) || value.length > (parameter.maxItems ?? Infinity)) throw new Error(`Invalid table bounds: ${path}`);
   const ids = new Set<string>(), identities = new Set<string>();
@@ -31,7 +30,6 @@ export function validateTableValue(parameter: ParameterSchema, value: unknown, p
   }
 }
 
-/** A field can accept several original kinds without changing the asset identity. */
 export function assetAccepts(accept: AssetAccept | undefined, kind: AssetKind): boolean {
   return Array.isArray(accept) ? accept.includes(kind) : accept === kind;
 }

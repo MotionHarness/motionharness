@@ -5,9 +5,6 @@ import { nodeCommand } from '../../../scripts/node-command.mjs';
 
 const driver = fileURLToPath(new URL('./native-verification-driver.mjs', import.meta.url));
 
-// These legacy E2Es hold an "open" adapter alive until their child.kill call.
-// Windows signals forcibly terminate Node, so request its real daemon cleanup
-// through IPC instead. A disconnected parent follows the same cleanup path.
 export function spawn(program, args, options = {}) {
   const invocation = nodeCommand(program, args, { env: options.env });
   const ownsDaemon = process.platform === 'win32' && args[0] && resolve(args[0]) === driver && args[1] === 'open';

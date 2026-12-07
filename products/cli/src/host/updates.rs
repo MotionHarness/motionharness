@@ -1,5 +1,3 @@
-//! npm is a bounded child process. Unix commands replace the Node launcher;
-//! Windows updates release the native image before an external npm installation.
 use super::{doctor, files, process};
 use anyhow::{bail, Context as _, Result};
 use serde_json::{json, Value};
@@ -55,7 +53,6 @@ impl std::fmt::Display for Interrupted {
     }
 }
 impl std::error::Error for Interrupted {}
-
 
 fn version(value: &str) -> Result<(Vec<&str>, Option<Vec<&str>>)> {
     let (version, build) = value
@@ -422,8 +419,6 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
     if summary["updateAvailable"] != true {
         return Ok(summary);
     }
-    // On Windows a waiter must release its executable before waiting for the
-    // installation lock. The external updater serializes and rechecks versions.
     #[cfg(unix)]
     let _lock = installation_lock(&location.root, ctx).await?;
     let current = files::json(package_json)?;

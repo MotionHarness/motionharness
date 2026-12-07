@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Transient compiler owned by the Rust daemon. stdout is the versioned result;
-// this process never serves HTTP or owns project data, sessions, or browsers.
 import { buildCompositionPlatform, buildReactComposition, buildStandardProject } from '@motionharness/builder';
 import { fileURLToPath } from 'node:url';
 import { relative } from 'node:path';
@@ -8,8 +6,6 @@ import { build } from 'vite';
 import { existsSync, realpathSync } from 'node:fs';
 
 console.log = (...values) => console.error(...values);
-// Authors read build failures: plain text, source paths relative to the project
-// snapshot and no compiler stack. Unknown failures keep their full detail.
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function describeBuildFailure(error, root) {
   if (!(error instanceof Error) || !root) return String(error?.stack ?? error);
@@ -17,7 +13,6 @@ function describeBuildFailure(error, root) {
   for (const base of new Set([root, ...(existsSync(root) ? [realpathSync(root)] : [])])) {
     const path = escape(base.replace(/^[\\/]+/, '')).replace(/\\\\|\//g, '[\\\\/]');
     text = text.replace(new RegExp(`(?:(?:\\.\\.[\\\\/])+|[\\\\/]|\\b[A-Za-z]:[\\\\/])${path}[\\\\/]`, 'g'), '');
-    // Rolldown prints paths relative to this process when the snapshot is nearby.
     const nearby = escape(relative(process.cwd(), base)).replace(/\\\\|\//g, '[\\\\/]');
     if (nearby) text = text.replace(new RegExp(`(?:\\.[\\\\/])?${nearby}[\\\\/]`, 'g'), '');
   }

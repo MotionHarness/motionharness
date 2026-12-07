@@ -1,5 +1,4 @@
 @scope ([data-studio-shell]) to ([data-mh-scene]) {
- /* Keep the renderer and saved layout in place while the surrounding UI folds away. */
  :scope[data-pro-workflow]{grid-template-rows:minmax(0,1fr)}
  :scope[data-pro-workflow]>.studio-topbar{display:none}
  :scope[data-pro-workflow][data-mode][data-compact]>.studio-workspace-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
@@ -24,7 +23,6 @@
 }
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-pro-tag{font:600 10px/1.5 var(--studio-mono);letter-spacing:.1em;color:var(--studio-orange-label);flex:none}
- /* A modal dims the existing picture; it never takes space from the monitor. */
  [data-slot="dialog-overlay"]:has(+.studio-pro-prompt){background:rgba(0,0,0,.5)}
  .studio-pro-prompt[data-slot="dialog-content"]{position:fixed;top:50%;left:50%;translate:-50% -50%;z-index:50;width:min(620px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 48px);padding:24px;gap:20px;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:var(--studio-radius-float);background:transparent;box-shadow:var(--studio-glass-lift);color:var(--studio-glass-caption);clip-path:none}
  .studio-pro-prompt[data-slot="dialog-content"][data-state="open"]{animation:studio-pro-prompt-enter .22s var(--studio-ease) both}
@@ -51,10 +49,8 @@
  @media(prefers-reduced-motion:reduce){.studio-pro-prompt[data-slot="dialog-content"][data-state]{animation:none}}
  .studio-pro-canvas,.studio-pro-canvas-area{position:absolute;inset:0;pointer-events:none}
  .studio-pro-canvas{z-index:23}
- /* Pro uses the ordinary point note's glass, rim, number plate, text and keys. */
  .studio-pro-choice{pointer-events:auto;color:var(--studio-glass-caption)}
  .studio-pro-choice.studio-canvas-marker{width:96px;height:44px;transform:translate(-48px,-44px)}
- /* The dot is part of the same hit target, including its pixels below the plate. */
  .studio-pro-choice.studio-canvas-marker::after{content:"";position:absolute;left:40px;bottom:-8px;width:16px;height:16px}
  .studio-pro-choice.studio-canvas-marker[data-below]{transform:translate(-48px,0)}
  .studio-pro-choice.studio-canvas-marker[data-below]::after{top:-8px;bottom:auto}

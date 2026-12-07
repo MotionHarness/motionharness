@@ -1,4 +1,3 @@
-//! Segment editing is an atomic transformation of the authoritative time curve.
 use crate::{
     animation, commands, number, object, string, time_curve,
     time_remap::{self, Interval},
@@ -40,7 +39,6 @@ pub fn timing_editable(document: &Value, schema: &Value, id: &str) -> Result<boo
     declared_timing_editable(document, schema, id)
 }
 
-/// Permission on the containing declaration, before operation-specific clock rules.
 pub(crate) fn declared_timing_editable(document: &Value, schema: &Value, id: &str) -> Result<bool> {
     for owner in object(&document["instances"])?.values() {
         if crate::attached::references(owner).any(|r| r["$instance"] == id)
@@ -81,7 +79,6 @@ fn point(time: f64, value: f64) -> Value {
     json!({"id":uuid(),"time":time,"value":value,"easing":"linear"})
 }
 
-/// Split the exact source function, including zero-chord overshoots and steps.
 pub fn insert(keys: &mut Vec<Value>, time: f64) -> Result<usize> {
     if let Some(index) = keys
         .iter()
@@ -133,8 +130,6 @@ pub fn insert(keys: &mut Vec<Value>, time: f64) -> Result<usize> {
 fn ensure(document: &mut Value, schema: &Value, id: &str) -> Result<Interval> {
     let range = window(document, schema, id)?;
     if document["instances"][id].get("timeRemap").is_none() {
-        // A clipped source can still have editable keys outside its visible
-        // window. Preserve the identity clock over all current project input.
         let context = time_remap::input_domain_between(
             document,
             schema,

@@ -38,7 +38,6 @@ test('Standard preserves percentage, fixed and normal-flow layout across executi
         else {const context = canvas.getContext('2d'); context.fillStyle = '#0000ff'; context.fillRect(0, 0, canvas.width, canvas.height);}
       }, dispose() { root.replaceChildren(); } };
     }`);
-    // Build activation runs the scene in the separate execution page first.
     const session = await f.run('open', project);
     const receipt = await f.run('preview', '--times', '[0.75,0,0.75]', '--output-dir', join(f.root, mode + '-frames'), ...args);
     const images = await Promise.all(receipt.frames.map(async frame => PNG.sync.read(await readFile(join(resolve(receipt.directory), frame.file)))));

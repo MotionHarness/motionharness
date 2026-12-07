@@ -1,4 +1,3 @@
-// Browser-only original validation and derived previews; called by the Rust host.
 async function readOriginal(source, signal) {
   const response = await fetch(source, {signal});
   if (!response.ok) throw new Error('Cannot read original for validation');

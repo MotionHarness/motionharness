@@ -3,7 +3,6 @@ import {createStandardViewport} from '@motionharness/core/standard-viewport';
 import type {StandardExportPreviewProps} from './runtime.js';
 import {useStudioI18n} from '../lib/i18n.js';
 
-/** The export monitor has its own scene and never seeks the editor canvas. Direct runtime only. */
 export function StandardExportPreview({state,base,time,maxHeight=270,playing=false,onReady,onFailed}:StandardExportPreviewProps&{base:string}){
  const {text}=useStudioI18n(),host=useRef<HTMLDivElement>(null),scene=useRef<HTMLDivElement>(null);
  const [width,setWidth]=useState(0),[displayed,setDisplayed]=useState<{key:string;time:number}>(),[failure,setFailure]=useState<{key:string;time:number;message:string}>();

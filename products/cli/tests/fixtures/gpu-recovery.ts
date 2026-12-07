@@ -4,7 +4,6 @@ import {createCompositionFrameScope} from '@motionharness/core/composition-frame
 import type {TextureFrame} from '@motionharness/sdk';
 const check=(condition:unknown,message:string)=>{if(!condition)throw new Error(message);};
 const pixel=(canvas:HTMLCanvasElement)=>[...canvas.getContext('2d')!.getImageData(1,1,1,1).data];
-// WebGL's normalized 8-bit presentation can round .5 to 127 or 128.
 const nearPixel=(canvas:HTMLCanvasElement,expected:readonly number[])=>pixel(canvas).every((value,index)=>Math.abs(value-expected[index])<=1);
 const canvas=()=>{const c=document.createElement('canvas');c.width=c.height=4;return c;};
 Object.assign(globalThis,{recoveryChecks:async()=>{

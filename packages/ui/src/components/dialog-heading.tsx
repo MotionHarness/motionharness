@@ -1,8 +1,6 @@
 import type {ComponentProps,ReactNode} from 'react';
 import {DialogDescription,DialogTitle} from './dialog.js';
 
-/** A dialog's opening row: an icon beside the title, an optional aside at the end,
- * and the description underneath. Renders the dialog's own title and description. */
 export function DialogHeading({icon,title,description,aside,...props}:Omit<ComponentProps<'div'>,'title'|'children'>&{
  icon?:ReactNode;title:ReactNode;description?:ReactNode;aside?:ReactNode;
 }){

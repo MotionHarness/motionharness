@@ -30,7 +30,6 @@ test('render rejects occupied destinations and invalid parents before opening a 
   const f = await nativeFixture(t, 'render-output-preflight');
   const directory = join(f.root, 'project');
   await f.run('new', directory);
-  // Destination errors must win without trying to build this broken source.
   await writeFile(join(directory, 'src/scene.js'), 'export default ( => syntaxError');
   const output = join(f.root, 'existing video.mp4'), original = Buffer.from('preserved video');
   await writeFile(output, original);
@@ -119,8 +118,6 @@ test('interrupt during render preparation exits and cannot create a late export'
   t.after(() => {if (child.exitCode === null) child.kill('SIGKILL');});
   const exited = once(child, 'exit');
   await f.until(async () => (await api(p, 'state')).body.buildPhase === 'validating', 'slow source validation');
-  // The CLI has opened the session and is waiting for the preparation RPC.
-  // Allow its local HTTP connection to arrive before delivering the signal.
   await new Promise(resolve => setTimeout(resolve, 250));
   const start = Date.now(); child.kill('SIGINT');
   const [code] = await exited;

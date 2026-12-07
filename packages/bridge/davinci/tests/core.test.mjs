@@ -461,8 +461,6 @@ test('failed dependency preparation retains the source directory without claimin
   assert.equal(job.journal.instance, undefined); assert.equal(f.nativeCalls(), 0);
   const before = await f.bridge.store.read();
   assert.equal(before.sources[job.journal.duplicate.sourceId], undefined);
-  // The same recovery also accepts tasks written by the older applying-phase
-  // implementation; checking or ending them must not load the broken source.
   await f.bridge.store.mutate(catalog => { catalog.jobs[job.id].phase = 'outcome-unknown'; });
   f.mh.inspect = async () => { throw new Error('Do not restart dependency installation while checking retained files'); };
   const checked = await f.bridge.reconcile(job.id, 'check');

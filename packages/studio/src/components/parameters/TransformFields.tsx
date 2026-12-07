@@ -5,7 +5,6 @@ import { useStudioI18n } from '../../lib/i18n.js';
 
 type FieldProps = { parameter?: ParameterSchema; compactLabel?: string };
 
-/** Arrange independent channels without changing their values or editing callbacks. */
 export function TransformFields({ children, anchorPresets, scaleLinked, onScaleLinkChange }: { children: ReactNode[]; anchorPresets?: ReactNode; scaleLinked?: boolean; onScaleLinkChange?(value:boolean):void }) {
   const { text } = useStudioI18n();
   const fields = (roles: string[], labels?: string[]) => children.flatMap(child => {

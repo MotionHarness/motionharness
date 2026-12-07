@@ -68,8 +68,6 @@ try {
     await seekTime(page,session,position);
     await waitFor(async () => await page.locator('main').getAttribute('data-preview-current') === 'true' && Number(await page.locator('main').getAttribute('data-preview-time')) === position, 'prepared frame '+position);
     const sampled = await stage.evaluate(element => {
-      // Only the committed buffer is a presented frame; the other buffer
-      // prepares the next frame without mixing it into the visible scene.
       const visible = element.querySelectorAll('[data-mh-preview-buffer="visible"]');
       if (visible.length !== 1) throw new Error('Expected exactly one presented preview buffer');
       const displayed = visible[0];

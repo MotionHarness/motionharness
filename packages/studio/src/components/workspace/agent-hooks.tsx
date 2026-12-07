@@ -10,7 +10,6 @@ export function AgentHookProvider({ request, projectDirectory, children }: Parti
   return <Host.Provider value={request ? { request, projectDirectory } : null}>{children}</Host.Provider>;
 }
 
-/** A host without an Agent port doesn't load controls or start the sync controller. */
 export function AgentHookStatus({ menuButton }: { menuButton: RefObject<HTMLButtonElement | null> }) {
   const host = useContext(Host);
   return host && <AgentHookControls {...host} menuButton={menuButton}/>;

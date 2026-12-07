@@ -15,7 +15,7 @@ const versionFiles = ['products/sdk/package.json', 'products/cli/package.json', 
 
 export async function prepareRelease(version, { root = workspaceRoot, run = command, env = cleanEnvironment() } = {}) {
   const tag = `v${version}`;
-  tagVersion(tag); // Reject unsupported versions before writing any file.
+  tagVersion(tag);
   const sources = await Promise.all(versionFiles.map(path => readFile(join(root, path), 'utf8')));
   const updated = sources.slice(0, 3).map((source, index) => {
     const manifest = JSON.parse(source);
@@ -39,7 +39,6 @@ export async function prepareRelease(version, { root = workspaceRoot, run = comm
   };
   await Promise.all(versionFiles.map((path, index) => writeFile(join(root, path), updated[index])));
   const options = { cwd: root, env: childEnv, timeoutMs: 10 * 60 * 1000 };
-  // Let the package managers update locks; do not rewrite lock entries by hand.
   await run('pnpm', ['install', '--lockfile-only', '--ignore-scripts', '--no-frozen-lockfile', '--store-dir', join(temporary, 'pnpm-store')], options);
   await run('cargo', ['update', '--workspace', '--manifest-path', 'products/cli/Cargo.toml'], options);
   await checkVersion(tag, root);
@@ -103,7 +102,6 @@ function validateGithubReleaseAssets(manifest, { tag, commit }) {
   return manifest;
 }
 
-/** Own the complete wait, with compact progress and a single final local report. */
 export async function waitRelease({ tag, commit, repo, token, runId, output,
   timeoutMs = 180 * 60 * 1000, intervalMs = 30000, now = Date.now, sleep = delay,
   fetcher = fetch, apiBase = 'https://api.github.com/', registryBase = 'https://registry.npmjs.org/', log = console.log }) {
@@ -127,8 +125,6 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
     return response;
   };
   const api = async path => (await request(new URL(`repos/${repo}/${path}`, apiBase), true)).json();
-  // Registry metadata can become visible before npm serves the actual tarball.
-  // Read the same URL an install uses, only once after its bytes match the CI artifact.
   const verifiedTarballs = new Map();
   const tarballReady = async (item, dist) => {
     if (verifiedTarballs.has(item.name) && verifiedTarballs.get(item.name) === dist?.tarball) return true;
@@ -177,7 +173,6 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
       assert(contents[filename], `Missing ${filename}`);
       return JSON.parse(new TextDecoder().decode(contents[filename]));
     };
-    // Artifact IDs do not follow creation order across workflow attempts.
     const publicationArtifact = latestArtifact('publication-results');
     if (publicationArtifact) {
       publication = validatePublication(await readJsonArtifact(publicationArtifact, 'publication-report.json'), { tag, commit });

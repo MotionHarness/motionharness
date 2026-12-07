@@ -12,8 +12,6 @@ function styleSchema(document:Document,style:CSSStyleDeclaration):StyleSchema{
  schema={count:names.length,complete:names.includes('fill')&&names.includes('width'),properties:names.filter(name=>!name.startsWith('animation')&&!name.startsWith('transition'))};
  styleSchemas.set(document,schema);return schema;
 }
-// Canvas origin cleanliness depends on the source image, not destination size.
-// Check that source on a tiny readback surface so the full output remains on GPU.
 function assertReadableImage(image:HTMLImageElement) {
  const probe=document.createElement('canvas');probe.width=probe.height=1;
  try {
@@ -37,9 +35,6 @@ export async function rasterizeDomTexture(element:Element,options:TextureOptions
  finite(width,height,region.x,region.y,region.width,region.height,ratio);if(Math.min(width,height,region.width,region.height,ratio)<=0)throw new Error('Texture dimensions and density must be positive');
  const pixelWidth=Math.ceil(region.width*ratio),pixelHeight=Math.ceil(region.height*ratio);if(!Number.isSafeInteger(pixelWidth)||!Number.isSafeInteger(pixelHeight)||pixelWidth>32767||pixelHeight>32767)throw new Error('Texture dimensions exceed canvas limits');
  const excluded=new Set(options.exclude??[]),families=new Set<string>(),svgDependencies=new Set<string>(),embedded=new Map<string,Promise<string>>();
- // Exact resolved-style snapshots permit early reuse without MutationObserver
- // heuristics. Dynamic media, external SVG references and mutable URLs still use
- // the full capture path. Inherited CSS and generated content enter the key.
  const styleSnapshots=new Map<Element,Map<string,string>>();
  const styleText=(source:Element,pseudo?:string)=>{
   const key=pseudo??'',byPseudo=styleSnapshots.get(source)??new Map<string,string>();styleSnapshots.set(source,byPseudo);
@@ -47,7 +42,6 @@ export async function rasterizeDomTexture(element:Element,options:TextureOptions
   const style=getComputedStyle(source,pseudo),schema=styleSchema(source.ownerDocument,style),declarations:string[]=[];
   for(const family of style.fontFamily.split(','))families.add(family.trim().replace(/^['"]|['"]$/g,''));
   for(const name of (schema.complete?schema.properties:Array.from(style).filter(name=>!name.startsWith('animation')&&!name.startsWith('transition'))))declarations.push(`${name}:${style.getPropertyValue(name)};`);
-  // CSSOM lists custom properties after the supported standard longhands.
   for(let i=schema.count,count=style.length;i<count;i++){const name=style.item(i);if(name.startsWith('--'))declarations.push(`${name}:${style.getPropertyValue(name)};`);}
   const text=declarations.join('');byPseudo.set(key,text);return text;
  };
@@ -60,13 +54,11 @@ export async function rasterizeDomTexture(element:Element,options:TextureOptions
    if(node.shadowRoot||customElements.get(node.localName)||node.hasAttribute('is')){reusable=false;break;}
    if(node instanceof HTMLImageElement){const src=node.currentSrc||node.src;if(!src.startsWith('data:')&&!src.startsWith('blob:')){reusable=false;break;}parts.push(src);}
    const own=styleText(node);parts.push(own);
-   // CSS URLs can refer outside this subtree; keep their original capture path.
    if(own.includes('url(')){reusable=false;break;}
    for(const pseudo of ['::before','::after']){const content=getComputedStyle(node,pseudo).content;if(content&&!['none','normal'].includes(content)){const text=styleText(node,pseudo);parts.push(pseudo,text);if(text.includes('url('))reusable=false;}}
   }
   if(reusable){
    preparedFontCss=context.fontCss?await abortable(context.fontCss([...families])):'';
-   // FontFace object identity changes on replacement, including equal family names.
    const fonts=Array.from(document.fonts).map(face=>[fontIdentity(face),face.status,face.family,face.style,face.weight,face.stretch,face.unicodeRange]);
    earlyKey=JSON.stringify([element.outerHTML,parts,fonts,preparedFontCss,width,height,region,ratio]);
    const canvas=document.createElement('canvas');canvas.width=pixelWidth;canvas.height=pixelHeight;
@@ -131,9 +123,6 @@ export async function rasterizeDomTexture(element:Element,options:TextureOptions
   else if(rule instanceof CSSSupportsRule){if(CSS.supports(rule.conditionText))await visitRules(rule.cssRules,base);}
   else if('cssRules' in rule)await visitRules((rule as CSSGroupingRule).cssRules,base);
  }};
- // CSS-connected font faces are represented in FontFaceSet, including faces
- // not loaded yet. With no faces at all there are no web-font rules to embed.
- // Keep the full live-rule path when fonts exist (no family-name heuristics).
  if(document.fonts.size!==0)for(const sheet of Array.from(document.styleSheets))await fontRules(sheet);
  const css=(preparedFontCss??(context.fontCss?await abortable(context.fontCss([...families])):''))+'\n'+rules.join('\n');if(css){const style=document.createElementNS(svg.namespaceURI,'style');style.textContent=css;svg.append(style);}
  const foreign=document.createElementNS(svg.namespaceURI,'foreignObject');foreign.setAttribute('width',String(width));foreign.setAttribute('height',String(height));foreign.setAttribute('overflow','visible');foreign.append(cloned);svg.append(foreign);

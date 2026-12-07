@@ -1,4 +1,3 @@
-//! Nonvisual native instances use ordinary parameters, timing and ownership.
 use crate::{commands, number, object, string, uuid};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -21,8 +20,6 @@ pub fn binding_kind(role: &str) -> Option<&'static str> {
     }
 }
 pub const COMPONENT: &str = "mh.audio";
-/// Track indices belong to an original. Replacing an independent sound's source
-/// starts at its first track; choosing the same original preserves the selection.
 pub fn reset_source_track(instance: &mut Value, schema: &Value, parameter: &str, previous: &Value) {
     let binding = &schema["components"][instance["componentId"].as_str().unwrap_or("")]["audio"];
     if instance["linkedVideo"] != true
@@ -45,7 +42,6 @@ fn attach(document: &mut Value, parent: &str, id: &str) -> Result<()> {
 fn detach(document: &mut Value, parent: &str, id: &str) {
     crate::attached::detach(document, parent, id, "sounds")
 }
-/// Shared immutable preflight for actual project-preserving moves and GUI capability reads.
 fn project_reparent_start(document:&Value,id:&str,parent:&str,target:&str,owners:&std::collections::HashMap<String,String>)->Result<f64>{
     if document["cameraInstanceId"]==target || document["instances"].get(target).is_none(){bail!("Attach sounds to an existing content instance");}
     let affine=|parent:&str|->Result<f64>{
@@ -65,7 +61,6 @@ fn project_reparent_start(document:&Value,id:&str,parent:&str,target:&str,owners
     if !start.is_finite(){bail!("Moved audio timing must be finite");}
     Ok(start)
 }
-/// Inspect all destination clocks once, without serializing/cloning the project per menu item.
 pub fn reparent_capabilities(document:&Value,schema:&Value,id:&str)->Result<Value>{
     crate::document::validate(document,schema)?;
     let instance=document["instances"].get(id).context("Unknown sound instance")?;
@@ -234,7 +229,6 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
     Ok(())
 }
 
-/// Linked originals are derived from their owning video in the same edit.
 pub fn synchronize(document: &mut Value, schema: &Value) -> Result<()> {
     let linked = object(&document["instances"])?
         .iter()
@@ -262,7 +256,6 @@ pub fn synchronize(document: &mut Value, schema: &Value) -> Result<()> {
     Ok(())
 }
 
-/// A project position may not silently select one of a repeated parent's cuts.
 fn parent_time(
     document: &Value,
     schema: &Value,

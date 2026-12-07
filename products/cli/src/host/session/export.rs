@@ -7,17 +7,8 @@ use futures::StreamExt;
 use std::time::Instant;
 use tokio::io::AsyncWriteExt;
 
-/// Total output pixels of all worker windows (two 4K frames). The coordinator
-/// queue additionally holds up to MAX_CAPTURE_QUEUE_DEPTH decoded frames.
 const WORKER_PIXEL_BUDGET: f64 = 3840.0 * 2160.0 * 2.0;
 
-/// Capture workers for one export, each in its own browser process. Every
-/// sequence format captures in parallel; the encoder still receives frames in
-/// order. Without `MH_EXPORT_WORKERS`: two uncapped workers, or about one per
-/// four logical CPUs (at least two) with the frame limit, bounded by frames and
-/// total output pixels. An uncapped browser draws each captured frame twice,
-/// so a third one already competed for the GPU and slowed exports (measured on
-/// macOS: 20 s at 1080x1920 took 8.5 s with two uncapped workers, 12.6 s with three).
 fn capture_workers(format: Option<&str>, frames: u64, width: f64, height: f64, cores: usize, configured: Option<usize>, unlimited: bool) -> usize {
     if frames <= 1 || !matches!(format, Some("mp4" | "mov" | "gif" | "webp" | "apng" | "png-sequence")) {
         return 1;
@@ -30,8 +21,6 @@ fn capture_workers(format: Option<&str>, frames: u64, width: f64, height: f64, c
         .max(1)
 }
 
-/// Refuse an export that cannot fit before it renders for minutes. The encoder
-/// output and the published artifact share the project's `.mh` volume.
 fn check_free_space(available: u64, plan: &Value, location: &Path) -> Result<()> {
     let Some(estimate) = plan["estimatedBytes"].as_f64() else { return Ok(()) };
     let needed = estimate * 1.1 + 64.0 * 1024.0 * 1024.0;
@@ -43,10 +32,6 @@ fn check_free_space(available: u64, plan: &Value, location: &Path) -> Result<()>
     Ok(())
 }
 
-/// How export browsers pace frames. Without Chromium's 60 Hz limit each
-/// screenshot no longer waits about three frame intervals. With software
-/// compositing, unlimited frames redraw costly effects and slow exports, so the
-/// automatic choice follows Chromium's GPU report for the browser executable.
 enum FramePacing {
     Configured(bool),
     Learned(PathBuf, bool),
@@ -58,7 +43,6 @@ impl FramePacing {
     }
 }
 
-/// Learned per browser executable while this daemon runs.
 static FRAME_PACING: std::sync::Mutex<std::collections::BTreeMap<PathBuf, bool>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
@@ -66,8 +50,6 @@ fn remember_frame_pacing(executable: PathBuf, unlimited: bool) {
     FRAME_PACING.lock().unwrap_or_else(|error| error.into_inner()).insert(executable, unlimited);
 }
 
-/// `MH_EXPORT_FRAME_RATE_LIMIT`: `on` keeps Chromium's pacing, `off` removes it,
-/// unset or `auto` removes it when Chromium reports hardware compositing.
 fn configured_frame_pacing(value: Option<&str>) -> Result<Option<bool>> {
     match value.map(str::trim) {
         None | Some("" | "auto") => Ok(None),
@@ -77,8 +59,6 @@ fn configured_frame_pacing(value: Option<&str>) -> Result<Option<bool>> {
     }
 }
 
-/// The caller has already joined the renderer process and all file writers.
-/// Persistence failures cannot make those completed workers busy again.
 fn finish_supervised_export(exports: &mut super::super::exports::Exports, exporting: &AtomicBool,
     id: &str, result: &Value, verification: Result<()>) -> Result<Value> {
     let finished = exports.finish(id, result, verification);
@@ -86,9 +66,6 @@ fn finish_supervised_export(exports: &mut super::super::exports::Exports, export
     finished
 }
 
-// A preview is an ordinary immutable export job with the same renderer, export slot,
-// cancellation and artifact lifecycle. Keep the original shutter bounds when
-// selecting one frame or a short interval from the middle of an export range.
 fn preview_request(settings: &Value, request: &Value, preview: &Value) -> Result<(Value, Value)> {
     let plan = domain::export_plan::plan(settings, request)?;
     let mut request = plan["request"].clone();
@@ -118,8 +95,6 @@ fn preview_request(settings: &Value, request: &Value, preview: &Value) -> Result
     Ok((request, json!({"kind":kind,"time":time,"rangeStart":lower,"rangeEnd":upper})))
 }
 
-/// Telemetry fact for how much of the timeline an export samples. A single
-/// sample is a still; otherwise the planned range is compared with the work.
 fn export_range(plan: &Value, composition_duration: Option<f64>) -> Option<&'static str> {
     if plan["frameCount"].as_f64() == Some(1.0) { return Some("frame"); }
     let start = plan["request"]["start"].as_f64()?;
@@ -149,7 +124,6 @@ fn export_purpose(input: &Value, source: &str, plan: &Value, total: Option<f64>)
     if input["owner"].as_str().is_some_and(|owner| owner.starts_with("bridge-davinci:")) {
         return "bridge";
     }
-    // Range and temporary destinations are heuristics, not proof of user intent.
     let partial = plan["request"]["format"] != "png" && total.is_some_and(|total| {
         let tolerance = 1e-6 * total.max(1.0);
         let start = plan["request"]["start"].as_f64().unwrap_or(0.0);
@@ -199,8 +173,6 @@ impl Session {
         }
         if path == "/api/exports/prepare" {
             if method != "POST" { bail!("POST required"); }
-            // Even this control request carries a body. Dropping it before a
-            // fast response can reset the Windows loopback connection.
             let _ = tokio::select! { result = to_bytes(request.into_body(), 64 * 1024) => result?, _ = self.cancel.cancelled() => bail!("Session is closing") };
             return Ok(Json(self.prepare_current().await?).into_response());
         }
@@ -241,7 +213,7 @@ impl Session {
                 check_free_space(available, &domain::export_plan::plan(&snapshot["document"]["settings"], &export_request)?, &state_directory)?;
             }
             let inputs = if export_request["format"] == "wav" && snapshot["schema"]["projectType"] != "standard" {
-                Vec::new() // The Pro mixer reports the originals it actually opened.
+                Vec::new()
             } else {
                 domain::library::runtime_references(&snapshot["document"], &snapshot["schema"],
                     snapshot["sourceAssets"].as_array().context("Missing source assets")?)?
@@ -370,7 +342,6 @@ impl Session {
                 }
             }.await;
             if captured.is_err() && self.exports.lock().await.read(id)?["cancelRequested"] == true {
-                // Cancellation can reach the host before the page's polling timer.
                 return Ok((StatusCode::CONFLICT, Json(json!({"error":"Export capture cancelled","cancelled":true}))).into_response());
             }
             let (png, metrics) = captured?;
@@ -387,8 +358,6 @@ impl Session {
             "save" => {
                 let output = PathBuf::from(input["output"].as_str().context("Output path required")?);
                 let (path, mime, _) = self.exports.lock().await.artifact(id)?;
-                // The first save moves the cached artifact out of .mh/exports; a
-                // later save of the same job copies the delivered file.
                 let cached = path.starts_with(self.root.join(".mh/exports"));
                 let destination = output.clone();
                 let saved = tokio::task::spawn_blocking(move || super::super::exports::save_artifact(&path, mime, &destination, cached)).await??;
@@ -432,7 +401,6 @@ impl Session {
         self.exports.lock().await.end_upload(id, Some(path))
     }
 
-    /// Frame pacing for the next export browsers; see `FramePacing`.
     async fn export_frame_pacing(&self) -> Result<FramePacing> {
         if let Some(unlimited) = configured_frame_pacing(std::env::var("MH_EXPORT_FRAME_RATE_LIMIT").ok().as_deref())? {
             return Ok(FramePacing::Configured(unlimited));
@@ -441,8 +409,6 @@ impl Session {
         if let Some(unlimited) = FRAME_PACING.lock().unwrap_or_else(|error| error.into_inner()).get(&executable).copied() {
             return Ok(FramePacing::Learned(executable, unlimited));
         }
-        // The session browser runs the same executable on the same GPU. Never
-        // wait for it while it serves another request.
         let report = match self.chrome.try_lock() {
             Ok(session) => match session.as_ref() {
                 Some(chrome) => browser::gpu_report(&chrome.browser, Duration::from_secs(3)).await.ok(),
@@ -472,10 +438,6 @@ impl Session {
             let width = domain::number(&request["width"])?;
             let height = domain::number(&request["height"])?;
             let settings = self.exports.lock().await.job(id)?.snapshot["document"]["settings"].clone();
-            // Page scale raises Chromium's raster-density floor for perspective
-            // layers without CSS zoom's layout rounding. The shared surface maps
-            // physical target pixels through the actual visualViewport scale.
-            // Keep a 2x sampling margin, within Chromium's page-scale range.
             let raster_scale = (2.0 * (width / domain::number(&settings["width"])? )
                 .max(height / domain::number(&settings["height"])?)).clamp(1.0, 4.0);
             let count = self.exports.lock().await.read(id)?["plan"]["frameCount"].as_u64().unwrap_or(1);
@@ -493,8 +455,6 @@ impl Session {
                 .await
                 .context("Export capture admission was cancelled")?);
             let launch_started = Instant::now();
-            // One browser per worker: windows of one browser share its compositor,
-            // which stops scaling with more workers and cannot run uncapped.
             let launched = futures::future::join_all((0..concurrency)
                 .map(|_| Chrome::launch_export(self.scratch.path(), &self.cancel, unlimited))).await;
             let mut launch_error = None;
@@ -504,7 +464,6 @@ impl Session {
             if let Some(error) = launch_error { return Err(error.context("Cannot launch export browser")); }
             self.exports.lock().await.performance_stage(id,"hostBrowserMs",launch_started);
             if let FramePacing::Unknown(executable) = &pacing {
-                // This export keeps Chromium's pacing; later ones choose at launch.
                 if let Some(hardware) = browser::gpu_report(&chromes[0].browser, Duration::from_secs(3)).await.ok()
                     .as_ref().and_then(browser::hardware_compositing) {
                     remember_frame_pacing(executable.clone(), hardware);
@@ -513,8 +472,6 @@ impl Session {
             let mut capture_diagnostics = chromes.iter().map(Chrome::capture_diagnostics).collect::<Result<Vec<_>>>()?;
             {
                 let mut exports = self.exports.lock().await;
-                // Cancellation can arrive while Chrome starts. Observe it under
-                // the same lock as claim, before claim rejects the inactive job.
                 let job = exports.job(id)?;
                 if job.state["cancelRequested"] == true {
                     return Ok(json!({"status":if job.state.get("error").is_some(){"failed"}else{"cancelled"},"cleaned":true,"forcedTermination":true}));
@@ -556,7 +513,6 @@ impl Session {
             for diagnostics in &mut capture_diagnostics { diagnostics.check()?; }
             Ok(result)
         }.await;
-        // No completion can release the project while a renderer is alive.
         let cleanup_started=Instant::now();
         let mut close_error = None;
         for closed in futures::future::join_all(chromes.into_iter().map(Chrome::close)).await {
@@ -571,8 +527,6 @@ impl Session {
             Ok(result) => result,
             Err(mut error) => {
                 if let FramePacing::Learned(executable, true) = &pacing {
-                    // An uncapped browser that stops presenting frames times out.
-                    // Keep Chromium's pacing for later exports on this host.
                     if format!("{error:#}").contains("timed out") {
                         remember_frame_pacing(executable.clone(), false);
                         error = error.context("Capture timed out without the browser frame-rate limit; the next export keeps the limit (set MH_EXPORT_FRAME_RATE_LIMIT=on to always keep it)");
@@ -675,8 +629,6 @@ mod finalization_tests {
             assert_eq!(exports.performance(id)?["status"], "failed");
             assert_eq!(files::json(&root.path().join(".mh/exports").join(format!("{id}.performance.json")))?["status"], "failed");
 
-            // Restore the last durable journal, then make deletion fail so the
-            // next admission/restart must retain ownership rather than forget it.
             fs::remove_dir(&journal)?;
             fs::write(&journal, previous)?;
             fs::remove_file(&path)?;
@@ -769,7 +721,6 @@ mod capture_tests {
         assert_eq!(capture_workers(Some("mp4"), 1, 1920.0, 1080.0, 16, None, false), 1, "a single frame needs one worker");
         assert_eq!(capture_workers(Some("mp4"), 3, 1920.0, 1080.0, 16, None, false), 3);
         assert_eq!(capture_workers(Some("mov"), 300, 3840.0, 2160.0, 16, None, false), 2, "two 4K frames fill the pixel budget");
-        // Uncapped browsers draw each frame twice; two of them is the default.
         assert_eq!(capture_workers(Some("mp4"), 300, 1920.0, 1080.0, 16, None, true), 2);
         assert_eq!(capture_workers(Some("mp4"), 300, 1920.0, 1080.0, 16, Some(4), true), 4, "MH_EXPORT_WORKERS still applies");
     }
@@ -791,7 +742,6 @@ mod capture_tests {
         let settings = json!({"width":1080,"height":1920,"fps":30,"duration":75.4333});
         let prores = domain::export_plan::plan(&settings, &json!({"format":"mov","codec":"prores-4444","alpha":"straight"}))?;
         let estimate = prores["estimatedBytes"].as_f64().unwrap();
-        // A 75 s 1080x1920 ProRes 4444 overlay with alpha produced 5.16 GB.
         assert!((5.0e9..6.5e9).contains(&estimate), "{estimate}");
         let location = Path::new("/project/.mh");
         let message = check_free_space(3_000_000_000, &prores, location).unwrap_err().to_string();

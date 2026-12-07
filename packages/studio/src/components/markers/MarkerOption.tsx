@@ -1,7 +1,6 @@
 import {Checkbox} from '@motionharness/ui/checkbox';
 import {Tooltip,TooltipContent,TooltipProvider,TooltipTrigger} from '@motionharness/ui/tooltip';
 
-/** Shared compact options use the same checkbox and help bubble as parameter controls. */
 export function MarkerOption({label,help,checked,onChange,disabled=false,mixed=false,telemetry}:{
  label:string;help:string;checked:boolean;onChange(checked:boolean):void;disabled?:boolean;mixed?:boolean;telemetry:string;
 }){

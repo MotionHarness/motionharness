@@ -7,8 +7,6 @@ import {useWorkScene} from './work-runtime.js';
 type Press = {x:number; y:number; pointer:number; selection:readonly string[]; version:string; dragged:boolean};
 const excluded = 'input,textarea,select,[contenteditable],[data-time-marker-id]';
 
-/** Preserve selection before the first click: ordinary pointer-down selection
- * has already hit the front layer by the time the browser emits dblclick. */
 export function useCanvasDrillSelection(options: {
   stage: RefObject<HTMLDivElement | null>;
   document: CompositionDocument;
@@ -43,7 +41,6 @@ export function useCanvasDrillSelection(options: {
     },
     onClickCapture(event: MouseEvent<HTMLDivElement>) {
       if (!allowed(event) || !press.current || press.current.dragged) { pair.current = null; return; }
-      // Browsers may report 3/4 for a second double-click in a rapid sequence.
       if (event.detail % 2 === 1) pair.current = {...press.current};
     },
     onDoubleClick(event: MouseEvent<HTMLDivElement>) {
@@ -52,8 +49,6 @@ export function useCanvasDrillSelection(options: {
       if (!allowed(event) || !stage || !start || !last || last.dragged ||
           start.version !== options.version || last.version !== options.version ||
           Math.hypot(event.clientX-start.x, event.clientY-start.y) > 4) return;
-      // Pointer capture may retarget the click to the stage. Use the actual
-      // painted stack, not the event target, for depth ordering.
       const hits = canvasHitInstances(scene, stage, {x:event.clientX,y:event.clientY}, null, options.document).filter(id=>id!==options.document.rootInstanceId);
       if (!hits.length) return;
       const index = start.selection.length === 1 ? hits.indexOf(start.selection[0]) : -1;

@@ -10,7 +10,6 @@ export function CornerFrame({asChild=false,active=false,tone='accent',surface=fa
  return <Frame {...(!asChild?{'data-slot':'corner-frame'}:{})} {...props} data-mh-ui-corners={tone} data-mh-ui-corner-surface={surface?'':undefined} data-active={active||undefined}/>;
 }
 
-/** The host supplies an ordinary SVG path and, optionally, its gradient transform. */
 export function ConnectorLine({d,gradientTransform,delay=0,pulse=true,children,...props}:SVGProps<SVGSVGElement>&{
  d:string;gradientTransform?:string;delay?:number;pulse?:boolean;
 }){

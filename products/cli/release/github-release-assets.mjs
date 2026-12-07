@@ -6,8 +6,8 @@ import { releasePlatforms } from './platform.mjs';
 
 export const checksumsAssetName = 'SHA256SUMS.txt';
 const maxUncompressedArchiveBytes = 512 * 1024 * 1024;
-const dosEpochTime = 0x0000; // 00:00:00
-const dosEpochDate = 0x0021; // 1980-01-01 (valid minimum DOS date)
+const dosEpochTime = 0x0000;
+const dosEpochDate = 0x0021;
 const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function githubReleaseStandaloneFilename(platform, version) {
@@ -38,7 +38,6 @@ function validateRelativeArchivePath(path, allowTrailingSlash = false) {
   }
 }
 
-/** Write deterministic ustar + gzip archives using only Node.js built-ins. */
 export async function writeTarGzEntries(entries, output) {
   const blocks = [];
   const octal = (value, width) => value.toString(8).padStart(width - 1, '0') + '\0';
@@ -77,12 +76,10 @@ export async function writeTarGzEntries(entries, output) {
   }
   blocks.push(Buffer.alloc(1024));
   const compressed = gzipSync(Buffer.concat(blocks));
-  // Normalize the gzip OS header byte to Unix (3) for cross-OS determinism.
   if (compressed.length >= 10) compressed[9] = 3;
   await writeFile(output, compressed);
 }
 
-/** Audit a standalone .tar.gz archive in memory without extracting to disk. */
 export async function inspectTarGzArchive(path) {
   const bytes = await readFile(path);
   const tar = gunzipSync(bytes, { maxOutputLength: maxUncompressedArchiveBytes });
@@ -124,7 +121,6 @@ export async function inspectTarGzArchive(path) {
   return { entries, directories, sha256: sha256Hex(bytes), bytes: bytes.length };
 }
 
-/** Write deterministic ZIP32 archives using only Node.js built-ins. */
 export async function writeZipEntries(entries, output) {
   assert(entries.length <= 0xffff, 'Too many ZIP entries');
   const localParts = [], centralParts = [];
@@ -202,7 +198,6 @@ export async function writeZipEntries(entries, output) {
   await writeFile(output, Buffer.concat([...localParts, centralBuffer, eocd]));
 }
 
-/** Audit a standalone .zip archive in memory without extracting to disk. */
 export async function inspectZipArchive(path) {
   const bytes = await readFile(path);
   assert(bytes.length >= 22, 'Truncated ZIP archive');

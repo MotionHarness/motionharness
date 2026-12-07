@@ -18,7 +18,6 @@ export function ExportCompositionPreview(props:{input:ExportPreviewSource;time:n
  return Preview?<Preview {...rest} state={input.state}/>:null;
 }
 
-/** A read-only preview owns its frame barrier independently of the editor canvas. */
 function ProExportPreview({ input, time, maxHeight = 270, playing = false, onReady, onFailed }: {
   input: ProExportPreviewSource; time: number; maxHeight?: number; playing?: boolean;
   onReady?(time: number): void; onFailed?(): void;

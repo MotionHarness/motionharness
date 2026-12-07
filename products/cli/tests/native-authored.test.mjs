@@ -59,8 +59,6 @@ export default defineComposition({id:'authored',component:Poster,width:200,heigh
   await run("param", "set", id, 'fail', "--value", 'false', "--project", project);await run("param", "set", id, 'busy', "--value", 'true', "--project", project);
   const oldBuild=(await state()).buildId;before=await readFile(join(project,'document.json'),'utf8');
   const changing=run("keyframe", "bake", "--file", bake, "--project", project);changing.catch(()=>{});
-  // Observe the already running host directly: spawning `mh inspect` may spend
-  // the entire short sampling interval in CLI startup/preparation before return.
   async function until(predicate){const deadline=Date.now()+30000;while(Date.now()<deadline){const response=await fetch(url+session.api+'/state');assert(response.ok);const value=await response.json();if(predicate(value))return value;await new Promise(resolve=>setTimeout(resolve,30));}throw new Error('Timed out waiting for native state');}
   await until(state=>Boolean(state.bakeOperation));await writeFile(sourcePath,source+'\n// changed during sampling\n');
   await assert.rejects(changing,/changed during baking/);assert.equal(await readFile(join(project,'document.json'),'utf8'),before);

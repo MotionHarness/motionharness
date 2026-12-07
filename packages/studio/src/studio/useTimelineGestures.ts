@@ -2,7 +2,6 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { timelineClientToPixel, type TimelineOperation, type TimelineState } from './timeline.js';
 import { timelineOverlayOpen } from './useTimelineNavigation.js';
 
-/** Shared view-only input for Standard tracks and Pro tracks/embedded curves. */
 export function useTimelineGestures({ element, coordinates, view, locked, operation, pan, beforeZoom, contextKey }: {
   element: RefObject<HTMLElement | null>; coordinates: RefObject<HTMLElement | null>;
   view: TimelineState; locked: boolean; operation?(operation: TimelineOperation): void;

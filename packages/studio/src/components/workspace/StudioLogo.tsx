@@ -32,7 +32,6 @@ const welcomeMaterials=`
   <feComposite in2="SourceGraphic" operator="atop"/>
  </filter>`;
 const strokeNames=['first','second','third'];
-// Reveal the official paths in their own coordinate space, including their ink and trails.
 const studioSymbolDrawing=strokeNames.reduce((source,name,index)=>{
  const id='symbol-mh-draw-'+name;
  return source
@@ -76,7 +75,6 @@ export function StudioWordmark({drawing=false,...props}:SVGProps<SVGSVGElement>&
 export function StudioWordmarkDrawing(props:SVGProps<SVGSVGElement>) {
  return <StudioWordmark {...props} drawing/>;
 }
-/** The theme-appropriate symbol; `data-writing` draws its three strokes and sets the dot once. */
 export function StudioMark({writing=false,...props}:SVGProps<SVGSVGElement>&{writing?:boolean}) {
  return <StudioLogo {...props} dark={useStudioTheme().theme==='dark'} className={['studio-symbol',props.className].filter(Boolean).join(' ')} data-writing={writing||undefined}/>;
 }

@@ -13,15 +13,11 @@ FIELDS = {'MHSchema': 'schemaVersion', 'MHWorkspaceKey': 'workspaceKey', 'MHSour
           'MHBindingId': 'bindingId', 'MHMediaPoolItemId': 'mediaPoolItemId',
           'MHDatabaseId': 'databaseId', 'MHProjectId': 'projectId'}
 
-
 def stable(value):
-    # Fusion reloads Lua numbers as floats and adds table flags. Neither changes
-    # the saved graph's meaning; preserve every substantive setting and value.
     if isinstance(value, dict): return {k: stable(v) for k, v in canonical(value).items()}
     if isinstance(value, list): return [stable(v) for v in value]
     if isinstance(value, float) and value.is_integer(): return int(value)
     return value
-
 
 def tools_for(comp):
     tools = list((comp.GetToolList(False) or {}).values())
@@ -45,7 +41,6 @@ def tools_for(comp):
         raise ValueError('native generator interface changed')
     return by_name
 
-
 def graph(comp, identity, media):
     by_name = tools_for(comp)
     macro, image = by_name['MHBridge'], by_name['HotionHarnessMedia']
@@ -56,8 +51,6 @@ def graph(comp, identity, media):
     if not connected_to(by_name['MediaOut1'], 'HotionHarnessMedia'):
         raise ValueError('native generator image route changed')
     values = {tool_name(t): copy.deepcopy(settings(t)) for t in by_name.values()}
-    # ReplaceClip updates Resolve's generated media cache. The referenced native
-    # MediaID and the independent media-pool readback remain mandatory above.
     cache = values['HotionHarnessMedia'].get('CustomData', {})
     cache.pop('MediaProps', None)
     cache.pop('MEDIA_ID', None)
@@ -71,7 +64,6 @@ def graph(comp, identity, media):
     for key in TIME_INPUTS[:2]:
         child.get('Inputs', {}).pop(key, None)
     return signature(stable(values))
-
 
 def read_entry(item, media_index):
     try:
@@ -109,7 +101,6 @@ def read_entry(item, media_index):
     except (AttributeError, TypeError, KeyError, ValueError, RuntimeError):
         return None
 
-
 def refresh_media(item, media):
     """Refresh only our MediaIn reference, never the controller/macro."""
     comp = item.GetFusionCompByIndex(1)
@@ -118,8 +109,6 @@ def refresh_media(item, media):
     loop = image.GetInput('Loop')
     image.SetInput('MediaID', '')
     image.SetInput('MediaID', media.GetMediaId())
-    # Rebinding also restores Resolve's one-frame Loop default. Restore the
-    # proved loop state before restoring its range.
     image.SetInput('Loop', loop)
     for key, value in mapping.items():
         image.SetInput(key, value)

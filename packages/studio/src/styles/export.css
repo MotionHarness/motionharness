@@ -1,6 +1,3 @@
-/* Export: a flat console, and the ceremony of a render, set like a poster — the
-   picture with strands growing round it frame by frame, progress drawn as
-   strokes at the logo's 22° lean, and the sun stamped on the finished file. */
 @scope ([data-studio-chrome]) to ([data-mh-scene]) {
  .studio-export-dialog>[data-slot="dialog-close"]{top:14px;right:14px}
  .studio-export-monitor>div{width:100%}
@@ -126,7 +123,6 @@
  .studio-export-output-readout small{display:block;margin-top:4px;font-size:9px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--studio-dim)}
  .studio-export-action.studio-export-start[data-slot="button"]{height:34px;padding:0 18px;border-radius:8px;font-size:13px}
 
- /* the range rail and its handles: thin, orange only for the chosen time */
  .studio-export-timeline{min-width:0;padding:0 4px;color:var(--studio-title);font-size:11px;font-variant-numeric:tabular-nums;display:grid;gap:8px}
  .studio-export-range-readout{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:12px;font-size:11.5px;color:var(--studio-dim)}
  .studio-export-range-track{touch-action:none;user-select:none;position:relative;height:30px}
@@ -145,7 +141,6 @@
  .studio-export-time-readout{min-width:0;display:flex;flex-direction:column;gap:7px;font-variant-numeric:tabular-nums;font:500 22px/1 var(--studio-mono);color:var(--studio-highlight)}
  .studio-export-jog-face[data-slot="dial-face"]{inset:5px;background:radial-gradient(circle at 50% 40%,var(--studio-raised-2),var(--studio-void));box-shadow:0 0 0 1px var(--studio-line-2);transition:transform .28s var(--studio-spring)}
 
- /* the render: strokes at the logo's lean fill the time, a caret leads them */
  .studio-export-task-preview .studio-export-rail{position:relative;height:10px;margin-top:12px;background:repeating-linear-gradient(112deg,rgb(var(--studio-neutral) / .08) 0 1.5px,transparent 0 6px)}
  .studio-export-rail-fill{position:absolute;left:0;top:0;bottom:0;width:calc(var(--progress,0) * 100%);background:repeating-linear-gradient(112deg,var(--studio-orange) 0 3px,transparent 0 6px);filter:drop-shadow(0 0 4px light-dark(rgb(186 88 33 / .16),rgba(255,106,26,.45)));transition:width .3s linear}
  .studio-export-rail-caret{position:absolute;top:-4px;left:calc(var(--progress,0) * 100%);width:2px;height:18px;margin-left:-1px;border-radius:1px;background:light-dark(var(--studio-orange-hot),#ffd2b0);box-shadow:0 0 10px light-dark(transparent,var(--studio-orange)),0 0 3px light-dark(rgb(190 91 30 / .32),var(--studio-orange));transition:left .3s linear}
@@ -157,14 +152,12 @@
  .studio-export-progress>div{align-items:baseline;gap:8.64px;margin-bottom:10.8px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--studio-dim)}
  .studio-export-progress>div>strong{font:600 20px/1 var(--studio-mono);color:var(--studio-highlight)}
  .studio-export-progress>progress,.studio-export-progress>small{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
- /* encoding: the covered time draws in to its end */
  .studio-export-task-preview[data-phase="finalizing"] .studio-export-rail-fill{width:100%;transform-origin:100% 50%;animation:studio-rail-gather 1.4s var(--studio-ease-io) forwards}
  .studio-export-task-preview[data-phase="finalizing"] .studio-export-rail-caret{left:100%;animation:studio-caret-breathe .9s ease-in-out infinite}
  @keyframes studio-rail-gather{to{transform:scaleX(0)}}
  .studio-export-task-preview[data-phase="failed"] .studio-export-rail-caret{background:var(--studio-danger);box-shadow:0 0 10px light-dark(rgb(170 57 45 / .18),var(--studio-danger))}
  .studio-export-task-preview[data-phase="failed"] .studio-export-rail-fill{background:rgba(255,98,82,.35)}
  .studio-export-task-preview[data-phase="cancelled"] .studio-export-rail-caret{background:var(--studio-dim);box-shadow:none}
- /* WAV: the same rail while mixing; a compact player for the finished file */
  .studio-export-audio-monitor .studio-export-deck-monitor{width:100%}
  .studio-export-audio-spec{margin:0;font:11.5px/1.5 var(--studio-sans);color:var(--studio-dim)}
  .studio-export-audio-player{display:flex;align-items:center;gap:10px;margin-top:16px;padding:8px 12px 8px 8px;border-radius:999px;background:rgb(var(--studio-neutral) / .04);box-shadow:inset 0 0 0 1px var(--studio-line);animation:studio-unfold .3s var(--studio-ease) both}
@@ -185,7 +178,6 @@
  .studio-export-audio-seek:disabled{opacity:.5;cursor:default}
  .studio-export-audio-time{flex:none;font:500 11px/1 var(--studio-mono);font-variant-numeric:tabular-nums;color:var(--studio-dim)}
  .studio-export-audio-time>i{margin:0 3px;font-style:normal;color:var(--studio-faint)}
- /* finished: the frame closes, a pulse runs once around the file */
  .studio-export-corner{position:absolute;z-index:2;width:14px;height:14px;border:0 solid rgb(var(--studio-neutral) / .35);pointer-events:none}
  .studio-export-corner:nth-child(1){left:-9px;top:-9px;border-left-width:1.5px;border-top-width:1.5px}
  .studio-export-corner:nth-child(2){right:-9px;top:-9px;border-right-width:1.5px;border-top-width:1.5px}
@@ -206,14 +198,12 @@
  .studio-export-task-preview[data-phase="completed"] .studio-export-rail-fill{width:100%;background:var(--studio-orange)}
  .studio-export-task-preview[data-phase="completed"] .studio-export-rail-caret{left:100%}
  .studio-export-task-preview[data-phase="completed"] .studio-export-monitor-heading>.studio-annot{color:var(--studio-orange-hot)}
- /* the sun, stamped on the finished file */
  .studio-export-stamp{position:absolute;z-index:4;right:-17px;bottom:-17px;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;
   background:var(--studio-tex-sun) center/124% no-repeat,var(--studio-orange);box-shadow:0 0 0 3px light-dark(var(--studio-plane),#0d0e11),0 0 28px light-dark(rgb(190 91 30 / .15),rgba(255,106,26,.5));transform:rotate(-22deg);animation:studio-stamp .5s var(--studio-spring) 1.05s both}
  .studio-export-stamp>.studio-annot{color:#1c0c03;font-weight:700;letter-spacing:.12em}
  .studio-export-stamp>.studio-annot:lang(zh-CN){font-weight:600;letter-spacing:.1em}
  @keyframes studio-stamp{from{opacity:0;transform:rotate(-22deg) scale(1.8)}55%{opacity:1}}
 
- /* the result column */
  .studio-export-result{padding:20px;display:grid;align-content:start;gap:14px}
  .studio-export-result [data-slot="dialog-description"]{font-size:12.5px;line-height:1.65;color:var(--studio-dim)}
  .studio-export-summary{grid-column:1/-1;margin:0;display:grid;gap:4px;padding:14px;border-radius:10px;background:rgb(var(--studio-neutral) / .03);box-shadow:inset 0 0 0 1px var(--studio-line)}

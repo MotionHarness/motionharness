@@ -92,9 +92,6 @@ try{
   assert.deepEqual(redAgain.pixels,red.pixels);
   report.checks.push('logical-size changes and edit-kernel color keyframes drive R3F props under reverse seek');
   for(let i=0;i<3;i++){await page.evaluate(()=>window.threeProof.open());await page.evaluate(()=>window.threeProof.frame(1));await page.evaluate(()=>window.threeProof.close());}
-  // R3F releases JSX resources on the scheduler's idle queue. Three r180 keeps
-  // stale program descriptors after renderer.dispose(), so inspect native GL
-  // program liveness and root ownership, not the descriptor array length.
   await page.waitForFunction(()=>window.threeProof.stats().every(x=>x.lost&&x.geometries===0&&x.livePrograms===0&&x.roots===0));
   report.disposed=await page.evaluate(()=>window.threeProof.stats());
   report.checks.push('repeated mount/unmount releases R3F roots, GPU geometries/programs and contexts');

@@ -79,7 +79,6 @@ function canvasSession(element: HTMLCanvasElement, mode: "2d" | "webgl2", width:
   };
 }
 
-/** Scene-owned work barrier shared by preview, trial rendering and export. */
 export function createCompositionFrameScope(): CompositionFrameScope {
   const pending = new Set<Promise<unknown>>(), cleanup = new Set<Promise<unknown>>(), canvases = new Set<CanvasFrameSession|GpuFrameSession>();
   const videos = new Map<HTMLVideoElement, Promise<unknown>>();
@@ -132,8 +131,6 @@ export function createCompositionFrameScope(): CompositionFrameScope {
         combined.throwIfAborted();
         if(root?.element!==binding.element||root?.token!==binding.token)throw new Error('Texture Scene changed during preparation');
         if(preferGpu&&gpu&&element instanceof HTMLCanvasElement){const direct=gpu.input(element,binding.token);if(direct)return direct;}
-        // Snapshot the completed bitmap before another frame can mutate it. The
-        // caller owns this copy; it must never clear the author's source canvas.
         const metric = typeof __MH_PERF__ !== "undefined" && __MH_PERF__ ? beginMetric() : undefined;
         const snapshot = document.createElement("canvas");
         try {
@@ -242,8 +239,6 @@ export function createCompositionFrameScope(): CompositionFrameScope {
         for (;;) {
           combined.throwIfAborted(); const epoch = version;
           await Promise.race([Promise.all([...pending]), aborted]);
-          // Screenshots force a compositor capture after completed work. Only
-          // live display capture needs two paint ticks before sampling.
           if (mode === "capture") await Promise.race([paint(), aborted]);
           else await Promise.resolve();
           combined.throwIfAborted();

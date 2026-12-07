@@ -1,4 +1,3 @@
-/** Opt into the actual local Rust collector for CLI/browser contract verification. */
 export async function acceptTelemetryBatch(body) {
   const endpoint=process.env.MH_TELEMETRY_TEST_COLLECTOR;
   if(!endpoint)return {accepted:body.events.length};

@@ -13,8 +13,6 @@ const result=spawnSync(invocation.program,invocation.args,{cwd:root,stdio:'inher
 if(result.status!==0)throw new Error('Studio CSS compilation failed');
 const css=await readFile(temporary,'utf8');
 const read=name=>readFile(resolve(root,`src/styles/${name}.css`),'utf8');
-// Order matters at equal specificity: Tailwind utilities, tokens and textures, the
-// panel layout sheets, then the shell and its surfaces, which therefore win.
 const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','project-type-info'];
 const surfaces=['shell','constructs','agent','notes','markers','timestrip','moments','export','recovery','pro-workflow','agent-hooks','detail'];
 const workspace=(await read('workspace')).replaceAll('.studio-workspace-shell',':scope');
@@ -38,6 +36,5 @@ const uiStyles=await readFile(new URL(import.meta.resolve('@motionharness/ui/sty
 await writeFile(resolve(root,'dist/view.css'),uiStyles+'\n'+await read('view'));
 await rm(temporary);
 
-// The CLI and the website load the same stylesheet, including the local wordmark.
 await writeFile(resolve(root,'dist/template-community.css'),
  `${hubStyles}\n.hub-wordmark { --hub-wordmark-mask: ${hubWordmarkMask}; }\n`);

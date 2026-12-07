@@ -39,8 +39,6 @@ function metadata(bindingId: string, sourceId: string, artifactId: string) {
 }
 function rememberObservation(source: Source, observation: Observation) {
   const previousTime = Date.parse(source.observation?.observedAt ?? ''), observedTime = Date.parse(observation.observedAt);
-  // Inspection and rendering can finish out of order. Keep the newest observed
-  // source evidence without changing the source's location revision.
   if (!source.observation || !Number.isFinite(previousTime) || Number.isFinite(observedTime) && observedTime >= previousTime) source.observation = observation;
 }
 export function nativeTimelineFrames(sourceFrames: number, sourceFps: OutputSpec['fps'], timelineFps: OutputSpec['fps']) {
@@ -77,7 +75,7 @@ function checkOwnership(binding: Binding, media: ResolveMedia) {
   try {
     const value: unknown = JSON.parse(media.metadata['motionharness.bridge'] ?? '{}');
     if (value && typeof value === 'object' && !Array.isArray(value)) link = value;
-  } catch { /* Unknown metadata is a conflict. */ }
+  } catch { }
   assert(link.schemaVersion === 1 && link.bindingId === binding.id && link.sourceId === binding.sourceId && link.artifactId === binding.artifactId, 'VERSION_CONFLICT', 'Resolve 关联元数据已改变，未覆盖其他控制端的关联。');
 }
 function checkObservation(obs: Observation, spec: OutputSpec) {
@@ -139,7 +137,7 @@ export class Bridge {
       if (request.resolve && actual) {
         if (actual.metadata['motionharness.bridge']) {
           let link: { bindingId?: string; sourceId?: string; artifactId?: string } = {};
-          try { link = JSON.parse(actual.metadata['motionharness.bridge']); } catch { /* Invalid ownership data is not replaced. */ }
+          try { link = JSON.parse(actual.metadata['motionharness.bridge']); } catch { }
           const known = link.bindingId ? catalog.bindings[link.bindingId] : undefined;
           const importedScope = known && (known.resolve.projectId !== request.resolve.projectId || known.resolve.databaseId !== request.resolve.databaseId);
           assert(link.sourceId === source.id && known && (importedScope || known.resolve.mediaPoolItemId === actual.mediaPoolItemId), 'BINDING_CONFLICT', '该媒体携带其他工作目录或对象的桥接身份；先恢复对应清单或显式处理迁移，未覆盖其关联。');
@@ -174,7 +172,6 @@ export class Bridge {
       ...(!present ? { error: { code: 'SOURCE_MISSING', message: '找不到源工程目录。' } } : {}) };
   }
 
-  // Export requires fresh content and full file evidence. Routine reads do not.
   private async inspectForExport(bindingId: string) {
     const catalog = await this.store.read();
     const binding = get(catalog.bindings, bindingId, '绑定');
@@ -203,8 +200,6 @@ export class Bridge {
     const jobs = Object.values(catalog.jobs).filter(j => !terminalPhases.includes(j.phase) && JSON.stringify(j.request).includes(binding.id));
     return { source, current, binding, artifact, actual, state, activeJobs: jobs, priorArtifactRemainsAvailable: artifactAvailable };
   }
-  /** Routine status checks identity and availability, not content or timelines.
-   * Fresh content and complete file validation happen before mutations/export. */
   async inspectStatus(bindingId: string) {
     const catalog = await this.store.read(), binding = get(catalog.bindings, bindingId, '绑定');
     const source = get(catalog.sources, binding.sourceId, '源');
@@ -228,7 +223,6 @@ export class Bridge {
     } catch (error) { return { ...base, state: 'failed', actual: { associationVerified: false }, error: errorResult(error) }; }
   }
 
-  /** Prepare a fixed human-readable action. No catalog writes, tasks or media rendering. */
   async actionPrepare(input: unknown) {
     const request = actionPrepareSchema.parse(input);
     if (request.operation === 'send') {
@@ -268,7 +262,6 @@ export class Bridge {
 
   async openStudio(sourceId: string) {
     const source = get((await this.store.read()).sources, sourceId, '源');
-    // Studio URLs belong to sessions and are deliberately never persisted.
     return this.mh.openStudio(this.store.path(source.locator));
   }
   async selectedSource() {
@@ -392,7 +385,6 @@ export class Bridge {
               reconciled = true;
             } else {
               assert((await this.host.timeline(request.scope, request.timelineId)).fingerprint === request.expectedTimelineFingerprint, 'RECOVERY_CONFLICT', '没有已创建片段，目标时间线却已改变；请读取新快照并提交新请求。');
-              // Import may have succeeded before AppendToTimeline. Retain that exact media identity.
               if (action === 'resume' && !checkpoint.previousBinding) {
                 if (!actual.metadata['motionharness.bridge']) actual = await this.host.bind(request.scope, actual.mediaPoolItemId, expectedMetadata!, actual.fingerprint);
                 const imported = actual;
@@ -426,7 +418,7 @@ export class Bridge {
             }
             const encoded = actual.metadata['motionharness.bridge'];
             let link: { bindingId?: string; sourceId?: string; artifactId?: string } = {};
-            try { link = JSON.parse(encoded ?? '{}'); } catch { /* A malformed link cannot establish an applied result. */ }
+            try { link = JSON.parse(encoded ?? '{}'); } catch { }
             if (resolve(actual.path) === this.store.artifactPath(checkpoint.mediaRelativePath ?? artifact.relativePath) && link.bindingId === checkpoint.bindingId && link.sourceId === checkpoint.sourceId && link.artifactId === artifact.id && await fileDigest(actual.path) === artifact.sha256) {
               await this.store.mutate(c => {
                 const binding = get(c.bindings, checkpoint.bindingId, '绑定');
@@ -520,7 +512,6 @@ export class Bridge {
             assert(['Ready', 'Rendering', 'Complete'].includes(String(found.status.JobStatus)), 'RESOLVE_RENDER_FAILED', '原输出任务已失败或取消；请用新输出路径重新预检。', { status: found.status });
             await this.patchJob(taskId, { resolveJobId: found.jobId, journal: { ...journal, export: { ...journal.export as object, jobFingerprint: found.jobFingerprint } }, results: [{ resolveJobId: found.jobId, status: found.status, outputPath: receipt.request.output.filePath, applied: true, recovered: true }] });
           }
-          // The worker continues monitoring or validates Complete; it never recreates a found job.
         }
         if (reconciled) await this.patchJob(taskId, { phase: 'completed', error: undefined, progress: { ...job.progress, completed: job.progress.total, stage: 'completed' } });
         else if (action === 'resume') { const current = get((await this.store.read()).jobs, taskId, '任务'); await this.patchJob(taskId, { phase: 'queued', cancelRequested: false, error: undefined, results: current.results.filter(r => r.applied === true || !r.bindingId) }); }
@@ -574,7 +565,6 @@ export class Bridge {
       try {
         return await this.store.withLock('operations', async () => { entered = true; await action(); }, 0);
       } catch (error) {
-        // Retry only acquisition. Never replay an action which entered the lock.
         if (entered || (error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error;
       }
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -590,8 +580,6 @@ export class Bridge {
           started?.(); return;
         }
         await this.patchJob(taskId, { workerPid: process.pid, phase: 'preparing' });
-        // Readiness means this process owns the task and has persisted its
-        // non-queued phase, before waiting for another task or doing any work.
         started?.();
         await this.withJobOperations(taskId, async () => {
           const controller = new AbortController();
@@ -617,7 +605,6 @@ export class Bridge {
             else if (original.operation === 'export') await this.exportTimeline(taskId, original.request, controller.signal);
             else if (original.operation === 'prepare') await this.prepareBindings(taskId, original.request, controller.signal);
             else await this.sync(taskId, original.request, controller.signal);
-            // Applying may have completed just before a cancellation request. Preserve that actual result.
             const finished = get((await this.store.read()).jobs, taskId, '任务');
             await this.patchJob(taskId, { phase: 'completed', progress: { completed: finished.progress.total, total: finished.progress.total, stage: 'completed' } });
           } catch (error) {
@@ -685,7 +672,6 @@ export class Bridge {
     const spec = request.outputSpec ?? this.requestedSpec(observation, request.export);
     checkObservation(observation, spec);
     const { scope, timelineId, recordFrame, track, timeline } = await this.sendDestination(spec, request);
-    // The fingerprint is captured before rendering. A concurrent cut is never overwritten.
     await this.patchJob(taskId, { journal: { send: { sourceId: source.id, scope, timelineId, track, recordFrame, expectedTimelineFingerprint: timeline.fingerprint } } });
     const artifact = await this.renderArtifact(taskId, source.id, observation, spec, 'final', signal);
     await this.insert(taskId, { sourceId: source.id, artifactId: artifact.id, scope, timelineId, track, recordFrame,
@@ -763,7 +749,6 @@ export class Bridge {
     const mediaRelativePath = sharedBinding ? sharedBinding.mediaRelativePath : await this.store.createPlayback(bindingId, artifact);
     filePath = this.store.bindingPath({ id: bindingId, mediaRelativePath }, artifact);
     const nativeJournal = `.scratch/native-insert-${digest(taskId).slice(7)}.json`, nativeToken = randomUUID();
-    // Persist the identity before any Resolve side effect, so ambiguous outcomes can be reconciled.
     await this.store.mutate(c => { const job = get(c.jobs, taskId, '任务'); job.results.push({ bindingId, sourceId: request.sourceId, artifactId: artifact.id, applied: false }); job.journal = { ...job.journal, insertRequest: request, insert: { bindingId, mediaRelativePath, previousBinding: sharedBinding, previousItemIds: timeline.items.map(i => i.id), intrinsicEntryRequired: false, nativeJournal, nativeToken, timelineFps: timeline.fps } }; });
     await this.phase(taskId, 'applying');
     const actual = await this.host.insert({ ...request, filePath, sourceName: source.name, outputSpec: artifact.spec, existingMediaPoolItemId: sharedBinding?.resolve.mediaPoolItemId,
@@ -788,7 +773,6 @@ export class Bridge {
       assert(resolve(before.path) === this.store.bindingPath(binding, previous), 'VERSION_CONFLICT', '原素材已被重新链接，未覆盖其他视频。');
       assert(await fileDigest(before.path).catch(() => null) === previous.sha256, 'ARTIFACT_CHANGED', '当前播放视频与已登记产物不同，未覆盖。');
     }
-    // Old bindings migrate once; existing OFX instances may require reattachment.
     const mediaRelativePath = binding.mediaRelativePath ?? this.store.stableLocator(binding.id, artifact);
     const path = this.store.bindingPath({ ...binding, mediaRelativePath }, artifact);
     const publication = { sourcePath: this.store.artifactPath(artifact.relativePath), sha256: artifact.sha256,
@@ -936,8 +920,6 @@ export class Bridge {
       assert((await this.mh.inspect(this.store.path(original.locator))).contentVersion === before.contentVersion, 'VERSION_CONFLICT', '打包独立副本期间源内容发生变化。');
       checkpoint = { sourceId: id('source'), originalSourceId: original.id, destination: this.store.locate(destination), contentVersion: before.contentVersion };
       await this.patchJob(taskId, { journal: { ...(await this.job(taskId)).journal, duplicate: checkpoint } });
-      // The editable source is still being prepared. A dependency failure here
-      // cannot be an ambiguous Resolve mutation: no native intent exists yet.
       try { await this.mh.unpack(output, destination, signal); }
       catch (error) {
         await this.patchJob(taskId, { results: [{ status: 'partial-source-retained', projectPath: destination,
@@ -1008,7 +990,6 @@ export class Bridge {
   }
 
   private async checkSyncTargets(taskId: string, request: ReturnType<typeof syncSchema.parse>) {
-    // Validate the entire batch before any rendering or host writes.
     for (const target of request.targets) {
       if ((await this.job(taskId)).results.some(r => r.bindingId === target.bindingId && r.applied === true)) continue;
       await this.patchJob(taskId, { journal: { ...(await this.job(taskId)).journal, activeBindingId: undefined, validationTarget: target.bindingId } });

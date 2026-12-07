@@ -1,7 +1,3 @@
-/** Host, update and Studio runtime errors that reach a UI. English values match the
- * thrown text exactly (placeholders stand for paths, names and causes), so
- * localizeMessage can show them in Chinese. Generated from the error sweep; keep the
- * English side identical to the source text when either changes. */
 export const hostErrorMessages = {
   "运行时缓存校验超时，路径为 {0}。请重试。": "Runtime cache verification timed out at {0}. Retry the command.",
   "路径 {0} 的缓存内容与已安装的运行时不符。请关闭 MotionHarness，将此缓存目录改名以保留副本，然后重试。已安装的程序会重新生成缓存。": "Runtime cache contents differ from the installed runtime at {0}. Close MotionHarness, rename this cache directory to keep a copy, then retry to rebuild it from the installed program.",

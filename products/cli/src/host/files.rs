@@ -42,8 +42,6 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
-/// ctime detects same-size writes whose mtime was restored; replacing an
-/// object changes its inode. Only unchanged, already verified bytes are reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContentStamp {
     device: u64,
@@ -67,17 +65,12 @@ impl ContentStamp {
         };
         #[cfg(windows)]
         {
-            // Windows timestamps alone cannot detect restored same-size writes.
-            // A fresh nonce disables metadata-only reuse until an identity stamp
-            // with reliable change information is available.
             let nonce=uuid::Uuid::new_v4().as_u128();
             Self {device:(nonce>>64) as u64,inode:nonce as u64,length:metadata.len(),modified:(0,0),changed:(0,0)}
         }
     }
 }
 
-/// Receipt paths relative to the caller's working directory when inside it, so
-/// they stay short and can be opened directly; other paths remain absolute.
 pub fn display_path(path: &Path) -> String {
     let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     std::env::current_dir()
@@ -92,7 +85,6 @@ pub fn json(path: &Path) -> Result<Value> {
         .with_context(|| format!("Invalid JSON in {}", path.display()))
 }
 
-/// Persist the file and the containing directory before acknowledging a write.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
         .parent()
@@ -130,21 +122,16 @@ pub fn private_directory(path: &Path) -> Result<()> {
     crate::platform::private_directory(path)
 }
 
-/// Never unlink a flock file: concurrent processes must lock the same inode.
 pub fn lock_file(path: &Path) -> Result<File> {
     crate::platform::lock_file(path)
 }
 
-/// The JSON ownership record remains compatible with the previous host. A
-/// separate advisory lock serializes recovery without unlinking a live lock.
 pub struct ProjectWriter {
     path: PathBuf,
     token: String,
     _lock: File,
 }
 
-/// Remove only a dead host's marked scratch directory in the OS temp root.
-/// The project writer must already be held by the caller.
 pub fn cleanup_previous_scratch(root: &Path) -> Result<()> {
     let Ok(previous) = json(&root.join(".mh/session.json")) else {
         return Ok(());
@@ -211,8 +198,6 @@ pub fn cleanup_previous_scratch(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// One-time migration: projects created before the `.mh` rename keep their
-/// state in `.vmg`; adopt it in place so sessions and checkpoints survive.
 fn migrate_legacy_state_dir(root: &Path) -> Result<()> {
     let legacy = root.join(".vmg");
     if !root.join(".mh").exists() && legacy.is_dir() {
@@ -289,8 +274,6 @@ impl Drop for ProjectWriter {
         if self.assert().is_ok() {
             let _ = fs::remove_file(&self.path);
         }
-        // Closing only our descriptor can leave a forked child's copy holding
-        // the flock until exec. Ownership ends here, even if that copy survives.
         let _ = FileExt::unlock(&self._lock);
     }
 }
@@ -347,8 +330,6 @@ mod tests {
         let writer = ProjectWriter::acquire(directory.path())?;
         assert!(ProjectWriter::acquire(directory.path()).is_err());
         writer.assert()?;
-        // A concurrent fork can retain this open file description until exec.
-        // Releasing project ownership must not depend on that child closing it.
         let inherited_lock = writer._lock.try_clone()?;
         drop(writer);
         assert!(!directory.path().join(".mh/writer.json").exists());
@@ -369,7 +350,6 @@ mod tests {
         assert!(!legacy.exists());
         assert!(directory.path().join(".mh/session.json").exists());
         drop(writer);
-        // An existing `.mh` wins; a leftover `.vmg` is left untouched.
         fs::create_dir_all(&legacy)?;
         fs::write(legacy.join("stale.json"), b"{}")?;
         let writer = ProjectWriter::acquire(directory.path())?;

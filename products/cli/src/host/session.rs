@@ -97,8 +97,6 @@ impl Manager {
     pub async fn open(self: &Arc<Self>, directory: &Path) -> Result<Value> {
         self.open_with_options(directory, false, false, false).await
     }
-    /// `announce` asks for this round's one-time Studio link; only callers that
-    /// show their receipt to the Agent request it.
     pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool, announce: bool) -> Result<Value> {
         if capture_probe && !self.runtime.join("tests/fixtures/composition-capture.tsx").is_file() {
             bail!("Capture probe requires a development runtime");
@@ -128,8 +126,6 @@ impl Manager {
                 )?);
                 *session.studio_base.lock().unwrap() = Some(studio_base);
                 session.capture_probe.store(capture_probe, Ordering::SeqCst);
-                // Recovery must be able to find owned scratch even if startup
-                // is killed before compilation and validation finish.
                 files::atomic_json(&session.root.join(".mh/session.json"), &session.descriptor())?;
                 sessions.insert(root, session.clone());
                 let running = session.clone();
@@ -166,9 +162,6 @@ impl Manager {
         #[cfg(feature = "auth")]
         let auto_browser = auto_browser && !crate::publish::is_working_copy(&session.root);
         let mut descriptor = session.descriptor();
-        // One opening and one link per working round, after successful
-        // preparation. The round outlives sessions, so a tab the user closed
-        // is not reopened by later edits, inspections or exports.
         let studio_seen = session.studios.lock().await.last_seen();
         let visit = self.rounds.lock().unwrap().visit(&session.root, super::studio::now(), studio_seen, auto_browser, announce);
         if visit.announce { descriptor["announceStudio"] = json!(true); }
@@ -294,7 +287,6 @@ pub struct Session {
     decoded: Mutex<HashSet<String>>,
     active: RwLock<Option<Active>>,
     audio_layout: RwLock<Option<Value>>,
-    /// Legacy Standard rows, offered to Studio until it saves a per-clip layout.
     standard_audio_layout: RwLock<Option<Value>>,
     audio_layout_write: Mutex<()>,
     studios: Mutex<super::studio::Studios>,
@@ -322,8 +314,6 @@ pub struct Session {
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
     changes: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<()>>>,
 }
-/// Studio preferences belong to the person: one record in the settings
-/// directory, shared by every project. Projects keep no preference file.
 fn ui_preferences() -> Value {
     user_preferences::read()
 }
@@ -444,7 +434,6 @@ impl Session {
             browser = super::studio::wait_for_browser(&self.studios, &self.cancel, &url, Duration::from_secs(30)).await?;
             if launched && browser["status"] == "reused" { browser["status"] = json!("opened"); }
         } else if launched {
-            // The system accepted the launch request; no page has confirmed its connection.
             browser["status"] = json!("opening");
         }
         Ok(browser)
@@ -496,8 +485,6 @@ impl Session {
     ) -> Result<Value> {
         let generation = state["generation"].as_str().context("Invalid generation")?;
         let id = format!("{generation}-{}", uuid::Uuid::new_v4().simple());
-        // Only build activation and Checkpoints trial-render representative frames.
-        // Actions and bake plan their own actual work; edits never enter this path.
         let mut candidate = json!({"generation":generation,"styles":state["styles"],"buildId":state["buildId"],"schema":state["schema"],"document":document,"sourceAssets":state["sourceAssets"],"times":[]});
         match operation {
             RuntimeOperation::Action(input) => candidate["action"] = input.clone(),
@@ -614,8 +601,6 @@ impl Session {
             _ => {}
         }
         state["assets"] = self.assets.lock().await.list();
-        // Additional subsystems replace these initial empty states as their
-        // native implementations are connected; legacy runtime is never called.
         state["studioSessions"] = self.studios.lock().await.list(super::studio::now())?;
         let undo = self.undo.lock().await;
         state["undoHistory"] = undo.read();
@@ -631,8 +616,6 @@ impl Session {
         }
         let epoch = self.source_epoch.load(Ordering::SeqCst);
         let builds = self.building.load(Ordering::SeqCst);
-        // A delayed watcher event for our own saved audio config is not a
-        // visual source change. Verify the entire snapshot before keeping it ready.
         let current = state["sourceRevision"].as_u64() == Some(epoch)
             || state["standardAudioMutable"] == true && active.as_ref().unwrap().snapshot.matches_workspace(&self.root)?;
         state["preparing"] = json!(builds > 0 && !current);
@@ -701,13 +684,10 @@ impl Session {
                 ));
             }
         }
-        // Standard trial renders use the same logical viewport as scene iframes.
         if entry == Some("execution") && state.is_some_and(|state| state["schema"]["projectType"] == "standard") {
             body.push_str("<style>html,body{width:100%;height:100%}</style>");
         }
         if entry == Some("frame") && state.is_some_and(|state| state["schema"]["projectType"] == "standard") {
-            // Match the Standard scene iframe; a transparent scene captures
-            // against Chrome's usual white page background.
             body.push_str("<style>html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}</style>");
         }
         body.push_str(if entry == Some("export") {
@@ -793,8 +773,6 @@ impl Session {
             if self.tutorial_directory.is_none() { bail!("Welcome completion belongs to the managed tutorial"); }
             to_bytes(request.into_body(),4096).await?;
             let manager = self.manager.upgrade().context("Daemon is stopping")?;
-            // This route owns no task token or activity lease: close waits for
-            // all other tutorial work before it can acknowledge completion.
             let mut result = manager.finish_tutorial(Some(&self.id)).await?;
             StudioAddress::receipt(&mut result, local_origin, origin);
             return Ok(Json(result).into_response());
@@ -849,7 +827,6 @@ impl Session {
                 let file =
                     tokio::task::spawn_blocking(move || super::archive::collect_file(&root)).await??;
                 let length = file.metadata()?.len();
-                // Stream the verified package from disk; it may be larger than memory.
                 let body = Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file)));
                 let mut response = (
                     [
@@ -1230,8 +1207,6 @@ impl Session {
                 if let Some(id) = input["clientId"].as_str() {
                     let mut studios = self.studios.lock().await;
                     if studios.release_request(&input)? {
-                        // Start the ordinary idle grace when the last page
-                        // explicitly leaves, even after a long editing session.
                         self.activity.touch();
                         self.build_clients.lock().await.remove(id);
                         if self.studio_visitors.lock().await.remove(id) {
@@ -1297,7 +1272,6 @@ impl Session {
                 if !user_preferences::touches(&input) {
                     bail!("Specify a Studio preference to update");
                 }
-                // A personal choice never needs this project's write access.
                 return Ok(Json(user_preferences::update(&input)?).into_response());
             }
             if path == "/api/preview/ack" {
@@ -1487,14 +1461,11 @@ impl Session {
                     self.record_committed_edit(operation, &input, &active.state["document"], &active.state["document"], observed, false);
                     return Ok(Json(self.state().await?).into_response());
                 }
-                // Build the receipt from the same validated candidate, before saving.
                 let retimed = operation == "keyframes/selection" && input["operation"] == "scale"
                     || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|op| op["type"] == "keyframes/selection" && op["operation"] == "scale"));
                 let retiming = retimed.then(|| domain::selection::retiming_summary(
                     &active.state["document"], &next, &active.state["schema"],
                 )).transpose()?;
-                // A handoff and its marker completion share one recoverable commit,
-                // including when completing the request removes the marker itself.
                 let handoff_committed = pro_handoff.is_some();
                 let hash = self.saved(self.recovery.commit_with_handoff(
                     &active.snapshot,
@@ -1643,7 +1614,6 @@ mod resource_tests {
         let project = tempfile::tempdir()?;
         let root = fs::canonicalize(project.path())?;
         fs::create_dir_all(root.join(".mh"))?;
-        // An older project file is neither read nor rewritten.
         let legacy = r#"{"version":1,"theme":"light","markerDefaultOnResolve":"keep"}"#;
         fs::write(root.join(".mh/studio-preferences.json"), legacy)?;
         let session = Arc::new(Session::new(

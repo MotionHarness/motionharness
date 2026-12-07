@@ -28,8 +28,6 @@ async function inspectHover(page,source,name){
  await writeFile(join(output,`${name}-hover.json`),JSON.stringify(frames,null,2));
 }
 
-// Freeze the real opening animation before its first paint, then measure the
-// visible glass (including clipping), not just the editor's final layout box.
 async function inspectExpansion(page,source,editor,name){
  await source.evaluate((node,selector)=>{
   window.__markerOpening=undefined;
@@ -98,7 +96,6 @@ test('Pro glass expands from its visible plate at the center, edges and below th
   await page.locator('.studio-pro-editor textarea').press('Escape');await page.locator('.studio-pro-editor').waitFor({state:'detached'});
  }
  await writeFile(join(output,'frames.json'),JSON.stringify(results,null,2));
- // The shared motion keeps the ordinary marker editor's existing behavior too.
  await page.setViewportSize({width:1280,height:800});await control(page,'pro.cancel').click();await control(page,'pro.confirm-return').click();await page.locator('[data-pro-workflow]').waitFor({state:'detached'});
  await f.run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:[{id:'ordinary-motion',label:'AI 标记',start:1,origin:'user',anchor:{x:320,y:180},notes:'普通浮窗仍从原来的标记框展开。'}]}),...args);
  const ordinary=page.locator('.studio-canvas-marker[data-time-marker-id="ordinary-motion"] .studio-mark-body');await ordinary.waitFor();await ordinary.hover();await inspectExpansion(page,ordinary,'.studio-quick-edit-layer .studio-point-note-body','ordinary');

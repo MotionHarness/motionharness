@@ -15,7 +15,6 @@ export const outputSpecSchema = z.strictObject({
 });
 export type OutputSpec = z.infer<typeof outputSpecSchema>;
 
-/** Older artifacts omitted the MP4/codec defaults; compare their output meaning. */
 export function sameOutputSpec(a: OutputSpec, b: OutputSpec) {
   const normalized = (spec: OutputSpec) => ({ ...spec, format: spec.format ?? 'mp4',
     codec: spec.codec ?? (spec.format === 'mov' ? 'prores-4444' : 'h264') });
@@ -28,8 +27,8 @@ export type Observation = {
   projectTitle?: string;
   settings: { width: number; height: number; fps: number; duration: number }; audioPresent: boolean; observedAt: string;
   packageEvidence?: { contentHash: string; documentHash: string; fileCount: number; scheme: 'public-vmg-v1' };
-  runtimeIdentity?: string; // Stable toolchain and actual host build, independent of session lifetime.
-  sessionIdentity?: string; // Used only to verify an uninterrupted render observation.
+  runtimeIdentity?: string;
+  sessionIdentity?: string;
 };
 export type Source = { id: string; name: string; locator: string; revision: number; createdAt: string; observation?: Observation };
 export type MediaInfo = { width: number; height: number; fps: { num: number; den: number }; frameCount: number; audioStreams: number; codec: string; container?: 'mp4' | 'mov';
@@ -45,7 +44,7 @@ export type Artifact = {
 export type BindingState = 'unbound' | 'ready-preview' | 'ready-final' | 'manual-pinned' | 'version-unverified' | 'stale' | 'rendering' | 'source-missing' | 'unsupported' | 'failed';
 export type Binding = {
   id: string; sourceId: string; resolve: Scope & { mediaPoolItemId: string }; revision: number; state: BindingState;
-  mediaRelativePath?: string; // Stable per-binding playback file; artifacts remain immutable history.
+  mediaRelativePath?: string;
   artifactId?: string; appliedContentVersion?: string; lastReadback?: ResolveMedia; createdAt: string;
 };
 export type TimelineItem = {
@@ -57,8 +56,6 @@ export type TimelineItem = {
 };
 export type ResolveMedia = {
   scope: Scope; projectName?: string; mediaPoolItemId: string; path: string; metadata: Record<string, string>;
-  // media_identity leaves usages unscanned; only mediaUsages populates them.
-  // The fingerprint always describes the original media, independently of cuts.
   uses: TimelineItem[]; usageScanComplete: boolean; fingerprint: string;
   clipProperties?: Record<string, unknown>; playbackPolicy?: Record<string, unknown>;
 };
@@ -136,8 +133,6 @@ export const previewSchema = z.union([
   z.strictObject({ scope: scopeSchema, timelineId: z.string().min(1), frame: z.number().int().nonnegative().safe(), expectedTimelineFingerprint: z.string().min(1) }),
 ]);
 
-// Human-facing commands freeze the requested options in the durable task before
-// inspection or rendering starts, so callers receive an acknowledgement promptly.
 export const bridgeExportSchema = z.strictObject({
   format: z.enum(['mp4', 'mov']).optional(), codec: z.enum(['h264', 'prores-4444', 'prores-4444-xq']).optional(),
   alpha: z.enum(['none', 'straight']).optional(), quality: z.enum(['balanced', 'high', 'master']).optional(),

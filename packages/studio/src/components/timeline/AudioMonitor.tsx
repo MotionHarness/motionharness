@@ -15,7 +15,7 @@ export function AudioMonitor({player,muted,onMutedChange}:{player:ReturnType<typ
  return <div className="studio-audio-monitor" data-muted={muted||undefined}>
   <span>{text('监听')}</span><ControlFrame className="studio-monitor-window" size="sm" aria-label={text('监听')}>
    <Button className="studio-monitor-mute" data-telemetry-id="timeline.audio.monitor-mute" size="icon-sm" variant="ghost" aria-label={text('关闭监听')} aria-pressed={muted} title={text(muted?'开启监听':'关闭监听')} onClick={()=>{
-    if(muted)void player.activate().catch(()=>{/* The playback transport reports an unsuccessful audio start. */});
+    if(muted)void player.activate().catch(()=>{});
     onMutedChange(!muted);
    }}>{muted?<VolumeX size={14}/>:<Volume2 size={14}/>}</Button>
    <TooltipProvider delayDuration={400}><Tooltip><TooltipTrigger asChild><div className="studio-monitor-level">

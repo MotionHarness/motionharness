@@ -8,7 +8,6 @@ export function ColorSwatch({color,selected=false,...props}:ComponentProps<'butt
 }
 export function ColorInput(props:ColorInputProps){return <input {...props} type="color" data-slot="color-input"/>;}
 
-/** Opens the native picker from the custom slot in a palette. */
 export function ColorPicker({selected=false,title,...props}:ColorInputProps&{selected?:boolean}){
  return <label data-slot="color-picker" data-selected={selected||undefined} title={title}>
   <span aria-hidden="true"><Pencil size={11}/></span>

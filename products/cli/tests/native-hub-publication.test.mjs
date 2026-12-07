@@ -205,8 +205,6 @@ for(const kind of ['standard','pro'])test(`${kind} publication viewer presents e
       const node=createGain.call(this);window.viewerGain=node.gain;return node;
     };
   });
-  // Navigate to the real loopback socket so Chromium classifies the embedder
-  // as local (a fulfilled route has no peer address).
   await page.goto(parentOrigin+'/viewer-probe');
   await page.setContent(`<script>
     window.configureViewer = disabled => document.querySelector('iframe').contentWindow.postMessage({type:'publication-preview-controls',disabled},${JSON.stringify(preview.origin)});
@@ -286,7 +284,6 @@ const photo = (w,h) => {
   return PNG.sync.write(png,{deflateLevel:0});
 };
 
-// A real JPEG with TIFF orientation=6 (the displayed image is rotated 90°).
 const orientedPhoto = () => {
   const decoded=PNG.sync.read(photo(170,88));
   const encoded=Buffer.from(jpeg.encode(decoded,95).data);
@@ -437,9 +434,7 @@ test('a withdrawn or missing target releases the submission so another target ca
     assert.equal(current.metadata.templateId,null);
   }
   assert.equal(hub.state.receipts.size,0);
-  // A draft without a classification sends neither field; the service decides what that means.
   assert.equal('purpose' in hub.state.calls[0].input||'styles' in hub.state.calls[0].input,false);
-  // The author's purpose and styles are saved in the draft and travel with the submission; bad lists never reach the draft.
   const classified=await draft(f,'metadata',{...ref(current),metadata:{purpose:'data',styles:['dark','tech']}});
   assert.deepEqual([classified.metadata.purpose,classified.metadata.styles],['data',['dark','tech']]);
   await assert.rejects(draft(f,'metadata',{...ref(classified),metadata:{styles:['a','b','c','d']}}),/Invalid publication styles/);

@@ -6,7 +6,6 @@ import type { CompositionFrameScope } from '@motionharness/core/composition-fram
 import type { CompositionSchema } from '@motionharness/sdk';
 import type { RenderRequest } from '@motionharness/sdk/host/render';
 
-/** The worker requests complete frames from the same surface used by Studio. */
 export function mountExportSurface(root: Root, options: {
   schema: CompositionSchema; buildId: string;
   document: CompositionDocument; request: RenderRequest;

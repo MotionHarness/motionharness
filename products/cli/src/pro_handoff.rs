@@ -1,5 +1,3 @@
-//! Local navigation between independently saved projects. Authored packages do
-//! not contain machine-specific paths; successful handoffs survive annotation cleanup.
 use crate::host::files;
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -21,7 +19,6 @@ pub fn read(root: &Path, document: &Value) -> Result<Option<Value>> {
     }
     let directory = value["directory"].as_str().context("Invalid Pro handoff destination")?;
     if !Path::new(directory).is_absolute() { return Ok(None); }
-    // A moved or deleted destination offers no entry and must not block a new handoff.
     if !Path::new(directory).join("mh.json").is_file() { return Ok(None); }
     Ok(Some(value))
 }

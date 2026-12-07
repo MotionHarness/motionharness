@@ -30,8 +30,6 @@ import {standardAudioKey,type StandardAudioLayoutStore,type StandardAudioPlaceme
 import {placeAudioClip} from '../studio/audio-timeline-layout.js';
 import {useStandardAudioLayout} from './useAudioLayout.js';
 
-/** The original Standard timeline presentation, fed only by real browser-scene
- * and declared audio ranges. A browser scene does not imply editable layers. */
 export function SceneTimeline({state,view,locked,seek,operation,markers,audio,editor,audioLayout}:{audioLayout:StandardAudioLayoutStore;editor:StandardAudioEditor;audio:StandardTimelineAudio;state:StandardState;view:TimelineState;locked:boolean;seek(time:number):void;operation(operation:TimelineOperation):void;markers:ReactNode}) {
   const {text}=useStudioI18n();
   const services=useAiMarkers(),features=useStudioFeatures();
@@ -131,8 +129,6 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
            {cache&&<StandardAudioWaveform track={draft?.index===clip.index?{...audio.tracks[clip.index],...draft.patch}:audio.tracks[clip.index]} cache={cache} index={clip.index} view={view} start={clip.start} end={clip.end}/>}<Annot className="studio-clip-annot" en={`A${clip.index+1}`} zh={`声 ${clip.index+1}`}/><span>{clip.label}</span>{editor.pendingDeletion(clip.index)&&<small className="studio-standard-audio-pending">{text('待 Agent 删除')}</small>}
           </AudioClip>;
         })}
-        {/* No sound: the lane stays, silent, a flat line across the piece. Sound comes from the
-            work's source, so the hint says who adds it; template Studio has no Agent. */}
         {loading&&<small className="studio-standard-audio-status" role="status">{text('正在读取音频…')}</small>}
         {audio.failed>0&&<small className="studio-standard-audio-status" role="status">{text('部分音频信息暂不可用')}</small>}
         {!state.document.audio.length&&<div className="studio-standard-silence" style={{left:timelineTimeToPixel(view,0),width:duration*view.pixelsPerSecond}}>

@@ -9,7 +9,6 @@ function reparentCapabilities(document:CompositionDocument,schema:CompositionSch
  let context=capabilities.get(document);if(!context||context.schema!==schema){context={schema,items:new Map()};capabilities.set(document,context);}
  let result=context.items.get(id);if(!result){result=compositionAudioReparentCapabilities(document,schema,id);context.items.set(id,result);}return result;
 }
-/** Capability and commit share the kernel's project-preserving clock conversion. */
 export function audioReparentReason(document:CompositionDocument,schema:CompositionSchema,id:string,ownerId?:string):string|undefined {
  const capability=reparentCapabilities(document,schema,id),reason=capability.reason??capability.destinations[ownerId??document.rootInstanceId]?.reason;
  if(reason==='video-binding')return '这段声音与视频绑定，不能单独更改所属组。';

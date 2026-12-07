@@ -28,8 +28,6 @@ export function abortableImageWork<T>(
     }),
   ]).finally(() => signal.removeEventListener("abort", cancel));
 }
-/** Native GIF decoding supplies complete composited frames, including disposal.
- * Only PNG blobs are cached; VideoFrames and temporary canvases are always freed. */
 export async function createGifResource(
   bytes: ArrayBuffer,
   signal: AbortSignal,

@@ -1,4 +1,3 @@
-//! Native codec discovery is independent of optional editor bridges.
 use super::process;
 use serde_json::{json, Value};
 use std::{ffi::OsString, path::Path, time::Duration};
@@ -9,9 +8,6 @@ pub fn ffmpeg() -> anyhow::Result<OsString> {
     crate::media_tools::executable("ffmpeg")
 }
 
-/// One FFmpeg build. Conclusive probe results stay valid until the executable
-/// changes or an encoder fails at run time (`forget_probes`); probing every
-/// export cost several FFmpeg launches, slow on Windows Media Foundation.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ProbeKey(OsString, Option<(u64, Option<std::time::SystemTime>)>);
 pub(super) fn probe_key(program: &OsString) -> ProbeKey {
@@ -23,7 +19,6 @@ static LISTING: Mutex<Option<(ProbeKey, std::sync::Arc<str>)>> = Mutex::const_ne
 static PRORES: Mutex<Option<(ProbeKey, Value)>> = Mutex::const_new(None);
 static CAPABILITIES: Mutex<Option<(ProbeKey, Value)>> = Mutex::const_new(None);
 
-/// Re-probe on the next request, e.g. after an encoder failed during an export.
 pub async fn forget_probes() {
     *LISTING.lock().await = None;
     *PRORES.lock().await = None;
@@ -31,8 +26,6 @@ pub async fn forget_probes() {
     mp4::forget().await;
 }
 
-// Both MP4 probes use the same FFmpeg installation. Share the listing (also
-// across concurrent requests); still test the actual hardware for each codec.
 async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationToken) -> anyhow::Result<std::sync::Arc<str>> {
     let mut cached = LISTING.lock().await;
     let key = probe_key(&program.into());
@@ -48,19 +41,14 @@ async fn encoder_listing(program: &str, scratch: &Path, cancel: &CancellationTok
 pub(super) mod mp4;
 pub use mp4::{mp4_encoder, mp4_encoders, mp4_options, Mp4Encoder};
 
-// Probes normally finish in about 100 ms. The margin covers a busy host,
-// where a slow answer must not be mistaken for an unsupported format.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// `Err` means the probe was inconclusive (the subprocess timed out).
 type Probe = Result<bool, process::TimedOut>;
 fn conclusive(result: anyhow::Result<bool>) -> Probe {
     match result { Err(error) if process::timed_out(&error) => Err(process::TimedOut), result => Ok(result.unwrap_or(false)) }
 }
 
 pub fn image_encoder_options(format: &str) -> Vec<String> {
-    // One palette per frame keeps the filter streaming. A whole-clip split
-    // + palettegen would hold the other branch until the last frame arrives.
     if format == "gif" {
         ["-filter_complex","[0:v]format=rgba,split[a][b];[a]palettegen=stats_mode=single:reserve_transparent=1[p];[b][p]paletteuse=new=1:dither=bayer:alpha_threshold=128[out]","-map","[out]","-an","-c:v","gif","-loop","0","-f","gif"].map(String::from).into()
     } else {
@@ -155,8 +143,6 @@ fn encoder_unavailable(error: &anyhow::Error) -> Value {
     json!({"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":format!("{error:#}")}})
 }
 
-/// The returned flag is true when a probe timed out. Such a result is not
-/// cached, and its missing formats are unknown rather than unsupported.
 pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
     let mut cache = CAPABILITIES.lock().await;
     let executable = match ffmpeg() {
@@ -211,8 +197,6 @@ pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
     (value, inconclusive)
 }
 
-/// ProRes support only: what a `.mov` export needs. `true` again means the
-/// probe timed out, and that result is not cached.
 pub async fn probe_prores(scratch: &Path) -> (Value, bool) {
     let mut cache = PRORES.lock().await;
     let executable = match ffmpeg() {
@@ -234,9 +218,6 @@ pub async fn probe_prores(scratch: &Path) -> (Value, bool) {
         let version = String::from_utf8_lossy(&version);
         let major =
             version.split_whitespace().nth(2).and_then(|v| v.split('.').next()).and_then(|v| v.parse::<u32>().ok());
-        // Older encoders can preserve alpha in FFmpeg's own decoder while
-        // Apple/Resolve treat it as opaque. FFmpeg 7 includes the upstream
-        // ProRes bitstream and VideoToolbox sample-depth corrections.
         if major.is_none_or(|version| version < 7) {
             anyhow::bail!("ProRes requires FFmpeg 7 or newer");
         }

@@ -7,8 +7,6 @@ export interface CompositionResetRequest {
   timings?: readonly string[];
   expectedRevision: number;
 }
-/** Explicitly restore selected current source defaults, including default keys.
- * No historical/default change is applied unless this operation is requested. */
 export function resetCompositionDefaults(document: CompositionDocument, schema: CompositionSchema, request: CompositionResetRequest): CompositionDocument {
   return kernelEdit("reset", document, schema, request);
 }

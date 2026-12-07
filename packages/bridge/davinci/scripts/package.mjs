@@ -3,7 +3,6 @@ import { cp, mkdir, readFile, writeFile, mkdtemp, readdir, stat, chmod } from 'n
 import { basename, join, resolve, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-// Retain the former opt-in argument for compatible release commands; native resources are required.
 if (process.argv.slice(2).some(arg => arg !== '--experimental-ofx')) throw new Error('Unknown package option');
 if (process.platform !== 'darwin') throw new Error('The complete DaVinci bridge package currently supports macOS only.');
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -24,7 +23,6 @@ for (const name of [...nativeExecutables, 'MotionHarnessBridge.app/Contents/Info
 }
 run('pnpm',['run','build']);
 for (const name of ['dist','resources','README.md','bridge-manifest.json','LICENSE','NOTICE','OPENFX_LICENSE','THIRD_PARTY_NOTICES.md']) await cp(join(root,name),join(working,name),{recursive:true});
-// Native binaries are release inputs, never files committed into the source tree.
 {
   for (const name of ['MotionHarnessBridge.app', 'HotionHarness.ofx.bundle', 'MotionHarnessInstall']) await cp(join(native, name), join(working, 'resources', name), { recursive: true });
   for (const name of nativeExecutables) await chmod(join(working, 'resources', name), 0o755);

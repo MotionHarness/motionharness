@@ -1,5 +1,3 @@
-/* Picture markers carry their type colour around the glass; timeline flags stay compact.
-   Numbered chips remain in notes and the To Agent row. */
 @scope ([data-studio-shell],[data-studio-chrome]) to ([data-mh-scene]) {
  .studio-marker-option{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:24px;color:var(--studio-ink-2);font:11px/1 var(--studio-sans);white-space:nowrap;cursor:pointer}
  .studio-marker-option>[data-slot="checkbox"]{width:14px;height:14px}
@@ -9,7 +7,6 @@
  .studio-marker-option-help{max-width:232px;font-size:11px;line-height:1.6;text-wrap:pretty}
  .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-body{width:var(--marker-plate-width,320px)}
  .studio-quick-ghost[data-expanded]>.studio-mark[data-size="canvas"][data-wide] .studio-mark-note{display:-webkit-box;-webkit-line-clamp:4;white-space:normal}
- /* picture markers: the card's tip is the anchor */
  .studio-canvas-markers{position:absolute;inset:0;z-index:10;pointer-events:none;transition:opacity var(--studio-base)}
  .studio-canvas-marker[data-temporal-preview],.studio-canvas-marker[data-temporal-preview] *{pointer-events:none!important}
  .studio-canvas-marker[data-marker-motion] .studio-mark-body{scale:var(--marker-glass,1);translate:0 var(--marker-rise,0px);rotate:var(--marker-tilt,0deg);opacity:var(--marker-opacity,1);transform-origin:50% 100%}
@@ -29,7 +26,6 @@
  @keyframes studio-marker-close{0%{transform:scale(1.1)}35%{transform:scale(1)}100%{transform:scale(.65)}}
  @media(prefers-reduced-motion:reduce){.studio-marker-leaving{display:none}}
 
- /* the picture's gate: four corner marks just outside the frame, read by small annotations */
  .studio-canvas-gate{position:absolute;pointer-events:none;z-index:1}
  .studio-canvas-gate>i{position:absolute;width:14px;height:14px;border:0 solid rgb(var(--studio-neutral) / .3)}
  .studio-canvas-gate>i:nth-child(1){left:-12px;top:-12px;border-left-width:1px;border-top-width:1px}
@@ -44,7 +40,6 @@
  .studio-gate-annot[data-at="br"]{right:var(--studio-gate-label-inset);top:calc(100% + var(--studio-gate-label-inset))}
  .studio-gate-annot[data-at="tr"]>.studio-annot{margin-right:-.18em}
 
- /* timeline markers: the same card, small; ranges are a frosted band */
  .studio-time-marker-lane{position:absolute;inset:0;bottom:auto;height:19px;z-index:4;pointer-events:none;overflow:hidden}
  .studio-time-marker-draft .studio-mark-body{box-shadow:inset 0 0 0 1px var(--mark)}
  .studio-time-marker-draft{pointer-events:none;z-index:4}

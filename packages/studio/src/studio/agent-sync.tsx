@@ -8,7 +8,6 @@ export type AgentHook={agent:string;configured:boolean;enabled?:boolean;requires
  connection?:'unavailable'|'pending'|'connected';issue?:HookIssue|null};
 export type AgentSyncStatus={enabled:boolean;agents:AgentHook[];legacyBlocked?:boolean};
 type Change={enabled:boolean;agent?:string}|{operation:'install';agent:string};
-/** A host that reports no Agent list (an older host, a stub) has no Agents to show. */
 const normalize=(value:AgentSyncStatus):AgentSyncStatus=>({...value,agents:Array.isArray(value?.agents)?value.agents:[]});
 export function agentHookState(sync:AgentSyncStatus,agent:AgentHook){
  if(agent.error)return '状态不可用';
@@ -27,8 +26,6 @@ export function useAgentSyncController(request?:StudioRequest){
   if(!request||changing.current)return;
   const id=++sequence.current;
   try{const result=await request<AgentSyncStatus>('agent-sync');if(id===sequence.current){setSync(normalize(result));setFailure(current=>current==='read'?undefined:current);}}
-  // Keep the last known state: one failed refresh must
-  // not hide the switch. The read failure is still shown.
   catch{if(id===sequence.current)setFailure('read');}
  },[request]);
  useEffect(()=>{
@@ -38,7 +35,6 @@ export function useAgentSyncController(request?:StudioRequest){
   void refresh();window.addEventListener('focus',wake);document.addEventListener('visibilitychange',wake);
   return()=>{sequence.current++;window.removeEventListener('focus',wake);document.removeEventListener('visibilitychange',wake);};
  },[request,refresh]);
- // Refresh visible Studio while waiting for the first run.
  const waitingForRun=sync?.agents.some(agent=>agent.connection==='pending'&&!agent.requiresUpdate&&agentHookState(sync,agent)==='已配置')??false;
  useEffect(()=>{
   if(!waitingForRun)return;

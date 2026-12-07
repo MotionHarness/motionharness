@@ -1,6 +1,3 @@
-//! Complete PNG frames go from CDP to the native encoder. Optional temporal
-//! samples use one native RGBA accumulator; the browser supplies drawing and
-//! the existing PCM mixer, and never encodes or uploads video.
 use super::*;
 use base64::Engine;
 use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, CaptureScreenshotParams};
@@ -23,9 +20,6 @@ fn encoder_failure(log: &Path, error: impl std::fmt::Display) -> anyhow::Error {
 
 fn ffmpeg_framerate(format: &str, fps: f64) -> String {
     if matches!(format, "mp4" | "mov") {
-        // Map common NTSC fractional presets (both short decimals like 23.976 /
-        // 29.97 / 59.94 and exact quotients) to exact rational rates so NLEs
-        // recognize standard NTSC timebases without drift warnings.
         for (num, den, approx) in [
             (24000, 1001, 23.976),
             (30000, 1001, 29.97),
@@ -42,15 +36,10 @@ fn ffmpeg_framerate(format: &str, fps: f64) -> String {
     fps.to_string()
 }
 
-// Preserve MP4's existing sRGB transfer function, BT.709 YUV matrix and limited
-// range. These are independent properties: tagging sRGB pixels as a BT.709
-// transfer would change their appearance in color-managed playback.
 fn mp4_color_filter() -> &'static str {
     "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709"
 }
 
-// ProRes retains its existing sRGB -> Rec.709 transfer conversion and straight
-// alpha. A 16-bit intermediate avoids extra rounding, not extra source detail.
 fn prores_color_filter(alpha: bool, native: bool, subsampled: bool) -> String {
     let linear = "if(lte(val/maxval,0.04045),val/maxval/12.92,pow((val/maxval+0.055)/1.055,2.4))";
     let transfer = format!("maxval*if(lt({linear},0.018),4.5*({linear}),1.099*pow({linear},0.45)-0.099)");
@@ -68,11 +57,9 @@ struct Frame {
 }
 
 async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, height: u64) -> Result<Frame> {
-    // Waiting for this worker's previous frame does not consume the frame deadline.
     let page = page.lock().await;
     let started = Instant::now();
     tokio::time::timeout(Duration::from_secs(20), async {
-        // On macOS each worker composites its own window without activating the app.
         #[cfg(not(target_os = "macos"))]
         page.bring_to_front().await?;
         let metrics: Value = page.evaluate(format!("(async () => {{ while (!window.__mhExportFrame) await new Promise(resolve => setTimeout(resolve, 10)); return window.__mhExportFrame({time}); }})()"))
@@ -101,8 +88,6 @@ fn image_thumbnail(image: image::DynamicImage, frame: u64) -> Result<Value> {
     Ok(json!({"frame":frame,"base64":base64::engine::general_purpose::STANDARD.encode(output.into_inner())}))
 }
 
-// Retain the blocking writer until it releases its file, even if the host
-// cancels the async export while this frame is being written (Windows).
 type FileStep = Option<tokio::task::JoinHandle<Result<Option<ImageOutput>>>>;
 async fn file_step(
     pending: &mut FileStep,
@@ -134,8 +119,6 @@ impl Session {
         let external=matches!(format, "mp4"|"mov"|"gif"|"webp");
         if format == "mp4" && (width % 2 != 0 || height % 2 != 0) { bail!("{} MP4 requires even width and height",if hevc {"H.265"} else {"H.264"}); }
         if subsampled && width%2 != 0 { bail!("ProRes 422 requires an even width"); }
-        // Encode beside the published artifact. A temp folder on another drive
-        // would turn publication into a copy of a possibly multi-gigabyte file.
         let encode_parent = if snapshot["exportPreview"].is_object() { self.scratch.path().to_owned() } else { self.root.join(".mh/exports") };
         fs::create_dir_all(&encode_parent)?;
         let scratch = tempfile::Builder::new().prefix(super::super::exports::ENCODE_PREFIX).tempdir_in(&encode_parent)?;
@@ -152,8 +135,6 @@ impl Session {
             let encoder = match format {
                 "mp4" => { mp4_candidates = super::super::encoders::mp4_encoders(hevc,scratch.path(), &self.cancel).await?; mp4_candidates[0].name.clone() },
                 "mov" => {
-                    // Only ProRes matters here; the full capability probe also
-                    // test-encodes H.264, H.265, GIF and WebP.
                     let (capability, inconclusive) = super::super::encoders::probe_prores(scratch.path()).await;
                     let supported = if subsampled { capability["proRes422"] == true } else { capability["proRes"] == true };
                     if !supported && inconclusive { bail!("FFmpeg did not finish checking ProRes support in time; the computer may be busy, try the export again"); }
@@ -162,7 +143,6 @@ impl Session {
                     capability["encoder"].as_str().context("Missing native encoder")?.to_owned()
                 }
                 "gif" | "webp" => {
-                    // An inconclusive probe proceeds: the encoder log then reports the real failure.
                     if super::super::encoders::probe_animation(format, scratch.path()).await == Ok(false) { bail!("FFmpeg cannot encode {format} animation on this host"); }
                     (if format=="gif" {"gif"} else {"libwebp_anim"}).into()
                 }
@@ -174,8 +154,6 @@ impl Session {
                 perf.report["environment"]["exportPipeline"] = json!(if external {"native-ffmpeg"} else {"native"});
                 perf.report["clock"] = json!("All timestamps use the host recorder origin. Frame processing ends when a frame is submitted to the output writer. Parallel frame durations overlap. Finalization includes encoder drain and file writing.");
             }
-            // The same mixer and composition clock as preview/legacy browser
-            // export, in bounded one-second PCM blocks. No audio reimplementation.
             let audio_started = Instant::now();
             let samples = state["plan"]["sampleCount"].as_u64().unwrap_or((domain::number(&state["plan"]["encodedDuration"])? * 48000.0).round() as u64);
             let mut has_audio = false;
@@ -219,21 +197,14 @@ impl Session {
                 let mut input = if !external { None } else {
                     let initialized = Instant::now();
                     let mut command = super::super::process_guard::command(super::super::encoders::ffmpeg()?)?;
-                    // Single-threaded PNG decoding and color conversion limited
-                    // MP4 below the capture rate and ProRes far below it. Each
-                    // decoder thread keeps a frame in memory, so stay bounded.
                     let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(2, 8).to_string();
                     command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-filter_threads", &threads, "-threads", &threads]);
                     if sampling.samples > 1 {
-                        // The accumulator already owns RGBA: stream it directly,
-                        // avoiding a second PNG encode/decode between blur and codec.
                         command.args(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"]).arg(format!("{width}x{height}"));
                     } else { command.args(["-f", "image2pipe", "-vcodec", "png"]); }
                     command.arg("-framerate").arg(ffmpeg_framerate(format, fps)).args(["-i", "pipe:0"]);
                     if matches!(format,"gif"|"webp") {
                         if format=="gif" {
-                            // GIF's final delay defaults to the previous one. Round the
-                            // two last absolute boundaries to centiseconds instead.
                             let delay=((count as f64*100.0/fps).round()-((count-1) as f64*100.0/fps).round()).clamp(1.0,65535.0) as u16;
                             command.arg("-final_delay").arg(delay.to_string());
                         }
@@ -285,13 +256,8 @@ impl Session {
                         let mut frame = loop {
                             if let Some(frame) = ready.remove(&sample_index) { break frame; }
                             let (index, frame) = captures.join_next().await.context("Capture queue ended early")??;
-                            // A timed-out capture leaves its page drawing, so a later
-                            // sample on that page fails as a consequence. Report the
-                            // first failure, whatever its sample order.
                             ready.insert(index, frame?);
                         };
-                        // Capture workers continue while the ordered encoder applies
-                        // backpressure. At most `depth` complete PNGs are in flight.
                         if next < sample_count && captures.len() + ready.len() < depth {
                             let worker = next as usize % workers.len();
                             let page = workers[worker].clone();
@@ -395,15 +361,9 @@ impl Session {
                     Ok(())
                 }.await;
                 let encoder_failed = encoded.as_ref().err().is_some_and(|error| error.downcast_ref::<EncoderFailure>().is_some());
-                // Probe results are reused until an encoder fails at run time,
-                // for example after a driver change; the next export re-checks.
                 if encoder_failed { super::super::encoders::forget_probes().await; }
                 let retry = attempt + 1 < encoders.len() && encoder_failed;
                 if retry {
-                    // Dropping a CDP evaluate future does not cancel authored
-                    // async drawing in that page. Let the bounded speculative
-                    // queue settle before reusing its surfaces for frame zero.
-                    // Every capture retains its own deadline; errors end the job.
                     while let Some(result) = captures.join_next().await {
                         result?.1.context("Pending frame failed before encoder retry")?;
                     }
@@ -412,8 +372,6 @@ impl Session {
                 if let Some(mut process) = child.take() { process.stop().await?; }
                 if let Err(error) = encoded {
                     if !retry { return Err(error); }
-                    // A real encoder failure may be specific to this size, session
-                    // limit or driver. Retry the same immutable input with the next verified implementation of this codec.
                     self.verify_export(id).await?;
                     continue;
                 }
@@ -439,8 +397,6 @@ impl Session {
                 Err(error) => return Err(anyhow::Error::new(error).context("Cannot stage export artifact")),
             }
             {
-                // Windows FlushFileBuffers requires GENERIC_WRITE. Release
-                // the handle before the atomic publication that follows.
                 let staged = tokio::fs::OpenOptions::new().read(true).write(cfg!(windows))
                     .open(&temporary).await.context("Cannot open staged export for syncing")?;
                 staged.sync_all().await.context("Cannot flush staged export")?;

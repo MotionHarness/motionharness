@@ -7,11 +7,9 @@ import {markerTargetIdentity,useAiMarkers} from '../../studio/ai-markers.js';
 import {MarkerFlag} from './MarkerGlyph.js';
 import {markerColor} from '../markers/MarkerToken.js';
 
-/** A semantic target shared by the annotation tool and right-click entry. */
 export function AiMarkerTarget({target,children,className,showMarkers=true}:{target?:MarkerTarget;children:ReactNode;className?:string;showMarkers?:boolean}){
  const services=useAiMarkers(),{text}=useStudioI18n();
  const [menu,setMenu]=useState<{x:number;y:number;anchor:DOMRect}>();
- // The claimed click stays blocked after pointer-down exits the single-use tool.
  const markerClick=useRef(false);
  if(!services||!target)return <>{children}</>;
  const identity=markerTargetIdentity(target),markers=showMarkers?services.markers.filter(marker=>markerTargetIdentity(marker.target)===identity):[];

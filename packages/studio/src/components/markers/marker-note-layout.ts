@@ -1,4 +1,3 @@
-/** Place a note in its host's CSS pixels, keeping its leader on the picked point. */
 export function markerNoteLayout({x,y,width,height,areaWidth,areaHeight,top=16,centre=x,alignBottom}:{
  x:number;y:number;width:number;height:number;areaWidth:number;areaHeight:number;top?:number;centre?:number;alignBottom?:number;
 }){

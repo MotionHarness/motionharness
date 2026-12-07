@@ -44,9 +44,6 @@ export function TimeEditingToolbar(props:Props) {
     {secondary&&props.retimeOpen&&<RetimeToolbar presentation={props.presentation} locked={props.locked} hasRetimeTarget={props.hasRetimeTarget} closeRetime={props.closeRetime} addSpeedPoint={props.addSpeedPoint}/>}
   </>;
 }
-/** Closing every speed control and adding a speed point, while a layer's speed controls
- * are open. Pro shows only these in the timeline toolbar; its AI notes are written in
- * To Agent under the picture, as Standard's are. */
 export function RetimeToolbar(props:Pick<Props,'presentation'|'locked'|'hasRetimeTarget'|'closeRetime'|'addSpeedPoint'>){
   const {text}=useStudioI18n();
   return <ButtonGroup data-keyframe-interaction="" className="studio-marker-split studio-retime-toolbar" variant={props.presentation==='secondary'?'separated':'joined'} orientation={props.presentation==='secondary'?'vertical':'horizontal'} aria-label={text('变速控制')}>

@@ -119,7 +119,6 @@ it('asks the author for one purpose and one to three styles before the metadata 
   fireEvent.keyDown(purpose, {key: 'ArrowDown'});
   fireEvent.click(screen.getByRole('option', {name: '音乐节拍'}));
   expect(change).toHaveBeenCalledWith('purpose', 'music');
-  // Three styles are chosen: the others wait until one is cleared.
   expect(screen.getByRole('checkbox', {name: '像素游戏'})).toHaveProperty('disabled', true);
   fireEvent.click(screen.getByRole('checkbox', {name: '科技未来'}));
   expect(change).toHaveBeenLastCalledWith('styles', ['dark', 'glow']);
@@ -317,21 +316,18 @@ it('shows a 250ms cover dwell bar, triggers hover preview only on the cover, fad
   expect(container.querySelectorAll('video')).toHaveLength(0);
   expect(container.querySelectorAll('.hub-cover-dwell')).toHaveLength(0);
 
-  // Hovering the card body (outside .hub-cover) never shows the dwell bar or mounts a video.
   fireEvent.pointerEnter(bodies[0], {pointerType: 'mouse'});
   fireEvent.mouseEnter(bodies[0]);
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(cards[0].querySelector('.hub-cover-dwell')).toBeNull();
   expect(cards[0].querySelector('video')).toBeNull();
 
-  // Templates without a preview video never show the dwell bar on cover hover.
   fireEvent.pointerEnter(covers[2], {pointerType: 'mouse'});
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(cards[2].querySelector('.hub-cover-dwell')).toBeNull();
   expect(cards[2].querySelector('video')).toBeNull();
   fireEvent.pointerLeave(covers[2]);
 
-  // Brief cover hover (< 250ms) shows the dwell bar while hovering, then cancels cleanly on leave.
   fireEvent.pointerEnter(covers[0], {pointerType: 'mouse'});
   const briefBar = covers[0].querySelector<HTMLSpanElement>('.hub-cover-dwell');
   expect(briefBar).not.toBeNull();
@@ -345,7 +341,6 @@ it('shows a 250ms cover dwell bar, triggers hover preview only on the cover, fad
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   expect(container.querySelectorAll('video')).toHaveLength(0);
 
-  // Dwell >= 250ms mounts muted looping video on card 0 only; bar stays full while waiting for first frame.
   fireEvent.pointerEnter(covers[0], {pointerType: 'mouse'});
   expect(covers[0].querySelector('.hub-cover-dwell')?.getAttribute('data-state')).toBe('dwelling');
   await act(async () => { await vi.advanceTimersByTimeAsync(250); });
@@ -372,7 +367,6 @@ it('shows a 250ms cover dwell bar, triggers hover preview only on the cover, fad
   expect(covers[0].querySelector('.hub-cover-dwell')?.className).toContain('hub-cover-dwell--done');
   expect(covers[0].querySelector('.hub-cover-dwell')?.getAttribute('data-state')).toBe('done');
 
-  // Hovering a second card cover (even for the same template ID) immediately stops the first after 250ms.
   fireEvent.pointerEnter(covers[1], {pointerType: 'mouse'});
   await act(async () => { await vi.advanceTimersByTimeAsync(250); });
   expect(cards[0].querySelectorAll('video')).toHaveLength(0);
@@ -381,7 +375,6 @@ it('shows a 250ms cover dwell bar, triggers hover preview only on the cover, fad
   expect(pauseMock).toHaveBeenCalled();
   expect(loadMock).toHaveBeenCalled();
 
-  // Leaving the cover before play() resolves tears down video and bar, and ignores stale play completion.
   fireEvent.pointerLeave(covers[1]);
   expect(cards[1].querySelectorAll('video')).toHaveLength(0);
   expect(cards[1].querySelector('.hub-cover-dwell')).toBeNull();
@@ -405,7 +398,6 @@ it('skips or stops hover dwell bar and preview for touch, visibility/blur, and v
   </CommunityProvider>);
   const cover = container.querySelector<HTMLDivElement>('.hub-cover')!;
 
-  // Touch never starts hover dwell or preview (including compatibility mouseEnter after touchStart).
   fireEvent.touchStart(cover);
   fireEvent.pointerDown(cover, {pointerType: 'touch'});
   fireEvent.pointerEnter(cover, {pointerType: 'touch'});
@@ -414,7 +406,6 @@ it('skips or stops hover dwell bar and preview for touch, visibility/blur, and v
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(container.querySelector('video')).toBeNull();
 
-  // Subsequent explicit mouse hover on cover still shows the dwell bar and plays preview even under reduced motion.
   const mouseEnter = () => {
     const event = new MouseEvent('pointerover', {bubbles: true});
     Object.defineProperty(event, 'pointerType', {value: 'mouse'});
@@ -431,7 +422,6 @@ it('skips or stops hover dwell bar and preview for touch, visibility/blur, and v
   expect(container.querySelector('.hub-cover-dwell')).toBeNull();
   matchMediaSpy.mockReturnValue({matches: false});
 
-  // Window blur cancels pending dwell before 250ms and stops active hover preview.
   mouseEnter();
   expect(container.querySelector('.hub-cover-dwell')?.getAttribute('data-state')).toBe('dwelling');
   act(() => { window.dispatchEvent(new Event('blur')); });
@@ -446,7 +436,6 @@ it('skips or stops hover dwell bar and preview for touch, visibility/blur, and v
   expect(container.querySelector('video')).toBeNull();
   expect(container.querySelector('.hub-cover-dwell')).toBeNull();
 
-  // Document hidden via visibilitychange cancels pending dwell and stops active hover preview.
   mouseEnter();
   expect(container.querySelector('.hub-cover-dwell')?.getAttribute('data-state')).toBe('dwelling');
   Object.defineProperty(document, 'hidden', {value: true, configurable: true});
@@ -464,7 +453,6 @@ it('skips or stops hover dwell bar and preview for touch, visibility/blur, and v
   expect(container.querySelector('video')).toBeNull();
   Object.defineProperty(document, 'hidden', {value: false, configurable: true});
 
-  // Video error falls back cleanly to static cover and does not retry or show the dwell bar again.
   mouseEnter();
   await act(async () => { await vi.advanceTimersByTimeAsync(250); });
   const video = container.querySelector('video')!;
@@ -520,7 +508,6 @@ it('autoplays detail preview video once on entry, shows start experience after e
   const replay = screen.getByRole('button', {name: '重播预览'});
   expect(replay).toBeTruthy();
 
-  // Clicking replay starts the intro video again and hides both buttons until it finishes.
   fireEvent.click(replay);
   const replayed = container.querySelector<HTMLVideoElement>('.hub-experience-cover video.hub-experience-intro-video')!;
   expect(replayed).not.toBeNull();
@@ -533,7 +520,6 @@ it('autoplays detail preview video once on entry, shows start experience after e
   expect(screen.getByRole('button', {name: '开始体验'})).toBeTruthy();
   expect(screen.getByRole('button', {name: '重播预览'})).toBeTruthy();
 
-  // A media error hides the replay button while keeping start experience available.
   fireEvent.click(screen.getByRole('button', {name: '重播预览'}));
   fireEvent.error(container.querySelector<HTMLVideoElement>('.hub-experience-cover video')!);
   expect(screen.getByRole('button', {name: '开始体验'})).toBeTruthy();
@@ -541,7 +527,6 @@ it('autoplays detail preview video once on entry, shows start experience after e
 
   unmount();
 
-  // Autoplay block falls back immediately to showing start experience and keeps replay available.
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValueOnce(new Error('NotAllowedError'));
   const view2 = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>
@@ -551,7 +536,6 @@ it('autoplays detail preview video once on entry, shows start experience after e
   expect(view2.container.querySelector('.hub-experience-cover video')).toBeNull();
   view2.unmount();
 
-  // Reduced motion skips initial autoplay and shows both start experience and explicit replay.
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({matches: true}));
   const view3 = render(<CommunityProvider siteOrigin="https://motionharness.com" locale="zh-CN">
     <DetailPage client={client} templateId={detail.id} account={{userId: 'same', identityKey: 'k1'}}/>

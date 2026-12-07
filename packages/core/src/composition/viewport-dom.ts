@@ -1,4 +1,3 @@
-/** Host-only traversal across MotionHarness's same-origin composition viewport boundary. */
 export function viewportParent(element: Element): Element | null {
   return element.parentElement ?? element.ownerDocument.defaultView?.frameElement ?? null;
 }
@@ -44,8 +43,6 @@ export function viewportPointerCapture(root: HTMLElement, pointer: number, captu
   else { if (target.hasPointerCapture(pointer)) target.releasePointerCapture(pointer); if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer); }
 }
 
-/** Author events keep their logical coordinates. The host receives a separate
- * event in host coordinates for selection, pan/zoom and keyboard shortcuts. */
 export function relayViewportEvents(frame: HTMLIFrameElement) {
   const document = frame.contentDocument!;
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'dblclick', 'contextmenu', 'wheel', 'gesturestart', 'gesturechange', 'gestureend', 'keydown', 'keyup']) {

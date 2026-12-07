@@ -6,7 +6,6 @@ import { Popover, PopoverTrigger, PopoverContent } from '@motionharness/ui/popov
 import { useStudioI18n } from '../../lib/i18n.js';
 import { emptyLayerSearch, layerFilterCount, type LayerSearch, type LayerSearchFilter } from '../../studio/layer-search.js';
 
-/** Popovers keep both narrow headers and layer rows at their ordinary height. */
 export function LayerSearchTools({ search, properties = false }: { search: LayerSearch; properties?: boolean }) {
   const { text } = useStudioI18n(), { filter, setFilter, result, groups } = search;
   const [open, setOpen] = useState<'search' | 'filter'>();

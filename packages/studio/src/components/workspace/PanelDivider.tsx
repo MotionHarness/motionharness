@@ -13,7 +13,6 @@ export function PanelDivider({
   collapseBelow,
   onCollapse,
 }: {
-  /** Dragging past this value (toward the edge) puts the panel away on release. */
   collapseBelow?: number;
   onCollapse?(): void;
   direction?: 1 | -1;
@@ -59,7 +58,6 @@ export function PanelDivider({
     if (!directions.includes(event.key)) return;
     event.preventDefault();
     const raw = value + (event.key === directions[0] ? -12 : 12) * direction;
-    // Past the minimum toward the edge, the keyboard puts the panel away as dragging does.
     if (onCollapse && collapseBelow !== undefined && raw < min) { onCollapse(); return; }
     const next = clamp(raw);
     onChange(next);

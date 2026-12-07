@@ -91,8 +91,6 @@ it('does not evict still-needed cached samples while a long spring response scan
  const fresh=()=>createComputedEvaluator(document.instances[id],schema,component,id),evaluator=fresh();
  evaluator.values(35);sampledTimes.length=0;
  const next=evaluator.values(35+1/30);
- // This interior sample is in the retained cache before the next complete scan.
- // Immediate FIFO eviction used to invalidate it before the scan reached it.
  expect(sampledTimes).not.toContain(20);
  expect(next).toEqual(fresh().values(35+1/30));
  expect(evaluator.values(.37)).toEqual(fresh().values(.37));

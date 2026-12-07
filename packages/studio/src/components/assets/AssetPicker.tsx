@@ -12,7 +12,6 @@ import { AssetThumbnail } from "./AssetThumbnail.js";
 import { LocalFontPicker } from "./LocalFontPicker.js";
 import type { AssetCatalogItem, AssetInfo } from "./types.js";
 
-/** Choosing an original changes only this field; global replacement lives in AssetCenter. */
 export function AssetPicker({ value, accept = value?.kind ?? 'font', optional = false, label, disabled, contextKey, read, preview, onChoose, onReplace }: {
   value: AssetReference | null;
   accept?: AssetAccept;
@@ -30,7 +29,6 @@ export function AssetPicker({ value, accept = value?.kind ?? 'font', optional = 
     [search, setSearch] = useState(""), [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false), [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  // Preserve the versioned callback from when the system file dialog opened.
   const replacement = useRef(onReplace);
   useEffect(() => { setOpen(false); setError(""); }, [contextKey]);
   useEffect(() => {

@@ -1,5 +1,3 @@
-//! The release executable owns its immutable host payload. Only development
-//! builds may load workspace implementations or MH_CLI_BRIDGE.
 #[cfg(any(mh_embedded, test))]
 use anyhow::bail;
 use anyhow::{Context, Result};
@@ -99,8 +97,6 @@ fn configured_cache_base(override_path: Option<PathBuf>, home: Option<PathBuf>) 
         bail!("HOME must be absolute; set MH_CACHE_DIR");
     }
     #[cfg(windows)]
-    // The old default could leave a group-owned cache after a failed start.
-    // Start in a fresh namespace without taking ownership of existing data.
     return Ok(home.join("mh/cache-v2"));
     #[cfg(unix)]
     Ok(home.join("Library/Caches/mh"))
@@ -111,8 +107,6 @@ fn cache_base() -> Result<PathBuf> {
     Ok(cache_directory()?.path)
 }
 
-/// The runtime cache is content-addressed and rebuilt from the executable, so a
-/// sandboxed process may use a temporary copy. Development builds have none.
 #[cfg(mh_embedded)]
 pub fn cache_directory() -> Result<crate::platform::StateDirectory> {
     crate::platform::state_directory("cache", "MH_CACHE_DIR", || {
@@ -348,8 +342,6 @@ fn materialize(
     private_directory(temporary.path())?;
     let mut archive = tar::Archive::new(GzDecoder::new(payload));
     let mut seen = BTreeSet::new();
-    // Raw entries reject extension headers too. The producer writes only ustar
-    // regular files; parents are created by us, never by archive metadata.
     for entry in archive.entries()?.raw(true) {
         crate::check_cancel(deadline)?;
         let mut entry = entry?;
@@ -392,7 +384,6 @@ fn materialize(
         }
         crate::platform::resource_mode(&output,expected.mode)?;
     }
-    // Consume the decoder through EOF, validating gzip's trailer/checksum.
     let mut decoder = archive.into_inner();
     let mut trailing = [0; 64 * 1024];
     loop {
@@ -447,7 +438,6 @@ mod tests {
         let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
         for (name, kind, bytes, mode) in entries {
             let mut header = tar::Header::new_ustar();
-            // Write raw names so malformed-path fixtures exercise our reader.
             header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
             header.set_entry_type(tar::EntryType::new(*kind));
             header.set_size(bytes.len() as u64);
@@ -641,7 +631,6 @@ mod tests {
     }
     #[test]
     fn cancellation_while_extracting_cleans_partial_directory() -> Result<()> {
-        // A subprocess isolates the global signal flag from other parallel tests.
         const CHILD: &str = "MH_TEST_RESOURCE_CANCEL";
         if std::env::var_os(CHILD).is_some() {
             let base = private_tempdir()?;

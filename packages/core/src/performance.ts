@@ -1,4 +1,3 @@
-/** Optional diagnostics. All callers must be guarded by the build-time flag. */
 export interface MetricSeries { count: number; totalMs: number; maxMs: number; samples: number[] }
 export interface MetricSession {
   startedAt: number;
@@ -11,7 +10,6 @@ export interface MetricSession {
 export interface MetricToken { session: MetricSession; start: number }
 let current: MetricSession | undefined;
 let parentSession: (() => MetricSession | undefined) | undefined;
-/** Same-origin composition viewports contribute to their host's capture. */
 export function connectMetrics(read: (() => MetricSession | undefined) | undefined) { parentSession = read; }
 export function getMetricSession() { return current ?? parentSession?.(); }
 const LIMIT = 20000;

@@ -27,7 +27,6 @@ const scalarKinds = new Set([
   "select",
   "transform",
 ]);
-/** Only expose a joint editor when every target accepts the same contract. */
 export function commonParameters(
   document: CompositionDocument,
   schema: CompositionSchema,

@@ -11,7 +11,6 @@ export function ExportTimeInput({ label, value, disabled, compact = false, inval
         data-telemetry-id="export.time.input" data-export-time-editing={focused || undefined} value={displayed} disabled={disabled}
         onFocus={event => {
           original.current = value; cancelled.current = false;
-          // Expose exact digits before the browser selects text; a later value swap loses that selection.
           event.currentTarget.value = value;
           event.currentTarget.select();
           setFocused(true); begin?.();

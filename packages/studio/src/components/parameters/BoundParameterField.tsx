@@ -4,8 +4,6 @@ import {createEditContext} from './edit-context.js';
 
 const Field = memo(ParameterField);
 type Props = Omit<ComponentProps<typeof ParameterField>, 'contextKey'> & {contextKey: string};
-/** Keep native field displays stable without retaining an old edit time or port.
- * Active editors subscribe to identity changes; idle fields read it on interaction. */
 export function BoundParameterField(props: Props) {
   const [context] = useState(() => createEditContext(props.contextKey));
   const callbacks = useRef(props);

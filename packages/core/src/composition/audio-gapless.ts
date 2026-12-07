@@ -1,6 +1,3 @@
-/** Apple M4A can describe priming/padding in iTunSMPB instead of an edit list.
- * Read its actual container path; never search arbitrary media packet contents.
- * Edit lists take precedence, so already shifted decoder timestamps stay intact. */
 type AudioWindow = {start:number;length:number;total:number};
 
 export function appleAudioWindow(bytes:ArrayBuffer):AudioWindow|undefined {
@@ -9,7 +6,6 @@ export function appleAudioWindow(bytes:ArrayBuffer):AudioWindow|undefined {
  return movieAudioWindow(data);
 }
 
-// URL readers can inspect just the moov box, without pulling media packets.
 export function movieAudioWindow(data:Uint8Array):AudioWindow|undefined {
  const view=new DataView(data.buffer,data.byteOffset,data.byteLength),text=(a:number,b:number)=>new TextDecoder().decode(data.subarray(a,b));
  type Box={type:string;start:number;end:number};
@@ -17,7 +13,6 @@ export function movieAudioWindow(data:Uint8Array):AudioWindow|undefined {
  const moov=boxes(0,data.length).find(box=>box.type==='moov');if(!moov)return;
  const children=boxes(moov.start,moov.end),tracks=children.filter(box=>box.type==='trak');let audio=0;
  for(const track of tracks){const contents=boxes(track.start,track.end),mdia=contents.find(box=>box.type==='mdia');if(!mdia)continue;const handler=boxes(mdia.start,mdia.end).find(box=>box.type==='hdlr');if(handler&&handler.end-handler.start>=12&&text(handler.start+8,handler.start+12)==='soun'){audio++;if(contents.some(box=>box.type==='edts'))return;}}
- // Movie-level gapless metadata cannot identify one stream among several.
  if(audio!==1)return;
  const udta=children.find(box=>box.type==='udta'),meta=(udta?boxes(udta.start,udta.end):children).find(box=>box.type==='meta');if(!meta||meta.end-meta.start<4)return;
  const ilst=boxes(meta.start+(view.getUint32(meta.start)===0?4:0),meta.end).find(box=>box.type==='ilst');if(!ilst)return;

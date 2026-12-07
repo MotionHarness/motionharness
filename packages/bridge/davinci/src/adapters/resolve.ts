@@ -18,14 +18,10 @@ export function defaultResolvePython() {
 export class ResolveAdapter {
   constructor(readonly python = defaultResolvePython(), readonly script = process.env.MH_BRIDGE_RESOLVE_SCRIPT ?? fileURLToPath(new URL('../resolve_rpc.py', import.meta.url))) {}
   async call<T = Record<string, unknown>>(operation: string, params: Record<string, unknown> = {}): Promise<T> {
-    // Read-only screenshots/LUT inspection also select a native UI context. Serialize our
-    // scripting calls across workspaces; this does not lock out Resolve or official MCP.
     const directory = process.env.MH_BRIDGE_STATE_DIR ?? join(process.cwd(), '.tmp', 'bridge-davinci');
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const release = await lockfile.lock(join(directory, 'context'), { realpath: false, stale: 15000, update: 3000, retries: { retries: 600, minTimeout: 50, maxTimeout: 100 } });
     let result;
-    // Structural operations include native OTIO and per-item color readbacks.
-    // A short monitoring timeout must not interrupt an insertion's readback.
     const timeoutMs = (operation === 'duplicate_instance' && params.recover !== 'check' || operation === 'legacy_convert') ? 15 * 60_000
       : ['discover', 'selection', 'render_status', 'cancel_render', 'finish_render', 'find_render'].includes(operation) ? 30000 : 120000;
     try { result = await run(this.python, [this.script], { input: { operation, params }, timeoutMs }); }
@@ -51,7 +47,6 @@ export class ResolveAdapter {
   selection() { return this.call<ResolveSelection>('selection'); }
   inspector(params: Record<string, unknown>) { return this.call('inspector', params); }
   media(scope: Scope, mediaPoolItemId: string) { return this.call<ResolveMedia>('media_identity', { scope: scoped(scope), mediaPoolItemId }); }
-  // Only operations that inspect or change timeline instances need this scan.
   mediaUsages(scope: Scope, mediaPoolItemId: string) { return this.call<ResolveMedia>('media', { scope: scoped(scope), mediaPoolItemId }); }
   findImport(scope: Scope, filePath: string) { return this.call<ResolveMedia | null>('find_import', { scope: scoped(scope), filePath }); }
   timeline(scope: Scope, timelineId: string) { return this.call<Timeline>('timeline', { scope: scoped(scope), timelineId }); }

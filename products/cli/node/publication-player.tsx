@@ -38,7 +38,6 @@ function Player({ source, initialTime, parentOrigin, locale, theme }: {
   </div>;
 }
 
-/** Already on the read-only scene origin. The same viewport also renders CLI exports. */
 function standardRuntime(base: string, audio: readonly StandardAudioTrack[]): StandardPlaybackRuntime {
   return {
     audioSources: async () => audio,
@@ -69,7 +68,6 @@ function standardRuntime(base: string, audio: readonly StandardAudioTrack[]): St
   };
 }
 
-/** The CLI chooses a separate viewer entry on the immutable, read-only origin. */
 async function mountPublicationPlayer(options: Host) {
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
   const parentOrigin = meta('mh-parent-origin'), base = meta('mh-base');
@@ -81,7 +79,6 @@ async function mountPublicationPlayer(options: Host) {
     const state = JSON.parse(serialized) as PublicationState;
     if (options.buildId !== state.buildId) throw new Error('The publication preview does not match this build.');
     const query = new URLSearchParams(location.search);
-    // Studio Home passes the person's language; a bare link follows the browser.
     const requested = query.get('locale');
     const browser = (navigator.languages?.length ? navigator.languages : [navigator.language])
       .map(language => String(language).split('-')[0].toLowerCase()).find(primary => primary === 'en' || primary === 'zh');

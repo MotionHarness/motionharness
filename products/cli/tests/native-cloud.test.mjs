@@ -10,7 +10,6 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const projectId='R9ipT3mn',buildIds=['qXD96Wq4','qXD96Wq5','qXD96Wq6','qXD96Wq7'];
 const now = () => Math.floor(Date.now()/1000);
 
-/// The `/v1/hub/projects` contract as implemented by mh-backend, kept in memory.
 async function cloudFixture(t,f) {
   const state={project:null,builds:[],comments:[],uploads:[],completions:[],keys:[],share:null};
   const view=()=>({...state.project,share:state.share?{active:true,createdAt:now()}:{active:false,createdAt:null},
@@ -89,7 +88,6 @@ test('cloud push, pull and share keep comments and local markers in step',{timeo
   const directory=join(f.root,'review');
   await f.run('new',directory);
   const run=(...args)=>f.run(...args,'--project',directory);
-  // The first session writes document.json; start it before the first push, as Studio would.
   await run('marker','list');
 
   assert.equal((await run('cloud','status')).status,'not_linked');

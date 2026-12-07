@@ -10,7 +10,6 @@ export function audioParameterNumber(read: ValueReader, field: string | undefine
   return value;
 }
 
-/** Clip gain shared by PCM rendering and timeline peaks. Monitor gain is separate. */
 export function createAudioGainReader(binding: AudioBinding, read: ValueReader, window: AudioFadeWindow) {
   return (clock: InstanceClock) => {
     if (binding.muted && read(binding.muted, clock.time) === true) return 0;

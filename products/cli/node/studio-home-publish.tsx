@@ -193,7 +193,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       checking=true;
       void request<Draft>('publish/status',{id:draft.id,revision:draft.revision,accountId:scope.accountId,credentialId:scope.credentialId},controller.signal)
         .then(item=>{if(!controller.signal.aborted&&!busy.current&&scopeNow().generation===scope.generation)updateDraft(item);})
-        .catch(()=>{/* Keep the visible state and allow explicit refresh. */}).finally(()=>{checking=false;});
+        .catch(()=>{}).finally(()=>{checking=false;});
     };
     window.addEventListener('focus',refresh);
     document.addEventListener('visibilitychange',refresh);
@@ -241,7 +241,6 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         });
         if (valid()) updateDraft(result);
       } catch(cause) {
-        // A dropped reply may follow a committed submission. Reconcile local durable state.
         if(valid()) {
           const saved=await request<Draft>('publish/get',{id:draft.id}).catch(()=>undefined);
           if(saved&&valid())updateDraft(saved);
@@ -265,8 +264,6 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       }
     });
   };
-  // Saving details runs in place: the form stays editable and the heading tag reports progress,
-  // so autosave never shifts the page or interrupts typing.
   const saveMetadata = () => {
     if (!draft || !metadata || busy.current) return;
     const id = currentId.current, sent = metadata;
@@ -274,7 +271,6 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     busy.current = true;setSavingMetadata(true);setError('');
     void request<Draft>('publish/metadata',{id:draft.id,revision:draft.revision,metadata:sent}).then(item => {
       if (!valid()) return;
-      // Keep edits typed while the request was in flight; they are saved on the next round.
       const next = latestMetadata.current===sent ? item.metadata : latestMetadata.current ?? item.metadata;
       updateDraft(item);setMetadata(next);writeStored(draftMetadata(item.id),{revision:item.revision,metadata:next});
     },cause => {if (valid()) setError(localizedError(cause,copy));})

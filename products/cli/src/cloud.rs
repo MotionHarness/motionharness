@@ -1,7 +1,3 @@
-//! Private cloud projects. `push` builds the runtime locally, uploads the source
-//! and runtime archive for server validation, `share` manages the review link,
-//! and `pull` turns open review comments into local user markers through the same
-//! kernel route as `mh marker edit`.
 use crate::host::{archive, cli::project_request, files};
 use crate::hub::{self, Hub};
 use anyhow::{ensure, Context, Result};
@@ -22,14 +18,11 @@ const BUILD_WAIT: Duration = Duration::from_secs(15 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_POLL_FAILURES: u32 = 10;
 const NOTE_CHARS: usize = 500;
-/// The server caps the whole completion request at 64 KiB.
 const NOTES_BUDGET: usize = 60 * 1024;
 const MAX_NOTES: usize = 1000;
-/// Local marker writes accept 96 MiB; larger screenshot sets are split.
 const UPLOAD_BATCH_BYTES: usize = 48 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES: usize = 10 * 1024 * 1024;
 
-/// `.mh/cloud.json`. `.mh/` is never packed, so the link stays on this machine.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Link {
@@ -40,7 +33,6 @@ struct Link {
     last_build_number: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_source_sha256: Option<String>,
-    /// Idempotency keys survive a lost response or an interrupted process.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     create_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,8 +159,6 @@ struct Packed {
     bytes: u64,
     sha256: String,
 }
-/// Uses the publication form: markers and the revision counter are excluded,
-/// so the digest changes only with the content a viewer can see.
 fn pack(root: &Path) -> Result<Packed> {
     let directory = root.join(".tmp");
     fs::create_dir_all(&directory)?;
@@ -179,7 +169,6 @@ fn pack(root: &Path) -> Result<Packed> {
     Ok(Packed { file: temporary.into_temp_path(), bytes, sha256 })
 }
 
-/// Server title rules: trimmed, no control characters, at most 160 UTF-16 units.
 fn title(root: &Path, document: &Value) -> String {
     let candidate = document["title"].as_str().map(str::to_owned)
         .or_else(|| root.file_name().map(|name| name.to_string_lossy().into_owned()))
@@ -201,8 +190,6 @@ fn truncate(text: &str, limit: usize) -> String {
     result.push('…');
     result
 }
-/// Handling notes for the comments this push closes: the completion summary,
-/// else the progress note.
 fn notes(markers: &Value) -> BTreeMap<String, String> {
     let mut items = markers.as_object().into_iter().flatten().filter_map(|(_, marker)| {
         let id = marker["cloud"]["commentId"].as_str().filter(|id| valid_comment_id(id))?;
@@ -235,9 +222,6 @@ struct Project<'a> {
     project_type: &'a str,
     site: &'a Url,
 }
-
-/// Builds the upload archive of a packed source; unit tests substitute one
-/// that skips the local runtime build.
 
 fn local_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
     let artifacts = tempfile::tempdir()?;
@@ -299,8 +283,6 @@ fn clear_stale_link(root: &Path) {
     let _ = fs::remove_file(root.join(".mh/cloud.json"));
 }
 
-/// Creates the project on first use, builds the runtime locally, uploads the
-/// source and runtime archive, then waits for server-side validation and storage.
 fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, build_archive: impl FnOnce(&Path) -> Result<tempfile::NamedTempFile>) -> Result<Value> {
     if link.project_id.is_none() {
         let key = link.create_key.get_or_insert_with(|| uuid::Uuid::new_v4().to_string()).clone();
@@ -390,7 +372,6 @@ fn cloud_marker_ids(markers: &Value) -> Vec<String> {
         .map(|(id, _)| id.clone()).collect()
 }
 
-/// Marker writes go through the session route used by `mh marker edit`.
 fn write_markers(session: &Value, state: &Value, route: &str, mut input: Value) -> Result<Value> {
     input["origin"] = json!("agent");
     input["expectedRevision"] = state["document"]["revision"].clone();
@@ -398,7 +379,6 @@ fn write_markers(session: &Value, state: &Value, route: &str, mut input: Value) 
     project_request(session, route, Some(input))
 }
 
-/// The comments are closed in the cloud now, so their hook reminders must stop.
 fn clear_cloud_markers(root: &Path) -> Value {
     if cloud_marker_ids(&read_document(root).map(|document| document["timeMarkers"].clone()).unwrap_or_default()).is_empty() {
         return json!({"removed":0});
@@ -512,7 +492,6 @@ fn push(root: &Path, matches: &ArgMatches) -> Result<()> {
 fn field<'a>(value: &'a Value, name: &str) -> &'a Value {
     value.get(name).unwrap_or(&Value::Null)
 }
-/// JSON equality where 1 and 1.0 match, as saved documents normalize numbers.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
@@ -522,8 +501,6 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// The marker fields a comment defines. Targets that no longer exist locally are
-/// dropped, since the kernel rejects them; the anchor still locates the comment.
 fn comment_marker(comment: &Value, instances: Option<&Map<String, Value>>) -> Result<Value> {
     let id = comment["id"].as_str().filter(|id| valid_comment_id(id)).context("invalid comment ID")?;
     let build = comment["buildNumber"].as_u64().filter(|number| *number >= 1).context("invalid build number")?;
@@ -584,9 +561,6 @@ impl Plan {
     fn is_empty(&self) -> bool { self.upserts.is_empty() && self.removals.is_empty() }
 }
 
-/// Idempotent by `cloud.commentId`: add new comments, update changed ones (the
-/// kernel then issues a new request version, so hooks deliver them again) and
-/// remove markers whose comment is no longer open.
 fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> Plan {
     let mut plan = Plan::default();
     let markers = document["timeMarkers"].as_object();
@@ -604,7 +578,6 @@ fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> 
         let mut desired = match comment_marker(comment, instances) {
             Ok(marker) => marker,
             Err(error) => {
-                // An invalid record is reported, and an existing marker for it is kept.
                 open.insert(comment_id.clone());
                 plan.skipped.push(json!({"commentId":comment["id"],"error":format!("{error:#}")}));
                 continue;
@@ -656,8 +629,6 @@ fn plan(document: &Value, comments: &[Value], shots: &HashMap<String, Shot>) -> 
     plan
 }
 
-/// Local frames for the comments, through the `mh preview --time` capture path.
-/// A failure stops capturing but never fails the pull.
 fn capture(session: &Value, wanted: &[Wanted]) -> (HashMap<String, Shot>, Value) {
     let mut shots = HashMap::new();
     let mut report = json!({"captured":0,"failed":0,"skipped":0});
@@ -706,8 +677,6 @@ fn capture(session: &Value, wanted: &[Wanted]) -> (HashMap<String, Shot>, Value)
     (shots, report)
 }
 
-/// Separate `markers` requests, since Standard sessions reject `batch`. Each is
-/// idempotent, so an interrupted pull is completed by running it again.
 fn apply(session: &Value, state: &Value, plan: &Plan, shots: &HashMap<String, Shot>) -> Result<Value> {
     let mut chunks: Vec<(Vec<Value>, Vec<Value>)> = Vec::new();
     let mut size = 0;
@@ -726,8 +695,6 @@ fn apply(session: &Value, state: &Value, plan: &Plan, shots: &HashMap<String, Sh
         chunk.1.extend(upload);
     }
     let mut state = state.clone();
-    // Apply upserts before removals so an interrupted upload cannot leave
-    // closed comments deleted while open comments are only partially applied.
     for (markers, uploads) in &chunks {
         let mut input = json!({"operation":"upsert","markers":markers});
         if !uploads.is_empty() { input["attachmentUploads"] = json!(uploads); }
@@ -788,7 +755,6 @@ pub(crate) fn studio_pull(root: &Path) -> Result<Value> {
         let state = project_request(&session, "state", None)?;
         let initial = plan(&state["document"], &comments, &HashMap::new());
         let (shots, screenshots) = capture(&session, &initial.wanted);
-        // Capturing can prepare a new build, so plan against the latest state.
         let state = project_request(&session, "state", None)?;
         let result = plan(&state["document"], &comments, &shots);
         let written = if result.is_empty() { state } else { apply(&session, &state, &result, &shots)? };
@@ -1091,7 +1057,6 @@ mod tests {
         let (bytes, sha256) = hub::source(&path).unwrap();
         Packed { file: tempfile::TempPath::from_path(path), bytes, sha256 }
     }
-    /// Uploads the source bytes as the archive, so upload sizes equal the source size.
     fn source_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
         let mut archive = tempfile::NamedTempFile::new()?;
         std::io::copy(&mut fs::File::open(source)?, archive.as_file_mut())?;
@@ -1131,7 +1096,6 @@ mod tests {
         assert_eq!(marker, json!({"timeSpace":"project","start":1.5,"end":2.0,"anchor":{"x":10,"y":20,"width":30,"height":40},
             "sketch":null,"target":{"kind":"instance","instanceId":"title-1"},"label":"Alice","notes":"Bigger logo","origin":"user","onResolve":"keep",
             "cloud":{"commentId":"c-1","buildNumber":3},"color":"#ff0000"}));
-        // A layer deleted locally no longer anchors the comment; Standard has no layers.
         assert!(comment_marker(&full, None).unwrap()["target"].is_null());
         let mut anonymous = comment("c-2", 8, json!({"timeSpace":"project","start":0,"notes":"x"}));
         anonymous["author"]["name"] = json!("  ");
@@ -1153,7 +1117,6 @@ mod tests {
         assert_eq!(new["id"], "c-1");
         assert!(new.get("end").is_none() && new.get("anchor").is_none() && new.get("screenshot").is_none());
 
-        // Saved markers carry kernel fields and normalized numbers.
         let saved = |marker: &Value, extra: Value| {
             let mut marker = marker.clone();
             for name in ["end", "anchor", "target"] { if marker[name].is_null() { marker.as_object_mut().unwrap().shift_remove(name); } }
@@ -1193,7 +1156,6 @@ mod tests {
 
         let closed_all = plan(&document, &[], &HashMap::new());
         assert_eq!(closed_all.removals, vec!["c-1".to_owned(), "c-2".to_owned()]);
-        // A new comment never reuses another marker's ID.
         let collision = plan(&json!({"timeMarkers":{"c-9":{"id":"c-9","label":"Mine","timeSpace":"project","start":0}}}), &[comment("c-9", 9, json!({"start":0,"notes":"x"}))], &HashMap::new());
         assert_ne!(collision.upserts[0].0["id"], "c-9");
     }
@@ -1238,7 +1200,6 @@ mod tests {
         assert_eq!(api.routes(), vec!["GET projects/R9ipT3mn"]);
         assert!(api.uploads.borrow().is_empty());
 
-        // Another machine pushed since: upload again.
         let newer = Mock::new(|method, path, _, count| Ok(match (method, path) {
             ("GET", "projects/R9ipT3mn") => json!({"currentBuild":{"number":5,"state":"succeeded"}}),
             ("POST", "projects/R9ipT3mn/builds") => json!({"build":build("processing", 6),"upload":null}),

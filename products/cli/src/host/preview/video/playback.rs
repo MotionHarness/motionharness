@@ -1,4 +1,3 @@
-//! Optional real-time file playback, separate from the user's Studio and audio output.
 use crate::host::browser::{self, Chrome};
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
@@ -16,8 +15,6 @@ pub(super) async fn check(file: &Path, duration: f64, project: &Path, cancel: &C
     let document = scratch.path().join("playback.html");
     tokio::fs::write(&document, html).await?;
     let url = url::Url::from_file_path(document).map_err(|_| anyhow::anyhow!("Cannot represent playback page as a local URL"))?;
-    // Chrome's ordinary capture configuration suppresses physical audio output.
-    // No autoplay-policy override and no connection to any existing user browser.
     let chrome = Chrome::launch(scratch.path(), cancel).await?;
     let work = async {
         let page = chrome.browser.new_page(url.as_str()).await?;

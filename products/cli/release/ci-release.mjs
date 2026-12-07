@@ -90,7 +90,6 @@ async function githubJson(path) {
   return JSON.parse(stdout);
 }
 
-/** Resolve a successful candidate and pin its uploaded artifacts in platform order. */
 export async function releaseCandidate({ tag, commit, repo, runId, attempt, artifactIds }, read = githubJson) {
   const version = tagVersion(tag);
   assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
@@ -115,7 +114,6 @@ export async function releaseCandidate({ tag, commit, repo, runId, attempt, arti
   const audit = jobs.find(job => job.name === 'audit-candidate' && job.conclusion === 'success');
   assert(audit && Number.isFinite(Date.parse(audit.started_at)), 'The release candidate must pass the package audit');
   const ids = platformIds.map((platform, index) => {
-    // An artifact uploaded by a later attempt did not pass this audit.
     const matches = artifacts.filter(item => item.name === platform && item.workflow_run?.head_sha === commit &&
       Date.parse(item.created_at) <= Date.parse(audit.started_at));
     const item = matches[0];
@@ -141,7 +139,6 @@ async function verifyTaggedCandidate(tag) {
   console.log(`Verified release candidate ${candidate.runId}/${candidate.attempt} for ${tag}`);
 }
 
-/** Read the actual npm payload without extracting paths into the checkout. */
 export async function inspectArchive(path) {
   const bytes = await readFile(path), tar = gunzipSync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
   const text = (header, offset, length) => header.subarray(offset, offset + length).toString().split('\0')[0];
@@ -181,8 +178,6 @@ export async function buildArtifacts(tag, output) {
   await mkdir(dirname(output), { recursive: true }); await mkdir(output);
   const native = join(output, 'native');
   await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), '--out', native], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
-  // Always assemble the complete entry locally. Registry filtering belongs to
-  // the final Linux job, after all platforms have finished their builds.
   const { packNpmRelease } = await import('./npm-pack.mjs');
   const packed = await packNpmRelease(native);
   const packages = [];
@@ -211,7 +206,6 @@ export async function buildArtifacts(tag, output) {
   console.log(`Prepared ${platform}: ${packages.map(item => item.name).join(', ')}`);
 }
 
-/** The optional component stays self-contained, with all three universal native entries. */
 export function validateBridgePackage({ manifest, files }, version) {
   assert.equal(manifest.name, bridgePackageName); assert.equal(manifest.version, version);
   assert.deepEqual(manifest.os, ['darwin']); assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
@@ -224,7 +218,6 @@ export function validateBridgePackage({ manifest, files }, version) {
   const record = JSON.parse(files.get('bridge-manifest.json').bytes);
   assert.equal(record.schemaVersion, 1); assert.equal(record.protocol, 1);
   assert.equal(record.name, bridgePackageName); assert.equal(record.version, version); assert.equal(record.cliVersion, version);
-  // A component accepts a range of CLIs so routine updates keep it; the range must hold its own CLI.
   assert.deepEqual(Object.keys(record.cliRange ?? {}).sort(), ['maxExclusive', 'minInclusive'], 'Bridge must declare cliRange');
   assert(compareVersions(record.cliRange.minInclusive, version) <= 0 && compareVersions(version, record.cliRange.maxExclusive) < 0, 'Bridge cliRange must include its own CLI version');
   assert.equal(new Set(record.files.map(file => file.path)).size, record.files.length, 'Duplicate bridge resources');
@@ -362,7 +355,6 @@ export async function planPublication(artifacts, { registryUrl = registry, fetch
   return { ...artifacts, packages };
 }
 
-/** Metadata may appear before the install URL serves the archive. */
 export async function verifyRegistryTarball(item, dist, request) {
   assert.equal(typeof dist?.tarball, 'string', `Missing registry tarball: ${item.name}`);
   const response = await request(new URL(dist.tarball));
@@ -408,20 +400,12 @@ async function waitForDownloads(items, { registryUrl, fetcher, availabilityTimeo
 
 export const publicationStages = ['all', 'prerequisites', 'entry'];
 
-// npm can attest provenance only for public source repositories; a private
-// repository still publishes through the trusted publisher without it.
 export function provenanceArgument(env = process.env) {
   const visibility = env.MH_RELEASE_REPOSITORY_VISIBILITY;
   assert(['public', 'private', 'internal'].includes(visibility), 'MH_RELEASE_REPOSITORY_VISIBILITY must name the source repository visibility');
   return visibility === 'public' ? '--provenance' : '--provenance=false';
 }
 
-/**
- * Publish prerequisites in parallel and keep the CLI entry back until they can be installed.
- * `prerequisites` submits one platform's non-entry packages after all candidate builds pass.
- * `entry` waits for each prerequisite download to match the audited integrity,
- * then publishes the CLI entry.
- */
 export async function publishPackages(plan, output, { stage = 'all', env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
   run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
   assert(publicationStages.includes(stage), 'Invalid publication stage');
@@ -452,7 +436,6 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
     await readFile(npmCli);
   }
   const provenance = publishable.some(item => item.status === 'pending') ? provenanceArgument(env) : undefined;
-  // Recheck every tarball before starting even the first irreversible publish.
   await Promise.all(plan.packages.map(async item => {
     const bytes = await readFile(item.path);
     assert.equal(digest(bytes), item.sha256, `Artifact changed before publication: ${item.name}`);
@@ -493,8 +476,6 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
   };
   let first, entryResult;
   if (stage === 'entry') {
-    // Platform jobs published these; registry metadata may still lag, so only
-    // a verified download proves a pending item was published.
     first = prerequisites.map(item => item.status === 'already-published' ? { name: item.name, status: item.status }
       : { name: item.name, status: 'failed', error: 'Not yet verified as downloadable' });
   } else first = await Promise.all(prerequisites.map(publishResult));
@@ -522,7 +503,6 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
 
 const noticeFilenames = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'];
 
-/** Assemble and re-audit standalone CLI archives, the macOS DaVinci bridge package, and SHA256SUMS.txt. */
 export async function prepareGithubReleaseAssets(artifactsDirectory, output, { tag, commit }) {
   const version = tagVersion(tag);
   const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit });
@@ -640,7 +620,6 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
   return { ...manifest, assets };
 }
 
-/** Create or complete the GitHub Release and verify every uploaded asset's size and SHA-256 digest. */
 export async function publishGithubRelease(prepared, { run = command, env = process.env, timeoutMs = 15 * 60 * 1000, log = console.log } = {}) {
   assert.equal(prepared.format, 'mh-github-release-assets');
   assert.equal(prepared.formatVersion, 1);
@@ -651,7 +630,6 @@ export async function publishGithubRelease(prepared, { run = command, env = proc
   assert(token, 'GitHub Release publication requires GH_TOKEN');
   const redact = value => String(value ?? '').replaceAll(token, '[REDACTED]');
 
-  // Re-verify every assembled file right before uploading.
   await Promise.all(prepared.assets.map(async item => {
     const bytes = await readFile(item.path);
     assert.equal(bytes.length, item.bytes, `GitHub Release asset changed before upload: ${item.filename}`);
@@ -765,7 +743,6 @@ export async function publishGithubRelease(prepared, { run = command, env = proc
   };
 }
 
-/** Verify the downloaded artifacts, record the registry plan, then publish one stage. */
 async function verifyAndPublish(tag, artifactsDirectory, output, { platform, stage }) {
   await checkVersion(tag);
   const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit: head(), ...(platform ? { platforms: [platform] } : {}) });

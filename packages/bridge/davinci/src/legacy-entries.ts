@@ -36,7 +36,6 @@ function render(template: string, literals: Record<string, string>) {
     return luaString(literals[key]!);
   });
 }
-/** Recognize only the exact legacy generator, not a marker/comment prefix. */
 export function recognizeLegacyLauncher(template: string, bytes: Buffer): Record<string, string> {
   const keys: string[] = [];
   const literal = String.raw`"(?:[^"\\\x00-\x1f\x7f]|\\(?:["\\]|[0-9]{3}))*"`;
@@ -69,7 +68,6 @@ async function registeredFiles(configRoot: string, manifest: NativeManifest, all
   assert((allowMissing && !current) || sameNativeFile(current, record.after), 'INSTALL_CONFLICT', '用户修改或移除了旧入口转发器，原文件和备份已保留。', { path: record.path });
   return { record, backup, current };
 }
-/** Only an explicit previous retirement is eligible for ordinary repair. */
 export async function prepareRegisteredForwarder(options: NativeInstallOptions, manifest: NativeManifest, helper: string | undefined, nativeConfig: string) {
   const existing = await registeredFiles(options.configRoot, manifest, true);
   if (!existing) return undefined;
@@ -78,7 +76,6 @@ export async function prepareRegisteredForwarder(options: NativeInstallOptions, 
   const after = { sha256: sha256(bytes), mode: existing.record.after.mode };
   return { record: { ...existing.record, after }, file: { path: existing.record.path, bytes, mode: after.mode } };
 }
-/** Restore before removing the helper; a modified forwarder blocks uninstall. */
 export async function restoreRegisteredForwarder(configRoot: string) {
   const before = await readNativeFile(manifestPath(configRoot));
   if (!before) return { restored: false };
@@ -123,8 +120,6 @@ async function forwardingPlan(options: RetireOptions, request: z.infer<typeof le
   assert(migration.origin.legacyRoot === oldRoot, 'VERSION_CONFLICT', '旧入口的迁移登记与所选旧目录不符。');
   assert(!existing || existing.record.workspaceKey === workspaceKey && existing.record.legacyRoot === oldRoot && existing.record.migrationReceipt === migration.key,
     'INSTALL_CONFLICT', '已登记的旧入口迁移身份发生变化，未改向。');
-  // nativeConfig is written by normal installation; never infer it from the
-  // default workspace or configRoot, because macOS can place it elsewhere.
   assert(typeof manifest.nativeConfig === 'string' && isAbsolute(manifest.nativeConfig), 'INSTALL_CONFLICT', '原生配置位置尚未登记，请先修复组件。');
   const helper = manifest.statusExecutable ?? join(options.configRoot, 'bin/HotionHarnessStatus');
   assert(typeof helper === 'string' && isAbsolute(helper), 'INSTALL_CONFLICT', '状态窗口位置尚未登记，请先修复组件。');
@@ -188,7 +183,6 @@ function view(plan: ForwardPlan, applied: boolean, reused = false) {
     fingerprint:plan.fingerprint,workspace:plan.workspace,legacyWorkspace:plan.oldRoot,launcher:plan.launcher,backup:plan.backup,
     migrationReceipt:plan.migrationReceipt,projectsPreserved:true,legacyWorkspacePreserved:true,mcpRetired:false };
 }
-/** apply is called only under the main CLI's exclusive installation lease. */
 export async function retireLegacyEntries(options: RetireOptions, input: unknown) {
   const request=legacyRetireEntriesSchema.parse(input);
   if (request.apply) await finishNativeInstall(options.configRoot);

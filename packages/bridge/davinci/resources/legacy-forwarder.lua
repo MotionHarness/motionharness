@@ -1,5 +1,3 @@
--- Motion Harness legacy entry forwarder v1
--- Explicit button callbacks only; image evaluation never executes this file.
 local helper, config, workspace = @@HELPER@@, @@CONFIG@@, @@WORKSPACE@@
 local function quote(value)
     return "'" .. tostring(value):gsub("'", "'\\''") .. "'"

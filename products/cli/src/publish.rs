@@ -1,4 +1,3 @@
-//! Durable publishing drafts shared by Studio and the Agent-facing CLI.
 use crate::{
     host::{archive, capabilities, files},
     hub::{self, Hub},
@@ -98,7 +97,6 @@ impl Draft {
         files::atomic_json(&self.base.join("draft.json"), &self.value)
     }
     fn project(&self) -> Result<PathBuf> {
-        // Existing drafts can still use their saved, edited project.
         if let Some(generation) = self.value["generation"].as_str() {
             valid_id(generation)?;
             return Ok(self.base.join("working").join(generation));
@@ -252,7 +250,6 @@ fn create_draft(parent: &Path, source: &Path, guided: bool, metadata: Option<Val
     Draft::open(parent.join(&id))?.receipt()
 }
 
-/// Match a server submission to its local draft without inspecting the source project.
 pub(crate) fn submitted_drafts(account: &str, server: &str) -> Result<BTreeMap<String, String>> {
     let mut drafts = BTreeMap::new();
     for entry in fs::read_dir(root()?)? {
@@ -474,8 +471,6 @@ pub(crate) fn finish_abandoning_preparation(input: &Value) -> Result<Value> {
     draft.receipt()
 }
 
-// The marker ID names its draft. The saved project and request version fence
-// completions from another project, an older request, or a duplicated marker.
 pub(crate) fn record_preparation_completion(work: &Path, previous_markers: &Value) -> Result<()> {
     let document = files::json(&work.join("document.json"))?;
     let Some(markers) = document["timeMarkers"].as_object() else {
@@ -605,7 +600,6 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
                         };
                 }
             }
-            // Classification: one purpose and up to three styles; the service checks the ids.
             if let Some(purpose) = metadata.get("purpose") {
                 ensure!(purpose.is_null() || purpose.as_str().is_some_and(|s| s.len() <= 64), "Invalid publication purpose");
                 draft.value["metadata"]["purpose"] = purpose.clone();
@@ -684,7 +678,6 @@ fn prepare_local_archive(
     if !runtime.join("manifest.json").is_file() || !runtime.join("files").is_dir() {
         hub::build_runtime(package, &runtime, None)?;
     }
-    // Render or reuse preview.mp4 before applying a custom cover so cover updates never re-render the clip.
     crate::hub_preview_video::ensure_preview_video(&runtime)?;
     if let Some(cover_path) = cover {
         hub::apply_cover_to_runtime(&runtime, cover_path)?;
@@ -720,7 +713,6 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
             let path = draft.value["frozen"]["path"].clone();
             let mut request = draft.value["metadata"].clone();
             request["license"] = json!(hub::submission_license(request["license"].as_str()));
-            // An unset classification is left out so the service sees what an older draft sent.
             if request["purpose"].is_null() {
                 request.as_object_mut().map(|fields| fields.remove("purpose"));
             }
@@ -792,7 +784,6 @@ fn submission(action: &str, input: &Value, mut draft: Draft) -> Result<Value> {
                             | "invalid_license"
                             | "invalid_attribution"
                             | "invalid_metadata"
-                            // The chosen template can no longer take versions; pick another target.
                             | "template_withdrawn"
                             | "template_not_found"
                             | "preview_video_required"
