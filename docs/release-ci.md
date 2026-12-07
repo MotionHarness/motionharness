@@ -33,9 +33,9 @@ flowchart TD
     PU --> V
     T["GitHub Actions OIDC<br/>npm Trusted Publisher"] -. 短期凭证 .-> PM
     T -. 短期凭证 .-> E
-    E --> GH["同一 tag 发布 GitHub Release"]
+    E --> GH["下载五平台产物并打包审计独立归档<br/>同一 tag 发布 GitHub Release 与 SHA256SUMS.txt"]
     E --> OK["等待入口可下载<br/>核验全部 npm latest"]
-    GH --> Done["核验 GitHub Release 已公开<br/>记录两个渠道的发布结果"]
+    GH --> Done["核验 GitHub Release 已公开且资产完整<br/>记录两个渠道的发布结果"]
     OK --> Done
     R --> FAIL["保留成功包<br/>报告失败包，续跑未完成包"]
 ```
@@ -113,9 +113,16 @@ node products/cli/release/maintainer-release.mjs wait v0.2.5
 
 `promote` 使用 `origin` 的 GitHub 仓库和当前提交，核对候选运行、审计结果及五份产物。校验后创建并推送 annotated tag。用有权限创建正式 tag 的维护者账号运行这个命令。候选失败时，可以在同一个 `release/0.2.5` 分支提交修复，重新启动候选构建，继续用 `0.2.5`。
 
-`prepare` 更新 SDK、CLI、桥接组件的 package.json、CLI Cargo.toml 和桥接运行时版本，调用 pnpm 与 Cargo 更新锁文件，再校验版本及 Git 差异。`wait` 通过 GitHub REST API 匹配 tag 与提交，等待 Actions 和 npm 扫描，逐个核对公开 npm 版本、`latest` 和下载包的 SHA‑512。它还按同一 tag 核对 GitHub Release 已正式发布，并记录链接与发布时间。默认每 30 秒检查一次，最多等待 180 分钟，只打印状态变化和最终汇总。读取私有仓库使用已有 GitHub CLI 登录或具备 Actions 与 Contents 读取权限的 `GH_TOKEN`。npm 发布通过 CI OIDC 授权。核验结果保存在 `.tmp/mh-release/v<version>/result.json`，两个渠道都通过时退出 0。可用 `--run-id <id>` 等待指定的续跑，`--repo owner/repo` 指定仓库，`--timeout-minutes <n>` 调整超时。 [GitHub workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs) · [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
+`prepare` 更新 SDK、CLI、桥接组件的 package.json、CLI Cargo.toml 和桥接运行时版本，调用 pnpm 与 Cargo 更新锁文件，再校验版本及 Git 差异。候选审计任务 `audit-candidate` 除核对八个 npm 包与 registry 状态外，也会预演组装并复检全部 7 个 GitHub Release 发行资产，确保打 tag 前就能发现归档问题。`wait` 通过 GitHub REST API 匹配 tag 与提交，等待 Actions 和 npm 扫描，逐个核对公开 npm 版本、`latest` 和下载包的 SHA‑512。它同时读取 `github-release-assets` 产物清单，按同一 tag 核对 GitHub Release 已正式发布且全部 7 个发行资产均已上传、字节数与 SHA-256 摘要一致，并记录链接、发布时间与资产清单。默认每 30 秒检查一次，最多等待 180 分钟，只打印状态变化和最终汇总。读取私有仓库使用已有 GitHub CLI 登录或具备 Actions 与 Contents 读取权限的 `GH_TOKEN`。npm 发布通过 CI OIDC 授权。核验结果保存在 `.tmp/mh-release/v<version>/result.json`，两个渠道都通过时退出 0。可用 `--run-id <id>` 等待指定的续跑，`--repo owner/repo` 指定仓库，`--timeout-minutes <n>` 调整超时。 [GitHub workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs) · [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
 
-npm 入口发布任务成功后，`github-release` 使用同一 tag 创建正式 GitHub Release，并由 GitHub 生成说明。如果仅 Release 创建任务失败，续跑该任务会复用已发布的 npm 包。若对应 Release 仍是草稿，先核对该 tag 的构建和 npm 发布结果，再发布草稿。
+npm 入口发布任务成功后，`github-release` 下载五个平台的已审计构建产物，通过 `ci-release.mjs publish-github-release` 校验后生成并复检 7 个 GitHub Release 发行资产，随同一 tag 的正式 GitHub Release 一并上传（由 GitHub 生成说明），并将资产清单写入 `github-release-assets` Actions artifact：
+
+- 四个 Unix 平台免 npm 独立压缩包（内含 `MotionHarness` 可执行文件及许可/声明文件）：`motionharness-<version>-darwin-arm64.tar.gz`、`motionharness-<version>-darwin-x64.tar.gz`、`motionharness-<version>-linux-x64.tar.gz`、`motionharness-<version>-linux-arm64.tar.gz`
+- Windows 平台免 npm 独立压缩包（内含 `MotionHarness.exe` 及许可/声明文件）：`motionharness-<version>-win32-x64.zip`
+- macOS 通用可选达芬奇桥接包（与 npm 发布包逐字节一致，解压后可用于 `mh bridge davinci install --package`）：`motionharness-bridge-davinci-<version>.tgz`
+- 上述 6 个归档的校验文件：`SHA256SUMS.txt`
+
+如果 `github-release` 任务在上传中途失败，续跑该任务会复用已发布的 npm 包和已有构建产物：跳过已上传且字节数与 SHA-256 一致的资产，仅补传缺失或未完成的资产，并在原 Release 为草稿时将其转为正式发布；若已正式发布的 Release 中存在同名但内容冲突的资产，会直接拒绝覆盖并报错。
 
 正式 tag 的发布任务保留串行调度，运行中的发布会继续完成。GitHub concurrency 只保留一个待运行任务，因此应等当前版本完成再执行下个版本的 `promote`。
 

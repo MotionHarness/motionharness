@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Attach standalone CLI archives for all five platforms (`.tar.gz` for macOS and Linux, `.zip` for Windows), the macOS universal DaVinci Resolve bridge package (`.tgz`), and `SHA256SUMS.txt` to GitHub Releases, audited during candidate verification and verified by `maintainer-release.mjs wait`.
+
 ### Changed
 - Build and audit release candidates on all five platforms before creating the release tag. The tagged release reuses the verified packages for npm publication and then creates the GitHub Release.
 

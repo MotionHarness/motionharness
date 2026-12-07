@@ -4,9 +4,34 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { unzipSync } from 'fflate';
 import { parse } from 'yaml';
 import { writeTar } from './tar.mjs';
-import { bridgeNativeFiles, bridgePackageName, checkVersion, inspectArchive, npmVersion, packageNames, planPublication, provenanceArgument, publishPackages, repositoryUrl, tagVersion, validateBridgePackage, verifyArtifacts } from './ci-release.mjs';
+import {
+  bridgeNativeFiles,
+  bridgePackageName,
+  checkVersion,
+  checksumsAssetName,
+  githubReleaseAssetNames,
+  githubReleaseBridgeFilename,
+  githubReleaseStandaloneFilename,
+  inspectArchive,
+  inspectTarGzArchive,
+  inspectZipArchive,
+  npmVersion,
+  packageNames,
+  parseChecksumsFile,
+  planPublication,
+  prepareGithubReleaseAssets,
+  provenanceArgument,
+  publishGithubRelease,
+  publishPackages,
+  repositoryUrl,
+  tagVersion,
+  validateBridgePackage,
+  verifyArtifacts,
+} from './ci-release.mjs';
+import { writeTarGzEntries, writeZipEntries } from './github-release-assets.mjs';
 
 const version = '0.0.18', tag = `v${version}`, commit = 'a'.repeat(40), requestToken = 'mock-github-request-token';
 const entryName = '@motionharness/cli', prerequisiteNames = packageNames.filter(name => name !== entryName);
@@ -434,11 +459,22 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
   }]);
   assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-entry')));
   const githubRelease = workflow.jobs['github-release'];
-  assert.equal(githubRelease.needs, 'publish');
+  assert.deepEqual(githubRelease.needs, ['verify-candidate', 'publish']);
   assert.equal(githubRelease['runs-on'], 'ubuntu-24.04');
-  assert.equal(githubRelease.permissions.contents, 'write');
+  assert.equal(githubRelease['timeout-minutes'], 30);
+  assert.deepEqual(githubRelease.permissions, { contents: 'write', actions: 'read' });
   assert.equal(githubRelease.permissions['id-token'], undefined);
-  assert(githubRelease.steps.some(step => step.run?.includes('gh release create')));
+  assert.deepEqual(githubRelease.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with), [{
+    'github-token': '${{ github.token }}', 'run-id': '${{ needs.verify-candidate.outputs.run }}',
+    'artifact-ids': '${{ needs.verify-candidate.outputs.artifacts }}', path: '.tmp/release-artifacts',
+  }]);
+  const githubReleasePublishStep = githubRelease.steps.find(step => step.run?.includes('ci-release.mjs publish-github-release'));
+  assert(githubReleasePublishStep);
+  assert.equal(githubReleasePublishStep.env.GH_TOKEN, '${{ github.token }}');
+  const githubReleaseManifestUpload = githubRelease.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(githubReleaseManifestUpload.if, 'always()');
+  assert.equal(githubReleaseManifestUpload.with.name, 'github-release-assets');
+  assert.equal(githubReleaseManifestUpload.with.path, '.tmp/github-release/github-release-assets.json');
   const sdk = buildSteps.find(step => step.with?.repository === 'AcademySoftwareFoundation/openfx');
   assert.equal(sdk.if, "matrix.platform == 'darwin-arm64'");
   assert.match(sdk.with.ref, /^[a-f0-9]{40}$/); assert.equal(sdk.with['persist-credentials'], false);
@@ -458,3 +494,258 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
   const restore = buildSteps.findIndex(step => step.id === 'media_cache'), prepare = buildSteps.findIndex(step => step.uses === './.github/actions/prepare-native-build');
   assert(restore >= 0 && restore < prepare); assert.equal(buildSteps[prepare].with['media-tools'], "${{ steps.media_cache.outputs.cache-hit != 'true' }}");
 });
+
+test('prepareGithubReleaseAssets builds deterministic standalone archives, bridge tgz, and SHA256SUMS.txt', () => temporary(async root => {
+  const artifacts = await fixtures(root);
+  const first = await prepareGithubReleaseAssets(root, join(root, 'gh-1'), { tag, commit });
+  const second = await prepareGithubReleaseAssets(root, join(root, 'gh-2'), { tag, commit });
+  assert.deepEqual(first.assets.map(item => item.filename), githubReleaseAssetNames(version));
+  assert.deepEqual(await readdir(join(root, 'gh-1/assets')).then(list => list.sort()), githubReleaseAssetNames(version));
+  assert.deepEqual(
+    first.assets.map(({ filename, sha256, bytes }) => ({ filename, sha256, bytes })),
+    second.assets.map(({ filename, sha256, bytes }) => ({ filename, sha256, bytes })),
+  );
+  const savedManifest = JSON.parse(await readFile(join(root, 'gh-1/github-release-assets.json'), 'utf8'));
+  assert.equal(savedManifest.format, 'mh-github-release-assets');
+  assert.equal(savedManifest.formatVersion, 1);
+  assert.equal(savedManifest.tag, tag);
+  assert.equal(savedManifest.commit, commit);
+  assert(savedManifest.assets.every(item => !('path' in item)));
+
+  for (const platform of ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']) {
+    const filename = githubReleaseStandaloneFilename(platform, version);
+    const asset = first.assets.find(item => item.filename === filename);
+    assert.equal(asset.format, 'tar.gz');
+    const inspected = await inspectTarGzArchive(asset.path);
+    const stem = `motionharness-${version}-${platform}`;
+    assert.deepEqual([...inspected.directories], [`${stem}/`]);
+    assert.deepEqual([...inspected.entries.keys()].sort(), [`${stem}/LICENSE`, `${stem}/MotionHarness`]);
+    assert.equal(inspected.entries.get(`${stem}/MotionHarness`).mode & 0o111, 0o111);
+    assert.equal(hash(inspected.entries.get(`${stem}/MotionHarness`).bytes), asset.binarySha256);
+    assert(!inspected.entries.has(`${stem}/package.json`));
+  }
+
+  const winAsset = first.assets.find(item => item.filename === githubReleaseStandaloneFilename('win32-x64', version));
+  assert.equal(winAsset.format, 'zip');
+  const winInspected = await inspectZipArchive(winAsset.path);
+  const winStem = `motionharness-${version}-win32-x64`;
+  assert.deepEqual([...winInspected.directories], [`${winStem}/`]);
+  assert.deepEqual([...winInspected.entries.keys()].sort(), [`${winStem}/LICENSE`, `${winStem}/MotionHarness.exe`]);
+  assert.equal(hash(winInspected.entries.get(`${winStem}/MotionHarness.exe`).bytes), winAsset.binarySha256);
+  // Cross-check the pure-Node ZIP writer against an independent ZIP parser.
+  const externalZip = unzipSync(new Uint8Array(await readFile(winAsset.path)));
+  assert.equal(hash(externalZip[`${winStem}/MotionHarness.exe`]), winAsset.binarySha256);
+  assert.equal(Buffer.from(externalZip[`${winStem}/LICENSE`]).toString('utf8'), 'MotionHarness\nAll rights reserved.\n');
+
+  const bridgeAsset = first.assets.find(item => item.filename === githubReleaseBridgeFilename(version));
+  const npmBridge = artifacts.packages.find(item => item.name === bridgePackageName);
+  assert.equal(bridgeAsset.sha256, npmBridge.sha256);
+  assert.deepEqual(await readFile(bridgeAsset.path), await readFile(npmBridge.path));
+
+  const sumsAsset = first.assets.find(item => item.filename === checksumsAssetName);
+  const sums = parseChecksumsFile(await readFile(sumsAsset.path, 'utf8'));
+  const archiveAssets = first.assets.filter(item => item.filename !== checksumsAssetName);
+  assert.deepEqual([...sums.keys()].sort(), archiveAssets.map(item => item.filename).sort());
+  for (const item of archiveAssets) assert.equal(sums.get(item.filename), item.sha256);
+}));
+
+test('standalone archive and checksum inspectors reject corruption, traversal, symlinks and malformed lines', () => temporary(async root => {
+  const zipPath = join(root, 'valid.zip');
+  await writeZipEntries([
+    { path: 'pkg/', directory: true, mode: 0o755 },
+    { path: 'pkg/hello.txt', bytes: Buffer.from('hello motionharness\n'), mode: 0o644 },
+  ], zipPath);
+  const validZipBytes = await readFile(zipPath);
+
+  const corruptZip = join(root, 'corrupt.zip');
+  const mutated = Buffer.from(validZipBytes);
+  const localHeaderNameLen = mutated.readUInt16LE(26);
+  mutated[30 + localHeaderNameLen] ^= 0xff;
+  await writeFile(corruptZip, mutated);
+  await assert.rejects(inspectZipArchive(corruptZip));
+
+  const truncatedZip = join(root, 'truncated.zip');
+  await writeFile(truncatedZip, validZipBytes.subarray(0, validZipBytes.length - 5));
+  await assert.rejects(inspectZipArchive(truncatedZip));
+
+  const symlinkZip = join(root, 'symlink.zip');
+  const withSymlink = Buffer.from(validZipBytes);
+  const eocdOffset = withSymlink.length - 22;
+  const cdOffset = withSymlink.readUInt32LE(eocdOffset + 16);
+  // Flip the first central-directory entry's Unix file type to symlink (0o120000).
+  withSymlink.writeUInt32LE(((0o120777 << 16) >>> 0), cdOffset + 38);
+  await writeFile(symlinkZip, withSymlink);
+  await assert.rejects(inspectZipArchive(symlinkZip), /Symlinks are not allowed/);
+
+  await assert.rejects(writeZipEntries([{ path: '../escape.txt', bytes: Buffer.from('x') }], join(root, 'bad.zip')), /Unsafe archive path/);
+  await assert.rejects(writeTarGzEntries([{ path: '../escape.txt', bytes: Buffer.from('x') }], join(root, 'bad.tar.gz')), /Unsafe archive path/);
+
+  const tarPath = join(root, 'valid.tar.gz');
+  await writeTarGzEntries([{ path: 'pkg/hello.txt', bytes: Buffer.from('hello\n'), mode: 0o644 }], tarPath);
+  const badTar = join(root, 'bad-checksum.tar.gz');
+  const rawTar = Buffer.alloc(1536);
+  rawTar.write('pkg/hello.txt', 0, 100);
+  rawTar.write('0000644\0', 100, 8);
+  rawTar.write('00000000000\0', 124, 12);
+  rawTar.write('000000\0 ', 148, 8);
+  rawTar[156] = 48;
+  const { gzipSync } = await import('node:zlib');
+  await writeFile(badTar, gzipSync(rawTar));
+  await assert.rejects(inspectTarGzArchive(badTar), /Invalid tar header checksum/);
+
+  for (const invalid of ['', 'not-a-hash  file.tgz\n', `${'a'.repeat(64)}  file.tgz`, `${'a'.repeat(64)}  ../file.tgz\n`, `${'a'.repeat(64)}  a.tgz\n${'b'.repeat(64)}  a.tgz\n`]) {
+    assert.throws(() => parseChecksumsFile(invalid));
+  }
+}));
+
+test('publishGithubRelease creates, verifies, resumes drafts, backfills missing assets, and refuses published conflicts', () => temporary(async root => {
+  await fixtures(root);
+  const prepared = await prepareGithubReleaseAssets(root, join(root, 'gh'), { tag, commit });
+  const token = 'ghs_secret_release_token';
+  const summaryPath = join(root, 'summary.md');
+  const baseEnv = { ...process.env, GH_TOKEN: token, GITHUB_REPOSITORY: 'MotionHarness/motionharness', GITHUB_STEP_SUMMARY: summaryPath };
+  const releaseAssetFor = item => ({ name: item.filename, state: 'uploaded', size: item.bytes, digest: `sha256:${item.sha256}` });
+  const baseRelease = (overrides = {}) => ({
+    tagName: tag,
+    isDraft: false,
+    isPrerelease: false,
+    url: `https://github.com/MotionHarness/motionharness/releases/tag/${tag}`,
+    publishedAt: '2026-12-06T19:04:41Z',
+    assets: prepared.assets.map(releaseAssetFor),
+    ...overrides,
+  });
+
+  await assert.rejects(publishGithubRelease(prepared, { env: {}, run: async () => { throw new Error('should not run'); }, log: () => {} }), /GH_TOKEN/);
+
+  // 1. Fresh creation uploads all 7 assets and writes step summary.
+  const createCalls = [];
+  let state = undefined;
+  const created = await publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (program, args) => {
+      assert.equal(program, 'gh');
+      createCalls.push(args);
+      if (args[1] === 'view') {
+        if (!state) throw new Error('gh failed (1): release not found');
+        return { stdout: JSON.stringify(state), stderr: '' };
+      }
+      if (args[1] === 'create') {
+        assert(args.includes('--verify-tag'));
+        assert(args.includes('--generate-notes'));
+        assert(args.includes('--repo') && args.includes('MotionHarness/motionharness'));
+        for (const item of prepared.assets) assert(args.some(arg => arg.endsWith(`/${item.filename}`)));
+        state = baseRelease();
+        return { stdout: state.url, stderr: '' };
+      }
+      throw new Error(`Unexpected gh invocation: ${args.join(' ')}`);
+    },
+  });
+  assert.equal(created.created, true);
+  assert.equal(created.uploaded.length, prepared.assets.length);
+  assert.deepEqual(created.skipped, []);
+  assert.deepEqual(createCalls.map(args => args[1]), ['view', 'create', 'view']);
+  assert.match(await readFile(summaryPath, 'utf8'), new RegExp(`## GitHub Release ${tag}`));
+
+  // 2. Already-published complete release skips every asset.
+  const skipCalls = [];
+  const skipped = await publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (_program, args) => {
+      skipCalls.push(args[1]);
+      return { stdout: JSON.stringify(baseRelease()), stderr: '' };
+    },
+  });
+  assert.equal(skipped.created, false);
+  assert.deepEqual(skipped.uploaded, []);
+  assert.equal(skipped.skipped.length, prepared.assets.length);
+  assert.deepEqual(skipCalls, ['view', 'view']);
+
+  // 3. Draft release from an interrupted create uploads only missing/stale assets and publishes the draft.
+  const draftCalls = [];
+  let draftState = baseRelease({
+    isDraft: true,
+    publishedAt: '',
+    assets: [
+      releaseAssetFor(prepared.assets[0]),
+      { ...releaseAssetFor(prepared.assets[1]), digest: `sha256:${'0'.repeat(64)}` },
+    ],
+  });
+  const resumed = await publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (_program, args) => {
+      draftCalls.push(args);
+      if (args[1] === 'view') return { stdout: JSON.stringify(draftState), stderr: '' };
+      if (args[1] === 'upload') {
+        assert(args.includes('--clobber'));
+        assert(!args.some(arg => arg.endsWith(`/${prepared.assets[0].filename}`)));
+        assert(args.some(arg => arg.endsWith(`/${prepared.assets[1].filename}`)));
+        draftState = { ...draftState, assets: prepared.assets.map(releaseAssetFor) };
+        return { stdout: '', stderr: '' };
+      }
+      if (args[1] === 'edit') {
+        assert(args.includes('--draft=false'));
+        draftState = baseRelease();
+        return { stdout: '', stderr: '' };
+      }
+      throw new Error(`Unexpected gh invocation: ${args.join(' ')}`);
+    },
+  });
+  assert.equal(resumed.created, false);
+  assert.deepEqual(resumed.skipped, [prepared.assets[0].filename]);
+  assert.equal(resumed.uploaded.length, prepared.assets.length - 1);
+  assert.deepEqual(draftCalls.map(args => args[1]), ['view', 'upload', 'edit', 'view']);
+
+  // 4. Published release missing assets backfills without calling create or edit.
+  const backfillCalls = [];
+  let emptyPublished = baseRelease({ assets: [] });
+  const backfilled = await publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (_program, args) => {
+      backfillCalls.push(args[1]);
+      if (args[1] === 'view') return { stdout: JSON.stringify(emptyPublished), stderr: '' };
+      if (args[1] === 'upload') { emptyPublished = baseRelease(); return { stdout: '', stderr: '' }; }
+      throw new Error(`Unexpected gh invocation: ${args.join(' ')}`);
+    },
+  });
+  assert.equal(backfilled.uploaded.length, prepared.assets.length);
+  assert.deepEqual(backfillCalls, ['view', 'upload', 'view']);
+
+  // 5. Published release with conflicting asset digest refuses to overwrite.
+  let uploadCalled = false;
+  await assert.rejects(publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (_program, args) => {
+      if (args[1] === 'upload') uploadCalled = true;
+      return { stdout: JSON.stringify(baseRelease({ assets: [{ ...releaseAssetFor(prepared.assets[0]), digest: `sha256:${'f'.repeat(64)}` }] })), stderr: '' };
+    },
+  }), /GitHub Release asset conflict/);
+  assert.equal(uploadCalled, false);
+
+  // 6. Non-404 gh error redacts token and does not fall back to create.
+  const apiError = await publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async (_program, args) => {
+      assert.equal(args[1], 'view');
+      throw new Error(`HTTP 500 with ${token}`);
+    },
+  }).catch(error => error);
+  assert(apiError instanceof Error);
+  assert(!apiError.message.includes(token));
+  assert(apiError.message.includes('[REDACTED]'));
+
+  // 7. Modified file on disk aborts before calling gh.
+  await writeFile(prepared.assets[0].path, 'tampered');
+  let calledAfterTamper = false;
+  await assert.rejects(publishGithubRelease(prepared, {
+    env: baseEnv,
+    log: () => {},
+    run: async () => { calledAfterTamper = true; return { stdout: '', stderr: '' }; },
+  }), /changed before upload/);
+  assert.equal(calledAfterTamper, false);
+}));

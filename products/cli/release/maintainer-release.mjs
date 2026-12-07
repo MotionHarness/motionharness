@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unzipSync } from 'fflate';
-import { checkVersion, packageNames, releaseCandidate, releaseCandidateTrailer, tagVersion, verifyRegistryTarball } from './ci-release.mjs';
+import { checkVersion, githubReleaseAssetNames, packageNames, releaseCandidate, releaseCandidateTrailer, tagVersion, verifyRegistryTarball } from './ci-release.mjs';
 import { command, cleanEnvironment } from './process.mjs';
 import { workspaceRoot } from '../../../scripts/published-package-versions.mjs';
 
@@ -88,6 +88,21 @@ function validatePublication(report, { tag, commit }) {
   return report;
 }
 
+function validateGithubReleaseAssets(manifest, { tag, commit }) {
+  assert.equal(manifest.format, 'mh-github-release-assets', 'Invalid GitHub Release asset manifest format');
+  assert.equal(manifest.formatVersion, 1, 'Invalid GitHub Release asset manifest version');
+  assert.equal(manifest.tag, tag, 'GitHub Release asset manifest tag differs');
+  assert.equal(manifest.version, tagVersion(tag), 'GitHub Release asset manifest version differs');
+  assert.equal(manifest.commit, commit, 'GitHub Release asset manifest commit differs');
+  assert(Array.isArray(manifest.assets), 'GitHub Release asset manifest must list assets');
+  assert.deepEqual(manifest.assets.map(item => item.filename).sort(), githubReleaseAssetNames(manifest.version), 'GitHub Release asset manifest must contain all release assets');
+  for (const item of manifest.assets) {
+    assert(/^[a-f0-9]{64}$/.test(item.sha256 ?? ''), `Missing CI asset SHA-256: ${item.filename}`);
+    assert(Number.isSafeInteger(item.bytes) && item.bytes > 0, `Invalid CI asset size: ${item.filename}`);
+  }
+  return manifest;
+}
+
 /** Own the complete wait, with compact progress and a single final local report. */
 export async function waitRelease({ tag, commit, repo, token, runId, output,
   timeoutMs = 180 * 60 * 1000, intervalMs = 30000, now = Date.now, sleep = delay,
@@ -127,7 +142,7 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
     log(JSON.stringify(report, null, 2));
     return report;
   };
-  let state, run, publication;
+  let state, run, publication, githubAssets;
   const progress = value => { if (value !== state) { state = value; log(value); } };
   try {
     while (now() < deadline) {
@@ -152,22 +167,33 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
     const jobs = await api(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
     report.jobs = jobs.jobs.map(item => ({ name: item.name, status: item.status, conclusion: item.conclusion }));
     const artifacts = await api(`actions/runs/${run.id}/artifacts?per_page=100`);
-    // Artifact IDs do not follow creation order across workflow attempts.
-    const artifact = artifacts.artifacts.filter(item => item.name === 'publication-results' && !item.expired)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (artifact) {
+    const latestArtifact = name => artifacts.artifacts.filter(item => item.name === name && !item.expired)
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))[0];
+    const readJsonArtifact = async (artifact, filename) => {
       const response = await request(new URL(`repos/${repo}/actions/artifacts/${artifact.id}/zip`, apiBase), true);
       const bytes = new Uint8Array(await response.arrayBuffer());
-      assert(bytes.length <= 5 * 1024 * 1024, 'Publication artifact is too large');
-      const contents = unzipSync(bytes, { filter: file => file.name === 'publication-report.json' && file.originalSize <= 1024 * 1024 });
-      assert(contents['publication-report.json'], 'Missing publication-report.json');
-      publication = validatePublication(JSON.parse(new TextDecoder().decode(contents['publication-report.json'])), { tag, commit });
+      assert(bytes.length <= 5 * 1024 * 1024, `Artifact ${artifact.name} is too large`);
+      const contents = unzipSync(bytes, { filter: file => file.name === filename && file.originalSize <= 1024 * 1024 });
+      assert(contents[filename], `Missing ${filename}`);
+      return JSON.parse(new TextDecoder().decode(contents[filename]));
+    };
+    // Artifact IDs do not follow creation order across workflow attempts.
+    const publicationArtifact = latestArtifact('publication-results');
+    if (publicationArtifact) {
+      publication = validatePublication(await readJsonArtifact(publicationArtifact, 'publication-report.json'), { tag, commit });
       await mkdir(output, { recursive: true });
       await writeFile(join(output, 'publication-report.json'), JSON.stringify(publication, null, 2) + '\n');
       report.packages = publication.packages.map(item => ({ ...item, registry: 'unchecked' }));
     }
+    const githubAssetsArtifact = latestArtifact('github-release-assets');
+    if (githubAssetsArtifact) {
+      githubAssets = validateGithubReleaseAssets(await readJsonArtifact(githubAssetsArtifact, 'github-release-assets.json'), { tag, commit });
+      await mkdir(output, { recursive: true });
+      await writeFile(join(output, 'github-release-assets.json'), JSON.stringify(githubAssets, null, 2) + '\n');
+    }
     if (run.conclusion !== 'success') { report.status = 'ci-failed'; return await finish(); }
     assert(publication?.passed, 'Successful run has no complete publication report');
+    assert(githubAssets, 'Successful run has no complete GitHub Release asset manifest');
     let npmReady = false;
     const reportGithubRelease = async () => {
       const url = new URL(`repos/${repo}/releases/tags/${tag}`, apiBase);
@@ -180,7 +206,32 @@ export async function waitRelease({ tag, commit, repo, token, runId, output,
       assert.equal(release.prerelease, false, 'Expected a stable GitHub Release');
       assert(typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)), 'GitHub Release has no publication date');
       assert(typeof release.html_url === 'string' && release.html_url.length > 0, 'GitHub Release has no URL');
-      return { status: 'verified', tag, url: release.html_url, publishedAt: release.published_at };
+      assert(Array.isArray(release.assets), 'GitHub Release response must include an assets array');
+      const byName = new Map();
+      for (const asset of release.assets) {
+        assert(!byName.has(asset.name), `Duplicate GitHub Release asset: ${asset.name}`);
+        byName.set(asset.name, asset);
+      }
+      const pending = [];
+      for (const expected of githubAssets.assets) {
+        const actual = byName.get(expected.filename);
+        if (!actual || actual.state !== 'uploaded') {
+          pending.push(expected.filename);
+          continue;
+        }
+        assert.equal(actual.size, expected.bytes, `GitHub Release asset size differs: ${expected.filename}`);
+        assert.equal(actual.digest, `sha256:${expected.sha256}`, `GitHub Release asset digest differs: ${expected.filename}`);
+      }
+      if (pending.length) {
+        return { status: 'awaiting-assets', tag, url: release.html_url, publishedAt: release.published_at, pending };
+      }
+      return {
+        status: 'verified',
+        tag,
+        url: release.html_url,
+        publishedAt: release.published_at,
+        assets: githubAssets.assets.map(item => ({ filename: item.filename, bytes: item.bytes, sha256: item.sha256 })),
+      };
     };
     while (now() < deadline) {
       const states = npmReady ? report.packages : await Promise.all(publication.packages.map(async item => {
