@@ -49,6 +49,78 @@ export async function checkVersion(tag, root = workspaceRoot) {
   return version;
 }
 
+const releaseWorkflow = '.github/workflows/release.yml';
+const positiveId = /^[1-9]\d*$/;
+
+export function releaseCandidateTrailer({ runId, attempt, artifactIds }) {
+  return `${runId}/${attempt} ${artifactIds.join(',')}`;
+}
+
+export function parseReleaseCandidateTrailer(value) {
+  const fields = /^([1-9]\d*)\/([1-9]\d*) ([1-9]\d*(?:,[1-9]\d*)*)$/.exec(value);
+  assert(fields, 'The tag must name a verified release candidate. Use maintainer-release.mjs promote.');
+  const [, runId, attempt, ids] = fields;
+  const artifactIds = ids.split(',');
+  assert(artifactIds.length === platformIds.length && new Set(artifactIds).size === platformIds.length, 'The tag must pin one artifact per release platform');
+  return { runId, attempt, artifactIds };
+}
+
+async function githubJson(path) {
+  const { stdout } = await command('gh', ['api', '--hostname', 'github.com', path], { capture: true, timeoutMs: 30000 });
+  return JSON.parse(stdout);
+}
+
+/** Resolve a successful candidate and pin its uploaded artifacts in platform order. */
+export async function releaseCandidate({ tag, commit, repo, runId, attempt, artifactIds }, read = githubJson) {
+  const version = tagVersion(tag);
+  assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
+  assert.match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'Expected owner/repo');
+  assert.match(runId, positiveId, 'Expected a release candidate run ID');
+  if (attempt !== undefined) assert.match(attempt, positiveId, 'Expected a candidate run attempt');
+  const path = `repos/${repo}/actions/runs/${runId}`;
+  const run = await read(attempt ? `${path}/attempts/${attempt}` : path);
+  const selectedAttempt = String(run.run_attempt);
+  assert.equal(String(run.id), runId, 'Candidate run ID differs');
+  assert(positiveId.test(selectedAttempt) && (!attempt || selectedAttempt === attempt), 'Candidate attempt differs');
+  assert.equal(run.path?.split('@')[0], releaseWorkflow, 'Candidate workflow differs');
+  assert.equal(run.event, 'workflow_dispatch', 'Expected a release candidate run');
+  assert.equal(run.head_repository?.full_name?.toLowerCase(), repo.toLowerCase(), 'Candidate source repository differs');
+  assert.equal(run.head_branch, `release/${version}`, 'Candidate release branch differs');
+  assert.equal(run.head_sha, commit, 'Candidate source commit differs');
+  assert(run.status === 'completed' && run.conclusion === 'success', 'The release candidate has not succeeded');
+  const [{ jobs }, { artifacts }] = await Promise.all([
+    read(`${path}/attempts/${selectedAttempt}/jobs?per_page=100`),
+    read(`${path}/artifacts?per_page=100`),
+  ]);
+  const audit = jobs.find(job => job.name === 'audit-candidate' && job.conclusion === 'success');
+  assert(audit && Number.isFinite(Date.parse(audit.started_at)), 'The release candidate must pass the package audit');
+  const ids = platformIds.map((platform, index) => {
+    // An artifact uploaded by a later attempt did not pass this audit.
+    const matches = artifacts.filter(item => item.name === platform && item.workflow_run?.head_sha === commit &&
+      Date.parse(item.created_at) <= Date.parse(audit.started_at));
+    const item = matches[0];
+    assert(matches.length === 1 && item.expired === false && positiveId.test(String(item.id)), `Expected one usable candidate artifact for ${platform}`);
+    const id = String(item.id);
+    assert(!artifactIds || id === artifactIds[index], `Pinned candidate artifact differs for ${platform}`);
+    return id;
+  });
+  return { runId, attempt: selectedAttempt, artifactIds: ids };
+}
+
+async function verifyTaggedCandidate(tag) {
+  await checkVersion(tag);
+  const commit = head(), ref = `refs/tags/${tag}`;
+  const git = args => execFileSync('git', args, { cwd: workspaceRoot, encoding: 'utf8' }).trim();
+  assert.equal(git(['cat-file', '-t', ref]), 'tag', 'Use an annotated release tag');
+  assert.equal(git(['rev-parse', `${ref}^{commit}`]), commit, 'Release tag commit differs');
+  const stamp = parseReleaseCandidateTrailer(git(['for-each-ref', '--format=%(trailers:key=Release-Candidate,valueonly)', ref]));
+  const candidate = await releaseCandidate({ tag, commit, repo: process.env.GITHUB_REPOSITORY, ...stamp });
+  const outputs = [`candidate-run=${candidate.runId}`, `candidate-artifacts=${candidate.artifactIds.join(',')}`,
+    ...platformIds.map((platform, index) => `artifact-${platform}=${candidate.artifactIds[index]}`)];
+  await writeFile(process.env.GITHUB_OUTPUT, outputs.join('\n') + '\n', { flag: 'a' });
+  console.log(`Verified release candidate ${candidate.runId}/${candidate.attempt} for ${tag}`);
+}
+
 /** Read the actual npm payload without extracting paths into the checkout. */
 export async function inspectArchive(path) {
   const bytes = await readFile(path), tar = gunzipSync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
@@ -326,9 +398,9 @@ export function provenanceArgument(env = process.env) {
 
 /**
  * Publish prerequisites in parallel and keep the CLI entry back until they can be installed.
- * `prerequisites` publishes one platform's non-entry packages as soon as that platform is built,
- * so npm scanning overlaps the remaining builds. `entry` publishes nothing else: it waits until
- * every prerequisite downloads with the audited integrity, then publishes the CLI entry.
+ * `prerequisites` submits one platform's non-entry packages after all candidate builds pass.
+ * `entry` waits for each prerequisite download to match the audited integrity,
+ * then publishes the CLI entry.
  */
 export async function publishPackages(plan, output, { stage = 'all', env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
   run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
@@ -441,12 +513,20 @@ async function verifyAndPublish(tag, artifactsDirectory, output, { platform, sta
 }
 
 async function main([operation, ...args]) {
-  const [tag] = args, arity = { check: 1, build: 2, 'publish-platform': 4, 'publish-entry': 3 }[operation];
+  const [tag] = args, arity = { check: 1, build: 2, verify: 2, 'verify-tag-candidate': 1, 'publish-platform': 4, 'publish-entry': 3 }[operation];
   if (!arity || args.length !== arity || args.some(value => !value)) {
-    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output>');
+    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> | verify-tag-candidate <tag> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output>');
   }
   if (operation === 'check') { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
   if (operation === 'build') { await buildArtifacts(tag, args[1]); return; }
+  if (operation === 'verify') {
+    await checkVersion(tag);
+    const artifacts = await verifyArtifacts(args[1], { tag, commit: head() });
+    await planPublication(artifacts);
+    console.log(`Verified all ${artifacts.packages.length} release candidate packages for ${tag}`);
+    return;
+  }
+  if (operation === 'verify-tag-candidate') { await verifyTaggedCandidate(tag); return; }
   if (operation === 'publish-platform') {
     const [, platform, artifactsDirectory, output] = args;
     if (!platformIds.includes(platform)) throw new Error(`Unknown release platform: ${platform}`);

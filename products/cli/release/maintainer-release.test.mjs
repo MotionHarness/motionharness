@@ -5,9 +5,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { zipSync, strToU8 } from 'fflate';
-import { prepareRelease, repositoryFromRemote, waitRelease } from './maintainer-release.mjs';
+import { prepareRelease, promoteRelease, repositoryFromRemote, waitRelease } from './maintainer-release.mjs';
 import { command, cleanEnvironment } from './process.mjs';
-import { checkVersion, packageNames } from './ci-release.mjs';
+import { checkVersion, packageNames, parseReleaseCandidateTrailer, releaseCandidate } from './ci-release.mjs';
+import { releasePlatforms } from './platform.mjs';
 import { workspaceRoot } from '../../../scripts/published-package-versions.mjs';
 
 const commit = 'a'.repeat(40), tag = 'v1.2.3', version = '1.2.3';
@@ -62,6 +63,98 @@ test('prepare rejects invalid versions before writing and does not invoke Git af
 test('repository inference accepts standard GitHub remotes and rejects other hosts', () => {
   for (const value of ['git@github.com:MotionHarness/motionharness.git', 'https://github.com/MotionHarness/motionharness.git', 'ssh://git@github.com/MotionHarness/motionharness']) assert.equal(repositoryFromRemote(value), 'MotionHarness/motionharness');
   assert.throws(() => repositoryFromRemote('https://example.org/private/repo.git'), /--repo/);
+});
+
+const candidateRepo = 'MotionHarness/motionharness';
+const candidatePath = `repos/${candidateRepo}/actions/runs/42`;
+const candidateAudit = { name: 'audit-candidate', conclusion: 'success', started_at: '2026-11-11T10:50:00Z' };
+const candidateRun = { id: 42, run_attempt: 2, path: '.github/workflows/release.yml', event: 'workflow_dispatch',
+  head_repository: { full_name: candidateRepo }, head_branch: `release/${version}`, head_sha: commit, status: 'completed', conclusion: 'success' };
+const candidateArtifacts = Object.keys(releasePlatforms).map((name, index) => ({ name, id: 101 + index, expired: false,
+  created_at: '2026-11-11T10:45:00Z', workflow_run: { head_sha: commit } }));
+const candidateInput = { tag, commit, repo: candidateRepo, runId: '42' };
+const pinnedCandidate = { runId: '42', attempt: '2', artifactIds: ['101', '102', '103', '104', '105'] };
+
+function candidateReader({ run = candidateRun, jobs = [candidateAudit], artifacts = candidateArtifacts } = {}) {
+  return async path => {
+    if (path === `${candidatePath}/artifacts?per_page=100`) return { artifacts };
+    if (path === `${candidatePath}/attempts/2/jobs?per_page=100`) return { jobs };
+    if (path === `${candidatePath}/attempts/2` || path === candidatePath) return run;
+    throw new Error(`Unexpected GitHub request: ${path}`);
+  };
+}
+
+test('publication follows the pinned successful attempt and exact platform artifacts', async () => {
+  const later = { ...candidateArtifacts[0], id: 999, created_at: '2026-11-11T11:00:00Z' };
+  const stamp = parseReleaseCandidateTrailer('42/2 101,102,103,104,105');
+  assert.deepEqual(await releaseCandidate({ ...candidateInput, ...stamp }, candidateReader({ artifacts: [...candidateArtifacts, later] })), pinnedCandidate);
+  await assert.rejects(releaseCandidate({ ...candidateInput, ...stamp, artifactIds: ['999', '102', '103', '104', '105'] }, candidateReader({ artifacts: [...candidateArtifacts, later] })), /Pinned candidate artifact differs/);
+  await assert.rejects(releaseCandidate({ ...candidateInput, ...stamp }, candidateReader({ artifacts: candidateArtifacts.slice(1) })), /usable candidate artifact/);
+  for (const invalid of ['', '42/2 101', '42/2 101,101,103,104,105', '42/2 101,102,103,104,105\n42/2 101,102,103,104,105']) {
+    assert.throws(() => parseReleaseCandidateTrailer(invalid));
+  }
+});
+
+test('a failed build leaves no release tag and the same version can be promoted after the fix', async t => {
+  const root = await temporary(t);
+  const remote = join(root, 'remote.git'), source = join(root, 'source');
+  await sources(source);
+  const capture = (args, cwd = source) => command('git', args, { cwd, capture: true });
+  await capture(['init', '--bare', remote], root);
+  await capture(['init', '-b', `release/${version}`]);
+  await capture(['config', 'user.name', 'Release Test']);
+  await capture(['config', 'user.email', 'test@example.com']);
+  await file(source, '.gitignore', '.tmp/\n');
+  await prepareRelease(version, { root: source, env: { ...cleanEnvironment(), CARGO_NET_OFFLINE: 'true', npm_config_offline: 'true' },
+    run: (program, args, options) => command(program, args, { ...options, capture: true }) });
+  await capture(['add', '.']);
+  await capture(['commit', '-m', 'Prepare release']);
+  await capture(['remote', 'add', 'origin', `https://github.com/${candidateRepo}.git`]);
+  // Real Git operations remain local while promotion resolves the usual GitHub origin.
+  const runGit = async (program, args, options) => {
+    assert.equal(program, 'git');
+    if (args[0] === 'ls-remote') args = [args[0], args[1], remote, ...args.slice(3)];
+    if (args[0] === 'push') args = [args[0], args[1], remote, ...args.slice(3)];
+    return command(program, args, { ...options, capture: true });
+  };
+  const revision = async () => (await capture(['rev-parse', 'HEAD'])).stdout.trim();
+  const assertNoTag = async () => {
+    assert.equal((await capture(['tag', '--list', tag])).stdout, '');
+    assert.equal((await capture(['ls-remote', '--tags', remote])).stdout, '');
+  };
+  const previous = await revision();
+  await assert.rejects(promoteRelease(tag, '42', { root: source, run: runGit,
+    read: candidateReader({ run: { ...candidateRun, head_sha: previous, conclusion: 'failure' } }) }), /has not succeeded/);
+  await assertNoTag();
+  await capture(['commit', '--allow-empty', '-m', 'Fix failed candidate']);
+  const fixed = await revision();
+  const audited = { ...candidateRun, head_sha: fixed };
+  const artifacts = candidateArtifacts.map(item => ({ ...item, workflow_run: { head_sha: fixed } }));
+  for (const [overrides, reason] of [
+    [{ run: { ...audited, head_sha: previous } }, /source commit differs/],
+    [{ run: { ...audited, event: 'push' } }, /candidate run/],
+    [{ run: { ...audited, head_branch: 'main' } }, /release branch differs/],
+    [{ run: { ...audited, path: '.github/workflows/contributions.yml' } }, /workflow differs/],
+    [{ jobs: [] }, /pass the package audit/],
+    [{ artifacts: [{ ...artifacts[0], expired: true }, ...artifacts.slice(1)] }, /usable candidate artifact/],
+  ]) {
+    await assert.rejects(promoteRelease(tag, '42', { root: source, run: runGit,
+      read: candidateReader({ run: audited, artifacts, ...overrides }) }), reason);
+    await assertNoTag();
+  }
+  const read = candidateReader({ run: audited, artifacts });
+  await assert.rejects(promoteRelease(tag, '42', { root: source, read, run: (program, args, options) => {
+    if (args[0] === 'push') throw new Error('Push temporarily unavailable');
+    return runGit(program, args, options);
+  } }), /Push temporarily unavailable/);
+  assert.equal((await capture(['ls-remote', '--tags', remote])).stdout, '');
+  const result = await promoteRelease(tag, '42', { root: source, run: runGit, read });
+  assert.deepEqual(result, { tag, commit: fixed, candidate: pinnedCandidate });
+  const annotated = (await capture(['for-each-ref', '--format=%(trailers:key=Release-Candidate,valueonly)', `refs/tags/${tag}`])).stdout.trim();
+  assert.equal(annotated, '42/2 101,102,103,104,105');
+  const remoteTag = await capture(['ls-remote', '--tags', remote, `refs/tags/${tag}^{}`]);
+  assert.equal(remoteTag.stdout.trim(), `${fixed}\trefs/tags/${tag}^{}`);
+  await assert.rejects(promoteRelease(tag, '42', { root: source, run: runGit, read }), /Remote tag .* already exists/);
 });
 
 const tarballBytes = name => Buffer.from('release artifact: ' + name);

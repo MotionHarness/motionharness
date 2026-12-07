@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unzipSync } from 'fflate';
-import { checkVersion, packageNames, tagVersion, verifyRegistryTarball } from './ci-release.mjs';
+import { checkVersion, packageNames, releaseCandidate, releaseCandidateTrailer, tagVersion, verifyRegistryTarball } from './ci-release.mjs';
 import { command, cleanEnvironment } from './process.mjs';
 import { workspaceRoot } from '../../../scripts/published-package-versions.mjs';
 
@@ -51,6 +51,27 @@ export function repositoryFromRemote(value) {
   const match = /^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)([^/\s]+\/[^/\s]+?)(?:\.git)?$/.exec(value.trim());
   assert(match, 'Cannot infer GitHub repository; supply --repo owner/repo');
   return match[1];
+}
+
+export async function promoteRelease(tag, runId, { root = workspaceRoot, run = command, read } = {}) {
+  const version = await checkVersion(tag, root);
+  const git = async args => (await run('git', args, { cwd: root, capture: true, timeoutMs: 30000 })).stdout.trim();
+  assert.equal(await git(['status', '--porcelain', '--untracked-files=all']), '', 'Commit the release source and clean up local verification files first');
+  const remote = await git(['remote', 'get-url', '--push', 'origin']);
+  const repo = repositoryFromRemote(remote);
+  const commit = await git(['rev-parse', 'HEAD']);
+  const ref = `refs/tags/${tag}`;
+  assert.equal(await git(['ls-remote', '--refs', remote, ref]), '', `Remote tag ${tag} already exists. Resume its publication or use wait.`);
+  const candidate = await releaseCandidate({ tag, commit, repo, runId }, read);
+  const trailer = releaseCandidateTrailer(candidate);
+  const local = await git(['tag', '--list', tag, '--format=%(objecttype) %(*objectname)%0a%(trailers:key=Release-Candidate,valueonly)']);
+  if (local) {
+    assert.equal(local, `tag ${commit}\n${trailer}`, `Local tag ${tag} already names a different release`);
+  } else {
+    await git(['tag', '-a', tag, '-m', `Release MotionHarness ${version}`, '-m', `Release-Candidate: ${trailer}`, commit]);
+  }
+  await run('git', ['push', '--no-follow-tags', 'origin', `${ref}:${ref}`], { cwd: root, timeoutMs: 60000 });
+  return { tag, commit, candidate };
 }
 
 function validatePublication(report, { tag, commit }) {
@@ -208,6 +229,10 @@ async function main([operation, input, ...args]) {
     console.log(JSON.stringify(await prepareRelease(input), null, 2));
     return;
   }
+  if (operation === 'promote' && input && args.length === 1) {
+    console.log(JSON.stringify(await promoteRelease(input, args[0]), null, 2));
+    return;
+  }
   if (operation === 'wait' && input) {
     tagVersion(input);
     const options = {};
@@ -236,7 +261,7 @@ async function main([operation, input, ...args]) {
     if (result.status !== 'complete') process.exitCode = 1;
     return;
   }
-  throw new Error('Usage: maintainer-release.mjs prepare <version> | wait <tag> [--run-id ID] [--repo OWNER/REPO] [--timeout-minutes N]');
+  throw new Error('Usage: maintainer-release.mjs prepare <version> | promote <tag> <candidate-run-id> | wait <tag> [--run-id ID] [--repo OWNER/REPO] [--timeout-minutes N]');
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
