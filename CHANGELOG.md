@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Bilingual English and Chinese primary documentation (`README.md`, `README.zh-CN.md`, `SECURITY.md`, Issue and PR templates), `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, and `.github/dependabot.yml`.
+- Bilingual English and Chinese primary documentation (`README.md`, `README.zh-CN.md`, `SECURITY.md`, Issue and PR templates), `CODE_OF_CONDUCT.md`, and `CHANGELOG.md`.
 - Cross-platform PR CI compile and bridge checks on macOS and Windows (`contributions.yml`), plus automatic GitHub Release creation on version tag releases (`release.yml`).
 - Explicit `MH_HUB_SITE_URL` configuration, `MH_OFX_SDK` environment alias, and `MH_TELEMETRY_DISABLED` / `DO_NOT_TRACK` telemetry opt-out controls.
 
