@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { zipSync, strToU8 } from 'fflate';
 import { prepareRelease, promoteRelease, repositoryFromRemote, waitRelease } from './maintainer-release.mjs';
 import { command, cleanEnvironment } from './process.mjs';
-import { checkVersion, packageNames, parseReleaseCandidateTrailer, releaseCandidate } from './ci-release.mjs';
+import { checkVersion, githubReleaseAssetNames, packageNames, parseReleaseCandidateTrailer, releaseCandidate } from './ci-release.mjs';
 import { releasePlatforms } from './platform.mjs';
 import { workspaceRoot } from '../../../scripts/published-package-versions.mjs';
 
@@ -163,11 +163,34 @@ const metadata = (item, base = 'https://registry.npmjs.org/') => ({ name: item.n
 function publication() {
   return { tag, version, commit, passed: true, packages: packageNames.map((name, index) => ({ name, status: index ? 'published' : 'already-published', integrity: 'sha512-' + createHash('sha512').update(tarballBytes(name)).digest('base64') })) };
 }
+function releaseAssetsManifest() {
+  return {
+    format: 'mh-github-release-assets',
+    formatVersion: 1,
+    tag,
+    version,
+    commit,
+    assets: githubReleaseAssetNames(version).map((filename, index) => ({
+      filename,
+      kind: filename === 'SHA256SUMS.txt' ? 'checksums' : filename.includes('bridge') ? 'optional-component' : 'standalone-cli',
+      format: filename.endsWith('.zip') ? 'zip' : filename.endsWith('.tar.gz') ? 'tar.gz' : filename.endsWith('.tgz') ? 'tgz' : 'sha256sums',
+      sha256: createHash('sha256').update(`release asset: ${filename}`).digest('hex'),
+      bytes: 1000 + index,
+    })),
+  };
+}
 const run = (status = 'completed', conclusion = 'success') => ({ id: 42, run_attempt: 1, head_sha: commit, head_branch: tag, event: 'push', path: '.github/workflows/release.yml', status, conclusion, html_url: 'https://github.com/owner/repo/actions/runs/42' });
+const githubReleaseAssetsPayload = (manifest = releaseAssetsManifest()) => manifest.assets.map(item => ({
+  name: item.filename,
+  state: 'uploaded',
+  size: item.bytes,
+  digest: `sha256:${item.sha256}`,
+}));
 const githubRelease = { tag_name: tag, draft: false, prerelease: false,
-  published_at: '2026-11-11T10:50:00Z', html_url: `https://github.com/owner/repo/releases/tag/${tag}` };
+  published_at: '2026-11-11T10:50:00Z', html_url: `https://github.com/owner/repo/releases/tag/${tag}`,
+  assets: githubReleaseAssetsPayload() };
 
-async function fixture(t, { statuses = ['completed'], conclusion = 'success', report = publication(), registry, tarball, release, artifact = true } = {}) {
+async function fixture(t, { statuses = ['completed'], conclusion = 'success', report = publication(), assetsManifest = releaseAssetsManifest(), registry, tarball, release, artifact = true, assetsArtifact = true } = {}) {
   const output = await temporary(t), requests = [], logs = [];
   let clock = 0, polls = 0;
   const respond = async (url, options) => {
@@ -185,19 +208,26 @@ async function fixture(t, { statuses = ['completed'], conclusion = 'success', re
     assert.equal(options.headers.Authorization, 'Bearer private-read-token');
     if (path.endsWith('/runs')) return json({ workflow_runs: [run(statuses[Math.min(polls++, statuses.length - 1)], conclusion), { ...run(), id: 99, head_branch: 'v8.8.8' }] });
     if (path.endsWith('/runs/42')) return json(run(statuses[Math.min(polls++, statuses.length - 1)], conclusion));
-    if (path.endsWith('/jobs')) return json({ jobs: ['preflight', 'build (darwin-arm64)', 'build (darwin-x64)', 'build (win32-x64)', 'build (linux-x64)', 'build (linux-arm64)', 'publish'].map(name => ({ name, status: 'completed', conclusion: name === 'publish' ? conclusion : 'success' })) });
-    if (path.endsWith('/artifacts')) return json({ artifacts: artifact ? [
-      // A previous attempt can have a larger artifact ID.
-      { id: 124, name: 'publication-results', created_at: '2026-11-11T10:35:21Z', expired: false },
-      { id: 123, name: 'publication-results', created_at: '2026-11-11T10:42:16Z', expired: false },
-    ] : [] });
+    if (path.endsWith('/jobs')) return json({ jobs: ['preflight', 'build (darwin-arm64)', 'build (darwin-x64)', 'build (win32-x64)', 'build (linux-x64)', 'build (linux-arm64)', 'publish', 'github-release'].map(name => ({ name, status: 'completed', conclusion: name === 'publish' ? conclusion : 'success' })) });
+    if (path.endsWith('/artifacts')) return json({ artifacts: [
+      ...(artifact ? [
+        // A previous attempt can have a larger artifact ID.
+        { id: 124, name: 'publication-results', created_at: '2026-11-11T10:35:21Z', expired: false },
+        { id: 123, name: 'publication-results', created_at: '2026-11-11T10:42:16Z', expired: false },
+      ] : []),
+      ...(assetsArtifact ? [
+        { id: 224, name: 'github-release-assets', created_at: '2026-11-11T10:36:00Z', expired: false },
+        { id: 223, name: 'github-release-assets', created_at: '2026-11-11T10:43:00Z', expired: false },
+      ] : []),
+    ] });
     if (path.endsWith('/123/zip')) return new Response(zipSync({ 'publication-report.json': strToU8(JSON.stringify(report)) }));
+    if (path.endsWith('/223/zip')) return new Response(zipSync({ 'github-release-assets.json': strToU8(JSON.stringify(assetsManifest)) }));
     if (path.endsWith(`/releases/tags/${tag}`)) return release ? release(clock) : json(githubRelease);
     throw new Error(`Unexpected request: ${path}`);
   };
   const options = { tag, commit, repo: 'owner/repo', token: 'private-read-token', output, timeoutMs: 100, intervalMs: 10,
     now: () => clock, sleep: async amount => { clock += amount; }, log: value => logs.push(value), fetcher: respond };
-  return { options, report, requests, logs, get polls() { return polls; } };
+  return { options, report, assetsManifest, requests, logs, get polls() { return polls; } };
 }
 
 test('one wait matches tag and commit, waits for Actions and scanning, and saves every package outcome', async t => {
@@ -209,9 +239,16 @@ test('one wait matches tag and commit, waits for Actions and scanning, and saves
   } });
   const result = await waitRelease(f.options);
   assert.equal(result.status, 'complete'); assert.equal(result.run.id, 42); assert.equal(f.polls, 3);
-  assert.equal(result.jobs.length, 7); assert.equal(result.packages.length, packageNames.length);
+  assert.equal(result.jobs.length, 8); assert.equal(result.packages.length, packageNames.length);
   assert(result.packages.every(item => item.registry === 'verified'));
-  assert.deepEqual(result.githubRelease, { status: 'verified', tag, url: githubRelease.html_url, publishedAt: githubRelease.published_at });
+  assert.deepEqual(result.githubRelease, {
+    status: 'verified',
+    tag,
+    url: githubRelease.html_url,
+    publishedAt: githubRelease.published_at,
+    assets: f.assetsManifest.assets.map(({ filename, bytes, sha256 }) => ({ filename, bytes, sha256 })),
+  });
+  assert.deepEqual(JSON.parse(await readFile(join(f.options.output, 'github-release-assets.json'), 'utf8')), f.assetsManifest);
   assert.deepEqual(JSON.parse(await readFile(join(f.options.output, 'result.json'), 'utf8')), result);
   assert(f.logs.some(value => value.includes('awaiting-publication')));
   assert(f.logs.every(value => !value.includes('private-read-token')));
@@ -247,6 +284,53 @@ test('a wrong tag or a prerelease cannot complete a stable release', async t => 
     assert.equal(result.status, 'error');
     assert.match(result.error, /GitHub Release tag differs|Expected a stable GitHub Release/);
   }
+});
+
+test('missing or still-uploading GitHub Release assets wait without rechecking verified npm packages', async t => {
+  const f = await fixture(t, { release: clock => {
+    if (clock < 10) return Response.json({ ...githubRelease, assets: [] });
+    if (clock < 20) return Response.json({ ...githubRelease, assets: githubRelease.assets.map((asset, index) => index === 0 ? { ...asset, state: 'starter' } : asset) });
+    return Response.json(githubRelease);
+  } });
+  const result = await waitRelease(f.options);
+  assert.equal(result.status, 'complete');
+  assert.equal(result.githubRelease.assets.length, githubReleaseAssetNames(version).length);
+  assert.equal(f.requests.filter(item => item.path.endsWith(`/releases/tags/${tag}`)).length, 3);
+  assert.equal(f.requests.filter(item => item.path.startsWith('/@motionharness/')).length, 3 * packageNames.length);
+  assert(f.logs.some(value => value.includes('awaiting-assets')));
+});
+
+test('missing GitHub Release assets time out as github-release-timeout', async t => {
+  const f = await fixture(t, { release: () => Response.json({ ...githubRelease, assets: [] }) });
+  const result = await waitRelease(f.options);
+  assert.equal(result.status, 'github-release-timeout');
+  assert.equal(result.githubRelease.status, 'awaiting-assets');
+  assert.deepEqual(result.githubRelease.pending, githubReleaseAssetNames(version));
+});
+
+test('conflicting GitHub Release asset size or digest fails immediately', async t => {
+  const cases = [
+    githubRelease.assets.map((asset, index) => index === 0 ? { ...asset, size: asset.size + 1 } : asset),
+    githubRelease.assets.map((asset, index) => index === 0 ? { ...asset, digest: `sha256:${'0'.repeat(64)}` } : asset),
+    githubRelease.assets.map((asset, index) => index === 0 ? { ...asset, digest: null } : asset),
+  ];
+  for (const assets of cases) {
+    const f = await fixture(t, { release: () => Response.json({ ...githubRelease, assets }) });
+    const result = await waitRelease(f.options);
+    assert.equal(result.status, 'error');
+    assert.match(result.error, /GitHub Release asset (?:size|digest) differs/);
+  }
+});
+
+test('a successful run without a complete GitHub Release asset manifest fails before npm polling', async t => {
+  const missing = await fixture(t, { assetsArtifact: false });
+  assert.equal((await waitRelease(missing.options)).status, 'error');
+  assert(!missing.requests.some(item => item.path.startsWith('/@motionharness/')));
+  const incompleteManifest = releaseAssetsManifest();
+  incompleteManifest.assets.pop();
+  const incomplete = await fixture(t, { assetsManifest: incompleteManifest });
+  assert.equal((await waitRelease(incomplete.options)).status, 'error');
+  assert(!incomplete.requests.some(item => item.path.startsWith('/@motionharness/')));
 });
 
 test('failed CI retains every publication outcome and performs no npm polling', async t => {
@@ -325,12 +409,17 @@ test('a different commit or incomplete publication report cannot be accepted as 
 });
 
 test('HTTP artifact download strips the GitHub credential on an external redirect', async t => {
-  const output = await temporary(t), report = publication();
+  const output = await temporary(t), report = publication(), assetsManifest = releaseAssetsManifest();
   let redirectedAuth;
-  const external = createServer((req, res) => { redirectedAuth = req.headers.authorization; res.end(zipSync({ 'publication-report.json': strToU8(JSON.stringify(report)) })); });
+  const external = createServer((req, res) => {
+    redirectedAuth = req.headers.authorization;
+    if (req.url.includes('assets.zip')) return res.end(zipSync({ 'github-release-assets.json': strToU8(JSON.stringify(assetsManifest)) }));
+    res.end(zipSync({ 'publication-report.json': strToU8(JSON.stringify(report)) }));
+  });
   await new Promise(resolve => external.listen(0, '127.0.0.1', resolve));
   const api = createServer((req, res) => {
     if (req.url.includes('/123/zip')) { res.writeHead(302, { Location: `http://127.0.0.1:${external.address().port}/report.zip` }); res.end(); return; }
+    if (req.url.includes('/223/zip')) { res.writeHead(302, { Location: `http://127.0.0.1:${external.address().port}/assets.zip` }); res.end(); return; }
     if (req.url.startsWith('/registry/')) {
       assert.equal(req.headers.authorization, undefined);
       const path = decodeURIComponent(req.url); const item = report.packages.find(item => path.includes(item.name));
@@ -338,7 +427,10 @@ test('HTTP artifact download strips the GitHub credential on an external redirec
       res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(metadata(item, base + 'registry/')));
     }
     const value = req.url.includes('/jobs?') ? { jobs: [] }
-      : req.url.includes('/artifacts?') ? { artifacts: [{ id: 123, name: 'publication-results', expired: false }] }
+      : req.url.includes('/artifacts?') ? { artifacts: [
+        { id: 123, name: 'publication-results', expired: false },
+        { id: 223, name: 'github-release-assets', expired: false },
+      ] }
       : req.url.endsWith(`/releases/tags/${tag}`) ? githubRelease : run();
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value));
   });

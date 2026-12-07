@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import {
+  checksumsAssetName,
+  githubReleaseAssetNames,
+  githubReleaseBridgeFilename,
+  githubReleaseStandaloneFilename,
+  inspectTarGzArchive,
+  inspectZipArchive,
+  parseChecksumsFile,
+  writeTarGzEntries,
+  writeZipEntries,
+} from './github-release-assets.mjs';
 import { platforms } from './npm-launcher.mjs';
 import { compareVersions } from './software-update.mjs';
 import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
@@ -14,6 +25,15 @@ import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/
 
 export const registry = 'https://registry.npmjs.org/';
 export { repositoryUrl } from './platform.mjs';
+export {
+  checksumsAssetName,
+  githubReleaseAssetNames,
+  githubReleaseBridgeFilename,
+  githubReleaseStandaloneFilename,
+  inspectTarGzArchive,
+  inspectZipArchive,
+  parseChecksumsFile,
+} from './github-release-assets.mjs';
 export const npmVersion = '11.21.0';
 export const bridgePackageName = '@motionharness/bridge-davinci';
 const entryPackageName = '@motionharness/cli';
@@ -500,6 +520,251 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
   return report;
 }
 
+const noticeFilenames = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'];
+
+/** Assemble and re-audit standalone CLI archives, the macOS DaVinci bridge package, and SHA256SUMS.txt. */
+export async function prepareGithubReleaseAssets(artifactsDirectory, output, { tag, commit }) {
+  const version = tagVersion(tag);
+  const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit });
+  output = temporary(output);
+  const assetsDirectory = join(output, 'assets');
+  await rm(assetsDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await mkdir(assetsDirectory, { recursive: true });
+
+  const archives = [];
+  for (const platform of platformIds) {
+    const spec = releasePlatforms[platform];
+    const report = await json(join(resolve(artifactsDirectory), platform, 'release-artifact.json'));
+    const platformPackage = artifacts.packages.find(item => item.name === platforms[platform]);
+    assert(platformPackage, `Missing verified platform package: ${platforms[platform]}`);
+    const source = await inspectArchive(platformPackage.path);
+    const binarySource = source.files.get(`bin/${spec.binary}`);
+    assert(binarySource, `Missing verified native binary for ${platform}`);
+    const notices = noticeFilenames.filter(name => source.files.has(name));
+    assert(notices.includes('LICENSE'), `Missing package license for ${platform}`);
+
+    const stem = `motionharness-${version}-${platform}`;
+    const entries = [
+      { path: `${stem}/`, directory: true, mode: 0o755 },
+      ...[spec.binary, ...notices].sort().map(name => ({
+        path: `${stem}/${name}`,
+        bytes: name === spec.binary ? binarySource.bytes : source.files.get(name).bytes,
+        mode: name === spec.binary && spec.os !== 'win32' ? 0o755 : 0o644,
+      })),
+    ];
+    const assetFilename = githubReleaseStandaloneFilename(platform, version);
+    const assetPath = join(assetsDirectory, assetFilename);
+    const isZip = spec.os === 'win32';
+    if (isZip) await writeZipEntries(entries, assetPath);
+    else await writeTarGzEntries(entries, assetPath);
+
+    const audited = isZip ? await inspectZipArchive(assetPath) : await inspectTarGzArchive(assetPath);
+    assert.deepEqual([...audited.directories].sort(), [`${stem}/`], `Unexpected archive directories: ${assetFilename}`);
+    const expectedFiles = [spec.binary, ...notices].map(name => `${stem}/${name}`).sort();
+    assert.deepEqual([...audited.entries.keys()].sort(), expectedFiles, `Unexpected archive inventory: ${assetFilename}`);
+    const auditedBinary = audited.entries.get(`${stem}/${spec.binary}`);
+    assert.equal(digest(auditedBinary.bytes), report.build.sha256, `Standalone binary digest differs: ${assetFilename}`);
+    assert.equal(auditedBinary.bytes.length, report.build.bytes, `Standalone binary size differs: ${assetFilename}`);
+    assertNativeArchitecture(auditedBinary.bytes, spec);
+    if (spec.os !== 'win32') assert.equal(auditedBinary.mode & 0o111, 0o111, `Standalone binary lost executable mode: ${assetFilename}`);
+    for (const notice of notices) {
+      assert.deepEqual(audited.entries.get(`${stem}/${notice}`).bytes, source.files.get(notice).bytes, `Standalone notice differs: ${assetFilename}:${notice}`);
+    }
+    archives.push({
+      filename: assetFilename,
+      kind: 'standalone-cli',
+      platform,
+      format: isZip ? 'zip' : 'tar.gz',
+      binary: spec.binary,
+      binarySha256: report.build.sha256,
+      sha256: audited.sha256,
+      bytes: audited.bytes,
+      path: assetPath,
+    });
+  }
+
+  const bridgePackage = artifacts.packages.find(item => item.name === bridgePackageName);
+  assert(bridgePackage, `Missing verified bridge package: ${bridgePackageName}`);
+  const bridgeFilename = githubReleaseBridgeFilename(version);
+  assert.equal(bridgePackage.filename, bridgeFilename, 'Bridge release filename differs');
+  const bridgePath = join(assetsDirectory, bridgeFilename);
+  await copyFile(bridgePackage.path, bridgePath);
+  const bridgeBytes = await readFile(bridgePath);
+  assert.equal(digest(bridgeBytes), bridgePackage.sha256, 'Copied bridge archive checksum differs');
+  validateBridgePackage(await inspectArchive(bridgePath), version);
+  archives.push({
+    filename: bridgeFilename,
+    kind: 'optional-component',
+    component: bridgePackageName,
+    platform: 'darwin-universal',
+    format: 'tgz',
+    sha256: bridgePackage.sha256,
+    bytes: bridgeBytes.length,
+    path: bridgePath,
+  });
+
+  const byFilename = (left, right) => (left.filename < right.filename ? -1 : left.filename > right.filename ? 1 : 0);
+  archives.sort(byFilename);
+  const checksumsText = archives.map(item => `${item.sha256}  ${item.filename}\n`).join('');
+  const checksumsPath = join(assetsDirectory, checksumsAssetName);
+  await writeFile(checksumsPath, checksumsText);
+  const readBackChecksums = await readFile(checksumsPath, 'utf8');
+  const parsedChecksums = parseChecksumsFile(readBackChecksums);
+  assert.deepEqual([...parsedChecksums.keys()].sort(), archives.map(item => item.filename), 'SHA256SUMS.txt file list differs');
+  for (const item of archives) {
+    assert.equal(parsedChecksums.get(item.filename), item.sha256, `SHA256SUMS.txt digest differs: ${item.filename}`);
+  }
+  const checksumsBytes = Buffer.from(readBackChecksums, 'utf8');
+  const assets = [
+    ...archives,
+    {
+      filename: checksumsAssetName,
+      kind: 'checksums',
+      format: 'sha256sums',
+      sha256: digest(checksumsBytes),
+      bytes: checksumsBytes.length,
+      path: checksumsPath,
+    },
+  ].sort(byFilename);
+  assert.deepEqual(assets.map(item => item.filename), githubReleaseAssetNames(version), 'Unexpected GitHub Release asset set');
+
+  const manifest = {
+    format: 'mh-github-release-assets',
+    formatVersion: 1,
+    tag,
+    version,
+    commit,
+    assets: assets.map(({ path: _path, ...item }) => item),
+  };
+  await writeFile(join(output, 'github-release-assets.json'), JSON.stringify(manifest, null, 2) + '\n');
+  return { ...manifest, assets };
+}
+
+/** Create or complete the GitHub Release and verify every uploaded asset's size and SHA-256 digest. */
+export async function publishGithubRelease(prepared, { run = command, env = process.env, timeoutMs = 15 * 60 * 1000, log = console.log } = {}) {
+  assert.equal(prepared.format, 'mh-github-release-assets');
+  assert.equal(prepared.formatVersion, 1);
+  assert.equal(prepared.version, tagVersion(prepared.tag));
+  assert.match(prepared.commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
+  assert.deepEqual(prepared.assets.map(item => item.filename).sort(), githubReleaseAssetNames(prepared.version), 'Incomplete GitHub Release asset plan');
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN;
+  assert(token, 'GitHub Release publication requires GH_TOKEN');
+  const redact = value => String(value ?? '').replaceAll(token, '[REDACTED]');
+
+  // Re-verify every assembled file right before uploading.
+  await Promise.all(prepared.assets.map(async item => {
+    const bytes = await readFile(item.path);
+    assert.equal(bytes.length, item.bytes, `GitHub Release asset changed before upload: ${item.filename}`);
+    assert.equal(digest(bytes), item.sha256, `GitHub Release asset changed before upload: ${item.filename}`);
+  }));
+
+  const repoArgs = env.GITHUB_REPOSITORY ? ['--repo', env.GITHUB_REPOSITORY] : [];
+  const ghEnv = { ...env, GH_TOKEN: token };
+  const gh = async args => {
+    try {
+      return await run('gh', [...args, ...repoArgs], { cwd: workspaceRoot, env: ghEnv, capture: true, timeoutMs });
+    } catch (error) {
+      throw new Error(redact(error.message));
+    }
+  };
+  const assetArgument = item => {
+    const insideWorkspace = relative(workspaceRoot, item.path);
+    const argument = insideWorkspace && !insideWorkspace.startsWith('..') && !isAbsolute(insideWorkspace)
+      ? insideWorkspace.replaceAll('\\', '/')
+      : item.path;
+    assert(!argument.includes('#'), `GitHub Release asset path must not contain '#': ${argument}`);
+    return argument;
+  };
+  const viewRelease = async () => {
+    try {
+      const result = await gh(['release', 'view', prepared.tag, '--json', 'tagName,isDraft,isPrerelease,url,publishedAt,assets']);
+      return JSON.parse(result.stdout);
+    } catch (error) {
+      if (/release not found/i.test(error.message)) return undefined;
+      throw error;
+    }
+  };
+  const mapAssets = list => {
+    assert(Array.isArray(list), 'GitHub Release response must include an assets array');
+    const byName = new Map();
+    for (const asset of list) {
+      assert(!byName.has(asset.name), `Duplicate GitHub Release asset: ${asset.name}`);
+      byName.set(asset.name, asset);
+    }
+    return byName;
+  };
+
+  let created = false;
+  let uploaded = [];
+  let skipped = [];
+  const existing = await viewRelease();
+  if (!existing) {
+    log(`[github-release] creating ${prepared.tag} with ${prepared.assets.length} assets`);
+    await gh(['release', 'create', prepared.tag, ...prepared.assets.map(assetArgument), '--verify-tag', '--title', prepared.tag, '--generate-notes']);
+    created = true;
+    uploaded = prepared.assets.map(item => item.filename);
+  } else {
+    assert.equal(existing.tagName, prepared.tag, 'GitHub Release tag differs');
+    assert.equal(existing.isPrerelease, false, 'Expected a stable GitHub Release');
+    const byName = mapAssets(existing.assets);
+    const toUpload = [];
+    for (const item of prepared.assets) {
+      const actual = byName.get(item.filename);
+      const matches = actual?.state === 'uploaded' && actual.size === item.bytes && actual.digest === `sha256:${item.sha256}`;
+      if (matches) {
+        skipped.push(item.filename);
+      } else if (actual?.state === 'uploaded' && !existing.isDraft) {
+        throw new Error(`GitHub Release asset conflict: ${item.filename}`);
+      } else {
+        toUpload.push(item);
+      }
+    }
+    if (toUpload.length) {
+      log(`[github-release] uploading ${toUpload.length} assets to ${prepared.tag}: ${toUpload.map(item => item.filename).join(', ')}`);
+      await gh(['release', 'upload', prepared.tag, ...toUpload.map(assetArgument), '--clobber']);
+      uploaded = toUpload.map(item => item.filename);
+    }
+    if (existing.isDraft) {
+      log(`[github-release] publishing draft release ${prepared.tag}`);
+      await gh(['release', 'edit', prepared.tag, '--draft=false']);
+    }
+  }
+
+  const verified = await viewRelease();
+  assert(verified, `GitHub Release ${prepared.tag} could not be read back after publication`);
+  assert.equal(verified.tagName, prepared.tag, 'GitHub Release tag differs');
+  assert.equal(verified.isDraft, false, 'GitHub Release remained a draft');
+  assert.equal(verified.isPrerelease, false, 'Expected a stable GitHub Release');
+  assert(typeof verified.url === 'string' && verified.url.length > 0, 'GitHub Release has no URL');
+  assert(typeof verified.publishedAt === 'string' && Number.isFinite(Date.parse(verified.publishedAt)), 'GitHub Release has no publication date');
+  const verifiedAssets = mapAssets(verified.assets);
+  for (const item of prepared.assets) {
+    const actual = verifiedAssets.get(item.filename);
+    assert(actual, `Missing GitHub Release asset after upload: ${item.filename}`);
+    assert.equal(actual.state, 'uploaded', `GitHub Release asset is not uploaded: ${item.filename}`);
+    assert.equal(actual.size, item.bytes, `GitHub Release asset size differs: ${item.filename}`);
+    assert.equal(actual.digest, `sha256:${item.sha256}`, `GitHub Release asset digest differs: ${item.filename}`);
+  }
+
+  const summaryPath = env.GITHUB_STEP_SUMMARY;
+  if (summaryPath) {
+    const rows = prepared.assets.map(item => `| ${item.filename} | ${item.bytes} | \`${item.sha256}\` |`).join('\n');
+    await writeFile(summaryPath, `## GitHub Release ${prepared.tag}\n\n| Asset | Bytes | SHA-256 |\n| --- | ---: | --- |\n${rows}\n`, { flag: 'a' });
+  }
+  log(`[github-release] verified ${prepared.tag} (${verified.url}) with ${prepared.assets.length} assets`);
+  return {
+    tag: prepared.tag,
+    version: prepared.version,
+    commit: prepared.commit,
+    url: verified.url,
+    publishedAt: verified.publishedAt,
+    created,
+    uploaded,
+    skipped,
+    assets: prepared.assets.map(({ path: _path, ...item }) => item),
+  };
+}
+
 /** Verify the downloaded artifacts, record the registry plan, then publish one stage. */
 async function verifyAndPublish(tag, artifactsDirectory, output, { platform, stage }) {
   await checkVersion(tag);
@@ -513,17 +778,28 @@ async function verifyAndPublish(tag, artifactsDirectory, output, { platform, sta
 }
 
 async function main([operation, ...args]) {
-  const [tag] = args, arity = { check: 1, build: 2, verify: 2, 'verify-tag-candidate': 1, 'publish-platform': 4, 'publish-entry': 3 }[operation];
+  const [tag] = args, arity = {
+    check: 1,
+    build: 2,
+    verify: 2,
+    'verify-tag-candidate': 1,
+    'publish-platform': 4,
+    'publish-entry': 3,
+    'prepare-github-release': 3,
+    'publish-github-release': 3,
+  }[operation];
   if (!arity || args.length !== arity || args.some(value => !value)) {
-    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> | verify-tag-candidate <tag> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output>');
+    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> | verify-tag-candidate <tag> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output> | prepare-github-release <tag> <artifacts> <output> | publish-github-release <tag> <artifacts> <output>');
   }
   if (operation === 'check') { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
   if (operation === 'build') { await buildArtifacts(tag, args[1]); return; }
   if (operation === 'verify') {
     await checkVersion(tag);
-    const artifacts = await verifyArtifacts(args[1], { tag, commit: head() });
+    const commit = head();
+    const artifacts = await verifyArtifacts(args[1], { tag, commit });
     await planPublication(artifacts);
-    console.log(`Verified all ${artifacts.packages.length} release candidate packages for ${tag}`);
+    const githubAssets = await prepareGithubReleaseAssets(args[1], join(workspaceRoot, '.tmp/github-release-audit', tag), { tag, commit });
+    console.log(`Verified all ${artifacts.packages.length} release candidate packages and ${githubAssets.assets.length} GitHub Release assets for ${tag}`);
     return;
   }
   if (operation === 'verify-tag-candidate') { await verifyTaggedCandidate(tag); return; }
@@ -531,6 +807,13 @@ async function main([operation, ...args]) {
     const [, platform, artifactsDirectory, output] = args;
     if (!platformIds.includes(platform)) throw new Error(`Unknown release platform: ${platform}`);
     await verifyAndPublish(tag, artifactsDirectory, output, { platform, stage: 'prerequisites' }); return;
+  }
+  if (operation === 'prepare-github-release' || operation === 'publish-github-release') {
+    await checkVersion(tag);
+    const prepared = await prepareGithubReleaseAssets(args[1], args[2], { tag, commit: head() });
+    console.log(`Prepared ${prepared.assets.length} GitHub Release assets for ${tag}`);
+    if (operation === 'publish-github-release') await publishGithubRelease(prepared);
+    return;
   }
   await verifyAndPublish(tag, args[1], args[2], { stage: 'entry' });
 }
