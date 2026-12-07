@@ -112,6 +112,8 @@ test('cloud push, pull and share keep comments and local markers in step',{timeo
   assert.deepEqual([pulled.added,pulled.updated,pulled.removed,pulled.unchanged],[2,0,0,0]);
   assert.equal(pulled.screenshots.captured,2,JSON.stringify(pulled.screenshots));
   assert.match(pulled.next,/mh cloud push/);
+  const commentText = result => result.markers.map(({label, notes}) => [label, notes]);
+  assert.deepEqual(commentText(pulled), [['Client', 'Make the title bigger'], ['Colleague', 'Too slow here']]);
   const listed=(await run('marker','list')).markers;
   assert.equal(listed.length,2);
   const title=listed.find(marker=>marker.cloud.commentId.startsWith('6f1c'));
@@ -125,10 +127,12 @@ test('cloud push, pull and share keep comments and local markers in step',{timeo
 
   const again=await run('cloud','pull');
   assert.deepEqual([again.added,again.updated,again.removed,again.unchanged],[0,0,0,2]);
+  assert.deepEqual(commentText(again), commentText(pulled));
   cloud.state.comments[0].marker.notes='Make the title much bigger';
   cloud.state.comments[1].state='deleted';
   const changed=await run('cloud','pull');
   assert.deepEqual([changed.added,changed.updated,changed.removed,changed.unchanged],[0,1,1,0]);
+  assert.deepEqual(commentText(changed), [['Client', 'Make the title much bigger']]);
   const [updated]=(await run('marker','list')).markers;
   assert.equal(updated.notes,'Make the title much bigger');
   assert.ok(updated.requestVersion>title.requestVersion,'an edited comment is a new request');
