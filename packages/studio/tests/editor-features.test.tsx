@@ -15,7 +15,7 @@ import { directRuntime } from './fixtures/work-runtime.js';
 const projects: ProjectSession[] = [];
 const features = { export: false, checkpoints: false, assets: false, agent: false, projectFiles: false };
 const notice = '修改保存在本浏览器，仅用于预览';
-function fixture(onViewportFrame?: (frame: { nativeVideoPlaying?: boolean }) => void) {
+function fixture(onViewportProps?: (props: ComponentProps<ReturnType<typeof directRuntime>['Viewport']>) => void) {
   const component = defineComponent({ id: 'poster', parameters: { caption: field.text({ label: 'Caption', default: 'Poster' }) }, component: ({ caption }) => <div>{caption}</div> });
   const composition = defineComposition({ id: 'poster', component, width: 320, height: 180, duration: 2, fps: 30 });
   const schema = discoverComposition(composition);
@@ -24,10 +24,10 @@ function fixture(onViewportFrame?: (frame: { nativeVideoPlaying?: boolean }) => 
   const calls: string[] = [];
   const baseRuntime = directRuntime(composition);
   const BaseViewport = baseRuntime.Viewport;
-  const runtime = onViewportFrame ? {
+  const runtime = onViewportProps ? {
     ...baseRuntime,
     Viewport: (viewportProps: ComponentProps<typeof BaseViewport>) => {
-      onViewportFrame(viewportProps.frame);
+      onViewportProps(viewportProps);
       return <BaseViewport {...viewportProps} />;
     },
   } : baseRuntime;
@@ -45,8 +45,8 @@ function fixture(onViewportFrame?: (frame: { nativeVideoPlaying?: boolean }) => 
   projects.push(project);
   return { project, calls };
 }
-async function mount(props: Partial<StudioProps>, onViewportFrame?: (frame: { nativeVideoPlaying?: boolean }) => void) {
-  const { project, calls } = fixture(onViewportFrame), ref = createRef<StudioHandle>();
+async function mount(props: Partial<StudioProps>, onViewportProps?: (props: ComponentProps<ReturnType<typeof directRuntime>['Viewport']>) => void) {
+  const { project, calls } = fixture(onViewportProps), ref = createRef<StudioHandle>();
   const view = render(<Studio ref={ref} project={project} locale="zh-CN" onProjectAction={() => {}} hostActions={() => <button>软件更新</button>} {...props} />);
   await waitFor(() => expect(ref.current).not.toBeNull());
   return { view, calls, root: view.container };
@@ -155,7 +155,7 @@ it('limits Pro experimental native video playback strictly to 1x real-time mode'
   history.replaceState(null, '', '/?mh-native-video=1');
   let latestNativeVideo: boolean | undefined;
   const user = userEvent.setup();
-  const { root } = await mount({ features }, frame => { latestNativeVideo = frame.nativeVideoPlaying; });
+  const { root } = await mount({ features }, props => { latestNativeVideo = props.frame.nativeVideoPlaying; });
   const play = root.querySelector<HTMLButtonElement>('[data-telemetry-id="components.timeline.timeline-transport.button.001"]')!;
   const rate = root.querySelector<HTMLButtonElement>('[data-telemetry-id="components.timeline.timeline-transport.button.rate"]')!;
 
@@ -175,4 +175,21 @@ it('limits Pro experimental native video playback strictly to 1x real-time mode'
   await waitFor(() => expect(latestNativeVideo).toBe(true));
 
   await user.click(play);
+});
+
+it('pauses Pro playback immediately when the preview viewport reports a frame error', async () => {
+  let reportFailure: ((message: string) => void) | undefined;
+  const user = userEvent.setup();
+  const { root } = await mount({ features }, props => { reportFailure = props.failed; });
+  const play = root.querySelector<HTMLButtonElement>('[data-telemetry-id="components.timeline.timeline-transport.button.001"]')!;
+  const rate = root.querySelector<HTMLButtonElement>('[data-telemetry-id="components.timeline.timeline-transport.button.rate"]')!;
+
+  await user.click(rate);
+  await user.click(screen.getByRole('radio', { name: '3×' }));
+  await user.click(play);
+  expect(play.hasAttribute('data-playing')).toBe(true);
+
+  reportFailure?.('Frame preparation failed: video seek timed out');
+  await waitFor(() => expect(play.hasAttribute('data-playing')).toBe(false));
+  expect(root.querySelector('[data-preview-error]')?.getAttribute('data-preview-error')).toContain('video seek timed out');
 });

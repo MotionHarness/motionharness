@@ -107,6 +107,7 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
       const schedule=async()=>{
         if(token!==generation||!context)return;
         try{
+          const tickStart=performance.now();
           let blocks=0,rendered=0;
           while(blocks++<32&&rendered<maxSamplesPerTick&&atDeviceTime(nextFrame)<context.currentTime+.45){
             if(!prefetched&&atDeviceTime(nextFrame)<context.currentTime)nextFrame=Math.ceil(toSamples(context.currentTime-base+.04));
@@ -120,13 +121,15 @@ export function createCompositionAudioPlayer({ metering = true }: { metering?: b
             rendered+=frames;
             const scheduled=atDeviceTime(nextFrame);nextFrame+=frames;
             // Rendering can finish after its deadline. Never start old blocks together
-            // "now": discard elapsed samples while keeping the same project clock.
+            // "now": discard elapsed samples while keeping the same project clock,
+            // and yield back to the event loop instead of starving the UI in a loop.
             const skipped=Math.max(0,Math.ceil(toSamples(context.currentTime+.005-scheduled)));
-            if(skipped>=frames)continue;
+            if(skipped>=frames)break;
             const buffer=context.createBuffer(2,frames-skipped,chunk.sampleRate);
             chunk.channels.forEach((channel,index)=>buffer.getChannelData(index).set(channel.subarray(skipped)));
             const node=context.createBufferSource();node.buffer=buffer;node.playbackRate.value=playbackRate;node.connect(monitor!);nodes.add(node);
             node.onended=()=>{nodes.delete(node);node.disconnect();};node.start(scheduled+skipped/samplesPerSecond);
+            if(performance.now()-tickStart>=24)break;
           }
           if(!once||initialFrame+nextFrame<totalFrames)timer=setTimeout(()=>void schedule(),40);
         }catch(error){if(token===generation){stop();failed(error);}}

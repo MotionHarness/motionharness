@@ -355,3 +355,46 @@ it('keeps 20ms short loops gapless at 3x across scheduling ticks', async () => {
  }
  await player.dispose();expect(vi.getTimerCount()).toBe(0);
 });
+
+it('yields to the next timer tick at 3x after discarding an expired block or exceeding the per-tick wall budget', async () => {
+ // Case 1: an expired block (skipped >= frames) breaks instead of burning 4 blocks synchronously.
+ let expiredCall = 0;
+ const expiredRender = vi.fn(async (_start: number, span: number) => {
+  if (expiredCall++ === 1) current.currentTime = 0.50;
+  return chunk(span);
+ });
+ const audio1: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render: expiredRender };
+ const player1 = createCompositionAudioPlayer(), failed1 = vi.fn();
+ await player1.play(audio1, 0, 5, failed1, { rate: 3 });
+ expect(failed1).not.toHaveBeenCalled();
+ // Only prefetch (block 0) + the one late block (block 1) ran in the initial tick.
+ expect(expiredRender).toHaveBeenCalledTimes(2);
+ expect(sources).toHaveLength(1);
+ // Next timer tick recovers ahead of currentTime cleanly.
+ await vi.advanceTimersByTimeAsync(40);
+ expect(sources.length).toBeGreaterThan(1);
+ expect(sources[1].start.mock.calls[0][0]).toBeGreaterThanOrEqual(0.54 - 1e-6);
+ await player1.dispose();
+
+ // Case 2: a slow but on-time render hitting the 24ms wall-clock budget yields before prefilling all 4 blocks.
+ sources.length = 0;
+ let wallMs = 1000;
+ const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => wallMs);
+ try {
+  let slowCall = 0;
+  const slowRender = vi.fn(async (_start: number, span: number) => {
+   if (slowCall++ >= 1) wallMs += 30;
+   return chunk(span);
+  });
+  const audio2: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render: slowRender };
+  const player2 = createCompositionAudioPlayer(), failed2 = vi.fn();
+  await player2.play(audio2, 0, 5, failed2, { rate: 3 });
+  expect(failed2).not.toHaveBeenCalled();
+  // Block 0 (prefetched) + block 1 (30ms >= 24ms budget) scheduled, then yielded instead of running blocks 2-3.
+  expect(slowRender).toHaveBeenCalledTimes(2);
+  expect(sources).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(40);
+  expect(sources.length).toBeGreaterThan(2);
+  await player2.dispose();expect(vi.getTimerCount()).toBe(0);
+ } finally { nowSpy.mockRestore(); }
+});

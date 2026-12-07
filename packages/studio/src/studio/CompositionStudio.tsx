@@ -2095,6 +2095,7 @@ function StudioView({
                   }}
                   failed={(message) => {
                     if(!previewTelemetry.current.failed){previewTelemetry.current.failed=true;emitStudioTelemetry(studioScope.root.current,'preview.runtime_failed',{error_code:'preview_error',error_stage:'frame'});}
+                    setPlaying(false);
                     if(!previewSettings.doubleBuffered)setDisplayed(undefined);
                     setFrameError(message);
                   }}
