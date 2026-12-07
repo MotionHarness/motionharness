@@ -3,6 +3,11 @@
  * localizeMessage can show them in Chinese. Generated from the error sweep; keep the
  * English side identical to the source text when either changes. */
 export const hostErrorMessages = {
+  "运行时缓存校验超时，路径为 {0}。请重试。": "Runtime cache verification timed out at {0}. Retry the command.",
+  "路径 {0} 的缓存内容与已安装的运行时不符。请关闭 MotionHarness，将此缓存目录改名以保留副本，然后重试。已安装的程序会重新生成缓存。": "Runtime cache contents differ from the installed runtime at {0}. Close MotionHarness, rename this cache directory to keep a copy, then retry to rebuild it from the installed program.",
+  "无法校验运行时缓存，路径为 {0}": "Could not verify the runtime cache at {0}",
+  "无法获取运行时缓存锁，路径为 {0}": "Could not acquire the runtime cache lock at {0}",
+  "操作超时": "Operation timed out",
   "支持的 Hook Agent：codex、claude-code、kimi-code": "Supported Hook agents: codex, claude-code, kimi-code",
   "{0} 必须是绝对路径": "{0} must be absolute",
   "Agent JSON 无效，现有设置未改动": "Invalid Agent JSON; existing settings were not changed",

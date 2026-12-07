@@ -199,7 +199,22 @@ fn digest(reader: &mut impl Read, deadline: Instant) -> Result<(u64, String)> {
 }
 
 #[cfg(any(mh_embedded, test))]
+#[derive(Debug)]
+struct CacheMismatch(String);
+
+#[cfg(any(mh_embedded, test))]
+impl std::fmt::Display for CacheMismatch {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+#[cfg(any(mh_embedded, test))]
+impl std::error::Error for CacheMismatch {}
+
+#[cfg(any(mh_embedded, test))]
 fn validate(root: &Path, files: &BTreeMap<&str, &IndexedFile>, deadline: Instant) -> Result<()> {
+    crate::check_cancel(deadline)?;
     private_directory(root)?;
     let mut seen = BTreeSet::new();
     fn walk(
@@ -221,24 +236,24 @@ fn validate(root: &Path, files: &BTreeMap<&str, &IndexedFile>, deadline: Instant
                         .keys()
                         .any(|name| name.starts_with(&format!("{relative}/")))
                 {
-                    bail!("Unexpected cache directory: {relative}");
+                    bail!(CacheMismatch(format!("Unexpected cache directory: {relative}")));
                 }
                 walk(root, &path, files, seen, deadline)?;
             } else {
                 let expected = files
                     .get(relative.as_str())
-                    .with_context(|| format!("Unexpected cache file: {relative}"))?;
+                    .ok_or_else(|| CacheMismatch(format!("Unexpected cache file: {relative}")))?;
                 if !stat.is_file()
                     || stat.len() != expected.size
                 {
-                    bail!("Cached resource type, size or permissions differ: {relative}");
+                    bail!(CacheMismatch(format!("Cached resource type or size differs: {relative}")));
                 }
                 crate::platform::resource_metadata(&path,&stat,Some(expected.mode))?;
                 let mut options=OpenOptions::new(); options.read(true); crate::platform::resource_options(&mut options);
                 let mut file = options.open(path)?;
                 let (size, hash) = digest(&mut file, deadline)?;
                 if size != expected.size || hash != expected.sha256 {
-                    bail!("Cached resource digest differs: {relative}");
+                    bail!(CacheMismatch(format!("Cached resource digest differs: {relative}")));
                 }
                 seen.insert(relative);
             }
@@ -247,9 +262,24 @@ fn validate(root: &Path, files: &BTreeMap<&str, &IndexedFile>, deadline: Instant
     }
     walk(root, root, files, &mut seen, deadline)?;
     if seen.len() != files.len() {
-        bail!("Cached resource files are missing");
+        bail!(CacheMismatch("Cached resource files are missing".into()));
     }
     Ok(())
+}
+
+#[cfg(any(mh_embedded, test))]
+fn validate_cached(root: &Path, files: &BTreeMap<&str, &IndexedFile>, deadline: Instant) -> Result<()> {
+    validate(root, files, deadline).map_err(|error| {
+        let path = root.display();
+        let message = if error.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == std::io::ErrorKind::TimedOut) {
+            format!("Runtime cache verification timed out at {path}. Retry the command.")
+        } else if error.is::<CacheMismatch>() {
+            format!("Runtime cache contents differ from the installed runtime at {path}. Close MotionHarness, rename this cache directory to keep a copy, then retry to rebuild it from the installed program.")
+        } else {
+            format!("Could not verify the runtime cache at {path}")
+        };
+        error.context(message)
+    })
 }
 
 #[cfg(any(mh_embedded, test))]
@@ -289,10 +319,11 @@ fn materialize(
     let runtime = base.join("runtime");
     private_directory(&runtime)?;
     let root = runtime.join(hash);
-    let _lock = acquire_lock(&runtime.join(format!("{hash}.lock")), deadline)?;
+    let _lock = acquire_lock(&runtime.join(format!("{hash}.lock")), deadline)
+        .with_context(|| format!("Could not acquire the runtime cache lock at {}", root.display()))?;
     match fs::symlink_metadata(&root) {
         Ok(_) => {
-            validate(&root, &files, deadline).with_context(|| format!("Runtime cache is invalid at {}. Stop MotionHarness processes using this cache, then remove this directory and retry", root.display()))?;
+            validate_cached(&root, &files, deadline)?;
             return Ok(root);
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -508,18 +539,39 @@ mod tests {
                     fs::remove_file(&file)?;
                     symlink("../native/tools/tool", &file)?;
                 }
-                _ => fs::create_dir(root.join("unexpected"))?,
+                _ => private_directory(&root.join("unexpected"))?,
             }
             let error = materialize(base.path(), &payload, &index, &hash, deadline()).unwrap_err();
-            assert!(
-                error.to_string().contains("Stop MotionHarness processes"),
-                "{error:#}"
-            );
+            if mutation == "permissions" {
+                assert!(error.to_string().starts_with("Could not verify the runtime cache"), "{error:#}");
+            } else {
+                assert!(error.to_string().contains("rename this cache directory to keep a copy"), "{error:#}");
+            }
             assert!(root.exists());
             if mutation == "bytes" {
-                assert_eq!(fs::read(file)?, b"modified");
+                assert_eq!(fs::read(&file)?, b"modified");
+                let retained = root.with_extension("retained");
+                fs::rename(&root, &retained)?;
+                assert_eq!(materialize(base.path(), &payload, &index, &hash, deadline())?, root);
+                assert_eq!(fs::read(file)?, b"original");
+                assert_eq!(fs::read(retained.join("node/build-tool.mjs"))?, b"modified");
             }
         }
+        Ok(())
+    }
+    #[test]
+    fn cache_verification_timeout_preserves_an_existing_cache() -> Result<()> {
+        let base = private_tempdir()?;
+        let (payload, index, hash) = fixture(b"original");
+        let root = materialize(base.path(), &payload, &index, &hash, deadline())?;
+        let index: Index = serde_json::from_slice(&index)?;
+        let files = index.files.iter().map(|file| (file.path.as_str(), file)).collect();
+
+        let error = validate_cached(&root, &files, Instant::now()).unwrap_err();
+        assert!(error.to_string().starts_with("Runtime cache verification timed out"), "{error:#}");
+        assert!(error.to_string().ends_with("Retry the command."), "{error:#}");
+        assert_eq!(fs::read(root.join("node/build-tool.mjs"))?, b"original");
+        validate_cached(&root, &files, deadline())?;
         Ok(())
     }
     #[test]
@@ -579,7 +631,8 @@ mod tests {
             started + Duration::from_millis(60),
         )
         .unwrap_err();
-        assert!(error.to_string().contains("timed out"));
+        assert!(format!("{error:#}").contains("Could not acquire the runtime cache lock"));
+        assert!(format!("{error:#}").contains("timed out"));
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(!runtime.join(&hash).exists());
         drop(lock);
