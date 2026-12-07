@@ -310,7 +310,7 @@ impl Service {
         let last = if cached_matches { self.last_attempt.load(Ordering::SeqCst) } else { 0 }
             .max(last_check(&path, env!("CARGO_PKG_VERSION"), &channel));
         if !force && now >= last && now - last < interval {
-            if self.state.read().await["phase"] == "idle" && cached_matches {
+            if self.state.read().await["phase"] == "idle" && cached_matches && cached["checkedAt"].as_u64() == Some(last) {
                 *self.state.write().await = cached;
             }
             return Ok(());
@@ -319,10 +319,12 @@ impl Service {
         let download = download || policy(&policy_file()?)["autoDownload"] == true;
         let request = path.join("check.json");
         let detected = path.join("detected.json");
+        let mut detection_started = false;
         let result = async {
             files::atomic_json(&path.join("attempt.json"), &json!({"currentVersion":env!("CARGO_PKG_VERSION"),"checkedAt":now,"channel":channel_json}))?;
             if detected.exists() { std::fs::remove_file(&detected)?; }
             files::atomic_json(&request, &json!({"directory":path,"packageJson":std::env::var_os("MH_NPM_PACKAGE_JSON").map(PathBuf::from),"currentVersion":env!("CARGO_PKG_VERSION"),"download":download,"detectedPath":detected,"channel":channel_json}))?;
+            detection_started = true;
             { let mut state = self.state.write().await; state["phase"] = json!(if download { "preparing" } else { "checking" }); state.as_object_mut().unwrap().remove("error"); }
             let args = [worker(&path)?.to_string_lossy().into_owned(), "prepare".into(), request.to_string_lossy().into_owned()];
             let node = node();
@@ -350,8 +352,17 @@ impl Service {
             anyhow::Ok(())
         }.await;
         if let Err(error) = &result {
-            let mut state = self.state.write().await;
-            state["phase"] = json!("error"); state["error"] = json!(format!("{error:#}"));
+            // The worker writes this after a successful query. Read it even if
+            // it exited before the progress poll saw the file.
+            let detected = detection_started.then(|| files::json(&detected).ok()).flatten();
+            let mut report = detected.unwrap_or_else(|| json!({
+                "currentVersion": env!("CARGO_PKG_VERSION"), "updateAvailable": false,
+                "prepared": false, "installSupported": false,
+            }));
+            report["phase"] = json!("error");
+            report["error"] = json!(format!("{error:#}"));
+            report["failureStage"] = json!(if download && report["updateAvailable"] == true && report["installSupported"] == true { "download" } else { "check" });
+            *self.state.write().await = report;
         }
         result
     }

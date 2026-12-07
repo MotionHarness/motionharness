@@ -119,6 +119,11 @@ const BRIDGE_REPAIR = 'Run mh bridge davinci install to repair the DaVinci compo
  * runs standalone, so it carries the Chinese text of its own errors and of the host
  * errors it relays; a release test keeps these identical to the shared catalog. */
 export const WORKER_MESSAGES_ZH = {
+  "Runtime cache verification timed out at {0}. Retry the command.": "运行时缓存校验超时，路径为 {0}。请重试。",
+  "Runtime cache contents differ from the installed runtime at {0}. Close MotionHarness, rename this cache directory to keep a copy, then retry to rebuild it from the installed program.": "路径 {0} 的缓存内容与已安装的运行时不符。请关闭 MotionHarness，将此缓存目录改名以保留副本，然后重试。已安装的程序会重新生成缓存。",
+  "Could not verify the runtime cache at {0}": "无法校验运行时缓存，路径为 {0}",
+  "Could not acquire the runtime cache lock at {0}": "无法获取运行时缓存锁，路径为 {0}",
+  "Operation timed out": "操作超时",
   "Project is busy; wait or cancel the running operation before closing": "工程正忙；请等待或取消正在进行的操作后再关闭",
   "Studio page is open or waiting to reconnect": "Studio 页面仍打开着，或正在等待重新连接",
   "Project is active; retry after the current operation finishes": "工程正在使用；请在当前操作完成后重试",

@@ -26,6 +26,7 @@ export interface SoftwareUpdateStatus {
   releaseNotesUrl?: string;
   handoffUrl?: string;
   error?: string;
+  failureStage?: 'check' | 'download';
   channel?: SoftwareUpdateChannel;
   releaseChannel?: string;
   preferences: { autoCheck: boolean; autoDownload: boolean; autoInstall: boolean };
@@ -47,7 +48,7 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const text = (source: string) => localizeMessage(source, locale);
   const [open, setOpen] = useState(false), [status, setStatus] = useState<SoftwareUpdateStatus>();
-  const [pending, setPending] = useState(false), [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false), [error, setError] = useState<{ message: string; checking: boolean }>();
   const navigating = useRef(false), mounted = useRef(true), started = useRef(false), acknowledged = useRef<number>();
   const opener = useRef<HTMLButtonElement | null>(null);
   const callbacks = useRef({ navigate }); callbacks.current = { navigate };
@@ -85,7 +86,7 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
     if (operation === 'start') started.current = true;
     setPending(true); setError(undefined);
     try { accept(await request<SoftwareUpdateStatus>(`software-update/${operation}`, body)); }
-    catch (cause) { started.current = false; if (mounted.current) setError(String(cause)); }
+    catch (cause) { started.current = false; if (mounted.current) setError({ message: String(cause), checking: operation === 'check' || operation === 'reset-channel' }); }
     finally { if (mounted.current) setPending(false); }
   };
   const preparing = status?.phase === 'preparing', checking = status?.phase === 'checking';
@@ -100,9 +101,17 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
     label, icon: preparing || checking ? Loader2 : ArrowUpCircle, dialog: true, select: show,
   });
   const saving = status?.phase === 'saving';
-  const message = text(saving ? '正在保存所有打开的工程…' : preparing ? '正在后台下载并验证更新，当前工程可以继续编辑。' : checking ? '正在检查新版本…' : status?.prepared ? '更新已准备好。安装后将重新打开当前工程。' : available ? '有新版本可用。更新时会先保存所有打开的工程。' : status?.latestVersion ? '当前已是最新版本。' : '打开后会自动检查更新，也可以手动检查。');
+  const message = text(saving ? '正在保存所有打开的工程…'
+    : preparing ? '正在后台下载并验证更新，当前工程可以继续编辑。'
+    : checking ? '正在检查新版本…'
+    : error?.checking ? '无法检查更新。'
+    : status?.phase === 'error' ? (status.failureStage === 'download' ? '发现新版本，下载或验证失败。' : status.failureStage === 'check' ? '无法检查更新。' : '更新未完成。')
+    : status?.prepared ? '更新已准备好。安装后将重新打开当前工程。'
+    : available ? '有新版本可用。更新时会先保存所有打开的工程。'
+    : status?.phase === 'idle' && status.latestVersion ? '当前已是最新版本。'
+    : '打开后会自动检查更新，也可以手动检查。');
   const result = status?.lastResult, resultMessage = result && (locale === 'zh-CN' && result.messageZh ? result.messageZh : result.message);
-  const failure = error || status?.error || (!busy && ['error', 'postponed'].includes(result?.phase ?? '') ? resultMessage : undefined);
+  const failure = error?.message || status?.error || (!busy && ['error', 'postponed'].includes(result?.phase ?? '') ? resultMessage : undefined);
   return <>
     {(!inMenu || available) && <Button data-telemetry-id="topbar.software-update" className="studio-software-update-trigger" data-update-available={available || undefined}
       variant={available ? 'default' : 'ghost'} size="sm" aria-label={label} title={label} onClick={event => show(event.currentTarget)}>

@@ -37,7 +37,7 @@ fn check_cancel(deadline: Instant) -> Result<()> {
         bail!("Operation cancelled");
     }
     if Instant::now() >= deadline {
-        bail!("Operation timed out");
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Operation timed out").into());
     }
     Ok(())
 }

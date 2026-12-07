@@ -54,6 +54,40 @@ it('does not interrupt editing when the background host check fails', async () =
   expect(screen.getByRole('button', { name: '软件更新' })).toBeTruthy();
 });
 
+it('replaces a previous up-to-date result when the next check fails and lets the user retry', async () => {
+  const upToDate: SoftwareUpdateStatus = { ...ready, phase: 'idle', latestVersion: ready.currentVersion, updateAvailable: false, prepared: false };
+  let status = upToDate;
+  const request = vi.fn(async (path: string) => {
+    if (path === 'software-update/check') {
+      status = status.phase === 'idle'
+        ? { ...upToDate, phase: 'error', error: 'Update timed out', failureStage: 'check' }
+        : upToDate;
+    }
+    return status;
+  }) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={request} currentVersion={ready.currentVersion} clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: '软件更新' }));
+  await screen.findByText('当前已是最新版本。');
+  const check = screen.getByRole('button', { name: '检查更新' });
+  fireEvent.click(check);
+  await screen.findByText('无法检查更新。');
+  expect(screen.queryByText('当前已是最新版本。')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe('更新超时');
+  fireEvent.click(check);
+  await screen.findByText('当前已是最新版本。');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('shows that a new version was found when preparing the download fails', async () => {
+  setLocale('en');
+  const status: SoftwareUpdateStatus = { ...ready, phase: 'error', prepared: false, failureStage: 'download', error: 'Update timed out' };
+  const request = vi.fn(async () => status) as unknown as StudioRequest;
+  render(<SoftwareUpdateButton request={request} currentVersion={ready.currentVersion} clientId="tab"/>, { wrapper: StudioThemeProvider });
+  fireEvent.click(await screen.findByRole('button', { name: 'Update available' }));
+  expect(screen.getByText("A new version is available, but it couldn't be downloaded or verified.")).toBeTruthy();
+  expect(screen.getByText(`→ ${ready.latestVersion}`)).toBeTruthy();
+});
+
 it('rejects remote or malformed restart addresses', () => {
   for (const url of ['https://example.com/' + 'a'.repeat(64), 'http://localhost:1234/' + 'a'.repeat(64), 'http://127.0.0.1:1234/invalid', 'http://name:password@127.0.0.1:1234/' + 'a'.repeat(64)]) expect(() => updateHandoffUrl(url, 'tab')).toThrow();
 });
