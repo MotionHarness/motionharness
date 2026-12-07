@@ -77,7 +77,7 @@ it('syncs Standard Studio transport speed, PreviewSettingsMenu sequential toggle
   // Switch to 2x in transport and verify live Standard playback advances at 2x.
   fireEvent.click(rate);
   const radios = within(screen.getByRole('radiogroup', { name: '播放倍速' })).getAllByRole('radio');
-  expect(radios.map(item => item.textContent)).toEqual(['逐帧', '0.5×', '1×', '1.5×', '2×', '3×']);
+  expect(radios.map(item => item.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
   fireEvent.click(screen.getByRole('radio', { name: '2×' }));
   expect(rate.textContent).toBe('2×');
   expect(rate.hasAttribute('data-active')).toBe(true);

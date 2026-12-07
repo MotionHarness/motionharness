@@ -121,28 +121,25 @@ it('keeps playback and speed controls active in Pro read-only mode and syncs seq
   expect(root.querySelector('[data-telemetry-id="components.timeline.timeline-transport.button.002"]')).toBeNull();
   expect(root.querySelector('[data-telemetry-id="components.timeline.timeline-transport.button.003"]')).toBeNull();
 
-  // Switching to sequential in transport syncs to PreviewSettingsMenu and localStorage.
-  await user.click(rate);
-  await user.click(screen.getByRole('radio', { name: '逐帧' }));
+  // Enabling sequential in PreviewSettingsMenu updates the transport button and localStorage.
+  await user.click(screen.getByRole('button', { name: '预览设置' }));
+  const seqItem = await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' });
+  expect(seqItem.getAttribute('aria-checked')).toBe('false');
+  await user.click(seqItem);
   expect(rate.textContent).toBe('逐帧');
   expect(rate.hasAttribute('data-active')).toBe(true);
   expect(localStorage.getItem(framePlaybackPreference)).toBe('true');
 
-  await user.click(screen.getByRole('button', { name: '预览设置' }));
-  const seqItem = await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' });
-  expect(seqItem.getAttribute('aria-checked')).toBe('true');
-  // Unchecking sequential in settings menu resets transport back to 1x.
-  await user.click(seqItem);
-  expect(rate.textContent).toBe('1×');
-  expect(rate.hasAttribute('data-active')).toBe(false);
-  expect(localStorage.getItem(framePlaybackPreference)).toBe('false');
-
-  // Selecting 2x activates speed highlight while keeping sequential unchecked.
+  // Selecting 2x in transport exits sequential mode and unchecks it in PreviewSettingsMenu.
   await user.click(rate);
+  expect(screen.queryByRole('radio', { name: '逐帧' })).toBeNull();
   await user.click(screen.getByRole('radio', { name: '2×' }));
   expect(rate.textContent).toBe('2×');
   expect(rate.hasAttribute('data-active')).toBe(true);
   expect(localStorage.getItem(framePlaybackPreference)).toBe('false');
+  await user.click(screen.getByRole('button', { name: '预览设置' }));
+  expect((await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' })).getAttribute('aria-checked')).toBe('false');
+  await user.keyboard('{Escape}');
 
   // Play toggle works in read-only mode.
   await user.click(play);
@@ -166,8 +163,8 @@ it('limits Pro experimental native video playback strictly to 1x real-time mode'
   await user.click(screen.getByRole('radio', { name: '2×' }));
   await waitFor(() => expect(latestNativeVideo).toBeUndefined());
 
-  await user.click(rate);
-  await user.click(screen.getByRole('radio', { name: '逐帧' }));
+  await user.click(screen.getByRole('button', { name: '预览设置' }));
+  await user.click(await screen.findByRole('menuitemcheckbox', { name: '逐帧慢放' }));
   expect(latestNativeVideo).toBeUndefined();
 
   await user.click(rate);

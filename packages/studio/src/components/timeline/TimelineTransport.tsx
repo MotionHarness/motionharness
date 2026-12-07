@@ -18,7 +18,7 @@ import { Button } from "@motionharness/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@motionharness/ui/popover";
 import { TimelineZoomControls } from "./TimelineZoomControls.js";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@motionharness/ui/select";
-import { InfoHelp } from "../common/InfoHelp.js";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motionharness/ui/tooltip";
 import { NumericEditor } from "../parameters/NumericEditor.js";
 import { ToolbarOverflow } from '../common/ToolbarOverflow.js';
 import { timecode } from "../../lib/timecode.js";
@@ -70,7 +70,7 @@ export function TimelineTransport({
   const ratePopover=useRef<HTMLDivElement>(null);
   const lastMeasurement=useRef<{width:number;content:number;overflow:number;context:string}>(undefined);
   const [overflow,setOverflow]=useState(0);
-  const layoutContext=`${locale}:${timeUnit}:${fps}:${state.duration}:${timelineOpen}:${Boolean(onAddKeyframe)}:${Boolean(onCurveToggle)}:${Boolean(keyframeHelp)}:${Boolean(markers)}:${Boolean(monitor)}:${Boolean(audioControls)}:${Boolean(onPlaybackModeChange)}:${playbackMode ?? ''}`;
+  const layoutContext=`${locale}:${timeUnit}:${fps}:${state.duration}:${timelineOpen}:${Boolean(onAddKeyframe)}:${Boolean(onCurveToggle)}:${Boolean(markers)}:${Boolean(monitor)}:${Boolean(audioControls)}:${Boolean(onPlaybackModeChange)}:${playbackMode ?? ''}`;
   useLayoutEffect(()=>{
     const bar=playButton.current?.closest<HTMLElement>('.studio-transport');
     if(!bar||typeof ResizeObserver==='undefined')return;
@@ -78,7 +78,7 @@ export function TimelineTransport({
       const width=bar.clientWidth;if(!width)return;
       // Auto margins consume spare room. Summing their resolved values with
       // rounded item widths can report overflow even on an almost empty bar.
-      const items=[...bar.children].filter((child):child is HTMLElement=>child instanceof HTMLElement&&!child.classList.contains('studio-transport-hint')&&child.offsetWidth>0);
+      const items=[...bar.children].filter((child):child is HTMLElement=>child instanceof HTMLElement&&child.offsetWidth>0);
       const content=items.reduce((sum,item)=>sum+item.offsetWidth,0);
       const previous=lastMeasurement.current;
       lastMeasurement.current={width,content,overflow,context:layoutContext};
@@ -105,11 +105,31 @@ export function TimelineTransport({
   const scrubTime = useRef({start:state.time,last:state.time});
   const toSeconds = (value:number) => frames ? Math.min(state.duration, Math.round(value) / fps) : value;
   const seek = (time:number) => playback({type:"seek",time});
-  const editingControls=(onAddKeyframe||onCurveToggle||keyframeHelp)&&<div className="studio-transport-editing" data-compact={compact||undefined}>
-      {onAddKeyframe && <Button data-telemetry-id="components.timeline.timeline-transport.button.002" data-keyframe-interaction="" className="studio-add-keyframe" aria-label={text("添加关键帧")} variant="outline" size="sm" disabled={locked||!canAddKeyframe} title={text(canAddKeyframe?"在当前时间记录选中动画的值":"首个关键帧请在属性面板点击菱形；之后选择已有动画的图层或关键帧")} onClick={()=>void onAddKeyframe()}><DiamondPlus size={14}/><span className="studio-control-label">{text("添加关键帧")}</span></Button>}
-      {(onAddKeyframe||keyframeHelp) && <InfoHelp label={text("关键帧操作说明")} description={keyframeHelp??[text("在属性面板点击菱形添加关键帧。"),text("拖动关键帧调整时间，双击编辑运动曲线。")]} />}
-      {onCurveToggle&&<Button data-telemetry-id="components.timeline.timeline-transport.button.003" data-keyframe-interaction="" className="studio-transport-curves" variant="outline" size="sm" aria-pressed={curveOpen} aria-label={text("运动曲线")} title={text("运动曲线")} onClick={onCurveToggle}><Spline/><span className="studio-control-label">{text("运动曲线")}</span></Button>}
-  </div>;
+  const keyframeDisabled = locked || !canAddKeyframe;
+  const keyframeTips = keyframeHelp ?? [text("在属性面板点击菱形添加关键帧。"), text("拖动关键帧调整时间，双击编辑运动曲线。")];
+  const curveTip = text(curveOpen ? "拖动关键帧 · Shift 仅改时间 · 右键缓动" : "Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间");
+  const editingControls=(onAddKeyframe||onCurveToggle)&&<TooltipProvider delayDuration={250} skipDelayDuration={0} disableHoverableContent><div className="studio-transport-editing" data-compact={compact||undefined}>
+      {onAddKeyframe && <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="studio-transport-tooltip-trigger" tabIndex={keyframeDisabled ? 0 : undefined} onMouseDown={event => { if (keyframeDisabled) event.preventDefault(); }}>
+            <Button data-telemetry-id="components.timeline.timeline-transport.button.002" data-keyframe-interaction="" className="studio-add-keyframe" aria-label={text("添加关键帧")} variant="outline" size="sm" disabled={keyframeDisabled} onClick={()=>void onAddKeyframe()}><DiamondPlus size={14}/><span className="studio-control-label">{text("添加关键帧")}</span></Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent data-help-content="" className="studio-info-tooltip" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>
+          <strong>{text("关键帧操作说明")}</strong>
+          {keyframeTips.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        </TooltipContent>
+      </Tooltip>}
+      {onCurveToggle && <Tooltip>
+        <TooltipTrigger asChild>
+          <Button data-telemetry-id="components.timeline.timeline-transport.button.003" data-keyframe-interaction="" className="studio-transport-curves" variant="outline" size="sm" aria-pressed={curveOpen} aria-label={text("运动曲线")} onClick={onCurveToggle}><Spline/><span className="studio-control-label">{text("运动曲线")}</span></Button>
+        </TooltipTrigger>
+        <TooltipContent data-help-content="" className="studio-info-tooltip" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>
+          <strong>{text("运动曲线")}</strong>
+          <p>{curveTip}</p>
+        </TooltipContent>
+      </Tooltip>}
+  </div></TooltipProvider>;
   const markerControls=markers&&<div className="studio-transport-markers" data-compact={compact||undefined}>{typeof markers==='function'?markers(hideEditing?'primary':'all'):markers}</div>;
   const secondaryMarkers=hideEditing&&typeof markers==='function'&&<div className="studio-transport-markers">{markers('secondary')}</div>;
   const rateOptions=playbackMode!==undefined&&onPlaybackModeChange&&<div
@@ -128,27 +148,13 @@ export function TimelineTransport({
       items[nextIndex].focus();
     }}
   >
-    <button
-      type="button"
-      role="radio"
-      aria-checked={playbackMode === "sequential"}
-      tabIndex={playbackMode === "sequential" ? 0 : -1}
-      data-mode="sequential"
-      data-telemetry-id="components.timeline.timeline-transport.rate.sequential"
-      className="studio-rate-option"
-      disabled={locked}
-      onClick={() => { onPlaybackModeChange("sequential"); setRateOpen(false); }}
-    >
-      {text("逐帧")}
-    </button>
-    <span className="studio-rate-divider" aria-hidden="true" />
     {previewPlaybackRates.map(rate => (
       <button
         key={rate}
         type="button"
         role="radio"
         aria-checked={playbackMode === rate}
-        tabIndex={playbackMode === rate ? 0 : -1}
+        tabIndex={playbackMode === rate || (playbackMode === "sequential" && rate === 1) ? 0 : -1}
         data-telemetry-id={`components.timeline.timeline-transport.rate.${rate}`}
         className="studio-rate-option"
         disabled={locked}
@@ -214,6 +220,10 @@ export function TimelineTransport({
       >
         {state.playing ? <Pause /> : <Play />}
       </Button>
+      <span className="studio-transport-divider" data-compact={compact||undefined} aria-hidden="true" />
+      {!hideTime&&timeControl}
+      {!hideEditing&&editingControls}
+      {markerControls}
       {!hideRate && playbackMode !== undefined && onPlaybackModeChange && <Popover open={!locked && rateOpen} onOpenChange={open => setRateOpen(!locked && open)}>
         <PopoverTrigger asChild>
           <Button
@@ -233,23 +243,18 @@ export function TimelineTransport({
         <PopoverContent
           ref={ratePopover}
           side="top"
-          align="start"
+          align="end"
           collisionPadding={12}
           className="studio-rate-popover"
           aria-label={text("播放倍速")}
           onOpenAutoFocus={event => {
             event.preventDefault();
-            ratePopover.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus();
+            ratePopover.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"], [role="radio"][tabindex="0"]')?.focus();
           }}
         >
           {rateOptions}
         </PopoverContent>
       </Popover>}
-      <span className="studio-transport-divider" data-compact={compact||undefined} aria-hidden="true" />
-      {!hideTime&&timeControl}
-      {!hideEditing&&editingControls}
-      {markerControls}
-      <span className="studio-transport-hint">{text(curveOpen?"拖动关键帧 · Shift 仅改时间 · 右键缓动":"Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间")}</span>
       {timelineOpen&&<TimelineZoomControls timeline={timeline} time={state.time} locked={locked} operation={operation} compact={overflow>=4}/>}
       {audioControls}
       {!hideMonitor&&monitor}

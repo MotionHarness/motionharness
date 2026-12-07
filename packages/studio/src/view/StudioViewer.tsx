@@ -149,15 +149,15 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
       <button type="button" data-telemetry-id="viewer.play" aria-label={view.playing ? en ? 'Pause preview' : '暂停预览' : en ? 'Play preview' : '播放预览'}
         disabled={disabled || completed === undefined && !view.playing || Boolean(error)}
         onClick={() => playback.dispatch({ type: view.playing ? 'pause' : 'play' })}>{view.playing ? <Pause size={16}/> : <Play size={16}/>}</button>
+      <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-range mh-viewer-progress" style={fill(duration > 0 ? view.time / duration : 0)} min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
+        aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
+      <small>{timecode(view.time)} / {timecode(duration)}</small>
       <select className="mh-viewer-rate" data-telemetry-id="viewer.rate" data-active={rate !== 1 || undefined}
         aria-label={en ? 'Playback speed' : '播放倍速'} title={en ? 'Playback speed' : '播放倍速'}
         value={String(rate)} disabled={disabled}
         onChange={event => { const next = Number(event.currentTarget.value) as PreviewPlaybackRate; if (previewPlaybackRates.includes(next)) setRate(next); }}>
         {previewPlaybackRates.map(option => <option key={option} value={String(option)}>{`${option}×`}</option>)}
       </select>
-      <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-range mh-viewer-progress" style={fill(duration > 0 ? view.time / duration : 0)} min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
-        aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
-      <small>{timecode(view.time)} / {timecode(duration)}</small>
       {hasAudio && <label className="mh-viewer-volume"><Volume2 size={16} aria-hidden="true"/>
         <RangeInput data-telemetry-id="viewer.volume" className="mh-viewer-range" style={fill(volume)} aria-label={en ? 'Volume' : '音量'} min={0} max={1} step={0.01} value={volume} disabled={disabled}
           onChange={event => { const next = event.currentTarget.valueAsNumber; player.setMonitorVolume(next === 0 ? -1000 : 20 * Math.log10(next)); setVolume(next); }}/>

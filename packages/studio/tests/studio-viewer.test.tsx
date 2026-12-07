@@ -113,7 +113,11 @@ it('exposes five real-time playback speeds in StudioViewer, advances at the chos
     work.forEach(fn => fn(now));
   });
 
+  const play = screen.getByRole('button', { name: 'Play preview' });
+  const progress = screen.getByRole('slider', { name: 'Preview position' });
   const select = screen.getByRole('combobox', { name: 'Playback speed' }) as HTMLSelectElement;
+  expect(play.nextElementSibling).toBe(progress);
+  expect(select.previousElementSibling?.tagName).toBe('SMALL');
   expect([...select.options].map(option => option.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
   expect(select.value).toBe('1');
   expect(select.hasAttribute('data-active')).toBe(false);
