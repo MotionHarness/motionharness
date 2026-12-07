@@ -3481,4 +3481,6 @@ export default {
   "画面标注文字": "Canvas annotation text",
   "输入文字…": "Type text…",
   "还有未保存的标记内容，继续将清空": "Unsaved marker changes will be cleared",
+  "播放倍速": "Playback speed",
+  "逐帧": "Frame",
 } as const;

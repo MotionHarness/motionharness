@@ -2,22 +2,31 @@ import { videoFrameFailure, type MhMediaFailureReason, type MhVideoFailureStage 
 
 type MediaPreparationOptions = { timeoutMs?: number; signal?: AbortSignal };
 
-function waitForMediaEvent(target: EventTarget, event: string, message: string | ((reason: MhMediaFailureReason, cause?: unknown) => Error), timeoutMs?: number, trigger?: () => void, signal?: AbortSignal) {
+function waitForMediaEvent(
+  target: EventTarget,
+  events: string | readonly string[],
+  message: string | ((reason: MhMediaFailureReason, cause?: unknown) => Error),
+  timeoutMs?: number,
+  trigger?: () => void,
+  signal?: AbortSignal,
+  accept?: () => boolean,
+) {
+  const names = typeof events === "string" ? [events] : events;
   return new Promise<void>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       clearTimeout(timer);
-      target.removeEventListener(event, ready);
+      for (const name of names) target.removeEventListener(name, ready);
       target.removeEventListener("error", failed);
       signal?.removeEventListener("abort", aborted);
     };
-    const ready = () => { cleanup(); resolve(); };
+    const ready = () => { if (accept && !accept()) return; cleanup(); resolve(); };
     const fail = (reason: MhMediaFailureReason, cause?: unknown) => { cleanup(); reject(typeof message === "string" ? new Error(message) : message(reason, cause)); };
     const failed = () => fail("error");
     const aborted = () => { cleanup(); reject(signal?.reason ?? new DOMException("Cancelled", "AbortError")); };
     if (signal?.aborted) { aborted(); return; }
     signal?.addEventListener("abort", aborted, { once: true });
-    target.addEventListener(event, ready, { once: true });
+    for (const name of names) target.addEventListener(name, ready);
     target.addEventListener("error", failed, { once: true });
     if (timeoutMs !== undefined) timer = setTimeout(() => fail("timeout"), timeoutMs);
     try { trigger?.(); } catch (error) { fail("exception", error); }
@@ -96,11 +105,12 @@ export async function prepareMhVideoFrame(
   const atTarget = Math.abs(video.currentTime - target) <= Math.max(0, options.tolerance ?? 1e-6);
   if (!atTarget || video.seeking) {
     await waitForMediaEvent(video, "seeked", failure("seek"), options.timeoutMs,
-      () => { if (!atTarget) video.currentTime = target; }, options.signal);
+      () => { if (!atTarget) video.currentTime = target; }, options.signal, () => !video.seeking);
   }
   if (video.error) throw failure("seek")();
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)
-    await waitForMediaEvent(video, "loadeddata", failure("decode"), options.timeoutMs, undefined, options.signal);
+    await waitForMediaEvent(video, ["loadeddata", "canplay", "seeked"], failure("decode"), options.timeoutMs,
+      undefined, options.signal, () => !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA);
   if (video.error) throw failure("decode")();
   return target;
 }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Pause, Play, Volume2 } from 'lucide-react';
 import { RangeInput } from '@motionharness/ui/slider';
 import { Spinner } from '@motionharness/ui/spinner';
+import type { CompositionAudio } from '@motionharness/core/composition-audio';
 import { createCompositionAudioPlayer } from '@motionharness/core/composition-audio-player';
 import { hasCompositionAudio } from '@motionharness/core/composition-audio-visibility';
 import type { Locale } from '@motionharness/core/i18n';
@@ -10,6 +11,7 @@ import type { StandardAudioTrack } from '@motionharness/sdk/standard';
 import type { StudioTheme } from '../lib/theme.js';
 import { timecode } from '../lib/timecode.js';
 import { createPlaybackController } from '../studio/playback.js';
+import { defaultPreviewPlaybackRate, previewPlaybackRates, type PreviewPlaybackRate } from '../studio/preview-settings.js';
 import { usePreviewPlayback } from '../studio/usePreviewPlayback.js';
 import type { StandardViewSource, StudioViewSource } from './source.js';
 import { ViewerScene } from './Scene.js';
@@ -54,6 +56,7 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
   const [playback] = useState(() => createPlaybackController({ duration, time: initialTime }));
   const { view } = useSyncExternalStore(playback.subscribe, playback.read, playback.read);
   const [player] = useState(() => createCompositionAudioPlayer({ metering: false }));
+  const [rate, setRate] = useState<PreviewPlaybackRate>(defaultPreviewPlaybackRate);
   const [volume, setVolume] = useState(1);
   const [attempt, setAttempt] = useState(0), [epoch, setEpoch] = useState(0);
   const [completed, setCompleted] = useState<number>(), [firstFrame, setFirstFrame] = useState(false), [frameError, setFrameError] = useState('');
@@ -65,15 +68,32 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
   const hasAudio = source.kind === 'standard' ? source.state.document.audio.length > 0 : hasCompositionAudio(source.frame.document, source.frame.schema);
   const loadAudio = useMemo(() => {
     if (!hasAudio) return undefined;
-    if (source.kind === 'standard') {
-      const { runtime, state } = source;
-      return (signal: AbortSignal) => loadStandardAudio(runtime, state, signal);
-    }
-    const { runtime, frame } = source;
-    return async () => runtime.createAudio(frame.document, frame.schema, frame.resources);
+    const entry: { controller?: AbortController; pending?: Promise<CompositionAudio> } = {};
+    const load = (signal: AbortSignal): Promise<CompositionAudio> => {
+      if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Audio load cancelled'));
+      if (!entry.controller || entry.controller.signal.aborted) entry.controller = new AbortController();
+      const controller = entry.controller;
+      entry.pending ??= (source.kind === 'standard'
+        ? loadStandardAudio(source.runtime, source.state, controller.signal)
+        : Promise.resolve().then(() => source.runtime.createAudio(source.frame.document, source.frame.schema, source.frame.resources))
+      ).catch(error => { if (entry.controller === controller) entry.pending = undefined; throw error; });
+      const current = entry.pending;
+      return new Promise<CompositionAudio>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason ?? new Error('Audio load cancelled'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        current.then(
+          value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+          error => { signal.removeEventListener('abort', onAbort); reject(error); },
+        );
+      });
+    };
+    return Object.assign(load, {
+      dispose() { entry.controller?.abort(); entry.controller = undefined; entry.pending = undefined; },
+    });
   }, [hasAudio, runtime, standard, document, schema, resources]);
+  useEffect(() => () => loadAudio?.dispose(), [loadAudio]);
   usePreviewPlayback({ playing: view.playing, playback, audio: loadAudio, audioPlayer: player, fps, buildId, generation,
-    revision: document.revision, displayed, displayedAt, once: true, framePlayback: false, waitForFrame: true });
+    revision: document.revision, displayed, displayedAt, once: true, framePlayback: false, mode: rate, waitForFrame: true });
   useLayoutEffect(() => { if (disabled) playback.dispatch({ type: 'pause' }); }, [disabled, playback]);
   useLayoutEffect(() => {
     const element = monitor.current!;
@@ -102,6 +122,7 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
     playback.dispatch({ type: 'seek', time });
   };
   const retry = () => {
+    loadAudio?.dispose();
     seek(view.time); playback.started();
     setFrameError(''); setFirstFrame(false); setAttempt(value => value + 1);
   };
@@ -131,6 +152,12 @@ function Player({ source, initialTime, className, style, locale = 'zh-CN', theme
       <RangeInput data-telemetry-id="viewer.position" className="mh-viewer-range mh-viewer-progress" style={fill(duration > 0 ? view.time / duration : 0)} min={0} max={duration} step="any" value={view.time} disabled={disabled || Boolean(frameError)}
         aria-label={en ? 'Preview position' : '预览位置'} aria-valuetext={timecode(view.time)} onChange={event => seek(event.currentTarget.valueAsNumber)}/>
       <small>{timecode(view.time)} / {timecode(duration)}</small>
+      <select className="mh-viewer-rate" data-telemetry-id="viewer.rate" data-active={rate !== 1 || undefined}
+        aria-label={en ? 'Playback speed' : '播放倍速'} title={en ? 'Playback speed' : '播放倍速'}
+        value={String(rate)} disabled={disabled}
+        onChange={event => { const next = Number(event.currentTarget.value) as PreviewPlaybackRate; if (previewPlaybackRates.includes(next)) setRate(next); }}>
+        {previewPlaybackRates.map(option => <option key={option} value={String(option)}>{`${option}×`}</option>)}
+      </select>
       {hasAudio && <label className="mh-viewer-volume"><Volume2 size={16} aria-hidden="true"/>
         <RangeInput data-telemetry-id="viewer.volume" className="mh-viewer-range" style={fill(volume)} aria-label={en ? 'Volume' : '音量'} min={0} max={1} step={0.01} value={volume} disabled={disabled}
           onChange={event => { const next = event.currentTarget.valueAsNumber; player.setMonitorVolume(next === 0 ? -1000 : 20 * Math.log10(next)); setVolume(next); }}/>

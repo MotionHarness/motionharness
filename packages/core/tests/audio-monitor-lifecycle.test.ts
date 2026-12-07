@@ -2,7 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createCompositionAudioPlayer,type CompositionAudio} from '../src/composition/audio.js';
 
 let current:Context;
-const sources:{start:ReturnType<typeof vi.fn>;stop:ReturnType<typeof vi.fn>}[]=[];
+const sources:{buffer:{length:number}|null;playbackRate:{value:number};start:ReturnType<typeof vi.fn>;stop:ReturnType<typeof vi.fn>}[]=[];
 class Context {
  state='suspended';currentTime=0;destination={};onstatechange:(()=>void)|null=null;
  audioWorklet={addModule:vi.fn(async()=>{})};
@@ -13,8 +13,8 @@ class Context {
  createGain(){return {gain:{value:1,setTargetAtTime:vi.fn()},connect:vi.fn(),disconnect:vi.fn()};}
  createChannelSplitter(){return {connect:vi.fn(),disconnect:vi.fn()};}
  createAnalyser(){return {fftSize:2048,getFloatTimeDomainData:vi.fn(),disconnect:vi.fn()};}
- createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}
- createBufferSource(){const node={buffer:null,onended:null,connect:vi.fn(),disconnect:vi.fn(),start:vi.fn(),stop:vi.fn()};sources.push(node);return node;}
+ createBuffer(_:number,length:number){return {length,getChannelData:()=>new Float32Array(length)};}
+ createBufferSource(){const node={buffer:null as {length:number}|null,playbackRate:{value:1},onended:null,connect:vi.fn(),disconnect:vi.fn(),start:vi.fn(),stop:vi.fn()};sources.push(node);return node;}
 }
 class Worklet {
  port={onmessage:null,postMessage:vi.fn(),close:vi.fn()};
@@ -239,4 +239,162 @@ it('replaces a closed context for activation and preserves real device failures'
  await player.play(audio,0,1,failed);
  expect(failed).toHaveBeenCalledWith(error);expect(player.running).toBe(false);expect(audio.prepare).not.toHaveBeenCalled();
  await player.dispose();expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([0.5, 2, 3])('scales playbackRate, player.time, block length, and seamless wall-clock spacing at %sx', async rate => {
+ const render = vi.fn(async (_start: number, span: number) => chunk(span));
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0.25, 4, failed, { rate });
+ expect(failed).not.toHaveBeenCalled();
+ expect(sources.length).toBeGreaterThanOrEqual(2);
+ expect(sources.every(node => node.playbackRate.value === rate)).toBe(true);
+ const expectedBlock = Math.round(0.12 * Math.max(1, rate) * 48000);
+ expect(sources[0].buffer?.length).toBe(expectedBlock);
+ // Adjacent blocks meet exactly on the device timeline: start[i] = start[i-1] + (length / sampleRate) / rate.
+ for (let i = 1; i < sources.length; i++) {
+  const prevStart = sources[i - 1].start.mock.calls[0][0] as number;
+  const nextStart = sources[i].start.mock.calls[0][0] as number;
+  expect(nextStart).toBeCloseTo(prevStart + sources[i - 1].buffer!.length / (48000 * rate), 9);
+ }
+ // Before the 40ms priming offset expires, player.time stays at initial.
+ expect(player.time).toBeCloseTo(0.25, 6);
+ current.currentTime = 0.04 + 0.5;
+ expect(player.time).toBeCloseTo(0.25 + 0.5 * rate, 6);
+ player.stop();
+ expect(player.time).toBeCloseTo(0.25 + 0.5 * rate, 6);
+ await player.dispose();expect(vi.getTimerCount()).toBe(0);
+});
+
+it('truncates short loops cleanly at 3x and keeps scheduling across cycles', async () => {
+ const render = vi.fn(async (_start: number, span: number) => chunk(span));
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0.04, 0.1, failed, { rate: 3 });
+ for (let i = 0; i < 6; i++) { current.currentTime += 0.04; await vi.advanceTimersByTimeAsync(40); }
+ expect(failed).not.toHaveBeenCalled();
+ // First block truncated to remaining 0.06s, subsequent blocks truncated to full 0.1s loop span.
+ expect(render.mock.calls[0][0]).toBeCloseTo(0.04, 6);
+ expect(render.mock.calls[0][1]).toBeCloseTo(0.06, 6);
+ expect(render.mock.calls[1][0]).toBeCloseTo(0, 6);
+ expect(render.mock.calls[1][1]).toBeCloseTo(0.1, 6);
+ expect(sources.every(node => node.playbackRate.value === 3)).toBe(true);
+ for (let i = 1; i < sources.length; i++) {
+  const prevStart = sources[i - 1].start.mock.calls[0][0] as number;
+  const nextStart = sources[i].start.mock.calls[0][0] as number;
+  expect(nextStart).toBeCloseTo(prevStart + sources[i - 1].buffer!.length / (48000 * 3), 9);
+ }
+ await player.dispose();expect(vi.getTimerCount()).toBe(0);
+});
+
+it('handles late-render sample trimming and underrun recovery in rate-scaled coordinates', async () => {
+ let call = 0;
+ const render = vi.fn(async (_start: number, span: number) => {
+  // Block 0 is prefetched (before base is set); block 1 renders 60ms late at 2x so skipped samples trim cleanly.
+  if (call++ === 1) current.currentTime = 0.20;
+  return chunk(span);
+ });
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0, 5, failed, { rate: 2 });
+ expect(failed).not.toHaveBeenCalled();
+ // Block 0 scheduled at 0.04 (0.12s wall -> ends at 0.16). Block 1 scheduled at 0.16, but render finished at 0.20 (+0.005 safety -> 0.045s trimmed).
+ const trimmed = sources[1];
+ expect(trimmed.playbackRate.value).toBe(2);
+ expect(trimmed.start.mock.calls[0][0]).toBeCloseTo(0.205, 3);
+ expect(trimmed.buffer!.length).toBeLessThan(sources[0].buffer!.length);
+ // Simulate an underrun well ahead of the last scheduled block.
+ current.currentTime = 1.5;
+ const countBefore = sources.length;
+ await vi.advanceTimersByTimeAsync(40);
+ expect(sources.length).toBeGreaterThan(countBefore);
+ const recovered = sources[countBefore];
+ expect(recovered.start.mock.calls[0][0]).toBeGreaterThanOrEqual(1.54 - 1e-6);
+ expect(render.mock.calls.at(-1)![0]).toBeGreaterThanOrEqual((1.54 - 0.04) * 2 - 1e-3);
+ await player.dispose();expect(vi.getTimerCount()).toBe(0);
+});
+
+it('stops scheduling at the exact end of a one-shot 2x preview and rejects invalid rates', async () => {
+ const render = vi.fn(async (_start: number, span: number) => chunk(span));
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0.2, 0.7, failed, { once: true, rate: 2 });
+ for (let i = 0; i < 10; i++) { current.currentTime += 0.04; await vi.advanceTimersByTimeAsync(40); }
+ expect(failed).not.toHaveBeenCalled();
+ expect(render.mock.calls.reduce((sum, [, span]) => sum + span, 0)).toBeCloseTo(0.5, 6);
+ expect(player.time).toBe(0.7);
+ expect(vi.getTimerCount()).toBe(0);
+ for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+  const err = vi.fn();
+  await player.play(audio, 0, 1, err, { rate: bad });
+  expect(err).toHaveBeenCalledOnce();
+  expect(player.running).toBe(false);
+ }
+ // Reject conflicting sequential frameFps and real-time rate options at compile time and runtime.
+ const conflictErr = vi.fn();
+ // @ts-expect-error frameFps and rate are mutually exclusive
+ await player.play(audio, 0, 1, conflictErr, { frameFps: 30, rate: -1 });
+ expect(conflictErr).toHaveBeenCalledOnce();
+ expect(player.running).toBe(false);
+ await player.dispose();
+});
+
+it('keeps 20ms short loops gapless at 3x across scheduling ticks', async () => {
+ const render = vi.fn(async (_start: number, span: number) => chunk(span));
+ const audio: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render };
+ const player = createCompositionAudioPlayer(), failed = vi.fn();
+ await player.play(audio, 0, 0.02, failed, { rate: 3 });
+ for (let i = 0; i < 8; i++) { current.currentTime += 0.04; await vi.advanceTimersByTimeAsync(40); }
+ expect(failed).not.toHaveBeenCalled();
+ expect(sources.length).toBeGreaterThan(20);
+ for (let i = 1; i < sources.length; i++) {
+  const prevStart = sources[i - 1].start.mock.calls[0][0] as number;
+  const prevEnd = prevStart + sources[i - 1].buffer!.length / (48000 * 3);
+  const nextStart = sources[i].start.mock.calls[0][0] as number;
+  expect(nextStart).toBeCloseTo(prevEnd, 9);
+ }
+ await player.dispose();expect(vi.getTimerCount()).toBe(0);
+});
+
+it('yields to the next timer tick at 3x after discarding an expired block or exceeding the per-tick wall budget', async () => {
+ // Case 1: an expired block (skipped >= frames) breaks instead of burning 4 blocks synchronously.
+ let expiredCall = 0;
+ const expiredRender = vi.fn(async (_start: number, span: number) => {
+  if (expiredCall++ === 1) current.currentTime = 0.50;
+  return chunk(span);
+ });
+ const audio1: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render: expiredRender };
+ const player1 = createCompositionAudioPlayer(), failed1 = vi.fn();
+ await player1.play(audio1, 0, 5, failed1, { rate: 3 });
+ expect(failed1).not.toHaveBeenCalled();
+ // Only prefetch (block 0) + the one late block (block 1) ran in the initial tick.
+ expect(expiredRender).toHaveBeenCalledTimes(2);
+ expect(sources).toHaveLength(1);
+ // Next timer tick recovers ahead of currentTime cleanly.
+ await vi.advanceTimersByTimeAsync(40);
+ expect(sources.length).toBeGreaterThan(1);
+ expect(sources[1].start.mock.calls[0][0]).toBeGreaterThanOrEqual(0.54 - 1e-6);
+ await player1.dispose();
+
+ // Case 2: a slow but on-time render hitting the 24ms wall-clock budget yields before prefilling all 4 blocks.
+ sources.length = 0;
+ let wallMs = 1000;
+ const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => wallMs);
+ try {
+  let slowCall = 0;
+  const slowRender = vi.fn(async (_start: number, span: number) => {
+   if (slowCall++ >= 1) wallMs += 30;
+   return chunk(span);
+  });
+  const audio2: CompositionAudio = { sampleRate: 48000, numberOfChannels: 2, instanceIds: ['sound'], prepare: async () => {}, render: slowRender };
+  const player2 = createCompositionAudioPlayer(), failed2 = vi.fn();
+  await player2.play(audio2, 0, 5, failed2, { rate: 3 });
+  expect(failed2).not.toHaveBeenCalled();
+  // Block 0 (prefetched) + block 1 (30ms >= 24ms budget) scheduled, then yielded instead of running blocks 2-3.
+  expect(slowRender).toHaveBeenCalledTimes(2);
+  expect(sources).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(40);
+  expect(sources.length).toBeGreaterThan(2);
+  await player2.dispose();expect(vi.getTimerCount()).toBe(0);
+ } finally { nowSpy.mockRestore(); }
 });

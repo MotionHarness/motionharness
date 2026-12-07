@@ -116,7 +116,7 @@ describe('audio playback lifecycle',()=>{
       createChannelSplitter(){return {connect(){},disconnect(){}};}
       createAnalyser(){return {fftSize:2048,getFloatTimeDomainData(){},disconnect(){}};}
       createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}
-      createBufferSource(){return {buffer:null,onended:null,connect(){},disconnect(){},start(time:number){starts.push(time);},stop:stopped};}
+      createBufferSource(){return {buffer:null,playbackRate:{value:1},onended:null,connect(){},disconnect(){},start(time:number){starts.push(time);},stop:stopped};}
     }
     vi.stubGlobal('AudioContext',Context);
     const render=vi.fn(async(_:number,duration:number)=>({sampleRate:48000,channels:[new Float32Array(Math.round(duration*48000)),new Float32Array(Math.round(duration*48000))]}));
@@ -138,7 +138,7 @@ describe('audio playback lifecycle',()=>{
       createGain(){return {gain:{value:1,setTargetAtTime(){}},connect(){},disconnect(){}};}
       createChannelSplitter(){return {connect(){},disconnect(){}};}
       createAnalyser(){return {fftSize:2048,getFloatTimeDomainData(data:Float32Array){data.fill(0);},disconnect(){}};}
-currentTime=0;destination={};async resume(){}async close(){}createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}createBufferSource(){return {buffer:null,onended:null,connect(){},disconnect(){},start(){},stop(){}};}}
+currentTime=0;destination={};async resume(){}async close(){}createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}createBufferSource(){return {buffer:null,playbackRate:{value:1},onended:null,connect(){},disconnect(){},start(){},stop(){}};}}
     vi.stubGlobal('AudioContext',Context);
     const chunk=(duration:number)=>({sampleRate:48000,channels:[new Float32Array(Math.round(duration*48000)),new Float32Array(Math.round(duration*48000))]});
     const audio={sampleRate:48000,numberOfChannels:2,instanceIds:['a'],prepare:async()=>{},render:async(_:number,duration:number)=>++calls===2?await new Promise<ReturnType<typeof chunk>>((_,reject)=>{rejectOld=reject;}):chunk(duration)};
@@ -156,7 +156,7 @@ currentTime=0;destination={};async resume(){}async close(){}createBuffer(_:numbe
 
       currentTime=0;destination={};constructor(){context=this;}async resume(){}async close(){}
       createBuffer(_:number,length:number){return {length,getChannelData:()=>new Float32Array(length)};}
-      createBufferSource(){return {buffer:null as any,onended:null,connect(){},disconnect(){},start(time:number){starts.push({time,now:context.currentTime,length:this.buffer.length});},stop(){}};}
+      createBufferSource(){return {buffer:null as any,playbackRate:{value:1},onended:null,connect(){},disconnect(){},start(time:number){starts.push({time,now:context.currentTime,length:this.buffer.length});},stop(){}};}
     }
     vi.stubGlobal('AudioContext',Context);let calls=0;
     const render=async(_:number,duration:number)=>{context.currentTime+=calls++===0?2:.08;return {sampleRate:48000,channels:[new Float32Array(Math.round(duration*48000)),new Float32Array(Math.round(duration*48000))]};};
@@ -177,7 +177,7 @@ currentTime=0;destination={};async resume(){}async close(){}createBuffer(_:numbe
       constructor(){context=this;}
       async resume(){} async close(){}
       createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}
-      createBufferSource(){const index=started.length;return {buffer:null,onended:null,connect(){},disconnect(){},start(time:number){started.push(time);},stop(){stopped.push(index);}};}
+      createBufferSource(){const index=started.length;return {buffer:null,playbackRate:{value:1},onended:null,connect(){},disconnect(){},start(time:number){started.push(time);},stop(){stopped.push(index);}};}
     }
     vi.stubGlobal('AudioContext',Context);
     const render=vi.fn(async(_:number,duration:number)=>({sampleRate:48000,channels:[new Float32Array(Math.round(duration*48000)),new Float32Array(Math.round(duration*48000))]}));
@@ -288,7 +288,7 @@ it('preserves position across device/render failures and ignores obsolete lifecy
   constructor(){super();current=this;}async resume(){this.state='running';this.onstatechange?.();}async close(){if(this.state==='closed')throw new Error('InvalidStateError');this.state='closed';this.onstatechange?.();}
   createGain(){return {gain:{value:1,setTargetAtTime(){}},connect(){},disconnect(){}};}createChannelSplitter(){return {connect(){},disconnect(){}};}
   createAnalyser(){return {fftSize:2048,getFloatTimeDomainData(data:Float32Array){data.fill(0);},disconnect(){}};}
-  createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}createBufferSource(){return {buffer:null,onended:null,connect(){},disconnect(){},start(){},stop(){stops++;}};}
+  createBuffer(_:number,length:number){return {getChannelData:()=>new Float32Array(length)};}createBufferSource(){return {buffer:null,playbackRate:{value:1},onended:null,connect(){},disconnect(){},start(){},stop(){stops++;}};}
  }
  vi.stubGlobal('AudioContext',Context);
  const failed=vi.fn(),audio={sampleRate:48000,numberOfChannels:2,instanceIds:['a'],prepare:async()=>{},render:async(_:number,duration:number)=>{if(failRender)throw new Error('decode failed');return {sampleRate:48000,channels:[new Float32Array(Math.round(duration*48000)),new Float32Array(Math.round(duration*48000))]};}},player=createCompositionAudioPlayer();

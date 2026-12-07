@@ -22,7 +22,7 @@ beforeEach(() => {
     createChannelSplitter() { return { connect() {}, disconnect() {} }; }
     createAnalyser() { return { fftSize: 2048, getFloatTimeDomainData() {}, disconnect() {} }; }
     createBuffer(_: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
-    createBufferSource() { return { buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }; }
+    createBufferSource() { return { buffer: null, playbackRate: { value: 1 }, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }; }
   }
   vi.stubGlobal('AudioContext', Context);
 });

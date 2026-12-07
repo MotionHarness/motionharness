@@ -8,6 +8,8 @@ import { PlaybackProgress } from '../src/components/timeline/PlaybackProgress.js
 import { TimelineTransport } from '../src/components/timeline/TimelineTransport.js';
 import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
+import { setLocale } from '@motionharness/core/i18n';
+import type { PreviewPlaybackMode } from '../src/studio/preview-settings.js';
 import { applyPlaybackOperation, createPlaybackState, type PlaybackOperation } from '../src/studio/playback.js';
 import { createTimelineState } from '../src/studio/timeline.js';
 const originalScrollIntoView=Element.prototype.scrollIntoView;
@@ -22,7 +24,7 @@ beforeEach(()=>{
   return Math.max(this.clientWidth,Math.ceil(needed));
  });
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();Element.prototype.scrollIntoView=originalScrollIntoView;});
+afterEach(()=>{cleanup();setLocale('zh-CN');vi.restoreAllMocks();vi.unstubAllGlobals();Element.prototype.scrollIntoView=originalScrollIntoView;});
 it('retains play, seek, keyframe and curve actions without preview range, loop or step buttons',()=>{
  const playback=vi.fn(),operation=vi.fn(),onAddKeyframe=vi.fn(async()=>{}),onCurveToggle=vi.fn();
  render(<TimelineTransport state={createPlaybackState({duration:3})} timeline={createTimelineState({duration:3,fps:30,width:400})}
@@ -127,19 +129,58 @@ it('restores incomplete and out-of-range times on blur without growing an error 
  expect(playback.mock.calls.some(([op])=>op.type==='seek')).toBe(false);
 });
 
-it('opens complete keyframe help from keyboard focus without a keyframe-like arrow',async()=>{
- render(<TimelineTransport state={createPlaybackState({duration:3})} timeline={createTimelineState({duration:3,fps:30,width:400})}
-  fps={30} locked={false} playback={vi.fn()} operation={vi.fn()} onAddKeyframe={vi.fn(async()=>{})} />,{wrapper:StudioThemeProvider});
- fireEvent.focus(screen.getByRole('button',{name:'关键帧操作说明'}));
- await screen.findByRole('tooltip');
- const content=document.querySelector('.studio-info-tooltip')!;
- expect(content.querySelector('strong')?.textContent).toBe('关键帧操作说明');
- expect(content.querySelectorAll(':scope > p')).toHaveLength(2);
- expect(content.textContent).toContain('在属性面板点击菱形添加关键帧');
- expect(content.textContent).toContain('双击编辑运动曲线');
- expect(content.querySelector('[data-slot="tooltip-arrow"]')).toBeNull();
- fireEvent.keyDown(screen.getByRole('button',{name:'关键帧操作说明'}),{key:'Escape'});
- await waitFor(()=>expect(screen.queryByRole('tooltip')).toBeNull());
+it('shows keyframe and motion-curve help tooltips after a 250ms hover without inline hint or separate info icon', async () => {
+ vi.useFakeTimers();
+ try {
+  const props = {
+   state: createPlaybackState({ duration: 3 }),
+   timeline: createTimelineState({ duration: 3, fps: 30, width: 400 }),
+   fps: 30, locked: false, playback: vi.fn(), operation: vi.fn(),
+   onAddKeyframe: vi.fn(async () => {}), onCurveToggle: vi.fn(),
+  };
+  const view = render(<TimelineTransport {...props} />, { wrapper: StudioThemeProvider });
+  expect(screen.queryByRole('button', { name: '关键帧操作说明' })).toBeNull();
+  expect(document.querySelector('.studio-transport-hint')).toBeNull();
+
+  // Disabled Add Keyframe button still exposes keyframe help on 250ms hover via its wrapper.
+  const keyframeTrigger = screen.getByRole('button', { name: '添加关键帧' }).parentElement as HTMLElement;
+  fireEvent.pointerMove(keyframeTrigger, { pointerType: 'mouse' });
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(document.querySelector('.studio-info-tooltip')).toBeNull();
+  act(() => { vi.advanceTimersByTime(60); });
+  const keyframeTooltip = document.querySelector('.studio-info-tooltip')!;
+  expect(keyframeTooltip).toBeTruthy();
+  expect(keyframeTooltip.querySelector('strong')?.textContent).toBe('关键帧操作说明');
+  expect(keyframeTooltip.querySelectorAll(':scope > p')).toHaveLength(2);
+  expect(keyframeTooltip.textContent).toContain('在属性面板点击菱形添加关键帧');
+  expect(keyframeTooltip.textContent).toContain('双击编辑运动曲线');
+  expect(keyframeTooltip.querySelector('[data-slot="tooltip-arrow"]')).toBeNull();
+  fireEvent.pointerLeave(keyframeTrigger, { pointerType: 'mouse' });
+  expect(document.querySelector('.studio-info-tooltip')).toBeNull();
+
+  // Keyboard focus also opens the tooltip and Escape dismisses it.
+  fireEvent.focus(keyframeTrigger);
+  expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('关键帧操作说明');
+  fireEvent.keyDown(keyframeTrigger, { key: 'Escape' });
+  expect(document.querySelector('.studio-info-tooltip')).toBeNull();
+
+  // Motion Curves button shows the selection/timing hint after 250ms hover and updates when curve view opens.
+  const curveButton = screen.getByRole('button', { name: '运动曲线' });
+  fireEvent.pointerMove(curveButton, { pointerType: 'mouse' });
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(document.querySelector('.studio-info-tooltip')).toBeNull();
+  act(() => { vi.advanceTimersByTime(60); });
+  expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间');
+  fireEvent.pointerLeave(curveButton, { pointerType: 'mouse' });
+
+  view.rerender(<TimelineTransport {...props} curveOpen />);
+  fireEvent.pointerMove(curveButton, { pointerType: 'mouse' });
+  act(() => { vi.advanceTimersByTime(260); });
+  expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('拖动关键帧 · Shift 仅改时间 · 右键缓动');
+  fireEvent.pointerLeave(curveButton, { pointerType: 'mouse' });
+ } finally {
+  vi.useRealTimers();
+ }
 });
 it('keeps AI marker creation on the narrowest bar and moves time and secondary tools into More',()=>{
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(240);
@@ -217,7 +258,7 @@ it.each([.4,1,1.5])('keeps toolbar priorities and restores tools after resizing 
   markers={presentation=><>{presentation!=='secondary'&&<button>AI 标记</button>}{presentation!=='primary'&&<button>标记设置</button>}</>}
  /><button>Timeline toggle</button></div></StudioThemeProvider>);
  const bar=within(view.container.querySelector('.studio-transport') as HTMLElement);
- expect(bar.getByRole('button',{name:'添加关键帧'}).parentElement?.hasAttribute('data-compact')).toBe(true);
+ expect(bar.getByRole('button',{name:'添加关键帧'}).closest('.studio-transport-editing')?.hasAttribute('data-compact')).toBe(true);
  expect(bar.getByRole('button',{name:'运动曲线'})).toBeTruthy();
  expect(bar.getByRole('textbox',{name:'监听音量'})).toBeTruthy();
  expect(screen.queryByRole('button',{name:'更多时间线工具'})).toBeNull();
@@ -241,7 +282,7 @@ it.each([.4,1,1.5])('keeps toolbar priorities and restores tools after resizing 
  expect(bar.getByRole('textbox',{name:'监听音量'})).toBeTruthy();
  expect(screen.queryByRole('button',{name:'更多时间线工具'})).toBeNull();
  act(()=>{width=1100;notifyResize();});
- expect(bar.getByRole('button',{name:'添加关键帧'}).parentElement?.hasAttribute('data-compact')).toBe(false);
+ expect(bar.getByRole('button',{name:'添加关键帧'}).closest('.studio-transport-editing')?.hasAttribute('data-compact')).toBe(false);
 });
 
 it('keeps an action-owned dialog alive after More closes and releases Escape to that dialog',async()=>{
@@ -259,4 +300,132 @@ it('keeps an action-owned dialog alive after More closes and releases Escape to 
  fireEvent.change(input,{target:{value:'42'}});expect((input as HTMLInputElement).value).toBe('42');
  fireEvent.keyDown(input,{key:'Escape'});
  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Tool editor'})).toBeNull());
+});
+
+it('omits the playback speed trigger when the host does not supply onPlaybackModeChange', () => {
+ render(<TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+  fps={30} locked={false} playback={vi.fn()} operation={vi.fn()} />, { wrapper: StudioThemeProvider });
+ expect(screen.queryByRole('button', { name: '播放倍速' })).toBeNull();
+});
+
+it('presents the five real-time speeds in slow-to-fast order, highlights non-1x states, and exits sequential mode cleanly', async () => {
+ const changes: PreviewPlaybackMode[] = [];
+ function Harness({ initial = 1 }: { initial?: PreviewPlaybackMode }) {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(initial);
+  return <TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={next => { changes.push(next); setMode(next); }} />;
+ }
+ const view = render(<Harness />, { wrapper: StudioThemeProvider });
+ const trigger = screen.getByRole('button', { name: '播放倍速' });
+ const play = screen.getByRole('button', { name: '播放时间线' });
+ const zoom = screen.getByRole('button', { name: '缩小时间轴' }).closest('.studio-timeline-zoom-controls');
+ expect(play.nextElementSibling?.classList.contains('studio-transport-divider')).toBe(true);
+ expect(trigger.nextElementSibling).toBe(zoom);
+ expect(trigger.textContent).toBe('1×');
+ expect(trigger.hasAttribute('data-active')).toBe(false);
+
+ fireEvent.click(trigger);
+ const group = screen.getByRole('radiogroup', { name: '播放倍速' });
+ const radios = within(group).getAllByRole('radio');
+ expect(radios.map(item => item.textContent)).toEqual(['0.5×', '1×', '1.5×', '2×', '3×']);
+ expect(radios[1].getAttribute('aria-checked')).toBe('true');
+
+ // Arrow key navigation moves focus horizontally across options without closing the popover.
+ radios[1].focus();
+ fireEvent.keyDown(radios[1], { key: 'ArrowRight' });
+ expect(document.activeElement).toBe(radios[2]);
+ fireEvent.keyDown(radios[2], { key: 'Home' });
+ expect(document.activeElement).toBe(radios[0]);
+
+ // Selecting 0.5x highlights the trigger and closes the popover.
+ fireEvent.click(radios[0]);
+ expect(changes).toEqual([0.5]);
+ expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull();
+ expect(trigger.textContent).toBe('0.5×');
+ expect(trigger.hasAttribute('data-active')).toBe(true);
+
+ // English locale translates labels cleanly.
+ act(() => setLocale('en'));
+ expect(screen.getByRole('button', { name: 'Playback speed' }).textContent).toBe('0.5×');
+
+ // When sequential mode is active from Preview Settings, the trigger reflects it and opens focus on 1x.
+ view.unmount();
+ act(() => setLocale('zh-CN'));
+ render(<Harness initial="sequential" />, { wrapper: StudioThemeProvider });
+ const seqTrigger = screen.getByRole('button', { name: '播放倍速' });
+ expect(seqTrigger.textContent).toBe('逐帧');
+ expect(seqTrigger.hasAttribute('data-active')).toBe(true);
+ fireEvent.click(seqTrigger);
+ const seqRadios = within(screen.getByRole('radiogroup', { name: '播放倍速' })).getAllByRole('radio');
+ expect(seqRadios.every(item => item.getAttribute('aria-checked') === 'false')).toBe(true);
+ expect(document.activeElement).toBe(seqRadios[1]);
+ fireEvent.click(screen.getByRole('radio', { name: '2×' }));
+ expect(changes).toEqual([0.5, 2]);
+ expect(seqTrigger.textContent).toBe('2×');
+});
+
+it('focuses the active speed radio with a single Tab stop, restores focus on Escape, and stays closed after lock/unlock', async () => {
+ function Harness({ locked }: { locked: boolean }) {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(2);
+  return <TimelineTransport state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={locked} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={setMode} />;
+ }
+ const view = render(<Harness locked={false} />, { wrapper: StudioThemeProvider });
+ const trigger = screen.getByRole('button', { name: '播放倍速' });
+ fireEvent.click(trigger);
+
+ const group = screen.getByRole('radiogroup', { name: '播放倍速' });
+ const radios = within(group).getAllByRole('radio');
+ const active = screen.getByRole('radio', { name: '2×' });
+ expect(document.activeElement).toBe(active);
+ expect(radios.map(item => item.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
+
+ // Escape closes the popover and returns focus to the trigger button.
+ fireEvent.keyDown(active, { key: 'Escape' });
+ await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull());
+ expect(document.activeElement).toBe(trigger);
+
+ // Locking while open clears open state so unlocking does not reopen the popover.
+ fireEvent.click(trigger);
+ expect(screen.getByRole('radiogroup', { name: '播放倍速' })).toBeTruthy();
+ view.rerender(<Harness locked={true} />);
+ await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull());
+ view.rerender(<Harness locked={false} />);
+ expect(screen.queryByRole('radiogroup', { name: '播放倍速' })).toBeNull();
+});
+
+it('keeps 240px narrow bar within clientWidth when playback speed is enabled while preserving AI marker priority', () => {
+ vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(240);
+ vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
+  let width = 31;
+  if (this.classList.contains('studio-transport-rate')) width = 38;
+  if (this.classList.contains('studio-transport-time')) width = 100;
+  if (this.classList.contains('studio-transport-markers')) width = this.querySelectorAll('button').length > 1 ? 180 : 90;
+  if (this.classList.contains('studio-timeline-zoom-controls')) width = this.hasAttribute('data-compact') ? 31 : 100;
+  if (this.classList.contains('studio-transport-divider') || this.classList.contains('studio-transport-hint')) width = 0;
+  return width;
+ });
+ const changes: PreviewPlaybackMode[] = [];
+ function Harness() {
+  const [mode, setMode] = useState<PreviewPlaybackMode>(1);
+  return <div className="studio-transport"><TimelineTransport
+   state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
+   fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
+   playbackMode={mode} onPlaybackModeChange={next => { changes.push(next); setMode(next); }}
+   markers={presentation => <TimeEditingToolbar presentation={presentation} locked={false} addingMarker={false} creationColor="#169cff" pointActive onPointActiveChange={vi.fn()} retimeOpen={false} hasRetimeTarget={false} addMarker={vi.fn()} openMarkerSettings={() => {}} closeRetime={() => {}} addSpeedPoint={() => {}} />}
+  /><button>Timeline toggle</button></div>;
+ }
+ const view = render(<StudioThemeProvider><Harness /></StudioThemeProvider>);
+ const bar = view.container.querySelector('.studio-transport') as HTMLElement;
+ expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+ expect(screen.getByRole('button', { name: /^AI 标记$/ }).closest('.studio-transport')).toBeTruthy();
+ expect(within(bar).queryByRole('button', { name: '播放倍速' })).toBeNull();
+
+ fireEvent.click(screen.getByRole('button', { name: '更多时间线工具' }));
+ const menu = screen.getByRole('dialog', { name: '更多时间线工具' });
+ expect(within(menu).getByRole('radiogroup', { name: '播放倍速' })).toBeTruthy();
+ fireEvent.click(within(menu).getByRole('radio', { name: '2×' }));
+ expect(changes).toEqual([2]);
 });

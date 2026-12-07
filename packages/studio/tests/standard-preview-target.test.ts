@@ -10,7 +10,7 @@ vi.mock('../src/standard/workspace.js',()=>({mountStandardWorkspace:(container:a
   const element=document.createElement('main');container.append(element);Object.assign(mocks,{actions,clock:runtime.playback,element});
   return {element,update(){},updatePlayback(value:any){element.dataset.playing=String(value.playing);},updateCanvas(){},updatePointSelection(){},dispose(){}};
 }}));
-afterEach(()=>{window.dispatchEvent(new Event('pagehide'));localStorage.clear();vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();});
+afterEach(()=>{window.dispatchEvent(new Event('pagehide'));history.replaceState(null,'','/');localStorage.clear();vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();});
 function display(width:number,height:number,dpr=2){vi.stubGlobal('screen',{width,height});vi.stubGlobal('devicePixelRatio',dpr);}
 async function mount(){
   vi.useFakeTimers();vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);
@@ -231,4 +231,28 @@ it('requests the picture when transient source unavailability clears without ano
  mocks.state={...mocks.state,sourceCurrent:true};await vi.advanceTimersByTimeAsync(400);
  expect(mocks.instances).toHaveLength(2);expect(mocks.instances[1].targets.at(-1)).toMatchObject({revision:2,time:0});
  present(mocks.instances[1]);expect(mocks.element.dataset.previewCurrent).toBe('true');
+});
+
+it('restricts experimental native video playback in Standard Studio to 1x real-time mode and persists sequential preference',async()=>{
+ history.replaceState(null,'','/?mh-native-video=1');
+ await mount();const first=mocks.instances[0];present(first);
+ mocks.actions.playback({type:'play'});
+ mocks.clock.started(false);
+ expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:true});
+
+ // Switching to 2x disables native video playback immediately and writes frame-playback=false.
+ mocks.actions.playbackMode(2);
+ expect(first.invalidate).toHaveBeenCalled();
+ expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:false});
+ expect(localStorage.getItem('mh.studio.frame-playback')).toBe('false');
+
+ // Switching to sequential keeps native video off and writes frame-playback=true.
+ mocks.actions.playbackMode('sequential');
+ expect(localStorage.getItem('mh.studio.frame-playback')).toBe('true');
+ expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:false});
+
+ // Returning to 1x re-enables native video playback and clears frame-playback.
+ mocks.actions.playbackMode(1);
+ expect(localStorage.getItem('mh.studio.frame-playback')).toBe('false');
+ expect(first.targets.at(-1)).toMatchObject({nativeVideoPlaying:true});
 });

@@ -20,8 +20,8 @@ import {createProjectSession,type HostProjectState,type ProjectSession,type Proj
 import {createProjectRecovery} from '../studio/project-recovery.js';
 import {createStudioTransport,createStudioCommands,type StudioRequest} from '../studio/transport.js';
 import {createPlaybackController,type PlaybackOperation} from '../studio/playback.js';
-import {nativeVideoExperimentEnabled,readFramePlaybackPreference} from '../studio/preview-playback.js';
-import {readPreviewSettings,savePreviewSettings} from '../studio/preview-settings.js';
+import {framePlaybackPreference,nativeVideoExperimentEnabled,readFramePlaybackPreference} from '../studio/preview-playback.js';
+import {defaultPreviewPlaybackRate,readPreviewSettings,savePreviewSettings,type PreviewPlaybackMode} from '../studio/preview-settings.js';
 import {deferExportTask} from '../studio/export-task-loader.js';
 import {requestProjectDownload} from '../studio/project-download.js';
 import type {DisplayedFrame} from '../studio/CompositionPreview.js';
@@ -129,12 +129,13 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   let shown:StandardState|undefined,time=playback.read().view.time,displayedTime=0,seekVersion=0,closed=false;
   const displayKey=()=>[screen.width,screen.height,devicePixelRatio].join(':');
   let previewSettings=readPreviewSettings();
+  let playbackMode:PreviewPlaybackMode=readFramePlaybackPreference()?'sequential':defaultPreviewPlaybackRate;
   const nativeVideoExperiment = Boolean(local) && nativeVideoExperimentEnabled();
   let exactFramePending = false;
   let nativeVideoPlaying = false;
   const shouldPlayNativeVideo = () => {
     const view = playback.read().view;
-    return nativeVideoExperiment && view.playing && !view.starting && !previewSettings.doubleBuffered && !readFramePlaybackPreference();
+    return nativeVideoExperiment && view.playing && !view.starting && !previewSettings.doubleBuffered && playbackMode === 1;
   };
   type Preview={generation:string;display:string;resolution:number;doubleBuffered:boolean;failed:boolean;layer:HTMLElement;renderer:StandardPreview};
   let activePreview:Preview|undefined,layer:HTMLElement|undefined;
@@ -157,7 +158,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const preconditions=()=>({expectedRevision:state.document.revision,expectedBuildId:state.buildId});
   const updateWorkspace=()=>{
     const snapshot=project.getSnapshot();
-    workspace?.update({state,locked:locked(),disconnected:snapshot.connection==='disconnected',connectionError:snapshot,recovery:recovery?.getSnapshot(),save:snapshot.save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings});
+    workspace?.update({state,locked:locked(),disconnected:snapshot.connection==='disconnected',connectionError:snapshot,recovery:recovery?.getSnapshot(),save:snapshot.save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings,playbackMode});
   };
   const updatePlayback=()=>{const value=playback.read().view;workspace?.updatePlayback({time:value.time,playing:value.playing||resumeAfterPreview,starting:Boolean(value.starting)});};
   const setPreviewError=(value:string)=>{if(value!==previewError){previewError=value;updateWorkspace();}};
@@ -287,16 +288,21 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       else{previewRetried=false;resumeAfterPreview=false;delete main.dataset.previewError;setPreviewError('');requestFrame();playback.dispatch(operation);}
     }
   };
-  const unsubscribePlayback=playback.subscribe(()=>{
-    const previous=time, wasNative = nativeVideoPlaying;
-    time=playback.read().view.time;nativeVideoPlaying=shouldPlayNativeVideo();updatePlayback();updateReceipt();
-    if (wasNative && !nativeVideoPlaying) {
-      exactFramePending = true;
-      displayed.current = undefined;
+  const syncNativeVideo=()=>{
+    const wasNative=nativeVideoPlaying;
+    nativeVideoPlaying=shouldPlayNativeVideo();
+    if(wasNative&&!nativeVideoPlaying){
+      exactFramePending=true;
+      displayed.current=undefined;
       activePreview?.renderer.invalidate(++seekVersion);
       updateReceipt();
     }
-    if(time!==previous || wasNative!==nativeVideoPlaying)requestFrame();
+    return wasNative!==nativeVideoPlaying;
+  };
+  const unsubscribePlayback=playback.subscribe(()=>{
+    const previous=time;
+    time=playback.read().view.time;const nativeChanged=syncNativeVideo();updatePlayback();updateReceipt();
+    if(time!==previous||nativeChanged)requestFrame();
   });
   const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
   const mutate=commands.mutate;
@@ -415,7 +421,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const cloudReviewer=features.projectFiles&&!managedTutorial?local?.createCloudReviewer?.(call,navigate):undefined;
   const publishProject=publisher?()=>publisher(async()=>{pause();await workspace?.prepareArchive();}):undefined;
   const renderTopbarActions=local?.renderTopbarActions;
-  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings},{
+  workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings,playbackMode},{
     request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
     opening:features.agent&&!managedTutorial&&!restored&&(!local||new URLSearchParams(location.search).get('telemetry')!=='preview'),
     hostActions:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},navigate}):host.hostActions,
@@ -448,6 +454,13 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       const changed=value.doubleBuffered!==previewSettings.doubleBuffered||value.resolution!==previewSettings.resolution;
       previewSettings=value;savePreviewSettings(value);
       if(changed){previewRetried=false;seekVersion++;delete main.dataset.previewError;setPreviewError('');requestFrame();}
+      updateWorkspace();
+    },
+    playbackMode:value=>{
+      if(locked())return;
+      playbackMode=value;
+      try{localStorage.setItem(framePlaybackPreference,String(value==='sequential'));}catch{/* Keep the session mode when storage is unavailable. */}
+      if(syncNativeVideo())requestFrame();
       updateWorkspace();
     },
     setZoom:value=>{const clear=safe();changeViewport({type:'zoom',scale:fitScale()*value,anchor:{x:clear.x+clear.width/2,y:clear.y+clear.height/2},limits:viewLimits()});},fit:()=>{zoom=1;pan={x:0,y:0};fit();updateWorkspace();},hand:()=>{hand=!hand;pointMode=false;fit();updateWorkspace();},fail:failure,
