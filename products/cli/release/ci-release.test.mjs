@@ -281,7 +281,8 @@ test('missing OIDC blocks publication and long-lived credentials never reach a p
 test('prerequisites publish concurrently and a retried Intel package must be downloadable before the entry is published', { timeout: 90000, skip: !npmCli && 'Set MH_RELEASE_NPM_CLI to npm 11.21.0 installed under .tmp' }, () => temporary(root => mockRegistry(async (state, registryUrl) => {
   const artifacts = await fixtures(root), plan = await planPublication(artifacts, { registryUrl });
   state.barrier = prerequisiteNames.length; state.reject = intelName;
-  const logs = [], options = { env: oidcEnv(registryUrl), npmCli, registryUrl, timeoutMs: 20000,
+  // This local registry tests the npm token exchange. Its mock identity is private.
+  const logs = [], options = { env: { ...oidcEnv(registryUrl), MH_RELEASE_REPOSITORY_VISIBILITY: 'private' }, npmCli, registryUrl, timeoutMs: 20000,
     availabilityTimeoutMs: 10000, availabilityPollMs: 10, log: value => logs.push(value) };
   const first = await publishPackages(plan, join(root, 'first'), options);
   assert.equal(first.passed, false); assert.equal(state.puts.length, prerequisiteNames.length);
@@ -381,15 +382,31 @@ test('platform stages publish only their prerequisites and the entry stage publi
   assert.equal(published.length, packageNames.length);
 })));
 
-test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linux publication jobs', async () => {
+test('workflow builds candidates before a tag and publishes their pinned artifacts on tag pushes', async () => {
   const workflow = parse(await readFile(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(workflow.on), ['push']); assert.deepEqual(Object.keys(workflow.on.push), ['tags']);
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch', 'push']);
+  assert.deepEqual(workflow.on.push, { tags: ['v[0-9]+.[0-9]+.[0-9]+'] });
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.env.MH_RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
   const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': 'macos-15-intel', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
   const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
-  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
+  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', 'audit-candidate', 'verify-candidate', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
+  for (const name of ['typecheck', 'build', 'audit-candidate']) {
+    const job = workflow.jobs[name];
+    assert.equal(job.if, "github.event_name == 'workflow_dispatch'");
+    assert.equal(job.permissions?.['id-token'], undefined);
+    assert.notEqual(job.permissions?.contents, 'write');
+  }
+  const candidateAudit = workflow.jobs['audit-candidate'];
+  assert.equal(workflow.jobs.typecheck.needs, 'preflight');
+  assert.equal(candidateAudit.needs, 'build');
+  assert(candidateAudit.steps.some(step => step.run?.includes('ci-release.mjs verify ')));
+  const candidate = workflow.jobs['verify-candidate'];
+  assert.equal(candidate.if, "github.event_name == 'push'");
+  assert.equal(candidate.needs, 'preflight');
+  assert.deepEqual(candidate.permissions, { contents: 'read', actions: 'read' });
+  assert(candidate.steps.some(step => step.run?.includes('ci-release.mjs verify-tag-candidate')));
   const buildSteps = workflow.jobs.build.steps;
   for (const platform of platforms) {
     const build = workflow.jobs.build, publish = workflow.jobs[`publish-${platform}`];
@@ -400,13 +417,21 @@ test('workflow has a tag-only trigger, per-platform builds and OIDC only in Linu
     assert.deepEqual(build.strategy.matrix.include.find(item => item.platform === platform),
       { platform, runner: runners[platform], target: targets[platform] });
     assert.equal(build.permissions?.['id-token'], undefined);
-    assert.equal(publish.needs, 'build'); assert.equal(publish['runs-on'], 'ubuntu-24.04');
+    assert.equal(publish.needs, 'verify-candidate'); assert.equal(publish['runs-on'], 'ubuntu-24.04');
     assert.deepEqual(publish.strategy.matrix.platform, [platform]); assert.equal(publish.permissions['id-token'], 'write');
+    assert.equal(publish.permissions.actions, 'read');
+    const download = publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+    assert.equal(download.with['github-token'], '${{ github.token }}');
+    assert.equal(download.with['run-id'], '${{ needs.verify-candidate.outputs.run }}');
+    assert.equal(download.with['artifact-ids'], "${{ needs.verify-candidate.outputs[format('artifact-{0}', matrix.platform)] }}");
     assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-platform')));
   }
   const publish = workflow.jobs.publish;
-  assert.deepEqual(publish.needs, platforms.map(id => `publish-${id}`));
-  assert.deepEqual(publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with.name), platforms);
+  assert.deepEqual(publish.needs, ['verify-candidate', ...platforms.map(id => `publish-${id}`)]);
+  assert.deepEqual(publish.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with), [{
+    'github-token': '${{ github.token }}', 'run-id': '${{ needs.verify-candidate.outputs.run }}',
+    'artifact-ids': '${{ needs.verify-candidate.outputs.artifacts }}', path: '.tmp/release-artifacts',
+  }]);
   assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-entry')));
   const githubRelease = workflow.jobs['github-release'];
   assert.equal(githubRelease.needs, 'publish');
