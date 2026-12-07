@@ -742,7 +742,16 @@ fn apply(session: &Value, state: &Value, plan: &Plan, shots: &HashMap<String, Sh
 fn pulled_markers(document: &Value) -> Vec<Value> {
     let mut items = document["timeMarkers"].as_object().into_iter().flatten()
         .filter(|(_, marker)| marker["cloud"].is_object())
-        .map(|(id, marker)| json!({"id":id,"number":marker["number"],"commentId":marker["cloud"]["commentId"],"buildNumber":marker["cloud"]["buildNumber"],"start":marker["start"],"screenshot":marker.get("screenshot").is_some()}))
+        .map(|(id, marker)| json!({
+            "id": id,
+            "number": marker["number"],
+            "commentId": marker["cloud"]["commentId"],
+            "buildNumber": marker["cloud"]["buildNumber"],
+            "start": marker["start"],
+            "notes": marker["notes"],
+            "label": marker["label"],
+            "screenshot": marker.get("screenshot").is_some(),
+        }))
         .collect::<Vec<_>>();
     items.sort_by(|a, b| a["number"].as_u64().cmp(&b["number"].as_u64()));
     items
