@@ -1040,4 +1040,5 @@ export const hostErrorMessages = {
   "FFmpeg 异常退出（{0}）：{1}": "FFmpeg exited with {0}: {1}",
   "保存 preview.mp4 到运行产物目录失败": "Persist preview.mp4 into runtime artifacts",
   "启动 FFmpeg 失败（{0}）": "Start FFmpeg ({0})",
+  "音频加载已取消": "Audio load cancelled",
 } as const;
