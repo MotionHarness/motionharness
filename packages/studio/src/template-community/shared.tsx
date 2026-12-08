@@ -5,6 +5,7 @@ import {CornerFrame} from '@motionharness/ui/decoration';
 import {useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
+import {shouldHandleClientNavigation} from './navigation.js';
 import {templateLink} from './routes.js';
 import {purposeLabel} from './taxonomy.js';
 
@@ -127,7 +128,8 @@ export function prefersReducedMotion(): boolean {
 }
 
 export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
-  const {t, href} = useCommunity();
+  const {t, href, navigate} = useCommunity();
+  const detailPath = templateLink(template.id, template.versionNumber);
   const instanceId = useId();
   const previewVideoUrl = template.previewVideoUrl;
   const [dwelling, setDwelling] = useState(false);
@@ -322,7 +324,13 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     <article className="hub-template-tile">
       <a
         className="hub-template-card"
-        href={href(templateLink(template.id, template.versionNumber))}
+        data-telemetry-id="hub.card.open"
+        href={href(detailPath)}
+        onClick={navigate ? event => {
+          if (!shouldHandleClientNavigation(event)) return;
+          event.preventDefault();
+          navigate(detailPath);
+        } : undefined}
         onTouchStart={onTouchStart}
         onPointerDown={onPointerDown}
       >
@@ -389,12 +397,18 @@ export function CommunityHeading({action}: {action?: ReactNode} = {}) {
 
 type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};
 export function CommunityViews({current, catalog, favorites}: {current: 'catalog' | 'favorites'; catalog: ViewTarget; favorites: ViewTarget}) {
-  const {t} = useCommunity();
+  const {t, navigate} = useCommunity();
   const item = (id: 'catalog' | 'favorites', target: ViewTarget, content: ReactNode) => {
     const telemetry = `studio.community.view-${id}`;
     return target.href === undefined
       ? <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} onClick={target.select}>{content}</Button>
-      : <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} asChild><a href={target.href} aria-current={current === id ? 'page' : undefined}>{content}</a></Button>;
+      : <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} asChild>
+        <a data-telemetry-id={telemetry} href={target.href} aria-current={current === id ? 'page' : undefined} onClick={navigate ? event => {
+          if (!shouldHandleClientNavigation(event)) return;
+          event.preventDefault();
+          navigate(target.href);
+        } : undefined}>{content}</a>
+      </Button>;
   };
   return <ButtonGroup className="hub-filters hub-community-views" variant="segmented" aria-label={t('模板社区视图')}>
     {item('catalog', catalog, <><LayoutGrid size={14} aria-hidden="true"/>{t('全部模板')}</>)}
@@ -403,8 +417,12 @@ export function CommunityViews({current, catalog, favorites}: {current: 'catalog
 }
 
 export function CatalogLink() {
-  const {t, href} = useCommunity();
-  return <a href={href('/templates/')} className="hub-text-link">{t('浏览模板')}<ArrowRight size={14}/></a>;
+  const {t, href, navigate} = useCommunity();
+  return <a href={href('/templates/')} className="hub-text-link" data-telemetry-id="hub.catalog-link" onClick={navigate ? event => {
+    if (!shouldHandleClientNavigation(event)) return;
+    event.preventDefault();
+    navigate('/templates/');
+  } : undefined}>{t('浏览模板')}<ArrowRight size={14}/></a>;
 }
 export function formatTime(time: number): string {
   return `${Math.floor(time / 60).toString().padStart(2, '0')}:${Math.floor(time % 60).toString().padStart(2, '0')}.${Math.floor(time % 1 * 10)}`;

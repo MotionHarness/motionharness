@@ -1,10 +1,10 @@
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useLayoutEffect, useMemo, useState} from 'react';
 import {ArrowUpRight, Plus, RefreshCw, RotateCcw, Trash2, Upload, X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {
   Empty, ErrorNotice, errorCode, HubError, Loading, PageHeading, SubmissionStatus,
-  purposeLabel, styleLabel, templateLink, TypeBadge, useCommunity, useOperation, useResource,
+  purposeLabel, shouldHandleClientNavigation, styleLabel, templateLink, TypeBadge, useCommunity, useOperation, useResource,
 } from '@motionharness/studio/template-community';
 import type {CreatorSubmission, StudioCommunityClient} from './studio-community-client.js';
 import type {Copy} from './studio-home-client.js';
@@ -136,7 +136,7 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
   openPublish: () => void;
   refresh: () => void;
 }) {
-  const {href} = useCommunity();
+  const {href, navigate, viewCache} = useCommunity();
   const operation = useOperation();
   const [confirm, setConfirm] = useState<'none' | 'withdraw' | 'delete'>('none');
   const {latest, versions, publishedVersion, activePublished, withdrawn, withdrawnByAdmin} = group;
@@ -154,6 +154,7 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
           : client.deleteTemplate(group.templateId, {signal, idempotencyKey}),
     );
     if (result !== undefined) {
+      viewCache?.invalidateCatalog();
       setConfirm('none');
       refresh();
     }
@@ -172,7 +173,14 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
     </div>
 
     <div className="hub-submission-actions">
-      {activePublished && publishedVersion && <a className="hub-text-link" href={href(templateLink(group.templateId, publishedVersion.versionNumber))}>{copy('查看公开版本', 'View published version')}<ArrowUpRight size={14}/></a>}
+      {activePublished && publishedVersion && (() => {
+        const path = templateLink(group.templateId, publishedVersion.versionNumber);
+        return <a className="hub-text-link" data-telemetry-id="studio.community.submission.view-published" href={href(path)} onClick={navigate ? event => {
+          if (!shouldHandleClientNavigation(event)) return;
+          event.preventDefault();
+          navigate(path);
+        } : undefined}>{copy('查看公开版本', 'View published version')}<ArrowUpRight size={14}/></a>;
+      })()}
       {!withdrawn && <Button data-telemetry-id="studio.community.submission.new-version" variant="outline" className="hub-button" onClick={openPublish}><Plus size={14}/>{copy('提交新版本', 'Submit a new version')}</Button>}
       {activePublished && <Button variant="outline" data-telemetry-id="studio.community.withdrawal.confirm-withdrawal" className="hub-button" disabled={operation.pending} onClick={() => setConfirm(confirm === 'withdraw' ? 'none' : 'withdraw')}>{copy('下架模板', 'Withdraw template')}</Button>}
       {withdrawn && !withdrawnByAdmin && publishedVersion && <Button data-telemetry-id="studio.community.submission.republish" variant="secondary" className="hub-button" disabled={operation.pending} onClick={() => void runTemplateAction('republish')}><RotateCcw size={14}/>{copy('重新上架', 'Republish')}</Button>}
@@ -212,7 +220,11 @@ export function StudioSubmissionsPage({client, copy, openPublish, embedded = fal
   openPublish: () => void;
   embedded?: boolean;
 }) {
+  const {onViewReady} = useCommunity();
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.mySubmissions({signal}), [client]), true);
+  useLayoutEffect(() => {
+    if (resource.kind !== 'loading') onViewReady?.();
+  }, [resource.kind, onViewReady]);
   const groups = useMemo(() => resource.kind === 'ready' ? groupSubmissionsByTemplate(resource.value) : [], [resource]);
   return <section className={embedded ? 'home-stack publish-submissions-section' : undefined}>
     {embedded ? (

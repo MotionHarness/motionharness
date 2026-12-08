@@ -40,6 +40,7 @@ export default {
   '登录后继续': 'Sign in to continue',
   '登录你的 MotionHarness 账户以继续操作。': 'Sign in to your MotionHarness account to continue.',
   '关闭': 'Close',
+  '返回': 'Back',
   '返回模板详情': 'Back to template',
   '此账户本小时的使用次数已达上限，请稍后再试。': 'This account reached its hourly limit. Try again later.',
   '访问授权已过期，请重新开始。': 'Access has expired. Start again.',

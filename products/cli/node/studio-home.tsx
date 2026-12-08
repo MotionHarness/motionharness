@@ -1,6 +1,6 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import { createRoot } from 'react-dom/client';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, Check, Cloud, Copy as CopyIcon, FolderCheck, FolderOpen, Heart, LayoutGrid, Upload } from 'lucide-react';
 import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t, type Locale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff, useStudioTheme } from '@motionharness/studio/local';
@@ -14,7 +14,7 @@ import { PageBackground } from '@motionharness/ui/page-background';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, CommunityViews, DetailPage, Empty, FavoritesPage, Loading, fixedTemplateUrl, parseTemplateDetail, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, CommunityViews, DetailPage, Empty, FavoritesPage, Loading, createCommunityViewCache, fixedTemplateUrl, parseTemplateDetail, useSpaNavigation, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
@@ -55,8 +55,9 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const locale = useSyncExternalStore(subscribeLocale,getLocale,getLocale);
   const copy:Copy = (zh,en) => locale==='en' ? en : zh;
   const changeLocale=(next:Locale)=>{setLocale(next);void request('preferences',{locale:next}).catch(()=>{});};
-  const [routeSearch,setRouteSearch] = useState(()=>location.search);
-  const routeQuery=new URLSearchParams(routeSearch);
+  const nav = useSpaNavigation('studio-home');
+  const [viewCache] = useState(() => createCommunityViewCache());
+  const routeQuery=new URLSearchParams(new URL(nav.href,typeof location==='undefined'?'http://localhost':location.origin).search);
   const tab=selectedTab(routeQuery);
   const draftId=routeQuery.get('draft')??'';
   const [state,setState] = useState<HomeState>();
@@ -195,27 +196,30 @@ export function StudioHome({request}: {request:HomeRequest}) {
     if(state?.tutorialPending || nowQuery().get('tutorial')==='1') void runTutorial();
   },[state,runTutorial]);
 
+  useEffect(() => {
+    setOpenError('');
+  }, [nav.href]);
+  useEffect(() => {
+    viewCache.invalidateFavorites();
+  }, [scope.generation, viewCache]);
+
   const switchTab=(next:Tab,nextDraft='')=>{
     if(next!=='publish'&&next!=='cloud')nextDraft='';
     const url=new URL(location.href);
     if(next==='home') url.searchParams.delete('tab'); else url.searchParams.set('tab',next);
-    for(const key of ['view','template','version'])url.searchParams.delete(key);
+    for(const key of ['view','template','version','purpose','category','styles','projectType','sort','featured','q'])url.searchParams.delete(key);
     if(next==='community')url.searchParams.set('view','catalog');
     if(nextDraft) url.searchParams.set('draft',nextDraft);else url.searchParams.delete('draft');
     url.searchParams.delete('tutorial');
-    history.pushState(null,'',url);setRouteSearch(url.search);setOpenError('');
+    nav.push(url.pathname+url.search+url.hash);
   };
-  useEffect(()=>{
-    const restore=()=>{setRouteSearch(location.search);setOpenError('');};
-    window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
-  },[]);
   const saveHandoff=(value:Handoff)=>{
     const clean=normalizeHandoff(value);
     handoffChanged.current=true;setHandoff(clean);writeStored(handoffKey(handoffId),clean);
     handoffWrite.current=handoffWrite.current.catch(()=>{}).then(()=>request('handoff/set',{id:handoffId,...clean})).catch(()=>{});
   };
   const accountClick=()=>{setAccountActionError('');setAccountOpen(true);};
-  const communityHref=(path:string)=>{
+  const communityHref=useCallback((path:string)=>{
     const base=site||location.origin;
     const url=new URL(path,base);
     if(url.origin!==new URL(base).origin)return url.href;
@@ -233,7 +237,18 @@ export function StudioHome({request}: {request:HomeRequest}) {
       const value=url.searchParams.get(key);if(value)local.searchParams.set(key,value);
     }
     return local.href;
-  };
+  },[site,handoffId]);
+  const navigateCommunity=useCallback((path:string)=>{
+    const target=new URL(communityHref(path),location.href);
+    if(target.origin!==location.origin||target.pathname!==location.pathname){
+      location.assign(target.href);
+      return;
+    }
+    nav.push(target.pathname+target.search+target.hash);
+  },[communityHref,nav]);
+  const handleFavoriteChange=useCallback((id:string,saved:boolean,favoriteCount?:number)=>{
+    viewCache.patchFavorite(id,saved,favoriteCount);
+  },[viewCache]);
   const byLink=(link:string)=>parseTemplateDetail(new URL(link));
   const beginTemplateImport=(intent:LocalTemplateIntent)=>{
     launchOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -310,6 +325,14 @@ export function StudioHome({request}: {request:HomeRequest}) {
     : activeNav === 'cloud' ? copy('云端审阅','Cloud review')
     : copy('最近工程','Recent projects');
   useEffect(() => { document.title = `${pageTitle} · MotionHarness`; }, [pageTitle]);
+  const nonAsyncReady = Boolean(state) && (
+    tab === 'home' || !enabled || tab === 'cloud'
+    || (tab === 'favorites' && authLoaded && !scope.accountId)
+    || (showingPublish && authLoaded && !scope.accountId)
+  );
+  useLayoutEffect(() => {
+    if (nonAsyncReady) nav.notifyViewReady();
+  }, [nonAsyncReady, nav.entryKey, nav.notifyViewReady]);
   return <StudioChrome className="mh-home">
     <PageBackground pattern={tab === 'cloud' ? 'grid' : 'threads'}/>
     <header className="home-top"><div className="home-top-inner">
@@ -360,6 +383,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
         tutorialBusy={tutorialBusy}
         latestVersions={latestVersions}
         communityHref={communityHref}
+        onOpenTemplate={navigateCommunity}
         onOpenRecent={openRecent}
         onUpdateRecent={(next: RecentProject[]) => setState(previous => previous ? { ...previous, recent: next } : previous)}
         onLaunch={(mode, opener) => { launchOpener.current = opener; setLaunch(mode); }}
@@ -367,6 +391,8 @@ export function StudioHome({request}: {request:HomeRequest}) {
         onBrowseCommunity={() => switchTab('community')}
       />}
       {showingCommunity && <CommunityProvider siteOrigin={siteOrigin} locale={locale} href={communityHref}
+        navigate={navigateCommunity} canGoBack={nav.canGoBack} goBack={nav.goBack}
+        viewCache={viewCache} paginationStore={nav.paginationStore} onViewReady={nav.notifyViewReady} onFavoriteChange={handleFavoriteChange}
         requestLogin={accountClick} createLocal={beginTemplateImport}>
         <div className="mh-hub-studio"><div className="hub-main wrap">
           {(() => {
@@ -374,7 +400,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
               catalog={{select:()=>switchTab('community')}} favorites={{select:()=>switchTab('favorites')}}/>;
             if (tab==='favorites') {
               if (!authLoaded) return <><CommunityHeading/>{communityViews}<Loading label={copy('正在检查登录状态…','Checking sign-in status…')}/></>;
-              if (scope.accountId) return <FavoritesPage key={scope.generation} client={client} userId={scope.accountId} afterHeading={communityViews}/>;
+              if (scope.accountId) return <FavoritesPage key={`${scope.generation}:${nav.entryKey}`} client={client} userId={scope.accountId} afterHeading={communityViews}/>;
               return <><CommunityHeading/>{communityViews}<Empty icon={<Heart size={22}/>} title={copy('登录后查看收藏','Sign in to view your favorites')}>
                 <Button data-telemetry-id="studio.home.favorites.sign-in" onClick={accountClick}>{copy('登录','Sign in')}</Button>
               </Empty></>;
@@ -385,11 +411,13 @@ export function StudioHome({request}: {request:HomeRequest}) {
                 href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
                 <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
               </a></Button> : null}/>;
-            return <CatalogPage client={client} afterHeading={communityViews}/>;
+            return <CatalogPage key={nav.entryKey} client={client} afterHeading={communityViews}/>;
           })()}
         </div></div>
       </CommunityProvider>}
-      {showingPublish&&<CommunityProvider siteOrigin={siteOrigin} locale={locale} href={communityHref}>
+      {showingPublish&&<CommunityProvider siteOrigin={siteOrigin} locale={locale} href={communityHref}
+        navigate={navigateCommunity} canGoBack={nav.canGoBack} goBack={nav.goBack}
+        viewCache={viewCache} paginationStore={nav.paginationStore} onViewReady={nav.notifyViewReady} onFavoriteChange={handleFavoriteChange}>
         <Publishing
           request={request}
           client={client}

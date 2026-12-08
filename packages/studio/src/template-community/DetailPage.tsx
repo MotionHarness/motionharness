@@ -1,4 +1,4 @@
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode} from 'react';
 import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
@@ -8,12 +8,12 @@ import {useCommunity} from './context.js';
 import {Experience} from './Experience.js';
 import {useOperation, useResource} from './hooks.js';
 import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail} from './model.js';
+import {shouldHandleClientNavigation} from './navigation.js';
 import {templateLink} from './routes.js';
 import {fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
 import {purposeLabel, styleLabel} from './taxonomy.js';
 import {RelatedTemplates} from './RelatedTemplates.js';
-import type {ReactNode} from 'react';
 
 type DetailExtension = (template: TemplateDetail, refresh: () => void, openLogin?: (returnTo?: string) => void) => ReactNode;
 
@@ -29,7 +29,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   renderFooter?: DetailExtension;
   refresh: () => void;
 }) {
-  const {t, siteOrigin, href, renderLogin, requestLogin, createLocal} = useCommunity();
+  const {t, siteOrigin, href, navigate, canGoBack, goBack, onFavoriteChange, renderLogin, requestLogin, createLocal} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
   const detailPath = templateLink(template.id, template.versionNumber);
   const [copied, setCopied] = useState<'style' | 'agent' | 'install' | 'share' | null>(null);
@@ -71,7 +71,13 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   async function toggleFavorite() {
     if (!account) return;
     const next = await operation.run(`favorite:${template.id}:${!saved}`, (signal, idempotencyKey) => client.favorite(template.id, !saved, {idempotencyKey, signal}));
-    if (next !== undefined) setFavorite(next);
+    if (next !== undefined) {
+      setFavorite(next);
+      const nextCount = baseFavoriteCount !== undefined
+        ? Math.max(0, baseFavoriteCount + ((next ? 1 : 0) - (initialSaved ? 1 : 0)))
+        : undefined;
+      onFavoriteChange?.(template.id, next, nextCount);
+    }
   }
   async function copy(kind: 'style' | 'agent' | 'install' | 'share', content: string) {
     setCopied(null); setClipboardFallback(null);
@@ -89,7 +95,20 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   const loginOpen = Boolean(loginReturnTo && account === null && renderLogin);
   const loginHook = account === null ? openLogin : undefined;
 
-  return <><a className="hub-text-link hub-back" href={href('/templates/')}><ArrowLeft size={14}/>{t('全部模板')}</a>
+  const backLabel = canGoBack ? t('返回') : t('全部模板');
+  const onBackClick = (canGoBack && goBack) || navigate ? (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!shouldHandleClientNavigation(event)) return;
+    event.preventDefault();
+    if (canGoBack && goBack) goBack();
+    else navigate?.('/templates/');
+  } : undefined;
+  const linkClick = (path: string) => navigate ? (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!shouldHandleClientNavigation(event)) return;
+    event.preventDefault();
+    navigate(path);
+  } : undefined;
+
+  return <><a className="hub-text-link hub-back" data-telemetry-id="hub.detail.back" href={href('/templates/')} onClick={onBackClick}><ArrowLeft size={14}/>{backLabel}</a>
     <div className="hub-detail-layout">
       <div className="hub-detail-stage">
         <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} previewVideoUrl={template.previewVideoUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
@@ -111,8 +130,8 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
         <div className="hub-detail-meta">
-          {template.purpose && <a className="hub-detail-category-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
-          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
+          {template.purpose && <a className="hub-detail-category-link" data-telemetry-id="hub.detail.purpose-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)} onClick={linkClick(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
+          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" data-telemetry-id="hub.detail.style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)} onClick={linkClick(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
           {renderMeta?.(template, refresh, loginHook)}
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
@@ -125,7 +144,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           {distinctAttribution && <p className="hub-muted">{t(template.author ? '素材署名' : '署名')}：{distinctAttribution}</p>}
           {template.externalSourceUrl && <p className="hub-muted">{t('外部来源链接')}：<a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></p>}
         </div>}
-        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
+        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a data-telemetry-id="studio.community.detail.view-latest" href={href(templateLink(template.id))} onClick={linkClick(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
         <div className="hub-detail-actions">
           <Button data-telemetry-id="studio.community.detail.copy-style" className="hub-button hub-detail-primary" onClick={() => void copy('style', stylePrompt)}>
             {copied === 'style' ? <Check size={16}/> : <Sparkles size={16}/>}{t(copied === 'style' ? '已复制风格提示词' : '以该风格继续创作')}
@@ -194,7 +213,11 @@ export function DetailPage({client, templateId, versionId, account, renderMeta, 
   renderExtra?: DetailExtension;
   renderFooter?: DetailExtension;
 }) {
+  const {onViewReady} = useCommunity();
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.template({templateId, versionId, signal}), [client, templateId, versionId]));
+  useLayoutEffect(() => {
+    if (resource.kind !== 'loading') onViewReady?.();
+  }, [resource.kind, onViewReady]);
   const accountIdentity = account === undefined ? undefined : JSON.stringify([account?.userId ?? null, account?.identityKey ?? null]);
   const settledAccount = useRef<string | undefined>(accountIdentity);
   const accountEpoch = useRef(0);

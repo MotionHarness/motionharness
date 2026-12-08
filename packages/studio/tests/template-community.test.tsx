@@ -4,7 +4,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
 import {createNetworkBall} from '@motionharness/ui/network-ball';
 import {UiProvider} from '@motionharness/ui/provider';
-import {CatalogPage, CommunityProvider, DetailPage, Experience, SubmissionFields, TemplateTile, normalizeSubmissionMetadata, submissionMetadataReady, submissionTargets, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateDetail} from '../src/template-community/index.js';
+import {CatalogPage, CommunityProvider, DetailPage, Experience, FavoritesPage, SubmissionFields, TemplateTile, consumeCrossPageHandoff, createCommunityViewCache, markCrossPageHandoff, normalizeSubmissionMetadata, parseTemplateDetail, submissionMetadataReady, submissionTargets, useSpaNavigation, type CommunityClient, type DetailAccount, type RuntimePreview, type TemplateCard, type TemplateDetail} from '../src/template-community/index.js';
 
 vi.mock('@motionharness/core/template-preview', () => ({createTemplateExperience: vi.fn()}));
 vi.mock('@motionharness/ui/network-ball', () => ({createNetworkBall: vi.fn()}));
@@ -15,7 +15,7 @@ const detail: TemplateDetail = {
   sourceSha256: 'a'.repeat(64), runtimeManifestSha256: 'b'.repeat(64),
 };
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); history.replaceState(null, '', '/'); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); history.replaceState(null, '', '/'); });
 
 it('keeps one mask through the runtime fetch and first frame, then leaves it off while seeking and restores it on retry', async () => {
   const settings = {width: 800, height: 450, fps: 30, duration: 2};
@@ -563,4 +563,143 @@ it('omits host-specific heading actions by default and renders a provided headin
   const link = document.querySelector<HTMLAnchorElement>('.hub-heading a[target="_blank"]');
   expect(link?.textContent).toBe('Apply');
   expect(link?.href).toBe('https://example.com/apply');
+});
+
+it('shows back label and invokes goBack when entered in-app, and falls back to all templates on direct entry', async () => {
+  const client = {
+    template: async () => detail,
+    favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []}),
+    catalog: async () => ({items: [], nextCursor: null}),
+  } as unknown as CommunityClient;
+  const goBack = vi.fn();
+  const navigate = vi.fn();
+  const {rerender} = render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" canGoBack={false} goBack={goBack} navigate={navigate}>
+    <DetailPage client={client} templateId={detail.id} account={null}/>
+  </CommunityProvider>);
+  const directLink = await screen.findByRole('link', {name: '全部模板'});
+  expect(directLink.getAttribute('href')).toBe('/templates/');
+  fireEvent.click(directLink);
+  expect(goBack).not.toHaveBeenCalled();
+  expect(navigate).toHaveBeenCalledWith('/templates/');
+
+  navigate.mockClear();
+  rerender(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" canGoBack={true} goBack={goBack} navigate={navigate}>
+    <DetailPage client={client} templateId={detail.id} account={null}/>
+  </CommunityProvider>);
+  const backLink = screen.getByRole('link', {name: '返回'});
+  expect(backLink.getAttribute('href')).toBe('/templates/');
+  fireEvent.click(backLink, {metaKey: true});
+  expect(goBack).not.toHaveBeenCalled();
+  fireEvent.click(backLink);
+  expect(goBack).toHaveBeenCalledTimes(1);
+
+  rerender(<CommunityProvider siteOrigin="https://motionharness.top" locale="en" canGoBack={true} goBack={goBack} navigate={navigate}>
+    <DetailPage client={client} templateId={detail.id} account={null}/>
+  </CommunityProvider>);
+  expect(screen.getByRole('link', {name: 'Back'})).toBeTruthy();
+});
+
+it('restores cached catalog pagination and scroll position on back navigation without refetching, and syncs favorites', async () => {
+  history.replaceState(null, '', '/templates/');
+  let currentY = 0;
+  Object.defineProperty(window, 'scrollY', {configurable: true, get: () => currentY});
+  const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation((arg1: unknown, arg2?: number) => {
+    currentY = typeof arg1 === 'object' && arg1 && 'top' in arg1 ? Number((arg1 as {top?: number}).top ?? 0) : Number(arg2 ?? 0);
+  });
+
+  const card1: TemplateCard = {id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 1, title: 'Page One Item', author: 'A', projectType: 'standard', coverUrl: 'https://example.com/1.png', favoriteCount: 2};
+  const card2: TemplateCard = {id: 'Lm4kP2qa', versionId: 'Zp8nW4kv', versionNumber: 2, title: 'Page Two Item', author: 'B', projectType: 'pro', coverUrl: 'https://example.com/2.png', favoriteCount: 5};
+  const detail2: TemplateDetail = {...detail, id: card2.id, versionId: card2.versionId, versionNumber: card2.versionNumber, title: card2.title, favoriteCount: 5};
+
+  const client = {
+    home: vi.fn(async () => ({weeklyHot: [], featured: [], hasMoreFeatured: false})),
+    catalog: vi.fn(async (input: {cursor?: string}) => input.cursor === 'cursor-2'
+      ? {items: [card2], nextCursor: null}
+      : {items: [card1], nextCursor: 'cursor-2'}),
+    template: vi.fn(async () => detail2),
+    favorites: vi.fn(async () => ({userId: 'u1', items: [], unavailableTemplateIds: []})),
+    favorite: vi.fn(async () => true),
+  } as unknown as CommunityClient;
+
+  const cache = createCommunityViewCache();
+  function Harness() {
+    const nav = useSpaNavigation('test-community');
+    const url = new URL(nav.href, location.origin);
+    const parsed = parseTemplateDetail(url);
+    return <CommunityProvider siteOrigin={location.origin} locale="zh-CN"
+      navigate={nav.push} canGoBack={nav.canGoBack} goBack={nav.goBack}
+      viewCache={cache} paginationStore={nav.paginationStore} onViewReady={nav.notifyViewReady}
+      onFavoriteChange={(id, saved, count) => cache.patchFavorite(id, saved, count)}>
+      {parsed
+        ? <DetailPage key={parsed.templateId} client={client} templateId={parsed.templateId} versionId={parsed.versionId} account={{userId: 'u1', identityKey: 'k1'}}/>
+        : <CatalogPage key={nav.entryKey} client={client}/>}
+    </CommunityProvider>;
+  }
+
+  render(<Harness/>);
+  await screen.findByText('Page One Item');
+  fireEvent.click(screen.getByRole('button', {name: '下一页'}));
+  await screen.findByText('Page Two Item');
+  expect(client.catalog).toHaveBeenCalledTimes(2);
+  expect(client.home).toHaveBeenCalledTimes(1);
+
+  currentY = 1280;
+  fireEvent.click(screen.getByText('Page Two Item').closest('a')!);
+  await screen.findByRole('link', {name: '返回'});
+  expect(currentY).toBe(0);
+
+  const favoriteButton = screen.getByRole('button', {name: '收藏模板 (5)'}) as HTMLButtonElement;
+  await vi.waitFor(() => expect(favoriteButton.disabled).toBe(false));
+  fireEvent.click(favoriteButton);
+  await screen.findByRole('button', {name: '取消收藏 (6)'});
+  const catalogCallsBeforeBack = vi.mocked(client.catalog).mock.calls.length;
+
+  const backSpy = vi.spyOn(history, 'back').mockImplementation(() => {
+    const snapshots = JSON.parse(sessionStorage.getItem('mh.community.nav.snapshots.v1') ?? '{}') as {order?: string[]};
+    const firstKey = snapshots.order?.[0] ?? '';
+    history.replaceState({__mhNav: {key: firstKey, index: 0, scope: 'test-community'}}, '', '/templates/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+
+  fireEvent.click(screen.getByRole('link', {name: '返回'}));
+  expect(backSpy).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Page Two Item')).toBeTruthy();
+  expect(screen.getByLabelText('收藏数 6')).toBeTruthy();
+  expect(screen.getByRole('button', {name: '上一页'}).hasAttribute('disabled')).toBe(false);
+  expect(client.home).toHaveBeenCalledTimes(1);
+  expect(client.catalog).toHaveBeenCalledTimes(catalogCallsBeforeBack);
+  expect(scrollToSpy).toHaveBeenLastCalledWith({top: 1280, behavior: 'instant'});
+});
+
+it('invalidates favorites cache after mutation and consumes cross-page handoff only for matching path', async () => {
+  const cache = createCommunityViewCache();
+  const favItem: TemplateCard = {id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 1, title: 'Saved Item', author: 'A', projectType: 'standard', coverUrl: 'https://example.com/1.png', favoriteCount: 1};
+  const client = {
+    favorites: vi.fn()
+      .mockResolvedValueOnce({userId: 'u1', items: [favItem], unavailableTemplateIds: []})
+      .mockResolvedValueOnce({userId: 'u1', items: [], unavailableTemplateIds: []}),
+    favorite: vi.fn(async () => false),
+  } as unknown as CommunityClient;
+
+  const first = render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" viewCache={cache}>
+    <FavoritesPage client={client} userId="u1"/>
+  </CommunityProvider>);
+  await screen.findByText('Saved Item');
+  first.unmount();
+
+  const second = render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" viewCache={cache}>
+    <FavoritesPage client={client} userId="u1"/>
+  </CommunityProvider>);
+  expect(screen.getByText('Saved Item')).toBeTruthy();
+  expect(client.favorites).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', {name: '取消收藏'}));
+  await screen.findByText('还没有收藏模板');
+  expect(client.favorites).toHaveBeenCalledTimes(2);
+  second.unmount();
+
+  markCrossPageHandoff('/templates/qXD96Wq4/studio/', 'src-1');
+  expect(consumeCrossPageHandoff('/templates/other/studio')).toBe(false);
+  expect(consumeCrossPageHandoff('/templates/qXD96Wq4/studio')).toBe(true);
+  expect(consumeCrossPageHandoff('/templates/qXD96Wq4/studio')).toBe(true);
 });

@@ -61,7 +61,7 @@ function revealLabel(copy: CopyFn) {
 
 export function RecentProjectsSection({
   recent, enabled, copy, request, opening, openError, tutorialBusy, latestVersions,
-  communityHref, onOpenRecent, onUpdateRecent, onLaunch, onStartTutorial, onBrowseCommunity,
+  communityHref, onOpenTemplate, onOpenRecent, onUpdateRecent, onLaunch, onStartTutorial, onBrowseCommunity,
 }: {
   recent: RecentProject[];
   enabled: boolean;
@@ -72,6 +72,7 @@ export function RecentProjectsSection({
   tutorialBusy: boolean;
   latestVersions: Record<string, { versionId: string; versionNumber: number }>;
   communityHref: (path: string) => string;
+  onOpenTemplate?: (path: string) => void;
   onOpenRecent: (directory: string) => Promise<void>;
   onUpdateRecent: (next: RecentProject[]) => void;
   onLaunch: (mode: 'create' | 'open' | 'import', opener: HTMLElement | null) => void;
@@ -550,7 +551,9 @@ export function RecentProjectsSection({
 
               {pinned && latest && !matchesVersion(pinned.versionId, latest) && <div className="hub-card-actions">
                 <Button data-telemetry-id="studio.home.view-new-template-version" size="sm" variant="ghost" className="hub-button" onClick={() => {
-                  location.assign(communityHref(templateLink(pinned.templateId, latest.versionNumber)));
+                  const path = templateLink(pinned.templateId, latest.versionNumber);
+                  if (onOpenTemplate) onOpenTemplate(path);
+                  else location.assign(communityHref(path));
                 }}>{copy('有新版模板', 'New template version')}</Button>
               </div>}
             </li>
