@@ -175,7 +175,7 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
     <div className="hub-submission-actions">
       {activePublished && publishedVersion && (() => {
         const path = templateLink(group.templateId, publishedVersion.versionNumber);
-        return <a className="hub-text-link" href={href(path)} onClick={navigate ? event => {
+        return <a className="hub-text-link" data-telemetry-id="studio.community.submission.view-published" href={href(path)} onClick={navigate ? event => {
           if (!shouldHandleClientNavigation(event)) return;
           event.preventDefault();
           navigate(path);

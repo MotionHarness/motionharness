@@ -34,7 +34,7 @@ export function RelatedTemplates({client, currentId, purpose, styles}: {client: 
     <div className="hub-section-head">
       <h2 id="hub-related-heading"><Sparkles size={16} aria-hidden="true"/>{heading}</h2>
       <Button asChild variant="ghost" size="sm" data-telemetry-id="studio.community.detail.browse-related" className="hub-section-more">
-        <a href={href(morePath)} onClick={navigate ? event => {
+        <a data-telemetry-id="studio.community.detail.browse-related" href={href(morePath)} onClick={navigate ? event => {
           if (!shouldHandleClientNavigation(event)) return;
           event.preventDefault();
           navigate(morePath);

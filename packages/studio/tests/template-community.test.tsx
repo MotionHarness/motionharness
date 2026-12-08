@@ -648,7 +648,9 @@ it('restores cached catalog pagination and scroll position on back navigation wi
   await screen.findByRole('link', {name: '返回'});
   expect(currentY).toBe(0);
 
-  fireEvent.click(screen.getByRole('button', {name: '收藏模板 (5)'}));
+  const favoriteButton = screen.getByRole('button', {name: '收藏模板 (5)'}) as HTMLButtonElement;
+  await vi.waitFor(() => expect(favoriteButton.disabled).toBe(false));
+  fireEvent.click(favoriteButton);
   await screen.findByRole('button', {name: '取消收藏 (6)'});
   const catalogCallsBeforeBack = vi.mocked(client.catalog).mock.calls.length;
 

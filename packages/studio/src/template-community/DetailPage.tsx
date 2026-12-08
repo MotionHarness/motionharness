@@ -108,7 +108,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     navigate(path);
   } : undefined;
 
-  return <><a className="hub-text-link hub-back" href={href('/templates/')} onClick={onBackClick}><ArrowLeft size={14}/>{backLabel}</a>
+  return <><a className="hub-text-link hub-back" data-telemetry-id="hub.detail.back" href={href('/templates/')} onClick={onBackClick}><ArrowLeft size={14}/>{backLabel}</a>
     <div className="hub-detail-layout">
       <div className="hub-detail-stage">
         <CornerFrame className="hub-detail-preview" tone="neutral"><Experience coverUrl={coverUrl} previewVideoUrl={template.previewVideoUrl} title={template.title} load={load} onRuntime={setRuntime} login={requireLogin} disabled={account === undefined}/></CornerFrame>
@@ -130,8 +130,8 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
         <div className="hub-detail-meta">
-          {template.purpose && <a className="hub-detail-category-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)} onClick={linkClick(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
-          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)} onClick={linkClick(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
+          {template.purpose && <a className="hub-detail-category-link" data-telemetry-id="hub.detail.purpose-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)} onClick={linkClick(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
+          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" data-telemetry-id="hub.detail.style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)} onClick={linkClick(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
           {renderMeta?.(template, refresh, loginHook)}
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
@@ -144,7 +144,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           {distinctAttribution && <p className="hub-muted">{t(template.author ? '素材署名' : '署名')}：{distinctAttribution}</p>}
           {template.externalSourceUrl && <p className="hub-muted">{t('外部来源链接')}：<a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></p>}
         </div>}
-        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a href={href(templateLink(template.id))} onClick={linkClick(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
+        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a data-telemetry-id="studio.community.detail.view-latest" href={href(templateLink(template.id))} onClick={linkClick(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
         <div className="hub-detail-actions">
           <Button data-telemetry-id="studio.community.detail.copy-style" className="hub-button hub-detail-primary" onClick={() => void copy('style', stylePrompt)}>
             {copied === 'style' ? <Check size={16}/> : <Sparkles size={16}/>}{t(copied === 'style' ? '已复制风格提示词' : '以该风格继续创作')}

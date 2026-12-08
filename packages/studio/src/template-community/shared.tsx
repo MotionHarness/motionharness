@@ -324,6 +324,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     <article className="hub-template-tile">
       <a
         className="hub-template-card"
+        data-telemetry-id="hub.card.open"
         href={href(detailPath)}
         onClick={navigate ? event => {
           if (!shouldHandleClientNavigation(event)) return;
@@ -402,7 +403,7 @@ export function CommunityViews({current, catalog, favorites}: {current: 'catalog
     return target.href === undefined
       ? <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} onClick={target.select}>{content}</Button>
       : <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} asChild>
-        <a href={target.href} aria-current={current === id ? 'page' : undefined} onClick={navigate ? event => {
+        <a data-telemetry-id={telemetry} href={target.href} aria-current={current === id ? 'page' : undefined} onClick={navigate ? event => {
           if (!shouldHandleClientNavigation(event)) return;
           event.preventDefault();
           navigate(target.href);
@@ -417,7 +418,7 @@ export function CommunityViews({current, catalog, favorites}: {current: 'catalog
 
 export function CatalogLink() {
   const {t, href, navigate} = useCommunity();
-  return <a href={href('/templates/')} className="hub-text-link" onClick={navigate ? event => {
+  return <a href={href('/templates/')} className="hub-text-link" data-telemetry-id="hub.catalog-link" onClick={navigate ? event => {
     if (!shouldHandleClientNavigation(event)) return;
     event.preventDefault();
     navigate('/templates/');
