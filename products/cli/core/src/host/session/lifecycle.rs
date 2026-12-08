@@ -185,10 +185,18 @@ impl Manager {
         self.stopping.store(true, Ordering::SeqCst);
         Ok(())
     }
+    #[cfg(test)]
     pub async fn reap_idle(&self) -> bool {
-        self.reap_idle_with(SESSION_IDLE, DAEMON_IDLE).await
+        self.reap_idle_with_keep_alive(false).await
     }
+    pub async fn reap_idle_with_keep_alive(&self, keep_alive: bool) -> bool {
+        self.reap_idle_with_options(SESSION_IDLE, DAEMON_IDLE, keep_alive).await
+    }
+    #[cfg(test)]
     async fn reap_idle_with(&self, session_timeout: Duration, daemon_timeout: Duration) -> bool {
+        self.reap_idle_with_options(session_timeout, daemon_timeout, false).await
+    }
+    async fn reap_idle_with_options(&self, session_timeout: Duration, daemon_timeout: Duration, keep_alive: bool) -> bool {
         let sessions = self
             .sessions
             .lock()
@@ -244,7 +252,7 @@ impl Manager {
             *self.empty_since.lock().unwrap() = Instant::now();
             return false;
         }
-        if self.empty_since.lock().unwrap().elapsed() < daemon_timeout {
+        if keep_alive || self.empty_since.lock().unwrap().elapsed() < daemon_timeout {
             return false;
         }
         self.stopping.store(true, Ordering::SeqCst);
@@ -548,6 +556,27 @@ mod tests {
         assert!(!root.join(".mh/session.json").exists());
         assert!(ProjectWriter::acquire(&root).is_ok());
         assert!(!manager.stopping.load(Ordering::SeqCst));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn keep_alive_reaps_idle_sessions_without_stopping_daemon() -> Result<()> {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/keep-alive-tests");
+        fs::create_dir_all(&base)?;
+        let directory = tempfile::tempdir_in(base)?;
+        let root = directory.path().join("project");
+        fs::create_dir(&root)?;
+        let manager = Arc::new(Manager::new(directory.path().to_owned(), "http://127.0.0.1:1".into()));
+        let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
+        session.ready.send_replace(Some(Ok(())));
+        manager.sessions.lock().await.insert(root.clone(), session);
+        *manager.empty_since.lock().unwrap() = Instant::now() - DAEMON_IDLE - Duration::from_secs(1);
+        assert!(!manager.reap_idle_with_options(Duration::ZERO, Duration::ZERO, true).await);
+        assert!(manager.sessions.lock().await.is_empty());
+        assert!(!manager.stopping.load(Ordering::SeqCst));
+        assert!(!manager.reap_idle_with_options(Duration::ZERO, Duration::ZERO, true).await);
+        assert!(!manager.stopping.load(Ordering::SeqCst));
+        assert!(manager.reap_idle_with_options(Duration::ZERO, Duration::ZERO, false).await);
+        assert!(manager.stopping.load(Ordering::SeqCst));
         Ok(())
     }
 }

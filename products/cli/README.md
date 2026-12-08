@@ -283,16 +283,24 @@ daemon 在内存中保留已关闭工程的撤销和重做历史，重开时校�
 ### 从其他机器打开 Studio
 
 `mh open [directory]` 默认让整个 Studio 服务接受网络连接。输出的 `urls` 是完整的工程入口链接：
-第一项总是本机回环地址，后续是当前网卡上检测到的候选 IP 地址。直接复制适用于对方网络的链接；
-防火墙、VPN 和路由可能影响可达性。使用 IP 和实际端口，不支持用任意主机名代替 IP。
-网络模式另返回 `networkPreviewPort`，这是 Standard 工程独立预览的只读端口；如果配置防火墙，
+第一项总是本机回环地址，后续是已配置的外部域名（如有）与当前网卡上检测到的候选 IP 地址。直接复制适用于对方网络的链接；
+防火墙、VPN 和路由可能影响可达性。默认使用 IP 和实际端口，未显式配置时不支持用任意主机名代替 IP。
+网络模式另返回 `networkPreviewPort`，这是 Standard 工程独立预览的只读端口；如果直接通过 IP 或纯主机名访问且配置了防火墙，
 需要同时允许 Studio URL 中的端口和这个预览端口。
+
+在 NAS、服务器或反向代理后通过域名访问 Studio 时，可在启动 daemon 前配置以下环境变量：
+
+- `MH_STUDIO_ORIGIN`：允许的外部访问地址（逗号分隔，支持多个）。填写完整 Origin（如 `https://mh.example.com`）用于反向代理，或填写纯主机名（如 `nas.local`）用于局域网/Tailscale 直连当前端口。未在白名单内的 `Host` / `X-Forwarded-Host` 一律返回 `403`。
+- `MH_PREVIEW_ORIGIN`（可选）：独立预览 Origin（如 `https://mh-preview.example.com` 或 `https://mh.example.com:8444`，须与对应的 `MH_STUDIO_ORIGIN` 同协议，可反代到 Studio 主端口或 `MH_PREVIEW_PORT`）。不配置时，纯主机名直连自动使用 `<主机名>:<networkPreviewPort>`，完整 Origin 单域名反代自动降级为同域名 iframe 预览（只需配置一条反代规则即可同时使用 Pro 和 Standard 工程）。
+- `MH_STUDIO_PORT` / `MH_PREVIEW_PORT`（可选）：固定 Studio 与预览监听端口，方便 NAS 防火墙、Docker 与反向代理配置。
+- `MH_STUDIO_BIND`（可选）：自定义监听地址（默认全网卡）；设为 `127.0.0.1` 或 `loopback` 时仅接受本机反向代理转发，不暴露网卡端口。
+- `MH_STUDIO_KEEP_ALIVE=1`（可选）：启动 daemon 时自动开启网络监听；空闲工程会话仍按 30 分钟回收以释放 Chrome 资源，但 daemon 自身不因空闲退出，便于随时通过域名进入 Studio Home。
 
 `mh open --local-only` 对同一 daemon 的所有工程和 Studio 首页恢复仅本机访问，关闭已有的网络连接，
 `urls` 只含本机地址。本机页面和工程不需要重启。再次执行不带 `--local-only` 的 `mh open`
-会重新开放整个服务；其他命令启动或复用 daemon 时不会自行开启网络访问。
-网络模式不增加远程认证，能到达端口的人可在 Studio 中浏览、编辑和导出工程；只在可信网络使用，
-不要直接转发到公网。CLI 管理仍走回环。普通网络 HTTP 不提供浏览器要求安全上下文的能力（例如某些剪贴板操作或 WebGPU）。
+会重新开放整个服务；未配置上述网络环境变量时，其他命令启动或复用 daemon 不会自行开启网络访问。
+网络模式不增加远程认证，能到达端口或域名的人可在 Studio 中浏览、编辑和导出工程；只在可信网络使用，
+暴露到公网域名时务必配合 VPN（如 Tailscale/WireGuard）或在反向代理层增加访问认证。CLI 管理仍走回环。普通网络 HTTP 不提供浏览器要求安全上下文的能力（例如某些剪贴板操作或 WebGPU）；通过 HTTPS 反向代理访问可恢复安全上下文。
 
 工程入口格式是 `/projects/<工程名称>/<固定标识>`，临时本机执行地址为 `sessionUrl`。
 名称优先使用工程标题，否则使用目录名，中文保留；重名工程由固定标识区分。重命名后页面显示新名称，旧地址仍可打开同一工程。
