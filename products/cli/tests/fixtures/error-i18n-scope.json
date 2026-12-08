@@ -1,7 +1,7 @@
 {
   "comment": "Errors from these sources only reach a terminal or a developer, never a Studio, Studio Home or update UI. List individual messages under messages when one must stay in English, with the reason.",
   "terminalOnly": [
-    "^products/cli/(?:core/)?src/(cli|main|runtime_resources|skill|sandbox|media_tools|telemetry)",
+    "^products/cli/(?:core/)?src/(cli|main|lib|runtime_resources|skill|sandbox|media_tools|telemetry)",
     "^products/cli/(?:core/)?src/host/(cli|doctor|daemon|process_guard|process_guard_windows|command_hints|inspect|browser)\\.rs$",
     "^products/cli/(?:core/)?src/host/process\\.rs$",
     "^products/cli/(?:core/)?src/host/daemon/",
