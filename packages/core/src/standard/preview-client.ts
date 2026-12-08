@@ -14,17 +14,19 @@ export interface StandardPreviewOptions { doubleBuffered?: boolean; drawingPixel
 export type StandardPreview = ReturnType<typeof openPreview>;
 
 export function createStandardPreview(container: HTMLElement, base: string, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions & { previewOrigin?: string } = {}) {
-  const url = new URL(base, location.href);
+  const baseUrl = new URL(base, location.href);
+  let url: URL;
   if (options.previewOrigin) {
     const preview = new URL(options.previewOrigin);
-    if (preview.protocol !== url.protocol || preview.hostname !== url.hostname || preview.port === url.port
+    if (!/^https?:$/.test(preview.protocol) || preview.protocol !== baseUrl.protocol
       || preview.username || preview.password || preview.pathname !== '/' || preview.search || preview.hash) throw new Error('Invalid Standard preview origin');
-    url.port = preview.port;
+    url = new URL(`${baseUrl.pathname}/preview/${encodeURIComponent(state.generation)}`, preview.origin);
   } else {
-    if (url.hostname !== '127.0.0.1') throw new Error('Standard preview requires a preview origin from the project host');
-    url.hostname = 'localhost';
+    if (baseUrl.hostname !== '127.0.0.1') throw new Error('Standard preview requires a preview origin from the project host');
+    baseUrl.hostname = 'localhost';
+    baseUrl.pathname = `${baseUrl.pathname}/preview/${encodeURIComponent(state.generation)}`;
+    url = baseUrl;
   }
-  url.pathname = `${url.pathname}/preview/${encodeURIComponent(state.generation)}`;
   return openPreview(container, { url, sandboxed: false }, state, callbacks, options);
 }
 

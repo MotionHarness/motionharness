@@ -398,6 +398,7 @@ struct Daemon {
     host_identity: Option<String>,
     shutdown: CancellationToken,
     sessions: Arc<super::session::Manager>,
+    network_config: network::Config,
     network: tokio::sync::Mutex<Option<network::Server>>,
 }
 
@@ -408,12 +409,33 @@ impl Daemon {
             if self.shutdown.is_cancelled() { bail!("Daemon is stopping"); }
             if network.is_none() {
                 let router = Router::new().fallback(any(route)).with_state(self.clone());
-                *network = Some(network::Server::start(&directory()?, router, self.shutdown.child_token())?);
+                *network = Some(network::Server::start(&directory()?, &self.network_config, router, self.shutdown.child_token())?);
             }
         } else if let Some(server) = network.take() {
             server.stop().await;
         }
         Ok(())
+    }
+
+    async fn home_receipt(&self, mut value: Value) -> Value {
+        let Some(local) = value["url"].as_str().map(str::to_owned) else {
+            return value;
+        };
+        let Some(path) = local.strip_prefix(&self.descriptor.url) else {
+            return value;
+        };
+        let network = self.network.lock().await;
+        if let Some(network) = network.as_ref() {
+            let mut urls = vec![local.clone()];
+            match network.origins() {
+                Ok(origins) => urls.extend(origins.into_iter().map(|origin| format!("{origin}{path}"))),
+                Err(cause) => eprintln!("Could not enumerate MotionHarness network addresses: {cause:#}"),
+            }
+            if let Some(object) = value.as_object_mut() {
+                object.insert("urls".into(), json!(urls));
+            }
+        }
+        value
     }
 
     async fn open_receipt(&self, mut session: Value, enabled: bool) -> Result<Value> {
@@ -439,8 +461,12 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error":message}))).into_response()
 }
 
-fn has_host(request: &Request<Body>, origin: &str) -> bool {
+fn has_host_value<B>(request: &Request<B>, origin: &str) -> bool {
     request.headers().get(header::HOST).and_then(|value| value.to_str().ok()) == origin.strip_prefix("http://")
+}
+
+fn has_host(request: &Request<Body>, origin: &str) -> bool {
+    has_host_value(request, origin)
 }
 
 fn matches_origin(request: &Request<Body>, origin: &str) -> bool {
@@ -464,13 +490,32 @@ async fn route_preview(daemon: &Daemon, request: Request<Body>, preview_origin: 
 }
 
 async fn route(State(daemon): State<Arc<Daemon>>, mut request: Request<Body>) -> Response {
-    if let Some(socket) = request.extensions().get::<network::Socket>() {
-        let origin = format!("http://{}", socket.address);
-        let other_origin = format!("http://{}", std::net::SocketAddr::new(socket.address.ip(), socket.other_port));
-        if !has_host(&request, &origin) { return error(StatusCode::FORBIDDEN, "Use the Studio IP address and port"); }
-        if socket.is_preview { return route_preview(&daemon, request, &origin, &other_origin).await; }
-        if !matches_origin(&request, &origin) { return error(StatusCode::FORBIDDEN, "Studio origin required"); }
-        request.extensions_mut().insert(network::StudioAddress { origin, preview_origin: other_origin });
+    if let Some(socket) = request.extensions().get::<network::Socket>().cloned() {
+        let forbidden_host = if socket.policy.has_configured_origins() {
+            "Use an allowed Studio address"
+        } else {
+            "Use the Studio IP address and port"
+        };
+        if socket.is_preview {
+            let Some((preview_origin, parent_origin)) = socket.policy.resolve_preview(&request, &socket, true) else {
+                return error(StatusCode::FORBIDDEN, forbidden_host);
+            };
+            return route_preview(&daemon, request, &preview_origin, &parent_origin).await;
+        }
+        if let Some((preview_origin, parent_origin)) = socket.policy.resolve_preview(&request, &socket, false) {
+            return route_preview(&daemon, request, &preview_origin, &parent_origin).await;
+        }
+        let Some(address) = socket.policy.resolve_studio(&request, &socket) else {
+            return error(StatusCode::FORBIDDEN, forbidden_host);
+        };
+        if !matches_origin(&request, &address.origin) { return error(StatusCode::FORBIDDEN, "Studio origin required"); }
+        if address.origin == address.preview_origin
+            && request.method() == axum::http::Method::GET
+            && is_single_origin_preview_route(request.uri().path())
+        {
+            return route_preview(&daemon, request, &address.preview_origin, &address.origin).await;
+        }
+        request.extensions_mut().insert(address);
     } else {
         let origin = &daemon.descriptor.url;
         let preview_origin = origin.replacen("http://127.0.0.1:", "http://localhost:", 1);
@@ -547,7 +592,8 @@ async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>
         ("POST", "/daemon/home") => {
             let result = async {
                 let input: Value = serde_json::from_slice(&axum::body::to_bytes(request.into_body(), 4096).await?)?;
-                daemon.sessions.open_home(input["browser"] != false, input["firstInstall"] == true, &input).await
+                let value = daemon.sessions.open_home(input["browser"] != false, input["firstInstall"] == true, &input).await?;
+                Ok::<_, anyhow::Error>(daemon.home_receipt(value).await)
             }.await;
             match result {
                 Ok(value) => Json(value).into_response(),
@@ -568,7 +614,14 @@ async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>
         },
         ("GET", "/daemon/status") => {
             let state = daemon.sessions.list().await;
-            Json(json!({"running":true,"pid":std::process::id(),"protocol":PROTOCOL,"version":crate::build_info::cli_version(),"instanceId":daemon.descriptor.instance_id,"hostIdentity":daemon.host_identity,"idleTimeoutSeconds":600,"sessions":state["sessions"],"historyCache":state["historyCache"]})).into_response()
+            let network_status = {
+                let network = daemon.network.lock().await;
+                network
+                    .as_ref()
+                    .map(|server| server.status(daemon.network_config.keep_alive))
+                    .unwrap_or_else(|| json!({"enabled":false,"keepAlive":daemon.network_config.keep_alive}))
+            };
+            Json(json!({"running":true,"pid":std::process::id(),"protocol":PROTOCOL,"version":crate::build_info::cli_version(),"instanceId":daemon.descriptor.instance_id,"hostIdentity":daemon.host_identity,"idleTimeoutSeconds":600,"network":network_status,"sessions":state["sessions"],"historyCache":state["historyCache"]})).into_response()
         },
         ("POST", "/daemon/stop") => { daemon.shutdown.cancel(); Json(json!({"stopping":true})).into_response() },
         ("POST", "/daemon/software-update/commit") => {
@@ -625,6 +678,12 @@ fn standard_preview_path(path: &str) -> Option<(&str, &str)> {
     (rest.starts_with("preview/") || rest.starts_with("build/") || rest.starts_with("platform/")).then_some((token, route))
 }
 
+fn is_single_origin_preview_route(path: &str) -> bool {
+    standard_preview_path(path).is_some_and(|(_, route)| {
+        route.starts_with("/preview/") && !route.starts_with("/preview/frame/")
+    })
+}
+
 struct Registration {
     path: PathBuf,
     instance_id: String,
@@ -670,14 +729,21 @@ pub async fn serve() -> Result<()> {
     if practice.is_dir() { fs::remove_dir_all(practice).context("Clean up abandoned tutorial")?; }
     *manager.entries.get_mut() = super::project_entries::ProjectEntries::load(recent_projects_file(&directory))?;
     let sessions = Arc::new(manager);
+    let network_config = network::Config::from_env()?;
+    let keep_alive = network_config.keep_alive;
+    let auto_network = network_config.auto_enable_network();
     let host_identity = crate::bridge::runtime_identity().ok();
     let daemon = Arc::new(Daemon {
         host_identity,
         descriptor: descriptor.clone(),
         shutdown: shutdown.clone(),
         sessions: sessions.clone(),
+        network_config,
         network: Default::default(),
     });
+    if auto_network {
+        daemon.set_network(true).await?;
+    }
     let router = Router::new().route("/daemon/{*route}", any(control_route)).fallback(any(route)).with_state(daemon.clone());
     files::atomic_json(&directory.join("daemon.json"), &descriptor)?;
     let _registration = Registration {
@@ -707,7 +773,7 @@ pub async fn serve() -> Result<()> {
                 _ = idle_shutdown.cancelled() => break,
                 _ = interval.tick() => {
                     idle_sessions.software_updates.tick(&idle_sessions).await;
-                    if !idle_sessions.software_updates.is_running() && idle_sessions.reap_idle().await { idle_shutdown.cancel(); break; }
+                    if !idle_sessions.software_updates.is_running() && idle_sessions.reap_idle_with_keep_alive(keep_alive).await { idle_shutdown.cancel(); break; }
                 }
             }
         }

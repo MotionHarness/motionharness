@@ -232,3 +232,14 @@ it('times out a silent connected host despite new targets and rejects its late r
  expect(f.failed).toHaveBeenCalledOnce();expect(f.port.messages).toHaveLength(1);
  expect(f.client.element.isConnected).toBe(true);await f.client.dispose();
 });
+it('accepts cross-subdomain, single-origin, and https preview origins while rejecting scheme mismatches',async()=>{
+ vi.stubGlobal('MessageChannel',class{port1={onmessage:null,postMessage(){},close(){}};port2={close(){}};});
+ const dual=createStandardPreview(document.body,'https://mh.example.test/s/token',state,{presented(){},failed(){}},{previewOrigin:'https://preview.example.test'});
+ expect(dual.element.src).toBe('https://preview.example.test/s/token/preview/1');
+ await dual.dispose();
+ const single=createStandardPreview(document.body,'https://mh.example.test/s/token',state,{presented(){},failed(){}},{previewOrigin:'https://mh.example.test'});
+ expect(single.element.src).toBe('https://mh.example.test/s/token/preview/1');
+ await single.dispose();
+ expect(()=>createStandardPreview(document.body,'https://mh.example.test/s/token',state,{presented(){},failed(){}},{previewOrigin:'http://preview.example.test'})).toThrow('Invalid Standard preview origin');
+ expect(()=>createStandardPreview(document.body,'https://mh.example.test/s/token',state,{presented(){},failed(){}},{previewOrigin:'https://preview.example.test/extra'})).toThrow('Invalid Standard preview origin');
+});

@@ -52,7 +52,7 @@ export function PublicationPreview({ draft, allowed, disabled, freezeAllowed, up
       if (controller.signal.aborted) return;
       if (!token || !result.previewUrl) throw new Error('Invalid publishing preview');
       const url = new URL(result.previewUrl);
-      if (url.username || url.password || url.protocol !== 'http:' || url.origin === location.origin ||
+      if (url.username || url.password || url.protocol !== location.protocol || !/^https?:$/.test(url.protocol) ||
           url.pathname !== '/s/' + token + '/preview/publication') throw new Error('Invalid publishing preview address');
       if (result.cover) url.searchParams.set('time', String(result.cover.time));
       setPreview({previewUrl:url.href, previewToken:token});
