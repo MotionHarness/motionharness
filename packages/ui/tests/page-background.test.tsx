@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import {StrictMode} from 'react';
+import {StrictMode,Suspense,startTransition,useState} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,render} from '@testing-library/react';
+import {act,cleanup,render} from '@testing-library/react';
 import {PageBackground,Threads} from '../src/components/page-background.js';
 
 type RecordedAnimation={
@@ -99,7 +99,31 @@ function evalCubic(p0:number,p1:number,p2:number,p3:number,t:number){
  return u*u*u*p0+3*u*u*t*p1+3*u*t*t*p2+t*t*t*p3;
 }
 
-function closestSegmentDistanceSq(d:string,x:number,y:number){
+type TestBounds={minX:number;maxX:number;minY:number;maxY:number};
+
+function clipSegment(a:{x:number;y:number},b:{x:number;y:number},bounds:TestBounds):[number,number]|null{
+ const dx=b.x-a.x;
+ const dy=b.y-a.y;
+ let t0=0;
+ let t1=1;
+ for(const [p,q] of [[-dx,a.x-bounds.minX],[dx,bounds.maxX-a.x],[-dy,a.y-bounds.minY],[dy,bounds.maxY-a.y]] as const){
+  if(p===0){
+   if(q<0) return null;
+  }else{
+   const r=q/p;
+   if(p<0){
+    if(r>t1) return null;
+    if(r>t0) t0=r;
+   }else{
+    if(r<t0) return null;
+    if(r<t1) t1=r;
+   }
+  }
+ }
+ return [t0,t1];
+}
+
+function closestSegmentDistanceSq(d:string,x:number,y:number,bounds?:TestBounds){
  const c=parseCubic(d);
  const samples=Array.from({length:25},(_,k)=>{
   const t=k/24;
@@ -114,10 +138,18 @@ function closestSegmentDistanceSq(d:string,x:number,y:number){
  for(let i=0;i<24;i+=1){
   const a=samples[i]!;
   const b=samples[i+1]!;
+  let minU=0;
+  let maxU=1;
+  if(bounds){
+   const clipped=clipSegment(a,b,bounds);
+   if(!clipped) continue;
+   minU=clipped[0];
+   maxU=clipped[1];
+  }
   const abx=b.x-a.x;
   const aby=b.y-a.y;
   const len2=abx*abx+aby*aby;
-  const u=len2>0?Math.max(0,Math.min(1,((x-a.x)*abx+(y-a.y)*aby)/len2)):0;
+  const u=len2>0?Math.max(minU,Math.min(maxU,((x-a.x)*abx+(y-a.y)*aby)/len2)):minU;
   const px=a.x+abx*u;
   const py=a.y+aby*u;
   const dx=px-x;
@@ -355,8 +387,10 @@ it('prefers unlit local threads within 220px delta without jumping to distant th
 
   const clickX=60;
   const clickY=20;
+  const viewportBounds:TestBounds={minX:0,maxX:1600,minY:0,maxY:900};
   const ranked=baseDs
-   .map((d,index)=>({index,...closestSegmentDistanceSq(d,clickX,clickY)}))
+   .map((d,index)=>({index,...closestSegmentDistanceSq(d,clickX,clickY,viewportBounds)}))
+   .filter(item=>Number.isFinite(item.d2))
    .sort((a,b)=>a.d2-b.d2);
   const best=ranked[0]!;
   const localIndices=ranked.filter(item=>item.d2<=best.d2+220*220).map(item=>item.index);
@@ -413,7 +447,8 @@ it('prefers unlit local threads within 220px delta without jumping to distant th
   dispatchPointerDown({clientX:clickX,clientY:clickY,button:0,isPrimary:true});
   expect(anim.calls.length).toBe(beforeDebounce);
 
-  while(embers.querySelectorAll('g[data-kind="click"]').length<20){
+  const remaining=20-embers.querySelectorAll('g[data-kind="click"]').length;
+  for(let k=0;k<remaining;k+=1){
    now+=60;
    const before=anim.calls.length;
    dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
@@ -471,6 +506,115 @@ it('ignores keyboard events, non-primary pointers, and interactive=false without
   view.rerender(<Threads interactive={false}/>);
   expect(clickAnim.cancel).not.toHaveBeenCalled();
   expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+ }finally{
+  anim.restore();
+ }
+});
+
+it('clips click hit-testing to the visible sliced SVG bounds and falls back when no thread crosses extreme bounds',()=>{
+ const anim=stubAnimate();
+ try{
+  let now=1000;
+  vi.spyOn(performance,'now').mockImplementation(()=>now);
+  const {container}=render(<Threads focusX={0.5} focusY={0.5} count={36} seed={3}/>);
+  const svg=container.querySelector('svg')!;
+  const embers=container.querySelector('[data-slot="threads-embers"]')!;
+  const defs=container.querySelector('defs')!;
+  const baseDs=[...container.querySelectorAll('[data-slot="threads-base"] path')].map(p=>p.getAttribute('d')!);
+
+  stubSvgRect(svg,{left:0,top:0,width:1600,height:240});
+  const slicedBounds:TestBounds={minX:0,maxX:1600,minY:330,maxY:570};
+
+  let probe:{svgX:number;svgY:number;unclipped:{index:number};clipped:{index:number;x:number;y:number;d2:number}}|undefined;
+  for(const svgY of [331,569]){
+   for(let svgX=20;svgX<=1580;svgX+=20){
+    const unclipped=baseDs
+     .map((d,index)=>({index,...closestSegmentDistanceSq(d,svgX,svgY)}))
+     .sort((a,b)=>a.d2-b.d2)[0]!;
+    const clipped=baseDs
+     .map((d,index)=>({index,...closestSegmentDistanceSq(d,svgX,svgY,slicedBounds)}))
+     .filter(item=>Number.isFinite(item.d2))
+     .sort((a,b)=>a.d2-b.d2)[0]!;
+    if(unclipped.index!==clipped.index){
+     probe={svgX,svgY,unclipped,clipped};
+     break;
+    }
+   }
+   if(probe) break;
+  }
+  expect(probe).toBeDefined();
+
+  const clientX=probe!.svgX;
+  const clientY=probe!.svgY-slicedBounds.minY;
+  dispatchPointerDown({clientX,clientY,button:0,isPrimary:true});
+  const clickGroups=[...embers.querySelectorAll('g[data-kind="click"]')];
+  expect(clickGroups).toHaveLength(1);
+  expect(Number(clickGroups[0]!.getAttribute('data-thread'))).toBe(probe!.clipped.index);
+  expect(Number(clickGroups[0]!.getAttribute('data-thread'))).not.toBe(probe!.unclipped.index);
+
+  const gid=clickGroups[0]!.querySelector('path[data-layer="core"]')!.getAttribute('stroke')!.slice(5,-1);
+  const grad=defs.querySelector(`[id="${gid}"]`)!;
+  const cx=Number(grad.getAttribute('cx'));
+  const cy=Number(grad.getAttribute('cy'));
+  expect(cx).toBeCloseTo(probe!.clipped.x,0);
+  expect(cy).toBeCloseTo(probe!.clipped.y,0);
+  expect(cx).toBeGreaterThanOrEqual(slicedBounds.minX-0.1);
+  expect(cx).toBeLessThanOrEqual(slicedBounds.maxX+0.1);
+  expect(cy).toBeGreaterThanOrEqual(slicedBounds.minY-0.1);
+  expect(cy).toBeLessThanOrEqual(slicedBounds.maxY+0.1);
+
+  cleanup();
+
+  const fallbackView=render(<Threads focusX={0.5} focusY={2.5} count={1} seed={1}/>);
+  const fallbackSvg=fallbackView.container.querySelector('svg')!;
+  const fallbackEmbers=fallbackView.container.querySelector('[data-slot="threads-embers"]')!;
+  const onlyD=fallbackView.container.querySelector('[data-slot="threads-base"] path')!.getAttribute('d')!;
+  stubSvgRect(fallbackSvg,{left:0,top:0,width:1600,height:1});
+  const tinyBounds:TestBounds={minX:0,maxX:1600,minY:449.5,maxY:450.5};
+  expect(closestSegmentDistanceSq(onlyD,800,450,tinyBounds).d2).toBe(Infinity);
+
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:0.5,button:0,isPrimary:true});
+  const fallbackClicks=[...fallbackEmbers.querySelectorAll('g[data-kind="click"]')];
+  expect(fallbackClicks).toHaveLength(1);
+  expect(fallbackClicks[0]!.getAttribute('data-thread')).toBe('0');
+ }finally{
+  anim.restore();
+ }
+});
+
+it('keeps interactive commits pure during an uncommitted concurrent Suspense transition',()=>{
+ const anim=stubAnimate();
+ try{
+  let now=1000;
+  vi.spyOn(performance,'now').mockImplementation(()=>now);
+  const pending=new Promise<void>(()=>{});
+  let triggerTransition!:()=>void;
+
+  function SuspendedChild({suspend}:{suspend:boolean}){
+   if(suspend) throw pending;
+   return null;
+  }
+
+  function Harness(){
+   const [suspend,setSuspend]=useState(false);
+   triggerTransition=()=>startTransition(()=>setSuspend(true));
+   return <Suspense fallback={null}>
+    <Threads interactive={!suspend}/>
+    <SuspendedChild suspend={suspend}/>
+   </Suspense>;
+  }
+
+  const {container}=render(<Harness/>);
+  const svg=container.querySelector('svg')!;
+  const embers=container.querySelector('[data-slot="threads-embers"]')!;
+  stubSvgRect(svg,{left:0,top:0,width:1600,height:900});
+
+  act(()=>{triggerTransition();});
 
   now+=60;
   dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});

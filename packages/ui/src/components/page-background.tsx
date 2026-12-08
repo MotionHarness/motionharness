@@ -1,4 +1,4 @@
-import {useEffect, useId, useMemo, useRef, type ComponentProps} from 'react';
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, type ComponentProps} from 'react';
 
 const W = 1600, H = 900;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -41,6 +41,7 @@ const CLICK_KEYFRAMES: Keyframe[] = [
 ];
 
 type Point = {x: number; y: number};
+type Bounds = {minX: number; maxX: number; minY: number; maxY: number};
 type ThreadPath = {index: number; d: string; opacity: number; samples: Point[]};
 type EmberKind = 'ambient' | 'click';
 type ActiveEmber = {kind: EmberKind; animation: Animation; stop: () => void};
@@ -87,17 +88,55 @@ function threadPaths(focusX: number, focusY: number, count: number, seed: number
  });
 }
 
-function closestPointOnThread(thread: ThreadPath, x: number, y: number) {
+function clipSegmentToBounds(a: Point, b: Point, bounds: Bounds): [number, number] | null {
+ const dx = b.x - a.x;
+ const dy = b.y - a.y;
+ let t0 = 0;
+ let t1 = 1;
+ const edges: readonly [number, number][] = [
+  [-dx, a.x - bounds.minX],
+  [dx, bounds.maxX - a.x],
+  [-dy, a.y - bounds.minY],
+  [dy, bounds.maxY - a.y],
+ ];
+ for (const [p, q] of edges) {
+  if (p === 0) {
+   if (q < 0) return null;
+  } else {
+   const r = q / p;
+   if (p < 0) {
+    if (r > t1) return null;
+    if (r > t0) t0 = r;
+   } else {
+    if (r < t0) return null;
+    if (r < t1) t1 = r;
+   }
+  }
+ }
+ return [t0, t1];
+}
+
+function closestPointOnThread(thread: ThreadPath, x: number, y: number, bounds?: Bounds) {
  let bestX = thread.samples[0]!.x;
  let bestY = thread.samples[0]!.y;
  let bestD2 = Infinity;
  for (let i = 0; i < thread.samples.length - 1; i += 1) {
   const a = thread.samples[i]!;
   const b = thread.samples[i + 1]!;
+  let minU = 0;
+  let maxU = 1;
+  if (bounds) {
+   const clipped = clipSegmentToBounds(a, b, bounds);
+   if (!clipped) continue;
+   minU = clipped[0];
+   maxU = clipped[1];
+  }
   const abx = b.x - a.x;
   const aby = b.y - a.y;
   const len2 = abx * abx + aby * aby;
-  const u = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * abx + (y - a.y) * aby) / len2)) : 0;
+  const u = len2 > 0
+   ? Math.max(minU, Math.min(maxU, ((x - a.x) * abx + (y - a.y) * aby) / len2))
+   : minU;
   const px = a.x + abx * u;
   const py = a.y + aby * u;
   const dx = px - x;
@@ -112,7 +151,7 @@ function closestPointOnThread(thread: ThreadPath, x: number, y: number) {
  return {x: bestX, y: bestY, d2: bestD2};
 }
 
-function clientToSvg(svg: SVGSVGElement, clientX: number, clientY: number): Point | null {
+function clientToSvg(svg: SVGSVGElement, clientX: number, clientY: number): {x: number; y: number; bounds: Bounds} | null {
  const rect = svg.getBoundingClientRect();
  if (
   rect.width <= 0 ||
@@ -128,6 +167,12 @@ function clientToSvg(svg: SVGSVGElement, clientX: number, clientY: number): Poin
  return {
   x: (clientX - rect.left - offsetX) / scale,
   y: (clientY - rect.top - offsetY) / scale,
+  bounds: {
+   minX: -offsetX / scale,
+   maxX: (rect.width - offsetX) / scale,
+   minY: -offsetY / scale,
+   maxY: (rect.height - offsetY) / scale,
+  },
  };
 }
 
@@ -150,7 +195,6 @@ export function Threads({focusX = .5, focusY = .5, count = 36, seed = 3, interac
  const defsRef = useRef<SVGDefsElement>(null);
  const embersRef = useRef<SVGGElement>(null);
  const interactiveRef = useRef(interactive);
- interactiveRef.current = interactive;
  const syncPointerRef = useRef<(() => void) | null>(null);
 
  useEffect(() => {
@@ -302,11 +346,15 @@ export function Threads({focusX = .5, focusY = .5, count = 36, seed = 3, interac
    if (event.isPrimary === false || event.button > 0 || activeClick >= CLICK_MAX) return;
    const now = performance.now();
    if (now - lastClickAt < CLICK_COOLDOWN_MS) return;
-   const pos = clientToSvg(svg, event.clientX, event.clientY);
-   if (!pos) return;
-   const ranked = paths
-    .map(thread => ({thread, ...closestPointOnThread(thread, pos.x, pos.y)}))
-    .sort((a, b) => a.d2 - b.d2);
+   const hit = clientToSvg(svg, event.clientX, event.clientY);
+   if (!hit) return;
+   const visible = paths
+    .map(thread => ({thread, ...closestPointOnThread(thread, hit.x, hit.y, hit.bounds)}))
+    .filter(item => Number.isFinite(item.d2));
+   const ranked = (visible.length > 0
+    ? visible
+    : paths.map(thread => ({thread, ...closestPointOnThread(thread, hit.x, hit.y)}))
+   ).sort((a, b) => a.d2 - b.d2);
    const best = ranked[0];
    if (!best) return;
    const chosen = ranked.find(
@@ -368,7 +416,8 @@ export function Threads({focusX = .5, focusY = .5, count = 36, seed = 3, interac
   };
  }, [paths, focusX, focusY, gradientPrefix]);
 
- useEffect(() => {
+ useLayoutEffect(() => {
+  interactiveRef.current = interactive;
   syncPointerRef.current?.();
  }, [interactive]);
 
