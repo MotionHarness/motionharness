@@ -15,7 +15,7 @@ const REACTIVE_LAYERS = [
  {name: 'core', length: 160},
  {name: 'head', length: 45},
 ] as const;
-const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 
 function random(seed: number) {
  let s = seed >>> 0;
@@ -107,18 +107,21 @@ export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed
  useEffect(() => {
   if (!reactive || paths.length === 0) return;
   const host = signals.current;
-  if (!host || typeof host.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  if (!host || typeof host.animate !== 'function') return;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const activePaths = new Set<number>();
   const activeStops = new Set<() => void>();
   let lastFiredAt = -Infinity;
   let lastIndex = -1;
+  let listening = false;
+  let reduced = Boolean(reducedMotion?.matches);
 
   const stopAll = () => {
    for (const stop of [...activeStops]) stop();
   };
 
   const fire = () => {
-   if (document.hidden || activePaths.size >= REACTIVE_MAX_CONCURRENT) return;
+   if (reduced || document.hidden || activePaths.size >= REACTIVE_MAX_CONCURRENT) return;
    const now = performance.now();
    if (now - lastFiredAt < REACTIVE_MIN_INTERVAL_MS) return;
    const index = pickThreadIndex(paths.length, activePaths, lastIndex);
@@ -184,14 +187,32 @@ export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed
    if (document.hidden) stopAll();
   };
 
-  window.addEventListener('keydown', onKeyDown, {passive: true, capture: true});
-  window.addEventListener('pointerdown', onPointerDown, {passive: true, capture: true});
-  document.addEventListener('visibilitychange', onVisibilityChange);
-  return () => {
+  const attach = () => {
+   if (listening) return;
+   listening = true;
+   window.addEventListener('keydown', onKeyDown, {passive: true, capture: true});
+   window.addEventListener('pointerdown', onPointerDown, {passive: true, capture: true});
+   document.addEventListener('visibilitychange', onVisibilityChange);
+  };
+  const detach = () => {
+   if (!listening) return;
+   listening = false;
    window.removeEventListener('keydown', onKeyDown, true);
    window.removeEventListener('pointerdown', onPointerDown, true);
    document.removeEventListener('visibilitychange', onVisibilityChange);
    stopAll();
+  };
+  const onMotionChange = (event?: MediaQueryListEvent) => {
+   reduced = typeof event?.matches === 'boolean' ? event.matches : Boolean(reducedMotion?.matches);
+   if (reduced) detach();
+   else attach();
+  };
+
+  if (!reduced) attach();
+  reducedMotion?.addEventListener?.('change', onMotionChange);
+  return () => {
+   reducedMotion?.removeEventListener?.('change', onMotionChange);
+   detach();
   };
  }, [paths, reactive]);
 

@@ -21,11 +21,49 @@ it("ships the current skin by default and excludes archived material styles", ()
   expect(css).toContain("mh-ui-dialog-unfold");
 });
 
+function stripScopeBlocks(css: string): string {
+ let out = "";
+ let index = 0;
+ while (index < css.length) {
+  const start = css.indexOf("@scope", index);
+  if (start < 0) {
+   out += css.slice(index);
+   break;
+  }
+  out += css.slice(index, start);
+  const open = css.indexOf("{", start);
+  if (open < 0) break;
+  let depth = 1;
+  let cursor = open + 1;
+  let quote = "";
+  while (cursor < css.length && depth > 0) {
+   const ch = css[cursor++]!;
+   if (ch === "\\") {
+    cursor += 1;
+    continue;
+   }
+   if (quote) {
+    if (ch === quote) quote = "";
+    continue;
+   }
+   if (ch === '"' || ch === "'") quote = ch;
+   else if (ch === "{") depth += 1;
+   else if (ch === "}") depth -= 1;
+  }
+  index = cursor;
+ }
+ return out;
+}
+
 it('ships the page background styles outside the UI scope',()=>{
  const css=readFileSync(fileURLToPath(new URL("../dist/styles.css", import.meta.url)), "utf8");
  const scoped=css.slice(0,css.indexOf('\n}\n'));
+ const unscoped=stripScopeBlocks(css);
  expect(scoped).not.toContain('[data-slot="page-background"]');
- expect(css).toContain('[data-slot="page-background"]{position:fixed;inset:0;z-index:-1');
- expect(css).toContain('[data-slot="threads-pulses"]');
- expect(css).toContain('[data-slot="threads-signals"]');
+ expect(unscoped).toContain('[data-slot="page-background"]{position:fixed;inset:0;z-index:-1');
+ expect(unscoped).toContain('[data-slot="threads-pulses"]');
+ expect(unscoped).toMatch(/\[data-slot="threads-signals"\]\s+path\{[^}]*vector-effect:\s*none/);
+ for(const layer of ['tail','core','head']){
+  expect(unscoped).toMatch(new RegExp(`\\[data-slot="threads-signals"\\]\\s+path\\[data-layer="${layer}"\\]\\{[^}]*stroke:`));
+ }
 });

@@ -164,14 +164,16 @@ it('ignores repeat keys, modifier keys, secondary pointers, non-left clicks, thr
   const signals=container.querySelector('[data-slot="threads-signals"]')!;
 
   window.dispatchEvent(new KeyboardEvent('keydown',{key:'a',repeat:true}));
-  for(const key of ['Shift','Control','Alt','Meta','CapsLock']){
+  for(const key of ['Shift','Control','Alt','AltGraph','Meta','CapsLock']){
    window.dispatchEvent(new KeyboardEvent('keydown',{key}));
   }
   dispatchPointerDown({button:2,isPrimary:true});
   dispatchPointerDown({button:1,isPrimary:true});
   dispatchPointerDown({button:0,isPrimary:false});
   expect(signals.children).toHaveLength(0);
+  expect(anim.calls).toHaveLength(0);
 
+  now+=20;
   window.dispatchEvent(new KeyboardEvent('keydown',{key:'k'}));
   expect(signals.children).toHaveLength(1);
 
@@ -204,17 +206,38 @@ it('ignores repeat keys, modifier keys, secondary pointers, non-left clicks, thr
  }
 });
 
-it('respects prefers-reduced-motion, StrictMode double-mount, and unmount cleanup',()=>{
+it('respects prefers-reduced-motion including live changes, StrictMode double-mount, and unmount cleanup',()=>{
  const anim=stubAnimate();
  const originalMatchMedia=window.matchMedia;
  try{
   let now=1000;
   vi.spyOn(performance,'now').mockImplementation(()=>now);
+  let matches=true;
+  const listeners=new Set<(event:MediaQueryListEvent)=>void>();
+  const mediaList={
+   get matches(){return matches;},
+   media:'(prefers-reduced-motion: reduce)',
+   onchange:null,
+   addListener:vi.fn(),
+   removeListener:vi.fn(),
+   addEventListener:vi.fn((type:string,listener:(event:MediaQueryListEvent)=>void)=>{
+    if(type==='change') listeners.add(listener);
+   }),
+   removeEventListener:vi.fn((type:string,listener:(event:MediaQueryListEvent)=>void)=>{
+    if(type==='change') listeners.delete(listener);
+   }),
+   dispatchEvent:vi.fn(),
+  };
+  const setReduced=(next:boolean)=>{
+   matches=next;
+   const event={matches:next,media:mediaList.media} as MediaQueryListEvent;
+   for(const listener of [...listeners]) listener(event);
+  };
   Object.defineProperty(window,'matchMedia',{
    configurable:true,
    writable:true,
-   value:vi.fn((query:string)=>({
-    matches:query==='(prefers-reduced-motion: reduce)',
+   value:vi.fn((query:string)=>query==='(prefers-reduced-motion: reduce)'?mediaList:{
+    matches:false,
     media:query,
     onchange:null,
     addListener:vi.fn(),
@@ -222,13 +245,33 @@ it('respects prefers-reduced-motion, StrictMode double-mount, and unmount cleanu
     addEventListener:vi.fn(),
     removeEventListener:vi.fn(),
     dispatchEvent:vi.fn(),
-   })),
+   }),
   });
 
   const reduced=render(<PageBackground pattern="threads" mode="reactive"/>);
+  const reducedSignals=reduced.container.querySelector('[data-slot="threads-signals"]')!;
   window.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
-  expect(reduced.container.querySelector('[data-slot="threads-signals"]')?.children).toHaveLength(0);
+  expect(reducedSignals.children).toHaveLength(0);
+  expect(anim.calls).toHaveLength(0);
+
+  setReduced(false);
+  now+=100;
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'d'}));
+  expect(reducedSignals.children).toHaveLength(1);
+  expect(anim.calls).toHaveLength(3);
+
+  setReduced(true);
+  expect(reducedSignals.children).toHaveLength(0);
+  expect(anim.calls[0]?.cancel).toHaveBeenCalled();
+
+  now+=100;
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'e'}));
+  dispatchPointerDown({button:0,isPrimary:true});
+  expect(reducedSignals.children).toHaveLength(0);
+  expect(anim.calls).toHaveLength(3);
+
   reduced.unmount();
+  expect(listeners.size).toBe(0);
 
   Object.defineProperty(window,'matchMedia',{
    configurable:true,
@@ -241,14 +284,14 @@ it('respects prefers-reduced-motion, StrictMode double-mount, and unmount cleanu
   now+=100;
   window.dispatchEvent(new KeyboardEvent('keydown',{key:'b'}));
   expect(signals.children).toHaveLength(1);
-  expect(anim.calls).toHaveLength(3);
+  expect(anim.calls).toHaveLength(6);
 
   strict.unmount();
-  expect(anim.calls[0]?.cancel).toHaveBeenCalled();
+  expect(anim.calls[3]?.cancel).toHaveBeenCalled();
 
   now+=100;
   window.dispatchEvent(new KeyboardEvent('keydown',{key:'c'}));
-  expect(anim.calls).toHaveLength(3);
+  expect(anim.calls).toHaveLength(6);
  }finally{
   Object.defineProperty(window,'matchMedia',{
    configurable:true,
