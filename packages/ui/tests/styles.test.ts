@@ -55,15 +55,23 @@ function stripScopeBlocks(css: string): string {
  return out;
 }
 
-it('ships the page background styles outside the UI scope',()=>{
- const css=readFileSync(fileURLToPath(new URL("../dist/styles.css", import.meta.url)), "utf8");
- const scoped=css.slice(0,css.indexOf('\n}\n'));
- const unscoped=stripScopeBlocks(css);
+it('ships the unified ember page background styles outside the UI scope', () => {
+ const css = readFileSync(fileURLToPath(new URL("../dist/styles.css", import.meta.url)), "utf8");
+ const scoped = css.slice(0, css.indexOf('\n}\n'));
+ const unscoped = stripScopeBlocks(css);
  expect(scoped).not.toContain('[data-slot="page-background"]');
  expect(unscoped).toContain('[data-slot="page-background"]{position:fixed;inset:0;z-index:-1');
- expect(unscoped).toContain('[data-slot="threads-pulses"]');
- expect(unscoped).toMatch(/\[data-slot="threads-signals"\]\s+path\{[^}]*vector-effect:\s*none/);
- for(const layer of ['tail','core','head']){
-  expect(unscoped).toMatch(new RegExp(`\\[data-slot="threads-signals"\\]\\s+path\\[data-layer="${layer}"\\]\\{[^}]*stroke:`));
- }
+ expect(unscoped).toContain('[data-slot="page-background"][data-pattern="threads"]>[data-slot="threads"]{opacity:1}');
+ expect(unscoped).toContain('[data-slot="threads-base"]{opacity:var(--mh-ui-threads-base-opacity,.12)}');
+ expect(unscoped).toMatch(/\[data-slot="threads-base"\]\s+path\{[^}]*vector-effect:\s*non-scaling-stroke/);
+ expect(unscoped).toMatch(/\[data-slot="threads-embers"\]\s+path\{[^}]*vector-effect:\s*non-scaling-stroke/);
+ expect(unscoped).toContain('[data-slot="threads-embers"] path[data-layer="halo"]{stroke-width:5.4;opacity:var(--mh-ui-threads-halo-opacity,.28)}');
+ expect(unscoped).toContain('[data-slot="threads-embers"] path[data-layer="core"]{stroke-width:1.45}');
+ expect(unscoped).toContain('[data-slot="threads"] stop[data-stop="core"]{stop-color:var(--mh-ui-threads-ember-core,#ff9248)}');
+ expect(unscoped).toContain('[data-slot="threads"] stop[data-stop="edge"]{stop-color:var(--mh-ui-threads-ember-edge,#ed5a1a)}');
+ expect(unscoped).toContain('@media (prefers-reduced-motion:reduce){[data-slot="threads-embers"]{display:none}}');
+ expect(unscoped).not.toContain('[data-slot="threads-pulses"]');
+ expect(unscoped).not.toContain('[data-slot="threads-signals"]');
+ expect(unscoped).not.toContain('data-accent');
+ expect(unscoped).not.toContain('data-mode="reactive"');
 });
