@@ -55,8 +55,8 @@ runs:
           fi
         fi
         if [ "$INCLUDE_WASM" = "true" ] || [ -n "$RUST_TARGET" ]; then
-          if ! cargo fetch --locked --offline --manifest-path packages/edit-kernel/Cargo.toml --target wasm32-unknown-unknown 2>/dev/null; then
-            cargo fetch --locked --manifest-path packages/edit-kernel/Cargo.toml --target wasm32-unknown-unknown
+          if ! cargo fetch --locked --offline --manifest-path packages/edit-kernel/Cargo.toml 2>/dev/null; then
+            cargo fetch --locked --manifest-path packages/edit-kernel/Cargo.toml
           fi
         fi
     - name: Prepare media build tools on macOS

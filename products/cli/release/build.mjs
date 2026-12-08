@@ -115,9 +115,17 @@ try {
   };
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await cp(new URL('./README.md', import.meta.url), join(stage, 'README.md'));
+  const readCargoMetadata = async (target, manifestPath) => {
+    const base = ['metadata', '--format-version', '1', '--locked', '--filter-platform', target, '--manifest-path', manifestPath];
+    try {
+      return await command(cargo, [...base, '--offline'], { cwd: workspace, env, capture: true });
+    } catch {
+      return await command(cargo, base, { cwd: workspace, env, capture: true });
+    }
+  };
   const [cargoMetadataResult, wasmMetadataResult] = await Promise.all([
-    command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env, capture: true }),
-    command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(workspace, 'packages/edit-kernel/Cargo.toml')], { cwd: workspace, env, capture: true }),
+    readCargoMetadata(platform.target, join(cliRoot, 'Cargo.toml')),
+    readCargoMetadata('wasm32-unknown-unknown', join(workspace, 'packages/edit-kernel/Cargo.toml')),
   ]);
   const cargoMetadata = JSON.parse(cargoMetadataResult.stdout);
   const wasmMetadata = JSON.parse(wasmMetadataResult.stdout);
