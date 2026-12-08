@@ -22,9 +22,9 @@ it('gives every scanned UI error a Chinese translation',()=>{
 });
 
 it('includes Windows ownership and device authorization errors in the UI scan',()=>{
- expect(uiErrors.filter(({file})=>file==='products/cli/src/platform/windows.rs').map(({text})=>text)).toContain(
+ expect(uiErrors.filter(({file})=>file==='products/cli/core/src/platform/windows.rs').map(({text})=>text)).toContain(
   'MotionHarness storage must be private and owned by this user (owner is Administrators)');
- expect(uiErrors.filter(({file})=>file==='products/cli/src/auth.rs').map(({text})=>text)).toEqual(expect.arrayContaining([
+ expect(uiErrors.filter(({file})=>file==='products/cli/core/src/auth.rs').map(({text})=>text)).toEqual(expect.arrayContaining([
   'Authorization was refused. Run mh auth login to start again.',
   'Authorization was refused. Start sign-in again in Studio.',
   'The authorization code expired. Run mh auth login to start again.',

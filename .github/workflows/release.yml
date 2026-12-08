@@ -21,35 +21,12 @@ env:
   MH_COMMUNITY_CONFIG_URL: ${{ vars.MH_COMMUNITY_CONFIG_URL }}
   # npm rejects --provenance from private repositories; publication reads this to decide.
   MH_RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+  pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
 
 jobs:
   preflight:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22.15.0'
-      - name: Check release branch or tag and source versions
-        shell: bash
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ "$GITHUB_REF_TYPE" != branch || "$GITHUB_REF_NAME" != release/* ]]; then
-              echo 'Run the candidate build from a release/<version> branch.' >&2
-              exit 1
-            fi
-            RELEASE_TAG="v${GITHUB_REF_NAME#release/}"
-          fi
-          node products/cli/release/ci-release.mjs check "$RELEASE_TAG"
-
-  # Reject type errors before starting expensive native builds.
-  typecheck:
     if: github.event_name == 'workflow_dispatch'
-    needs: preflight
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,22 +35,143 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
-      - name: Prepare pnpm and the Rust WASM toolchain
+      - name: Check release branch and source versions
+        shell: bash
         run: |
-          npm install --global --ignore-scripts pnpm@10.33.0
-          rustup toolchain install 1.99.0 --profile minimal --no-self-update
-          rustup default 1.99.0
-          rustup target add wasm32-unknown-unknown
+          if [[ "$GITHUB_REF_TYPE" != branch || "$GITHUB_REF_NAME" != release/* ]]; then
+            echo 'Run the candidate build from a release/<version> branch.' >&2
+            exit 1
+          fi
+          node products/cli/release/ci-release.mjs check "v${GITHUB_REF_NAME#release/}"
+      - name: Restore pnpm store cache
+        id: pnpm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-linux-arm64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v1-linux-arm64-
+      - name: Restore edit-kernel WASM target cache
+        id: wasm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            .tmp/edit-kernel-target
+          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+          restore-keys: |
+            wasm-edit-kernel-v1-
+      - name: Restore Turbo cache
+        id: turbo_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+          restore-keys: |
+            turbo-release-v1-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-release-v1-
+      - name: Prepare pnpm and Rust WASM toolchain
+        uses: ./.github/actions/prepare-native-build
+        with:
+          rust: 'true'
+          pnpm: 'true'
+          wasm: 'true'
+          media-tools: 'false'
+          ffmpeg-linux: 'false'
+      - name: Build platform-independent JS and WASM outputs once
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+          node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
+          pnpm exec turbo run build --filter=@motionharness/cli^... --filter=!@motionharness/renderer
+      - name: Upload shared JS and WASM outputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workspace-dist
+          path: |
+            products/sdk/dist
+            packages/project-format/dist
+            packages/core/dist
+            packages/core/src/generated/edit-kernel.ts
+            packages/ui/dist
+            packages/studio/dist
+            packages/builder/dist
+          retention-days: 1
+          compression-level: 1
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Save pnpm store cache
+        if: steps.pnpm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-linux-arm64-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Save edit-kernel WASM target cache
+        if: steps.wasm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            .tmp/edit-kernel-target
+          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+      - name: Save Turbo cache
+        if: steps.turbo_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+
+  # Runs in parallel with native builds using the preflight workspace-dist outputs.
+  typecheck:
+    if: github.event_name == 'workflow_dispatch'
+    needs: preflight
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-dist
+          path: .
+      - name: Restore pnpm store cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-linux-arm64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v1-linux-arm64-
+      - name: Install pinned pnpm
+        run: |
+          if [ "$(pnpm --version 2>/dev/null || true)" != "10.33.0" ]; then
+            npm install --global --ignore-scripts pnpm@10.33.0
+          fi
       - name: Typecheck CLI dependencies
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck'
+          pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+          pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck' --only
 
   build:
     if: github.event_name == 'workflow_dispatch'
-    needs: [preflight, typecheck]
+    needs: preflight
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: true
       matrix:
@@ -81,10 +179,6 @@ jobs:
           - platform: darwin-arm64
             runner: macos-15
             target: aarch64-apple-darwin
-          # Run the Intel binary's real Chrome launch checks on Intel macOS.
-          - platform: darwin-x64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
           - platform: win32-x64
             runner: windows-2022
             target: x86_64-pc-windows-msvc
@@ -97,6 +191,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +200,35 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.15.0'
-      - name: Restore audited standalone media
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-dist
+          path: .
+      - name: Restore Cargo release cache
+        id: cargo_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          restore-keys: |
+            cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-
+            cargo-rel-v1-${{ matrix.platform }}-
+      - name: Restore pnpm store cache
+        id: pnpm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-${{ matrix.platform }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v1-${{ matrix.platform }}-
+      - name: Restore audited standalone media for doctor checks
         if: runner.os != 'Linux'
         id: media_cache
         continue-on-error: true
@@ -112,20 +236,31 @@ jobs:
         with:
           path: .tmp/media-build/${{ matrix.platform }}/result
           key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Restore Linux Arm64 Playwright cache
+        if: matrix.platform == 'linux-arm64'
+        id: playwright_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-linux-arm64-v1-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Prepare native build toolchains
         uses: ./.github/actions/prepare-native-build
         with:
           target: ${{ matrix.target }}
-          # Cached media is audited again by the build; only a rebuild needs its toolchain.
-          media-tools: ${{ steps.media_cache.outputs.cache-hit != 'true' }}
+          wasm: 'false'
+          media-tools: 'false'
       - name: Prepare Chromium for Linux Arm64
         if: matrix.platform == 'linux-arm64'
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm exec playwright-core install --with-deps --no-shell chromium
+          pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+          if [ "${{ steps.playwright_cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright-core install-deps chromium
+          else
+            pnpm exec playwright-core install --with-deps --no-shell chromium
+          fi
           export MH_BROWSER_PATH="$(node --input-type=module -e 'import {chromium} from "playwright-core"; console.log(chromium.executablePath());')"
           echo "MH_BROWSER_PATH=$MH_BROWSER_PATH" >> "$GITHUB_ENV"
-          # Ubuntu restricts user namespaces for downloaded Chromium binaries.
           mkdir -p .tmp/release-browser
           cat > .tmp/release-browser/apparmor-profile <<EOF
           abi <abi/4.0>,
@@ -153,6 +288,8 @@ jobs:
       - name: Build and audit release packages
         env:
           RELEASE_PLATFORM: ${{ matrix.platform }}
+          MH_SKIP_WORKSPACE_BUILD: '1'
+          MH_SKIP_PNPM_INSTALL: ${{ matrix.platform == 'linux-arm64' && '1' || '0' }}
           HOTION_OFX_SDK: ${{ github.workspace }}/.tmp/bridge-davinci/openfx
         run: node products/cli/release/ci-release.mjs build "v${GITHUB_REF_NAME#release/}" ".tmp/release-artifacts/$RELEASE_PLATFORM"
       - name: Verify Linux Arm64 Studio export delivery
@@ -161,13 +298,35 @@ jobs:
           MH_NATIVE_TEST_BINARY: ${{ github.workspace }}/.tmp/release-artifacts/linux-arm64/native/MotionHarness-linux-arm64
           MH_NATIVE_TEST_SDK: ${{ github.workspace }}/products/sdk
         run: node --test products/cli/tests/native-studio-export-delivery.test.mjs
-      - name: Save audited standalone media
-        if: runner.os != 'Linux' && steps.media_cache.outputs.cache-hit != 'true'
+      - name: Prune Cargo target before saving cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        run: node products/cli/release/warm-rust-cache.mjs --target "${{ matrix.target }}" --prune-only
+      - name: Save Cargo release cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .tmp/media-build/${{ matrix.platform }}/result
-          key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+      - name: Save pnpm store cache
+        if: steps.pnpm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-${{ matrix.platform }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Save Linux Arm64 Playwright cache
+        if: matrix.platform == 'linux-arm64' && steps.playwright_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-linux-arm64-v1-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Upload packages and audit report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -181,9 +340,134 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  # Cross-compile darwin-x64 on fast Apple Silicon, then verify real Chrome launch on Intel macOS.
+  build-darwin-x64:
+    if: github.event_name == 'workflow_dispatch'
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-dist
+          path: .
+      - name: Restore Cargo release cache
+        id: cargo_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          restore-keys: |
+            cargo-rel-v1-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-
+            cargo-rel-v1-darwin-x64-
+      - name: Restore pnpm store cache
+        id: pnpm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-darwin-x64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v1-darwin-x64-
+            pnpm-store-v1-darwin-arm64-
+      - name: Prepare native build toolchains for x86_64-apple-darwin
+        uses: ./.github/actions/prepare-native-build
+        with:
+          target: x86_64-apple-darwin
+          wasm: 'false'
+          media-tools: 'false'
+      - name: Install darwin-x64 platform dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --os darwin --cpu x64
+      - name: Cross-compile and pack darwin-x64 release package
+        env:
+          RELEASE_PLATFORM: darwin-x64
+          MH_SKIP_WORKSPACE_BUILD: '1'
+          MH_SKIP_PNPM_INSTALL: '1'
+          MH_SKIP_DOCTOR: '1'
+        run: node products/cli/release/ci-release.mjs build "v${GITHUB_REF_NAME#release/}" .tmp/release-artifacts/darwin-x64
+      - name: Prune Cargo target before saving cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        run: node products/cli/release/warm-rust-cache.mjs --target x86_64-apple-darwin --prune-only
+      - name: Save Cargo release cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+      - name: Save pnpm store cache
+        if: steps.pnpm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-darwin-x64-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Upload darwin-x64 package and audit report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darwin-x64
+          path: |
+            .tmp/release-artifacts/darwin-x64/*.tgz
+            .tmp/release-artifacts/darwin-x64/*.sha256
+            .tmp/release-artifacts/darwin-x64/release-artifact.json
+          retention-days: 30
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
+
+  verify-darwin-x64:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build-darwin-x64
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: darwin-x64
+          path: .tmp/release-artifacts/darwin-x64
+      - name: Restore audited standalone media for Intel verification
+        id: media_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tmp/media-build/darwin-x64/result
+          key: media-darwin-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Verify darwin-x64 binary and native Intel Chrome launch
+        env:
+          MH_MEDIA_ROOT: ${{ steps.media_cache.outputs.cache-hit == 'true' && format('{0}/.tmp/media-build/darwin-x64/result', github.workspace) || '' }}
+        run: |
+          if [ -z "$MH_MEDIA_ROOT" ]; then unset MH_MEDIA_ROOT; fi
+          node products/cli/release/ci-release.mjs verify-binary "v${GITHUB_REF_NAME#release/}" darwin-x64 .tmp/release-artifacts
+
   audit-candidate:
     if: github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [typecheck, build, build-darwin-x64, verify-darwin-x64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -196,12 +480,20 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: .tmp/release-artifacts
-      - name: Verify all candidate packages, registry compatibility and GitHub Release assets
-        run: node products/cli/release/ci-release.mjs verify "v${GITHUB_REF_NAME#release/}" .tmp/release-artifacts
+      - name: Verify all candidate packages, registry compatibility and prebuild GitHub Release assets
+        run: node products/cli/release/ci-release.mjs verify "v${GITHUB_REF_NAME#release/}" .tmp/release-artifacts .tmp/github-release-bundle
+      - name: Upload verified GitHub Release asset bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-release-bundle
+          path: .tmp/github-release-bundle
+          retention-days: 30
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
 
   verify-candidate:
     if: github.event_name == 'push'
-    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -210,6 +502,7 @@ jobs:
     outputs:
       run: ${{ steps.verify.outputs.candidate-run }}
       artifacts: ${{ steps.verify.outputs.candidate-artifacts }}
+      artifact-github-release-bundle: ${{ steps.verify.outputs.artifact-github-release-bundle }}
       artifact-darwin-arm64: ${{ steps.verify.outputs.artifact-darwin-arm64 }}
       artifact-darwin-x64: ${{ steps.verify.outputs.artifact-darwin-x64 }}
       artifact-win32-x64: ${{ steps.verify.outputs.artifact-win32-x64 }}
@@ -360,8 +653,9 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # Runs in parallel with npm publication, reusing the verified bundle from audit-candidate.
   github-release:
-    needs: [verify-candidate, publish]
+    needs: verify-candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -380,10 +674,18 @@ jobs:
           run-id: ${{ needs.verify-candidate.outputs.run }}
           artifact-ids: ${{ needs.verify-candidate.outputs.artifacts }}
           path: .tmp/release-artifacts
-      - name: Assemble, verify and publish GitHub Release with standalone assets
+      - name: Download verified GitHub Release asset bundle from candidate audit
+        if: needs.verify-candidate.outputs.artifact-github-release-bundle != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verify-candidate.outputs.run }}
+          artifact-ids: ${{ needs.verify-candidate.outputs.artifact-github-release-bundle }}
+          path: .tmp/github-release-bundle
+      - name: Verify and publish GitHub Release with standalone assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node products/cli/release/ci-release.mjs publish-github-release "$RELEASE_TAG" .tmp/release-artifacts .tmp/github-release
+        run: node products/cli/release/ci-release.mjs publish-github-release "$RELEASE_TAG" .tmp/release-artifacts .tmp/github-release .tmp/github-release-bundle
       - name: Upload GitHub Release asset manifest
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

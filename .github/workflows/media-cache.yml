@@ -1,11 +1,16 @@
 name: Prepare release media
 
-# Release tags can restore caches written on the default branch, but not
-# another tag's cache. Building the audited FFmpeg/ffprobe here keeps tag
-# releases from rebuilding them, and lets darwin-x64 cross-compile on
-# Apple Silicon (see docs/release-ci.md).
+# Release branches can restore caches written on the default branch, and CLI
+# releases reference versioned @motionharness/media-<platform> packages + the
+# media-v<version> GitHub Release built and published from this workflow.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish @motionharness/media-<platform> to npm and GitHub Release media-v<version>
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -19,6 +24,9 @@ permissions:
 concurrency:
   group: media-cache-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  MH_RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
 
 jobs:
   macos-media:
@@ -67,6 +75,22 @@ jobs:
         with:
           path: .tmp/media-build/${{ matrix.platform }}/result
           key: media-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Pack versioned media npm and GitHub Release archives
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+        env:
+          MEDIA_PLATFORM: ${{ matrix.platform }}
+        run: node products/cli/release/media/pack.mjs --media ".tmp/media-build/$MEDIA_PLATFORM/result" --platform "$MEDIA_PLATFORM" --out ".tmp/media-artifacts/$MEDIA_PLATFORM"
+      - name: Upload packed media artifacts
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-${{ matrix.platform }}
+          path: .tmp/media-artifacts/${{ matrix.platform }}
+          retention-days: 7
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
+
   windows-media:
     runs-on: windows-2022
     timeout-minutes: 90
@@ -87,7 +111,7 @@ jobs:
         with:
           path: .tmp/media-build/win32-x64/result
           key: media-win32-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
-      - name: Prepare native build toolchains
+      - name: Prepare media toolchain
         uses: ./.github/actions/prepare-native-build
         with:
           rust: 'false'
@@ -101,3 +125,60 @@ jobs:
         with:
           path: .tmp/media-build/win32-x64/result
           key: media-win32-x64-v1-${{ hashFiles('products/cli/release/media/**') }}
+      - name: Pack versioned media npm and GitHub Release archives
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+        run: node products/cli/release/media/pack.mjs --media .tmp/media-build/win32-x64/result --platform win32-x64 --out .tmp/media-artifacts/win32-x64
+      - name: Upload packed media artifacts
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-win32-x64
+          path: .tmp/media-artifacts/win32-x64
+          retention-days: 7
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish-media:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+    needs: [macos-media, windows-media]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: media-*
+          path: .tmp/media-artifacts
+      - name: Normalize downloaded media artifact layout
+        run: |
+          for platform in darwin-arm64 darwin-x64 win32-x64; do
+            if [ -d ".tmp/media-artifacts/media-$platform" ]; then
+              mv ".tmp/media-artifacts/media-$platform" ".tmp/media-artifacts/$platform"
+            fi
+          done
+      - name: Install pinned npm with OIDC support
+        run: |
+          npm install --global --ignore-scripts npm@11.21.0
+          echo "MH_RELEASE_NPM_CLI=$(npm root --global)/npm/bin/npm-cli.js" >> "$GITHUB_ENV"
+      - name: Publish @motionharness/media-* packages and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node products/cli/release/ci-release.mjs publish-media .tmp/media-artifacts .tmp/media-publication
+      - name: Upload media publication report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-publication-results
+          path: .tmp/media-publication/media-publication-report.json
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: ignore

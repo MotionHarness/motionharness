@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import {
   checksumsAssetName,
   githubReleaseAssetNames,
@@ -17,11 +18,15 @@ import {
   writeTarGzEntries,
   writeZipEntries,
 } from './github-release-assets.mjs';
-import { platforms } from './npm-launcher.mjs';
+import { mediaPlatforms, platforms } from './npm-launcher.mjs';
+import { sourceLock } from './media/build.mjs';
+import { mediaPackageFilename, mediaPackageVersion, mediaStandaloneFilename } from './media/pack.mjs';
 import { compareVersions } from './software-update.mjs';
 import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
 import { command } from './process.mjs';
 import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/published-package-versions.mjs';
+
+const gunzipAsync = promisify(gunzip);
 
 export const registry = 'https://registry.npmjs.org/';
 export { repositoryUrl } from './platform.mjs';
@@ -39,6 +44,7 @@ export const bridgePackageName = '@motionharness/bridge-davinci';
 const entryPackageName = '@motionharness/cli';
 const sdkPackageName = '@motionharness/sdk';
 const platformIds = Object.keys(releasePlatforms);
+const mediaPlatformIds = Object.keys(mediaPlatforms);
 const sharedBuildPlatform = 'darwin-arm64';
 const cliPackagesFor = platform => platform === sharedBuildPlatform ? [platforms[platform], entryPackageName] : [platforms[platform]];
 export const packageNames = [sdkPackageName, ...platformIds.map(id => platforms[id]), entryPackageName, bridgePackageName];
@@ -71,6 +77,7 @@ export async function checkVersion(tag, root = workspaceRoot) {
 
 const releaseWorkflow = '.github/workflows/release.yml';
 const positiveId = /^[1-9]\d*$/;
+export const githubReleaseBundleArtifactName = 'github-release-bundle';
 
 export function releaseCandidateTrailer({ runId, attempt, artifactIds }) {
   return `${runId}/${attempt} ${artifactIds.join(',')}`;
@@ -122,7 +129,10 @@ export async function releaseCandidate({ tag, commit, repo, runId, attempt, arti
     assert(!artifactIds || id === artifactIds[index], `Pinned candidate artifact differs for ${platform}`);
     return id;
   });
-  return { runId, attempt: selectedAttempt, artifactIds: ids };
+  const bundleMatches = artifacts.filter(item => item.name === githubReleaseBundleArtifactName && item.workflow_run?.head_sha === commit && item.expired === false && positiveId.test(String(item.id)) && (!Number.isFinite(Date.parse(item.created_at)) || Date.parse(item.created_at) >= Date.parse(audit.started_at)))
+    .sort((a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0));
+  const githubReleaseBundleId = bundleMatches[0] ? String(bundleMatches[0].id) : '';
+  return { runId, attempt: selectedAttempt, artifactIds: ids, ...(githubReleaseBundleId ? { githubReleaseBundleId } : {}) };
 }
 
 async function verifyTaggedCandidate(tag) {
@@ -133,14 +143,18 @@ async function verifyTaggedCandidate(tag) {
   assert.equal(git(['rev-parse', `${ref}^{commit}`]), commit, 'Release tag commit differs');
   const stamp = parseReleaseCandidateTrailer(git(['for-each-ref', '--format=%(trailers:key=Release-Candidate,valueonly)', ref]));
   const candidate = await releaseCandidate({ tag, commit, repo: process.env.GITHUB_REPOSITORY, ...stamp });
-  const outputs = [`candidate-run=${candidate.runId}`, `candidate-artifacts=${candidate.artifactIds.join(',')}`,
-    ...platformIds.map((platform, index) => `artifact-${platform}=${candidate.artifactIds[index]}`)];
+  const outputs = [
+    `candidate-run=${candidate.runId}`,
+    `candidate-artifacts=${candidate.artifactIds.join(',')}`,
+    `artifact-github-release-bundle=${candidate.githubReleaseBundleId ?? ''}`,
+    ...platformIds.map((platform, index) => `artifact-${platform}=${candidate.artifactIds[index]}`),
+  ];
   await writeFile(process.env.GITHUB_OUTPUT, outputs.join('\n') + '\n', { flag: 'a' });
   console.log(`Verified release candidate ${candidate.runId}/${candidate.attempt} for ${tag}`);
 }
 
 export async function inspectArchive(path) {
-  const bytes = await readFile(path), tar = gunzipSync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
+  const bytes = await readFile(path), tar = await gunzipAsync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
   const text = (header, offset, length) => header.subarray(offset, offset + length).toString().split('\0')[0];
   let ended = false;
   for (let offset = 0; offset + 512 <= tar.length;) {
@@ -171,13 +185,24 @@ async function describePackage(output, info) {
   return { name: actual.manifest.name, version: actual.manifest.version, filename: info.filename, sha256: actual.sha256, integrity: actual.integrity, manifest: actual.manifest, files: [...actual.files.keys()].sort() };
 }
 
-export async function buildArtifacts(tag, output) {
-  const version = await checkVersion(tag), commit = head(), platform = `${process.platform}-${process.arch}`;
+export async function buildArtifacts(tag, output, options = {}) {
+  const version = await checkVersion(tag), commit = head();
+  const platform = options.targetPlatform ?? process.env.RELEASE_PLATFORM ?? `${process.platform}-${process.arch}`;
   if (!platformIds.includes(platform)) throw new Error(`Build on a supported platform: ${platformIds.join(', ')}`);
+  const skipWorkspaceBuild = options.skipWorkspaceBuild ?? process.env.MH_SKIP_WORKSPACE_BUILD === '1';
+  const skipDoctor = options.skipDoctor ?? process.env.MH_SKIP_DOCTOR === '1';
+  const bundleMedia = options.bundleMedia ?? process.env.MH_BUNDLE_MEDIA === '1';
   output = temporary(output);
   await mkdir(dirname(output), { recursive: true }); await mkdir(output);
   const native = join(output, 'native');
-  await command(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), '--out', native], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
+  await command(process.execPath, [
+    fileURLToPath(new URL('./build.mjs', import.meta.url)),
+    '--out', native,
+    '--target-platform', platform,
+    ...(skipWorkspaceBuild ? ['--skip-workspace-build'] : []),
+    ...(skipDoctor ? ['--skip-doctor'] : []),
+    ...(bundleMedia ? ['--bundle-media'] : []),
+  ], { cwd: workspaceRoot, timeoutMs: 75 * 60 * 1000 });
   const { packNpmRelease } = await import('./npm-pack.mjs');
   const packed = await packNpmRelease(native);
   const packages = [];
@@ -188,22 +213,71 @@ export async function buildArtifacts(tag, output) {
     packages.push(await describePackage(output, item));
   }
   if (platform === sharedBuildPlatform) {
-    const sdk = JSON.parse((await command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', output], { cwd: join(workspaceRoot, 'products/sdk'), capture: true })).stdout);
-    assert.equal(sdk.length, 1); packages.push(await describePackage(output, sdk[0]));
-    const bridge = JSON.parse((await command(process.execPath, ['packages/bridge/davinci/scripts/package.mjs'], {
-      cwd: workspaceRoot, capture: true, timeoutMs: 10 * 60 * 1000,
-    })).stdout);
-    const name = basename(bridge.tarball);
-    assert.equal(name, filename(bridgePackageName, version));
-    await copyFile(bridge.tarball, join(output, name));
-    const ready = await describePackage(output, { filename: name });
-    validateBridgePackage(await inspectArchive(join(output, name)), version);
-    packages.push(ready);
+    const [sdkResult, bridgeResult] = await Promise.all([
+      command('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', output], { cwd: join(workspaceRoot, 'products/sdk'), capture: true }),
+      command(process.execPath, ['packages/bridge/davinci/scripts/package.mjs'], { cwd: workspaceRoot, capture: true, timeoutMs: 10 * 60 * 1000 }),
+    ]);
+    const sdk = JSON.parse(sdkResult.stdout);
+    assert.equal(sdk.length, 1);
+    const bridge = JSON.parse(bridgeResult.stdout);
+    const bridgeName = basename(bridge.tarball);
+    assert.equal(bridgeName, filename(bridgePackageName, version));
+    await copyFile(bridge.tarball, join(output, bridgeName));
+    const [sdkDescribed, bridgeDescribed, bridgeInspected] = await Promise.all([
+      describePackage(output, sdk[0]),
+      describePackage(output, { filename: bridgeName }),
+      inspectArchive(join(output, bridgeName)),
+    ]);
+    validateBridgePackage(bridgeInspected, version);
+    packages.push(sdkDescribed, bridgeDescribed);
   }
-  for (const item of packages) await writeFile(join(output, item.filename + '.sha256'), `${item.sha256}  ${item.filename}\n`);
+  await Promise.all(packages.map(item => writeFile(join(output, item.filename + '.sha256'), `${item.sha256}  ${item.filename}\n`)));
   const build = await json(join(native, 'build-report.json'));
   await writeFile(join(output, 'release-artifact.json'), JSON.stringify({ format: 'mh-ci-release', tag, version, commit, platform, build, packages }, null, 2) + '\n');
   console.log(`Prepared ${platform}: ${packages.map(item => item.name).join(', ')}`);
+}
+
+export async function verifyBinaryArtifact(tag, platform, artifactsDirectory, { env = process.env } = {}) {
+  const version = await checkVersion(tag);
+  const commit = head();
+  assert(platformIds.includes(platform), `Unknown release platform: ${platform}`);
+  const spec = releasePlatforms[platform];
+  assert.equal(`${process.platform}-${process.arch}`, platform, `Binary verification for ${platform} must run on ${platform}`);
+  const verified = await verifyArtifacts(artifactsDirectory, { tag, commit, platforms: [platform] });
+  const platformPkg = verified.packages.find(item => item.name === platforms[platform]);
+  assert(platformPkg, `Missing verified platform package for ${platform}`);
+  const inspected = await inspectArchive(platformPkg.path);
+  const binaryEntry = inspected.files.get(`bin/${spec.binary}`);
+  assert(binaryEntry, `Missing binary bin/${spec.binary}`);
+  const report = await json(join(resolve(artifactsDirectory), platform, 'release-artifact.json'));
+  const workRoot = temporary(join(workspaceRoot, '.tmp/verify-binary', platform));
+  await rm(workRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await mkdir(workRoot, { recursive: true });
+  const executable = join(workRoot, spec.binary);
+  try {
+    await writeFile(executable, binaryEntry.bytes, { mode: 0o755 });
+    await chmod(executable, 0o755);
+    const runEnv = {
+      ...env,
+      MH_CACHE_DIR: join(workRoot, 'cache'),
+      MH_TELEMETRY_DATA_DIR: join(workRoot, 'telemetry'),
+      MH_TELEMETRY_ENDPOINT: '',
+      MH_MEDIA_AUTO_DOWNLOAD: '0',
+    };
+    const nativeVersion = (await command(executable, ['--version'], { cwd: workRoot, env: runEnv, capture: true })).stdout.trim();
+    assert.equal(nativeVersion, `mh ${version}`, 'Verified binary version differs');
+    const help = (await command(executable, ['--help'], { cwd: workRoot, env: runEnv, capture: true })).stdout;
+    assert.equal(/^\s+auth(?:\s|$)/m.test(help), Boolean(report.build.authEnabled), 'Verified binary auth feature differs');
+    const doctor = JSON.parse((await command(executable, ['doctor', '--output-format', 'json'], { cwd: workRoot, env: runEnv, capture: true })).stdout);
+    assert.equal(doctor.ok, true, `Doctor failed for ${platform}: ${JSON.stringify(doctor)}`);
+    assert.equal(doctor.resources?.source, 'embedded', 'Doctor did not load embedded resources');
+    if (report.build.payloadSha256) assert.equal(doctor.resources?.payloadSha256, report.build.payloadSha256, 'Doctor payloadSha256 differs');
+    if (doctor.browser?.executable) assert.equal(doctor.browser?.launch?.ok, true, `Browser launch failed on ${platform}: ${JSON.stringify(doctor.browser)}`);
+    console.log(`Verified ${platform} binary on native runner (${version})`);
+    return doctor;
+  } finally {
+    await rm(workRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 }
 
 export function validateBridgePackage({ manifest, files }, version) {
@@ -244,6 +318,15 @@ export function validateBridgePackage({ manifest, files }, version) {
   }
 }
 
+function expectedEntryOptionalDependencies(version, build) {
+  const base = Object.fromEntries(platformIds.map(id => [platforms[id], version]));
+  if (build?.mediaBundled === false) {
+    const mediaVersion = build.mediaPackageVersion ?? sourceLock.packageVersion;
+    for (const id of mediaPlatformIds) base[mediaPlatforms[id]] = mediaVersion;
+  }
+  return base;
+}
+
 function validatePackage(actual, item, build, platform) {
   const { manifest, files } = actual;
   assert.deepEqual(manifest, item.manifest, `Archive manifest differs: ${item.name}`);
@@ -265,7 +348,7 @@ function validatePackage(actual, item, build, platform) {
   } else {
     if (item.name === entryPackageName) {
       assert.deepEqual(manifest.scripts, { postinstall: 'node bin/install-studio.mjs' }, 'Unexpected CLI lifecycle scripts');
-      assert.deepEqual(manifest.optionalDependencies, Object.fromEntries(platformIds.map(id => [platforms[id], item.version])));
+      assert.deepEqual(manifest.optionalDependencies, expectedEntryOptionalDependencies(item.version, build));
       assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']); assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
       assert.equal(manifest.bin.mh, 'bin/mh');
       for (const path of ['bin/mh', 'bin/install-studio.mjs', 'bin/npm-resolve.mjs', 'bin/windows-update.mjs']) assert(files.has(path), `Missing entry file ${path}`);
@@ -286,11 +369,11 @@ function validatePackage(actual, item, build, platform) {
   }
 }
 
-export async function verifyArtifacts(directory, { tag, commit, platforms = platformIds }) {
-  const version = tagVersion(tag), packages = [];
+export async function verifyArtifacts(directory, { tag, commit, platforms: selectedPlatforms = platformIds, archiveCache } = {}) {
+  const version = tagVersion(tag);
   assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
-  assert(platforms.length && platforms.every(id => platformIds.includes(id)) && new Set(platforms).size === platforms.length, 'Invalid release platform selection');
-  for (const platform of platforms) {
+  assert(selectedPlatforms.length && selectedPlatforms.every(id => platformIds.includes(id)) && new Set(selectedPlatforms).size === selectedPlatforms.length, 'Invalid release platform selection');
+  const perPlatform = await Promise.all(selectedPlatforms.map(async platform => {
     const root = join(resolve(directory), platform), report = await json(join(root, 'release-artifact.json'));
     assert.equal(report.format, 'mh-ci-release'); assert.equal(report.platform, platform);
     assert.equal(report.tag, tag); assert.equal(report.version, version); assert.equal(report.commit, commit, 'Artifact commit differs');
@@ -303,15 +386,19 @@ export async function verifyArtifacts(directory, { tag, commit, platforms = plat
     const expected = cliPackagesFor(platform);
     if (platform === sharedBuildPlatform) expected.push(sdkPackageName, bridgePackageName);
     assert.deepEqual(report.packages.map(item => item.name).sort(), expected.sort(), 'Incorrect platform artifact packages');
-    for (const item of report.packages) {
+    const verifiedItems = await Promise.all(report.packages.map(async item => {
       assert.equal(item.version, version); assert.equal(item.filename, filename(item.name, version));
-      const path = join(root, item.filename), actual = await inspectArchive(path);
+      const path = join(root, item.filename);
+      const actual = await inspectArchive(path);
+      if (archiveCache) archiveCache.set(path, actual);
       validatePackage(actual, item, report.build, releasePlatforms[platform]);
       assert.equal((await readFile(path + '.sha256', 'utf8')).trim(), `${actual.sha256}  ${item.filename}`, 'Checksum file differs');
-      packages.push({ ...item, path });
-    }
-  }
-  const expected = platforms.flatMap(platform => [...cliPackagesFor(platform), ...(platform === sharedBuildPlatform ? [sdkPackageName, bridgePackageName] : [])]);
+      return { ...item, path };
+    }));
+    return verifiedItems;
+  }));
+  const packages = perPlatform.flat();
+  const expected = selectedPlatforms.flatMap(platform => [...cliPackagesFor(platform), ...(platform === sharedBuildPlatform ? [sdkPackageName, bridgePackageName] : [])]);
   assert.deepEqual(packages.map(item => item.name).sort(), expected.sort());
   return { format: 'mh-ci-publication', tag, version, commit, packages };
 }
@@ -340,6 +427,20 @@ async function registryVersion(name, version, { registryUrl, fetcher, timeoutMs 
   const value = await response.json();
   assert.equal(value.name, name); assert(typeof value.version === 'string', 'Invalid registry version');
   return value;
+}
+
+export async function verifyMediaDependencies(entryManifest, { registryUrl = registry, fetcher = fetch, timeoutMs = 30000 } = {}) {
+  const mediaDeps = Object.entries(entryManifest?.optionalDependencies ?? {}).filter(([name]) => Object.values(mediaPlatforms).includes(name));
+  if (!mediaDeps.length) return [];
+  return Promise.all(mediaDeps.map(async ([name, version]) => {
+    const published = await registryVersion(name, version, { registryUrl, fetcher, timeoutMs });
+    if (!published) {
+      throw new Error(`Missing required media package on npm: ${name}@${version}. Run the Prepare release media workflow with publish=true first.`);
+    }
+    assert.equal(published.version, version, `Media registry version differs: ${name}`);
+    assert.equal(typeof published.dist?.tarball, 'string', `Missing media registry tarball: ${name}`);
+    return { name, version, tarball: published.dist.tarball, integrity: published.dist.integrity };
+  }));
 }
 
 export async function planPublication(artifacts, { registryUrl = registry, fetcher = fetch } = {}) {
@@ -483,6 +584,7 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
     const failed = first.filter(item => item.status === 'failed');
     try {
       if (stage === 'all' && failed.length) throw new Error(`Prerequisite publication failed: ${failed.map(item => item.name).join(', ')}`);
+      await verifyMediaDependencies(entry.manifest, { registryUrl, fetcher });
       log(`[${entry.name}] waiting for all ${prerequisites.length} prerequisite downloads`);
       await waitForDownloads(prerequisites, { registryUrl, fetcher, availabilityTimeoutMs, availabilityPollMs, log });
       if (stage === 'entry') first = first.map(item => item.status === 'failed' ? { name: item.name, status: 'published' } : item);
@@ -503,21 +605,22 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
 
 const noticeFilenames = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'];
 
-export async function prepareGithubReleaseAssets(artifactsDirectory, output, { tag, commit }) {
+export async function prepareGithubReleaseAssets(artifactsDirectory, output, { tag, commit, verifiedArtifacts, archiveCache } = {}) {
   const version = tagVersion(tag);
-  const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit });
+  const cache = archiveCache ?? new Map();
+  const artifacts = verifiedArtifacts ?? await verifyArtifacts(artifactsDirectory, { tag, commit, archiveCache: cache });
   output = temporary(output);
   const assetsDirectory = join(output, 'assets');
   await rm(assetsDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await mkdir(assetsDirectory, { recursive: true });
 
-  const archives = [];
-  for (const platform of platformIds) {
+  const getArchive = async path => cache.get(path) ?? inspectArchive(path);
+  const platformArchives = await Promise.all(platformIds.map(async platform => {
     const spec = releasePlatforms[platform];
     const report = await json(join(resolve(artifactsDirectory), platform, 'release-artifact.json'));
     const platformPackage = artifacts.packages.find(item => item.name === platforms[platform]);
     assert(platformPackage, `Missing verified platform package: ${platforms[platform]}`);
-    const source = await inspectArchive(platformPackage.path);
+    const source = await getArchive(platformPackage.path);
     const binarySource = source.files.get(`bin/${spec.binary}`);
     assert(binarySource, `Missing verified native binary for ${platform}`);
     const notices = noticeFilenames.filter(name => source.files.has(name));
@@ -535,8 +638,8 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
     const assetFilename = githubReleaseStandaloneFilename(platform, version);
     const assetPath = join(assetsDirectory, assetFilename);
     const isZip = spec.os === 'win32';
-    if (isZip) await writeZipEntries(entries, assetPath);
-    else await writeTarGzEntries(entries, assetPath);
+    if (isZip) await writeZipEntries(entries, assetPath, { level: 1 });
+    else await writeTarGzEntries(entries, assetPath, { level: 1 });
 
     const audited = isZip ? await inspectZipArchive(assetPath) : await inspectTarGzArchive(assetPath);
     assert.deepEqual([...audited.directories].sort(), [`${stem}/`], `Unexpected archive directories: ${assetFilename}`);
@@ -550,7 +653,7 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
     for (const notice of notices) {
       assert.deepEqual(audited.entries.get(`${stem}/${notice}`).bytes, source.files.get(notice).bytes, `Standalone notice differs: ${assetFilename}:${notice}`);
     }
-    archives.push({
+    return {
       filename: assetFilename,
       kind: 'standalone-cli',
       platform,
@@ -560,8 +663,8 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
       sha256: audited.sha256,
       bytes: audited.bytes,
       path: assetPath,
-    });
-  }
+    };
+  }));
 
   const bridgePackage = artifacts.packages.find(item => item.name === bridgePackageName);
   assert(bridgePackage, `Missing verified bridge package: ${bridgePackageName}`);
@@ -571,17 +674,21 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
   await copyFile(bridgePackage.path, bridgePath);
   const bridgeBytes = await readFile(bridgePath);
   assert.equal(digest(bridgeBytes), bridgePackage.sha256, 'Copied bridge archive checksum differs');
-  validateBridgePackage(await inspectArchive(bridgePath), version);
-  archives.push({
-    filename: bridgeFilename,
-    kind: 'optional-component',
-    component: bridgePackageName,
-    platform: 'darwin-universal',
-    format: 'tgz',
-    sha256: bridgePackage.sha256,
-    bytes: bridgeBytes.length,
-    path: bridgePath,
-  });
+  validateBridgePackage(await getArchive(bridgePackage.path), version);
+
+  const archives = [
+    ...platformArchives,
+    {
+      filename: bridgeFilename,
+      kind: 'optional-component',
+      component: bridgePackageName,
+      platform: 'darwin-universal',
+      format: 'tgz',
+      sha256: bridgePackage.sha256,
+      bytes: bridgeBytes.length,
+      path: bridgePath,
+    },
+  ];
 
   const byFilename = (left, right) => (left.filename < right.filename ? -1 : left.filename > right.filename ? 1 : 0);
   archives.sort(byFilename);
@@ -618,6 +725,56 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
   };
   await writeFile(join(output, 'github-release-assets.json'), JSON.stringify(manifest, null, 2) + '\n');
   return { ...manifest, assets };
+}
+
+export async function verifyPreparedGithubReleaseAssets(bundleDirectory, artifactsDirectory, output, { tag, commit }) {
+  const version = tagVersion(tag);
+  assert.match(commit, /^[a-f0-9]{40}$/, 'Invalid release commit');
+  const bundleRoot = resolve(bundleDirectory);
+  const manifest = await json(join(bundleRoot, 'github-release-assets.json'));
+  assert.equal(manifest.format, 'mh-github-release-assets');
+  assert.equal(manifest.formatVersion, 1);
+  assert.equal(manifest.tag, tag, 'Prepared GitHub Release tag differs');
+  assert.equal(manifest.version, version, 'Prepared GitHub Release version differs');
+  assert.equal(manifest.commit, commit, 'Prepared GitHub Release commit differs');
+  assert.deepEqual(manifest.assets.map(item => item.filename).sort(), githubReleaseAssetNames(version), 'Incomplete prepared GitHub Release bundle');
+
+  if (artifactsDirectory) {
+    const reports = await Promise.all(platformIds.map(async platform => {
+      const report = await json(join(resolve(artifactsDirectory), platform, 'release-artifact.json'));
+      assert.equal(report.commit, commit, `Platform artifact commit differs: ${platform}`);
+      assert.equal(report.version, version, `Platform artifact version differs: ${platform}`);
+      return [platform, report];
+    }));
+    const reportByPlatform = new Map(reports);
+    for (const platform of platformIds) {
+      const expectedBinarySha = reportByPlatform.get(platform).build.sha256;
+      const asset = manifest.assets.find(item => item.filename === githubReleaseStandaloneFilename(platform, version));
+      assert.equal(asset?.binarySha256, expectedBinarySha, `Prepared standalone asset does not match pinned binary: ${platform}`);
+    }
+    const bridgePkg = reportByPlatform.get(sharedBuildPlatform).packages.find(item => item.name === bridgePackageName);
+    const bridgeAsset = manifest.assets.find(item => item.filename === githubReleaseBridgeFilename(version));
+    assert.equal(bridgeAsset?.sha256, bridgePkg?.sha256, 'Prepared bridge asset does not match pinned bridge package');
+  }
+
+  const assetsDirectory = join(bundleRoot, 'assets');
+  const verifiedAssets = await Promise.all(manifest.assets.map(async item => {
+    const assetPath = join(assetsDirectory, item.filename);
+    const bytes = await readFile(assetPath);
+    assert.equal(bytes.length, item.bytes, `Prepared asset size differs: ${item.filename}`);
+    assert.equal(digest(bytes), item.sha256, `Prepared asset checksum differs: ${item.filename}`);
+    return { ...item, path: assetPath };
+  }));
+  const checksumsItem = verifiedAssets.find(item => item.filename === checksumsAssetName);
+  const parsed = parseChecksumsFile(await readFile(checksumsItem.path, 'utf8'));
+  const nonChecksums = verifiedAssets.filter(item => item.filename !== checksumsAssetName);
+  assert.deepEqual([...parsed.keys()].sort(), nonChecksums.map(item => item.filename).sort(), 'Prepared SHA256SUMS.txt file list differs');
+  for (const item of nonChecksums) assert.equal(parsed.get(item.filename), item.sha256, `Prepared SHA256SUMS.txt digest differs: ${item.filename}`);
+
+  output = temporary(output);
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, 'github-release-assets.json'), JSON.stringify(manifest, null, 2) + '\n');
+  return { ...manifest, assets: verifiedAssets };
 }
 
 export async function publishGithubRelease(prepared, { run = command, env = process.env, timeoutMs = 15 * 60 * 1000, log = console.log } = {}) {
@@ -743,6 +900,83 @@ export async function publishGithubRelease(prepared, { run = command, env = proc
   };
 }
 
+export async function publishMediaRelease(mediaArtifactsDirectory, output, { env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry, run = command, fetcher = fetch, log = console.log } = {}) {
+  const version = mediaPackageVersion;
+  const tag = `media-v${version}`;
+  output = temporary(output);
+  await mkdir(output, { recursive: true });
+  const reports = await Promise.all(mediaPlatformIds.map(async platform => {
+    const root = join(resolve(mediaArtifactsDirectory), platform);
+    const report = await json(join(root, 'media-release-artifact.json'));
+    assert.equal(report.format, 'mh-media-release');
+    assert.equal(report.platform, platform);
+    assert.equal(report.version, version);
+    const npmPath = join(root, report.npmPackage.filename);
+    const standalonePath = join(root, report.standaloneArchive.filename);
+    assert.equal(report.npmPackage.filename, mediaPackageFilename(platform, version));
+    assert.equal(report.standaloneArchive.filename, mediaStandaloneFilename(platform, version));
+    const [npmBytes, standaloneBytes] = await Promise.all([readFile(npmPath), readFile(standalonePath)]);
+    assert.equal(digest(npmBytes), report.npmPackage.sha256, `Media npm checksum differs: ${platform}`);
+    assert.equal(`sha512-${digest(npmBytes, 'sha512')}`, report.npmPackage.integrity, `Media npm integrity differs: ${platform}`);
+    assert.equal(digest(standaloneBytes), report.standaloneArchive.sha256, `Media standalone checksum differs: ${platform}`);
+    return { platform, report, npmPath, standalonePath };
+  }));
+
+  const npmResults = await Promise.all(reports.map(async ({ report, npmPath }) => {
+    const pkg = report.npmPackage;
+    const published = await registryVersion(pkg.name, pkg.version, { registryUrl, fetcher });
+    if (published) {
+      assert.equal(published.dist?.integrity, pkg.integrity, `Published media content conflicts: ${pkg.name}@${pkg.version}`);
+      return { name: pkg.name, version: pkg.version, status: 'already-published', integrity: pkg.integrity };
+    }
+    assert.equal(env.GITHUB_ACTIONS, 'true', 'Media npm publication requires GitHub Actions OIDC');
+    assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable');
+    assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
+    const provenance = provenanceArgument(env);
+    const work = join(output, pkg.name.replace(/[@/]/g, '_'));
+    const cache = join(work, 'cache');
+    await mkdir(cache, { recursive: true });
+    const npmrc = join(work, 'npmrc'), globalconfig = join(work, 'global-npmrc');
+    await writeFile(npmrc, '', { mode: 0o600 }); await writeFile(globalconfig, '', { mode: 0o600 });
+    const childEnv = { ...env };
+    for (const key of Object.keys(childEnv)) if (/^(?:NPM_TOKEN|NODE_AUTH_TOKEN|NPM_ID_TOKEN|NPM_CONFIG_)/i.test(key)) delete childEnv[key];
+    Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
+    log(`[${pkg.name}] publishing ${pkg.version}`);
+    await run(process.execPath, [resolve(npmCli), 'publish', npmPath, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: work, env: childEnv, capture: true, timeoutMs: 30 * 60 * 1000 });
+    return { name: pkg.name, version: pkg.version, status: 'published', integrity: pkg.integrity };
+  }));
+
+  const ghAssetsDir = join(output, 'github-assets');
+  await mkdir(ghAssetsDir, { recursive: true });
+  const standaloneFiles = [];
+  for (const { report, standalonePath } of reports) {
+    const target = join(ghAssetsDir, report.standaloneArchive.filename);
+    await copyFile(standalonePath, target);
+    standaloneFiles.push({ filename: report.standaloneArchive.filename, sha256: report.standaloneArchive.sha256, path: target });
+  }
+  standaloneFiles.sort((a, b) => a.filename.localeCompare(b.filename));
+  const sumsPath = join(ghAssetsDir, checksumsAssetName);
+  await writeFile(sumsPath, standaloneFiles.map(item => `${item.sha256}  ${item.filename}\n`).join(''));
+  const uploadPaths = [...standaloneFiles.map(item => item.path), sumsPath];
+
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN;
+  if (token) {
+    const repoArgs = env.GITHUB_REPOSITORY ? ['--repo', env.GITHUB_REPOSITORY] : [];
+    const ghEnv = { ...env, GH_TOKEN: token };
+    const gh = args => run('gh', [...args, ...repoArgs], { cwd: workspaceRoot, env: ghEnv, capture: true, timeoutMs: 15 * 60 * 1000 });
+    let exists = false;
+    try { await gh(['release', 'view', tag, '--json', 'tagName']); exists = true; } catch (error) { if (!/release not found/i.test(error.message)) throw error; }
+    if (!exists) {
+      await gh(['release', 'create', tag, ...uploadPaths, '--title', `MotionHarness Media ${version}`, '--notes', `Audited GPL FFmpeg/ffprobe standalone tools and corresponding sources for MotionHarness media v${version}.`]);
+    } else {
+      await gh(['release', 'upload', tag, ...uploadPaths, '--clobber']);
+    }
+  }
+  const summary = { format: 'mh-media-publication', version, tag, packages: npmResults };
+  await writeFile(join(output, 'media-publication-report.json'), JSON.stringify(summary, null, 2) + '\n');
+  return summary;
+}
+
 async function verifyAndPublish(tag, artifactsDirectory, output, { platform, stage }) {
   await checkVersion(tag);
   const artifacts = await verifyArtifacts(artifactsDirectory, { tag, commit: head(), ...(platform ? { platforms: [platform] } : {}) });
@@ -755,44 +989,59 @@ async function verifyAndPublish(tag, artifactsDirectory, output, { platform, sta
 }
 
 async function main([operation, ...args]) {
-  const [tag] = args, arity = {
-    check: 1,
-    build: 2,
-    verify: 2,
-    'verify-tag-candidate': 1,
-    'publish-platform': 4,
-    'publish-entry': 3,
-    'prepare-github-release': 3,
-    'publish-github-release': 3,
-  }[operation];
-  if (!arity || args.length !== arity || args.some(value => !value)) {
-    throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> | verify-tag-candidate <tag> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output> | prepare-github-release <tag> <artifacts> <output> | publish-github-release <tag> <artifacts> <output>');
-  }
-  if (operation === 'check') { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
-  if (operation === 'build') { await buildArtifacts(tag, args[1]); return; }
-  if (operation === 'verify') {
+  const [tag] = args;
+  if (operation === 'check' && args.length === 1) { await checkVersion(tag); console.log(`Validated ${tag}`); return; }
+  if (operation === 'build' && args.length === 2) { await buildArtifacts(tag, args[1]); return; }
+  if (operation === 'verify' && (args.length === 2 || args.length === 3)) {
     await checkVersion(tag);
     const commit = head();
-    const artifacts = await verifyArtifacts(args[1], { tag, commit });
+    const archiveCache = new Map();
+    const artifacts = await verifyArtifacts(args[1], { tag, commit, archiveCache });
     await planPublication(artifacts);
-    const githubAssets = await prepareGithubReleaseAssets(args[1], join(workspaceRoot, '.tmp/github-release-audit', tag), { tag, commit });
+    const entry = artifacts.packages.find(item => item.name === entryPackageName);
+    if (process.env.MH_VERIFY_MEDIA_REGISTRY !== '0') await verifyMediaDependencies(entry.manifest);
+    const bundleOutput = args[2] ?? join(workspaceRoot, '.tmp/github-release-audit', tag);
+    const githubAssets = await prepareGithubReleaseAssets(args[1], bundleOutput, { tag, commit, verifiedArtifacts: artifacts, archiveCache });
     console.log(`Verified all ${artifacts.packages.length} release candidate packages and ${githubAssets.assets.length} GitHub Release assets for ${tag}`);
     return;
   }
-  if (operation === 'verify-tag-candidate') { await verifyTaggedCandidate(tag); return; }
-  if (operation === 'publish-platform') {
+  if (operation === 'verify-binary' && args.length === 3) {
+    await verifyBinaryArtifact(tag, args[1], args[2]);
+    return;
+  }
+  if (operation === 'verify-tag-candidate' && args.length === 1) { await verifyTaggedCandidate(tag); return; }
+  if (operation === 'publish-platform' && args.length === 4) {
     const [, platform, artifactsDirectory, output] = args;
     if (!platformIds.includes(platform)) throw new Error(`Unknown release platform: ${platform}`);
     await verifyAndPublish(tag, artifactsDirectory, output, { platform, stage: 'prerequisites' }); return;
   }
-  if (operation === 'prepare-github-release' || operation === 'publish-github-release') {
+  if (operation === 'prepare-github-release' && args.length === 3) {
     await checkVersion(tag);
     const prepared = await prepareGithubReleaseAssets(args[1], args[2], { tag, commit: head() });
     console.log(`Prepared ${prepared.assets.length} GitHub Release assets for ${tag}`);
-    if (operation === 'publish-github-release') await publishGithubRelease(prepared);
     return;
   }
-  await verifyAndPublish(tag, args[1], args[2], { stage: 'entry' });
+  if (operation === 'publish-github-release' && (args.length === 3 || args.length === 4)) {
+    await checkVersion(tag);
+    const commit = head();
+    const bundleDir = args[3];
+    const hasBundle = bundleDir && await stat(join(resolve(bundleDir), 'github-release-assets.json')).then(() => true, () => false);
+    const prepared = hasBundle
+      ? await verifyPreparedGithubReleaseAssets(bundleDir, args[1], args[2], { tag, commit })
+      : await prepareGithubReleaseAssets(args[1], args[2], { tag, commit });
+    console.log(`Prepared ${prepared.assets.length} GitHub Release assets for ${tag}`);
+    await publishGithubRelease(prepared);
+    return;
+  }
+  if (operation === 'publish-entry' && args.length === 3) {
+    await verifyAndPublish(tag, args[1], args[2], { stage: 'entry' });
+    return;
+  }
+  if (operation === 'publish-media' && args.length === 2) {
+    await publishMediaRelease(args[0], args[1]);
+    return;
+  }
+  throw new Error('Usage: ci-release.mjs check <tag> | build <tag> <new-output> | verify <tag> <artifacts> [bundle-out] | verify-binary <tag> <platform> <artifacts> | verify-tag-candidate <tag> | publish-platform <tag> <platform> <artifacts> <output> | publish-entry <tag> <artifacts> <output> | prepare-github-release <tag> <artifacts> <output> | publish-github-release <tag> <artifacts> <output> [prebuilt-bundle] | publish-media <media-artifacts> <output>');
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

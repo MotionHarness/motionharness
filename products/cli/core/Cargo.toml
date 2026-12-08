@@ -1,0 +1,66 @@
+[package]
+name = "mh-cli-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors = ["MotionHarness contributors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/MotionHarness/motionharness"
+description = "Core runtime and commands for the MotionHarness CLI"
+
+[features]
+default = ["auth"]
+auth = []
+
+[dependencies]
+mh-edit-kernel = { path = "../../../packages/edit-kernel" }
+anyhow = "1"
+cap-std = "3"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10.9"
+flate2 = "1"
+tar = "0.4"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+url = "2"
+percent-encoding = "2"
+fs2 = "0.4"
+httpdate = "1"
+icu_collator = "2.3.1"
+icu_locale_core = "2.3"
+icu_normalizer = "2.3"
+icu_properties = "2.3"
+axum = { version = "0.8", features = ["multipart"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+if-addrs = "0.15"
+socket2 = "0.6"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+futures = "0.3"
+chromiumoxide = "=0.9.1"
+base64 = "0.22"
+notify = "8"
+serde_yaml = "0.9"
+toml_edit = "0.22"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+png = "0.18"
+log = "0.4"
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSRunningApplication", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4", "serde"] }

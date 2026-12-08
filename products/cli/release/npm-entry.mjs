@@ -5,7 +5,7 @@ import { mkdtemp, readFile, copyFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { resolveBinary } from './npm-resolve.mjs';
+import { resolveBinary, resolveMediaRoot } from './npm-resolve.mjs';
 
 const packageJson=join(dirname(fileURLToPath(import.meta.url)),'../package.json');
 const args=process.argv.slice(2);
@@ -22,7 +22,8 @@ try {
   const [major,minor]=process.versions.node.split('.').map(Number);
   if(major<22||major===22&&minor<15) throw new Error('MotionHarness CLI requires Node.js 22.15 or later. Upgrade Node.js and retry.');
   const binary=resolveBinary(packageJson);
-  const env={...process.env,MH_NPM_PACKAGE_JSON:packageJson,MH_NODE_EXEC_PATH:process.execPath};
+  const mediaRoot=resolveMediaRoot(packageJson);
+  const env={...process.env,MH_NPM_PACKAGE_JSON:packageJson,MH_NODE_EXEC_PATH:process.execPath,...(mediaRoot && !process.env.MH_MEDIA_ROOT ? {MH_MEDIA_ROOT:mediaRoot} : {})};
   delete env.MH_WINDOWS_UPDATE_REQUEST;
   if(process.platform!=='win32') {
     if(typeof process.execve!=='function') throw new Error('This Node.js version has no process.execve(). Use Node.js 22.15+ or a supported LTS release.');

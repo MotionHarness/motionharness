@@ -60,3 +60,28 @@ test('npm assembly validates optional custom publish registries', () => {
   }
   assert.throws(() => parseBuildOptions(['--out', '.tmp/npm', '--registry', 'http://127.0.0.1:4873'], { requireOutput: true }), /Unsupported release option/);
 });
+
+test('build options support pipeline acceleration flags and target-platform cross-compilation', () => {
+  assert.deepEqual(
+    parseBuildOptions(['--skip-workspace-build', '--skip-doctor', '--bundle-media', '--target-platform', 'darwin-x64', '--out', '.tmp/cross']),
+    {
+      candidate: false,
+      authEnabled: true,
+      outputDirectory: '.tmp/cross',
+      skipWorkspaceBuild: true,
+      skipDoctor: true,
+      bundleMedia: true,
+      targetPlatform: 'darwin-x64',
+    },
+  );
+  for (const args of [
+    ['--skip-workspace-build', '--skip-workspace-build'],
+    ['--skip-doctor', '--skip-doctor'],
+    ['--bundle-media', '--bundle-media'],
+    ['--target-platform'],
+    ['--target-platform', 'linux-riscv64'],
+    ['--target-platform', 'darwin-x64', '--target-platform', 'darwin-arm64'],
+  ]) {
+    assert.throws(() => parseBuildOptions(args), Error);
+  }
+});

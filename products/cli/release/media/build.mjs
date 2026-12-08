@@ -80,7 +80,7 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   }
   const prefix=join(work,'prefix'),src=join(work,'src'),build=join(work,'build'),logs=join(work,'logs'),tmp=join(work,'tmp');
   for(const dir of [prefix,src,build])await rm(dir,{recursive:true,force:true});
-  for(const dir of [sourceCache,prefix,src,build,logs,tmp])await mkdir(dir,{recursive:true});
+  for(const dir of [sourceCache,prefix,src,build,logs,tmp,join(prefix,'bin'),join(prefix,'lib'),join(prefix,'include'),join(prefix,'lib/pkgconfig'),join(prefix,'share/pkgconfig')])await mkdir(dir,{recursive:true});
   const slash=p=>p.replaceAll('\\','/');
   const shellPath=p=>process.platform==='win32'?slash(p).replace(/^([a-z]):\//i,(_,drive)=>`/${drive.toLowerCase()}/`):p;
   const env={...process.env,CC:process.platform==='win32'?'gcc':'clang',CXX:process.platform==='win32'?'g++':'clang++',
@@ -91,7 +91,7 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
   env.CXXFLAGS=env.CFLAGS;
   env.LDFLAGS=process.platform==='win32'?'-static -static-libgcc -static-libstdc++':'';
   const execute=(program,args,name,cwd=work)=>run(program,args,{cwd,env,log:join(logs,`${name}.log`)});
-  for(const source of sourceLock.sources){
+  await Promise.all(sourceLock.sources.map(async source=>{
     const archive=join(sourceCache,source.archive);
     if(!await exists(archive)){
       console.log(`Downloading ${source.name} ${source.version}`);
@@ -101,7 +101,7 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     }
     if(sha256(await readFile(archive))!==source.sha256)throw new Error(`Source digest differs: ${source.name}`);
     if(!await exists(join(src,source.root)))await execute('tar',[...(process.platform==='win32'?['--force-local']:[]),'-xzf',shellPath(archive),'-C',shellPath(src)],`extract-${source.name}`);
-  }
+  }));
   const source=name=>join(src,sourceLock.sources.find(s=>s.name===name).root);
   for(const patch of sourceLock.patches??[]){
     const file=join(here,patch.file),target=join(source(patch.source),patch.target);
@@ -119,27 +119,36 @@ export async function buildMedia({work,sourceCache=join(work,'downloads'),jobs=M
     const suffix=process.platform==='win32'?'.exe':'';
     await cp(join(prefix,`bin/pkgconf${suffix}`),join(prefix,`bin/pkg-config${suffix}`));
   }
-  async function cmake(name,options,sourceDir=source(name)){
+  async function cmake(name,options,sourceDir=source(name),parallelJobs=jobs){
     console.log(`Building ${name}`);
     await execute('cmake',['-S',sourceDir,'-B',join(build,name),'-G','Ninja',`-DCMAKE_INSTALL_PREFIX=${prefix}`,`-DCMAKE_PREFIX_PATH=${prefix}`,'-DCMAKE_INSTALL_LIBDIR=lib','-DCMAKE_BUILD_TYPE=Release','-DBUILD_SHARED_LIBS=OFF','-DCMAKE_POSITION_INDEPENDENT_CODE=ON',...(process.platform==='darwin'?['-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0']:[]),...options],name);
-    await execute('cmake',['--build',join(build,name),'--parallel',String(jobs)],name);
+    await execute('cmake',['--build',join(build,name),'--parallel',String(parallelJobs)],name);
     await execute('cmake',['--install',join(build,name)],name);
   }
   await cmake('zlib',['-DZLIB_BUILD_EXAMPLES=OFF']);
   for(const dir of ['bin','lib'])for(const file of await readdir(join(prefix,dir)))if(/\.(?:dylib|dll)(?:\.|$)|\.dll\.a$/.test(file))await rm(join(prefix,dir,file));
   if(process.platform==='win32'&&await exists(join(prefix,'lib/libzlibstatic.a')))await cp(join(prefix,'lib/libzlibstatic.a'),join(prefix,'lib/libz.a'));
-  await cmake('webp',['-DWEBP_LINK_STATIC=ON',...['ANIM_UTILS','CWEBP','DWEBP','GIF2WEBP','IMG2WEBP','VWEBP','WEBPINFO','WEBPMUX','EXTRAS'].map(x=>`-DWEBP_BUILD_${x}=OFF`)]);
-  console.log('Building x264');
-  const x264build=join(build,'x264');await mkdir(x264build,{recursive:true});
-  await execute('bash',[shellPath(join(source('x264'),'configure')),`--prefix=${shellPath(prefix)}`,'--enable-static','--disable-cli','--disable-opencl','--disable-avs','--disable-swscale','--disable-lavf','--disable-ffms','--disable-gpac','--disable-lsmash','--enable-pic','--bit-depth=8'],'x264-configure',x264build);
-  await execute('make',['-j',String(jobs),'install-lib-static'],'x264-build',x264build);
-  await cmake('x265',['-DENABLE_SHARED=OFF','-DENABLE_CLI=OFF','-DENABLE_LIBNUMA=OFF','-DENABLE_SVT_HEVC=OFF','-DENABLE_ALPHA=OFF','-DENABLE_MULTIVIEW=OFF','-DENABLE_SCC_EXT=OFF'],join(source('x265'),'source'));
-  await cmake('freetype',['-DFT_DISABLE_ZLIB=ON','-DFT_DISABLE_BZIP2=ON','-DFT_DISABLE_PNG=ON','-DFT_DISABLE_HARFBUZZ=ON','-DFT_DISABLE_BROTLI=ON']);
-  await cmake('harfbuzz',['-DHB_BUILD_SUBSET=OFF','-DHB_BUILD_UTILS=OFF','-DHB_HAVE_FREETYPE=ON','-DHB_HAVE_GLIB=OFF','-DHB_HAVE_ICU=OFF','-DHB_HAVE_CAIRO=OFF','-DHB_HAVE_GRAPHITE2=OFF']);
-  console.log('Building dav1d');
-  await execute('meson',['setup',join(build,'dav1d'),source('dav1d'),`--prefix=${prefix}`,'--libdir=lib','--buildtype=release','--default-library=static','-Denable_tools=false','-Denable_tests=false','-Denable_examples=false'],'dav1d');
-  await execute('meson',['compile','-C',join(build,'dav1d'),'-j',String(jobs)],'dav1d');
-  await execute('meson',['install','-C',join(build,'dav1d')],'dav1d');
+  const parallelLibJobs=Math.max(2,Math.ceil(jobs/2));
+  await Promise.all([
+    cmake('webp',['-DWEBP_LINK_STATIC=ON',...['ANIM_UTILS','CWEBP','DWEBP','GIF2WEBP','IMG2WEBP','VWEBP','WEBPINFO','WEBPMUX','EXTRAS'].map(x=>`-DWEBP_BUILD_${x}=OFF`)],source('webp'),parallelLibJobs),
+    (async()=>{
+      console.log('Building x264');
+      const x264build=join(build,'x264');await mkdir(x264build,{recursive:true});
+      await execute('bash',[shellPath(join(source('x264'),'configure')),`--prefix=${shellPath(prefix)}`,'--enable-static','--disable-cli','--disable-opencl','--disable-avs','--disable-swscale','--disable-lavf','--disable-ffms','--disable-gpac','--disable-lsmash','--enable-pic','--bit-depth=8'],'x264-configure',x264build);
+      await execute('make',['-j',String(parallelLibJobs),'install-lib-static'],'x264-build',x264build);
+    })(),
+    cmake('x265',['-DENABLE_SHARED=OFF','-DENABLE_CLI=OFF','-DENABLE_LIBNUMA=OFF','-DENABLE_SVT_HEVC=OFF','-DENABLE_ALPHA=OFF','-DENABLE_MULTIVIEW=OFF','-DENABLE_SCC_EXT=OFF'],join(source('x265'),'source'),parallelLibJobs),
+    (async()=>{
+      await cmake('freetype',['-DFT_DISABLE_ZLIB=ON','-DFT_DISABLE_BZIP2=ON','-DFT_DISABLE_PNG=ON','-DFT_DISABLE_HARFBUZZ=ON','-DFT_DISABLE_BROTLI=ON'],source('freetype'),parallelLibJobs);
+      await cmake('harfbuzz',['-DHB_BUILD_SUBSET=OFF','-DHB_BUILD_UTILS=OFF','-DHB_HAVE_FREETYPE=ON','-DHB_HAVE_GLIB=OFF','-DHB_HAVE_ICU=OFF','-DHB_HAVE_CAIRO=OFF','-DHB_HAVE_GRAPHITE2=OFF'],source('harfbuzz'),parallelLibJobs);
+    })(),
+    (async()=>{
+      console.log('Building dav1d');
+      await execute('meson',['setup',join(build,'dav1d'),source('dav1d'),`--prefix=${prefix}`,'--libdir=lib','--buildtype=release','--default-library=static','-Denable_tools=false','-Denable_tests=false','-Denable_examples=false'],'dav1d');
+      await execute('meson',['compile','-C',join(build,'dav1d'),'-j',String(parallelLibJobs)],'dav1d');
+      await execute('meson',['install','-C',join(build,'dav1d')],'dav1d');
+    })(),
+  ]);
   const ffbuild=join(build,'ffmpeg');await mkdir(ffbuild,{recursive:true});
   const ffpc=join(ffbuild,'pkgconfig');await mkdir(ffpc,{recursive:true});
   for(const directory of ['lib/pkgconfig','share/pkgconfig'])for(const name of await readdir(join(prefix,directory)).catch(()=>[])){

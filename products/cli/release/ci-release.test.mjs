@@ -30,7 +30,11 @@ import {
   tagVersion,
   validateBridgePackage,
   verifyArtifacts,
+  verifyMediaDependencies,
+  verifyPreparedGithubReleaseAssets,
 } from './ci-release.mjs';
+import { mediaPlatforms } from './npm-launcher.mjs';
+import { sourceLock } from './media/build.mjs';
 import { writeTarGzEntries, writeZipEntries } from './github-release-assets.mjs';
 
 const version = '0.0.18', tag = `v${version}`, commit = 'a'.repeat(40), requestToken = 'mock-github-request-token';
@@ -404,39 +408,49 @@ test('platform stages publish only their prerequisites and the entry stage publi
 
 test('workflow builds candidates before a tag and publishes their pinned artifacts on tag pushes', async () => {
   const workflow = parse(await readFile(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8'));
+  const cacheWorkflow = parse(await readFile(new URL('../../../.github/workflows/release-cache.yml', import.meta.url), 'utf8'));
+  const mediaWorkflow = parse(await readFile(new URL('../../../.github/workflows/media-cache.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch', 'push']);
   assert.deepEqual(workflow.on.push, { tags: ['v[0-9]+.[0-9]+.[0-9]+'] });
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.env.MH_RELEASE_REPOSITORY_VISIBILITY, '${{ github.event.repository.visibility }}');
   const platforms = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64'];
-  const runners = { 'darwin-arm64': 'macos-15', 'darwin-x64': 'macos-15-intel', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
-  const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'darwin-x64': 'x86_64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
-  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', 'audit-candidate', 'verify-candidate', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
-  for (const name of ['typecheck', 'build', 'audit-candidate']) {
+  const matrixPlatforms = ['darwin-arm64', 'win32-x64', 'linux-x64', 'linux-arm64'];
+  const runners = { 'darwin-arm64': 'macos-15', 'win32-x64': 'windows-2022', 'linux-x64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm' };
+  const targets = { 'darwin-arm64': 'aarch64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' };
+  assert.deepEqual(Object.keys(workflow.jobs), ['preflight', 'typecheck', 'build', 'build-darwin-x64', 'verify-darwin-x64', 'audit-candidate', 'verify-candidate', ...platforms.map(id => `publish-${id}`), 'publish', 'github-release']);
+  for (const name of ['preflight', 'typecheck', 'build', 'build-darwin-x64', 'verify-darwin-x64', 'audit-candidate']) {
     const job = workflow.jobs[name];
     assert.equal(job.if, "github.event_name == 'workflow_dispatch'");
     assert.equal(job.permissions?.['id-token'], undefined);
     assert.notEqual(job.permissions?.contents, 'write');
   }
-  const candidateAudit = workflow.jobs['audit-candidate'];
+  assert(workflow.jobs.preflight.steps.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'workspace-dist'));
   assert.equal(workflow.jobs.typecheck.needs, 'preflight');
-  assert.equal(candidateAudit.needs, 'build');
+  assert.equal(workflow.jobs.build.needs, 'preflight');
+  assert.equal(workflow.jobs['build-darwin-x64'].needs, 'preflight');
+  assert.equal(workflow.jobs['build-darwin-x64']['runs-on'], 'macos-15');
+  assert.equal(workflow.jobs['verify-darwin-x64'].needs, 'build-darwin-x64');
+  assert.equal(workflow.jobs['verify-darwin-x64']['runs-on'], 'macos-15-intel');
+  assert(workflow.jobs['verify-darwin-x64'].steps.some(step => step.run?.includes('ci-release.mjs verify-binary')));
+  const candidateAudit = workflow.jobs['audit-candidate'];
+  assert.deepEqual(candidateAudit.needs, ['typecheck', 'build', 'build-darwin-x64', 'verify-darwin-x64']);
   assert(candidateAudit.steps.some(step => step.run?.includes('ci-release.mjs verify ')));
+  assert(candidateAudit.steps.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'github-release-bundle'));
   const candidate = workflow.jobs['verify-candidate'];
   assert.equal(candidate.if, "github.event_name == 'push'");
-  assert.equal(candidate.needs, 'preflight');
+  assert.equal(candidate.needs, undefined);
   assert.deepEqual(candidate.permissions, { contents: 'read', actions: 'read' });
   assert(candidate.steps.some(step => step.run?.includes('ci-release.mjs verify-tag-candidate')));
   const buildSteps = workflow.jobs.build.steps;
-  for (const platform of platforms) {
-    const build = workflow.jobs.build, publish = workflow.jobs[`publish-${platform}`];
-    assert.deepEqual(build.needs, ['preflight', 'typecheck']);
-    assert.equal(build.strategy['fail-fast'], true);
-    assert.equal(build['runs-on'], '${{ matrix.runner }}');
-    assert.equal(build['timeout-minutes'], 90);
-    assert.deepEqual(build.strategy.matrix.include.find(item => item.platform === platform),
+  assert.equal(workflow.jobs.build.strategy['fail-fast'], true);
+  assert.equal(workflow.jobs.build['runs-on'], '${{ matrix.runner }}');
+  for (const platform of matrixPlatforms) {
+    assert.deepEqual(workflow.jobs.build.strategy.matrix.include.find(item => item.platform === platform),
       { platform, runner: runners[platform], target: targets[platform] });
-    assert.equal(build.permissions?.['id-token'], undefined);
+  }
+  for (const platform of platforms) {
+    const publish = workflow.jobs[`publish-${platform}`];
     assert.equal(publish.needs, 'verify-candidate'); assert.equal(publish['runs-on'], 'ubuntu-24.04');
     assert.deepEqual(publish.strategy.matrix.platform, [platform]); assert.equal(publish.permissions['id-token'], 'write');
     assert.equal(publish.permissions.actions, 'read');
@@ -454,15 +468,21 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
   }]);
   assert(publish.steps.some(step => step.run?.includes('ci-release.mjs publish-entry')));
   const githubRelease = workflow.jobs['github-release'];
-  assert.deepEqual(githubRelease.needs, ['verify-candidate', 'publish']);
+  assert.equal(githubRelease.needs, 'verify-candidate');
   assert.equal(githubRelease['runs-on'], 'ubuntu-24.04');
   assert.equal(githubRelease['timeout-minutes'], 30);
   assert.deepEqual(githubRelease.permissions, { contents: 'write', actions: 'read' });
   assert.equal(githubRelease.permissions['id-token'], undefined);
-  assert.deepEqual(githubRelease.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with), [{
-    'github-token': '${{ github.token }}', 'run-id': '${{ needs.verify-candidate.outputs.run }}',
-    'artifact-ids': '${{ needs.verify-candidate.outputs.artifacts }}', path: '.tmp/release-artifacts',
-  }]);
+  assert.deepEqual(githubRelease.steps.filter(step => step.uses?.startsWith('actions/download-artifact@')).map(step => step.with), [
+    {
+      'github-token': '${{ github.token }}', 'run-id': '${{ needs.verify-candidate.outputs.run }}',
+      'artifact-ids': '${{ needs.verify-candidate.outputs.artifacts }}', path: '.tmp/release-artifacts',
+    },
+    {
+      'github-token': '${{ github.token }}', 'run-id': '${{ needs.verify-candidate.outputs.run }}',
+      'artifact-ids': '${{ needs.verify-candidate.outputs.artifact-github-release-bundle }}', path: '.tmp/github-release-bundle',
+    },
+  ]);
   const githubReleasePublishStep = githubRelease.steps.find(step => step.run?.includes('ci-release.mjs publish-github-release'));
   assert(githubReleasePublishStep);
   assert.equal(githubReleasePublishStep.env.GH_TOKEN, '${{ github.token }}');
@@ -475,19 +495,22 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
   assert.match(sdk.with.ref, /^[a-f0-9]{40}$/); assert.equal(sdk.with['persist-credentials'], false);
   assert.equal(sdk.with.path, '.tmp/bridge-davinci/openfx/OpenFX-1.4');
   assert.equal(publish['runs-on'], 'ubuntu-24.04'); assert.equal(publish.strategy, undefined);
-  const steps = Object.values(workflow.jobs).flatMap(job => job.steps), secrets = steps.filter(step => JSON.stringify(step).includes('secrets.'));
-  assert.equal(secrets.length, 0);
+  const allSteps = [...Object.values(workflow.jobs), ...Object.values(cacheWorkflow.jobs), ...Object.values(mediaWorkflow.jobs)].flatMap(job => job.steps);
+  assert.equal(allSteps.filter(step => JSON.stringify(step).includes('secrets.')).length, 0);
   assert.equal(workflow.permissions['id-token'], undefined); assert.equal(publish.permissions['id-token'], 'write');
-  assert(steps.some(step => step.run?.includes('npm@' + npmVersion)));
+  assert(allSteps.some(step => step.run?.includes('npm@' + npmVersion)));
   const browserChecks = buildSteps.filter(step => step.run?.includes('node --test'));
   assert.equal(browserChecks.length, 1);
   assert.equal(browserChecks[0].if, "matrix.platform == 'linux-arm64'");
   assert.equal(browserChecks[0].run, 'node --test products/cli/tests/native-studio-export-delivery.test.mjs');
-  assert(steps.every(step => !step.run || !/pnpm check|test:run/.test(step.run)));
-  assert(workflow.jobs.typecheck.steps.some(step => step.run?.includes("'@motionharness/studio#typecheck'")));
+  assert(allSteps.every(step => !step.run || !/pnpm check|test:run/.test(step.run)));
+  assert(workflow.jobs.typecheck.steps.some(step => step.run?.includes("'@motionharness/studio#typecheck'") && step.run?.includes('--only')));
   assert(buildSteps.every(step => !step.run?.includes('#typecheck')));
-  const restore = buildSteps.findIndex(step => step.id === 'media_cache'), prepare = buildSteps.findIndex(step => step.uses === './.github/actions/prepare-native-build');
-  assert(restore >= 0 && restore < prepare); assert.equal(buildSteps[prepare].with['media-tools'], "${{ steps.media_cache.outputs.cache-hit != 'true' }}");
+  assert.equal(cacheWorkflow.permissions?.['id-token'], undefined);
+  assert.equal(cacheWorkflow.jobs['warm-rust'].strategy.matrix.include.length, 5);
+  assert.equal(mediaWorkflow.jobs['publish-media'].permissions['id-token'], 'write');
+  assert.equal(mediaWorkflow.jobs['publish-media'].permissions.contents, 'write');
+  assert(mediaWorkflow.jobs['publish-media'].steps.some(step => step.run?.includes('ci-release.mjs publish-media')));
 });
 
 test('prepareGithubReleaseAssets builds deterministic standalone archives, bridge tgz, and SHA256SUMS.txt', () => temporary(async root => {
@@ -735,3 +758,31 @@ test('publishGithubRelease creates, verifies, resumes drafts, backfills missing 
   }), /changed before upload/);
   assert.equal(calledAfterTamper, false);
 }));
+
+test('verifyPreparedGithubReleaseAssets validates prebuilt candidate bundles and rejects tampered assets', () => temporary(async root => {
+  await fixtures(root);
+  const bundleDir = join(root, 'bundle');
+  const prepared = await prepareGithubReleaseAssets(root, bundleDir, { tag, commit });
+  const verified = await verifyPreparedGithubReleaseAssets(bundleDir, root, join(root, 'out'), { tag, commit });
+  assert.deepEqual(verified.assets.map(item => item.filename), prepared.assets.map(item => item.filename));
+  await assert.rejects(verifyPreparedGithubReleaseAssets(bundleDir, root, join(root, 'out-2'), { tag, commit: 'b'.repeat(40) }), /commit differs/);
+  await writeFile(join(bundleDir, 'assets', prepared.assets[0].filename), 'corrupt');
+  await assert.rejects(verifyPreparedGithubReleaseAssets(bundleDir, root, join(root, 'out-3'), { tag, commit }), /size differs|checksum differs/);
+}));
+
+test('verifyMediaDependencies requires published @motionharness/media-* packages when referenced by entry', () => temporary(() => mockRegistry(async (state, registryUrl) => {
+  const mediaVersion = sourceLock.packageVersion;
+  const entryManifest = {
+    optionalDependencies: Object.fromEntries(Object.values(mediaPlatforms).map(name => [name, mediaVersion])),
+  };
+  await assert.rejects(verifyMediaDependencies(entryManifest, { registryUrl }), /Missing required media package on npm/);
+  for (const name of Object.values(mediaPlatforms)) {
+    servePublished(state, {
+      name,
+      version: mediaVersion,
+      dist: { tarball: new URL(`${name}/-/pkg.tgz`, registryUrl).href, integrity: 'sha512-media' },
+    }, Buffer.from('media'));
+  }
+  const verified = await verifyMediaDependencies(entryManifest, { registryUrl });
+  assert.equal(verified.length, Object.keys(mediaPlatforms).length);
+})));

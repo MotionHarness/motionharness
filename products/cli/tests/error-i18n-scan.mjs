@@ -22,12 +22,12 @@ export function scanErrorMessages(root){
   if(!/[A-Za-z]{3}/.test(text)||/[一-鿿]/.test(text)||!/\s/.test(text))return;
   found.push({file:relative(root,file),line:lineOf(source,offset),text});
  };
- for(const file of walk(join(root,'products/cli/src'),['.rs'])){
+ for(const file of [...walk(join(root,'products/cli/src'),['.rs']),...walk(join(root,'products/cli/core/src'),['.rs'])]){
   const source=readFileSync(file,'utf8');
   for(const match of source.matchAll(/(bail!|anyhow!|\.context|\.write_str|ensure!\([^,]*,)\s*\(?\s*"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[2]);
   for(const match of source.matchAll(/with_context\(\|\|\s*format!\(\s*"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[1]);
   for(const match of source.matchAll(/"message"\s*:\s*(?:format!\()?"((?:[^"\\]|\\.)*)"/g))add(file,source,match.index,match[1]);
-  if(file===join(root,'products/cli/src/auth.rs')) {
+  if(file===join(root,'products/cli/core/src/auth.rs')) {
    for(const match of source.matchAll(/(?:=>\s*\(|\{\s*\()\s*"[a-z][a-z0-9_]*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,?\s*\)/g))add(file,source,match.index,match[1]);
    for(const match of source.matchAll(/^\s*"[a-z][a-z0-9_]*"\s*=>\s*"((?:[^"\\]|\\.)*)",/gm))add(file,source,match.index,match[1]);
   }

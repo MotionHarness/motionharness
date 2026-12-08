@@ -3,53 +3,96 @@ import { parseBuildOptions } from './build-options.mjs';
 import { runtimeFiles } from './runtime-files.mjs';
 import { releasePlatform } from './platform.mjs';
 import { writeTar } from './tar.mjs';
-import { cp, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { dependencyGraph, copyDependencyGraph, sha256 } from './dependencies.mjs';
-import { auditRelease, auditBinary } from './audit.mjs';
+import { dependencyGraph, copyDependencyGraph, pruneLucideReact, sha256 } from './dependencies.mjs';
+import { auditRelease, auditReleaseFile, auditBinary } from './audit.mjs';
+import { baseRustEnvironment, normalizeRustSourceMtimes } from './rust-env.mjs';
 import { command, cleanEnvironment } from './process.mjs';
 import { assertPublishedPackageVersions } from '../../../scripts/published-package-versions.mjs';
-import { buildMedia, auditMedia } from './media/build.mjs';
+import { buildMedia, auditMedia, sourceLock } from './media/build.mjs';
 
 const cliRoot = await realpath(fileURLToPath(new URL('../', import.meta.url))), workspace = resolve(cliRoot, '../..');
-const { candidate, authEnabled, outputDirectory } = parseBuildOptions(process.argv.slice(2));
-const platform=releasePlatform();
+const {
+  candidate,
+  authEnabled,
+  outputDirectory,
+  skipWorkspaceBuild = false,
+  skipDoctor = false,
+  bundleMedia = false,
+  targetPlatform,
+} = parseBuildOptions(process.argv.slice(2));
+const [targetOs, targetCpu] = targetPlatform ? targetPlatform.split('-') : [process.platform, process.arch];
+const platform = releasePlatform(targetOs, targetCpu);
+const platformId = `${platform.os}-${platform.cpu}`;
 await assertPublishedPackageVersions(workspace);
-await mkdir(join(workspace,'.tmp'),{recursive:true});
-const output = outputDirectory === undefined ? await mkdtemp(join(workspace,'.tmp','mh-cli-release-')) : resolve(outputDirectory);
+await mkdir(join(workspace, '.tmp'), { recursive: true });
+const output = outputDirectory === undefined ? await mkdtemp(join(workspace, '.tmp', 'mh-cli-release-')) : resolve(outputDirectory);
 if (outputDirectory !== undefined) {
-  await mkdir(dirname(output),{recursive:true});
+  await mkdir(dirname(output), { recursive: true });
   await mkdir(output);
 }
-const assembly = await mkdtemp(join(output, '.assembly-')), stage = join(assembly, 'resources'), env = cleanEnvironment(); await mkdir(stage);
+const assembly = await mkdtemp(join(output, '.assembly-')), stage = join(assembly, 'resources'), env = cleanEnvironment();
+await mkdir(stage);
 const lockBefore = sha256(await readFile(join(workspace, 'pnpm-lock.yaml')));
 const executable = join(output, platform.filename);
 try {
   const pnpmVersion = (await command('pnpm', ['--version'], { cwd: workspace, env, capture: true })).stdout.trim();
   if (pnpmVersion !== '10.33.0') throw new Error('Release assembly requires the workspace pnpm 10.33.0');
-  await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
-  await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
+  if (!skipWorkspaceBuild) {
+    await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
+    await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
+  } else if (process.env.MH_SKIP_PNPM_INSTALL !== '1') {
+    await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], { cwd: workspace, env });
+  }
   const cargo = process.env.MH_CARGO || 'cargo', rustc = (await command('rustc', ['-vV'], { cwd: workspace, env, capture: true })).stdout;
   const rustHost = /^host: (\S+)$/m.exec(rustc)?.[1];
   if (rustHost !== platform.target && !(platform.os === 'darwin' && rustHost?.endsWith('-apple-darwin'))) throw new Error('Rust host must match this tested platform');
-  const graph = await dependencyGraph(cliRoot), inventory = await copyDependencyGraph(graph, stage);
-  if (platform.os !== 'linux') {
-    const media = await buildMedia({work:join(workspace,'.tmp','media-build',`${platform.os}-${platform.cpu}`),sourceCache:join(workspace,'.tmp','media-sources')});
-    await auditMedia(media);
-    for(const folder of ['media','licenses'])await cp(join(media,folder),join(stage,folder),{recursive:true});
+
+  if (process.env.CI === 'true' || process.env.MH_NORMALIZE_RUST_MTIMES === '1') {
+    await normalizeRustSourceMtimes(workspace);
   }
+  const { cargoTarget, rustEnv: baseRustEnv } = baseRustEnvironment(workspace, cliRoot, env);
+
+  const coreBuildPromise = command(cargo, ['build', '--release', '--locked', '-p', 'mh-cli-core', ...(!authEnabled ? ['--no-default-features'] : []), '--target', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env: baseRustEnv, timeoutMs: 1800000 });
+
+  const graph = await dependencyGraph(cliRoot, { os: platform.os, cpu: platform.cpu });
+  const inventory = await copyDependencyGraph(graph, stage);
+
+  let verifiedMediaRoot;
+  if (platform.os !== 'linux') {
+    const configuredMedia = process.env.MH_MEDIA_ROOT ? resolve(process.env.MH_MEDIA_ROOT) : undefined;
+    const defaultMedia = join(workspace, '.tmp', 'media-build', platformId, 'result');
+    const hasDefaultMedia = await stat(join(defaultMedia, 'media-build.json')).then(() => true, () => false);
+    if (bundleMedia) {
+      const media = configuredMedia ?? await buildMedia({ work: join(workspace, '.tmp', 'media-build', platformId), sourceCache: join(workspace, '.tmp', 'media-sources') });
+      await auditMedia(media, { platform: platformId });
+      for (const folder of ['media', 'licenses']) await cp(join(media, folder), join(stage, folder), { recursive: true });
+      verifiedMediaRoot = media;
+    } else if (configuredMedia) {
+      await auditMedia(configuredMedia, { platform: platformId });
+      verifiedMediaRoot = configuredMedia;
+    } else if (hasDefaultMedia) {
+      await auditMedia(defaultMedia, { platform: platformId });
+      verifiedMediaRoot = defaultMedia;
+    }
+  }
+
   await mkdir(join(stage, 'node'));
   const { default: ts } = await import('typescript');
-  for (const [source, destination] of runtimeFiles) {
+  await Promise.all([...runtimeFiles.entries()].map(async ([source, destination]) => {
     await mkdir(dirname(join(stage, 'node', destination)), { recursive: true });
     if (/\.tsx?$/.test(source)) {
       const content = await readFile(join(cliRoot, 'node', source), 'utf8');
       const compiled = ts.transpileModule(content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText;
       await writeFile(join(stage, 'node', destination), compiled);
     } else await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
-  }
+  }));
+
+  await pruneLucideReact(stage);
+
   const telemetryEndpoint = process.env.MH_TELEMETRY_ENDPOINT ?? '';
   const releaseChannel = candidate ? 'development' : 'stable';
   if (telemetryEndpoint) {
@@ -66,50 +109,95 @@ try {
   for (const folder of ['skills']) await cp(join(cliRoot, folder), join(stage, folder), { recursive: true });
   for (const name of await releaseNoticeFiles(cliRoot)) await cp(join(cliRoot, name), join(stage, name));
   const { sourceManifest } = graph, dependencies = Object.fromEntries([...graph.byName].map(([name, node]) => [name, node.manifest.version]));
-  const manifest = { name: sourceManifest.name, version: sourceManifest.version, private: true, type: 'module', description: sourceManifest.description, license: sourceManifest.license,
-    os: [platform.os], cpu: [platform.cpu], engines: sourceManifest.engines, dependencies };
+  const manifest = {
+    name: sourceManifest.name, version: sourceManifest.version, private: true, type: 'module', description: sourceManifest.description, license: sourceManifest.license,
+    os: [platform.os], cpu: [platform.cpu], engines: sourceManifest.engines, dependencies,
+  };
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await cp(new URL('./README.md', import.meta.url), join(stage, 'README.md'));
-  const cargoMetadata = JSON.parse((await command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env, capture: true })).stdout);
-  const wasmMetadata = JSON.parse((await command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(workspace, 'packages/edit-kernel/Cargo.toml')], { cwd: workspace, env, capture: true })).stdout);
+  const [cargoMetadataResult, wasmMetadataResult] = await Promise.all([
+    command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env, capture: true }),
+    command(cargo, ['metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(workspace, 'packages/edit-kernel/Cargo.toml')], { cwd: workspace, env, capture: true }),
+  ]);
+  const cargoMetadata = JSON.parse(cargoMetadataResult.stdout);
+  const wasmMetadata = JSON.parse(wasmMetadataResult.stdout);
   await mkdir(join(stage, 'licenses'), { recursive: true });
   const rust = await collectRustCrateNotices([...cargoMetadata.packages, ...wasmMetadata.packages], join(stage, 'licenses/rust'));
   await writeFile(join(stage, 'licenses/dependencies.json'), JSON.stringify({ javascript: inventory, rust, omittedOptionalOrPeer: graph.omitted }, null, 2) + '\n');
+
   const forbiddenPaths = [workspace, homedir() + '/'];
-  const resourceAuditOptions = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [homedir() + '/'] };
+  const resourceAuditOptions = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [homedir() + '/'], requireMedia: bundleMedia };
   const audit = await auditRelease(stage, resourceAuditOptions);
-  const release = { format: 'mh-cli-resources', formatVersion: 1, authEnabled, platform: { os: platform.os, cpu: platform.cpu }, cliVersion: manifest.version, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, nodeBundled: false, sdkRuntime: audit.sdkRuntime, dependencies: audit.dependencies, files: audit.files };
-  await writeFile(join(stage, 'release-manifest.json'), JSON.stringify(release, null, 2) + '\n');
-  const indexed = await auditRelease(stage, resourceAuditOptions);
+  const release = { format: 'mh-cli-resources', formatVersion: 1, authEnabled, mediaBundled: bundleMedia, mediaPackageVersion: sourceLock.packageVersion, platform: { os: platform.os, cpu: platform.cpu }, cliVersion: manifest.version, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, nodeBundled: false, sdkRuntime: audit.sdkRuntime, dependencies: audit.dependencies, files: audit.files };
+  const releaseManifestPath = join(stage, 'release-manifest.json');
+  await writeFile(releaseManifestPath, JSON.stringify(release, null, 2) + '\n');
+  const manifestEntry = await auditReleaseFile(
+    { path: 'release-manifest.json', absolute: releaseManifestPath },
+    platform,
+    { forbiddenBuffers: [Buffer.from(workspace)], firstPartyForbiddenBuffers: [Buffer.from(homedir() + '/')] },
+  );
+  const indexedFiles = [...audit.files, manifestEntry].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const indexedBytes = audit.bytes + manifestEntry.size;
+
   const indexPath = join(assembly, 'runtime-index.json'), archive = join(assembly, 'runtime.tar.gz'), list = join(assembly, 'files.list');
-  await writeFile(indexPath, JSON.stringify({ files: indexed.files }));
-  await writeFile(list, indexed.files.map(file => file.path + '\0').join(''));
-  await writeTar(stage,indexed.files,archive);
-  const payloadSha256 = sha256(await readFile(archive));
-  if (env.RUSTFLAGS && !env.CARGO_ENCODED_RUSTFLAGS) throw new Error('Use CARGO_ENCODED_RUSTFLAGS so custom flags and path remapping remain unambiguous');
-  const flags = env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f').filter(Boolean) ?? [];
-  for (const [source, target] of [[workspace, 'mh-build'], [process.env.CARGO_HOME || join(homedir(), '.cargo'), 'cargo'], [process.env.RUSTUP_HOME || join(homedir(), '.rustup'), 'rustup'], [join(workspace, '.tmp'), 'mh-resources']]) flags.push(`--remap-path-prefix=${source}=${target}`);
-  const cargoTarget = resolve(env.CARGO_TARGET_DIR || join(cliRoot, 'target'));
-  const rustEnv = { ...env, MH_RELEASE_CHANNEL: releaseChannel, MH_TELEMETRY_ENDPOINT: telemetryEndpoint ?? '', CARGO_TARGET_DIR: cargoTarget, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f'), MH_RESOURCE_ARCHIVE: archive, MH_RESOURCE_INDEX: indexPath }; delete rustEnv.RUSTFLAGS;
-  await command(cargo, ['build', '--release', '--locked', ...(!authEnabled ? ['--no-default-features'] : []), '--target', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env: rustEnv, timeoutMs: 1800000 });
-  await cp(join(cargoTarget,platform.target,'release',platform.binary), executable); await chmod(executable, 0o755);
-  const verificationEnv = { ...env, MH_TELEMETRY_DATA_DIR: join(assembly, 'telemetry'), MH_TELEMETRY_ENDPOINT: '' };
-  const nativeVersion = (await command(executable, ['--version'], { cwd: output, env: verificationEnv, capture: true })).stdout.trim();
-  if (nativeVersion !== `mh ${manifest.version}`) throw new Error('Rust binary and resource versions disagree');
-  const help = (await command(executable, ['--help'], { cwd: output, env: verificationEnv, capture: true })).stdout;
-  if (/^\s+auth(?:\s|$)/m.test(help) !== authEnabled) throw new Error('Compiled authentication feature differs from the requested build options');
-  const binary = await auditBinary(executable, { forbiddenPaths });
-  const runEnv = { ...verificationEnv, MH_CACHE_DIR: join(assembly, 'cache') };
-  const before = performance.now();
-  const doctor = JSON.parse((await command(executable, ['doctor', '--output-format', 'json'], { cwd: output, env: runEnv, capture: true })).stdout);
-  const firstStartMs = performance.now() - before;
-  if (!doctor.ok || doctor.resources.source !== 'embedded' || doctor.resources.payloadSha256 !== payloadSha256) throw new Error('Single binary cannot load its embedded toolchain');
-  const actual = await auditRelease(doctor.resources.root, resourceAuditOptions);
-  if (JSON.stringify(actual.files) !== JSON.stringify(indexed.files)) throw new Error('Extracted payload differs from the embedded index');
-  const warm = performance.now(); await command(executable, ['doctor', '--output-format', 'json'], { cwd: output, env: runEnv, capture: true });
-  const subsequentStartMs = performance.now() - warm;
+  await writeFile(indexPath, JSON.stringify({ files: indexedFiles }));
+  await writeFile(list, indexedFiles.map(file => file.path + '\0').join(''));
+  await Promise.all([
+    writeTar(stage, indexedFiles, archive, { level: 6 }),
+    coreBuildPromise,
+  ]);
+  const archiveBytes = await readFile(archive);
+  const payloadSha256 = sha256(archiveBytes);
+  const rustEnv = {
+    ...baseRustEnv,
+    MH_RELEASE_CHANNEL: releaseChannel,
+    MH_TELEMETRY_ENDPOINT: telemetryEndpoint ?? '',
+    MH_RESOURCE_ARCHIVE: archive,
+    MH_RESOURCE_INDEX: indexPath,
+  };
+  await command(cargo, ['build', '--release', '--locked', '--bin', 'MotionHarness', ...(!authEnabled ? ['--no-default-features'] : []), '--target', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env: rustEnv, timeoutMs: 1800000 });
+  await cp(join(cargoTarget, platform.target, 'release', platform.binary), executable);
+  await chmod(executable, 0o755);
+  if (platform.os === 'darwin' && process.platform === 'darwin') {
+    await command('strip', [executable], { cwd: output, env });
+    await command('codesign', ['--force', '--sign', '-', executable], { cwd: output, env });
+  }
+
+  const binary = await auditBinary(executable, { forbiddenPaths, platform });
+  let firstStartMs = null, subsequentStartMs = null, extractedBytes = indexedBytes;
+  if (!skipDoctor) {
+    const verificationEnv = {
+      ...env,
+      MH_TELEMETRY_DATA_DIR: join(assembly, 'telemetry'),
+      MH_TELEMETRY_ENDPOINT: '',
+      MH_MEDIA_AUTO_DOWNLOAD: '0',
+      ...(verifiedMediaRoot && !bundleMedia ? { MH_MEDIA_ROOT: verifiedMediaRoot } : {}),
+    };
+    const nativeVersion = (await command(executable, ['--version'], { cwd: output, env: verificationEnv, capture: true })).stdout.trim();
+    if (nativeVersion !== `mh ${manifest.version}`) throw new Error('Rust binary and resource versions disagree');
+    const help = (await command(executable, ['--help'], { cwd: output, env: verificationEnv, capture: true })).stdout;
+    if (/^\s+auth(?:\s|$)/m.test(help) !== authEnabled) throw new Error('Compiled authentication feature differs from the requested build options');
+    const runEnv = { ...verificationEnv, MH_CACHE_DIR: join(assembly, 'cache') };
+    const before = performance.now();
+    const doctor = JSON.parse((await command(executable, ['doctor', '--output-format', 'json'], { cwd: output, env: runEnv, capture: true })).stdout);
+    firstStartMs = performance.now() - before;
+    if (!doctor.ok || doctor.resources.source !== 'embedded' || doctor.resources.payloadSha256 !== payloadSha256) throw new Error('Single binary cannot load its embedded toolchain');
+    const actual = await auditRelease(doctor.resources.root, resourceAuditOptions);
+    if (JSON.stringify(actual.files) !== JSON.stringify(indexedFiles)) throw new Error('Extracted payload differs from the embedded index');
+    extractedBytes = actual.bytes;
+    const warm = performance.now();
+    await command(executable, ['doctor', '--output-format', 'json'], { cwd: output, env: runEnv, capture: true });
+    subsequentStartMs = performance.now() - warm;
+  }
+
   if (sha256(await readFile(join(workspace, 'pnpm-lock.yaml'))) !== lockBefore) throw new Error('The workspace lock changed during assembly');
-  const report = { format: 'mh-cli-binary', formatVersion: 1, candidate, authEnabled, filename: platform.filename, cliVersion: manifest.version, platform: release.platform, ...binary, payloadSha256, payloadBytes: (await readFile(archive)).length, extractedBytes: actual.bytes, files: actual.files.length, nodeBundled: false, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, rustc: rustc.trim(), firstStartMs, subsequentStartMs };
+  const report = {
+    format: 'mh-cli-binary', formatVersion: 1, candidate, authEnabled, mediaBundled: bundleMedia, mediaPackageVersion: sourceLock.packageVersion,
+    ...(skipDoctor ? { doctorDeferred: true } : {}),
+    filename: platform.filename, cliVersion: manifest.version, platform: release.platform, ...binary,
+    payloadSha256, payloadBytes: archiveBytes.length, extractedBytes, files: indexedFiles.length,
+    nodeBundled: false, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, rustc: rustc.trim(), firstStartMs, subsequentStartMs,
+  };
   await writeFile(executable + '.sha256', `${binary.sha256}  ${platform.filename}\n`);
   await writeFile(join(output, 'build-report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ output, executable, ...report }, null, 2));

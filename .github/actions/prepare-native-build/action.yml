@@ -6,33 +6,59 @@ inputs:
     required: false
     default: ''
   rust:
-    description: Install pnpm and Rust/WASM toolchains (set false for media-only builds)
+    description: Install Rust toolchains (set false for media-only builds)
     required: false
     default: 'true'
+  pnpm:
+    description: Install pinned pnpm (set false for Rust-only cache warming or media-only builds)
+    required: false
+    default: 'true'
+  wasm:
+    description: Install wasm32-unknown-unknown target (set false when JS/WASM dist is built in preflight)
+    required: false
+    default: 'false'
   media-tools:
-    description: Install the macOS/Windows FFmpeg build tools; pass false when audited media was restored from cache
+    description: Install the macOS/Windows FFmpeg build tools; pass false when media is decoupled or restored from cache
+    required: false
+    default: 'false'
+  ffmpeg-linux:
+    description: Install system FFmpeg on Linux runners
     required: false
     default: 'true'
 runs:
   using: composite
   steps:
     - name: Install pinned pnpm
-      if: inputs.rust == 'true'
+      if: inputs.rust == 'true' && inputs.pnpm == 'true'
       shell: bash
       run: |
-        npm install --global --ignore-scripts pnpm@10.33.0
+        if [ "$(pnpm --version 2>/dev/null || true)" != "10.33.0" ]; then
+          npm install --global --ignore-scripts pnpm@10.33.0
+        fi
         pnpm --version
-    - name: Prepare Rust and WASM target
+    - name: Prepare Rust toolchain
       if: inputs.rust == 'true'
       shell: bash
       env:
         RUST_TARGET: ${{ inputs.target }}
+        INCLUDE_WASM: ${{ inputs.wasm }}
       run: |
         rustup toolchain install 1.99.0 --profile minimal --no-self-update
         rustup default 1.99.0
-        # The release target differs from the host when Apple Silicon builds darwin-x64.
-        rustup target add wasm32-unknown-unknown "$RUST_TARGET"
-        cargo fetch --locked --manifest-path products/cli/Cargo.toml --target "$RUST_TARGET"
+        if [ "$INCLUDE_WASM" = "true" ]; then
+          rustup target add wasm32-unknown-unknown
+        fi
+        if [ -n "$RUST_TARGET" ]; then
+          rustup target add "$RUST_TARGET"
+          if ! cargo fetch --locked --offline --manifest-path products/cli/Cargo.toml --target "$RUST_TARGET" 2>/dev/null; then
+            cargo fetch --locked --manifest-path products/cli/Cargo.toml --target "$RUST_TARGET"
+          fi
+        fi
+        if [ "$INCLUDE_WASM" = "true" ] || [ -n "$RUST_TARGET" ]; then
+          if ! cargo fetch --locked --offline --manifest-path packages/edit-kernel/Cargo.toml --target wasm32-unknown-unknown 2>/dev/null; then
+            cargo fetch --locked --manifest-path packages/edit-kernel/Cargo.toml --target wasm32-unknown-unknown
+          fi
+        fi
     - name: Prepare media build tools on macOS
       if: runner.os == 'macOS' && inputs.media-tools == 'true'
       shell: bash
@@ -54,7 +80,7 @@ runs:
         echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
         echo "$GITHUB_WORKSPACE/.tmp/media-tools/Scripts" >> "$GITHUB_PATH"
     - name: Prepare system FFmpeg on Linux
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.ffmpeg-linux == 'true'
       shell: bash
       run: |
         sudo apt-get update -qq

@@ -48,13 +48,14 @@ try {
   assert.equal(doctor.cli.identityError,undefined);
   assert.match(doctor.cli.hostIdentity,/^[a-f0-9]{64}$/);
   const suffix=process.platform==='win32'?'.exe':'';
-  for(const name of ['ffmpeg','ffprobe'])assert.equal(doctor.mediaTools[name],systemMedia ? name : join(doctor.resources.root,'media',name+suffix));
+  const mediaRoot = doctor.mediaTools.sources ? resolve(doctor.mediaTools.sources, '../..') : doctor.resources.root;
+  for(const name of ['ffmpeg','ffprobe'])assert.equal(doctor.mediaTools[name],systemMedia ? name : join(mediaRoot,'media',name+suffix));
   const dependencies=JSON.parse(await readFile(join(doctor.resources.root,'package.json'),'utf8')).dependencies;
   assert(!dependencies['@motionharness/renderer']);assert(!dependencies['@mediabunny/aac-encoder']);assert(dependencies.mediabunny);
   if (systemMedia) {
     assert.equal(doctor.mediaTools.sources, null);
     await assert.rejects(stat(join(doctor.resources.root, 'media')), { code: 'ENOENT' });
-  } else assert(await stat(join(doctor.resources.root,'licenses/media/rebuild/sources.json')));
+  } else assert(await stat(join(doctor.mediaTools.sources ?? join(doctor.resources.root,'licenses/media'),'rebuild/sources.json')));
   registry = await createRegistry({ cliPackageJson: join(doctor.resources.root, 'package.json') });
   env.npm_config_registry = registry.url;
   await run(["new", project, "--type", "pro", "--no-install"]);

@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'n
 import { join, resolve, sep, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { dependencyGraph, copyDependencyGraph } from './dependencies.mjs';
+import { dependencyGraph, copyDependencyGraph, pruneLucideReact } from './dependencies.mjs';
 import { auditRelease as auditNativeRelease, auditBinary } from './audit.mjs';
 const auditRelease = (root, options) => auditNativeRelease(root, {requireMedia:false,...options});
 import { runtimeFiles, allowedRuntimeFiles } from './runtime-files.mjs';
@@ -237,4 +237,54 @@ test('collectRustCrateNotices deduplicates crates and synthesizes metadata when 
   assert.match(synthesized, /Crate: objc2 0\.6\.5/);
   assert.match(synthesized, /License: MIT/);
   assert.match(synthesized, /Authors: Example Author/);
+}));
+
+test('dependency pruning strips unused optional peers, sourcemaps, dead locales and unused lucide icons', () => temporary(async root => {
+  const source = join(root, 'source'), stage = join(root, 'stage');
+  await json(source, 'package.json', { name: '@motionharness/cli', dependencies: { vite: '8.0.0', typescript: '5.9.3', 'lucide-react': '1.0.0', '@motionharness/studio': 'workspace:*' } });
+  await json(source, 'node_modules/vite/package.json', {
+    name: 'vite',
+    version: '8.0.0',
+    peerDependencies: { esbuild: '*', jiti: '*', '@types/node': '*' },
+    peerDependenciesMeta: { esbuild: { optional: true }, jiti: { optional: true }, '@types/node': { optional: true } },
+  });
+  await file(source, 'node_modules/vite/dist/index.js', 'export const ok = true;\n');
+  await file(source, 'node_modules/vite/dist/index.js.map', '{"version":3}');
+  for (const peer of ['esbuild', 'jiti', '@types/node']) {
+    await json(source, `node_modules/${peer}/package.json`, { name: peer, version: '1.0.0' });
+    await file(source, `node_modules/${peer}/index.js`, 'export default 1;\n');
+  }
+  await json(source, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
+  await file(source, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};\n');
+  await file(source, 'node_modules/typescript/lib/_tsc.js', 'unused');
+  await file(source, 'node_modules/typescript/lib/zh-cn/diagnosticMessages.generated.json', '{}');
+  await file(source, 'node_modules/typescript/lib/de/diagnosticMessages.generated.json', '{}');
+  await json(source, 'node_modules/lucide-react/package.json', { name: 'lucide-react', version: '1.0.0', module: 'dist/esm/lucide-react.mjs' });
+  await file(source, 'node_modules/lucide-react/dist/esm/lucide-react.mjs', "export { default as Play } from './icons/play.js';\nexport { default as UnusedIcon } from './icons/unused-icon.js';\nexport { default as createLucideIcon } from './createLucideIcon.js';\n");
+  await file(source, 'node_modules/lucide-react/dist/esm/icons/play.js', 'export default "Play";\n');
+  await file(source, 'node_modules/lucide-react/dist/esm/icons/unused-icon.js', 'export default "Unused";\n');
+  await file(source, 'node_modules/lucide-react/dist/esm/createLucideIcon.js', 'export default () => null;\n');
+  await file(source, 'node_modules/lucide-react/dist/cjs/lucide-react.js', 'cjs');
+  await json(source, 'node_modules/@motionharness/studio/package.json', { name: '@motionharness/studio', version: '1.0.0', files: ['dist'] });
+  await file(source, 'node_modules/@motionharness/studio/dist/app.js', "import { useState } from 'react';\nimport { Play as PlayBtn } from 'lucide-react';\nexport const x = [useState, PlayBtn];\n");
+
+  const graph = await dependencyGraph(source);
+  assert(!graph.byName.has('esbuild'));
+  assert(!graph.byName.has('jiti'));
+  assert(!graph.byName.has('@types/node'));
+  await copyDependencyGraph(graph, stage);
+  await assert.rejects(stat(join(stage, 'node_modules/vite/dist/index.js.map')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(stage, 'node_modules/typescript/lib/_tsc.js')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(stage, 'node_modules/typescript/lib/de/diagnosticMessages.generated.json')), { code: 'ENOENT' });
+  await stat(join(stage, 'node_modules/typescript/lib/zh-cn/diagnosticMessages.generated.json'));
+  await assert.rejects(stat(join(stage, 'node_modules/lucide-react/dist/cjs/lucide-react.js')), { code: 'ENOENT' });
+
+  const pruned = await pruneLucideReact(stage);
+  assert.equal(pruned.pruned, true);
+  assert.equal(pruned.keptIcons, 1);
+  await stat(join(stage, 'node_modules/lucide-react/dist/esm/icons/play.js'));
+  await assert.rejects(stat(join(stage, 'node_modules/lucide-react/dist/esm/icons/unused-icon.js')), { code: 'ENOENT' });
+  const barrel = await readFile(join(stage, 'node_modules/lucide-react/dist/esm/lucide-react.mjs'), 'utf8');
+  assert(barrel.includes('Play'));
+  assert(!barrel.includes('UnusedIcon'));
 }));
