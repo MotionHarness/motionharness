@@ -27,4 +27,5 @@ it('ships the page background styles outside the UI scope',()=>{
  expect(scoped).not.toContain('[data-slot="page-background"]');
  expect(css).toContain('[data-slot="page-background"]{position:fixed;inset:0;z-index:-1');
  expect(css).toContain('[data-slot="threads-pulses"]');
+ expect(css).toContain('[data-slot="threads-signals"]');
 });

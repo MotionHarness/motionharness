@@ -1,6 +1,21 @@
 import {useEffect, useMemo, useRef, type ComponentProps} from 'react';
 
 const W = 1600, H = 900;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PATH_LENGTH = 1000;
+const REACTIVE_MAX_CONCURRENT = 6;
+const REACTIVE_MIN_INTERVAL_MS = 90;
+const REACTIVE_BASE_DURATION_MS = 780;
+const REACTIVE_DURATION_JITTER_MS = 160;
+const REACTIVE_EASING = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
+const REACTIVE_TAIL_LENGTH = 300;
+const REACTIVE_GAP = PATH_LENGTH + REACTIVE_TAIL_LENGTH + 100;
+const REACTIVE_LAYERS = [
+ {name: 'tail', length: REACTIVE_TAIL_LENGTH},
+ {name: 'core', length: 160},
+ {name: 'head', length: 45},
+] as const;
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 function random(seed: number) {
  let s = seed >>> 0;
@@ -28,21 +43,42 @@ function threadPaths(focusX: number, focusY: number, count: number, accents: num
  });
 }
 
+function pickThreadIndex(count: number, active: ReadonlySet<number>, previous: number): number {
+ const candidates: number[] = [];
+ for (let i = 0; i < count; i += 1) {
+  if (!active.has(i) && i !== previous) candidates.push(i);
+ }
+ if (candidates.length === 0) {
+  for (let i = 0; i < count; i += 1) {
+   if (!active.has(i)) candidates.push(i);
+  }
+ }
+ if (candidates.length === 0) return -1;
+ return candidates[Math.floor(Math.random() * candidates.length)]!;
+}
+
+export type ThreadsMode = 'ambient' | 'reactive';
+
 export type ThreadsProps = Omit<ComponentProps<'div'>, 'children'> & {
  focusX?: number;
  focusY?: number;
  count?: number;
  accents?: number;
  seed?: number;
+ mode?: ThreadsMode;
 };
 
-export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed = 3, ...props}: ThreadsProps) {
- const paths = useMemo(() => threadPaths(focusX, focusY, count, accents, seed), [focusX, focusY, count, accents, seed]);
+export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed = 3, mode = 'ambient', ...props}: ThreadsProps) {
+ const reactive = mode === 'reactive';
+ const paths = useMemo(() => threadPaths(focusX, focusY, count, reactive ? 0 : accents, seed), [focusX, focusY, count, reactive, accents, seed]);
  const pulses = useRef<HTMLDivElement>(null);
+ const signals = useRef<SVGGElement>(null);
+
  useEffect(() => {
+  if (reactive) return;
   const host = pulses.current;
   if (!host || typeof host.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-  const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const probe = document.createElementNS(SVG_NS, 'path');
   if (typeof probe.getTotalLength !== 'function') return;
   const runs = paths.filter(p => p.accent).map(p => {
    probe.setAttribute('d', p.d);
@@ -66,19 +102,117 @@ export function Threads({focusX = .5, focusY = .5, count = 36, accents = 4, seed
    : undefined;
   seen?.observe(host);
   return () => { seen?.disconnect(); runs.forEach(r => { r.run.cancel(); r.element.remove(); }); };
- }, [paths]);
- return <div aria-hidden="true" {...props} data-slot="threads">
+ }, [paths, reactive]);
+
+ useEffect(() => {
+  if (!reactive || paths.length === 0) return;
+  const host = signals.current;
+  if (!host || typeof host.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  const activePaths = new Set<number>();
+  const activeStops = new Set<() => void>();
+  let lastFiredAt = -Infinity;
+  let lastIndex = -1;
+
+  const stopAll = () => {
+   for (const stop of [...activeStops]) stop();
+  };
+
+  const fire = () => {
+   if (document.hidden || activePaths.size >= REACTIVE_MAX_CONCURRENT) return;
+   const now = performance.now();
+   if (now - lastFiredAt < REACTIVE_MIN_INTERVAL_MS) return;
+   const index = pickThreadIndex(paths.length, activePaths, lastIndex);
+   if (index < 0) return;
+   const thread = paths[index]!;
+   lastFiredAt = now;
+   lastIndex = index;
+   activePaths.add(index);
+
+   const direction = Math.random() < .5 ? 1 : -1;
+   const duration = REACTIVE_BASE_DURATION_MS + Math.random() * REACTIVE_DURATION_JITTER_MS;
+   const travel = PATH_LENGTH + REACTIVE_TAIL_LENGTH;
+   const group = document.createElementNS(SVG_NS, 'g');
+   group.dataset.direction = direction > 0 ? 'ltr' : 'rtl';
+   group.dataset.thread = String(index);
+   const layerElements = REACTIVE_LAYERS.map(layer => {
+    const pathElement = document.createElementNS(SVG_NS, 'path');
+    pathElement.setAttribute('d', thread.d);
+    pathElement.setAttribute('pathLength', String(PATH_LENGTH));
+    pathElement.setAttribute('stroke-dasharray', `${layer.length} ${REACTIVE_GAP}`);
+    pathElement.dataset.layer = layer.name;
+    group.append(pathElement);
+    return {layer, pathElement};
+   });
+
+   host.append(group);
+
+   const animations = layerElements.map(({layer, pathElement}) => {
+    const from = direction > 0 ? layer.length : -PATH_LENGTH;
+    const to = direction > 0 ? layer.length - travel : REACTIVE_TAIL_LENGTH;
+    return pathElement.animate(
+     [{strokeDashoffset: String(from)}, {strokeDashoffset: String(to)}],
+     {duration, easing: REACTIVE_EASING, fill: 'forwards'},
+    );
+   });
+
+   let cleaned = false;
+   const stop = () => {
+    if (cleaned) return;
+    cleaned = true;
+    activeStops.delete(stop);
+    activePaths.delete(index);
+    for (const animation of animations) animation.cancel();
+    group.remove();
+   };
+   activeStops.add(stop);
+   const lead = animations[0];
+   if (lead) {
+    lead.onfinish = stop;
+    lead.oncancel = stop;
+   }
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+   if (event.repeat || MODIFIER_KEYS.has(event.key)) return;
+   fire();
+  };
+  const onPointerDown = (event: PointerEvent) => {
+   if (event.isPrimary === false || event.button > 0) return;
+   fire();
+  };
+  const onVisibilityChange = () => {
+   if (document.hidden) stopAll();
+  };
+
+  window.addEventListener('keydown', onKeyDown, {passive: true, capture: true});
+  window.addEventListener('pointerdown', onPointerDown, {passive: true, capture: true});
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  return () => {
+   window.removeEventListener('keydown', onKeyDown, true);
+   window.removeEventListener('pointerdown', onPointerDown, true);
+   document.removeEventListener('visibilitychange', onVisibilityChange);
+   stopAll();
+  };
+ }, [paths, reactive]);
+
+ return <div aria-hidden="true" {...props} data-slot="threads" data-mode={reactive ? 'reactive' : undefined}>
   <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice">
-   {paths.map((p, i) => <path key={i} d={p.d} data-accent={p.accent || undefined} opacity={p.opacity}/>)}
+   {reactive ? <>
+    <g data-slot="threads-base">
+     {paths.map((p, i) => <path key={i} d={p.d} opacity={p.opacity}/>)}
+    </g>
+    <g data-slot="threads-signals" ref={signals}/>
+   </> : paths.map((p, i) => <path key={i} d={p.d} data-accent={p.accent || undefined} opacity={p.opacity}/>)}
   </svg>
-  <div data-slot="threads-pulses" ref={pulses}/>
+  {!reactive && <div data-slot="threads-pulses" ref={pulses}/>}
  </div>;
 }
 
 export type PageBackgroundPattern = 'threads' | 'grid';
 
-export function PageBackground({pattern, ...props}: Omit<ComponentProps<'div'>, 'children'> & {pattern: PageBackgroundPattern}) {
- return <div aria-hidden="true" {...props} data-slot="page-background" data-pattern={pattern}>
-  {pattern === 'threads' && <Threads/>}
+export function PageBackground({pattern, mode, ...props}: Omit<ComponentProps<'div'>, 'children'> & {pattern: PageBackgroundPattern; mode?: ThreadsMode}) {
+ const reactive = pattern === 'threads' && mode === 'reactive';
+ return <div aria-hidden="true" {...props} data-slot="page-background" data-pattern={pattern} data-mode={reactive ? 'reactive' : undefined}>
+  {pattern === 'threads' && <Threads mode={mode}/>}
  </div>;
 }
