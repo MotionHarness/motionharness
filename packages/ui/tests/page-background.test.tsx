@@ -11,6 +11,8 @@ type RecordedAnimation={
  animation:Animation;
  finish:()=>void;
  cancel:ReturnType<typeof vi.fn>;
+ pause:ReturnType<typeof vi.fn>;
+ play:ReturnType<typeof vi.fn>;
 };
 
 function stubAnimate(){
@@ -18,8 +20,12 @@ function stubAnimate(){
  const original=Element.prototype.animate;
  const mock=vi.fn(function(this:Element,keyframes:Keyframe[]|PropertyIndexedKeyframes|null,options?:number|KeyframeAnimationOptions){
   const cancel=vi.fn();
+  const pause=vi.fn();
+  const play=vi.fn();
   const handle={
    cancel,
+   pause,
+   play,
    onfinish:null as ((this:Animation,ev:AnimationPlaybackEvent)=>unknown)|null,
    oncancel:null as ((this:Animation,ev:AnimationPlaybackEvent)=>unknown)|null,
   } as unknown as Animation;
@@ -32,6 +38,8 @@ function stubAnimate(){
     handle.onfinish?.call(handle,{} as AnimationPlaybackEvent);
    },
    cancel,
+   pause,
+   play,
   });
   return handle;
  });
@@ -44,8 +52,27 @@ function stubAnimate(){
  };
 }
 
-function dispatchPointerDown(init:{button?:number;isPrimary?:boolean}={}){
- const event=new MouseEvent('pointerdown',{bubbles:true,button:init.button??0});
+function stubSvgRect(svg:Element,rect:{left:number;top:number;width:number;height:number}){
+ vi.spyOn(svg,'getBoundingClientRect').mockReturnValue({
+  left:rect.left,
+  top:rect.top,
+  width:rect.width,
+  height:rect.height,
+  right:rect.left+rect.width,
+  bottom:rect.top+rect.height,
+  x:rect.left,
+  y:rect.top,
+  toJSON(){return {};},
+ });
+}
+
+function dispatchPointerDown(init:{clientX?:number;clientY?:number;button?:number;isPrimary?:boolean}={}){
+ const event=new MouseEvent('pointerdown',{
+  bubbles:true,
+  button:init.button??0,
+  clientX:init.clientX??800,
+  clientY:init.clientY??450,
+ });
  if(init.isPrimary!==undefined){
   Object.defineProperty(event,'isPrimary',{value:init.isPrimary,configurable:true});
  }
@@ -56,25 +83,120 @@ function setDocumentHidden(hidden:boolean){
  Object.defineProperty(document,'hidden',{value:hidden,configurable:true});
 }
 
+function parseCubic(d:string){
+ const match=/^M(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)C(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)$/.exec(d)!;
+ const nums=match.slice(1).map(Number);
+ return {
+  ax:nums[0]!,ay:nums[1]!,
+  c1x:nums[2]!,c1y:nums[3]!,
+  c2x:nums[4]!,c2y:nums[5]!,
+  bx:nums[6]!,by:nums[7]!,
+ };
+}
+
+function evalCubic(p0:number,p1:number,p2:number,p3:number,t:number){
+ const u=1-t;
+ return u*u*u*p0+3*u*u*t*p1+3*u*t*t*p2+t*t*t*p3;
+}
+
+function closestSegmentDistanceSq(d:string,x:number,y:number){
+ const c=parseCubic(d);
+ const samples=Array.from({length:25},(_,k)=>{
+  const t=k/24;
+  return {
+   x:evalCubic(c.ax,c.c1x,c.c2x,c.bx,t),
+   y:evalCubic(c.ay,c.c1y,c.c2y,c.by,t),
+  };
+ });
+ let bestX=samples[0]!.x;
+ let bestY=samples[0]!.y;
+ let bestD2=Infinity;
+ for(let i=0;i<24;i+=1){
+  const a=samples[i]!;
+  const b=samples[i+1]!;
+  const abx=b.x-a.x;
+  const aby=b.y-a.y;
+  const len2=abx*abx+aby*aby;
+  const u=len2>0?Math.max(0,Math.min(1,((x-a.x)*abx+(y-a.y)*aby)/len2)):0;
+  const px=a.x+abx*u;
+  const py=a.y+aby*u;
+  const dx=px-x;
+  const dy=py-y;
+  const d2=dx*dx+dy*dy;
+  if(d2<bestD2){
+   bestD2=d2;
+   bestX=px;
+   bestY=py;
+  }
+ }
+ return {x:bestX,y:bestY,d2:bestD2};
+}
+
+function stubIntersectionObserver(){
+ const original=globalThis.IntersectionObserver;
+ const instances:Array<{
+  callback:IntersectionObserverCallback;
+  observed:Element[];
+  disconnect:ReturnType<typeof vi.fn>;
+  trigger:(isIntersecting:boolean)=>void;
+ }>=[];
+ class MockIntersectionObserver{
+  callback:IntersectionObserverCallback;
+  observed:Element[]=[];
+  disconnect=vi.fn();
+  observe=vi.fn((el:Element)=>{this.observed.push(el);});
+  unobserve=vi.fn();
+  takeRecords=vi.fn(()=>[]);
+  root=null;
+  rootMargin='';
+  thresholds=[];
+  constructor(callback:IntersectionObserverCallback){
+   this.callback=callback;
+   instances.push({
+    callback,
+    observed:this.observed,
+    disconnect:this.disconnect,
+    trigger:(isIntersecting:boolean)=>{
+     callback([{isIntersecting} as IntersectionObserverEntry],this as unknown as IntersectionObserver);
+    },
+   });
+  }
+ }
+ globalThis.IntersectionObserver=MockIntersectionObserver as unknown as typeof IntersectionObserver;
+ return {
+  instances,
+  restore(){
+   globalThis.IntersectionObserver=original;
+  },
+ };
+}
+
 afterEach(()=>{
  cleanup();
+ vi.useRealTimers();
  vi.restoreAllMocks();
  setDocumentHidden(false);
 });
 
-it('draws the same centred threads with a few accents on every render, and the grid without threads',()=>{
+it('renders deterministic neutral base threads without accents or legacy slots, and renders grid without threads',()=>{
  const first=render(<PageBackground pattern="threads"/>).container;
  const layer=first.querySelector('[data-slot="page-background"]')!;
  expect(layer.getAttribute('aria-hidden')).toBe('true');
  expect(layer.getAttribute('data-pattern')).toBe('threads');
- const paths=[...layer.querySelectorAll('path')];
+ expect(layer.getAttribute('data-mode')).toBeNull();
+ expect(layer.querySelector('[data-slot="threads"]')?.getAttribute('data-mode')).toBeNull();
+ expect(layer.querySelector('[data-slot="threads-pulses"]')).toBeNull();
+ expect(layer.querySelector('[data-slot="threads-signals"]')).toBeNull();
+ expect(layer.querySelector('[data-slot="threads-embers"]')).not.toBeNull();
+ const paths=[...layer.querySelectorAll('[data-slot="threads-base"] path')];
  expect(paths).toHaveLength(36);
- expect(paths.filter(path=>path.hasAttribute('data-accent'))).toHaveLength(4);
+ expect(paths.filter(path=>path.hasAttribute('data-accent'))).toHaveLength(0);
  const opacities=paths.map(path=>Number(path.getAttribute('opacity')));
  expect(Math.min(...opacities)).toBeGreaterThanOrEqual(.25);
  expect(Math.max(...opacities)-Math.min(...opacities)).toBeGreaterThan(.4);
  const again=render(<PageBackground pattern="threads"/>).container;
- expect([...again.querySelectorAll('path')].map(path=>path.getAttribute('d'))).toEqual(paths.map(path=>path.getAttribute('d')));
+ expect([...again.querySelectorAll('[data-slot="threads-base"] path')].map(path=>path.getAttribute('d')))
+  .toEqual(paths.map(path=>path.getAttribute('d')));
  cleanup();
  const grid=render(<PageBackground pattern="grid"/>).container.querySelector('[data-slot="page-background"]')!;
  expect(grid.getAttribute('data-pattern')).toBe('grid');
@@ -83,8 +205,8 @@ it('draws the same centred threads with a few accents on every render, and the g
 
 it('gathers the threads on the requested focus',()=>{
  const middle=(focusX:number)=>{
-  const {container}=render(<Threads focusX={focusX} focusY={.5} accents={0}/>);
-  const xs=[...container.querySelectorAll('path')].map(path=>{
+  const {container}=render(<Threads focusX={focusX} focusY={.5}/>);
+  const xs=[...container.querySelectorAll('[data-slot="threads-base"] path')].map(path=>{
    const [c1x, , c2x]=path.getAttribute('d')!.split('C')[1]!.split(/\s+/).map(Number);
    return (c1x!+c2x!)/2;
   });
@@ -95,118 +217,301 @@ it('gathers the threads on the requested focus',()=>{
  expect(middle(.7)).toBeGreaterThan(.6);
 });
 
-it('renders reactive mode with 36 unaccented base paths, matching geometry, and no ambient pulses',()=>{
- const ambient=render(<PageBackground pattern="threads"/>).container;
- const ambientPaths=[...ambient.querySelectorAll('path')].map(path=>path.getAttribute('d'));
- cleanup();
+it('breathes ambient embers gently around focus, caps at 2 staggered, and pauses off-screen via IntersectionObserver',()=>{
+ vi.useFakeTimers();
+ const anim=stubAnimate();
+ const io=stubIntersectionObserver();
+ try{
+  vi.spyOn(Math,'random').mockReturnValue(0.5);
+  const {container}=render(<Threads focusX={0.7} focusY={0.52} count={30} seed={11}/>);
+  const embers=container.querySelector('[data-slot="threads-embers"]')!;
+  const defs=container.querySelector('defs')!;
 
- const reactive=render(<PageBackground pattern="threads" mode="reactive"/>).container;
- const layer=reactive.querySelector('[data-slot="page-background"]')!;
- expect(layer.getAttribute('data-mode')).toBe('reactive');
- expect(layer.querySelector('[data-slot="threads"]')?.getAttribute('data-mode')).toBe('reactive');
- expect(layer.querySelector('[data-slot="threads-pulses"]')).toBeNull();
- expect(layer.querySelector('[data-slot="threads-signals"]')).not.toBeNull();
- const basePaths=[...layer.querySelectorAll('[data-slot="threads-base"] path')];
- expect(basePaths).toHaveLength(36);
- expect(basePaths.filter(path=>path.hasAttribute('data-accent'))).toHaveLength(0);
- expect(basePaths.map(path=>path.getAttribute('d'))).toEqual(ambientPaths);
+  const ambientGroups=()=>[...embers.querySelectorAll('g[data-kind="ambient"]')];
+  expect(ambientGroups()).toHaveLength(1);
+  expect(defs.querySelectorAll('radialGradient')).toHaveLength(1);
 
- cleanup();
- const grid=render(<PageBackground pattern="grid" mode="reactive"/>).container.querySelector('[data-slot="page-background"]')!;
- expect(grid.getAttribute('data-mode')).toBeNull();
- expect(grid.querySelector('[data-slot="threads"]')).toBeNull();
+  const firstGrad=defs.querySelector('radialGradient')!;
+  expect(firstGrad.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
+  expect(Number(firstGrad.getAttribute('r'))).toBeCloseTo(310,1);
+  const stops=[...firstGrad.querySelectorAll('stop')];
+  expect(stops.map(s=>[s.getAttribute('offset'),s.getAttribute('data-stop'),s.getAttribute('stop-opacity')])).toEqual([
+   ['0%','core','1'],
+   ['30%','edge','0.88'],
+   ['64%','edge','0.34'],
+   ['100%','edge','0'],
+  ]);
+  for(const path of ambientGroups()[0]!.querySelectorAll('path')){
+   expect(path.getAttribute('style')).toBeNull();
+   expect(path.getAttribute('stroke')).toBe(`url(#${firstGrad.getAttribute('id')})`);
+  }
+  expect([...ambientGroups()[0]!.querySelectorAll('path')].map(p=>p.getAttribute('data-layer'))).toEqual(['halo','core']);
+  expect(anim.calls[0]?.options.duration).toBe(6400);
+  expect(anim.calls[0]?.keyframes).toEqual([
+   {opacity:0,offset:0,easing:'cubic-bezier(0.37, 0, 0.63, 1)'},
+   {opacity:0.66,offset:0.4,easing:'cubic-bezier(0.37, 0, 0.63, 1)'},
+   {opacity:0,offset:1},
+  ]);
+
+  vi.advanceTimersByTime(3750);
+  expect(ambientGroups()).toHaveLength(2);
+  expect(ambientGroups()[1]?.getAttribute('data-thread')).not.toBe(ambientGroups()[0]?.getAttribute('data-thread'));
+
+  vi.advanceTimersByTime(10000);
+  expect(ambientGroups()).toHaveLength(2);
+
+  io.instances[0]!.trigger(false);
+  expect(anim.calls[0]?.pause).toHaveBeenCalled();
+  expect(anim.calls[1]?.pause).toHaveBeenCalled();
+
+  anim.calls[0]?.finish();
+  expect(ambientGroups()).toHaveLength(1);
+  expect(defs.querySelectorAll('radialGradient')).toHaveLength(1);
+
+  vi.advanceTimersByTime(10000);
+  expect(ambientGroups()).toHaveLength(1);
+
+  io.instances[0]!.trigger(true);
+  expect(anim.calls[1]?.play).toHaveBeenCalled();
+  vi.advanceTimersByTime(3750);
+  expect(ambientGroups()).toHaveLength(2);
+ }finally{
+  io.restore();
+  anim.restore();
+ }
 });
 
-it('fires bidirectional fiber signals on keydown and primary pointerdown and cleans up on finish',()=>{
+it('lights the nearest thread via 24-segment projection with slice mapping and exact 3.8s ember rhythm',()=>{
  const anim=stubAnimate();
  try{
   let now=1000;
   vi.spyOn(performance,'now').mockImplementation(()=>now);
-  const randomValues=[0,0.2,0.5,0,0.8,0.5];
-  let cursor=0;
-  vi.spyOn(Math,'random').mockImplementation(()=>randomValues[cursor++]??0);
+  const {container}=render(<Threads focusX={0.5} focusY={0.5} count={36} seed={3}/>);
+  const svg=container.querySelector('svg')!;
+  const embers=container.querySelector('[data-slot="threads-embers"]')!;
+  const defs=container.querySelector('defs')!;
+  const baseDs=[...container.querySelectorAll('[data-slot="threads-base"] path')].map(p=>p.getAttribute('d')!);
 
-  const {container}=render(<PageBackground pattern="threads" mode="reactive"/>);
-  const signals=container.querySelector('[data-slot="threads-signals"]')!;
+  stubSvgRect(svg,{left:100,top:50,width:800,height:900});
 
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
-  expect(signals.children).toHaveLength(1);
-  expect(signals.children[0]?.getAttribute('data-direction')).toBe('ltr');
-  expect(anim.calls).toHaveLength(3);
-  expect(anim.calls[0]?.keyframes).toEqual([{strokeDashoffset:'300'},{strokeDashoffset:'-1000'}]);
-  expect(anim.calls[1]?.keyframes).toEqual([{strokeDashoffset:'160'},{strokeDashoffset:'-1140'}]);
-  expect(anim.calls[2]?.keyframes).toEqual([{strokeDashoffset:'45'},{strokeDashoffset:'-1255'}]);
+  const targetD=baseDs[0]!;
+  const c=parseCubic(targetD);
+  const midA={x:evalCubic(c.ax,c.c1x,c.c2x,c.bx,6/24),y:evalCubic(c.ay,c.c1y,c.c2y,c.by,6/24)};
+  const midB={x:evalCubic(c.ax,c.c1x,c.c2x,c.bx,7/24),y:evalCubic(c.ay,c.c1y,c.c2y,c.by,7/24)};
+  const svgX=(midA.x+midB.x)/2;
+  const svgY=(midA.y+midB.y)/2;
+  const clientX=100+(svgX-400);
+  const clientY=50+svgY;
 
-  now+=100;
-  dispatchPointerDown({button:0,isPrimary:true});
-  expect(signals.children).toHaveLength(2);
-  expect(signals.children[1]?.getAttribute('data-direction')).toBe('rtl');
-  expect(anim.calls).toHaveLength(6);
-  expect(anim.calls[3]?.keyframes).toEqual([{strokeDashoffset:'-1000'},{strokeDashoffset:'300'}]);
-  expect(anim.calls[4]?.keyframes).toEqual([{strokeDashoffset:'-1000'},{strokeDashoffset:'300'}]);
-  expect(anim.calls[5]?.keyframes).toEqual([{strokeDashoffset:'-1000'},{strokeDashoffset:'300'}]);
+  const expected=baseDs
+   .map((d,index)=>({index,...closestSegmentDistanceSq(d,svgX,svgY)}))
+   .sort((a,b)=>a.d2-b.d2)[0]!;
 
-  anim.calls[0]?.finish();
-  expect(signals.children).toHaveLength(1);
-  anim.calls[3]?.finish();
-  expect(signals.children).toHaveLength(0);
+  const animBefore=anim.calls.length;
+  dispatchPointerDown({clientX,clientY,button:0,isPrimary:true});
+
+  const clickGroups=[...embers.querySelectorAll('g[data-kind="click"]')];
+  expect(clickGroups).toHaveLength(1);
+  expect(Number(clickGroups[0]!.getAttribute('data-thread'))).toBe(expected.index);
+
+  const clickAnim=anim.calls[animBefore]!;
+  expect(clickAnim.options.duration).toBe(3800);
+  expect(clickAnim.keyframes).toEqual([
+   {opacity:0,offset:0,easing:'cubic-bezier(0.37, 0, 0.63, 1)'},
+   {opacity:0.88,offset:0.22,easing:'cubic-bezier(0.42, 0, 0.58, 1)'},
+   {opacity:0.88*0.88,offset:0.34,easing:'cubic-bezier(0.37, 0, 0.63, 1)'},
+   {opacity:0.88*0.32,offset:0.72,easing:'cubic-bezier(0.37, 0, 0.63, 1)'},
+   {opacity:0,offset:1},
+  ]);
+
+  const strokeRef=clickGroups[0]!.querySelector('path[data-layer="core"]')!.getAttribute('stroke')!;
+  const gid=strokeRef.slice(5,-1);
+  const grad=defs.querySelector(`[id="${gid}"]`)!;
+  expect(Number(grad.getAttribute('r'))).toBeCloseTo(295,1);
+  expect(Number(grad.getAttribute('cx'))).toBeCloseTo(expected.x,0);
+  expect(Number(grad.getAttribute('cy'))).toBeCloseTo(expected.y,0);
+  expect(Math.hypot(Number(grad.getAttribute('cx'))-svgX,Number(grad.getAttribute('cy'))-svgY)).toBeLessThan(5);
+  expect(Math.hypot(Number(grad.getAttribute('cx'))-midA.x,Number(grad.getAttribute('cy'))-midA.y)).toBeGreaterThan(15);
+  expect(Math.hypot(Number(grad.getAttribute('cx'))-midB.x,Number(grad.getAttribute('cy'))-midB.y)).toBeGreaterThan(15);
+
+  clickAnim.finish();
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(0);
+  expect(defs.querySelector(`[id="${gid}"]`)).toBeNull();
  }finally{
   anim.restore();
  }
 });
 
-it('ignores repeat keys, modifier keys, secondary pointers, non-left clicks, throttle bursts, concurrency overflow, and hidden tab',()=>{
+it('prefers unlit local threads within 220px delta without jumping to distant threads, never interrupts active embers, and respects 50ms debounce and 20 cap',()=>{
  const anim=stubAnimate();
  try{
   let now=1000;
   vi.spyOn(performance,'now').mockImplementation(()=>now);
-  const {container}=render(<PageBackground pattern="threads" mode="reactive"/>);
-  const signals=container.querySelector('[data-slot="threads-signals"]')!;
+  const {container}=render(<Threads focusX={0.5} focusY={0.5} count={36} seed={3}/>);
+  const svg=container.querySelector('svg')!;
+  const embers=container.querySelector('[data-slot="threads-embers"]')!;
+  const baseDs=[...container.querySelectorAll('[data-slot="threads-base"] path')].map(p=>p.getAttribute('d')!);
+  stubSvgRect(svg,{left:0,top:0,width:1600,height:900});
 
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'a',repeat:true}));
-  for(const key of ['Shift','Control','Alt','AltGraph','Meta','CapsLock']){
-   window.dispatchEvent(new KeyboardEvent('keydown',{key}));
+  const clickX=60;
+  const clickY=20;
+  const ranked=baseDs
+   .map((d,index)=>({index,...closestSegmentDistanceSq(d,clickX,clickY)}))
+   .sort((a,b)=>a.d2-b.d2);
+  const best=ranked[0]!;
+  const localIndices=ranked.filter(item=>item.d2<=best.d2+220*220).map(item=>item.index);
+  const distantIndices=ranked.filter(item=>item.d2>best.d2+220*220).map(item=>item.index);
+  expect(localIndices.length).toBeGreaterThanOrEqual(2);
+  expect(distantIndices.length).toBeGreaterThan(0);
+
+  const activeClickAnims=new Set<RecordedAnimation>();
+  const clickAnims:RecordedAnimation[]=[];
+  const picked:number[]=[];
+  const finishAnim=(item:RecordedAnimation)=>{
+   activeClickAnims.delete(item);
+   item.finish();
+  };
+  for(let k=0;k<localIndices.length+1;k+=1){
+   now+=60;
+   const before=anim.calls.length;
+   dispatchPointerDown({clientX:clickX,clientY:clickY,button:0,isPrimary:true});
+   expect(anim.calls.length).toBe(before+1);
+   const created=anim.calls[before]!;
+   clickAnims.push(created);
+   activeClickAnims.add(created);
+   picked.push(Number(created.element.getAttribute('data-thread')));
   }
-  dispatchPointerDown({button:2,isPrimary:true});
-  dispatchPointerDown({button:1,isPrimary:true});
-  dispatchPointerDown({button:0,isPrimary:false});
-  expect(signals.children).toHaveLength(0);
-  expect(anim.calls).toHaveLength(0);
+
+  expect(picked.slice(0,localIndices.length)).toEqual(localIndices);
+  expect(picked[localIndices.length]).toBe(best.index);
+  for(const idx of picked){
+   expect(distantIndices).not.toContain(idx);
+  }
+  for(const a of activeClickAnims){
+   expect(a.cancel).not.toHaveBeenCalled();
+  }
+
+  finishAnim(clickAnims[0]!);
+  finishAnim(clickAnims[1]!);
+  now+=60;
+  const beforeRefCountCheck=anim.calls.length;
+  dispatchPointerDown({clientX:clickX,clientY:clickY,button:0,isPrimary:true});
+  expect(anim.calls.length).toBe(beforeRefCountCheck+1);
+  expect(Number(anim.calls[beforeRefCountCheck]!.element.getAttribute('data-thread'))).toBe(localIndices[1]);
+  activeClickAnims.add(anim.calls[beforeRefCountCheck]!);
+
+  finishAnim(clickAnims[localIndices.length]!);
+  now+=60;
+  const beforeBestReleased=anim.calls.length;
+  dispatchPointerDown({clientX:clickX,clientY:clickY,button:0,isPrimary:true});
+  expect(anim.calls.length).toBe(beforeBestReleased+1);
+  expect(Number(anim.calls[beforeBestReleased]!.element.getAttribute('data-thread'))).toBe(best.index);
+  activeClickAnims.add(anim.calls[beforeBestReleased]!);
 
   now+=20;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'k'}));
-  expect(signals.children).toHaveLength(1);
+  const beforeDebounce=anim.calls.length;
+  dispatchPointerDown({clientX:clickX,clientY:clickY,button:0,isPrimary:true});
+  expect(anim.calls.length).toBe(beforeDebounce);
 
-  now+=50;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'j'}));
-  expect(signals.children).toHaveLength(1);
-
-  for(let i=0;i<8;i+=1){
-   now+=100;
-   window.dispatchEvent(new KeyboardEvent('keydown',{key:'x'}));
+  while(embers.querySelectorAll('g[data-kind="click"]').length<20){
+   now+=60;
+   const before=anim.calls.length;
+   dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+   if(anim.calls.length>before) activeClickAnims.add(anim.calls[before]!);
   }
-  expect(signals.children).toHaveLength(6);
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(20);
 
-  anim.calls[0]?.finish();
-  expect(signals.children).toHaveLength(5);
-
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'y'}));
-  expect(signals.children).toHaveLength(6);
-
-  setDocumentHidden(true);
-  document.dispatchEvent(new Event('visibilitychange'));
-  expect(signals.children).toHaveLength(0);
-
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'z'}));
-  expect(signals.children).toHaveLength(0);
+  now+=60;
+  const beforeCap=anim.calls.length;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(anim.calls.length).toBe(beforeCap);
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(20);
+  for(const a of activeClickAnims){
+   expect(a.cancel).not.toHaveBeenCalled();
+  }
  }finally{
   anim.restore();
  }
 });
 
-it('respects prefers-reduced-motion including live changes, StrictMode double-mount, and unmount cleanup',()=>{
+it('ignores keyboard events, non-primary pointers, and interactive=false without cancelling active embers',()=>{
+ const anim=stubAnimate();
+ try{
+  let now=1000;
+  vi.spyOn(performance,'now').mockImplementation(()=>now);
+  const view=render(<Threads interactive={false}/>);
+  const svg=view.container.querySelector('svg')!;
+  const embers=view.container.querySelector('[data-slot="threads-embers"]')!;
+  stubSvgRect(svg,{left:0,top:0,width:1600,height:900});
+
+  expect(embers.querySelectorAll('g[data-kind="ambient"]')).toHaveLength(1);
+
+  for(const key of ['a','Enter',' ','Escape','Shift']){
+   window.dispatchEvent(new KeyboardEvent('keydown',{key}));
+  }
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(0);
+
+  view.rerender(<Threads interactive={true}/>);
+  stubSvgRect(svg,{left:0,top:0,width:1600,height:900});
+
+  dispatchPointerDown({clientX:800,clientY:450,button:2,isPrimary:true});
+  dispatchPointerDown({clientX:800,clientY:450,button:1,isPrimary:true});
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:false});
+  dispatchPointerDown({clientX:-10,clientY:450,button:0,isPrimary:true});
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'k'}));
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(0);
+
+  now+=60;
+  const beforeClick=anim.calls.length;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+  const clickAnim=anim.calls[beforeClick]!;
+
+  view.rerender(<Threads interactive={false}/>);
+  expect(clickAnim.cancel).not.toHaveBeenCalled();
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(embers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+ }finally{
+  anim.restore();
+ }
+});
+
+it('isolates SVG radialGradient IDs across dual Threads instances via useId',()=>{
+ const anim=stubAnimate();
+ try{
+  const {container}=render(<>
+   <Threads className="first"/>
+   <Threads className="second"/>
+  </>);
+  const svgs=[...container.querySelectorAll('svg')];
+  expect(svgs).toHaveLength(2);
+  stubSvgRect(svgs[0]!,{left:0,top:0,width:1600,height:900});
+  stubSvgRect(svgs[1]!,{left:0,top:0,width:1600,height:900});
+
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+
+  const ids=[...container.querySelectorAll('defs radialGradient')].map(g=>g.getAttribute('id'));
+  expect(ids.length).toBeGreaterThanOrEqual(4);
+  expect(new Set(ids).size).toBe(ids.length);
+
+  for(const svg of svgs){
+   const ownIds=new Set([...svg.querySelectorAll('defs radialGradient')].map(g=>g.getAttribute('id')));
+   for(const path of svg.querySelectorAll('[data-slot="threads-embers"] path')){
+    const stroke=path.getAttribute('stroke')!;
+    expect(stroke.startsWith('url(#')&&stroke.endsWith(')')).toBe(true);
+    expect(ownIds.has(stroke.slice(5,-1))).toBe(true);
+   }
+  }
+ }finally{
+  anim.restore();
+ }
+});
+
+it('respects prefers-reduced-motion live changes, visibilitychange hidden, StrictMode double-mount, and unmount cleanup',()=>{
  const anim=stubAnimate();
  const originalMatchMedia=window.matchMedia;
  try{
@@ -248,27 +553,42 @@ it('respects prefers-reduced-motion including live changes, StrictMode double-mo
    }),
   });
 
-  const reduced=render(<PageBackground pattern="threads" mode="reactive"/>);
-  const reducedSignals=reduced.container.querySelector('[data-slot="threads-signals"]')!;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
-  expect(reducedSignals.children).toHaveLength(0);
+  const reduced=render(<PageBackground pattern="threads"/>);
+  const reducedSvg=reduced.container.querySelector('svg')!;
+  const reducedEmbers=reduced.container.querySelector('[data-slot="threads-embers"]')!;
+  const reducedDefs=reduced.container.querySelector('defs')!;
+  stubSvgRect(reducedSvg,{left:0,top:0,width:1600,height:900});
+
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(reducedEmbers.children).toHaveLength(0);
+  expect(reducedDefs.children).toHaveLength(0);
   expect(anim.calls).toHaveLength(0);
 
   setReduced(false);
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'d'}));
-  expect(reducedSignals.children).toHaveLength(1);
-  expect(anim.calls).toHaveLength(3);
+  expect(reducedEmbers.querySelectorAll('g[data-kind="ambient"]')).toHaveLength(1);
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(reducedEmbers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+
+  setDocumentHidden(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(reducedEmbers.children).toHaveLength(0);
+  expect(reducedDefs.children).toHaveLength(0);
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(reducedEmbers.children).toHaveLength(0);
+
+  setDocumentHidden(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(reducedEmbers.querySelectorAll('g[data-kind="ambient"]')).toHaveLength(1);
 
   setReduced(true);
-  expect(reducedSignals.children).toHaveLength(0);
-  expect(anim.calls[0]?.cancel).toHaveBeenCalled();
+  expect(reducedEmbers.children).toHaveLength(0);
+  expect(reducedDefs.children).toHaveLength(0);
 
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'e'}));
-  dispatchPointerDown({button:0,isPrimary:true});
-  expect(reducedSignals.children).toHaveLength(0);
-  expect(anim.calls).toHaveLength(3);
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(reducedEmbers.children).toHaveLength(0);
 
   reduced.unmount();
   expect(listeners.size).toBe(0);
@@ -279,19 +599,27 @@ it('respects prefers-reduced-motion including live changes, StrictMode double-mo
    value:originalMatchMedia,
   });
 
-  const strict=render(<StrictMode><PageBackground pattern="threads" mode="reactive"/></StrictMode>);
-  const signals=strict.container.querySelector('[data-slot="threads-signals"]')!;
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'b'}));
-  expect(signals.children).toHaveLength(1);
-  expect(anim.calls).toHaveLength(6);
+  const strict=render(<StrictMode><PageBackground pattern="threads"/></StrictMode>);
+  const strictSvg=strict.container.querySelector('svg')!;
+  const strictEmbers=strict.container.querySelector('[data-slot="threads-embers"]')!;
+  const strictDefs=strict.container.querySelector('defs')!;
+  stubSvgRect(strictSvg,{left:0,top:0,width:1600,height:900});
+  expect(strictEmbers.querySelectorAll('g[data-kind="ambient"]')).toHaveLength(1);
+  expect(strictDefs.children).toHaveLength(1);
+
+  now+=60;
+  const beforeStrictClick=anim.calls.length;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(strictEmbers.querySelectorAll('g[data-kind="click"]')).toHaveLength(1);
+  const strictClickAnim=anim.calls[beforeStrictClick]!;
 
   strict.unmount();
-  expect(anim.calls[3]?.cancel).toHaveBeenCalled();
+  expect(strictClickAnim.cancel).toHaveBeenCalled();
 
-  now+=100;
-  window.dispatchEvent(new KeyboardEvent('keydown',{key:'c'}));
-  expect(anim.calls).toHaveLength(6);
+  const afterUnmountCount=anim.calls.length;
+  now+=60;
+  dispatchPointerDown({clientX:800,clientY:450,button:0,isPrimary:true});
+  expect(anim.calls.length).toBe(afterUnmountCount);
  }finally{
   Object.defineProperty(window,'matchMedia',{
    configurable:true,
