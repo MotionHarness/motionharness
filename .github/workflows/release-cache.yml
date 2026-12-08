@@ -28,15 +28,10 @@ concurrency:
   group: release-cache-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
-
 jobs:
   warm-js:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,12 +88,16 @@ jobs:
           media-tools: 'false'
           ffmpeg-linux: 'false'
       - name: Install dependencies and warm JS/WASM build
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
           pnpm exec turbo run build --filter=@motionharness/cli^... --filter=!@motionharness/renderer
       - name: Warm Linux Arm64 Playwright Chromium binary
         if: steps.playwright_cache.outputs.cache-hit != 'true'
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: pnpm exec playwright-core install --no-shell chromium
       - name: Save pnpm store cache
         if: steps.pnpm_cache.outputs.cache-hit != 'true'

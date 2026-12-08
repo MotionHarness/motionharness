@@ -21,7 +21,6 @@ env:
   MH_COMMUNITY_CONFIG_URL: ${{ vars.MH_COMMUNITY_CONFIG_URL }}
   # npm rejects --provenance from private repositories; publication reads this to decide.
   MH_RELEASE_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
-  pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
 
 jobs:
   preflight:
@@ -85,6 +84,8 @@ jobs:
           media-tools: 'false'
           ffmpeg-linux: 'false'
       - name: Build platform-independent JS and WASM outputs once
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
@@ -163,6 +164,8 @@ jobs:
             npm install --global --ignore-scripts pnpm@10.33.0
           fi
       - name: Typecheck CLI dependencies
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           pnpm exec turbo run '@motionharness/sdk#typecheck' '@motionharness/project-format#typecheck' '@motionharness/core#typecheck' '@motionharness/builder#typecheck' '@motionharness/ui#typecheck' '@motionharness/studio#typecheck' --only
@@ -191,8 +194,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,6 +253,9 @@ jobs:
           media-tools: 'false'
       - name: Prepare Chromium for Linux Arm64
         if: matrix.platform == 'linux-arm64'
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           if [ "${{ steps.playwright_cache.outputs.cache-hit }}" = "true" ]; then
@@ -291,6 +295,7 @@ jobs:
           MH_SKIP_WORKSPACE_BUILD: '1'
           MH_SKIP_PNPM_INSTALL: ${{ matrix.platform == 'linux-arm64' && '1' || '0' }}
           HOTION_OFX_SDK: ${{ github.workspace }}/.tmp/bridge-davinci/openfx
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: node products/cli/release/ci-release.mjs build "v${GITHUB_REF_NAME#release/}" ".tmp/release-artifacts/$RELEASE_PLATFORM"
       - name: Verify Linux Arm64 Studio export delivery
         if: matrix.platform == 'linux-arm64'
@@ -392,6 +397,8 @@ jobs:
           wasm: 'false'
           media-tools: 'false'
       - name: Install darwin-x64 platform dependencies
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --os darwin --cpu x64
       - name: Cross-compile and pack darwin-x64 release package
         env:
@@ -399,6 +406,7 @@ jobs:
           MH_SKIP_WORKSPACE_BUILD: '1'
           MH_SKIP_PNPM_INSTALL: '1'
           MH_SKIP_DOCTOR: '1'
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: node products/cli/release/ci-release.mjs build "v${GITHUB_REF_NAME#release/}" .tmp/release-artifacts/darwin-x64
       - name: Prune Cargo target before saving cache
         if: steps.cargo_cache.outputs.cache-hit != 'true'

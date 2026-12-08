@@ -511,6 +511,12 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
   assert.equal(mediaWorkflow.jobs['publish-media'].permissions['id-token'], 'write');
   assert.equal(mediaWorkflow.jobs['publish-media'].permissions.contents, 'write');
   assert(mediaWorkflow.jobs['publish-media'].steps.some(step => step.run?.includes('ci-release.mjs publish-media')));
+  for (const wf of [workflow, cacheWorkflow, mediaWorkflow]) {
+    assert(!JSON.stringify(wf.env ?? {}).includes('runner.'), 'Workflow-level env cannot reference runner context');
+    for (const [jobName, job] of Object.entries(wf.jobs)) {
+      assert(!JSON.stringify(job.env ?? {}).includes('runner.'), `Job-level env in ${jobName} cannot reference runner context`);
+    }
+  }
 });
 
 test('prepareGithubReleaseAssets builds deterministic standalone archives, bridge tgz, and SHA256SUMS.txt', () => temporary(async root => {
