@@ -15,7 +15,7 @@ const rootConfiguration = ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yam
 const documentation = path => path.split('/').includes('docs') || within(path, 'licenses')
   || within(path, '.github/ISSUE_TEMPLATE') || path === '.github/pull_request_template.md'
   || /(?:^|\/)(?:README(?:\.[^/]+)?|LICENSE(?:\.[^/]+)?|NOTICE|CHANGELOG(?:\.[^/]+)?|CONTRIBUTING\.md|SECURITY\.md|AGENTS\.md|CODE_OF_CONDUCT\.md|SUPPORT\.md|THIRD_PARTY_NOTICES\.md|SHADCN_PROVENANCE\.md|I18N\.md)$/.test(path);
-const privacyInput = path => /^products\/cli\/src\/(?:telem(?:etry)?(?:\.rs|\/)|(?:main|cli)\.rs$|host\/(?:cli\.rs$|session(?:\.rs$|\/)))/.test(path)
+const privacyInput = path => /^products\/cli\/(?:core\/)?src\/(?:telem(?:etry)?(?:\.rs|\/)|(?:main|cli)\.rs$|host\/(?:cli\.rs$|session(?:\.rs$|\/)))/.test(path)
   || /^packages\/studio\/(?:src\/studio|tests)\/(?:telemetry-|TelemetryControls|ui-telemetry)/.test(path)
   || /^products\/cli\/tests\/(?:[^/]*telemetry[^/]*|fixtures\/telemetry[^/]*)$/.test(path)
   || ['packages/studio/src/local.ts', 'packages/studio/src/index.ts', 'packages/studio/src/standard/index.ts',

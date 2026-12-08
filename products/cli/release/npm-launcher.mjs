@@ -12,6 +12,12 @@ export const platforms = Object.freeze({
   'linux-arm64': '@motionharness/cli-linux-arm64',
 });
 
+export const mediaPlatforms = Object.freeze({
+  'darwin-arm64': '@motionharness/media-darwin-arm64',
+  'darwin-x64': '@motionharness/media-darwin-x64',
+  'win32-x64': '@motionharness/media-win32-x64',
+});
+
 export function resolveBinary(packageJson, platform = process.platform, arch = process.arch) {
   const entry = JSON.parse(readFileSync(packageJson, 'utf8'));
   const supported = Object.keys(platforms).filter(id => Object.hasOwn(entry.optionalDependencies ?? {}, platforms[id]));
@@ -31,6 +37,23 @@ export function resolveBinary(packageJson, platform = process.platform, arch = p
   if (installed.name !== name || installed.version !== entry.version || entry.optionalDependencies?.[name] !== entry.version)
     throw new Error(`MotionHarness platform package version mismatch: expected ${name}@${entry.version}, found ${installed.name}@${installed.version}. Reinstall @motionharness/cli.`);
   return join(dirname(manifestPath), 'bin', platform==='win32'?'MotionHarness.exe':'MotionHarness');
+}
+
+export function resolveMediaRoot(packageJson, platform = process.platform, arch = process.arch) {
+  const entry = JSON.parse(readFileSync(packageJson, 'utf8'));
+  const name = mediaPlatforms[`${platform}-${arch}`];
+  const expectedVersion = name ? entry.optionalDependencies?.[name] : undefined;
+  if (!name || !expectedVersion) return undefined;
+  let manifestPath, installed;
+  try {
+    manifestPath = createRequire(packageJson).resolve(`${name}/package.json`);
+    installed = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch (error) {
+    if (['MODULE_NOT_FOUND', 'ENOENT'].includes(error.code)) return undefined;
+    throw error;
+  }
+  if (installed.name !== name || installed.version !== expectedVersion) return undefined;
+  return dirname(manifestPath);
 }
 
 if (process.argv[1] && pathToFileURL(realpathSync(resolve(process.argv[1]))).href === import.meta.url) {

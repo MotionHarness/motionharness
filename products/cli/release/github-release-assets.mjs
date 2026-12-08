@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { crc32, deflateRawSync, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflateRaw, gunzip, gzip, inflateRaw } from 'node:zlib';
 import { releasePlatforms } from './platform.mjs';
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+const deflateRawAsync = promisify(deflateRaw);
+const inflateRawAsync = promisify(inflateRaw);
 
 export const checksumsAssetName = 'SHA256SUMS.txt';
 const maxUncompressedArchiveBytes = 512 * 1024 * 1024;
@@ -38,7 +44,7 @@ function validateRelativeArchivePath(path, allowTrailingSlash = false) {
   }
 }
 
-export async function writeTarGzEntries(entries, output) {
+export async function writeTarGzEntries(entries, output, { level = 6 } = {}) {
   const blocks = [];
   const octal = (value, width) => value.toString(8).padStart(width - 1, '0') + '\0';
   for (const entry of entries) {
@@ -75,14 +81,14 @@ export async function writeTarGzEntries(entries, output) {
     if (data.length) blocks.push(data, Buffer.alloc((512 - (data.length % 512)) % 512));
   }
   blocks.push(Buffer.alloc(1024));
-  const compressed = gzipSync(Buffer.concat(blocks));
+  const compressed = await gzipAsync(Buffer.concat(blocks), { level });
   if (compressed.length >= 10) compressed[9] = 3;
   await writeFile(output, compressed);
 }
 
 export async function inspectTarGzArchive(path) {
   const bytes = await readFile(path);
-  const tar = gunzipSync(bytes, { maxOutputLength: maxUncompressedArchiveBytes });
+  const tar = await gunzipAsync(bytes, { maxOutputLength: maxUncompressedArchiveBytes });
   const text = (header, offset, length) => header.subarray(offset, offset + length).toString().split('\0')[0];
   const entries = new Map(), directories = new Set();
   let ended = false;
@@ -121,7 +127,7 @@ export async function inspectTarGzArchive(path) {
   return { entries, directories, sha256: sha256Hex(bytes), bytes: bytes.length };
 }
 
-export async function writeZipEntries(entries, output) {
+export async function writeZipEntries(entries, output, { level = 6 } = {}) {
   assert(entries.length <= 0xffff, 'Too many ZIP entries');
   const localParts = [], centralParts = [];
   let offset = 0;
@@ -136,7 +142,7 @@ export async function writeZipEntries(entries, output) {
     const checksum = isDirectory ? 0 : (crc32(data) >>> 0);
     let method = 0, payload = data;
     if (!isDirectory && data.length > 0) {
-      const deflated = deflateRawSync(data);
+      const deflated = await deflateRawAsync(data, { level });
       if (deflated.length < data.length) {
         method = 8;
         payload = deflated;
@@ -258,7 +264,7 @@ export async function inspectZipArchive(path) {
     expectedLocalOffset = payloadEnd;
 
     const payload = bytes.subarray(payloadStart, payloadEnd);
-    const data = method === 0 ? Buffer.from(payload) : inflateRawSync(payload, { maxOutputLength: maxUncompressedArchiveBytes });
+    const data = method === 0 ? Buffer.from(payload) : await inflateRawAsync(payload, { maxOutputLength: maxUncompressedArchiveBytes });
     assert.equal(data.length, uncompressedSize, `ZIP decompressed size mismatch for ${name}`);
     assert.equal(crc32(data) >>> 0, expectedCrc, `ZIP CRC-32 verification failed for ${name}`);
 

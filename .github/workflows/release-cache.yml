@@ -1,0 +1,208 @@
+name: Warm release build caches
+
+# Release branches can restore caches saved on the default branch (main), but not
+# caches from sibling release branches. Warming Cargo (mh-cli-core + deps), pnpm
+# stores, Turbo/WASM outputs and Linux Arm64 Playwright here keeps release builds warm.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-cache.yml'
+      - '.github/actions/prepare-native-build/**'
+      - 'products/cli/Cargo.toml'
+      - 'products/cli/Cargo.lock'
+      - 'products/cli/core/**'
+      - 'products/cli/release/rust-env.mjs'
+      - 'products/cli/release/warm-rust-cache.mjs'
+      - 'products/cli/release/software-update.mjs'
+      - 'packages/edit-kernel/**'
+      - 'packages/studio/src/styles/**'
+      - 'packages/ui/src/styles/**'
+      - 'pnpm-lock.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
+
+jobs:
+  warm-js:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Restore pnpm store cache
+        id: pnpm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-linux-arm64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v1-linux-arm64-
+      - name: Restore edit-kernel WASM target cache
+        id: wasm_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            .tmp/edit-kernel-target
+          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+          restore-keys: |
+            wasm-edit-kernel-v1-
+      - name: Restore Turbo cache
+        id: turbo_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+          restore-keys: |
+            turbo-release-v1-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-release-v1-
+      - name: Restore Linux Arm64 Playwright cache
+        id: playwright_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-linux-arm64-v1-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Prepare pnpm and Rust WASM toolchain
+        uses: ./.github/actions/prepare-native-build
+        with:
+          rust: 'true'
+          pnpm: 'true'
+          wasm: 'true'
+          media-tools: 'false'
+          ffmpeg-linux: 'false'
+      - name: Install dependencies and warm JS/WASM build
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+          node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
+          pnpm exec turbo run build --filter=@motionharness/cli^... --filter=!@motionharness/renderer
+      - name: Warm Linux Arm64 Playwright Chromium binary
+        if: steps.playwright_cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright-core install --no-shell chromium
+      - name: Save pnpm store cache
+        if: steps.pnpm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pnpm-store
+          key: pnpm-store-v1-linux-arm64-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Save edit-kernel WASM target cache
+        if: steps.wasm_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            .tmp/edit-kernel-target
+          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+      - name: Save Turbo cache
+        if: steps.turbo_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+      - name: Save Linux Arm64 Playwright cache
+        if: steps.playwright_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-linux-arm64-v1-${{ hashFiles('pnpm-lock.yaml') }}
+
+  warm-rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: darwin-x64
+            runner: macos-15
+            target: x86_64-apple-darwin
+          - platform: win32-x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Restore Cargo release cache
+        id: cargo_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          restore-keys: |
+            cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-
+            cargo-rel-v1-${{ matrix.platform }}-
+      - name: Prepare Rust toolchain
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/prepare-native-build
+        with:
+          target: ${{ matrix.target }}
+          rust: 'true'
+          pnpm: 'false'
+          wasm: 'false'
+          media-tools: 'false'
+          ffmpeg-linux: 'false'
+      - name: Precompile mh-cli-core and prune target directory for cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        run: node products/cli/release/warm-rust-cache.mjs --target "${{ matrix.target }}"
+      - name: Save Cargo release cache
+        if: steps.cargo_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git
+            products/cli/target
+          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}

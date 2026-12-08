@@ -1,6 +1,7 @@
 {
   "format": "mh-media-sources",
   "version": 1,
+  "packageVersion": "1.0.0",
   "sources": [
     {
       "name": "ffmpeg",

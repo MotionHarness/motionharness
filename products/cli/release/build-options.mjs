@@ -1,7 +1,8 @@
-import { selectReleasePlatforms } from './platform.mjs';
+import { releasePlatforms, selectReleasePlatforms } from './platform.mjs';
 
 export function parseBuildOptions(args, { allowCandidate = true, requireOutput = false, allowPlatforms = false, allowRegistry = false } = {}) {
   let candidate = false, authEnabled = true, outputDirectory, platformIds, registry;
+  let skipWorkspaceBuild = false, skipDoctor = false, bundleMedia = false, targetPlatform;
   for (let index = 0; index < args.length; index++) {
     const option = args[index];
     if (option === '--candidate') {
@@ -10,6 +11,21 @@ export function parseBuildOptions(args, { allowCandidate = true, requireOutput =
     } else if (option === '--no-auth') {
       if (!authEnabled) throw new Error('Repeated --no-auth option');
       authEnabled = false;
+    } else if (option === '--skip-workspace-build') {
+      if (skipWorkspaceBuild) throw new Error('Repeated --skip-workspace-build option');
+      skipWorkspaceBuild = true;
+    } else if (option === '--skip-doctor') {
+      if (skipDoctor) throw new Error('Repeated --skip-doctor option');
+      skipDoctor = true;
+    } else if (option === '--bundle-media') {
+      if (bundleMedia) throw new Error('Repeated --bundle-media option');
+      bundleMedia = true;
+    } else if (option === '--target-platform') {
+      const value = args[++index];
+      if (targetPlatform !== undefined || !value || !Object.hasOwn(releasePlatforms, value)) {
+        throw new Error(`--target-platform requires one of: ${Object.keys(releasePlatforms).join(', ')}`);
+      }
+      targetPlatform = value;
     } else if (option === '--out') {
       const value = args[++index];
       if (outputDirectory !== undefined || !value || value.startsWith('--')) throw new Error('--out requires one new output directory');
@@ -34,6 +50,10 @@ export function parseBuildOptions(args, { allowCandidate = true, requireOutput =
     candidate,
     authEnabled,
     outputDirectory,
+    ...(skipWorkspaceBuild ? { skipWorkspaceBuild } : {}),
+    ...(skipDoctor ? { skipDoctor } : {}),
+    ...(bundleMedia ? { bundleMedia } : {}),
+    ...(targetPlatform !== undefined ? { targetPlatform } : {}),
     ...(allowPlatforms ? { platforms: selectReleasePlatforms(platformIds) } : {}),
     ...(allowRegistry && registry !== undefined ? { registry } : {}),
   };

@@ -5,14 +5,21 @@ fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let manifest_path = root.join("../../package.json");
     let worker_path = root.join("release/software-update.mjs");
+    let media_sources_path = root.join("release/media/sources.json");
     println!("cargo:rerun-if-changed={}", manifest_path.display());
     println!("cargo:rerun-if-changed={}", worker_path.display());
+    println!("cargo:rerun-if-changed={}", media_sources_path.display());
     let manifest: serde_json::Value = serde_json::from_slice(&fs::read(manifest_path).expect("Cannot read root package.json")).expect("Invalid root package.json");
     let repository = manifest["repository"]["url"].as_str()
         .and_then(|url| url.strip_prefix("git+https://github.com/"))
         .and_then(|url| url.strip_suffix(".git"))
         .expect("Root package.json repository.url must be git+https://github.com/<owner>/<name>.git");
     assert!(repository.split('/').count() == 2 && repository.split('/').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))), "Invalid public repository identity");
+    println!("cargo:rustc-env=MH_RELEASE_REPOSITORY={repository}");
+    let media_sources: serde_json::Value = serde_json::from_slice(&fs::read(media_sources_path).expect("Cannot read media sources.json")).expect("Invalid media sources.json");
+    let media_version = media_sources["packageVersion"].as_str().expect("media/sources.json must declare packageVersion");
+    assert!(!media_version.is_empty() && !media_version.contains(['\r', '\n']), "Invalid media packageVersion");
+    println!("cargo:rustc-env=MH_MEDIA_PACKAGE_VERSION={media_version}");
     let worker = fs::read_to_string(worker_path).expect("Cannot read standalone update worker");
     let marker = "'__MH_RELEASE_REPOSITORY__'";
     assert_eq!(worker.matches(marker).count(), 1, "Update worker repository placeholder drifted");

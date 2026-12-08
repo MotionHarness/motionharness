@@ -20,7 +20,8 @@ function run(program, args, capture = false) {
 const doctor = JSON.parse(await run(executable, ['doctor', '--output-format', 'json'], true));
 if (doctor.resources?.source !== 'embedded' || doctor.cli?.identityError) throw new Error('Media validation requires a healthy embedded native package');
 const resources = doctor.resources.root;
-const metadata = JSON.parse(await readFile(join(resources, 'licenses/media/build.json'), 'utf8'));
+const sourcesDir = doctor.mediaTools?.sources ?? join(resources, 'licenses/media');
+const metadata = JSON.parse(await readFile(join(sourcesDir, 'build.json'), 'utf8'));
 if (!metadata.license.includes('GNU General Public License') || metadata.license.includes('Lesser General Public License')) throw new Error('Unexpected media license');
 Object.assign(env, {
   MH_NATIVE_TEST_BINARY: executable,

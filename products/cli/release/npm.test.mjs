@@ -6,8 +6,9 @@ import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveBinary, platforms } from './npm-launcher.mjs';
+import { resolveBinary, resolveMediaRoot, platforms, mediaPlatforms } from './npm-launcher.mjs';
 import { packNpmRelease } from './npm-pack.mjs';
+import { sourceLock } from './media/build.mjs';
 import { sha256 } from './dependencies.mjs';
 import { repositoryUrl } from './platform.mjs';
 
@@ -55,6 +56,27 @@ test('a platform omitted from this version is rejected even if an old package is
   assert.throws(() => resolveBinary(f.entry, 'darwin', 'arm64'), /does not support darwin-arm64.*Supported platforms for this version: win32-x64/);
 });
 
+test('resolveMediaRoot locates version-matched optional media packages and returns undefined when absent', async t => {
+  const f = await fixture(t);
+  const mediaName = mediaPlatforms['darwin-arm64'];
+  const mediaVersion = sourceLock.packageVersion;
+  assert.equal(resolveMediaRoot(f.entry, 'darwin', 'arm64'), undefined);
+  await writeFile(f.entry, JSON.stringify({
+    name: '@motionharness/cli',
+    version: '1.0.0',
+    type: 'module',
+    optionalDependencies: { [platformName]: '1.0.0', [mediaName]: mediaVersion },
+  }));
+  assert.equal(resolveMediaRoot(f.entry, 'darwin', 'arm64'), undefined);
+  const mediaDir = join(f.root, 'node_modules', mediaName);
+  await mkdir(join(mediaDir, 'media'), { recursive: true });
+  await writeFile(join(mediaDir, 'package.json'), JSON.stringify({ name: mediaName, version: mediaVersion }));
+  assert.equal(resolveMediaRoot(f.entry, 'darwin', 'arm64'), mediaDir);
+  await writeFile(join(mediaDir, 'package.json'), JSON.stringify({ name: mediaName, version: '9.9.9' }));
+  assert.equal(resolveMediaRoot(f.entry, 'darwin', 'arm64'), undefined);
+  assert.equal(resolveMediaRoot(f.entry, 'linux', 'x64'), undefined);
+});
+
 const macPlatform = platforms[`darwin-${process.arch}`];
 const nativeOnly = { skip: process.platform !== 'darwin' || !macPlatform, timeout: 10000 };
 test('npm-style symlink preserves arguments, cwd, environment, stdin, stdout, stderr and exit code', nativeOnly, async t => {
@@ -88,10 +110,11 @@ test('native termination signal and spawn errors are propagated', nativeOnly, as
 for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs preserve binary integrity and publish ${selected ? 'Intel only' : 'all platforms'}`, { skip:process.platform==='win32', timeout: 30000 }, async t => {
   const f = await fixture(t);
   const version = JSON.parse(await readFile(new URL('../package.json', import.meta.url))).version;
+  const mediaVersion = sourceLock.packageVersion;
   const intelPackage = '@motionharness/cli-darwin-x64', filename = 'MotionHarness-darwin-x64';
   const binary = Buffer.alloc(64); binary.writeUInt32LE(0xfeedfacf); binary.writeUInt32LE(0x01000007, 4);
   await writeFile(join(f.root, filename), binary, { mode: 0o755 });
-  await writeFile(join(f.root, 'build-report.json'), JSON.stringify({ cliVersion: version, platform: { os: 'darwin', cpu: 'x64' }, filename, sha256: sha256(binary) }));
+  await writeFile(join(f.root, 'build-report.json'), JSON.stringify({ cliVersion: version, mediaBundled: false, mediaPackageVersion: mediaVersion, platform: { os: 'darwin', cpu: 'x64' }, filename, sha256: sha256(binary) }));
   if (selected) await assert.rejects(packNpmRelease(f.root, { platforms: ['darwin-arm64'] }), /built platform darwin-x64 must be included/);
   const report = await packNpmRelease(f.root, { platforms: selected });
   assert.equal(report.packages.length, 2); assert.equal(report.binarySha256, sha256(binary));
@@ -101,7 +124,18 @@ for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs pre
   assert.deepEqual(platform.manifest.os, ['darwin']); assert.deepEqual(platform.manifest.cpu, ['x64']);
   assert.equal(entry.manifest.optionalDependencies[intelPackage], version); assert.equal(entry.manifest.bin.mh, 'bin/mh');
   assert.deepEqual(report.releasePlatforms, selected ?? ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'linux-arm64']);
-  assert.deepEqual(entry.manifest.optionalDependencies, selected ? { [intelPackage]: version } : { [platformName]: version, [intelPackage]: version, [platforms['win32-x64']]: version, '@motionharness/cli-linux-x64': version, '@motionharness/cli-linux-arm64': version });
+  assert.deepEqual(entry.manifest.optionalDependencies, selected
+    ? { [intelPackage]: version, [mediaPlatforms['darwin-x64']]: mediaVersion }
+    : {
+      [platformName]: version,
+      [intelPackage]: version,
+      [platforms['win32-x64']]: version,
+      '@motionharness/cli-linux-x64': version,
+      '@motionharness/cli-linux-arm64': version,
+      [mediaPlatforms['darwin-arm64']]: mediaVersion,
+      [mediaPlatforms['darwin-x64']]: mediaVersion,
+      [mediaPlatforms['win32-x64']]: mediaVersion,
+    });
   assert.deepEqual(entry.manifest.os, selected ? ['darwin'] : ['darwin', 'win32', 'linux']);
   assert.deepEqual(entry.manifest.cpu, selected ? ['x64'] : ['arm64', 'x64']);
   assert.deepEqual(entry.manifest.scripts, { postinstall: 'node bin/install-studio.mjs' }); assert(!platform.manifest.scripts);
@@ -121,4 +155,15 @@ for (const selected of [undefined, ['darwin-x64']]) test(`Intel npm tarballs pre
   const before = await readFile(join(f.root, platform.filename));
   await assert.rejects(packNpmRelease(f.root), { code: 'EEXIST' });
   assert.deepEqual(await readFile(join(f.root, platform.filename)), before);
+});
+
+test('bundled media builds omit separate @motionharness/media-* optionalDependencies', { skip: process.platform === 'win32', timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const version = JSON.parse(await readFile(new URL('../package.json', import.meta.url))).version;
+  const filename = 'MotionHarness-darwin-arm64';
+  const binary = Buffer.alloc(64); binary.writeUInt32LE(0xfeedfacf); binary.writeUInt32LE(0x0100000c, 4);
+  await writeFile(join(f.root, filename), binary, { mode: 0o755 });
+  await writeFile(join(f.root, 'build-report.json'), JSON.stringify({ cliVersion: version, mediaBundled: true, platform: { os: 'darwin', cpu: 'arm64' }, filename, sha256: sha256(binary) }));
+  const report = await packNpmRelease(f.root, { platforms: ['darwin-arm64'] });
+  assert.deepEqual(report.packages[1].manifest.optionalDependencies, { [platformName]: version });
 });
