@@ -1,6 +1,7 @@
 import {createContext, useCallback, useContext, useSyncExternalStore, type ReactNode} from 'react';
 import {getLocale, subscribeLocale, type Locale} from '@motionharness/core/i18n';
 import messages from './messages.en.js';
+import type {CommunityPaginationStore, CommunityViewCache} from './navigation.js';
 
 export type CommunityMessage = keyof typeof messages;
 export type TranslationValues = readonly (string | number)[];
@@ -17,6 +18,13 @@ export interface CommunityOptions {
   locale?: Locale;
   t?: CommunityTranslation;
   href?: (path: string) => string;
+  navigate?: (path: string) => void;
+  canGoBack?: boolean;
+  goBack?: () => void;
+  viewCache?: CommunityViewCache;
+  paginationStore?: CommunityPaginationStore;
+  onViewReady?: () => void;
+  onFavoriteChange?: (templateId: string, saved: boolean, favoriteCount?: number) => void;
   renderLogin?: (returnTo: string) => ReactNode;
   requestLogin?: () => void;
   createLocal?: (intent: LocalTemplateIntent) => void;

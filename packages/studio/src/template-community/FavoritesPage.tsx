@@ -1,4 +1,4 @@
-import {useCallback, type ReactNode} from 'react';
+import {useCallback, useLayoutEffect, useState, type ReactNode} from 'react';
 import {Bookmark} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {useCommunity} from './context.js';
@@ -7,16 +7,24 @@ import {HubError, type CommunityClient} from './model.js';
 import {CatalogLink, CommunityHeading, Empty, ErrorNotice, Loading, TemplateTile} from './shared.js';
 
 export function FavoritesPage({client, userId, heading, afterHeading}: {client: CommunityClient; userId: string; heading?: ReactNode; afterHeading?: ReactNode}) {
-  const {t} = useCommunity();
+  const {t, viewCache, onViewReady} = useCommunity();
+  const [cached] = useState(() => viewCache?.getFavorites(userId));
   const {resource, reload} = useResource(useCallback(async (signal: AbortSignal) => {
     const rows = await client.favorites({signal});
     if (rows.userId !== userId) throw new HubError('login_required', 401);
+    viewCache?.setFavorites(userId, rows);
     return rows;
-  }, [client, userId]));
+  }, [client, userId, viewCache]), false, false, cached ? {value: cached, skipFetch: true} : undefined);
+  useLayoutEffect(() => {
+    if (resource.kind !== 'loading') onViewReady?.();
+  }, [resource.kind, onViewReady]);
   const operation = useOperation();
   async function remove(id: string) {
     const found = await operation.run(`favorite:${id}:false`, (signal, idempotencyKey) => client.favorite(id, false, {idempotencyKey, signal}));
-    if (found === false) reload();
+    if (found === false) {
+      viewCache?.patchFavorite(id, false);
+      reload();
+    }
   }
   return <>{heading ?? <CommunityHeading/>}
     {afterHeading}

@@ -1,4 +1,4 @@
-import {useCallback, useRef, useState, type ReactNode} from 'react';
+import {useCallback, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {ArrowLeft, ArrowRight, Flame, Search, Sparkles, X} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
@@ -46,25 +46,71 @@ function queryToUrl(query: CatalogQuery) {
   if (url.href !== location.href) history.replaceState(history.state, '', url.pathname + url.search + url.hash);
 }
 
+function querySignature(query: CatalogQuery): string {
+  return JSON.stringify([query.q, query.projectType ?? '', query.purpose ?? '', [...query.styles].sort(), query.sort, query.featuredOnly]);
+}
+function catalogCacheKey(query: CatalogQuery): string {
+  return JSON.stringify([querySignature(query), query.cursor ?? '']);
+}
+
 export function CatalogPage({client, afterHeading}: {client: CommunityClient; afterHeading?: ReactNode}) {
-  const {t} = useCommunity();
-  const [query, setQuery] = useState(queryFromUrl);
-  const [search, setSearch] = useState(() => query.q);
-  const [previous, setPrevious] = useState<(string | undefined)[]>([]);
+  const {t, viewCache, paginationStore, onViewReady} = useCommunity();
+  const [initialState] = useState(() => {
+    const base = queryFromUrl();
+    const saved = paginationStore?.read(querySignature(base));
+    const query: CatalogQuery = saved ? {...base, cursor: saved.cursor} : base;
+    return {
+      query,
+      previous: saved?.previous ?? [],
+      cachedHome: viewCache?.getHome(),
+      cachedCatalog: viewCache?.getCatalog(catalogCacheKey(query)),
+    };
+  });
+  const [query, setQuery] = useState<CatalogQuery>(() => initialState.query);
+  const [search, setSearch] = useState(() => initialState.query.q);
+  const [previous, setPrevious] = useState<(string | undefined)[]>(() => initialState.previous);
   const catalogRef = useRef<HTMLElement>(null);
   const filtered = !!(query.q || query.projectType || query.purpose || query.styles.length || query.featuredOnly);
-  const home = useResource(useCallback((signal: AbortSignal) => client.home({signal}), [client]));
-  const catalog = useResource(useCallback((signal: AbortSignal) => client.catalog({
-    projectType: query.projectType, purpose: query.purpose, styles: query.styles.length ? query.styles : undefined, sort: query.sort, featured: query.featuredOnly || undefined, q: query.q, cursor: query.cursor, signal,
-  }), [client, query]), false, true);
+  const loadHome = useCallback(async (signal: AbortSignal) => {
+    const value = await client.home({signal});
+    viewCache?.setHome(value);
+    return value;
+  }, [client, viewCache]);
+  const loadCatalog = useCallback(async (signal: AbortSignal) => {
+    const value = await client.catalog({
+      projectType: query.projectType, purpose: query.purpose, styles: query.styles.length ? query.styles : undefined, sort: query.sort, featured: query.featuredOnly || undefined, q: query.q, cursor: query.cursor, signal,
+    });
+    viewCache?.setCatalog(catalogCacheKey(query), value);
+    return value;
+  }, [client, query, viewCache]);
+  const home = useResource(loadHome, false, false, initialState.cachedHome ? {value: initialState.cachedHome, skipFetch: true} : undefined);
+  const catalog = useResource(loadCatalog, false, true, initialState.cachedCatalog ? {value: initialState.cachedCatalog, skipFetch: true} : undefined);
+  const viewReady = home.resource.kind !== 'loading' && catalog.resource.kind !== 'loading';
+  useLayoutEffect(() => {
+    if (viewReady) onViewReady?.();
+  }, [viewReady, onViewReady]);
 
   function scrollToCatalog() {
     catalogRef.current?.scrollIntoView?.({behavior: 'smooth', block: 'start'});
   }
   function update(patch: Partial<CatalogQuery>, scroll = false) {
     setPrevious([]);
-    setQuery(current => { const next = {...current, ...patch, cursor: undefined}; queryToUrl(next); return next; });
+    setQuery(current => {
+      const next = {...current, ...patch, cursor: undefined};
+      queryToUrl(next);
+      paginationStore?.write({querySignature: querySignature(next), cursor: undefined, previous: []});
+      return next;
+    });
     if (scroll) scrollToCatalog();
+  }
+  function changePage(nextCursor: string | undefined, nextPrevious: (string | undefined)[]) {
+    setPrevious(nextPrevious);
+    setQuery(current => {
+      const next = {...current, cursor: nextCursor};
+      paginationStore?.write({querySignature: querySignature(next), cursor: nextCursor, previous: nextPrevious});
+      return next;
+    });
+    scrollToCatalog();
   }
 
   return <>
@@ -132,8 +178,8 @@ export function CatalogPage({client, afterHeading}: {client: CommunityClient; af
             ? <Empty title={t(filtered ? '没有找到符合条件的模板' : '还没有公开模板')}><p>{t('试试其他关键词，或投稿你的第一个作品。')}</p></Empty>
             : <div className={refreshing ? 'hub-grid hub-grid--refreshing' : 'hub-grid'} aria-busy={refreshing || undefined}>{items.map(item => <TemplateTile key={item.versionId} template={item}/>)}</div>}
           {(previous.length > 0 || nextCursor) && <nav className="hub-pagination" aria-label={t('模板分页')}>
-            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-previous" className="hub-button" disabled={!previous.length || refreshing} onClick={() => {setQuery({...query, cursor: previous.at(-1)}); setPrevious(previous.slice(0, -1)); scrollToCatalog();}}><ArrowLeft size={14}/>{t('上一页')}</Button>
-            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-next" className="hub-button" disabled={!nextCursor || refreshing} onClick={() => {if (nextCursor) {setPrevious([...previous, query.cursor]); setQuery({...query, cursor: nextCursor}); scrollToCatalog();}}}>{t('下一页')}<ArrowRight size={14}/></Button>
+            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-previous" className="hub-button" disabled={!previous.length || refreshing} onClick={() => changePage(previous.at(-1), previous.slice(0, -1))}><ArrowLeft size={14}/>{t('上一页')}</Button>
+            <Button variant="outline" data-telemetry-id="studio.community.catalog.page-next" className="hub-button" disabled={!nextCursor || refreshing} onClick={() => {if (nextCursor) changePage(nextCursor, [...previous, query.cursor]);}}>{t('下一页')}<ArrowRight size={14}/></Button>
           </nav>}
         </>;
       })()}

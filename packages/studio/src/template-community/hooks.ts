@@ -4,21 +4,30 @@ import {OperationKeys} from './model.js';
 export type Resource<T> = {kind: 'loading'} | {kind: 'error'; error: unknown}
   | {kind: 'ready'; value: T; pollError: unknown | null; refreshing?: boolean};
 
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, poll = false, keepPrevious = false) {
-  const [resource, setResource] = useState<Resource<T>>({kind: 'loading'});
+export function useResource<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  poll = false,
+  keepPrevious = false,
+  initial?: {value: T; skipFetch?: boolean},
+) {
+  const initialLoadRef = useRef<((signal: AbortSignal) => Promise<T>) | null>(initial?.skipFetch ? load : null);
+  const [resource, setResource] = useState<Resource<T>>(() =>
+    initial ? {kind: 'ready', value: initial.value, pollError: null, refreshing: false} : {kind: 'loading'},
+  );
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
+    if (generation === 0 && initialLoadRef.current === load && !poll) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     setResource(current => keepPrevious && current.kind === 'ready' ? {...current, refreshing: true, pollError: null} : {kind: 'loading'});
-    const refresh = async (initial: boolean) => {
+    const refresh = async (initialLoad: boolean) => {
       try {
         const value = await load(controller.signal);
         if (!controller.signal.aborted) setResource({kind: 'ready', value, pollError: null, refreshing: false});
       } catch (error) {
         if (!controller.signal.aborted) setResource(current => {
           if (current.kind === 'ready') {
-            return initial && keepPrevious ? {kind: 'error', error} : {...current, pollError: error, refreshing: false};
+            return initialLoad && keepPrevious ? {kind: 'error', error} : {...current, pollError: error, refreshing: false};
           }
           return {kind: 'error', error};
         });
