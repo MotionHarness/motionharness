@@ -2,15 +2,21 @@
 [data-slot="threads"]>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 [data-slot="threads"] path{fill:none;stroke:currentColor;stroke-width:.8;vector-effect:non-scaling-stroke}
 [data-slot="threads"] path[data-accent]{stroke:var(--mh-ui-threads-accent,#ed5a1a);stroke-width:1}
+[data-slot="threads"][data-mode="reactive"] [data-slot="threads-base"]{opacity:.11}
+[data-slot="threads-signals"] path{stroke-linecap:round;vector-effect:none}
+[data-slot="threads-signals"] path[data-layer="tail"]{stroke:var(--mh-ui-threads-accent,#ed5a1a);stroke-width:2.4;opacity:.32}
+[data-slot="threads-signals"] path[data-layer="core"]{stroke:#ff7a2c;stroke-width:1.4;opacity:.85}
+[data-slot="threads-signals"] path[data-layer="head"]{stroke:#ffd2b0;stroke-width:1.6;opacity:.95}
 [data-slot="threads-pulses"]{position:absolute;left:50%;top:50%;width:max(100cqw,177.78cqh);aspect-ratio:16/9;transform:translate(-50%,-50%);overflow:hidden}
 [data-slot="threads-pulses"]>i{position:absolute;inset:0;transform-origin:0 0;will-change:transform,opacity}
 [data-slot="threads-pulses"]>i::before{content:"";position:absolute;left:0;top:0;width:max(48px,4.5cqw);height:1.6px;transform:translate(-100%,-50%);border-radius:1px;
  background:linear-gradient(90deg,transparent,#ffb27a99 60%,#ffd2b0);box-shadow:0 0 6px #ff8a3d80}
-@media (prefers-reduced-motion:reduce){[data-slot="threads-pulses"]{display:none}}
+@media (prefers-reduced-motion:reduce){[data-slot="threads-pulses"],[data-slot="threads-signals"]{display:none}}
 
 [data-slot="page-background"]{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
 [data-slot="page-background"][data-pattern="threads"]{color:#fff}
 [data-slot="page-background"][data-pattern="threads"]>[data-slot="threads"]{opacity:.24}
+[data-slot="page-background"][data-pattern="threads"][data-mode="reactive"]>[data-slot="threads"]{opacity:1}
 [data-slot="page-background"][data-pattern="grid"]{
  background:
   radial-gradient(ellipse 60% 340px at 76% 0,#ffffff08,transparent),
