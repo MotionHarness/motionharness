@@ -63,6 +63,17 @@ fn diagnostic_file(line: &str) -> Option<&str> {
     Some(path)
 }
 
+fn display_relative(project_root: &Path, path: &Path, fallback: &str) -> String {
+    if let (Ok(canonical_root), Ok(canonical_path)) =
+        (fs::canonicalize(project_root), fs::canonicalize(path))
+    {
+        if let Ok(rel) = canonical_path.strip_prefix(&canonical_root) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    fallback.replace('\\', "/")
+}
+
 fn find_jsx_hint(project_root: &Path, relative: &str) -> Option<String> {
     let normalized = relative.replace('\\', "/");
     if !normalized.ends_with(".ts") || normalized.ends_with(".d.ts") {
@@ -84,9 +95,10 @@ fn find_jsx_hint(project_root: &Path, relative: &str) -> Option<String> {
     finder.visit_program(&tsx_parsed.program);
     let offset = finder.first?;
     let (line, col) = line_col_1based(&source, offset as usize);
-    let renamed = format!("{}x", relative);
+    let display = display_relative(project_root, &path, relative);
+    let renamed = format!("{display}x");
     Some(format!(
-        "{relative}({line},{col}): JSX requires a .tsx file. Rename {relative} to {renamed}."
+        "{display}({line},{col}): JSX requires a .tsx file. Rename {display} to {renamed}."
     ))
 }
 
@@ -196,5 +208,24 @@ mod tests {
         fs::write(src.join("bad.ts"), "export const x: number = 'nope';\n").unwrap();
         let raw = "src/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
         assert_eq!(format_typecheck_diagnostics(dir.path(), raw), raw);
+    }
+
+    #[test]
+    fn normalizes_traversed_symlink_paths_in_jsx_hints() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("proj");
+        let src = proj.join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("draw.ts"),
+            "export function Draw() { return <div />; }\n",
+        )
+        .unwrap();
+        let raw = "../proj/src/draw.ts(1,37): error TS1005: '>' expected.\n";
+        let formatted = format_typecheck_diagnostics(&proj, raw);
+        assert!(
+            formatted.contains("src/draw.ts(1,33): JSX requires a .tsx file. Rename src/draw.ts to src/draw.tsx."),
+            "{formatted}"
+        );
     }
 }

@@ -903,13 +903,12 @@ pub fn resolve_typechecker(typechecker_path: Option<&Path>) -> Result<PathBuf> {
 
 pub async fn check_pro_types(project: &Path, typechecker_path: Option<&Path>) -> Result<()> {
     let executable = resolve_typechecker(typechecker_path)?;
-    let project_str = project.to_str().context("Expected UTF-8 project path")?;
     let output = tokio::process::Command::new(&executable)
         .arg("--noEmit")
         .arg("--noUncheckedSideEffectImports")
         .arg("false")
         .arg("--project")
-        .arg(project_str)
+        .arg(".")
         .current_dir(project)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
