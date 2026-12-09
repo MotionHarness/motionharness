@@ -166,6 +166,34 @@
     "./composition-snapshot": {
       "types": "./dist/composition/snapshot.d.ts",
       "import": "./dist/composition/snapshot.js"
+    },
+    "./frame-protocol": {
+      "types": "./dist/runtime/frame-protocol.d.ts",
+      "import": "./dist/runtime/frame-protocol.js"
+    },
+    "./composition-frame-entry": {
+      "types": "./dist/composition/frame-entry.d.ts",
+      "import": "./dist/composition/frame-entry.js"
+    },
+    "./composition-export-surface": {
+      "types": "./dist/composition/export-surface.d.ts",
+      "import": "./dist/composition/export-surface.js"
+    },
+    "./composition-capture-host": {
+      "types": "./dist/composition/capture-host.d.ts",
+      "import": "./dist/composition/capture-host.js"
+    },
+    "./standard-frame-entry": {
+      "types": "./dist/standard/frame-entry.d.ts",
+      "import": "./dist/standard/frame-entry.js"
+    },
+    "./standard-export-surface": {
+      "types": "./dist/standard/export-surface.d.ts",
+      "import": "./dist/standard/export-surface.js"
+    },
+    "./standard-capture-host": {
+      "types": "./dist/standard/capture-host.d.ts",
+      "import": "./dist/standard/capture-host.js"
     }
   },
   "files": [

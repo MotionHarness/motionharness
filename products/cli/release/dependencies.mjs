@@ -35,6 +35,8 @@ export async function installedPackage(name, from) {
 export async function dependencyGraph(cliRoot, { os = process.platform, cpu = process.arch } = {}) {
   const sourceManifest = JSON.parse(await readFile(join(cliRoot, 'package.json'), 'utf8'));
   const nodes = new Map(), byName = new Map(), omitted = [];
+  const allows = (values, current) => !values || !values.includes(`!${current}`) &&
+    (!values.some(value => !value.startsWith('!')) || values.includes(current) || values.includes('any'));
   const visit = async found => {
     if (nodes.has(found.root)) return nodes.get(found.root);
     const previous = byName.get(found.manifest.name);
@@ -50,8 +52,6 @@ export async function dependencyGraph(cliRoot, { os = process.platform, cpu = pr
       const child = await installedPackage(name, from);
       const required = name in dependencies && !(name in optionalDependencies) || name in peerDependencies && !peerDependenciesMeta[name]?.optional;
       if (!child) { if (required) throw new Error(`Required installed dependency missing: ${found.manifest.name} -> ${name}`); omitted.push({ owner: found.manifest.name, name }); continue; }
-      const allows = (values, current) => !values || !values.includes(`!${current}`) &&
-        (!values.some(value => !value.startsWith('!')) || values.includes(current) || values.includes('any'));
       if (!allows(child.manifest.os, os) || !allows(child.manifest.cpu, cpu)) {
         if (required) throw new Error(`Required dependency incompatible with release platform: ${name}`);
         omitted.push({ owner: found.manifest.name, name }); continue;
@@ -61,9 +61,17 @@ export async function dependencyGraph(cliRoot, { os = process.platform, cpu = pr
     return node;
   };
   const from = createRequire(join(cliRoot, 'package.json'));
-  for (const name of Object.keys(sourceManifest.dependencies).sort()) { const found = await installedPackage(name, from); if (!found) throw new Error(`CLI dependency missing: ${name}`); await visit(found); }
+  for (const name of Object.keys(sourceManifest.dependencies ?? {}).sort()) { const found = await installedPackage(name, from); if (!found) throw new Error(`CLI dependency missing: ${name}`); await visit(found); }
+  for (const name of Object.keys(sourceManifest.optionalDependencies ?? {}).sort()) {
+    const found = await installedPackage(name, from);
+    if (!found || !allows(found.manifest.os, os) || !allows(found.manifest.cpu, cpu)) {
+      omitted.push({ owner: sourceManifest.name, name });
+      continue;
+    }
+    await visit(found);
+  }
   for (const node of nodes.values()) if (node !== byName.get(node.manifest.name) &&
-    (node.edges.size || byName.get(node.manifest.name).edges.size || node.manifest.name in sourceManifest.dependencies)) {
+    (node.edges.size || byName.get(node.manifest.name).edges.size || node.manifest.name in (sourceManifest.dependencies ?? {}) || node.manifest.name in (sourceManifest.optionalDependencies ?? {}))) {
     throw new Error(`Distinct installed instances of ${node.manifest.name} require nested release placement`);
   }
   return { sourceManifest, nodes: [...nodes.values()], byName, omitted };

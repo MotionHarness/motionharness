@@ -1,0 +1,30 @@
+[package]
+name = "mh-project-store"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors = ["MotionHarness contributors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/MotionHarness/motionharness"
+description = "Shared MotionHarness project storage, locking, recovery, assets, and build artifact cache"
+
+[dependencies]
+mh-edit-kernel = { path = "../edit-kernel" }
+anyhow = "1"
+fs2 = "0.4"
+icu_collator = "2.3.1"
+icu_locale_core = "2.3"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_yaml = "0.9"
+sha2 = "0.10.9"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

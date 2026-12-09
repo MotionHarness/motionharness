@@ -49,7 +49,7 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
   const registryUrl = `http://127.0.0.1:${registry.address().port}/`;
   Object.assign(f.env, { npm_config_registry: registryUrl, NPM_CONFIG_REGISTRY: registryUrl, npm_config_prefix: prefix, NPM_CONFIG_PREFIX: prefix,
     npm_config_cache: join(f.root, 'npm-cache'), NPM_CONFIG_CACHE: join(f.root, 'npm-cache'), CI: 'true', MH_EXPORT_WORKERS: '1',
-    MH_NODE_EXEC_PATH: process.execPath, MH_CLI_BRIDGE: fileURLToPath(new URL('../node/build-tool.mjs', import.meta.url)),
+    MH_NODE_EXEC_PATH: process.execPath, MH_CLI_RUNTIME: fileURLToPath(new URL('../', import.meta.url)),
     MH_BRIDGE_DIR: join(f.root, 'bridge'), MH_SOFTWARE_UPDATE_DIR: join(f.root, 'updates') });
   const entryName = '@motionharness/cli', platformName = '@motionharness/cli-darwin-arm64';
   for (const [version, native] of [[oldVersion, binary], [newVersion, candidate]]) for (const name of [entryName, platformName]) {

@@ -719,7 +719,7 @@ fn standard_preview_path(path: &str) -> Option<(&str, &str)> {
     let (token, rest) = path.split_once('/')?;
     if token.is_empty() { return None; }
     let route = &path[token.len()..];
-    (rest.starts_with("preview/") || rest.starts_with("build/") || rest.starts_with("platform/")).then_some((token, route))
+    (rest.starts_with("preview/") || rest.starts_with("build/") || rest.starts_with("platform/") || rest.starts_with("prebuilt/")).then_some((token, route))
 }
 
 fn is_single_origin_preview_route(path: &str) -> bool {
@@ -882,6 +882,7 @@ mod browser_port_tests {
     fn preview_routes_do_not_expose_studio_or_daemon_controls() {
         assert_eq!(standard_preview_path("/s/token/preview/1"), Some(("token", "/preview/1")));
         assert_eq!(standard_preview_path("/s/token/build/1/frame.js"), Some(("token", "/build/1/frame.js")));
+        assert_eq!(standard_preview_path("/s/token/prebuilt/standard/preview.js"), Some(("token", "/prebuilt/standard/preview.js")));
         for path in ["/s/token/api/state", "/s/token/api/studio/report", "/s/token/", "/daemon/status", "/projects/demo/token", "/s//preview/1"] {
             assert!(standard_preview_path(path).is_none(), "{path}");
         }

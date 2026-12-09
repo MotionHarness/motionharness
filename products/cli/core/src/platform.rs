@@ -438,16 +438,6 @@ pub fn trash_directory(path: &Path) -> Result<()> {
     }
 }
 
-pub fn link_directory(source: &Path, target: &Path) -> Result<()> {
-    #[cfg(windows)]
-    if source.exists() {
-        junction::create(source, target)?;
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(source, target)?;
-    Ok(())
-}
-
 pub fn portable_path(path: &Path) -> Result<String> {
     Ok(path
         .to_str()

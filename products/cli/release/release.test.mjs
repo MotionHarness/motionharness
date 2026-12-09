@@ -47,11 +47,16 @@ test('npm packages sharing Node builtin names are included in the release', () =
   assert.equal(await readFile(join(stage, 'node_modules/buffer/index.js'), 'utf8'), 'exports.Buffer = class Buffer {};');
 }));
 
-test('native production graph excludes browser export but retains audio decoding', async () => {
+test('native production graph excludes browser export and retired Node build chain', async () => {
   const graph = await dependencyGraph(fileURLToPath(new URL('../', import.meta.url)));
   assert(!graph.byName.has('@motionharness/renderer'));
   assert(!graph.byName.has('@mediabunny/aac-encoder'));
-  assert(graph.byName.has('mediabunny'), 'native audio decoding still uses Mediabunny');
+  assert(!graph.byName.has('@motionharness/builder'));
+  assert(!graph.byName.has('vite'));
+  assert(!graph.byName.has('@motionharness/studio'));
+  assert(!graph.byName.has('@motionharness/ui'));
+  assert(graph.byName.has('typescript'), 'SDK symbol inspection retains TypeScript');
+  assert(graph.byName.has(`@typescript/typescript-${process.platform}-${process.arch}`), 'Pro typechecking bundles native TypeScript 7 for the target platform');
   const renderer = JSON.parse(await readFile(new URL('../../../packages/renderer/package.json', import.meta.url), 'utf8'));
   assert(renderer.dependencies['@mediabunny/aac-encoder'], 'the separate browser encoder remains buildable');
 });
@@ -131,15 +136,16 @@ test('published-file paths must be canonical relative paths before any copy begi
     await assert.rejects(stat(stage), { code: 'ENOENT' });
   }
 }));
-test('artifact audit accepts published SDK runtime but rejects loose scripts, old source roots and bundled Node', () => temporary(async root => {
-  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { '@motionharness/sdk': '1.0.0' } });
-  await json(root, 'node_modules/@motionharness/sdk/package.json', { name: '@motionharness/sdk', version: '1.0.0', exports: { '.': { types: './dist/index.d.ts' } } }); await file(root, 'node_modules/@motionharness/sdk/dist/index.d.ts', 'export interface Example {}');
-  await json(root, 'node_modules/@motionharness/sdk/package.json', { name: '@motionharness/sdk', version: '1.0.0', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } });
-  await file(root, 'node_modules/@motionharness/sdk/dist/index.js', 'export const defineComponent = value => value;');
-  await assert.rejects(auditRelease(root), /Missing release entry/, 'valid SDK runtime passed its export and payload checks');
-  await file(root, 'node_modules/@motionharness/sdk/loose.js', 'export const unsupported = 1;'); await assert.rejects(auditRelease(root), /SDK runtime must be published from dist/); await rm(join(root, 'node_modules/@motionharness/sdk/loose.js'));
+test('artifact audit rejects retired Node build chain, loose scripts, dev capture probe and bundled Node', () => temporary(async root => {
+  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { typescript: '5.9.3' } });
+  await json(root, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
+  await file(root, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};');
+  await assert.rejects(auditRelease(root), /Missing release entry/, 'valid release metadata passes before required asset checks');
+  await file(root, 'prebuilt/pro/capture.js', 'dev probe'); await assert.rejects(auditRelease(root), /Development capture probe/); await rm(join(root, 'prebuilt/pro/capture.js'));
+  await file(root, 'node_modules/@motionharness/builder/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/@motionharness'), { recursive: true });
+  await file(root, 'node_modules/vite/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/vite'), { recursive: true });
   await file(root, 'apps/old/src/index.js', 'old implementation'); await assert.rejects(auditRelease(root), /Unexpected release root/); await rm(join(root, 'apps'), { recursive: true });
-  for (const name of ['composition-cli.mjs', 'composition-server.mjs', 'composition-doctor.mjs', 'composition-build-worker.mjs']) {
+  for (const name of ['build-tool.mjs', 'hub-build.mjs', 'composition-cli.mjs', 'composition-server.mjs', 'composition-doctor.mjs', 'composition-build-worker.mjs']) {
     await file(root, `node/${name}`, 'legacy host');
     await assert.rejects(auditRelease(root), /Legacy or unexpected Node runtime payload/);
     await rm(join(root, 'node', name));
@@ -157,25 +163,61 @@ test('artifact audit accepts published SDK runtime but rejects loose scripts, ol
 }));
 
 test('resource audit allows upstream runner paths while rejecting our workspace and home paths', () => temporary(async root => {
-  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { '@motionharness/sdk': '1.0.0' } });
-  await json(root, 'node_modules/@motionharness/sdk/package.json', { name: '@motionharness/sdk', version: '1.0.0', exports: { '.': { types: './dist/index.d.ts' } } });
-  await file(root, 'node_modules/@motionharness/sdk/dist/index.d.ts', 'export interface Example {}');
-  for (const name of [...Array.from(runtimeFiles.values(), name => `node/${name}`), 'node_modules/@motionharness/studio/dist/studio/CompositionStudio.js', 'node_modules/@motionharness/ui/dist/styles.css', 'node_modules/@motionharness/ui/dist/components/dialog.js', 'skills/mh-author/SKILL.md', 'skills/mh-style/SKILL.md', 'skills/mh-author/pro/guide.md', 'skills/mh-author/pro/conversion.md', 'skills/mh-author/pro/assets/selected-title.tsx', 'skills/mh-author/standard/materials.md', 'skills/mh-author/standard/audio.md', 'skills/mh-author/standard/rendering.md', 'skills/mh-author/hub.md', ...['authoring', 'editing', 'materials', 'audio', 'rendering', 'time-remapping'].map(name => `skills/mh-author/pro/references/${name}.md`), 'LICENSE']) {
+  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { typescript: '5.9.3' } });
+  await json(root, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
+  await file(root, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};');
+  const required = [
+    ...Array.from(runtimeFiles.values(), name => `node/${name}`),
+    'native/libmh_scene_builder.dylib',
+    'prebuilt/manifest.json',
+    'prebuilt/studio-home/studio-home.js',
+    'prebuilt/studio-home/studio-home.css',
+    'prebuilt/shared/audio-tools.js',
+    'prebuilt/shared/image-tools.js',
+    'prebuilt/shared/browser-assets.mjs',
+    'prebuilt/standard/studio.js',
+    'prebuilt/standard/frame.js',
+    'prebuilt/standard/execution.js',
+    'prebuilt/standard/export.js',
+    'prebuilt/standard/preview.js',
+    'prebuilt/standard/view.js',
+    'prebuilt/pro/studio.js',
+    'prebuilt/pro/frame.js',
+    'prebuilt/pro/view.js',
+    'prebuilt/pro/view-frame.js',
+    'prebuilt/pro/execution.js',
+    'prebuilt/pro/export.js',
+    'prebuilt/hub/standard-scene.js',
+    'prebuilt/hub/standard-studio.js',
+    'prebuilt/hub/pro-scene.js',
+    'skills/mh-author/SKILL.md',
+    'skills/mh-style/SKILL.md',
+    'skills/mh-author/pro/guide.md',
+    'skills/mh-author/pro/conversion.md',
+    'skills/mh-author/pro/assets/selected-title.tsx',
+    'skills/mh-author/standard/materials.md',
+    'skills/mh-author/standard/audio.md',
+    'skills/mh-author/standard/rendering.md',
+    'skills/mh-author/hub.md',
+    ...['authoring', 'editing', 'materials', 'audio', 'rendering', 'time-remapping'].map(name => `skills/mh-author/pro/references/${name}.md`),
+    'LICENSE',
+  ];
+  for (const name of required) {
     await file(root, name, 'valid resource');
   }
   const home = '/Users/runner/', workspace = `${home}work/mh/mh`;
-  const vendor = 'node_modules/@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node';
-  const upstreamBytes = Buffer.from(`upstream native library ${home}work/rolldown/rolldown`);
+  const vendor = 'node_modules/typescript/lib/upstream.txt';
+  const upstreamBytes = Buffer.from(`upstream library ${home}work/ts/ts`);
   await file(root, vendor, upstreamBytes);
   const options = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [home] };
   const audit = await auditRelease(root, options);
   assert(audit.files.some(file => file.path === vendor));
-  assert.deepEqual(await readFile(join(root, vendor)), upstreamBytes, 'vendor binary bytes remain unchanged');
+  assert.deepEqual(await readFile(join(root, vendor)), upstreamBytes, 'vendor bytes remain unchanged');
   await assert.rejects(auditRelease(root, { forbiddenPaths: [home] }), /Build directory leaked/, 'global forbidden paths stay strict');
   await file(root, vendor, workspace);
   await assert.rejects(auditRelease(root, options), /Build directory leaked/, 'our workspace is rejected even in a vendor file');
   await file(root, vendor, upstreamBytes);
-  for (const owned of ['node_modules/@motionharness/sdk/dist/index.d.ts', `node/${runtimeFiles.values().next().value}`, 'LICENSE']) {
+  for (const owned of ['prebuilt/manifest.json', `node/${runtimeFiles.values().next().value}`, 'LICENSE']) {
     await file(root, owned, home);
     await assert.rejects(auditRelease(root, options), /Build directory leaked/, owned);
     await file(root, owned, 'valid resource');

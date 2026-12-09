@@ -122,13 +122,17 @@ impl Session {
 
     async fn prepare_platform(&self, project: &Path, snapshot: &Snapshot) -> Result<()> {
         let config = snapshot.config()?;
-        let mut platform = if domain::project::project_type(&config)? == "standard" { json!({"imports":{}}) } else { build::compile(
-            &self.runtime,
-            "platform",
-            json!({"projectRoot":project,"directory":self.scratch.path().join("platform")}),
-            &self.cancel,
-        )
-        .await? };
+        let mut platform = if domain::project::project_type(&config)? == "standard" {
+            json!({"imports":{}})
+        } else {
+            build::compile_platform(
+                &self.runtime,
+                project,
+                &self.scratch.path().join("platform"),
+                &self.cancel,
+            )
+            .await?
+        };
         for path in platform["imports"]
             .as_object_mut()
             .context("Invalid platform import map")?
@@ -198,7 +202,16 @@ impl Session {
             .collect::<Vec<_>>();
         *phase = "compiling";
         building.phase(phase);
-        let build=build::compile(&self.runtime,if project_type == "standard" { "standard" } else { "composition" },json!({"projectRoot":source.path(),"config":config,"entry":config["entry"],"directory":directory,"externalRuntime":external,"captureProbe":self.capture_probe.load(Ordering::SeqCst)}),&self.cancel).await?;
+        let build = build::compile_session_scene(
+            &self.runtime,
+            project_type,
+            source.path(),
+            &directory,
+            &external,
+            self.capture_probe.load(Ordering::SeqCst),
+            &self.cancel,
+        )
+        .await?;
         self.builds
             .write()
             .await

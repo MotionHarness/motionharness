@@ -3,11 +3,12 @@ import { parseBuildOptions } from './build-options.mjs';
 import { runtimeFiles } from './runtime-files.mjs';
 import { releasePlatform } from './platform.mjs';
 import { writeTar } from './tar.mjs';
+import { buildPrebuiltShells } from '../scripts/build-prebuilt-shells.mjs';
 import { cp, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { dependencyGraph, copyDependencyGraph, pruneLucideReact, sha256 } from './dependencies.mjs';
+import { dependencyGraph, copyDependencyGraph, sha256 } from './dependencies.mjs';
 import { auditRelease, auditReleaseFile, auditBinary } from './audit.mjs';
 import { baseRustEnvironment, normalizeRustSourceMtimes } from './rust-env.mjs';
 import { command, cleanEnvironment } from './process.mjs';
@@ -57,6 +58,7 @@ try {
   const { cargoTarget, rustEnv: baseRustEnv } = baseRustEnvironment(workspace, cliRoot, env);
 
   const coreBuildPromise = command(cargo, ['build', '--release', '--locked', '-p', 'mh-cli-core', ...(!authEnabled ? ['--no-default-features'] : []), '--target', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env: baseRustEnv, timeoutMs: 1800000 });
+  const sceneBuilderBuildPromise = command(cargo, ['build', '--release', '--locked', '--target', platform.target, '--manifest-path', join(workspace, 'packages/scene-builder/Cargo.toml')], { cwd: workspace, env: baseRustEnv, timeoutMs: 1800000 });
 
   const graph = await dependencyGraph(cliRoot, { os: platform.os, cpu: platform.cpu });
   const inventory = await copyDependencyGraph(graph, stage);
@@ -81,17 +83,19 @@ try {
   }
 
   await mkdir(join(stage, 'node'));
-  const { default: ts } = await import('typescript');
   await Promise.all([...runtimeFiles.entries()].map(async ([source, destination]) => {
     await mkdir(dirname(join(stage, 'node', destination)), { recursive: true });
-    if (/\.tsx?$/.test(source)) {
-      const content = await readFile(join(cliRoot, 'node', source), 'utf8');
-      const compiled = ts.transpileModule(content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-      await writeFile(join(stage, 'node', destination), compiled);
-    } else await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
+    await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
   }));
 
-  await pruneLucideReact(stage);
+  const prebuilt = await buildPrebuiltShells({ outDir: join(stage, 'prebuilt'), release: true });
+  await sceneBuilderBuildPromise;
+  await mkdir(join(stage, 'native'), { recursive: true });
+  const sceneBuilderPath = join(cargoTarget, platform.target, 'release', platform.sceneBuilderLibrary);
+  await cp(sceneBuilderPath, join(stage, 'native', platform.sceneBuilderLibrary));
+  if (process.env.MH_TYPECHECKER_ROOT) {
+    await cp(resolve(process.env.MH_TYPECHECKER_ROOT), join(stage, 'native/ts7'), { recursive: true });
+  }
 
   const telemetryEndpoint = process.env.MH_TELEMETRY_ENDPOINT ?? '';
   const releaseChannel = candidate ? 'development' : 'stable';
@@ -123,20 +127,22 @@ try {
       return await command(cargo, base, { cwd: workspace, env, capture: true });
     }
   };
-  const [cargoMetadataResult, wasmMetadataResult] = await Promise.all([
+  const [cargoMetadataResult, wasmMetadataResult, sceneBuilderMetadataResult] = await Promise.all([
     readCargoMetadata(platform.target, join(cliRoot, 'Cargo.toml')),
     readCargoMetadata('wasm32-unknown-unknown', join(workspace, 'packages/edit-kernel/Cargo.toml')),
+    readCargoMetadata(platform.target, join(workspace, 'packages/scene-builder/Cargo.toml')),
   ]);
   const cargoMetadata = JSON.parse(cargoMetadataResult.stdout);
   const wasmMetadata = JSON.parse(wasmMetadataResult.stdout);
+  const sceneBuilderMetadata = JSON.parse(sceneBuilderMetadataResult.stdout);
   await mkdir(join(stage, 'licenses'), { recursive: true });
-  const rust = await collectRustCrateNotices([...cargoMetadata.packages, ...wasmMetadata.packages], join(stage, 'licenses/rust'));
+  const rust = await collectRustCrateNotices([...cargoMetadata.packages, ...wasmMetadata.packages, ...sceneBuilderMetadata.packages], join(stage, 'licenses/rust'));
   await writeFile(join(stage, 'licenses/dependencies.json'), JSON.stringify({ javascript: inventory, rust, omittedOptionalOrPeer: graph.omitted }, null, 2) + '\n');
 
   const forbiddenPaths = [workspace, homedir() + '/'];
   const resourceAuditOptions = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [homedir() + '/'], requireMedia: bundleMedia };
   const audit = await auditRelease(stage, resourceAuditOptions);
-  const release = { format: 'mh-cli-resources', formatVersion: 1, authEnabled, mediaBundled: bundleMedia, mediaPackageVersion: sourceLock.packageVersion, platform: { os: platform.os, cpu: platform.cpu }, cliVersion: manifest.version, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, nodeBundled: false, sdkRuntime: audit.sdkRuntime, dependencies: audit.dependencies, files: audit.files };
+  const release = { format: 'mh-cli-resources', formatVersion: 1, authEnabled, mediaBundled: bundleMedia, mediaPackageVersion: sourceLock.packageVersion, platform: { os: platform.os, cpu: platform.cpu }, cliVersion: manifest.version, nodeRequirement: manifest.engines.node, pnpm: pnpmVersion, nodeBundled: false, builder: 'rust-rolldown', prebuiltShellsDigest: prebuilt.digest, sceneBuilderLibrary: `native/${platform.sceneBuilderLibrary}`, dependencies: audit.dependencies, files: audit.files };
   const releaseManifestPath = join(stage, 'release-manifest.json');
   await writeFile(releaseManifestPath, JSON.stringify(release, null, 2) + '\n');
   const manifestEntry = await auditReleaseFile(

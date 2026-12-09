@@ -438,8 +438,12 @@ impl Session {
             let width = domain::number(&request["width"])?;
             let height = domain::number(&request["height"])?;
             let settings = self.exports.lock().await.job(id)?.snapshot["document"]["settings"].clone();
-            let raster_scale = (2.0 * (width / domain::number(&settings["width"])? )
-                .max(height / domain::number(&settings["height"])?)).clamp(1.0, 4.0);
+            let raster_scale = mh_frame_runtime::raster_scale(
+                width,
+                height,
+                domain::number(&settings["width"])?,
+                domain::number(&settings["height"])?,
+            );
             let count = self.exports.lock().await.read(id)?["plan"]["frameCount"].as_u64().unwrap_or(1);
             let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
             pacing = self.export_frame_pacing().await?;

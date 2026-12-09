@@ -47,12 +47,7 @@ pub fn locate(deadline: Instant) -> Result<Location> {
         let _ = LOCATION.set(location.clone());
         Ok(location)
     } else {
-        let bridge = development_bridge()?;
-        let root = bridge
-            .parent()
-            .and_then(Path::parent)
-            .context("Cannot locate development resources")?
-            .to_owned();
+        let root = development_root()?;
         Ok(Location {
             source: "development",
             root,
@@ -62,24 +57,37 @@ pub fn locate(deadline: Instant) -> Result<Location> {
     }
 }
 
-pub fn bridge(deadline: Instant) -> Result<PathBuf> {
-    crate::check_cancel(deadline)?;
-    if crate::build_info::is_embedded() {
-        Ok(locate(deadline)?.root.join("node/build-tool.mjs"))
-    } else {
-        development_bridge()
+fn development_root() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("MH_CLI_RUNTIME") {
+        let root = std::fs::canonicalize(path).context("Invalid MH_CLI_RUNTIME host installation")?;
+        if root.join("prebuilt/manifest.json").is_file() {
+            return Ok(root);
+        }
+        bail!("Invalid MH_CLI_RUNTIME host installation: missing prebuilt/manifest.json");
     }
-}
-
-fn development_bridge() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("MH_CLI_BRIDGE") {
-        return std::fs::canonicalize(path).context("Invalid MH_CLI_BRIDGE host installation");
+        let target = std::fs::canonicalize(path).context("Invalid MH_CLI_BRIDGE host installation")?;
+        if target.is_dir() && target.join("prebuilt/manifest.json").is_file() {
+            return Ok(target);
+        }
+        if let Some(root) = target.parent().and_then(Path::parent) {
+            if root.join("prebuilt/manifest.json").is_file() {
+                return Ok(root.to_owned());
+            }
+        }
+        bail!("Invalid MH_CLI_BRIDGE host installation");
     }
     let root = crate::build_info::get()
         .dev_cli_root
-        .context("The development CLI is missing its transient build tool")?;
-    let path = PathBuf::from(root).join("node/build-tool.mjs");
-    std::fs::canonicalize(path).context("The development CLI is missing its transient build tool")
+        .context("The development CLI is missing its prebuilt runtime shells")?;
+    let root = std::fs::canonicalize(root).context("The development CLI is missing its prebuilt runtime shells")?;
+    if !root.join("prebuilt/manifest.json").is_file() {
+        bail!(
+            "The development CLI is missing prebuilt/manifest.json at {}; run pnpm --filter @motionharness/cli run build:shells",
+            root.display()
+        );
+    }
+    Ok(root)
 }
 
 pub(crate) fn configured_cache_base(override_path: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {
@@ -499,11 +507,11 @@ mod tests {
     }
     fn fixture(bytes: &[u8]) -> (Vec<u8>, Vec<u8>, String) {
         let payload = archive(&[
-            ("node/build-tool.mjs", b'0', bytes, 0o644),
+            ("prebuilt/manifest.json", b'0', bytes, 0o644),
             ("native/tools/tool", b'0', b"executable", 0o755),
         ]);
         let index = serde_json::to_vec(&json!({"files":[
-            {"path":"node/build-tool.mjs","size":bytes.len(),"mode":0o644,"sha256":format!("{:x}",Sha256::digest(bytes))},
+            {"path":"prebuilt/manifest.json","size":bytes.len(),"mode":0o644,"sha256":format!("{:x}",Sha256::digest(bytes))},
             {"path":"native/tools/tool","size":10,"mode":0o755,"sha256":format!("{:x}",Sha256::digest(b"executable"))}
         ]})).unwrap();
         let hash = format!("{:x}", Sha256::digest(&payload));
@@ -515,7 +523,7 @@ mod tests {
         let (payload, index, hash) = fixture(b"original");
         let root = materialize(base.path(), &payload, &index, &hash, deadline())?;
         #[cfg(unix)]
-        let inode = fs::metadata(root.join("node/build-tool.mjs"))?.ino();
+        let inode = fs::metadata(root.join("prebuilt/manifest.json"))?.ino();
         #[cfg(unix)]
         assert_eq!(
             fs::metadata(root.join("native/tools/tool"))?.mode() & 0o777,
@@ -526,11 +534,11 @@ mod tests {
             materialize(base.path(), &payload, &index, &hash, deadline())?
         );
         #[cfg(unix)]
-        assert_eq!(inode, fs::metadata(root.join("node/build-tool.mjs"))?.ino());
+        assert_eq!(inode, fs::metadata(root.join("prebuilt/manifest.json"))?.ino());
         let (payload, index, hash) = fixture(b"updated");
         let next = materialize(base.path(), &payload, &index, &hash, deadline())?;
         assert_ne!(root, next);
-        assert_eq!(fs::read(root.join("node/build-tool.mjs"))?, b"original");
+        assert_eq!(fs::read(root.join("prebuilt/manifest.json"))?, b"original");
         Ok(())
     }
     #[test]
@@ -567,7 +575,7 @@ mod tests {
             let base = private_tempdir()?;
             let (payload, index, hash) = fixture(b"original");
             let root = materialize(base.path(), &payload, &index, &hash, deadline())?;
-            let file = root.join("node/build-tool.mjs");
+            let file = root.join("prebuilt/manifest.json");
             match mutation {
                 "bytes" => fs::write(&file, b"modified").context("Mutate cached bytes")?,
                 "missing" => fs::remove_file(&file).context("Remove cached file")?,
@@ -594,7 +602,7 @@ mod tests {
                 fs::rename(&root, &retained)?;
                 assert_eq!(materialize(base.path(), &payload, &index, &hash, deadline())?, root);
                 assert_eq!(fs::read(file)?, b"original");
-                assert_eq!(fs::read(retained.join("node/build-tool.mjs"))?, b"modified");
+                assert_eq!(fs::read(retained.join("prebuilt/manifest.json"))?, b"modified");
             }
         }
         Ok(())
@@ -610,25 +618,25 @@ mod tests {
         let error = validate_cached(&root, &files, Instant::now()).unwrap_err();
         assert!(error.to_string().starts_with("Runtime cache verification timed out"), "{error:#}");
         assert!(error.to_string().ends_with("Retry the command."), "{error:#}");
-        assert_eq!(fs::read(root.join("node/build-tool.mjs"))?, b"original");
+        assert_eq!(fs::read(root.join("prebuilt/manifest.json"))?, b"original");
         validate_cached(&root, &files, deadline())?;
         Ok(())
     }
     #[test]
     fn rejects_invalid_archive_entries_without_publishing() -> Result<()> {
         let (_, index, _) = fixture(b"original");
-        let valid = ("node/build-tool.mjs", b'0', b"original".as_slice(), 0o644);
+        let valid = ("prebuilt/manifest.json", b'0', b"original".as_slice(), 0o644);
         for entries in [
             vec![("../escape", b'0', b"".as_slice(), 0o644)],
             vec![("/absolute", b'0', b"".as_slice(), 0o644)],
-            vec![("node/../escape", b'0', b"".as_slice(), 0o644)],
-            vec![("node//bridge.mjs", b'0', b"original".as_slice(), 0o644)],
-            vec![("node/build-tool.mjs", b'2', b"".as_slice(), 0o644)],
-            vec![("node/build-tool.mjs", b'1', b"".as_slice(), 0o644)],
-            vec![("node/build-tool.mjs", b'6', b"".as_slice(), 0o644)],
-            vec![("node/build-tool.mjs", b'x', b"".as_slice(), 0o644)],
+            vec![("prebuilt/../escape", b'0', b"".as_slice(), 0o644)],
+            vec![("prebuilt//manifest.json", b'0', b"original".as_slice(), 0o644)],
+            vec![("prebuilt/manifest.json", b'2', b"".as_slice(), 0o644)],
+            vec![("prebuilt/manifest.json", b'1', b"".as_slice(), 0o644)],
+            vec![("prebuilt/manifest.json", b'6', b"".as_slice(), 0o644)],
+            vec![("prebuilt/manifest.json", b'x', b"".as_slice(), 0o644)],
             vec![valid, valid],
-            vec![("node/build-tool.mjs", b'0', b"wrong".as_slice(), 0o644)],
+            vec![("prebuilt/manifest.json", b'0', b"wrong".as_slice(), 0o644)],
             vec![valid],
         ] {
             let base = private_tempdir()?;

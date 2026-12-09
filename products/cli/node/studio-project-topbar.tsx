@@ -22,6 +22,14 @@ function communityWebsiteUrl(configUrl: string): string {
   }
 }
 
+function readCommunityConfigUrl(): string {
+  const fromMeta = typeof document !== 'undefined'
+    ? document.querySelector<HTMLMetaElement>('meta[name="mh-community-config-url"]')?.content
+    : undefined;
+  if (typeof fromMeta === 'string' && fromMeta.trim()) return fromMeta.trim();
+  return typeof __MH_COMMUNITY_CONFIG_URL__ === 'string' ? __MH_COMMUNITY_CONFIG_URL__.trim() : '';
+}
+
 export function StudioProjectTopbar({ busy, templates = true, publishProject, cloudReview }: {
   busy: boolean;
   templates?: boolean;
@@ -30,7 +38,7 @@ export function StudioProjectTopbar({ busy, templates = true, publishProject, cl
 }) {
   const en = useSyncExternalStore(subscribeLocale, getLocale, getLocale) === 'en';
   const home = templates && hubEnabled() ? localHome() : undefined;
-  const communityConfigUrl = typeof __MH_COMMUNITY_CONFIG_URL__ === 'string' ? __MH_COMMUNITY_CONFIG_URL__.trim() : '';
+  const communityConfigUrl = readCommunityConfigUrl();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const label = en ? 'Join beta community' : '加入内测群';

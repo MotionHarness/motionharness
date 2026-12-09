@@ -4,7 +4,6 @@ use std::time::Instant;
 pub(super) struct Home {
     token: String,
     page_seen: std::sync::Mutex<Option<Instant>>,
-    assets: OnceCell<tempfile::TempDir>,
     pub(super) recent_preview_capture: Mutex<()>,
     pub(super) tutorial: Mutex<Option<Arc<Session>>>,
     #[cfg(feature = "auth")]
@@ -23,7 +22,6 @@ impl Home {
                 uuid::Uuid::new_v4().simple()
             ),
             page_seen: std::sync::Mutex::new(None),
-            assets: OnceCell::new(),
             recent_preview_capture: Mutex::new(()),
             tutorial: Mutex::new(None),
             #[cfg(feature = "auth")]
@@ -232,8 +230,17 @@ impl Manager {
         let method = request.method().clone();
         if method == "GET" && route == "/" {
             let mount = self.home.mount();
+            let community_url = build::community_config_url();
+            let community_meta = if community_url.trim().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    r#"<meta name="mh-community-config-url" content="{}">"#,
+                    build::escape_html_attr(community_url.trim())
+                )
+            };
             let html = format!(
-                r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mh-home-api" content="{mount}/api"><meta name="mh-version" content="{}"><link rel="stylesheet" href="{mount}/studio-home.css"><title>MotionHarness Studio</title></head><body><div id="root"></div><script type="module" src="{mount}/studio-home.js"></script></body></html>"#,
+                r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="mh-home-api" content="{mount}/api"><meta name="mh-version" content="{}">{community_meta}<link rel="stylesheet" href="{mount}/studio-home.css"><title>MotionHarness Studio</title></head><body><div id="root"></div><script type="module" src="{mount}/studio-home.js"></script></body></html>"#,
                 crate::build_info::cli_version()
             );
             let mut response = content("text/html", html.into_bytes());
@@ -251,24 +258,11 @@ impl Manager {
         if method == "GET"
             && (matches!(route, "/studio-home.js" | "/studio-home.css") || home_chunk)
         {
-            let assets = self
-                .home
-                .assets
-                .get_or_try_init(|| async {
-                    let path = tempfile::Builder::new()
-                        .prefix("studio-home-")
-                        .tempdir_in(super::super::daemon::directory()?)?;
-                    build::compile(
-                        &self.runtime,
-                        "home",
-                        json!({"directory":path.path()}),
-                        &self.cancel,
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(path)
-                })
-                .await?;
-            return serve_file(assets.path(), route.trim_start_matches('/')).await;
+            return serve_file(
+                &self.runtime.join("prebuilt/studio-home"),
+                route.trim_start_matches('/'),
+            )
+            .await;
         }
         #[cfg(feature = "auth")]
         if method == "GET" {

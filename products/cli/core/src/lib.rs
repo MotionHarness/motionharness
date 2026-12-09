@@ -42,9 +42,6 @@ fn check_cancel(deadline: Instant) -> Result<()> {
     }
     Ok(())
 }
-fn bridge_path(deadline: Instant) -> Result<std::path::PathBuf> {
-    runtime_resources::bridge(deadline)
-}
 fn run_cli() -> Result<()> {
     let raw: Vec<_> = std::env::args_os().collect();
     cli::run(&raw)

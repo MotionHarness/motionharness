@@ -70,11 +70,11 @@ mod tests {
         let args = node_script_arguments(
             OsStr::new(r"C:\Program Files\nodejs\node.exe"),
             vec![
-                OsString::from(r"\\?\C:\work\build-tool.mjs"),
+                OsString::from(r"\\?\C:\work\sdk-reference.mjs"),
                 OsString::from(r"\\?\C:\keep-later-args"),
             ],
         );
-        assert_eq!(args[0], OsString::from(r"C:\work\build-tool.mjs"));
+        assert_eq!(args[0], OsString::from(r"C:\work\sdk-reference.mjs"));
         assert_eq!(args[1], OsString::from(r"\\?\C:\keep-later-args"));
         assert_eq!(
             strip_verbatim(r"\\?\UNC\server\share\tool.mjs").as_deref(),

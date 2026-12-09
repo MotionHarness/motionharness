@@ -14,6 +14,8 @@ auth = []
 
 [dependencies]
 mh-edit-kernel = { path = "../../../packages/edit-kernel" }
+mh-project-store = { path = "../../../packages/project-store" }
+mh-frame-runtime = { path = "../../../packages/frame-runtime" }
 anyhow = "1"
 cap-std = "3"
 clap = { version = "4", features = ["derive"] }

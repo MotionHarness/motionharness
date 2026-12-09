@@ -98,7 +98,7 @@ impl Manager {
         self.open_with_options(directory, false, false, false).await
     }
     pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool, announce: bool) -> Result<Value> {
-        if capture_probe && !self.runtime.join("tests/fixtures/composition-capture.tsx").is_file() {
+        if capture_probe && !self.runtime.join("prebuilt/pro/capture.js").is_file() {
             bail!("Capture probe requires a development runtime");
         }
         let root = fs::canonicalize(directory)
@@ -657,7 +657,16 @@ impl Session {
             let studio_base = self.studio_base.lock().unwrap().as_ref().map(|base| super::project_entries::entry_path(&self.root, base.rsplit('/').next().unwrap_or(""), state.and_then(|state| state["document"]["title"].as_str()))).unwrap_or_else(|| self.base.clone());
             format!("<meta name=\"mh-api\" content=\"{}/api\"><meta name=\"mh-project-entry\" content=\"{studio_base}\">", self.base)
         };
-        let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\">{host}{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,serde_json::to_string(&*platform)?);
+        let community_url = build::community_config_url();
+        let community_meta = if community_url.trim().is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<meta name=\"mh-community-config-url\" content=\"{}\">",
+                build::escape_html_attr(community_url.trim())
+            )
+        };
+        let mut body=format!("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"mh-version\" content=\"{version}\"><meta name=\"mh-base\" content=\"{}\">{community_meta}{host}{metas}<title>{title}</title><script type=\"importmap\">{}</script>",self.base,serde_json::to_string(&*platform)?);
         if entry == Some("studio") {
             let light = user_preferences::read()["theme"] == "light";
             let (scheme, surround) = if light { ("light", "#e6e7e9") } else { ("dark", "#121315") };
@@ -666,11 +675,18 @@ impl Session {
         if let Some(state) = state.filter(|state| !(view || state["schema"]["projectType"] == "standard" && matches!(entry, Some("studio" | "export")))) {
             if let Some(entry_name) = entry {
                 for path in state["hostStyles"][entry_name].as_array().into_iter().flatten() {
+                    let path = path.as_str().unwrap_or("");
+                    let href = if path.starts_with("prebuilt/") {
+                        format!("{}/{path}", self.base)
+                    } else {
+                        format!(
+                            "{}/build/{}/{path}",
+                            self.base,
+                            state["generation"].as_str().unwrap_or("")
+                        )
+                    };
                     body.push_str(&format!(
-                        "<link data-mh-host-style=\"{entry_name}\" rel=\"stylesheet\" href=\"{}/build/{}/{}\">",
-                        self.base,
-                        state["generation"].as_str().unwrap_or(""),
-                        path.as_str().unwrap_or("")
+                        "<link data-mh-host-style=\"{entry_name}\" rel=\"stylesheet\" href=\"{href}\">"
                     ));
                 }
             }
@@ -847,17 +863,13 @@ impl Session {
             if path == "/api/browser-assets" {
                 return Ok(content(
                     "text/javascript",
-                    tokio::fs::read(self.runtime.join("node/browser-assets.mjs")).await?,
+                    tokio::fs::read(self.runtime.join("prebuilt/shared/browser-assets.mjs")).await?,
                 ));
             }
             if path == "/api/image-tools" {
                 return Ok(content(
                     "text/javascript",
-                    tokio::fs::read(
-                        self.runtime
-                            .join("node_modules/@motionharness/core/dist/composition/image-original.js"),
-                    )
-                    .await?,
+                    tokio::fs::read(self.runtime.join("prebuilt/shared/image-tools.js")).await?,
                 ));
             }
             if path == "/discover" {
@@ -869,7 +881,16 @@ impl Session {
             if let Some(generation) = path.strip_prefix("/preview/frame/") {
                 return self.preview_frame_page(generation, false).await;
             }
+            if let Some(path) = path.strip_prefix("/prebuilt/") {
+                return serve_file(&self.runtime.join("prebuilt"), path).await;
+            }
             if let Some(path) = path.strip_prefix("/platform/") {
+                if path == "audio-tools.js" {
+                    return Ok(content(
+                        "text/javascript",
+                        tokio::fs::read(self.runtime.join("prebuilt/shared/audio-tools.js")).await?,
+                    ));
+                }
                 return serve_file(&self.scratch.path().join("platform"), path).await;
             }
             if let Some(path) = path.strip_prefix("/build/") {
@@ -1584,8 +1605,13 @@ async fn serve_file(directory: &Path, path: &str) -> Result<Response> {
         bail!("Invalid resource path");
     }
     let mime = match file.extension().and_then(|ext| ext.to_str()) {
-        Some("js") => "text/javascript",
+        Some("js" | "mjs") => "text/javascript",
         Some("css") => "text/css",
+        Some("json") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     };
     Ok(content(mime, tokio::fs::read(file).await?))
