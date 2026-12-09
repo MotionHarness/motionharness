@@ -1,6 +1,6 @@
 use crate::managed_tools::{
-    auto_download_enabled, default_cache_base, env_override, provision_archive, ArchiveFormat,
-    ArchiveSpec, Checksum,
+    auto_download_enabled, default_cache_base, download_base_urls, env_override, provision_archive,
+    ArchiveFormat, ArchiveSpec, Checksum,
 };
 use anyhow::{bail, Context, Result};
 use std::{
@@ -11,7 +11,9 @@ use std::{
 
 pub const PNPM_VERSION: &str = "12.28.0";
 
-const DEFAULT_BASE_URL: &str = "https://github.com/pnpm/pnpm/releases/download/v12.28.0";
+const DEFAULT_CDN_BASE_URL: &str =
+    "https://downloads.motionharness.top/motionharness/tools/pnpm/v12.28.0";
+const UPSTREAM_BASE_URL: &str = "https://github.com/pnpm/pnpm/releases/download/v12.28.0";
 
 #[derive(Clone, Copy, Debug)]
 struct PnpmRelease {
@@ -129,6 +131,22 @@ fn provision_with_release(
     Ok(dir.join(release.binary))
 }
 
+fn provision_from_sources(
+    cache_base: &Path,
+    release: PnpmRelease,
+    base_urls: &[String],
+    deadline: Instant,
+) -> Result<PathBuf> {
+    let mut last_error = None;
+    for base_url in base_urls {
+        match provision_with_release(cache_base, release, base_url, deadline) {
+            Ok(path) => return Ok(path),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| anyhow::anyhow!("No pnpm download sources configured")))
+}
+
 pub fn resolve_cached(cache_base: &Path) -> Option<PathBuf> {
     let release = current_release()?;
     let entry_name = format!("pnpm-{PNPM_VERSION}-{}", release.platform);
@@ -156,10 +174,13 @@ pub fn resolve(cache_base_override: Option<&Path>, allow_download: bool) -> Resu
                 });
             }
             if allow_download && auto_download_enabled("MH_PNPM_AUTO_DOWNLOAD") {
-                let base_url = std::env::var("MH_PNPM_DOWNLOAD_BASE_URL")
-                    .unwrap_or_else(|_| DEFAULT_BASE_URL.to_owned());
+                let base_urls = download_base_urls(
+                    "MH_PNPM_DOWNLOAD_BASE_URL",
+                    &[DEFAULT_CDN_BASE_URL, UPSTREAM_BASE_URL],
+                );
                 let deadline = Instant::now() + Duration::from_secs(240);
-                if let Ok(path) = provision_with_release(&cache_base, release, &base_url, deadline) {
+                if let Ok(path) = provision_from_sources(&cache_base, release, &base_urls, deadline)
+                {
                     return Ok(ResolvedPnpm {
                         path: path.into_os_string(),
                         source: "managed",
@@ -227,7 +248,8 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(30);
         #[cfg(unix)]
         {
-            let path = provision_with_release(cache.path(), release, &base_url, deadline)?;
+            let sources = vec!["http://127.0.0.1:1".to_owned(), base_url];
+            let path = provision_from_sources(cache.path(), release, &sources, deadline)?;
             let _ = server.join();
             assert!(is_usable_binary(&path));
             let path2 =
