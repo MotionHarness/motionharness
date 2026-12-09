@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs,
+    io::ErrorKind,
     net::Ipv4Addr,
     path::{Path, PathBuf},
     process::Stdio,
@@ -168,21 +169,74 @@ fn iter_mp4_boxes(slice: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
     Ok(out)
 }
 
-fn mp4_video_dimensions(moov_body: &[u8]) -> Option<(u32, u32)> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Mp4VideoProbe {
+    width: u32,
+    height: u32,
+    frames: usize,
+    duration_seconds: f64,
+}
+
+fn mp4_mdhd_duration_seconds(body: &[u8]) -> Option<f64> {
+    let version = *body.first()?;
+    let (timescale, duration) = match version {
+        0 => {
+            if body.len() < 20 {
+                return None;
+            }
+            (
+                u32::from_be_bytes(body[12..16].try_into().unwrap()),
+                u64::from(u32::from_be_bytes(body[16..20].try_into().unwrap())),
+            )
+        }
+        1 => {
+            if body.len() < 32 {
+                return None;
+            }
+            (
+                u32::from_be_bytes(body[20..24].try_into().unwrap()),
+                u64::from_be_bytes(body[24..32].try_into().unwrap()),
+            )
+        }
+        _ => return None,
+    };
+    if timescale == 0 {
+        return None;
+    }
+    let seconds = (duration as f64) / f64::from(timescale);
+    (seconds.is_finite() && seconds > 0.0).then_some(seconds)
+}
+
+fn mp4_video_probe(moov_body: &[u8]) -> Option<Mp4VideoProbe> {
     let tracks = iter_mp4_boxes(moov_body).ok()?;
+    let mut found: Option<Mp4VideoProbe> = None;
     for (kind, body) in tracks {
         if &kind != b"trak" {
             continue;
         }
         let mdia = iter_mp4_boxes(body).ok()?.into_iter().find(|(k, _)| k == b"mdia")?.1;
         let mdia_children = iter_mp4_boxes(mdia).ok()?;
-        let is_video = mdia_children.iter().any(|(k, b)| k == b"hdlr" && b.len() >= 12 && &b[8..12] == b"vide");
-        if !is_video {
+        let handler = mdia_children
+            .iter()
+            .find(|(k, b)| k == b"hdlr" && b.len() >= 12)
+            .map(|(_, b)| &b[8..12]);
+        if handler == Some(b"soun".as_slice()) {
+            return None;
+        }
+        if handler != Some(b"vide".as_slice()) {
             continue;
         }
+        if found.is_some() {
+            return None;
+        }
+        let duration_seconds = mdia_children
+            .iter()
+            .find(|(k, _)| k == b"mdhd")
+            .and_then(|(_, b)| mp4_mdhd_duration_seconds(b))?;
         let minf = mdia_children.into_iter().find(|(k, _)| k == b"minf")?.1;
         let stbl = iter_mp4_boxes(minf).ok()?.into_iter().find(|(k, _)| k == b"stbl")?.1;
-        let stsd = iter_mp4_boxes(stbl).ok()?.into_iter().find(|(k, _)| k == b"stsd")?.1;
+        let stbl_children = iter_mp4_boxes(stbl).ok()?;
+        let stsd = stbl_children.iter().find(|(k, _)| k == b"stsd")?.1;
         if stsd.len() < 8 {
             return None;
         }
@@ -193,12 +247,24 @@ fn mp4_video_dimensions(moov_body: &[u8]) -> Option<(u32, u32)> {
         }
         let width = u32::from(u16::from_be_bytes(entry[24..26].try_into().unwrap()));
         let height = u32::from(u16::from_be_bytes(entry[26..28].try_into().unwrap()));
-        return Some((width, height));
+        let frames = stbl_children
+            .iter()
+            .find(|(k, b)| (k == b"stsz" || k == b"stz2") && b.len() >= 12)
+            .map(|(_, b)| u32::from_be_bytes(b[8..12].try_into().unwrap()) as usize)?;
+        if width == 0 || height == 0 || frames == 0 {
+            return None;
+        }
+        found = Some(Mp4VideoProbe {
+            width,
+            height,
+            frames,
+            duration_seconds,
+        });
     }
-    None
+    found
 }
 
-fn verify_mp4_header(bytes: &[u8]) -> Result<Option<(u32, u32)>> {
+fn verify_mp4_header(bytes: &[u8]) -> Result<Option<Mp4VideoProbe>> {
     ensure!(
         bytes.len() >= 24 && (bytes.len() as u64) <= PREVIEW_MAX_BYTES,
         "Generated preview video size ({} bytes) is out of bounds",
@@ -221,10 +287,58 @@ fn verify_mp4_header(bytes: &[u8]) -> Result<Option<(u32, u32)>> {
         matches!((moov_index, mdat_index), (Some(moov), Some(mdat)) if moov < mdat),
         "Generated preview video is missing faststart moov box"
     );
-    Ok(moov_body.and_then(mp4_video_dimensions))
+    Ok(moov_body.and_then(mp4_video_probe))
 }
 
-pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoReceipt> {
+fn probe_matches_plan(probe: Mp4VideoProbe, planned: &PreviewVideoPlan) -> bool {
+    probe.width == planned.width
+        && probe.height == planned.height
+        && probe.frames == planned.frame_count
+        && (probe.duration_seconds - planned.duration_seconds).abs() <= 0.1
+}
+
+fn render_preview_video(
+    artifacts: &Path,
+    manifest: &Value,
+    manifest_bytes: &[u8],
+    build_id: &str,
+) -> Result<PreviewVideoReceipt> {
+    eprintln!(
+        "{}",
+        json!({"status": "rendering_preview_video", "buildId": build_id})
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime
+        .block_on(async {
+            let cancel = CancellationToken::new();
+            let work = render_async(artifacts, manifest, manifest_bytes, &cancel);
+            tokio::pin!(work);
+            tokio::select! {
+                biased;
+                signal = crate::platform::termination() => {
+                    signal?;
+                    cancel.cancel();
+                    let _ = work.await;
+                    bail!("Preview video rendering cancelled");
+                }
+                result = &mut work => result,
+            }
+        })
+        .map_err(|error| {
+            hub::failure(
+                "preview_video_failed",
+                &format!("Failed to generate the template card preview video: {error:#}"),
+                0,
+            )
+        })
+}
+
+fn ensure_preview_video_with<F>(artifacts: &Path, render: F) -> Result<PreviewVideoReceipt>
+where
+    F: FnOnce(&Path, &Value, &[u8], &str) -> Result<PreviewVideoReceipt>,
+{
     let manifest_path = artifacts.join("manifest.json");
     let manifest_bytes = fs::read(&manifest_path)
         .with_context(|| format!("Read runtime manifest {}", manifest_path.display()))?;
@@ -248,70 +362,50 @@ pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoRecei
     let receipt_path = cache_receipt_path(artifacts);
 
     if video_path.is_file() {
-        if let Ok(raw) = files::json(&receipt_path) {
-            if let Ok(cached) = serde_json::from_value::<PreviewVideoReceipt>(raw) {
-                if receipt_matches_plan(&cached, &source_sha256, &build_id, &planned) {
-                    if let Ok((bytes, sha256)) = hub::file_digest(&video_path) {
-                        if bytes == cached.bytes && sha256 == cached.sha256 {
-                            return Ok(cached);
+        match fs::read(&receipt_path) {
+            Ok(raw_bytes) => {
+                if let Ok(cached) = serde_json::from_slice::<PreviewVideoReceipt>(&raw_bytes) {
+                    if receipt_matches_plan(&cached, &source_sha256, &build_id, &planned) {
+                        if let Ok((bytes, sha256)) = hub::file_digest(&video_path) {
+                            if bytes == cached.bytes && sha256 == cached.sha256 {
+                                return Ok(cached);
+                            }
                         }
                     }
                 }
             }
-        }
-        if let Ok(bytes) = fs::read(&video_path) {
-            if let Ok(Some((actual_w, actual_h))) = verify_mp4_header(&bytes) {
-                if actual_w == planned.width && actual_h == planned.height {
-                    let receipt = PreviewVideoReceipt {
-                        spec_version: PREVIEW_SPEC_VERSION,
-                        source_sha256,
-                        build_id,
-                        bytes: bytes.len() as u64,
-                        sha256: files::hash(&bytes),
-                        width: planned.width,
-                        height: planned.height,
-                        frames: planned.frame_count,
-                        duration_seconds: planned.duration_seconds,
-                    };
-                    let _ = files::atomic_json(&receipt_path, &receipt);
-                    return Ok(receipt);
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if let Ok(bytes) = fs::read(&video_path) {
+                    if let Ok(Some(probe)) = verify_mp4_header(&bytes) {
+                        if probe_matches_plan(probe, &planned) {
+                            let receipt = PreviewVideoReceipt {
+                                spec_version: PREVIEW_SPEC_VERSION,
+                                source_sha256,
+                                build_id,
+                                bytes: bytes.len() as u64,
+                                sha256: files::hash(&bytes),
+                                width: planned.width,
+                                height: planned.height,
+                                frames: planned.frame_count,
+                                duration_seconds: planned.duration_seconds,
+                            };
+                            let _ = files::atomic_json(&receipt_path, &receipt);
+                            return Ok(receipt);
+                        }
+                    }
                 }
             }
+            Err(_) => {}
         }
     }
 
-    eprintln!(
-        "{}",
-        json!({"status": "rendering_preview_video", "buildId": build_id})
-    );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let receipt = runtime
-        .block_on(async {
-            let cancel = CancellationToken::new();
-            let work = render_async(artifacts, &manifest, &manifest_bytes, &cancel);
-            tokio::pin!(work);
-            tokio::select! {
-                biased;
-                signal = crate::platform::termination() => {
-                    signal?;
-                    cancel.cancel();
-                    let _ = work.await;
-                    bail!("Preview video rendering cancelled");
-                }
-                result = &mut work => result,
-            }
-        })
-        .map_err(|error| {
-            hub::failure(
-                "preview_video_failed",
-                &format!("Failed to generate the template card preview video: {error:#}"),
-                0,
-            )
-        })?;
+    let receipt = render(artifacts, &manifest, &manifest_bytes, &build_id)?;
     let _ = files::atomic_json(&receipt_path, &receipt);
     Ok(receipt)
+}
+
+pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoReceipt> {
+    ensure_preview_video_with(artifacts, render_preview_video)
 }
 
 fn browser_port_allowed(port: u16) -> bool {
@@ -920,8 +1014,7 @@ mod tests {
         assert!(receipt_matches_plan(&matching, "src", "build", &planned));
     }
 
-    #[test]
-    fn verify_mp4_header_requires_faststart_and_parses_video_dimensions() {
+    fn synthetic_mp4(width: u16, height: u16, frames: u32, duration_ms: u32, moov_first: bool, include_audio: bool) -> Vec<u8> {
         fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
             let mut out = Vec::with_capacity(8 + body.len());
             out.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());
@@ -929,26 +1022,165 @@ mod tests {
             out.extend_from_slice(body);
             out
         }
+        let mut mdhd = vec![0u8; 20];
+        mdhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mdhd[16..20].copy_from_slice(&duration_ms.to_be_bytes());
         let mut hdlr = vec![0u8; 16];
         hdlr[8..12].copy_from_slice(b"vide");
         let mut entry = vec![0u8; 78];
-        entry[24..26].copy_from_slice(&1280u16.to_be_bytes());
-        entry[26..28].copy_from_slice(&720u16.to_be_bytes());
+        entry[24..26].copy_from_slice(&width.to_be_bytes());
+        entry[26..28].copy_from_slice(&height.to_be_bytes());
         let mut stsd = vec![0u8; 8];
         stsd[4..8].copy_from_slice(&1u32.to_be_bytes());
         stsd.extend_from_slice(&mp4_box(b"avc1", &entry));
-        let stbl = mp4_box(b"stbl", &mp4_box(b"stsd", &stsd));
+        let mut stsz = vec![0u8; 12];
+        stsz[8..12].copy_from_slice(&frames.to_be_bytes());
+        let stbl = mp4_box(b"stbl", &[mp4_box(b"stsd", &stsd), mp4_box(b"stsz", &stsz)].concat());
         let minf = mp4_box(b"minf", &stbl);
-        let mdia = mp4_box(b"mdia", &[mp4_box(b"hdlr", &hdlr), minf].concat());
-        let trak = mp4_box(b"trak", &mdia);
+        let mdia = mp4_box(b"mdia", &[mp4_box(b"mdhd", &mdhd), mp4_box(b"hdlr", &hdlr), minf].concat());
+        let mut moov_children = vec![mp4_box(b"trak", &mdia)];
+        if include_audio {
+            let mut soun = vec![0u8; 16];
+            soun[8..12].copy_from_slice(b"soun");
+            moov_children.push(mp4_box(b"trak", &mp4_box(b"mdia", &mp4_box(b"hdlr", &soun))));
+        }
         let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isomavc1");
-        let moov = mp4_box(b"moov", &trak);
+        let moov = mp4_box(b"moov", &moov_children.concat());
         let mdat = mp4_box(b"mdat", b"01234567");
+        if moov_first {
+            [ftyp, moov, mdat].concat()
+        } else {
+            [ftyp, mdat, moov].concat()
+        }
+    }
+
+    #[test]
+    fn verify_mp4_header_requires_faststart_and_parses_video_probe() {
+        let valid = synthetic_mp4(1280, 720, 120, 5000, true, false);
         assert_eq!(
-            verify_mp4_header(&[ftyp.clone(), moov.clone(), mdat.clone()].concat()).unwrap(),
-            Some((1280, 720))
+            verify_mp4_header(&valid).unwrap(),
+            Some(Mp4VideoProbe {
+                width: 1280,
+                height: 720,
+                frames: 120,
+                duration_seconds: 5.0,
+            })
         );
-        assert!(verify_mp4_header(&[ftyp, mdat, moov].concat()).is_err());
+        let with_audio = synthetic_mp4(1280, 720, 120, 5000, true, true);
+        assert_eq!(verify_mp4_header(&with_audio).unwrap(), None);
+        assert!(verify_mp4_header(&synthetic_mp4(1280, 720, 120, 5000, false, false)).is_err());
         assert!(verify_mp4_header(b"not-an-mp4").is_err());
+    }
+
+    #[test]
+    fn ensure_preview_video_rejects_stale_receipt_even_with_matching_dimensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let artifacts = dir.path().join("runtime");
+        fs::create_dir_all(&artifacts).unwrap();
+        let new_source = "a".repeat(64);
+        let new_build = "b".repeat(64);
+        let manifest = json!({
+            "sourceSha256": new_source,
+            "buildId": new_build,
+            "settings": {"width": 640, "height": 360, "duration": 5.0}
+        });
+        fs::write(artifacts.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let old_clip = synthetic_mp4(640, 360, 24, 1000, true, false);
+        fs::write(artifacts.join(PREVIEW_VIDEO_FILE), &old_clip).unwrap();
+        let old_receipt = json!({
+            "sourceSha256": "1".repeat(64),
+            "buildId": "previous-build",
+            "bytes": old_clip.len(),
+            "sha256": files::hash(&old_clip),
+            "width": 640,
+            "height": 360,
+            "frames": 24,
+            "durationSeconds": 1.0
+        });
+        let receipt_path = cache_receipt_path(&artifacts);
+        fs::write(&receipt_path, serde_json::to_vec(&old_receipt).unwrap()).unwrap();
+
+        let err = ensure_preview_video(&artifacts).unwrap_err();
+        assert!(format!("{err:#}").contains("preview_video_failed"));
+        assert_eq!(fs::read(artifacts.join(PREVIEW_VIDEO_FILE)).unwrap(), old_clip);
+        let persisted: Value = files::json(&receipt_path).unwrap();
+        assert_eq!(persisted["buildId"], "previous-build");
+
+        let mut render_calls = 0usize;
+        let fresh_clip = synthetic_mp4(640, 360, 120, 5000, true, false);
+        let fresh_sha = files::hash(&fresh_clip);
+        let refreshed = ensure_preview_video_with(&artifacts, |art, _, _, bid| {
+            render_calls += 1;
+            fs::write(art.join(PREVIEW_VIDEO_FILE), &fresh_clip).unwrap();
+            Ok(PreviewVideoReceipt {
+                spec_version: PREVIEW_SPEC_VERSION,
+                source_sha256: new_source.clone(),
+                build_id: bid.to_owned(),
+                bytes: fresh_clip.len() as u64,
+                sha256: fresh_sha.clone(),
+                width: 640,
+                height: 360,
+                frames: 120,
+                duration_seconds: 5.0,
+            })
+        })
+        .unwrap();
+        assert_eq!(render_calls, 1);
+        assert_eq!(refreshed.spec_version, PREVIEW_SPEC_VERSION);
+        assert_eq!(refreshed.build_id, new_build);
+        assert_eq!(refreshed.frames, 120);
+        assert_eq!(refreshed.sha256, fresh_sha);
+
+        let reused = ensure_preview_video(&artifacts).unwrap();
+        assert_eq!(reused.sha256, fresh_sha);
+        assert_eq!(reused.frames, 120);
+    }
+
+    #[test]
+    fn ensure_preview_video_checks_spec_mismatch_and_receiptless_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let artifacts = dir.path().join("runtime");
+        fs::create_dir_all(&artifacts).unwrap();
+        let source_sha = "c".repeat(64);
+        let build_id = "d".repeat(64);
+        let manifest = json!({
+            "sourceSha256": source_sha,
+            "buildId": build_id,
+            "settings": {"width": 640, "height": 360, "duration": 5.0}
+        });
+        fs::write(artifacts.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let same_shape_clip = synthetic_mp4(640, 360, 120, 5000, true, false);
+        fs::write(artifacts.join(PREVIEW_VIDEO_FILE), &same_shape_clip).unwrap();
+        let receipt_path = cache_receipt_path(&artifacts);
+        let legacy_receipt = json!({
+            "sourceSha256": source_sha,
+            "buildId": build_id,
+            "bytes": same_shape_clip.len(),
+            "sha256": files::hash(&same_shape_clip),
+            "width": 640,
+            "height": 360,
+            "frames": 120,
+            "durationSeconds": 5.0
+        });
+        fs::write(&receipt_path, serde_json::to_vec(&legacy_receipt).unwrap()).unwrap();
+        assert!(ensure_preview_video(&artifacts).is_err());
+
+        fs::write(&receipt_path, b"{not valid json").unwrap();
+        assert!(ensure_preview_video(&artifacts).is_err());
+
+        fs::remove_file(&receipt_path).unwrap();
+        let short_clip = synthetic_mp4(640, 360, 24, 1000, true, false);
+        fs::write(artifacts.join(PREVIEW_VIDEO_FILE), &short_clip).unwrap();
+        assert!(ensure_preview_video(&artifacts).is_err());
+
+        fs::write(artifacts.join(PREVIEW_VIDEO_FILE), &same_shape_clip).unwrap();
+        let adopted = ensure_preview_video(&artifacts).unwrap();
+        assert_eq!(adopted.spec_version, PREVIEW_SPEC_VERSION);
+        assert_eq!(adopted.width, 640);
+        assert_eq!(adopted.height, 360);
+        assert_eq!(adopted.frames, 120);
+        assert_eq!(adopted.sha256, files::hash(&same_shape_clip));
     }
 }
