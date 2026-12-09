@@ -155,18 +155,18 @@ reference and derived `screenshotFile` path (`marked-frame-<time>s.jpg`), the
 frame the user saw with a ring at a point or a colored rounded rectangle around a
 selected region. Region anchors use top-left `x/y` and positive `width/height` in
 composition pixels; the request concerns pixels inside that rectangle. Read the
-screenshot instead of previewing that time. It is hidden in Studio and does not
-count toward the user's attachment numbers or six-file limit. User-added files
-remain in `attachments`, with local paths in `attachmentFiles`. Without image input, locate the target from the time, canvas
+screenshot instead of previewing that time. Studio keeps it separate from the
+six numbered user attachments. User-added files remain in `attachments`, with
+local paths in `attachmentFiles`. Without image input, locate the target from the time, canvas
 position and notes in the source, and ask the user if it stays ambiguous. After
 verifying the whole request, complete with its listed ID and `requestVersion`:
 `mh marker complete --json '{"completions":[{"id":"title-request","requestVersion":3}]}'`.
-Follow the saved rule. Omit `summary` when the marker will be removed, which is
-the Studio default. Add a brief `summary` only when it is useful and the marker
-will stay. With `markerAgentDecides` enabled, keep ordinary `onResolve=delete`
-notes unless all requirements are verified and no review note is needed; then
-use `decision: "delete"` without a summary. If the request changed, reread before
-confirming. A receipt with `userMarkers.pendingCount: 0` needs no confirming list.
+Follow the saved rule. Add a brief, useful `summary` when the marker will stay
+or `recordMarkerHistory` is enabled for the project. With `markerAgentDecides`
+enabled, keep ordinary `onResolve=delete` notes unless all requirements are verified
+and the active marker is no longer needed; then use `decision: "delete"`.
+If the request changed, reread before confirming. A receipt with
+`userMarkers.pendingCount: 0` needs no confirming list.
 
 Leave unfinished work pending. Only write a progress comment if you have to
 stop before finishing and have a useful new update, such as a missing asset or

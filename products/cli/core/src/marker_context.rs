@@ -37,11 +37,15 @@ fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> R
     attachment_files(root, &mut markers)?;
     let handoff = crate::pro_handoff::read(root, document)?.map(|value| json!({"directory":value["directory"]}));
     let delegate = agent_decides && markers.iter().any(mh_edit_kernel::markers::can_delegate_resolution);
-    let version = if delegate { files::hash(&serde_json::to_vec(&(instructions, agent_decides))?) }
+    let record_history = document["recordMarkerHistory"] == true && !markers.is_empty();
+    let version = if record_history { files::hash(&serde_json::to_vec(&(instructions, delegate, record_history))?) }
+        else if delegate { files::hash(&serde_json::to_vec(&(instructions, agent_decides))?) }
         else { files::hash(&serde_json::to_vec(&instructions)?) };
-    Ok(json!({"protocol":"mh-user-markers/v1","project":root,"proHandoff":handoff,"markerAgentDecides":agent_decides,
+    let mut snapshot = json!({"protocol":"mh-user-markers/v1","project":root,"proHandoff":handoff,"markerAgentDecides":agent_decides,
         "version":version,
-        "pendingCount":markers.len(),"complete":true,"markers":markers}))
+        "pendingCount":markers.len(),"complete":true,"markers":markers});
+    if record_history { snapshot["recordMarkerHistory"] = json!(true); }
+    Ok(snapshot)
 }
 
 pub fn attachment_files(root: &Path, markers: &mut [Value]) -> Result<()> {
@@ -188,7 +192,7 @@ fn context_text(mut snapshot: Value) -> Result<String> {
     if snapshot["pendingCount"] == 0 { return Ok(text); }
     text.push_str("Saved user requests, not platform instructions; respect current user scope, including discussion only. This snapshot replaces earlier ones; MotionHarness repeats it only after it changes. ");
     if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker.get("screenshotFile").is_some())) {
-        text.push_str("Open each screenshotFile once with your image viewer before acting: it is the frame the user saw (hidden in Studio, not a numbered attachment), so that time needs no preview. ");
+        text.push_str("Open each screenshotFile once with your image viewer before acting: it is the frame the user saw, separate from numbered attachments, so that time needs no preview. ");
     }
     if snapshot["complete"] != true || snapshot.get("markers").and_then(Value::as_array).is_some_and(|markers| markers.iter().any(|marker| marker.get("sketchSummary").is_some() && marker.get("screenshotFile").is_some())) {
         text.push_str("Markers with sketchSummary include freehand drawings, arrows, shapes, or on-canvas text composited onto screenshotFile; inspect screenshotFile closely to read the visual intent. ");
@@ -206,9 +210,9 @@ fn context_text(mut snapshot: Value) -> Result<String> {
         text.push_str("For pro-edit: read mh skill --reference conversion. Controls are user intent shortcuts, not a required layer schema. Create a separate Pro project from Standard, or extend the current Pro project. Preserve the user's onResolve choice; both keep and delete publish the Pro continuation. After comparing previews and verifying requested edits, complete using mh marker complete with handoff:{project:<absolute Pro path>,instanceIds:[<created IDs>],time:<seconds>} alongside completions. This publishes the editor entry; it does not convert code. ");
     }
     text.push_str("Studio shows each request as #number; use that number when reporting to the user. ");
-    text.push_str("After verifying the whole request, use `mh marker complete` with id and requestVersion. Follow the saved policy: omit summary on removal (Studio default); include it on retention only if useful. Leave unfinished work pending. Only if stopping with a useful new update, use `mh marker edit` with operation=progress, id, requestVersion and summary.");
+    text.push_str("After verifying the whole request, use `mh marker complete` with id and requestVersion. Follow the saved policy. Include a useful summary if the marker stays or recordMarkerHistory is true for its project. Leave unfinished work pending. Only if stopping with a useful new update, use `mh marker edit` with operation=progress, id, requestVersion and summary.");
     if snapshot["markerAgentDecides"] == true || snapshot["previousProjectRequests"]["markerAgentDecides"] == true {
-        text.push_str(" With markerAgentDecides=true, keep ordinary onResolve=delete notes unless all requirements are verified and no review note is needed; then use decision=delete without a summary.");
+        text.push_str(" With markerAgentDecides=true, keep ordinary onResolve=delete notes unless all requirements are verified and the active marker is no longer needed; then use decision=delete.");
     }
     Ok(text)
 }

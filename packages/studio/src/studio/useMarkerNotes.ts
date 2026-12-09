@@ -1,19 +1,19 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {TimeMarker} from '@motionharness/sdk';
-import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
+import type {ListedTimeMarker,MarkerHistoryDocument} from '@motionharness/core/composition-markers';
 import type {PendingAnchor} from '../components/agent/AgentInput.js';
 import type {MarkerAttachmentDraft,MarkerFrameCapture} from './marker-attachments.js';
 import {loadMarkerAttachments} from './marker-frame-loader.js';
 import {markerAnchorFrom} from './canvas-marker-picker.js';
 
-type State={buildId:string;sourceCurrent?:boolean;document:{revision:number;timeMarkers?:Record<string,unknown>}};
+type State={buildId:string;sourceCurrent?:boolean;document:MarkerHistoryDocument&{revision:number;timeMarkers?:Record<string,unknown>}};
 type NoteMarker=Extract<TimeMarker,{timeSpace:'project'}>;
 export type PendingMarkerSave={phase:'saving'|'error';error?:string;retry():void};
 type Entry={marker:ListedTimeMarker&NoteMarker;status:PendingMarkerSave;run():Promise<void>;work?:Promise<void>};
 type Prepared={key:string;controller:AbortController;work:Promise<MarkerAttachmentDraft|undefined>;claimed:boolean};
 
 function pictureKey(state:State){
- const {revision,timeMarkers,markerTypes,markerSequence,...picture}=state.document as State['document']&{markerTypes?:unknown;markerSequence?:unknown};
+ const {revision,timeMarkers,markerTypes,markerSequence,recordMarkerHistory,markerHistory,...picture}=state.document as State['document']&{markerTypes?:unknown;markerSequence?:unknown};
  return JSON.stringify([state.buildId,picture]);
 }
 

@@ -605,7 +605,7 @@ pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Val
         },"required":["completions"],"additionalProperties":false});
         if !standard { schema["properties"]["handoff"] = result["requestSchema"]["properties"]["handoff"].clone(); }
         result["cli"] = json!(crate::cli::syntax_for("marker complete"));
-        result["description"] = json!("Complete verified marker requests with id and requestVersion. Follow the saved keep/delete rule. Omit summary when the marker will be removed. When markerAgentDecides is true, keep ordinary onResolve=delete markers unless all requirements are verified and no review note is needed; then use decision=delete.");
+        result["description"] = json!("Complete verified marker requests with id and requestVersion. Follow the saved keep/delete rule. Include a useful summary if the marker stays or recordMarkerHistory is true. When markerAgentDecides is true, keep ordinary onResolve=delete markers unless all requirements are verified and the active marker is no longer needed; then use decision=delete.");
     }
     if id == "batch" { schema = schema["properties"]["operations"].clone(); }
     if id == "settings" { schema = schema["properties"]["settings"].clone(); }

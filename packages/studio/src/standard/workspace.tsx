@@ -329,6 +329,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       inspector={null} settings={settingsPanel} history={history}
       notes={!markersOn?undefined:<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
         locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
+        historyDocument={features.agent?state.document:undefined} seekHistoryTime={time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}}
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
       notesBadge={pendingNotes||undefined} dockRequest={dialogs.dockRequest} dockEditing={Boolean(dialogs.expanded)}
       canvas={()=> <div style={{width:'100%',height:'100%'}} onContextMenu={event=>{event.preventDefault();if(locked||event.currentTarget.closest('[data-pro-workflow]'))return;actions.playback({type:'pause'});setCanvasMenu({x:event.clientX,y:event.clientY});}}><Slot node={nodes.area} className="standard-monitor-slot"/></div>}

@@ -5,6 +5,19 @@ import type {StandardState} from '../standard/viewport.js';
 export type {TimeMarker,MarkerUpdate,MarkerTarget,MarkerCompletion,MarkerAnchor,MarkerSketch,MarkerSketchItem,MarkerSketchPoint} from '@motionharness/sdk';
 export * from './marker-sketch.js';
 export type ListedTimeMarker=TimeMarker&{stale:boolean;occurrences:ProjectTimeInterval[];projectionError?:string;targetStatus?:'valid'|'missing';targetInfo?:MarkerContext;targetError?:string};
+export type MarkerHistoryEntry=Pick<TimeMarker,'label'|'notes'|'kind'|'anchor'|'sketch'|'attachments'|'screenshot'>&{
+ markerId:string;
+ requestVersion:number;
+ number:number;
+ color:string;
+ completedAt:number;
+ summary?:string;
+ position?:ProjectTimeInterval;
+ targetName?:string;
+ instanceId?:string;
+ canvasSize?:{width:number;height:number};
+};
+export type MarkerHistoryDocument={recordMarkerHistory?:boolean;markerHistory?:Record<string,MarkerHistoryEntry>};
 export type CompositionMarkerData={markers:ListedTimeMarker[];types:Record<string,string>};
 export function listStandardMarkerData(document:StandardState['document'],schema:StandardState['schema']):CompositionMarkerData{
  return kernelCall<CompositionMarkerData>({operation:'markers',document,schema,request:{}});

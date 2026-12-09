@@ -224,7 +224,7 @@ impl History {
         }
         self.epoch += 1;
         let confirmation = confirmation && !studio
-            && patches.iter().all(|patch| matches!(patch.path[0].as_str(), "timeMarkers" | "markerTypes" | "version"));
+            && patches.iter().all(|patch| matches!(patch.path[0].as_str(), "timeMarkers" | "markerTypes" | "markerSequence" | "markerHistory" | "version"));
         if studio || confirmation {
             let mut seen = HashSet::new();
             let mut parameters = Vec::new();
@@ -300,6 +300,8 @@ impl History {
             });
             let label = if confirmation {
                 "Agent 确认 AI 标记"
+            } else if patches.iter().all(|patch| patch.path[0] == "recordMarkerHistory") {
+                "修改标记历史设置"
             } else if curves_only {
                 "调整关键帧曲线"
             } else if patches.iter().any(|patch| patch.path[0] == "title") {

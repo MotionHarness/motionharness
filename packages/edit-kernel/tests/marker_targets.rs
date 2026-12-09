@@ -14,6 +14,46 @@ fn edit(document: &Value, schema: &Value, input: Value) -> Value {
 }
 
 #[test]
+fn marker_history_tracks_completed_versions_and_undoes_with_confirmation() {
+    let (schema, document) = fixture();
+    let enabled = edit(&document, &schema, json!({"operation":"history-settings","enabled":true}));
+    let request = edit(&enabled, &schema, json!({"operation":"upsert","markers":[
+        {"id":"note","timeSpace":"none","label":"First draft","onResolve":"keep"},
+        {"id":"discarded","timeSpace":"none","label":"Cancelled request","onResolve":"delete"}
+    ]}));
+    let cancelled = edit(&request, &schema, json!({"operation":"remove","ids":["discarded"]}));
+    assert!(cancelled.get("markerHistory").is_none());
+
+    let first = json!({"id":"note","requestVersion":request["timeMarkers"]["note"]["requestVersion"],"summary":"First result"});
+    let confirm = |item: &Value| json!({"operation":"complete","completions":[item]});
+    let completed = edit(&cancelled, &schema, confirm(&first));
+    let entries = completed["markerHistory"].as_object().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.values().next().unwrap()["summary"], "First result");
+    assert_eq!(edit(&completed, &schema, confirm(&first))["markerHistory"], completed["markerHistory"]);
+
+    let mut undo = mh_edit_kernel::undo::History::default();
+    undo.record_marker_completion(&cancelled, &completed, &schema).unwrap();
+    let undone = undo.prepare("undo", &completed, &schema).unwrap();
+    assert!(undone.document.get("markerHistory").is_none());
+    assert_eq!(undone.document["timeMarkers"], cancelled["timeMarkers"]);
+    let restored = undone.document.clone();
+    undo.commit(undone).unwrap();
+    assert_eq!(undo.prepare("redo", &restored, &schema).unwrap().document["markerHistory"], completed["markerHistory"]);
+
+    let reopened = edit(&completed, &schema, json!({"operation":"upsert","markers":[{"id":"note","label":"Second draft"}]}));
+    let mut stale = confirm(&first);
+    stale["expectedRevision"] = reopened["revision"].clone();
+    assert!(commands::apply(&reopened, &schema, "markers", &stale).is_err());
+    let second = json!({"id":"note","requestVersion":reopened["timeMarkers"]["note"]["requestVersion"],"summary":"Second result"});
+    let completed_again = edit(&reopened, &schema, confirm(&second));
+    let entries = completed_again["markerHistory"].as_object().unwrap();
+    let labels: Vec<_> = entries.values().map(|entry| entry["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["First draft", "Second draft"]);
+    assert!(markers::pending(&completed_again).unwrap().is_empty());
+}
+
+#[test]
 fn unpositioned_requests_keep_one_versioned_progress_note_without_completing() {
     let standard = json!({"version":3,"projectType":"standard","runtimeVersion":1,"entry":"src/scene.js","width":640,"height":360,"duration":4,"fps":30});
     for (schema, document) in [fixture(), (standard.clone(), mh_edit_kernel::standard::create(&standard).unwrap())] {

@@ -3436,8 +3436,13 @@
               "remove",
               "replace",
               "complete",
-              "progress"
+              "progress",
+              "history-settings"
             ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Record completed AI markers in this project's history. This setting requires operation=history-settings."
           },
           "ids": {
             "type": "array",
@@ -3786,6 +3791,18 @@
           "operation"
         ],
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "history-settings"
+                }
+              }
+            },
+            "then": {
+              "required": ["enabled"]
+            }
+          },
           {
             "if": {
               "properties": {

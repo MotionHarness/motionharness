@@ -348,7 +348,93 @@ fn annotations(
     }
     Ok((markers, types))
 }
+
+fn validate_files(marker: &Value) -> Result<()> {
+    if let Some(reference) = marker.get("screenshot") {
+        if !values::asset(reference) || reference["kind"] != "image" { bail!("Marker screenshot requires a stored image reference"); }
+    }
+    if let Some(attachments) = marker.get("attachments") {
+        let attachments = attachments.as_array().context("Marker attachments must be an array of file references")?;
+        if attachments.len() > MAX_ATTACHMENTS { bail!("A marker supports at most {MAX_ATTACHMENTS} attachments"); }
+        for reference in attachments {
+            if !values::original(reference) { bail!("Marker attachments require stored file references"); }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn file_usages(document: &Value) -> impl Iterator<Item = Value> + '_ {
+    let active = document["timeMarkers"].as_object().into_iter().flat_map(|markers| markers.values());
+    let history = document["markerHistory"].as_object().into_iter().flat_map(|entries| entries.values());
+    active.map(|marker| (&marker["id"], marker))
+        .chain(history.map(|entry| (&entry["markerId"], entry)))
+        .flat_map(|(id, entry)| entry.get("screenshot").into_iter()
+            .chain(entry["attachments"].as_array().into_iter().flatten())
+            .map(move |reference| json!({"kind":"marker","markerId":id,"reference":reference})))
+}
+
+fn validate_history(document: &Value) -> Result<()> {
+    if document.get("recordMarkerHistory").is_some_and(|value| !value.is_boolean()) {
+        bail!("Marker history setting must be a boolean");
+    }
+    if let Some(history) = document.get("markerHistory") {
+        for (id, entry) in object(history)? {
+            if !crate::identity(&json!(id)) || !crate::identity(&entry["markerId"]) {
+                bail!("Invalid marker history identity");
+            }
+            sequence_value(&entry["requestVersion"])?;
+            if sequence_value(&entry["completedAt"])? > 8_640_000_000_000_000 { bail!("Invalid marker completion time"); }
+            marker_number(&entry["number"])?;
+            color(string(&entry["color"])?)?;
+            string(&entry["label"])?;
+            for field in ["notes", "summary", "kind", "targetName", "instanceId"] {
+                if let Some(value) = entry.get(field) { string(value)?; }
+            }
+            if let Some(position) = entry.get("position") {
+                if number(&position["end"])? < number(&position["start"])?
+                    || !position["startInclusive"].is_boolean() || !position["endInclusive"].is_boolean() {
+                    bail!("Invalid marker history position");
+                }
+            }
+            if let Some(anchor) = entry.get("anchor") { validate_anchor(anchor)?; }
+            if let Some(sketch) = entry.get("sketch") { validate_sketch(sketch)?; }
+            if (entry.get("anchor").is_some() || entry.get("sketch").is_some())
+                && (number(&entry["canvasSize"]["width"])? <= 0.0 || number(&entry["canvasSize"]["height"])? <= 0.0) {
+                bail!("Invalid marker history canvas size");
+            }
+            validate_files(entry)?;
+        }
+    }
+    Ok(())
+}
+
+fn history_entry(document: &Value, schema: &Value, marker: &Value, types: &serde_json::Map<String, Value>, completion: &Value, completed_at: u64) -> Value {
+    let mut entry = json!({"markerId":marker["id"],"number":marker["number"],"label":marker["label"],
+        "color":marker["color"],"requestVersion":completion["requestVersion"],"completedAt":completed_at});
+    for key in ["notes", "attachments", "screenshot", "anchor", "sketch"] {
+        if let Some(value) = marker.get(key) { entry[key] = value.clone(); }
+    }
+    if let Some(summary) = completion.get("summary") { entry["summary"] = summary.clone(); }
+    if let Some(kind) = marker["color"].as_str().and_then(|color| types.get(color)) { entry["kind"] = kind.clone(); }
+    if let Some(position) = project(document, schema, marker).ok().and_then(|ranges| ranges.into_iter().next()) {
+        entry["position"] = json!({"start":position.start,"end":position.end,
+            "startInclusive":!position.start_open,"endInclusive":!position.end_open});
+    }
+    if let Some(name) = marker.get("target").and_then(|target| target_context(document, schema, target).ok())
+        .and_then(|context| context.get("name").cloned()).or_else(|| marker["context"].get("name").cloned()) {
+        entry["targetName"] = name;
+    }
+    if let Some(id) = marker["target"]["instanceId"].as_str().or_else(|| marker["source"]["instanceId"].as_str()) {
+        entry["instanceId"] = json!(id);
+    }
+    if entry.get("anchor").is_some() || entry.get("sketch").is_some() {
+        entry["canvasSize"] = json!({"width":document["settings"]["width"],"height":document["settings"]["height"]});
+    }
+    entry
+}
+
 pub fn validate(document: &Value, schema: &Value) -> Result<()> {
+    validate_history(document)?;
     if let Some(types) = document.get("markerTypes") {
         if document["version"] == 1 {
             bail!("Marker types require document version 2");
@@ -401,18 +487,7 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
         }
         if marker.get("attachmentFiles").is_some() { bail!("Marker attachmentFiles is derived by the host; save references in attachments"); }
         if marker.get("screenshotFile").is_some() { bail!("Marker screenshotFile is derived by the host; save an image reference in screenshot"); }
-        if let Some(reference) = marker.get("screenshot") {
-            if !values::asset(reference) || reference["kind"] != "image" { bail!("Marker screenshot requires a stored image reference"); }
-        }
-        if let Some(attachments) = marker.get("attachments") {
-            let attachments = attachments.as_array().context("Marker attachments must be an array of file references")?;
-            if attachments.len() > MAX_ATTACHMENTS { bail!("A marker supports at most {MAX_ATTACHMENTS} attachments"); }
-            for reference in attachments {
-                if !values::original(reference) {
-                    bail!("Marker attachments require stored file references");
-                }
-            }
-        }
+        validate_files(marker)?;
         if let Some(target) = marker.get("target") { target_shape(target)?; }
         if let Some(intent) = marker.get("intent").filter(|_| is_pro_edit(marker)) { validate_pro_intent(intent)?; }
         if crate::standard_audio::is_deletion(marker) { crate::standard_audio::validate_deletion(document,marker)?;
@@ -502,6 +577,11 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
 }
 pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides: bool) -> Result<()> {
     let operation = crate::string_field(request, "operation")?;
+    if operation == "history-settings" {
+        let enabled = request["enabled"].as_bool().context("Marker history setting must be a boolean")?;
+        document["recordMarkerHistory"] = json!(enabled);
+        return Ok(());
+    }
     let (markers, mut types) = annotations(document)?;
     document["timeMarkers"] = json!(markers);
     if operation == "progress" {
@@ -531,10 +611,18 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value, agent_decides
             if object(completion)?.keys().any(|key| !["id","requestVersion","summary","decision"].contains(&key.as_str())) { bail!("Unknown completion field"); }
             removals.push(marker.get("completion").is_none() && remove_on_completion(marker, completion, agent_decides)?);
         }
+        let record_history = document["recordMarkerHistory"] == true;
+        if record_history { assign_numbers(document)?; }
+        let completed_at = record_history.then(crate::now);
         for (completion, remove) in completions.iter().zip(removals) {
             let id = string(&completion["id"])?;
-            let marker = &mut document["timeMarkers"][id];
+            let marker = &document["timeMarkers"][id];
             if marker.get("completion").is_some() { continue; }
+            if let Some(completed_at) = completed_at {
+                let entry = history_entry(document, schema, marker, &types, completion, completed_at);
+                document["markerHistory"][string(&uuid())?] = entry;
+            }
+            let marker = &mut document["timeMarkers"][id];
             if remove {
                 document["timeMarkers"].as_object_mut().unwrap().shift_remove(id);
             } else {

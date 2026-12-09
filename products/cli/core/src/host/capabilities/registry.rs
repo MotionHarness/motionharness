@@ -229,7 +229,8 @@ mod tests {
         assert_eq!(markers["handoff"]["required"],json!(["project","instanceIds"]));
         assert_eq!(markers["markers"]["items"]["properties"]["intent"]["properties"]["kind"]["const"],"pro-edit");
         assert!(generated["definitions"]["markers"]["cli"].as_str().unwrap().contains("marker complete"));
-        assert_eq!(markers["operation"]["enum"], json!(["upsert", "remove", "replace", "complete", "progress"]));
+        assert_eq!(markers["operation"]["enum"], json!(["upsert", "remove", "replace", "complete", "progress", "history-settings"]));
+        assert_eq!(markers["enabled"]["type"], "boolean");
         assert_eq!(markers["completions"]["items"]["required"], json!(["id", "requestVersion"]));
         assert_eq!(markers["markers"]["items"]["properties"]["timeSpace"]["enum"], json!(["project", "source", "object", "none"]));
         let attachments = &markers["markers"]["items"]["properties"]["attachments"];
@@ -272,7 +273,7 @@ mod tests {
         let bytes = serde_json::to_vec(&canonical(generated["definitions"].clone())).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),
-            "7b75f644040896427de3e0242e7dffa9debbc5f8ef46b555470f36921ddde37a"
+            "5ea0aa58cdbb255e895042781de964ac6f70c64b00bec871d986928b3404b562"
         );
     }
 }

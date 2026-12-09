@@ -1,5 +1,5 @@
 import { randomUuid } from '../browser-crypto.js';
-import type {TimeMarker} from './markers.js';
+import type {MarkerHistoryDocument,TimeMarker} from './markers.js';
 import type { KeyframeChannel } from './keyframe-selection.js';
 import type { AnimationLoop,CompositionSchema,EditableValue,InstanceReference,InstanceTiming,ParameterEasing,TransformValue } from "@motionharness/sdk";
 import { type EffectInstance } from "@motionharness/sdk/effects";
@@ -36,7 +36,7 @@ export interface CompositionInstance {
   fadeWindow?:{start:number;end?:number};
 }
 export interface ParameterKeyframe { id: string; time: number; value: EditableValue; easing: ParameterEasing; }
-export interface CompositionDocument {
+export interface CompositionDocument extends MarkerHistoryDocument {
   timeMarkers?:Record<string,TimeMarker>;
   markerTypes?:Record<string,string>;
   title?: string;

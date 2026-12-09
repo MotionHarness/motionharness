@@ -560,6 +560,7 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         crate::marker_context::attachment_files(&fs::canonicalize(&root)?,result["markers"].as_array_mut().context("Invalid marker list")?)?;
         let snapshot = crate::marker_context::snapshot(&fs::canonicalize(&root)?, &state["document"])?;
         result["markerAgentDecides"] = snapshot["markerAgentDecides"].clone();
+        result["recordMarkerHistory"] = json!(state["document"]["recordMarkerHistory"] == true);
         result["markerSnapshot"] = crate::marker_context::reminder(&snapshot);
         result["markerSnapshot"]["complete"] = json!(query.as_object().unwrap().is_empty());
         result["readHint"] = json!(crate::marker_context::reading_hint(&result["markerSnapshot"]));

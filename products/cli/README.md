@@ -369,6 +369,6 @@ Studio 播放问题排查。后台标签页可能暂停画面更新，不作为�
 
 `timeSpace` 支持 `project`（工程秒）、`source`（素材原件秒）、`object`（无时间对象备注）和 `none`（无定位备注）；对象备注必须提供 `target`，不保存时间、素材源或画面锚点字段。`context` 是创建或重新关联时的信息，`targetInfo` 是当前保存的信息，不等于对应帧计算后的值；目标失效时保留备注并报告 `targetStatus=missing`。列表顶层的 `revision/buildId` 不能代替标记的 `requestVersion`。
 
-普通 `onResolve=delete` 标记在确认完成后照常删除，即使待处理时写过批注。会删除的标记无需传 `summary`；会保留的标记仅在结果值得回看时附上简短说明。开启 `markerAgentDecides` 后，原本自动删除的普通标记才改由 Agent 判断：通常用 `decision:"keep"`；全部验证且无需回看才用 `decision:"delete"`。未传选择时保留。用户指定保留和特殊请求仍按各自的规则。要求变化后应重新读取并处理新要求，不能只换新版本号重试；完成记录表示 Agent 确认，不代表用户验收，Studio 备注浮窗的“完成”仅保存备注。
+普通 `onResolve=delete` 标记在确认完成后退出画面和时间线。Studio 的「记录标记历史」按工程保存，开启后会归档每次确认的原始标记，包括自动移除的标记。`mh marker list` 返回 `recordMarkerHistory`。标记会保留或工程已开启归档时，可以通过 `summary` 附上有用的处理说明。开启 `markerAgentDecides` 后，普通自动删除标记也可以由 Agent 决定是否留在编辑画面里。全部验证且无需在画面保留时使用 `decision:"delete"`，省略选择时保留。用户指定保留和特殊请求按各自规则处理。要求变化后应重新读取并处理新要求。Agent 用 `mh marker complete` 确认处理结果，Studio 备注浮窗的「完成」用于保存用户备注。
 
 随 CLI 提供的完整流程可通过 `mh skill --reference audio --section "Reading and editing markers"` 读取；请求契约通过 `mh describe "marker edit"` 查询。仓库内完整字段、例子及行为见[AI 标记接口](../../docs/architecture/audio-and-time.md#ai-标记接口)。

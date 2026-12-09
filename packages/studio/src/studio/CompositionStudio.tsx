@@ -1890,6 +1890,8 @@ function StudioView({
         expanded={markerEditor?.pinned!==false?markerEditor?.id:undefined} setExpanded={id=>{if(!id){closeMarkerEditor();return;}const candidateTarget=candidates.current.get(id);setMarkerEditor({id,pinned:true,...(candidateTarget?{candidateTarget}:{})});}}
         locked={sessionLocked} revision={state.document.revision} command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}}
         select={selectMarker} setSelected={setSelectedMarkers} creationColor={creationColor} setCreationColor={setCreationColor}
+        historyDocument={features.agent?state.document:undefined} seekHistoryTime={at=>guardPlayhead({type:'seek',time:at},()=>{setPlaying(false);setTime(at);})}
+        revealHistoryLayer={id=>revealMarkerLayer({instanceId:id})}
         registerSave={registerMarkerSave} access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}
         document={state.document} schema={schema} creation={markerCreation} editorTarget={markerEditor}/>:undefined}
       agentInput={markersOn?<AgentInput locked={sessionLocked||Boolean(markerCreation)} pointing={aiMarkerActive} onPointingChange={setAiMarkerActive} focusRequest={agentFocus}

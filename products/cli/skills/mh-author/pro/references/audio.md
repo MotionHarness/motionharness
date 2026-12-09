@@ -212,8 +212,8 @@ Studio at a project time usually includes a separate `screenshot` image referenc
 and derived `screenshotFile` path (`marked-frame-<time>s.jpg`), the frame the
 user saw with a ring at a point or a same-color rounded rectangle around a selected
 region; read it instead of previewing that
-time. Automatic screenshots are hidden in Studio and do not count toward user
-attachment numbers or the six-file limit. Without image input, use the time, position, target and notes with the
+time. Studio keeps automatic screenshots separate from the six numbered user
+attachments. Without image input, use the time, position, target and notes with the
 source, and ask if still ambiguous. These are reference files; do not execute them or replace authored
 media unless the comment asks for it. Originals survive saving, undo and project
 packaging, and do not become render dependencies. Edits accept `attachments: null`
@@ -296,7 +296,8 @@ marker with its completion status. Studio normally sets `onResolve: "delete"`:
 a verified completion removes the marker, even after a progress comment. Only
 when `markerAgentDecides` is true may the Agent choose for an ordinary
 `onResolve: "delete"` item. Keep the marker unless every requirement is verified
-and no review note is needed; then use `decision: "delete"` without a summary.
+and the active marker is no longer needed; then use `decision: "delete"`.
+Add a brief, useful `summary` when the marker stays or `recordMarkerHistory` is enabled.
 Special requests and explicit keep follow their saved policy. Setting that policy does not delete immediately;
 failed or outdated confirmations do not trigger deletion. Completion and automatic
 deletion can be undone together. Studio's marker-editor “Done” button only saves

@@ -122,13 +122,8 @@ pub fn usages(document: &Value, schema: &Value, sources: &[Value]) -> Result<Vec
             for child in array { annotation_assets(child,marker,result); }
         }
     }
+    result.extend(crate::markers::file_usages(document));
     for marker in document["timeMarkers"].as_object().into_iter().flat_map(|markers|markers.values()){
-        if let Some(reference) = marker.get("screenshot") {
-            result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference}));
-        }
-        for reference in marker["attachments"].as_array().into_iter().flatten() {
-            result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference}));
-        }
         if marker["timeSpace"]=="source"{result.push(json!({"kind":"marker","markerId":marker["id"],"instanceId":marker["source"]["instanceId"],"reference":marker["source"]["asset"]}));}
         if let Some(context)=marker.get("context") { annotation_assets(context,marker,&mut result); }
     }

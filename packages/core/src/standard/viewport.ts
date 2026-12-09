@@ -1,10 +1,11 @@
 import type { StandardConfig, StandardAudioLayout, AudioLayout } from '@motionharness/project-format';
+import type { MarkerHistoryDocument } from '../composition/markers.js';
 export interface StandardState {
   standardAudioMutable?:boolean;
   audioLayout?:AudioLayout|null;
   standardAudioLayout?:StandardAudioLayout|null;
   projectType: 'standard'; schema: StandardConfig; buildId: string; generation: string; styles: string[];
-  document: { revision: number; title?: string; settings: {width:number;height:number;duration:number;fps:number}; audio: unknown[]; markerTypes?:Record<string,string>; timeMarkers?: Record<string,any> };
+  document: MarkerHistoryDocument & { revision: number; title?: string; settings: {width:number;height:number;duration:number;fps:number}; audio: unknown[]; markerTypes?:Record<string,string>; timeMarkers?: Record<string,any> };
   sourceCurrent: boolean; preparing?: boolean; error?: string; export?: any; history?: any; historyOperation?: any;
   [key: string]: any;
 }

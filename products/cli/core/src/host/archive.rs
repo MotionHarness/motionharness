@@ -464,6 +464,8 @@ impl ProjectFiles {
                 let fields = document.as_object_mut().context("Invalid publication document")?;
                 fields.remove("markerTypes");
                 fields.remove("markerSequence");
+                fields.remove("recordMarkerHistory");
+                fields.remove("markerHistory");
                 if fields.get("version").and_then(Value::as_u64) == Some(1) {
                     fields.remove("timeMarkers");
                 } else {
@@ -784,13 +786,15 @@ mod tests {
         let project = root.path().join("legacy");
         super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
         fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
-        files::atomic_json(&project.join("document.json"), &json!({"version":1,"revision":7}))?;
+        files::atomic_json(&project.join("document.json"), &json!({"version":1,"revision":7,
+            "recordMarkerHistory":true,"markerHistory":{"record":{"notes":"Private marker history"}}}))?;
 
         let bytes = ProjectFiles::publication(&project)?.write_archive(Cursor::new(Vec::new()))?.into_inner();
         let package = inspect(&bytes)?;
         let document: Value = serde_json::from_slice(&package.files["work/document.json"])?;
         assert_eq!(document, json!({"version":1,"revision":0}));
         assert_eq!(files::json(&project.join("document.json"))?["revision"], 7);
+        assert_eq!(files::json(&project.join("document.json"))?["markerHistory"]["record"]["notes"], "Private marker history");
         Ok(())
     }
 

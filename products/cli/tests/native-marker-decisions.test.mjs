@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
+import {PNG} from 'pngjs';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {execute,nativeFixture} from './native-harness.mjs';
 import {proSource} from './fixtures/pro-handoff-projects.mjs';
 
 const control=(page,id)=>page.locator('[data-telemetry-id="'+id+'"]');
-const light=page=>control(page,'markers.settings').locator('.studio-note-policy-light');
+const auto=page=>control(page,'markers.settings').locator('.studio-note-policy-auto');
 const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
 
 test('Studio adds unpositioned notes, and one user policy governs both projects and Agent receipts',{timeout:120000},async t=>{
@@ -59,12 +61,17 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
  const marker=await add(page,directory,'统一标题与片尾字幕');
  const proMarker=await add(other,pro.directory,'调整全片强调色');
  const before=await layout(page);
- assert.equal(await light(page).count(),0);
+ assert.equal(await auto(page).count(),0);
  await toggle(page,true);
- await light(page).waitFor();await light(other).waitFor();
- assert.deepEqual(await layout(page),before,'the light never changes the sidebar controls geometry');
- assert.equal(await page.locator('.studio-agent-row .studio-note-policy-light').count(),0);
- assert.equal(await light(page).evaluate(node=>getComputedStyle(node).position),'absolute');
+ await auto(page).waitFor();await auto(other).waitFor();
+ assert.deepEqual(await layout(page),before,'AUTO preserves the sidebar controls geometry');
+ assert.equal(await page.locator('.studio-agent-row .studio-note-policy-auto').count(),0);
+ assert.equal(await auto(page).textContent(),'AUTO');
+ assert.equal(await auto(page).evaluate(node=>{
+  const icon=node.querySelector('svg').getBoundingClientRect(),label=node.querySelector('span').getBoundingClientRect();
+  return label.top>=icon.bottom&&Math.abs((icon.left+icon.right-label.left-label.right)/2)<1;
+ }),true,'AUTO is centered under the settings icon');
+ assert.equal(await page.locator('.studio-note-policy-light').count(),0);
  assert.equal((await list(directory)).markerAgentDecides,true);
  assert.equal((await list(pro.directory)).markerAgentDecides,true);
 
@@ -90,12 +97,12 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
  const complete=(path,item)=>run(path,'marker','complete','--json',JSON.stringify({completions:[item]}));
  const summary='已统一标题与片尾字号，并检查了预览。';
  await complete(directory,{...standardTask,summary});
- await page.getByRole('tab',{name:/已完成/}).click();
+ await page.getByRole('tab',{name:/历史记录/}).click();
  await card.getByText(summary,{exact:true}).waitFor({state:'attached'});
  assert.equal((await list(directory)).markers[0].agentComment,undefined);
 
  await toggle(other,false);
- await light(page).waitFor({state:'detached'});
+ await auto(page).waitFor({state:'detached'});
  await assert.rejects(complete(pro.directory,{...proTask,decision:'delete'}),/Agent marker decisions are off/);
  const normal=await add(page,directory,'默认删除的普通标记',2);
  const normalTask={id:normal.id,requestVersion:normal.requestVersion};
@@ -104,7 +111,7 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
  assert.equal((await list(directory)).markers.length,1,'progress does not stop normal automatic removal');
  assert.equal((await list(pro.directory)).markers[0].id,proMarker.id);
  await toggle(page,true);
- await light(other).waitFor();
+ await auto(other).waitFor();
  await complete(pro.directory,{...proTask,decision:'delete'});
  assert.deepEqual((await list(pro.directory)).markers,[]);
 
@@ -114,5 +121,103 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
  const [reopened]=(await list(restored)).markers;
  assert.equal(reopened.timeSpace,'none');assert.equal(reopened.notes,marker.notes);
  assert.equal(reopened.completion.summary,summary);
+ assert.deepEqual(errors,[]);
+});
+
+test('completed AI marker history survives removal and packaged reopen in Standard and Pro',{timeout:120000},async t=>{
+ const f=await nativeFixture(t,'marker-history'),directory=join(f.root,'standard');
+ await f.run('new',directory);
+ const standard={directory,...await f.run('open',directory)},pro=await f.project('pro',proSource);
+ const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+ const errors=[];
+ const open=async(session)=>{
+  const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'});
+  page.on('pageerror',error=>errors.push(String(error)));
+  await page.goto(session.url);
+  await page.locator('[data-preview-current="true"]').first().waitFor();
+  if(!await control(page,'notes.add').isVisible()){
+   await control(page,'dock.handle').click();
+   if(!await control(page,'notes.add').isVisible())await control(page,'dock.notes').click();
+  }
+  return page;
+ };
+ const setHistory=async(page,wasEnabled,enabled)=>{
+  await control(page,'markers.settings').click();
+  const toggle=page.getByRole('switch',{name:'记录标记历史'});
+  assert.equal(await toggle.isChecked(),wasEnabled);
+  if(wasEnabled!==enabled){
+   await toggle.click();
+   await f.until(async()=>await toggle.isChecked()===enabled,'marker history setting saved');
+  }
+  await page.locator('.studio-notes-settings').getByRole('button',{name:'完成',exact:true}).click();
+ };
+ const run=(path,...args)=>f.run(...args,'--project',path);
+ const inspect=async path=>(await run(path,'inspect','--view','full')).document;
+ const openHistory=page=>page.getByRole('tab',{name:/历史记录/}).click();
+ const summary='已修改并验证预览';
+ const png=new PNG({width:1,height:1});png.data.fill(255);
+ const image=PNG.sync.write(png),file=Buffer.from('Marker history reference');
+ const upload=(bytes,kind,name)=>({reference:{$asset:createHash('sha256').update(bytes).digest('hex'),kind,name},base64:bytes.toString('base64')});
+ const screenshot=upload(image,'image','marked-frame.png'),attachment=upload(file,'file','revision.txt');
+ const seekable={id:'timed',label:'移动标题',notes:'把左边的标题向右移',origin:'user',timeSpace:'project',start:.25,anchor:{x:35,y:30},onResolve:'delete'};
+ const create=async(path,marker,withFiles=false)=>{
+  const change=withFiles?{...marker,screenshot:screenshot.reference,attachments:[attachment.reference]}:marker;
+  await run(path,'marker','edit','--json',JSON.stringify({operation:'upsert',markers:[change],...(withFiles?{attachmentUploads:[screenshot,attachment]}:{})}));
+  return (await run(path,'marker','list')).markers.find(item=>item.id===marker.id);
+ };
+ const complete=(path,marker)=>run(path,'marker','complete','--json',JSON.stringify({completions:[{id:marker.id,requestVersion:marker.requestVersion,summary}]}));
+
+ for(const project of [standard,pro]){
+  const path=project.directory,page=await open(project);
+  assert.equal((await run(path,'marker','list')).recordMarkerHistory,false);
+  await setHistory(page,false,true);
+  const marker=await create(path,seekable,true);
+  const list=await run(path,'marker','list');
+  assert.equal(list.recordMarkerHistory,true);
+  assert.equal(list.markers.length,1);
+  const hook=JSON.parse((await execute(binary,['hook','context','--project',path],f.env,f.root)).split('\n')[1]);
+  assert.equal(hook.recordMarkerHistory,true);
+  const receipt=await complete(path,marker);
+  assert.equal(receipt.userMarkers.pendingCount,0);
+  const completed=await inspect(path);
+  assert.equal(completed.timeMarkers?.[marker.id],undefined);
+  const [entry]=Object.values(completed.markerHistory);
+  assert.equal(entry.summary,summary);
+  assert.deepEqual(entry.screenshot,screenshot.reference);
+  assert.deepEqual(entry.attachments,[attachment.reference]);
+  assert.equal(entry.position.start,.25);
+  assert.equal(await page.locator(`[data-time-marker-id="${marker.id}"]`).count(),0);
+
+  await openHistory(page);
+  const card=page.locator('.studio-marker-history-card');
+  await card.getByRole('button',{name:/查看标记记录/}).click();
+  await card.getByText(summary,{exact:true}).waitFor();
+  const original=card.getByRole('img',{name:'原始标注'});
+  await f.until(async()=>await original.evaluate(node=>node.naturalWidth===1),'original marker screenshot loaded');
+  const download=await card.getByRole('link',{name:/revision.txt/}).getAttribute('href');
+  assert.equal(await (await page.request.get(new URL(download,page.url()).href)).text(),file.toString());
+  await card.getByRole('button',{name:'定位标记'}).click();
+  await f.until(async()=>Math.abs((await run(path,'studio','sessions')).sessions[0]?.state.playback.time-.25)<.06,'marker history seeks the playhead');
+  if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR&&project===standard){
+   await page.locator('.studio-notes').screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,'marker-history.png')});
+  }
+
+  await setHistory(page,true,false);
+  await complete(path,await create(path,{id:'after',label:'关闭后完成',timeSpace:'none',origin:'user',onResolve:'delete'}));
+  assert.deepEqual((await inspect(path)).markerHistory,completed.markerHistory);
+  const archive=join(f.root,`${project===standard?'standard':'pro'}.vmg`),restored=archive.replace(/\.vmg$/,'-restored');
+  await run(path,'pack',archive);await f.run('unpack',archive,restored);
+  const restoredSession=await f.run('open',restored);
+  const reopened=await inspect(restored);
+  assert.equal(reopened.recordMarkerHistory,false);
+  assert.deepEqual(reopened.markerHistory,completed.markerHistory);
+  const reopenedPage=await open(restoredSession);
+  await openHistory(reopenedPage);
+  const reopenedCard=reopenedPage.locator('.studio-marker-history-card');
+  await reopenedCard.getByRole('button',{name:/查看标记记录/}).click();
+  const restoredImage=reopenedCard.getByRole('img',{name:'原始标注'});
+  await f.until(async()=>await restoredImage.evaluate(node=>node.naturalWidth===1),'packed history screenshot loaded');
+  assert.equal(await reopenedCard.getByText(seekable.notes,{exact:true}).count(),1);
+ }
  assert.deepEqual(errors,[]);
 });

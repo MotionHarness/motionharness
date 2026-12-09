@@ -88,10 +88,7 @@ pub(crate) fn apply_with_marker_policy(value: &Value, config: &Value, operation:
 }
 pub fn usages(value: &Value, sources: &[Value]) -> Result<Vec<Value>> {
     let mut result: Vec<Value> = sources.iter().map(|reference|json!({"kind":"source","reference":reference})).collect();
-    for marker in value["timeMarkers"].as_object().into_iter().flat_map(|items|items.values()) {
-        if let Some(reference) = marker.get("screenshot") { result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference})); }
-        for reference in marker["attachments"].as_array().into_iter().flatten() { result.push(json!({"kind":"marker","markerId":marker["id"],"reference":reference})); }
-    }
+    result.extend(markers::file_usages(value));
     object(value)?;
     Ok(result)
 }
