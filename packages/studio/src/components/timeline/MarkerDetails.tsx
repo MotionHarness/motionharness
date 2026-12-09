@@ -19,9 +19,9 @@ import {collapseUndoSelection} from '../markers/text-undo.js';
 import type {MarkerCreation} from '../../studio/marker-creation.js';
 import {MarkerTargetPicker} from './MarkerTargetPicker.js';
 import type {CompositionDocument} from '@motionharness/core/composition';
-import type {CompositionSchema} from '@motionharness/sdk';
+import type {CompositionSchema,MarkerAttachment} from '@motionharness/sdk';
 import {markerTargetIdentity,useAiMarkers} from '../../studio/ai-markers.js';
-import {markerAttachmentIdentity,markerCaptureTimeoutMs,markedFrameFile,prepareMarkerAttachment,savedMarkerAttachments,type MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
+import {captureMarkerAttachment,markerUpsert,sameMarkerAttachments,savedMarkerAttachments} from '../../studio/marker-attachments.js';
 import {MarkerAttachmentStrip,MarkerAttachmentPicker,type MarkerAttachmentAccess} from './MarkerAttachments.js';
 import {useMarkerAttachments} from '../../studio/useMarkerAttachments.js';
 import {MarkerAttachmentFeedback} from '../markers/MarkerAttachmentFeedback.js';
@@ -63,24 +63,21 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  const savedNewNote=useRef(false);
  const committedRevision=useRef(revision);committedRevision.current=Math.max(committedRevision.current,revision);
  const [capturingFrame,setCapturingFrame]=useState(false);
- const frame=useRef<{time:number;work:Promise<void>;draft?:MarkerAttachmentDraft}>(undefined);
+ const frame=useRef<{time:number;work:Promise<void>;file?:File}>(undefined);
  useEffect(()=>{
   const time=marker.start;
   if(!creation||!captureFrame||marker.timeSpace!=='project'||typeof time!=='number')return;
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),markerCaptureTimeoutMs);
-  const current:{time:number;work:Promise<void>;draft?:MarkerAttachmentDraft}={time,work:Promise.resolve()};
+  const controller=new AbortController();
+  const current:{time:number;work:Promise<void>;file?:File}={time,work:Promise.resolve()};
   frame.current=current;setCapturingFrame(true);
   current.work=(async()=>{
    try{
     if(!creation.error)await creation.save().catch(()=>undefined);
-    const {image,width}=await captureFrame(time,controller.signal);
-    const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor:marker.anchor,sketch:marker.sketch,width,...(marker.anchor?.width!==undefined?{color}: {})}));
-    if(alive.current&&!controller.signal.aborted&&draft.reference.kind==='image')current.draft={...draft,url:undefined,thumbnail:undefined};
-    if(draft.url)URL.revokeObjectURL(draft.url);
+    current.file=await captureMarkerAttachment(captureFrame,time,marker.anchor,controller.signal,marker.anchor?.width!==undefined?color:undefined,marker.sketch);
    }catch{}
-   finally{clearTimeout(timer);if(alive.current&&frame.current===current)setCapturingFrame(false);}
+   finally{if(alive.current&&frame.current===current)setCapturingFrame(false);}
   })();
-  return()=>{clearTimeout(timer);controller.abort();};
+  return()=>controller.abort();
  },[]);
  useEffect(()=>{if(focusNotes)notesInput.current?.focus();},[focusNotes]);
  useLayoutEffect(()=>{const node=notesInput.current;if(!pointNote||!node)return;node.style.height=notes?'0px':'';if(notes)node.style.height=`${Math.min(node.scrollHeight,4*20+12)}px`;},[notes,Boolean(pointNote)]);
@@ -90,11 +87,12 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   const initialControls=initial.marker.intent?.kind==='pro-edit'?initial.marker.intent.controls??[]:[];
   if(JSON.stringify(proControls)!==JSON.stringify(initialControls)&&JSON.stringify(currentControls)!==JSON.stringify(initialControls)&&JSON.stringify(currentControls)!==JSON.stringify(proControls)){setConflict(true);setError(text('AI 标记已被其他操作更新，草稿已保留，请核对后载入最新标记。'));return;}
   if(JSON.stringify(proControls)===JSON.stringify(initialControls))setProControls(currentControls);
-  const draftFiles=markerAttachmentIdentity(attachmentDraft.current),initialFiles=markerAttachmentIdentity(savedMarkerAttachments(initial.marker.attachments)),currentFiles=markerAttachmentIdentity(savedMarkerAttachments(marker.attachments));
+  const currentAttachments=savedMarkerAttachments(marker.attachments);
+  const attachmentsUnchanged=sameMarkerAttachments(attachmentDraft.current,initial.marker.attachments);
   if((color!==markerColor(initial.marker)&&markerColor(marker)!==markerColor(initial.marker)&&markerColor(marker)!==color)||
      (markerTargetIdentity(target)!==markerTargetIdentity(initial.marker.target)&&markerTargetIdentity(marker.target)!==markerTargetIdentity(initial.marker.target)&&markerTargetIdentity(marker.target)!==markerTargetIdentity(target))||
      (notes!==(initial.marker.notes??'')&&marker.notes!==initial.marker.notes&&(marker.notes??'')!==notes)||
-     (draftFiles!==initialFiles&&currentFiles!==initialFiles&&currentFiles!==draftFiles)||
+     (!attachmentsUnchanged&&!sameMarkerAttachments(currentAttachments,initial.marker.attachments)&&!sameMarkerAttachments(attachmentDraft.current,marker.attachments))||
      (startEdited&&marker.start!==initial.marker.start&&marker.start!==Number(start))||
      (durationEdited&&marker.end!==initial.marker.end&&(marker.end===undefined?0:marker.end-(marker.start??0))!==Number(duration))||
      (onResolve!==(initial.marker.onResolve??'keep')&&(marker.onResolve??'keep')!==(initial.marker.onResolve??'keep')&&(marker.onResolve??'keep')!==onResolve)){
@@ -104,19 +102,28 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
   if(color===markerColor(initial.marker))setColor(markerColor(marker));
   if(onResolve===(initial.marker.onResolve??'keep'))setOnResolve(marker.onResolve??'keep');
   if(notes===(initial.marker.notes??''))setNotes(marker.notes??'');
-  if(draftFiles===initialFiles)setAttachments(savedMarkerAttachments(marker.attachments));
+  if(attachmentsUnchanged)setAttachments(currentAttachments);
   if(!startEdited)setStart(displayMarkerSeconds(marker.start??0));
   if(!durationEdited)setDuration(displayMarkerSeconds(marker.end===undefined?0:marker.end-(marker.start??0)));
   setInitial({marker:structuredClone(marker),revision});
  },[marker,revision,busy]);
- const run=async(body?:Record<string,unknown>):Promise<boolean>=>{
-  setBusy(true);setError('');try{const created=await creation?.save();if(!body)return true;if(created)body={...body,expectedRevision:Math.max(Number(body.expectedRevision),created.revision)};const result=await command('markers',body) as {document?:{revision:number}}|undefined;if(result?.document)committedRevision.current=result.document.revision;return true;}catch(cause){setError(String(cause));return false;}finally{setBusy(false);}
+ const run=async(body?:Record<string,unknown>,onSaved?:(attachments:readonly MarkerAttachment[]|undefined)=>void):Promise<boolean>=>{
+  setBusy(true);setError('');try{
+   const created=await creation?.save();
+   if(!body)return true;
+   if(created)body={...body,expectedRevision:Math.max(Number(body.expectedRevision),created.revision)};
+   const result=await command('markers',body) as {document?:{revision:number;timeMarkers?:Record<string,{attachments?:readonly MarkerAttachment[]}>}}|undefined;
+   if(result?.document){
+    committedRevision.current=result.document.revision;
+    onSaved?.(result.document.timeMarkers?.[marker.id]?.attachments);
+   }
+   return true;
+  }catch(cause){setError(String(cause));return false;}finally{setBusy(false);}
  };
- const readUpdate=(files:MarkerAttachmentDraft[]):MarkerUpdate|null=>{
+ const readUpdate=():MarkerUpdate|null=>{
   const original=initial.marker,update:MarkerUpdate=newNote?{id:marker.id,timeSpace:'none',label:marker.label,color,origin:'user',onResolve}:{id:marker.id};
   if(color!==markerColor(original))update.color=color;
   if(notes!==(original.notes??''))update.notes=notes||null;
-  if(markerAttachmentIdentity(files)!==markerAttachmentIdentity(savedMarkerAttachments(original.attachments)))update.attachments=files.length?files.map(item=>item.reference):null;
   if(markerTargetIdentity(target)!==markerTargetIdentity(original.target))update.target=target??null;
   if(proEditing&&JSON.stringify(proControls)!==JSON.stringify(original.intent?.kind==='pro-edit'?original.intent.controls??[]:[]))update.intent={kind:'pro-edit',controls:proControls};
   if(onResolve!==(original.onResolve??'keep'))update.onResolve=onResolve;
@@ -130,28 +137,31 @@ export const MarkerDetails=forwardRef<MarkerDetailsHandle,Props>(function Marker
  };
  const changedTypes=Object.fromEntries(Object.entries(typeChanges).filter(([key,name])=>name!==(types[key]??'')));
  const renamedType=Object.keys(changedTypes).length>0;
- const draft=readUpdate(attachments);
+ const draft=readUpdate();
  const newNoteContent=Boolean(notes.trim()||attachments.length);
- const hasDraft=preparingAttachments||attachmentState.hasFailed||(newNote?newNoteContent:!draft||Object.keys(draft).length>1||renamedType);
+ const hasDraft=preparingAttachments||attachmentState.hasFailed||(newNote?newNoteContent:!draft||Object.keys(draft).length>1||!sameMarkerAttachments(attachments,initial.marker.attachments)||renamedType);
  const save=async(closeAfter=true):Promise<boolean>=>{
   if(savedNewNote.current)return true;
   if(!await attachmentState.settled())return false;
   await frame.current?.work;
-  const captured=frame.current?.draft;
-  const screenshot=captured&&(startEdited?Number(start):initial.marker.start)===frame.current?.time&&captured.reference.kind==='image'?captured:undefined;
+  const screenshot=(startEdited?Number(start):initial.marker.start)===frame.current?.time?frame.current?.file:undefined;
   if(conflict)return false;
   if(pending.current){const result=await pending.current;if(result&&closeAfter)close();return result;}
-  const files=attachmentDraft.current,update=readUpdate(files);
+  const files=attachmentDraft.current,update=readUpdate();
   if(newNote&&!notes.trim()&&!files.length){if(closeAfter)close();return true;}
   if(!update){setError(text('请输入有效时间和非负时长。'));return false;}
-  if(screenshot?.reference.kind==='image')update.screenshot=screenshot.reference;
-  if(initial.marker.origin==='agent'&&(Object.keys(update).length>1||renamedType))update.origin='user';
-  const changed=Object.keys(update).length>1||renamedType;
-  if(!changed&&!creation){if(closeAfter)close();return true;}
+  const nextAttachments=sameMarkerAttachments(files,initial.marker.attachments)?undefined:files;
+  if(initial.marker.origin==='agent'&&(Object.keys(update).length>1||nextAttachments||screenshot||renamedType))update.origin='user';
+  const changed=Object.keys(update).length>1||nextAttachments!==undefined||screenshot!==undefined;
+  if(!changed&&!renamedType&&!creation){if(closeAfter)close();return true;}
   if(locked)return false;
-  const attachmentUploads=[...(screenshot?[screenshot]:[]),...files].flatMap(item=>item.upload?[item.upload]:[]);
-  pending.current=run(changed?{operation:'upsert',markers:Object.keys(update).length>1?[update]:[],types:changedTypes,...(attachmentUploads.length?{attachmentUploads}:{}),expectedRevision:initial.revision}:undefined);
-  const result=await pending.current;pending.current=undefined;if(result){if(frame.current)frame.current.draft=undefined;setAttachments(attachmentDraft.current.map(({upload,...item})=>item));setTypeChanges({});setStartEdited(false);setDurationEdited(false);if(newNote)savedNewNote.current=true;if(newNote||closeAfter)close();}return result;
+  const upsert=changed?markerUpsert(update,nextAttachments,screenshot):{operation:'upsert',markers:[]};
+  pending.current=run(changed||renamedType?{...upsert,types:changedTypes,expectedRevision:initial.revision}:undefined,
+   nextAttachments===undefined?undefined:saved=>{
+    setAttachments(savedMarkerAttachments(saved));
+    setInitial(previous=>({...previous,marker:{...previous.marker,attachments:saved}}));
+   });
+  const result=await pending.current;pending.current=undefined;if(result){if(frame.current)frame.current.file=undefined;setTypeChanges({});setStartEdited(false);setDurationEdited(false);if(newNote)savedNewNote.current=true;if(newNote||closeAfter)close();}return result;
  };
  const removeIds=selectedMarkerIds?.includes(marker.id)?[...new Set(selectedMarkerIds)]:[marker.id];
  const remove=async()=>{

@@ -23,11 +23,11 @@ impl Session {
         fields["error_code"]=json!(crate::telemetry::error_code(error));
         crate::telemetry::record_project(&self.root,&self.id,name,fields);
     }
-    pub(super) fn record_committed_edit(&self, action: &str, input: &Value, before: &Value, after: &Value, request: &RequestTelemetry, handoff: bool) {
+    pub(super) fn record_committed_edit(&self, action: &str, input: &Value, before: &Value, after: &Value, request: &RequestTelemetry, handoff: bool, uploaded_attachments: usize) {
         if !edit_action(action) {return;}
         let mut fields=request.fields();fields["action"]=json!(action);
         fields["item_count"]=json!(input["operations"].as_array().map_or(1,Vec::len));
-        fields["attachment_count"]=json!(input["attachmentUploads"].as_array().map_or(0,Vec::len));
+        fields["attachment_count"]=json!(input["attachmentUploads"].as_array().map_or(uploaded_attachments,Vec::len));
         crate::telemetry::record_project(&self.root,&self.id,"edit.completed",fields.clone());
         if action=="markers" || action=="batch" {
             for (name,count) in marker_results(input,before,after) {

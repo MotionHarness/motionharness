@@ -10,7 +10,7 @@ type State={buildId:string;sourceCurrent?:boolean;document:{revision:number;time
 type NoteMarker=Extract<TimeMarker,{timeSpace:'project'}>;
 export type PendingMarkerSave={phase:'saving'|'error';error?:string;retry():void};
 type Entry={marker:ListedTimeMarker&NoteMarker;status:PendingMarkerSave;run():Promise<void>;work?:Promise<void>};
-type Prepared={key:string;controller:AbortController;work:Promise<MarkerAttachmentDraft|undefined>;claimed:boolean};
+type Prepared={key:string;controller:AbortController;work:Promise<File|undefined>;claimed:boolean};
 
 function pictureKey(state:State){
  const {revision,timeMarkers,markerTypes,markerSequence,...picture}=state.document as State['document']&{markerTypes?:unknown;markerSequence?:unknown};
@@ -68,7 +68,7 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
   const region=marker.anchor?.width!==undefined;
   const hasSketch=Boolean(marker.sketch?.items.length);
   let frame=prepare(at);frame.claimed=true;
-  const files=attachments.map(({reference,upload})=>({reference,upload}));
+  const files=attachments.map(({reference,file,kind})=>reference?{reference}:{file,kind});
   const entry:Entry={marker:{...marker,stale:false,occurrences:[{start:marker.start,end:marker.end??marker.start}]},
    status:{phase:'saving',retry(){
     if(entry.work||!mounted.current)return;
@@ -81,6 +81,7 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
     const commit=(async()=>{
       const captured=await frame.work;
       await previous;
+      const {markerUpsert}=await loadMarkerAttachments();
       if(!mounted.current)return;
       const current=latest.current;
       if(current.state.document.timeMarkers?.[marker.id]){items.current=items.current.filter(item=>item!==entry);notify();return;}
@@ -89,11 +90,9 @@ export function useMarkerNotes({state,draft,capture,command,track,enabled=true,c
        if(prepared.current===frame)prepared.current=undefined;
        throw new Error(hasSketch?'未能生成标注截图，请重试保存标记。':'未能生成区域截图，请重试保存标记。');
       }
-      const all=captured?[captured,...files]:files;
       const {number,...update}=marker;
-      await current.command({operation:'upsert',markers:[{...update,...(captured?{screenshot:captured.reference}:{}),...(files.length?{attachments:files.map(item=>item.reference)}:{})}],
-       expectedBuildId:current.state.buildId,expectedRevision:current.state.document.revision,
-       ...(all.some(item=>item.upload)?{attachmentUploads:all.flatMap(item=>item.upload?[item.upload]:[])}:{})});
+      await current.command({...markerUpsert(update,files.length?files:undefined,captured),
+       expectedBuildId:current.state.buildId,expectedRevision:current.state.document.revision});
     })();
     const work=(async()=>{
      try{

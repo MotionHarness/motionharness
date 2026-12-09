@@ -215,6 +215,15 @@ impl Media {
         file.rewind()?;
         Ok(Self { kind, mime })
     }
+
+    pub fn from_attachment(file: &mut fs::File) -> Result<Self> {
+        let media = Self::from_file(file).unwrap_or(Self {
+            kind: "file",
+            mime: "application/octet-stream",
+        });
+        file.rewind()?;
+        Ok(media)
+    }
 }
 
 pub struct Original {
@@ -562,7 +571,7 @@ impl Assets {
 
     pub fn open_original(&self, reference: &Value) -> Result<(fs::File, u64)> {
         let mut file = fs::File::open(self.known_path(reference)?)?;
-        let media = detect_original(&mut file)?;
+        let media = Media::from_attachment(&mut file)?;
         if reference["kind"] != media.kind {
             bail!("Original kind differs");
         }
@@ -609,7 +618,7 @@ impl Assets {
                 if files::hash_reader(&mut file)? != hash {
                     bail!("Original integrity failure: {}", reference["name"]);
                 }
-                detect_original(&mut file)?
+                Media::from_attachment(&mut file)?
             }
         };
         if reference["kind"] != media.kind {
@@ -690,15 +699,6 @@ impl Assets {
         self.entries = entries;
         Ok(())
     }
-}
-
-fn detect_original(file: &mut fs::File) -> Result<Media> {
-    let media = Media::from_file(file).unwrap_or(Media {
-        kind: "file",
-        mime: "application/octet-stream",
-    });
-    file.rewind()?;
-    Ok(media)
 }
 
 #[cfg(test)]

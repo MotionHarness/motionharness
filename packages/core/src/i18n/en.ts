@@ -208,7 +208,6 @@ export default {
   "图片不可用": "Image unavailable",
   "正在准备附件…": "Preparing attachments…",
   "每条标注最多添加 6 个附件。": "Each annotation supports up to 6 attachments.",
-  "每个附件不能超过 10 MiB。": "Each attachment must be no larger than 10 MiB.",
   "取消添加": "Cancel adding attachments",
   "关联对象": "Associate object",
   "可选": "Optional",

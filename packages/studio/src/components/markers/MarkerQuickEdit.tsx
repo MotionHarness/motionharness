@@ -10,7 +10,7 @@ import {MarkerCard} from './MarkerCard.js';
 import {useTimelineLink,timelineMarkOf} from '../agent/useTimelineLink.js';
 import {CommentAuthor,PointNoteBody,useComposer,type AgentNote} from '../agent/AgentInput.js';
 import {useStudioFeatures} from '../../studio/studio-features.js';
-import {markerAttachmentIdentity,savedMarkerAttachments} from '../../studio/marker-attachments.js';
+import {markerUpsert,sameMarkerAttachments,savedMarkerAttachments} from '../../studio/marker-attachments.js';
 import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
 import {MarkerNote,type MarkerNoteHandle} from './MarkerNote.js';
 import type {QuickEditAnchor} from './quick-edit-anchor.js';
@@ -35,7 +35,7 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
  const finish=()=>{
   if(note.current)note.current.finish();else close();
  };
- function readUpdate({notes:nextNotes,attachments,start,duration=0,onResolve='delete'}:AgentNote,saved:ListedTimeMarker):MarkerUpdate{
+ function readUpdate({notes:nextNotes,start,duration=0,onResolve='delete'}:AgentNote,saved:ListedTimeMarker):MarkerUpdate{
   const update:MarkerUpdate={id:saved.id};
   if(nextNotes!==(saved.notes??''))update.notes=nextNotes||null;
   if(color!==markerColor(saved))update.color=color;
@@ -45,16 +45,15 @@ export function MarkerQuickEdit({marker,anchor,types,revision,locked:sessionLock
    if(at!==saved.start)update.start=at;
    if(at!==saved.start||duration!==(saved.end===undefined?0:saved.end-saved.start))update.end=duration===0?null:at+duration;
   }
-  if(markerAttachmentIdentity(attachments)!==markerAttachmentIdentity(savedMarkerAttachments(saved.attachments)))update.attachments=attachments.length?attachments.map(item=>item.reference):null;
   return update;
  }
- const hasDraft=composer.preparing||composer.attachmentState.hasFailed||composer.range?.valid===false||Object.keys(readUpdate({notes:composer.value,attachments:composer.attachments,start:composer.range?.at,duration:composer.range?.duration,onResolve:composer.keep?'keep':'delete'},opened)).length>1;
+ const hasDraft=composer.preparing||composer.attachmentState.hasFailed||composer.range?.valid===false||!sameMarkerAttachments(composer.attachments,opened.attachments)||Object.keys(readUpdate({notes:composer.value,attachments:composer.attachments,start:composer.range?.at,duration:composer.range?.duration,onResolve:composer.keep?'keep':'delete'},opened)).length>1;
  async function save(input:AgentNote){
   const update=readUpdate(input,opened);
-  if(Object.keys(update).length===1||locked){finish();return;}
+  const attachments=sameMarkerAttachments(input.attachments,opened.attachments)?undefined:input.attachments;
+  if((Object.keys(update).length===1&&attachments===undefined)||locked){finish();return;}
   if(marker.origin==='agent')update.origin='user';
-  const uploads=input.attachments.flatMap(item=>item.upload?[item.upload]:[]);
-  await command('markers',{operation:'upsert',markers:[update],expectedRevision:revision,...(uploads.length?{attachmentUploads:uploads}:{})});finish();
+  await command('markers',{...markerUpsert(update,attachments),expectedRevision:revision});finish();
  }
  const remove=async()=>{
   if(deleteLocked)return;

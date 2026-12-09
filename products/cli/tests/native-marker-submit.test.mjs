@@ -99,12 +99,16 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
  const noteWithAttachment=(await state()).document.timeMarkers[note.id];
  let fail=true;const attempts=[];
  await page.route('**/markers',async route=>{
-  attempts.push(route.request().postDataJSON().markers[0]);
+  const request=route.request();
+  assert.match(request.headers()['content-type'],/^multipart\/form-data;/);
+  const metadata=request.postData().split('\r\n\r\n')[1].split('\r\n',1)[0];
+  attempts.push(JSON.parse(metadata).markers[0]);
   if(fail){fail=false;await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'Test connection failure'})});}
   else await route.continue();
  });
- await row.locator('.studio-agent-to').click();assert.equal(await row.getAttribute('data-state'),'open');
- await composer.fill('Retain and retry this note');await row.locator('[data-telemetry-id="markers.compose.save"]').click();await collapsed();
+ await composer.fill('Retain and retry this note');
+ assert.equal(await row.getAttribute('data-state'),'open');
+ await row.locator('[data-telemetry-id="markers.compose.save"]').click();await collapsed();
  await page.waitForSelector('[data-save-state="error"] .studio-mark-body');
  let archiveRequests=0,downloads=0;page.on('request',request=>{if(request.url().endsWith('/project/download'))archiveRequests++;});page.on('download',()=>downloads++);
  await page.evaluate(()=>{window.pickAttempts=0;window.showSaveFilePicker=async()=>{window.pickAttempts++;throw Error('Unexpected file picker');};});

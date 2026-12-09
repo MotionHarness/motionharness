@@ -7,13 +7,18 @@ import {UiProvider} from '@motionharness/ui/provider';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers,listCompositionMarkers} from '@motionharness/core/composition-markers';
 import {MarkerDetails,type MarkerDetailsHandle} from '../src/components/timeline/MarkerDetails.js';
-import {markedFrameFile,prepareMarkerAttachment,type MarkerFrameCapture} from '../src/studio/marker-attachments.js';
+import {captureMarkerAttachment,prepareMarkerAttachment,type MarkerFrameCapture} from '../src/studio/marker-attachments.js';
 
-vi.mock('../src/studio/marker-attachments.js',async importOriginal=>({...await importOriginal<typeof import('../src/studio/marker-attachments.js')>(),prepareMarkerAttachment:vi.fn(),markedFrameFile:vi.fn()}));
+vi.mock('../src/studio/marker-attachments.js',async importOriginal=>({...await importOriginal<typeof import('../src/studio/marker-attachments.js')>(),prepareMarkerAttachment:vi.fn(),captureMarkerAttachment:vi.fn()}));
 const schema=discoverComposition(defineComposition({id:'marker-images',component:defineComponent({id:'scene',parameters:{},component:()=>null}),width:200,height:100,fps:30,duration:3}));
 const reference:AssetReference<'image'>={$asset:'a'.repeat(64),kind:'image',name:'reference.png'};
-const draft={reference,url:'blob:reference',thumbnail:'data:image/png;base64,aW1hZ2U=',upload:{reference,base64:'aW1hZ2U='}};
-beforeEach(()=>{vi.mocked(prepareMarkerAttachment).mockReset().mockResolvedValue(draft);vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
+const draft={file:new File(['image'],'reference.png'),kind:'image' as const,url:'blob:reference',thumbnail:'data:image/png;base64,aW1hZ2U='};
+const frame=new File(['jpeg'],'marked-frame-1s.jpg',{type:'image/jpeg'});
+beforeEach(()=>{
+ vi.mocked(captureMarkerAttachment).mockReset().mockImplementation(async(capture,time,_anchor,signal)=>{
+  try{await capture(time,signal!);return frame;}catch{return undefined;}
+ });
+ vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({...draft,file}));vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 function fixture(attachments?:readonly MarkerAttachment[]){
  const initial=createCompositionDocument(schema);
@@ -22,7 +27,24 @@ function fixture(attachments?:readonly MarkerAttachment[]){
 function setup(options:{attachments?:readonly MarkerAttachment[];screenshot?:typeof reference;fail?:boolean;captureFrame?:MarkerFrameCapture;created?:boolean}={}){
  let document=fixture(options.attachments),fail=Boolean(options.fail);const close=vi.fn(),ref=createRef<MarkerDetailsHandle>();
  if(options.screenshot)document.timeMarkers!.canvas.screenshot=options.screenshot;
- const command=vi.fn(async(_route:string,body:Record<string,unknown>)=>{if(fail){fail=false;throw Error('Upload failed');}document=editCompositionMarkers(document,schema,body as any);return {document};});
+ const command=vi.fn(async(_route:string,body:Record<string,unknown>)=>{
+  if(fail){fail=false;throw Error('Upload failed');}
+  const {files,...metadata}=body;
+  const updates=structuredClone(metadata) as any;
+  if(files){
+   const originals=files as File[];
+   const stored=(entry:MarkerAttachment|{upload:number;name:string}):MarkerAttachment=>{
+    if(!('upload' in entry))return entry;
+    const file=originals[entry.upload];
+    return file.name.endsWith('.docx')?{$asset:'b'.repeat(64),kind:'file',name:entry.name}:{...reference,name:entry.name};
+   };
+   for(const update of updates.markers){
+    if(update.attachments)update.attachments=update.attachments.map(stored);
+    if(update.screenshot)update.screenshot=stored(update.screenshot);
+   }
+  }
+  document=editCompositionMarkers(document,schema,updates);return {document};
+ });
  const marker=listCompositionMarkers(document,schema)[0],creation=options.created?{marker,saving:false,save:async()=>document}:undefined;
  const ui=render(<UiProvider><MarkerDetails ref={ref} document={document} schema={schema} marker={marker} creation={creation} types={{}} revision={document.revision} locked={false} close={close} select={vi.fn()} command={command} assetUrl={image=>`/assets/${image.$asset}`} captureFrame={options.captureFrame}/></UiProvider>);
  return {ui,command,close,ref,document:()=>document};
@@ -39,12 +61,12 @@ it.each(['paste','drop','picker'])('adds a reference via %s above a plain textar
  fireEvent.change(comment,{target:{value:'Use the color in image 1'}});fireEvent.click(ui.getByRole('button',{name:'保存'}));
  await waitFor(()=>expect(close).toHaveBeenCalled());
  expect(document().timeMarkers!.canvas).toMatchObject({notes:'Use the color in image 1',attachments:[reference]});
- expect(command.mock.calls[0][1].attachmentUploads).toEqual([draft.upload]);expect(JSON.stringify(document())).not.toContain('base64');
+ expect(command.mock.calls[0][1]).toMatchObject({markers:[{attachments:[{upload:0,name:file.name}]}],files:[file]});
 });
 
 it.each(['paste','drop','picker'])('adds an ordinary file via %s with a name and size',async method=>{
- const reference:MarkerAttachment={$asset:'b'.repeat(64),kind:'file',name:'brief.docx'},upload={reference,base64:'ZG9jdW1lbnQ='};
- vi.mocked(prepareMarkerAttachment).mockResolvedValue({reference,bytes:8,upload});
+ const reference:MarkerAttachment={$asset:'b'.repeat(64),kind:'file',name:'brief.docx'};
+ vi.mocked(prepareMarkerAttachment).mockImplementation(async file=>({file,kind:'file'}));
  const {ui,document,close,command}=setup(),file=new File(['document'],'brief.docx'),comment=ui.getByRole('textbox');
  if(method==='paste')fireEvent.paste(comment,{clipboardData:{files:[file]}});
  else if(method==='drop')fireEvent.drop(comment,{dataTransfer:{files:[file]}});
@@ -53,7 +75,7 @@ it.each(['paste','drop','picker'])('adds an ordinary file via %s with a name and
  expect(ui.container.querySelector('img,iframe,object')).toBeNull();
  expect(ui.getByLabelText('选择标注附件').getAttribute('accept')).toBeNull();
  fireEvent.click(ui.getByRole('button',{name:'保存'}));await waitFor(()=>expect(close).toHaveBeenCalled());
- expect(document().timeMarkers!.canvas.attachments).toEqual([reference]);expect(command.mock.calls[0][1].attachmentUploads).toEqual([upload]);
+ expect(document().timeMarkers!.canvas.attachments).toEqual([reference]);expect(command.mock.calls[0][1].files).toEqual([file]);
 });
 
 it('preserves the image and comment when saving fails and allows retry',async()=>{
@@ -70,7 +92,7 @@ it('waits for image preparation when the editor is dismissed',async()=>{
  const {ui,ref,command}=setup();fireEvent.paste(ui.getByRole('textbox'),{clipboardData:{files:[new File(['image'],'reference.png')]}});
  await waitFor(()=>expect(prepareMarkerAttachment).toHaveBeenCalled());
  let save!:Promise<boolean>;act(()=>{save=ref.current!.save(false);});expect(command).not.toHaveBeenCalled();
- await act(async()=>{resolve(draft);expect(await save).toBe(true);});expect(command.mock.calls[0][1].attachmentUploads).toEqual([draft.upload]);
+ await act(async()=>{resolve(draft);expect(await save).toBe(true);});expect(command.mock.calls[0][1].files).toEqual([draft.file]);
 });
 
 it('blocks incomplete image requests after a preparation failure until retry or cancellation',async()=>{
@@ -88,7 +110,7 @@ it('clears a saved image without changing text or adding render content',async()
 });
 
 it('releases removed image previews immediately and remaining previews when closed',async()=>{
- const second={...draft,url:'blob:second',reference:{...reference,$asset:'b'.repeat(64)}};
+ const second={...draft,url:'blob:second',file:new File(['b'],'second.png')};
  vi.mocked(prepareMarkerAttachment).mockResolvedValueOnce(draft).mockResolvedValueOnce(second);
  const {ui}=setup();
  fireEvent.paste(ui.getByRole('textbox'),{clipboardData:{files:[new File(['a'],'first.png'),new File(['b'],'second.png')]}});
@@ -129,21 +151,20 @@ it.each(['retry','cancel'])('keeps earlier failed batches pending after later su
 
 it.each([0,6])('saves hidden frame context independently of %i existing user attachments',async count=>{
  const attachments=Array.from({length:count},()=>reference);
- const image=new Blob(['raw']),frame=new File(['jpeg'],'marked-frame-1s.jpg',{type:'image/jpeg'});
- vi.mocked(markedFrameFile).mockReset().mockResolvedValue(frame);
+ const image=new Blob(['raw']);
  const captureFrame=vi.fn<MarkerFrameCapture>(async()=>({image,width:200}));
  const {ui,command,close,document}=setup({captureFrame,created:true,attachments});
- await waitFor(()=>expect(prepareMarkerAttachment).toHaveBeenCalledWith(frame));
+ await waitFor(()=>expect(captureMarkerAttachment).toHaveBeenCalled());
  await waitFor(()=>expect((ui.getByRole('button',{name:'保存'}) as HTMLButtonElement).disabled).toBe(false));
  expect(ui.container.querySelectorAll('.studio-marker-images > *')).toHaveLength(attachments.length);expect(ui.queryByText('正在准备附件…')).toBeNull();
  expect(captureFrame).toHaveBeenCalledWith(1,expect.any(AbortSignal));
- expect(markedFrameFile).toHaveBeenCalledWith(image,{time:1,anchor:{x:30,y:20},width:200});
- expect(prepareMarkerAttachment).toHaveBeenCalledWith(frame);
+ expect(captureMarkerAttachment).toHaveBeenCalledWith(captureFrame,1,{x:30,y:20},expect.any(AbortSignal),undefined,undefined);
+ expect(prepareMarkerAttachment).not.toHaveBeenCalled();
  fireEvent.change(ui.getByRole('textbox'),{target:{value:'Make this text larger'}});
  fireEvent.click(ui.getByRole('button',{name:'保存'}));await waitFor(()=>expect(close).toHaveBeenCalled());
- expect(document().timeMarkers!.canvas).toMatchObject({notes:'Make this text larger',screenshot:reference});
+ expect(document().timeMarkers!.canvas).toMatchObject({notes:'Make this text larger',screenshot:{...reference,name:frame.name}});
  expect(document().timeMarkers!.canvas.attachments).toEqual(attachments);
- expect(command.mock.calls[0][1].attachmentUploads).toEqual([draft.upload]);
+ expect(command.mock.calls[0][1].files).toEqual([frame]);
  ui.unmount();
  const reopened=setup({screenshot:reference});
  expect(reopened.ui.queryByLabelText('参考附件')).toBeNull();
@@ -163,7 +184,6 @@ it('keeps a new marker usable when its frame cannot be captured',async()=>{
 
 it('lets the user keep adding files while only saving waits for the frame',async()=>{
  let deliver=(_value:{image:Blob;width:number})=>{};
- vi.mocked(markedFrameFile).mockReset().mockResolvedValue(new File(['jpeg'],'marked-frame-1s.jpg',{type:'image/jpeg'}));
  const {ui}=setup({captureFrame:()=>new Promise(resolve=>{deliver=resolve;}),created:true});
  const save=ui.getByRole('button',{name:'保存'}) as HTMLButtonElement;
  await waitFor(()=>expect(save.disabled).toBe(true));
@@ -173,13 +193,12 @@ it('lets the user keep adding files while only saving waits for the frame',async
 });
 
 it('drops the frame when the marker time changes before saving',async()=>{
- vi.mocked(markedFrameFile).mockReset().mockResolvedValue(new File(['jpeg'],'marked-frame-1s.jpg',{type:'image/jpeg'}));
  const {ui,command,close,document}=setup({captureFrame:async()=>({image:new Blob(['raw']),width:200}),created:true});
  await waitFor(()=>expect((ui.getByRole('button',{name:'保存'}) as HTMLButtonElement).disabled).toBe(false));
  fireEvent.change(ui.getByLabelText('AI 标记时间'),{target:{value:'2'}});
  fireEvent.click(ui.getByRole('button',{name:'保存'}));await waitFor(()=>expect(close).toHaveBeenCalled());
  expect(document().timeMarkers!.canvas).toMatchObject({start:2});expect(document().timeMarkers!.canvas.attachments).toBeUndefined();
- expect(command.mock.calls[0][1].attachmentUploads).toBeUndefined();
+ expect(command.mock.calls[0][1].files).toBeUndefined();
  expect(document().timeMarkers!.canvas.screenshot).toBeUndefined();
 });
 

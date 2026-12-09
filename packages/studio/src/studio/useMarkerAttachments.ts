@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {useStudioI18n} from '../lib/i18n.js';
-import {markerAttachmentLimits,prepareMarkerAttachment,type MarkerAttachmentDraft} from './marker-attachments.js';
+import {markerAttachmentCount,prepareMarkerAttachment,type MarkerAttachmentDraft} from './marker-attachments.js';
 import {emitStudioTelemetry} from './ui-telemetry.js';
 
 const release=(items:readonly MarkerAttachmentDraft[])=>{for(const item of items)if(item.url)URL.revokeObjectURL(item.url);};
@@ -26,7 +26,7 @@ export function useMarkerAttachments({initial=[],disabled=false}:{initial?:reado
    const prepared:MarkerAttachmentDraft[]=[];
    try{
     if(!current())return false;
-    const checkCount=()=>{if(drafts.current.length+files.length>markerAttachmentLimits.count)throw new Error(text('每条标注最多添加 6 个附件。'));};
+    const checkCount=()=>{if(drafts.current.length+files.length>markerAttachmentCount)throw new Error(text('每条标注最多添加 6 个附件。'));};
     checkCount();
     for(const file of files){prepared.push(await prepareMarkerAttachment(file));if(!current()){release(prepared);return false;}}
     checkCount();setAttachments([...drafts.current,...prepared]);

@@ -1,24 +1,36 @@
-import { sha256Hex } from '@motionharness/core/browser-crypto';
-import type {MarkerAttachment,MarkerAnchor,MarkerSketch} from '@motionharness/sdk';
+import type {MarkerAttachment,MarkerAnchor,MarkerSketch,MarkerUpdate,TimeMarker} from '@motionharness/sdk';
 import {drawMarkerOverlay} from '@motionharness/core/composition-markers';
 import {identifyCompositionAsset} from '@motionharness/core/composition-assets';
-import {fileBase64} from '../components/assets/types.js';
 import {markerTone} from '../components/markers/MarkerToken.js';
 import {emitStudioTelemetry} from './ui-telemetry.js';
 
-export const markerAttachmentLimits = {count:6,bytes:10*1024*1024} as const;
-export const markerCaptureTimeoutMs = 30_000;
+export const markerAttachmentCount = 6;
+const markerCaptureTimeoutMs = 30_000;
 
-export type MarkerAttachmentDraft={
- reference:MarkerAttachment;
- bytes?:number;
- url?:string;
- thumbnail?:string;
- previewUnavailable?:boolean;
- upload?:{reference:MarkerAttachment;base64:string};
-};
-export const markerAttachmentIdentity=(items:readonly {reference:MarkerAttachment}[])=>JSON.stringify(items.map(({reference})=>[reference.$asset,reference.kind,reference.name]));
+export type MarkerAttachmentDraft=(
+ | {reference:MarkerAttachment;file?:never;kind?:never}
+ | {reference?:never;file:File;kind:'image'|'file'}
+)&{url?:string;thumbnail?:string;previewUnavailable?:boolean};
+
 export const savedMarkerAttachments=(references:readonly MarkerAttachment[]=[])=>references.map(reference=>({reference}));
+export function sameMarkerAttachments(items:readonly MarkerAttachmentDraft[],references:readonly MarkerAttachment[]=[]){
+ return items.length===references.length&&items.every(({reference},index)=>{
+  const saved=references[index];
+  return reference&&reference.$asset===saved.$asset&&reference.kind===saved.kind&&reference.name===saved.name;
+ });
+}
+
+type ProjectMarkerDraft = Omit<Extract<TimeMarker,{timeSpace:'project'}>,'number'>;
+
+export function markerUpsert(update:MarkerUpdate|ProjectMarkerDraft,attachments?:readonly MarkerAttachmentDraft[],screenshot?:File|null){
+ const files:File[]=[];
+ const upload=(file:File)=>({upload:files.push(file)-1,name:file.name||'attachment'});
+ const marker={...update,
+  ...(attachments===undefined?{}:{attachments:attachments.length?attachments.map(item=>item.reference??upload(item.file)):null}),
+  ...(screenshot===undefined?{}:{screenshot:screenshot&&upload(screenshot)}),
+ };
+ return {operation:'upsert',markers:[marker],...(files.length?{files}:{})};
+}
 
 export type MarkerFrameCapture=(time:number,signal:AbortSignal)=>Promise<{image:Blob;width:number}>;
 type ProjectRequest=(path:string,body?:unknown,options?:{signal?:AbortSignal})=>Promise<unknown>;
@@ -34,17 +46,16 @@ export const markerFrameCapture=(request:ProjectRequest,read:()=>{buildId:string
  }catch(error){emitStudioTelemetry(typeof document==='undefined'?null:document,'marker.capture_failed',{duration_ms:Math.round(performance.now()-started),error_code:signal.aborted?'cancelled':'preview_error'});throw error;}
 };
 
-export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string,sketch?:MarkerSketch):Promise<MarkerAttachmentDraft|undefined>{
+export async function captureMarkerAttachment(capture:MarkerFrameCapture,time:number,anchor?:MarkerAnchor,signal?:AbortSignal,color?:string,sketch?:MarkerSketch):Promise<File|undefined>{
  try{
   const {image,width}=await capture(time,AbortSignal.any([AbortSignal.timeout(markerCaptureTimeoutMs),...(signal?[signal]:[])]));
   if(signal?.aborted)return;
-  const draft=await prepareMarkerAttachment(await markedFrameFile(image,{time,anchor,sketch,width,...(color?{color}:{})}));
-  if(draft.url)URL.revokeObjectURL(draft.url);
-  return {...draft,url:undefined,thumbnail:undefined};
+  const file=await markedFrameFile(image,{time,anchor,sketch,width,...(color?{color}:{})});
+  if(!signal?.aborted)return file;
  }catch{return undefined;}
 }
 
-export async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color}:{time:number;anchor?:MarkerAnchor;sketch?:MarkerSketch;width:number;color?:string}):Promise<File>{
+async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color}:{time:number;anchor?:MarkerAnchor;sketch?:MarkerSketch;width:number;color?:string}):Promise<File>{
  const bitmap=await createImageBitmap(image);
  try{
   const scale=Math.min(1,1280/bitmap.width),canvas=document.createElement('canvas');
@@ -60,15 +71,20 @@ export async function markedFrameFile(image:Blob,{time,anchor,sketch,width,color
 }
 
 export async function prepareMarkerAttachment(file:File):Promise<MarkerAttachmentDraft>{
- if(file.size>markerAttachmentLimits.bytes)throw new Error('每个附件不能超过 10 MiB。');
- const base64=await fileBase64(file),bytes=Uint8Array.from(atob(base64),value=>value.charCodeAt(0));
- let kind:MarkerAttachment['kind']='file',mime='application/octet-stream';
- try{({kind,mime}=identifyCompositionAsset(bytes));}catch{}
- const hash=await sha256Hex(bytes);
- const reference:MarkerAttachment={$asset:hash,kind,name:file.name||'attachment'};
- const draft:MarkerAttachmentDraft={reference,bytes:file.size,upload:{reference,base64}};
- if(kind!=='image')return draft;
- const url=URL.createObjectURL(new Blob([bytes],{type:mime})),image=new Image();
+ const prefix=await new Promise<ArrayBuffer>((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result as ArrayBuffer);
+  reader.onerror=()=>reject(new Error('无法读取素材文件'));
+  reader.readAsArrayBuffer(file.slice(0,65536));
+ });
+ let mime:string;
+ try{
+  const media=identifyCompositionAsset(new Uint8Array(prefix));
+  if(media.kind!=='image')return {file,kind:'file'};
+  mime=media.mime;
+ }catch{return {file,kind:'file'};}
+ const draft:MarkerAttachmentDraft={file,kind:'image'};
+ const url=URL.createObjectURL(file.slice(0,file.size,mime)),image=new Image();
  try{
   image.src=url;await image.decode();
   const canvas=document.createElement('canvas'),scale=Math.min(1,128/image.naturalWidth,96/image.naturalHeight);

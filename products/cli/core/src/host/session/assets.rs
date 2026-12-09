@@ -9,6 +9,7 @@ use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 
 pub(super) const UPLOAD_ROUTES: [&str; 3] = ["/api/assets/import", "/api/assets/replace", "/api/assets/library-replace"];
+const ORIGINAL_METADATA_LIMIT: usize = 64 * 1024;
 
 pub(super) fn is_multipart(request: &Request) -> bool {
     request.headers().get(header::CONTENT_TYPE)
@@ -22,6 +23,14 @@ pub(super) struct Upload {
     hash: String,
 }
 
+impl Upload {
+    pub(super) fn into_original(mut self, identify: fn(&mut fs::File) -> Result<Media>) -> Result<(String, Original)> {
+        let size = self.file.as_file().metadata()?.len();
+        let media = identify(self.file.as_file_mut())?;
+        Ok((self.hash, Original::staged(self.file, size, media)))
+    }
+}
+
 async fn next_upload_chunk(part: &mut axum::extract::multipart::Field<'_>, cancel: &CancellationToken) -> Result<Option<Bytes>> {
     tokio::select! {
         result = part.chunk() => Ok(result?),
@@ -29,12 +38,17 @@ async fn next_upload_chunk(part: &mut axum::extract::multipart::Field<'_>, cance
     }
 }
 
-pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &CancellationToken) -> Result<(Value, Upload)> {
-    const METADATA_LIMIT: usize = 64 * 1024;
+pub(super) async fn read_upload(
+    mut request: Request,
+    scratch: &Path,
+    cancel: &CancellationToken,
+    max_files: usize,
+    metadata_limit: usize,
+) -> Result<(Value, Vec<Upload>)> {
     DefaultBodyLimit::disable().apply(&mut request);
     let mut parts = Multipart::from_request(request, &()).await.context("Invalid original upload")?;
     let mut metadata = None;
-    let mut original = None;
+    let mut originals = Vec::new();
     loop {
         let part = tokio::select! {
             result = parts.next_field() => result?,
@@ -45,14 +59,14 @@ pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &C
             Some("metadata") if metadata.is_none() => {
                 let mut bytes = Vec::new();
                 while let Some(chunk) = next_upload_chunk(&mut part, cancel).await? {
-                    if chunk.len() > METADATA_LIMIT - bytes.len() {
+                    if chunk.len() > metadata_limit - bytes.len() {
                         bail!("Original upload metadata is too large");
                     }
                     bytes.extend_from_slice(&chunk);
                 }
                 metadata = Some(serde_json::from_slice(&bytes)?);
             }
-            Some("file") if original.is_none() => {
+            Some("file") if originals.len() < max_files => {
                 let file = tempfile::Builder::new().prefix("original-upload-").tempfile_in(scratch)
                     .context("Create original upload file")?;
                 let mut writer = tokio::fs::File::from_std(file.reopen()?);
@@ -68,12 +82,20 @@ pub(super) async fn read_upload(mut request: Request, scratch: &Path, cancel: &C
                 drop(writer);
                 let digest = received?;
                 flushed?;
-                original = Some(Upload { file, hash: format!("{:x}", digest.finalize()) });
+                originals.push(Upload { file, hash: format!("{:x}", digest.finalize()) });
             }
-            _ => bail!("Original upload requires one metadata field and one file field"),
+            _ if max_files == 1 => bail!("Original upload requires one metadata field and one file field"),
+            _ => bail!("Invalid original upload"),
         }
     }
-    Ok((metadata.context("Original upload metadata required")?, original.context("Original file required")?))
+    let metadata = metadata.context("Original upload metadata required")?;
+    if originals.is_empty() { bail!("Original file required"); }
+    Ok((metadata, originals))
+}
+
+pub(super) async fn read_original_upload(request: Request, scratch: &Path, cancel: &CancellationToken) -> Result<(Value, Upload)> {
+    let (metadata, mut files) = read_upload(request, scratch, cancel, 1, ORIGINAL_METADATA_LIMIT).await?;
+    Ok((metadata, files.remove(0)))
 }
 
 #[derive(Clone)]
@@ -328,7 +350,7 @@ impl Session {
                 .import(&bytes, domain::string(&reference["name"])?)?;
             return Ok((next, Some(reference)));
         }
-        let Upload { mut file, hash } = match upload {
+        let upload = match upload {
             Some(upload) => upload,
             None => {
                 let bytes = decode(input["base64"].as_str().context("Original bytes required")?)?;
@@ -338,11 +360,7 @@ impl Session {
             }
         };
         let name = input["name"].as_str().context("Original name required")?;
-        let original = self.jobs.spawn_blocking(move || {
-            let size = file.as_file().metadata()?.len();
-            let media = Media::from_file(file.as_file_mut())?;
-            Ok::<_, anyhow::Error>(Original::staged(file, size, media))
-        }).await??;
+        let (hash, original) = self.jobs.spawn_blocking(move || upload.into_original(Media::from_file)).await??;
         let reference = originals::reference(name, original.media.kind, &hash);
         let mut request = json!({"expectedRevision":input["expectedRevision"]});
         let route = match operation {
@@ -397,13 +415,22 @@ impl Session {
         let hash = domain::string(&reference["$asset"])?;
         let original = Arc::new(original);
         self.validate_browser_original(BrowserOriginal::File(original.clone()), hash).await?;
-        let mut assets = self.assets.clone().lock_owned().await;
-        let reference = reference.clone();
-        self.jobs.spawn_blocking(move || original.read_at(0, |file| {
-            assets.store_original(&reference, original.media.mime, original.size, file)
-        })).await??;
+        self.store_originals(vec![(reference.clone(), original)]).await?;
         self.decoded.lock().await.insert(hash.to_owned());
         Ok(())
+    }
+
+    pub(super) async fn store_originals(&self, originals: Vec<(Value, Arc<Original>)>) -> Result<()> {
+        if originals.is_empty() { return Ok(()); }
+        let mut assets = self.assets.clone().lock_owned().await;
+        self.jobs.spawn_blocking(move || {
+            for (reference, original) in originals {
+                original.read_at(0, |file| {
+                    assets.store_original(&reference, original.media.mime, original.size, file)
+                })?;
+            }
+            Ok(())
+        }).await?
     }
 }
 

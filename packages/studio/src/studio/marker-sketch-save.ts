@@ -21,7 +21,7 @@ export async function saveEditedSketchMarker({
  command(body: Record<string, unknown>): Promise<unknown>;
  revision: number;
 }): Promise<void> {
- const [{captureMarkerAttachment,markerAttachmentIdentity,savedMarkerAttachments},{markerColor}]=await Promise.all([
+ const [{captureMarkerAttachment,markerUpsert,sameMarkerAttachments},{markerColor}]=await Promise.all([
   loadMarkerAttachments(),import('../components/timeline/TimeMarkerLane.js'),
  ]);
  const hadSketch = Boolean(marker.sketch?.items.length);
@@ -48,22 +48,13 @@ export async function saveEditedSketchMarker({
    update.end = duration === 0 ? null : at + duration;
   }
  }
- if (markerAttachmentIdentity(note.attachments) !== markerAttachmentIdentity(savedMarkerAttachments(marker.attachments))) {
-  update.attachments = note.attachments.length ? note.attachments.map(item => item.reference) : null;
- }
+ const attachments=sameMarkerAttachments(note.attachments,marker.attachments)?undefined:note.attachments;
  if (marker.intent?.kind === 'pro-edit' && note.proControls) {
   update.intent = { kind: 'pro-edit', controls: note.proControls };
  }
  if (JSON.stringify(nextAnchor ?? null) !== JSON.stringify(marker.anchor ?? null)) update.anchor = nextAnchor ?? null;
  if (JSON.stringify(nextSketch ?? null) !== JSON.stringify(marker.sketch ?? null)) update.sketch = nextSketch ?? null;
- if (captured?.reference.kind === 'image') update.screenshot = captured.reference;
- else if (hadSketch && !nextSketch && marker.screenshot) update.screenshot = null;
+ const screenshot=captured??(hadSketch&&!nextSketch&&marker.screenshot?null:undefined);
  if (marker.origin === 'agent') update.origin = 'user';
- const uploads = [...(captured ? [captured] : []), ...note.attachments].flatMap(item => (item.upload ? [item.upload] : []));
- await command({
-  operation: 'upsert',
-  markers: [update],
-  expectedRevision: revision,
-  ...(uploads.length ? { attachmentUploads: uploads } : {}),
- });
+ await command({...markerUpsert(update,attachments,screenshot),expectedRevision:revision});
 }
