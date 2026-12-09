@@ -190,20 +190,23 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
    </div>
    {!viewingHistory&&<Button type="button" variant="ghost" size="sm" className="studio-notes-order" data-telemetry-id="notes.order" aria-label={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')}
     title={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')} onClick={()=>setOrder(value=>value==='time'?'number':'time')}><ArrowDownWideNarrow/><span>{text(order==='time'?'时间':'编号')}</span></Button>}
-   {!comments&&<><TooltipProvider delayDuration={350} disableHoverableContent><Tooltip><TooltipTrigger asChild>
+   {!comments&&<TooltipProvider delayDuration={350} disableHoverableContent><Tooltip><TooltipTrigger asChild>
     <Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="notes.add" aria-label={text('添加标记')} disabled={locked||busy} onClick={()=>void add()}><Plus/></Button>
-   </TooltipTrigger><TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} showArrow={false}>{text('添加一条无时间、无定位的标记')}</TooltipContent></Tooltip></TooltipProvider>
+   </TooltipTrigger><TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} showArrow={false}>{text('添加一条无时间、无定位的标记')}</TooltipContent></Tooltip>
    <Popover open={settingsOpen} onOpenChange={open=>{if(open)setSettingsOpen(true);else void(settings.current?.save(false)??Promise.resolve(true)).then(ok=>{if(ok)setSettingsOpen(false);});}}>
-    <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="markers.settings" aria-label={text('AI 标记设置')}
-     aria-description={agentDecides?text('由 Agent 决定是否保留 · 本机所有工程'):undefined}
-     title={text(agentDecides?'由 Agent 决定是否保留 · 本机所有工程':'AI 标记设置')}>
-     <Settings2 aria-hidden="true" data-agent-decides={agentDecides||undefined}/>
-    </Button></PopoverTrigger>
+    <Tooltip>
+     <TooltipTrigger asChild><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="markers.settings" aria-label={text('AI 标记设置')}>
+      <Settings2 aria-hidden="true"/>
+     </Button></PopoverTrigger></TooltipTrigger>
+     {!settingsOpen&&<TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} showArrow={false}>
+      {text(agentDecides?'AI 标记设置 · 由 Agent 决定是否保留':'AI 标记设置')}
+     </TooltipContent>}
+    </Tooltip>
     <PopoverContent className="studio-notes-settings" side="bottom" align="end" collisionPadding={12}>
      <header><b>{text('AI 标记设置')}</b></header>
      <MarkerSettings ref={settings} showLocalPolicy recordHistory={historyDocument?historyDocument.recordMarkerHistory===true:undefined} color={creationColor} types={types} colorCounts={colorCounts} revision={revision} locked={locked} onColorChange={setCreationColor} close={()=>setSettingsOpen(false)} command={command}/>
     </PopoverContent>
-   </Popover></>}
+   </Popover></TooltipProvider>}
   </header>
   {(query||(viewingHistory?counts.done:markers.length)>6)&&<div className="studio-notes-search"><input data-telemetry-id="markers.manager.search" aria-label={text('查找 AI 标记')} placeholder={text('查找备注、编号或类型')} value={query} onChange={event=>setQuery(event.target.value)}/></div>}
   {!viewingHistory&&selectedIds.length>1&&<div className="studio-notes-batch" role="toolbar" aria-label={text('批量操作')}>

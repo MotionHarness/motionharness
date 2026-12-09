@@ -478,7 +478,7 @@ export default {
   "无定位": "No position",
   "添加一条无时间、无定位的标记": "Add a marker with no time or position",
   "由 Agent 决定是否保留": "Let the Agent decide whether to keep markers",
-  "由 Agent 决定是否保留 · 本机所有工程": "Agent decides marker retention · All local projects",
+  "AI 标记设置 · 由 Agent 决定是否保留": "AI marker settings · Agent decides marker retention",
   "记录标记历史": "Record marker history",
   "仅当前工程。开启后，Agent 完成的标记会存入历史记录。": "This project only. Completed markers are saved to history.",
   "历史记录": "History",
