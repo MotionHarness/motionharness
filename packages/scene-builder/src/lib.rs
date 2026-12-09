@@ -59,6 +59,8 @@ pub struct SceneBuildRequest {
     #[serde(default)]
     pub typechecker_path: Option<PathBuf>,
     #[serde(default)]
+    pub skip_typecheck: bool,
+    #[serde(default)]
     pub performance: bool,
 }
 
@@ -704,7 +706,9 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         }
         "pro" => {
             verify_sdk_compatibility(&project)?;
-            pro_typechecker = Some(resolve_typechecker(request.typechecker_path.as_deref())?);
+            if !request.skip_typecheck {
+                pro_typechecker = Some(resolve_typechecker(request.typechecker_path.as_deref())?);
+            }
             add(
                 "discovery",
                 format!(
@@ -1022,6 +1026,7 @@ mod tests {
             source_hash: Some("source-hash-1".into()),
             runtime_entry_version: None,
             typechecker_path: None,
+            skip_typecheck: false,
             performance: false,
         })
         .await?;
@@ -1048,6 +1053,7 @@ mod tests {
             source_hash: None,
             runtime_entry_version: None,
             typechecker_path: None,
+            skip_typecheck: false,
             performance: false,
         })
         .await
@@ -1107,6 +1113,7 @@ export default function() {
             source_hash: None,
             runtime_entry_version: None,
             typechecker_path: None,
+            skip_typecheck: false,
             performance: false,
         })
         .await?;
@@ -1155,6 +1162,7 @@ export default function() {
             source_hash: None,
             runtime_entry_version: None,
             typechecker_path: None,
+            skip_typecheck: false,
             performance: false,
         })
         .await?;
@@ -1217,6 +1225,7 @@ export default function() {
             source_hash: None,
             runtime_entry_version: None,
             typechecker_path: None,
+            skip_typecheck: false,
             performance: false,
         })
         .await?;

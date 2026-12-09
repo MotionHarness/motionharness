@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -19,6 +20,18 @@ pub const SCENE_BUILDER_LIBRARY: &str = "mh_scene_builder.dll";
 const TYPECHECKER_NAME: &str = "tsc.exe";
 #[cfg(not(windows))]
 const TYPECHECKER_NAME: &str = "tsc";
+
+fn typechecker_package() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Some("@typescript/typescript-darwin-arm64"),
+        ("macos", "x86_64") => Some("@typescript/typescript-darwin-x64"),
+        ("linux", "aarch64") => Some("@typescript/typescript-linux-arm64"),
+        ("linux", "x86_64") => Some("@typescript/typescript-linux-x64"),
+        ("windows", "aarch64") => Some("@typescript/typescript-win32-arm64"),
+        ("windows", "x86_64") => Some("@typescript/typescript-win32-x64"),
+        _ => None,
+    }
+}
 
 pub fn community_config_url() -> String {
     std::env::var("MH_COMMUNITY_CONFIG_URL")
@@ -43,24 +56,30 @@ pub fn scene_builder_library(runtime: &Path) -> Result<PathBuf> {
         );
         return Ok(fs::canonicalize(path)?);
     }
-    let mut candidates = vec![
-        runtime.join("native").join(SCENE_BUILDER_LIBRARY),
-        runtime
-            .join("../../packages/scene-builder/target/release")
-            .join(SCENE_BUILDER_LIBRARY),
-        runtime
-            .join("../../packages/scene-builder/target/debug")
-            .join(SCENE_BUILDER_LIBRARY),
-    ];
+    let mut candidates = vec![runtime.join("native").join(SCENE_BUILDER_LIBRARY)];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(SCENE_BUILDER_LIBRARY));
         }
     }
+    let profiles: [&str; 2] = if cfg!(debug_assertions) {
+        ["debug", "release"]
+    } else {
+        ["release", "debug"]
+    };
     if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
         let target_dir = PathBuf::from(target_dir);
-        candidates.push(target_dir.join("release").join(SCENE_BUILDER_LIBRARY));
-        candidates.push(target_dir.join("debug").join(SCENE_BUILDER_LIBRARY));
+        for profile in profiles {
+            candidates.push(target_dir.join(profile).join(SCENE_BUILDER_LIBRARY));
+        }
+    }
+    for profile in profiles {
+        candidates.push(
+            runtime
+                .join("../../packages/scene-builder/target")
+                .join(profile)
+                .join(SCENE_BUILDER_LIBRARY),
+        );
     }
     for candidate in candidates {
         if candidate.is_file() {
@@ -83,13 +102,24 @@ pub fn typechecker_binary(runtime: &Path) -> Option<PathBuf> {
         runtime.join("native/ts7/lib").join(TYPECHECKER_NAME),
         runtime.join("native/ts7").join(TYPECHECKER_NAME),
     ];
-    if let Ok(canonical_runtime) = fs::canonicalize(runtime) {
-        for ancestor in canonical_runtime.ancestors() {
-            candidates.push(
-                ancestor
-                    .join(".tmp/engine-study/ts7/package/lib")
-                    .join(TYPECHECKER_NAME),
-            );
+    if let Some(package) = typechecker_package() {
+        candidates.push(
+            runtime
+                .join("node_modules")
+                .join(package)
+                .join("lib")
+                .join(TYPECHECKER_NAME),
+        );
+        if let Ok(canonical_runtime) = fs::canonicalize(runtime) {
+            for ancestor in canonical_runtime.ancestors() {
+                candidates.push(
+                    ancestor
+                        .join("node_modules")
+                        .join(package)
+                        .join("lib")
+                        .join(TYPECHECKER_NAME),
+                );
+            }
         }
     }
     for candidate in candidates {
@@ -126,6 +156,41 @@ pub fn builder_version(runtime: &Path) -> Result<String> {
 
 fn performance_enabled() -> bool {
     std::env::var("MH_PERF").is_ok_and(|value| value == "1")
+}
+
+async fn check_pro_types_guarded(
+    runtime: &Path,
+    project_root: &Path,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let executable = typechecker_binary(runtime).context(
+        "Missing native TypeScript 7 typechecker for Pro project; provide typecheckerPath or set MH_TYPECHECKER_PATH",
+    )?;
+    let executable_str = executable
+        .to_str()
+        .context("Expected UTF-8 typechecker path")?;
+    let project_str = project_root
+        .to_str()
+        .context("Expected UTF-8 project path")?;
+    let args = vec![
+        "--noEmit".to_owned(),
+        "--noUncheckedSideEffectImports".to_owned(),
+        "false".to_owned(),
+        "--project".to_owned(),
+        project_str.to_owned(),
+    ];
+    super::process::run_output(
+        executable_str,
+        &args,
+        project_root,
+        None,
+        cancel,
+        Duration::from_secs(300),
+        None,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|error| anyhow::anyhow!("Pro TypeScript validation failed:\n{error:#}"))
 }
 
 async fn run_native_build(
@@ -206,17 +271,13 @@ pub async fn compile_session_scene(
         }
         other => bail!("Unsupported project type: {other}"),
     }
-    let typechecker = if project_type == "pro" {
-        typechecker_binary(runtime)
-    } else {
-        None
-    };
     let mut payload = json!({
         "version": 1,
         "projectRoot": project_root,
         "directory": directory,
         "hostEntries": host_entries,
         "prebuiltHosts": true,
+        "skipTypecheck": project_type == "pro",
         "performance": performance_enabled(),
     });
     if let Some(entries) = scene_entries {
@@ -225,10 +286,16 @@ pub async fn compile_session_scene(
     if let Some(specs) = external {
         payload["externalRuntime"] = json!(specs);
     }
-    if let Some(path) = typechecker {
-        payload["typecheckerPath"] = json!(path);
-    }
-    let mut result = run_native_build(runtime, payload, scratch_parent, cancel).await?;
+    let mut result = if project_type == "pro" {
+        let (build_result, typecheck_result) = tokio::join!(
+            run_native_build(runtime, payload, scratch_parent, cancel),
+            check_pro_types_guarded(runtime, project_root, cancel)
+        );
+        typecheck_result?;
+        build_result?
+    } else {
+        run_native_build(runtime, payload, scratch_parent, cancel).await?
+    };
     if let Some(styles) = manifest["hostStyles"].get(project_type).cloned() {
         result["hostStyles"] = styles;
     } else {
@@ -237,6 +304,7 @@ pub async fn compile_session_scene(
     Ok(result)
 }
 
+#[cfg(feature = "auth")]
 pub async fn compile_hub_scene(
     runtime: &Path,
     project_type: &str,
@@ -275,26 +343,28 @@ pub async fn compile_hub_scene(
         }
         other => bail!("Unsupported Hub project type: {other}"),
     }
-    let typechecker = if project_type == "pro" {
-        typechecker_binary(runtime)
-    } else {
-        None
-    };
     let mut payload = json!({
         "version": 1,
         "projectRoot": project_root,
         "directory": directory,
         "hostEntries": host_entries,
         "prebuiltHosts": false,
+        "skipTypecheck": project_type == "pro",
         "performance": false,
     });
     if let Some(entries) = scene_entries {
         payload["sceneEntries"] = json!(entries);
     }
-    if let Some(path) = typechecker {
-        payload["typecheckerPath"] = json!(path);
+    if project_type == "pro" {
+        let (build_result, typecheck_result) = tokio::join!(
+            run_native_build(runtime, payload, scratch_parent, cancel),
+            check_pro_types_guarded(runtime, project_root, cancel)
+        );
+        typecheck_result?;
+        build_result
+    } else {
+        run_native_build(runtime, payload, scratch_parent, cancel).await
     }
-    run_native_build(runtime, payload, scratch_parent, cancel).await
 }
 
 #[cfg(test)]

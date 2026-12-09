@@ -7,16 +7,24 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "build:shells": "node scripts/build-prebuilt-shells.mjs",
-    "build:native": "cargo build --locked",
+    "build:native": "pnpm run build:shells && cargo build --locked --manifest-path ../../packages/scene-builder/Cargo.toml && cargo build --locked",
     "test": "pnpm run test:run",
     "release:local": "node release/build.mjs",
     "test:release": "node --test release/media.test.mjs release/build-options.test.mjs release/release.test.mjs release/npm.test.mjs release/npm-update.test.mjs release/software-update.test.mjs release/windows.test.mjs",
     "test:unit": "vitest run tests/composition-frame-host.test.tsx tests/bridge-export.test.tsx tests/software-update.test.tsx tests/project-recovery.test.ts tests/standard-scene.test.ts tests/standard-viewport.test.ts tests/community-config.test.ts tests/community-dialog.test.tsx tests/error-i18n-coverage.test.ts tests/studio-error-i18n.test.tsx tests/studio-home-navigation.test.tsx",
-    "test:run": "pnpm --filter @motionharness/bridge-davinci run build && pnpm run build:shells && pnpm run test:unit && cargo build --locked && cargo test --locked && node tests/run-native-tests.mjs",
+    "test:run": "pnpm --filter @motionharness/bridge-davinci run build && pnpm run build:shells && cargo build --locked --manifest-path ../../packages/scene-builder/Cargo.toml && pnpm run test:unit && cargo build --locked && cargo test --locked && node tests/run-native-tests.mjs",
     "test:composition": "node tests/verify-composition.mjs"
   },
   "dependencies": {
     "typescript": "5.9.3"
+  },
+  "optionalDependencies": {
+    "@typescript/typescript-darwin-arm64": "7.0.2",
+    "@typescript/typescript-darwin-x64": "7.0.2",
+    "@typescript/typescript-linux-arm64": "7.0.2",
+    "@typescript/typescript-linux-x64": "7.0.2",
+    "@typescript/typescript-win32-arm64": "7.0.2",
+    "@typescript/typescript-win32-x64": "7.0.2"
   },
   "engines": {
     "node": ">=22.15.0"

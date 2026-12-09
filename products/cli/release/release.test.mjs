@@ -56,6 +56,7 @@ test('native production graph excludes browser export and retired Node build cha
   assert(!graph.byName.has('@motionharness/studio'));
   assert(!graph.byName.has('@motionharness/ui'));
   assert(graph.byName.has('typescript'), 'SDK symbol inspection retains TypeScript');
+  assert(graph.byName.has(`@typescript/typescript-${process.platform}-${process.arch}`), 'Pro typechecking bundles native TypeScript 7 for the target platform');
   const renderer = JSON.parse(await readFile(new URL('../../../packages/renderer/package.json', import.meta.url), 'utf8'));
   assert(renderer.dependencies['@mediabunny/aac-encoder'], 'the separate browser encoder remains buildable');
 });

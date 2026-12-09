@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chmod,readFile,writeFile,mkdir,stat,rm} from 'node:fs/promises';
-import {join} from 'node:path';
+import {createRequire} from 'node:module';
+import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {processSnapshot as processes,descendants,sameProcess} from './process-snapshot.mjs';
 import {nativeFixture,execute} from './native-harness.mjs';
 const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
 const sdk=fileURLToPath(new URL('../../sdk',import.meta.url));
+const cliRequire=createRequire(new URL('../package.json',import.meta.url));
+const typecheckerBinary=()=>join(dirname(cliRequire.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)),'lib',process.platform==='win32'?'tsc.exe':'tsc');
 const browsers=rows=>rows.filter(row=>!row.command.includes('--internal-process-guard')&&!row.command.includes('--type=')&&row.command.includes('--remote-debugging-port=0')&&row.command.includes('--user-data-dir='));
 test('SIGKILL daemon reaps validation Chrome and blocked build descendants before restart', {timeout:90000},async t=>{
   const f=await nativeFixture(t,'crash-cleanup');
   const blocked=join(f.root,'blocked'),ready=join(f.root,'ready'),blocker=join(f.root,'fake-tsc.sh');
-  const realTsc=f.env.MH_TYPECHECKER_PATH||fileURLToPath(new URL('../../../../.tmp/engine-study/ts7/package/lib/tsc',import.meta.url));
+  const realTsc=f.env.MH_TYPECHECKER_PATH||typecheckerBinary();
   await writeFile(blocker,`#!/bin/sh
 if [ -f ${JSON.stringify(blocked)} ]; then
   ${JSON.stringify(process.execPath)} -e "setInterval(()=>{},1000)" mh-crash-test-worker &

@@ -22,6 +22,7 @@ async fn main() -> Result<()> {
         source_hash: None,
         runtime_entry_version: None,
         typechecker_path: args.get(4).map(PathBuf::from),
+        skip_typecheck: false,
         performance: false,
     })
     .await?;
