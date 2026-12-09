@@ -8,10 +8,44 @@
 
 <p align="center">
   <a href="https://motionharness.top/?lang=en"><strong>motionharness.top</strong></a> ·
+  <a href="#install-motionharness">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#motionharness-launch-film">Launch film</a> ·
   <a href="README.zh-CN.md" lang="zh-CN">简体中文</a>
 </p>
+
+## Install MotionHarness
+
+You'll need **Node.js 22.15 or later** and **Chrome or Chromium**. Install with a coding agent or run npm in your terminal.
+
+### Install with an agent
+
+**Before installing, we recommend allowing your agent to run the install command on your computer outside its sandbox.** If it installs MotionHarness only inside the sandbox, your local terminal may be unable to find `mh`, which can prevent Studio from opening.
+
+Copy this prompt and send it to your coding agent.
+
+```text
+Install the MotionHarness CLI: npm install -g @motionharness/cli.
+Run mh doctor and read mh skill.
+If Studio did not open, run mh studio home.
+I will share the requirements for an editable animation project next.
+```
+
+### Install with npm
+
+Run the install command in your terminal.
+
+```sh
+npm install -g @motionharness/cli
+```
+
+If the Studio tutorial doesn't open after your first install, run this command.
+
+```sh
+mh studio home
+```
+
+Follow the [quick start](#quick-start) to make your first animation.
 
 <p align="center">
   <a href="https://motionharness.top/?lang=en">
@@ -33,12 +67,12 @@ Today's state-of-the-art models can write excellent code and have a strong eye f
 
 <img src="docs/readme/workflow.svg" width="640" alt="Illustrative workflow. An agent creates about 90% and you refine the final 10%.">
 
-Putting an agent inside a closed editor or a proprietary framework often backfires. Long API references and boilerplate burn tokens and slow generation. They also **clutter the context and can dull the model's visual judgment**. Starting from scratch every time means rebuilding the same tools, struggling to describe exactly where a shot needs a change, and losing track of what changed from one round to the next.
+Putting an agent inside a closed editor or a proprietary framework often backfires. Long API references and boilerplate burn tokens and slow generation. They also **clutter the context and can dull the model's visual judgment**. Leaving agents to build their own tools from scratch to make videos means rebuilding the same tools, struggling to describe exactly where a shot needs a change, and losing track of what changed from one round to the next.
 
 **MotionHarness keeps the workspace open so AI can work freely. It gives agents a lightweight runway and puts the director's controls within reach.**
 
-- **Standard has an open architecture. Use any tech stack.** Agents can use Canvas, SVG, Three.js, GSAP, or plain CSS, whichever they know best. The core contract is `prepareFrame(time)`, so agents have the whole web stack to draw from without learning a specific animation library or proprietary DSL.
-- **Keep context short and preserve the model's eye for design.** The models behind the agents weren't pretrained on our tools. We ran **over a hundred rounds of tests on real-world tasks, using more than five billion tokens** to pare down the docs and CLI. That means less reinventing the wheel, less wasted trial and error, and cleaner context. **The more complex the animation, the more this helps agents generate fewer tokens, finish faster, and keep the look consistent.**
+- **Standard has an open architecture. Use any tech stack.** Agents can use Canvas, SVG, Three.js, GSAP, or plain CSS, whichever they know best. The only core contract is `prepareFrame(time)`, so agents have the whole web stack to draw from without learning a specific animation library or proprietary DSL.
+- **Keep context short and preserve the model's eye for design.** Even when agents can build their own tools, a complete, fast toolchain lets them produce the same animation with less context, which helps them make better visual choices. We ran **over a hundred rounds of tests on real-world tasks, using more than five billion tokens** to pare down the docs and CLI. That means less reinventing the wheel, less wasted trial and error, and cleaner context. **The more complex the animation, the more this helps agents generate fewer tokens, finish faster, and keep the look consistent.**
 - **Built for the back-and-forth between you and your agent.** An agent may be fine on its own. People still need tools. MotionHarness gives you **AI markers with exact times and pixel coordinates** and **Pro controls you expose as needed**, so you can put your energy into refining the last 10% and reusing that work on commercial projects.
 
 ## MotionHarness launch film

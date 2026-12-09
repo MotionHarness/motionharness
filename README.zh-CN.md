@@ -8,10 +8,44 @@
 
 <p align="center">
   <a href="https://motionharness.top/"><strong>官网 motionharness.top</strong></a> ·
+  <a href="#安装-motionharness">安装</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#motionharness-宣传片">观看宣传片</a> ·
   <a href="README.md" lang="en">English</a>
 </p>
+
+## 安装 MotionHarness
+
+需要 **Node.js 22.15 或更新版本**和 **Chrome 或 Chromium**。可以让编程 Agent 安装，也可以在本机终端使用 npm。
+
+### Agent 调用
+
+**安装前，建议在 Agent 的权限设置里允许它在沙箱外运行本机安装命令。** 如果只装在 Agent 的沙箱里，本机终端可能找不到 `mh`，导致 Studio 无法打开。
+
+把下面的提示词复制给你的编程 Agent。
+
+```text
+请安装 MotionHarness（帧驭）的 CLI：npm install -g @motionharness/cli。
+运行 mh doctor，并阅读 mh skill。
+如果 Studio 没有自动打开，请运行 mh studio home。
+后续我会提供相关的需求，用于创建可编辑的动画工程。
+```
+
+### npm 调用
+
+在本机终端运行安装命令。
+
+```sh
+npm install -g @motionharness/cli
+```
+
+如果首次安装后 Studio 教程没有自动打开，运行下面的命令。
+
+```sh
+mh studio home
+```
+
+装好后，可以跟着[快速开始](#快速开始)做第一段动效。
 
 <p align="center">
   <a href="https://motionharness.top/">
@@ -33,12 +67,12 @@
 
 <img src="docs/readme/workflow.zh-CN.svg" width="640" alt="做片分工示意。约 90% 交给 Agent 制作，最后约 10% 由你精修。">
 
-把 Agent 塞进封闭的编辑器和私有框架里，往往适得其反：冗长的 API 和脚手架不仅消耗大量 Token、拖慢生成速度，更会**污染上下文，拉低 SOTA 模型原本的审美上限**。而如果完全放任 Agent 从零裸写代码，又会陷入每次重复造轮子、难以精准描述画面修改位置、多轮迭代无法对比回溯的困境。
+把 Agent 塞进封闭的编辑器和私有框架里，往往适得其反：冗长的 API 和脚手架不仅消耗大量 Token、拖慢生成速度，更会**污染上下文，拉低 SOTA 模型原本的审美上限**。而如果放任 Agent 自己从零创造工具制作视频，又会陷入每次重复造轮子、难以精准描述画面修改位置、多轮迭代无法对比回溯的困境。
 
 **MotionHarness 不做束缚 AI 的封闭编辑器，而是做 Agent 的轻量化跑道、人类的趁手导演台：**
 
-- **Standard 开放架构，不限任何技术栈**：不绑定特定动画库或专有 DSL，只保留极简的核心契约（`prepareFrame(time)`）。Canvas、SVG、Three.js、GSAP 或原生 CSS，Agent 擅长什么就用什么，把创意空间完整留给模型。
-- **极短上下文，守住模型审美**：Agent 并未针对我们的工具做过预训练。我们通过**上百轮真实场景、累计 50 亿+ Token 的实测与收束**，持续精简文档与 CLI 工具链——减少重复造轮子与无效试错，让上下文保持干净。**越复杂的动效，吐字越少、出片越快、审美越稳。**
+- **Standard 开放架构，不限任何技术栈**：不绑定特定动画库或专有 DSL，只保留极简的核心契约 `prepareFrame(time)`。Canvas、SVG、Three.js、GSAP 或原生 CSS，Agent 擅长什么就用什么，把创意空间完整留给模型。
+- **极短上下文，守住模型审美**：即使 Agent 已经拥有了独自编写工具的能力，但完整和快速的工具链能让 Agent 在更短的上下文内制作出同样的作品，进而提升 Agent 审美。我们通过**上百轮真实场景、累计 50 亿+ Token 的实测与收束**，持续精简文档与 CLI 工具链——减少重复造轮子与无效试错，让上下文保持干净。**越复杂的动效，吐字越少、出片越快、审美越稳。**
 - **为人机高频协作而生**：Agent 也许不需要工具，但人始终需要。MotionHarness 用**确定性时空坐标的 AI 标记**和**按需拆分的 Pro 模式**，让人类把精力集中在最后 10% 的精准微调与商业复用上。
 
 ## MotionHarness 宣传片
