@@ -135,6 +135,8 @@ fn mime_type_for(path: &Path, bytes: &[u8]) -> &'static str {
         Some("mp3") => "audio/mpeg",
         Some("mp4") => "video/mp4",
         Some("webm") => "video/webm",
+        Some("glb") => "model/gltf-binary",
+        Some("gltf") => "model/gltf+json",
         _ => mh_project_store::assets::identify(bytes)
             .map(|(_, mime)| mime)
             .unwrap_or("application/octet-stream"),

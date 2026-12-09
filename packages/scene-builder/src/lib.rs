@@ -1,4 +1,5 @@
 mod styles;
+mod vite_assets;
 mod workers;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -14,19 +15,20 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     env,
     ffi::{CStr, c_char},
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
 };
 use styles::COMPAT_PREFIX;
 
-pub const BUILDER_VERSION: &str = "rust-rolldown-2";
+pub const BUILDER_VERSION: &str = "rust-rolldown-3";
 pub const DEFAULT_RUNTIME_ENTRY_VERSION: &str = "core-frame-session-v1";
-static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-2\0";
+static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-3\0";
 
 #[derive(Debug)]
 pub enum SceneBuildError {
@@ -145,6 +147,9 @@ fn identify_original(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
     if bytes.starts_with(&[26, 69, 223, 163]) {
         return Ok(("video", "video/webm"));
     }
+    if bytes.starts_with(b"glTF") {
+        return Ok(("model", "model/gltf-binary"));
+    }
     bail!("Unsupported original asset format")
 }
 
@@ -168,7 +173,70 @@ fn is_original_asset_extension(ext: &str) -> bool {
             | "mp3"
             | "m4a"
             | "aac"
+            | "glb"
     )
+}
+
+fn hash_file(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let count = file.read(&mut buf)?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buf[..count]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn resolve_project_file(importer: Option<&str>, root: &Path, specifier: &str) -> Result<PathBuf> {
+    let candidate = if specifier.starts_with("./") || specifier.starts_with("../") {
+        let importer_path = Path::new(importer.context("Expected an importer for relative asset")?);
+        importer_path
+            .parent()
+            .context("Missing importer directory")?
+            .join(specifier)
+    } else if let Some(stripped) = specifier.strip_prefix('/') {
+        root.join(stripped)
+    } else {
+        root.join(specifier)
+    };
+    let canonical = candidate
+        .canonicalize()
+        .with_context(|| format!("Resolving asset {specifier}"))?;
+    ensure!(
+        canonical.starts_with(root) && canonical.is_file(),
+        "Asset outside project: {specifier}"
+    );
+    Ok(canonical)
+}
+
+fn stage_static_asset(
+    path: &Path,
+    asset_dir: &Path,
+    cache: &mut HashMap<PathBuf, String>,
+) -> Result<String> {
+    if let Some(existing) = cache.get(path) {
+        return Ok(existing.clone());
+    }
+    let hash = hash_file(path)?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "bin".into());
+    let filename = format!("{hash}.{ext}");
+    fs::create_dir_all(asset_dir)?;
+    let target = asset_dir.join(&filename);
+    if !target.exists() {
+        fs::copy(path, &target)?;
+    }
+    let relative = format!("./assets/{filename}");
+    cache.insert(path.to_owned(), relative.clone());
+    Ok(relative)
 }
 
 pub fn verify_sdk_compatibility(project: &Path) -> Result<()> {
@@ -223,10 +291,14 @@ struct SceneImports {
     pro_entry: Option<String>,
     styles: Mutex<styles::Styles>,
     root: PathBuf,
+    config_path: PathBuf,
     style_dir: PathBuf,
     style_inputs: PathBuf,
+    asset_dir: PathBuf,
     author_entry: String,
     originals: Mutex<BTreeMap<String, (Value, Vec<u8>)>>,
+    static_assets: Arc<Mutex<HashMap<PathBuf, String>>>,
+    standard_audio_mutable: Mutex<bool>,
 }
 
 impl Plugin for SceneImports {
@@ -243,7 +315,15 @@ impl Plugin for SceneImports {
         ctx: SharedTransformPluginContext,
         args: &HookTransformArgs<'_>,
     ) -> HookTransformReturn {
-        workers::transform(ctx, args, &self.root)
+        let worker_out = workers::transform(ctx, args, &self.root)?;
+        let current_code = worker_out
+            .as_ref()
+            .and_then(|out| out.code.as_deref())
+            .unwrap_or(args.code);
+        if let Some(asset_out) = vite_assets::transform(args.id, current_code, &self.root)? {
+            return Ok(Some(asset_out));
+        }
+        Ok(worker_out)
     }
 
     async fn generate_bundle(
@@ -277,6 +357,20 @@ impl Plugin for SceneImports {
                 let entry = workers::worker_entry(importer, &self.root, specifier)?;
                 return Ok(Some(HookResolveIdOutput::from_id(format!(
                     "\0scene-worker:{entry}"
+                ))));
+            }
+            if query == "raw" {
+                let target = resolve_project_file(args.importer, &self.root, specifier)?;
+                return Ok(Some(HookResolveIdOutput::from_id(format!(
+                    "\0scene-raw:{}",
+                    target.display()
+                ))));
+            }
+            if query == "url" || query == "url&no-inline" {
+                let target = resolve_project_file(args.importer, &self.root, specifier)?;
+                return Ok(Some(HookResolveIdOutput::from_id(format!(
+                    "\0scene-url:{}",
+                    target.display()
                 ))));
             }
         }
@@ -323,7 +417,39 @@ impl Plugin for SceneImports {
                 ..Default::default()
             }));
         }
+        if let Some(raw_path) = args.id.strip_prefix("\0scene-raw:") {
+            let text = fs::read_to_string(raw_path)
+                .with_context(|| format!("Reading raw asset {raw_path}"))?;
+            return Ok(Some(HookLoadOutput {
+                code: format!("export default {};", serde_json::to_string(&text)?).into(),
+                module_type: Some(ModuleType::Js),
+                ..Default::default()
+            }));
+        }
+        if let Some(url_path) = args.id.strip_prefix("\0scene-url:") {
+            let relative = {
+                let mut cache = self.static_assets.lock().unwrap();
+                stage_static_asset(Path::new(url_path), &self.asset_dir, &mut cache)?
+            };
+            return Ok(Some(HookLoadOutput {
+                code: format!(
+                    "export default new URL({}, import.meta.url).href;",
+                    json!(relative)
+                )
+                .into(),
+                module_type: Some(ModuleType::Js),
+                ..Default::default()
+            }));
+        }
         let path = Path::new(args.id);
+        if path
+            .canonicalize()
+            .ok()
+            .is_some_and(|canonical| canonical == self.config_path)
+        {
+            *self.standard_audio_mutable.lock().unwrap() = false;
+            return Ok(None);
+        }
         if path.extension().is_some_and(|e| e == "css") {
             let code = self
                 .styles
@@ -336,14 +462,32 @@ impl Plugin for SceneImports {
                 ..Default::default()
             }));
         }
-        if self.pro_entry.is_none() {
-            return Ok(None);
-        }
         let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
             return Ok(None);
         };
         if !is_original_asset_extension(ext) {
             return Ok(None);
+        }
+        if self.pro_entry.is_none() {
+            let canonical = path.canonicalize()?;
+            ensure!(
+                canonical.starts_with(&self.root),
+                "Asset outside project: {}",
+                path.display()
+            );
+            let relative = {
+                let mut cache = self.static_assets.lock().unwrap();
+                stage_static_asset(&canonical, &self.asset_dir, &mut cache)?
+            };
+            return Ok(Some(HookLoadOutput {
+                code: format!(
+                    "export default new URL({}, import.meta.url).href;",
+                    json!(relative)
+                )
+                .into(),
+                module_type: Some(ModuleType::Js),
+                ..Default::default()
+            }));
         }
         let bytes = fs::read(path)?;
         let (kind, mime) = identify_original(&bytes)
@@ -384,6 +528,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     } else {
         project.join("vmg.json")
     };
+    let config_path = config_path.canonicalize()?;
     let config: Value = serde_json::from_slice(&fs::read(&config_path)?)?;
     for file in fs::read_dir(&project)? {
         let name = file?.file_name();
@@ -398,9 +543,6 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         .as_str()
         .or_else(|| (config["version"] == 2).then_some("pro"))
         .context("Missing project type")?;
-    if kind == "standard" && config["audio"].as_array().is_some_and(|tracks| !tracks.is_empty()) {
-        bail!("{COMPAT_PREFIX}Standard audio tracks require the Vite compatibility builder");
-    }
     let entry = project
         .join(config["entry"].as_str().context("Missing entry")?)
         .canonicalize()?;
@@ -413,6 +555,8 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new().prefix("scene-").tempdir_in(parent)?;
     let inputs = tempfile::Builder::new().prefix("entries-").tempdir_in(parent)?;
+    let asset_dir = staging.path().join("assets");
+    let static_assets = Arc::new(Mutex::new(HashMap::new()));
 
     let source_hash = request.source_hash.clone().unwrap_or_else(|| {
         format!(
@@ -461,7 +605,29 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
             let capture = core.join("standard/capture-host.js");
             ensure!(frame.is_file(), "Missing Core standard/frame-entry.js");
             ensure!(capture.is_file(), "Missing Core standard/capture-host.js");
-            let fields = format!("config:{config},buildId:{},audio:[]", json!(build_id));
+            let audio_expr = if let Some(tracks) = config["audio"].as_array() {
+                let mut cache = static_assets.lock().unwrap();
+                let mut items = Vec::with_capacity(tracks.len());
+                for track in tracks {
+                    let src = track["src"]
+                        .as_str()
+                        .context("Missing src in Standard audio track")?;
+                    let target = resolve_project_file(None, &project, src)?;
+                    let relative = stage_static_asset(&target, &asset_dir, &mut cache)?;
+                    items.push(format!(
+                        "{{...{},src:new URL({},import.meta.url).href}}",
+                        track,
+                        json!(relative)
+                    ));
+                }
+                format!("[{}]", items.join(","))
+            } else {
+                "[]".into()
+            };
+            let fields = format!(
+                "config:{config},buildId:{},audio:{audio_expr}",
+                json!(build_id)
+            );
             add(
                 "frame",
                 format!(
@@ -519,8 +685,12 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         styles: Mutex::default(),
         style_dir,
         style_inputs: inputs.path().to_owned(),
+        asset_dir,
         root: project.clone(),
+        config_path,
         author_entry: entry.to_str().context("Expected UTF-8 entry")?.to_owned(),
+        static_assets,
+        standard_audio_mutable: Mutex::new(true),
     });
     let options = BundlerOptions {
         cwd: Some(project.clone()),
@@ -596,7 +766,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         "entries": manifest_entries,
     });
     if kind == "standard" {
-        manifest["standardAudioMutable"] = json!(true);
+        manifest["standardAudioMutable"] = json!(*plugin.standard_audio_mutable.lock().unwrap());
     }
     Ok(manifest)
 }
@@ -810,5 +980,60 @@ mod tests {
         let missing = Path::new("/nonexistent/motionharness/ts7/tsc");
         let err = resolve_typechecker(Some(missing)).unwrap_err();
         assert!(err.to_string().contains("Cannot locate native TypeScript 7 typechecker"));
+    }
+
+    #[tokio::test]
+    async fn builds_standard_scene_with_audio_raw_url_new_url_and_eager_glob() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("complex-standard");
+        fs::create_dir_all(project.join("src"))?;
+        fs::create_dir_all(project.join("assets/img"))?;
+        fs::create_dir_all(project.join("assets/audio"))?;
+        fs::write(project.join("assets/audio/bed.wav"), b"RIFF\x24\x00\x00\x00WAVEfmt ")?;
+        fs::write(project.join("assets/img/a.png"), b"\x89PNG\r\n\x1a\n1234567890123456")?;
+        fs::write(project.join("assets/img/b.jpg"), b"\xff\xd8\xff\xe01234")?;
+        fs::write(project.join("assets/img/icon.svg"), b"<svg></svg>")?;
+        fs::write(project.join("assets/model.glb"), b"glTF\x02\x00\x00\x00")?;
+        fs::write(
+            project.join("mh.json"),
+            r#"{"version":3,"projectType":"standard","runtimeVersion":1,"entry":"src/scene.js","width":320,"height":180,"duration":2,"fps":30,"audio":[{"src":"assets/audio/bed.wav","start":0,"duration":1}]}"#,
+        )?;
+        fs::write(
+            project.join("src/scene.js"),
+            r#"import config from '../mh.json';
+import iconRaw from '../assets/img/icon.svg?raw';
+import aUrl from '../assets/img/a.png?url';
+const glbUrl = new URL('../assets/model.glb', import.meta.url).href;
+const gallery = import.meta.glob('../assets/img/*.{png,jpg}', { eager: true, query: '?url', import: 'default' });
+export default function() {
+  return { config, iconRaw, aUrl, glbUrl, gallery, prepareFrame() {}, dispose() {} };
+}
+"#,
+        )?;
+        let core_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../core/dist");
+        let out = dir.path().join("out");
+        let manifest = build_scene(&SceneBuildRequest {
+            version: 1,
+            project_root: project,
+            directory: out.clone(),
+            core_dist_dir: core_dist,
+            cache_key: None,
+            source_hash: None,
+            runtime_entry_version: None,
+            typechecker_path: None,
+            performance: false,
+        })
+        .await?;
+        assert_eq!(manifest["builder"], "rust-rolldown");
+        assert_eq!(manifest["standardAudioMutable"], false);
+        let frame_js = fs::read_to_string(out.join("frame.js"))?;
+        assert!(frame_js.contains("<svg></svg>"));
+        assert!(frame_js.contains(".glb"));
+        assert!(frame_js.contains(".wav"));
+        assert!(frame_js.contains("../assets/img/a.png"));
+        assert!(frame_js.contains("../assets/img/b.jpg"));
+        let asset_count = fs::read_dir(out.join("assets"))?.count();
+        assert_eq!(asset_count, 4);
+        Ok(())
     }
 }

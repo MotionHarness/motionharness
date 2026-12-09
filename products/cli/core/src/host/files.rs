@@ -1,6 +1,6 @@
 pub use mh_project_store::files::{
     atomic_json, atomic_write, atomic_write_in, display_path, hash, hash_reader, json, lock_file,
-    private_directory, HashingReader, ProjectWriter,
+    private_directory, ContentStamp, HashingReader, ProjectWriter,
 };
 
 use anyhow::Result;

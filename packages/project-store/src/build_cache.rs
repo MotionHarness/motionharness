@@ -106,14 +106,7 @@ pub fn inspect_builder_capability(
             reason: format!("Project defines custom Vite configuration ({})", vite_config.path),
         });
     }
-    let project_type = ProjectType::parse(mh_edit_kernel::project::validate(config)?)?;
-    if project_type == ProjectType::Standard
-        && config["audio"].as_array().is_some_and(|tracks| !tracks.is_empty())
-    {
-        return Ok(BuilderCapability::RequiresViteCompat {
-            reason: "Standard audio tracks require Vite asset URL bundling".into(),
-        });
-    }
+    let _ = ProjectType::parse(mh_edit_kernel::project::validate(config)?)?;
     Ok(BuilderCapability::RustSupported)
 }
 
@@ -461,12 +454,12 @@ impl RolldownDylibBackend {
                 Ok(func) => {
                     let ptr = func();
                     if ptr.is_null() {
-                        "rust-rolldown-2".to_owned()
+                        "rust-rolldown-3".to_owned()
                     } else {
                         std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
                     }
                 }
-                Err(_) => "rust-rolldown-2".to_owned(),
+                Err(_) => "rust-rolldown-3".to_owned(),
             }
         };
         Ok(Self {
