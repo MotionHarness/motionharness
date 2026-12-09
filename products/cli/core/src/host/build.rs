@@ -169,15 +169,12 @@ async fn check_pro_types_guarded(
     let executable_str = executable
         .to_str()
         .context("Expected UTF-8 typechecker path")?;
-    let project_str = project_root
-        .to_str()
-        .context("Expected UTF-8 project path")?;
     let args = vec![
         "--noEmit".to_owned(),
         "--noUncheckedSideEffectImports".to_owned(),
         "false".to_owned(),
         "--project".to_owned(),
-        project_str.to_owned(),
+        ".".to_owned(),
     ];
     match super::process::run_output(
         executable_str,
