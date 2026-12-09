@@ -1,3 +1,4 @@
+use crate::module_path;
 use anyhow::{Context, Result, ensure};
 use oxc::{
     allocator::Allocator,
@@ -230,10 +231,7 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
     ] {
         let prod_file = resolve_cjs_production_file(dir, entry_file)?;
         let keys = extract_cjs_named_exports(&prod_file)?;
-        let target = prod_file
-            .to_str()
-            .context("Expected UTF-8 module path")?
-            .to_owned();
+        let target = module_path(&prod_file)?.into_owned();
         pinned.insert(specifier.to_owned(), target.clone());
         let exports_clause = if keys.is_empty() {
             String::new()
@@ -284,10 +282,7 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
             } else {
                 format!("@motionharness/sdk{}", &subpath[1..])
             };
-            let target_str = target
-                .to_str()
-                .context("Expected UTF-8 SDK path")?
-                .to_owned();
+            let target_str = module_path(&target)?.into_owned();
             pinned.insert(spec.clone(), target_str.clone());
             add(&name, format!("export * from {};", json!(target_str)));
             imports.insert(spec, format!("/platform/{name}.js"));
@@ -308,14 +303,10 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
         modules,
         pinned,
         dedupe_pkgs,
-        project_anchor: project
-            .join("package.json")
-            .to_str()
-            .context("Expected UTF-8 project path")?
-            .to_owned(),
+        project_anchor: module_path(&project.join("package.json"))?.into_owned(),
     });
     let options = BundlerOptions {
-        cwd: Some(project),
+        cwd: Some(PathBuf::from(module_path(&project)?.as_ref())),
         dir: Some(
             staging
                 .path()

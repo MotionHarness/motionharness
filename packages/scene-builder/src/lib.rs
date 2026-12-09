@@ -71,6 +71,22 @@ pub struct SceneBuildRequest {
     pub performance: bool,
 }
 
+fn module_path(path: &Path) -> Result<Cow<'_, str>> {
+    let text = path.to_str().context("Expected UTF-8 module path")?;
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if let Some(Component::Prefix(prefix)) = path.components().next() {
+            match prefix.kind() {
+                Prefix::VerbatimDisk(_) => return Ok(Cow::Borrowed(&text[4..])),
+                Prefix::VerbatimUNC(_, _) => return Ok(Cow::Owned(format!(r"\\{}", &text[8..]))),
+                _ => {}
+            }
+        }
+    }
+    Ok(Cow::Borrowed(text))
+}
+
 fn identify_original(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice()) {
         return Ok(("audio", "audio/wav"));
@@ -473,7 +489,7 @@ impl Plugin for SceneImports {
                 .styles
                 .lock()
                 .unwrap()
-                .load(path, &self.root, &self.style_dir, &self.style_inputs)?;
+                .load(args.id, &self.root, &self.style_dir, &self.style_inputs)?;
             return Ok(Some(HookLoadOutput {
                 code: code.into(),
                 module_type: Some(ModuleType::Js),
@@ -607,7 +623,8 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
     });
     let build_id = cache_key.clone();
 
-    let author = json!(entry);
+    let author_entry = module_path(&entry)?;
+    let author = json!(author_entry.as_ref());
     let mut entries = Vec::new();
     let mut add = |name: &str, source: String| -> Result<()> {
         let path = inputs.path().join(format!("{name}.js"));
@@ -617,7 +634,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         fs::write(&path, source)?;
         entries.push(InputItem {
             name: Some(name.into()),
-            import: path.to_str().context("Expected UTF-8 path")?.into(),
+            import: module_path(&path)?.into_owned().into(),
         });
         Ok(())
     };
@@ -661,7 +678,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     let host_spec = if request.prebuilt_hosts {
                         format!("\0mh-prebuilt:{target}")
                     } else {
-                        target.clone()
+                        module_path(Path::new(target))?.into_owned()
                     };
                     let audio_expr = format_audio(name);
                     let fields = format!(
@@ -702,14 +719,14 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     "frame",
                     format!(
                         "import factory from {author};import {{mountStandardHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardHost({{{fields},createScene:factory}}));",
-                        json!(frame)
+                        json!(module_path(&frame)?)
                     ),
                 )?;
                 add(
                     "capture",
                     format!(
                         "import {{mountStandardCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardCaptureHost({{{fields}}}));",
-                        json!(capture)
+                        json!(module_path(&capture)?)
                     ),
                 )?;
                 json!({"frame": "frame.js", "capture": "capture.js"})
@@ -734,7 +751,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     let host_spec = if request.prebuilt_hosts {
                         format!("\0mh-prebuilt:{target}")
                     } else {
-                        target.clone()
+                        module_path(Path::new(target))?.into_owned()
                     };
                     let discovery_rel = asset_relative_to_entry(name, "./discovery.js");
                     add(
@@ -762,14 +779,14 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     "frame",
                     format!(
                         "import {{composition,schema,buildId}} from './discovery.js';import {{mountCompositionHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionHost({{composition,schema,buildId}}));",
-                        json!(frame)
+                        json!(module_path(&frame)?)
                     ),
                 )?;
                 add(
                     "capture",
                     format!(
                         "import {{schema,buildId}} from './discovery.js';import {{mountCompositionCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionCaptureHost({{schema,buildId}}));",
-                        json!(capture)
+                        json!(module_path(&capture)?)
                     ),
                 )?;
                 json!({"frame": "frame.js", "capture": "capture.js", "discovery": "discovery.js"})
@@ -787,7 +804,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         .into_iter()
         .collect();
     let plugin = Arc::new(SceneImports {
-        pro_entry: (kind == "pro").then(|| entry.to_string_lossy().into_owned()),
+        pro_entry: (kind == "pro").then(|| author_entry.as_ref().to_owned()),
         originals: Mutex::default(),
         styles: Mutex::default(),
         style_dir,
@@ -795,13 +812,13 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         asset_dir,
         root: project.clone(),
         config_path,
-        author_entry: entry.to_str().context("Expected UTF-8 entry")?.to_owned(),
+        author_entry: author_entry.as_ref().to_owned(),
         external_specs,
         static_assets,
         standard_audio_mutable: Mutex::new(true),
     });
     let options = BundlerOptions {
-        cwd: Some(project.clone()),
+        cwd: Some(PathBuf::from(module_path(&project)?.as_ref())),
         dir: Some(
             staging
                 .path()
@@ -967,7 +984,7 @@ pub unsafe extern "C" fn mh_scene_build_v1(
         } else if request.mode.as_deref() == Some("format-diagnostics") {
             match request.diagnostics.as_deref() {
                 Some(raw) => Ok(json!({
-                    "formatted": diagnostics::format_typecheck_diagnostics(&request.project_root, raw)
+                    "formatted": diagnostics::format_typecheck_diagnostics_to(&request.project_root, &request.directory, raw)
                 })),
                 None => Err(anyhow::anyhow!("Missing diagnostics payload")),
             }
@@ -1005,6 +1022,19 @@ pub unsafe extern "C" fn mh_scene_build_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn converts_windows_verbatim_module_paths() -> Result<()> {
+        for (input, expected) in [
+            (r"\\?\C:\中文 space\scene.js", r"C:\中文 space\scene.js"),
+            (r"\\?\UNC\server\share\scene.js", r"\\server\share\scene.js"),
+            (r"C:\project\scene.js", r"C:\project\scene.js"),
+        ] {
+            assert_eq!(module_path(Path::new(input))?, expected);
+        }
+        Ok(())
+    }
 
     #[test]
     fn rejects_outdated_sdk_with_upgrade_diagnostic() -> Result<()> {

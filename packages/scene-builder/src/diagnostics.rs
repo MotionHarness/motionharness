@@ -1,3 +1,4 @@
+use cap_std::{ambient_authority, fs::{Dir, OpenOptions}};
 use oxc::{
     allocator::Allocator,
     ast::ast::{JSXElement, JSXFragment},
@@ -9,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
+    io::Write,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -118,6 +120,10 @@ fn group_diagnostics(raw: &str) -> Vec<(Option<String>, String)> {
 }
 
 pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
+    format_typecheck_diagnostics_to(project_root, project_root, raw)
+}
+
+pub fn format_typecheck_diagnostics_to(project_root: &Path, log_root: &Path, raw: &str) -> String {
     let entries = group_diagnostics(raw);
     let mut hints = BTreeMap::new();
     for (file, _) in &entries {
@@ -135,8 +141,11 @@ pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
         return raw.to_owned();
     }
     let introduction = format!("{}\n", hints.values().cloned().collect::<Vec<_>>().join("\n"));
-    let directory = project_root.join(".tmp").join("build-diagnostics");
-    if fs::create_dir_all(&directory).is_err() {
+    let log_root = if log_root.as_os_str().is_empty() { project_root } else { log_root };
+    let Ok(project_dir) = Dir::open_ambient_dir(log_root, ambient_authority()) else {
+        return format!("{introduction}{raw}");
+    };
+    if project_dir.create_dir_all(".tmp/build-diagnostics").is_err() {
         return format!("{introduction}{raw}");
     }
     let nanos = SystemTime::now()
@@ -147,8 +156,11 @@ pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
     hasher.update(nanos.to_le_bytes());
     hasher.update(raw.as_bytes());
     let id = format!("{:x}", hasher.finalize());
-    let log_path = directory.join(format!("{}.log", &id[..16]));
-    if fs::write(&log_path, raw).is_err() {
+    let log_path = format!(".tmp/build-diagnostics/{}.log", &id[..16]);
+    if project_dir
+        .open_with(&log_path, OpenOptions::new().write(true).create_new(true))
+        .and_then(|mut file| file.write_all(raw.as_bytes()))
+        .is_err() {
         return format!("{introduction}{raw}");
     }
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -167,10 +179,9 @@ pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
     }
     let visible_text = visible.join("\n");
     format!(
-        "{introduction}{visible_text}\n{} TypeScript diagnostics; {} shown. Complete diagnostics: {}\n",
+        "{introduction}{visible_text}\n{} TypeScript diagnostics; {} shown. Complete diagnostics: {log_path}\n",
         entries.len(),
         visible.len(),
-        log_path.display()
     )
 }
 
@@ -197,7 +208,25 @@ mod tests {
             .find(|line| line.contains("Complete diagnostics: "))
             .unwrap();
         let log_path = log_line.split("Complete diagnostics: ").nth(1).unwrap();
-        assert_eq!(fs::read_to_string(log_path).unwrap(), raw);
+        assert!(log_path.starts_with(".tmp/build-diagnostics/"));
+        assert_eq!(fs::read_to_string(dir.path().join(log_path)).unwrap(), raw);
+    }
+
+    #[test]
+    fn skips_diagnostics_log_when_project_temp_points_outside_project() -> Result<(), Box<dyn std::error::Error>> {
+        let project = tempfile::tempdir()?;
+        let outside = tempfile::tempdir()?;
+        fs::write(project.path().join("draw.ts"), "export const draw = () => <div />;\n")?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), project.path().join(".tmp"))?;
+        #[cfg(windows)]
+        junction::create(outside.path(), project.path().join(".tmp"))?;
+        let raw = "draw.ts(1,33): error TS1005: '>' expected.\n";
+        let formatted = format_typecheck_diagnostics(project.path(), raw);
+        assert!(formatted.contains("JSX requires a .tsx file"));
+        assert!(!formatted.contains("Complete diagnostics:"));
+        assert_eq!(outside.path().read_dir()?.count(), 0);
+        Ok(())
     }
 
     #[test]

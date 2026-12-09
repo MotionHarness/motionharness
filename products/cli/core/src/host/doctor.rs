@@ -190,7 +190,7 @@ fn daemon() -> Value {
     }
 }
 
-async fn browser_launch() -> Value {
+async fn browser_launch(read_version: bool) -> (Value, Option<String>) {
     let started = Instant::now();
     let result = async {
         let scratch = tempfile::Builder::new().prefix("mh-doctor-").tempdir()?;
@@ -200,17 +200,21 @@ async fn browser_launch() -> Value {
             let page = chrome.browser.new_page("about:blank").await.context("Chrome could not open a page")?;
             let value: i64 = page.evaluate("6 * 7").await.context("Chrome could not run page script")?.into_value()?;
             if value != 42 { bail!("Chrome returned an unexpected script result"); }
+            let version = if read_version {
+                tokio::time::timeout(Duration::from_secs(2), chrome.browser.version())
+                    .await.ok().and_then(Result::ok).map(|version| version.product)
+            } else { None };
             let gpu = super::browser::gpu_report(&chrome.browser, Duration::from_secs(10)).await
                 .unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
-            anyhow::Ok(gpu)
+            anyhow::Ok((gpu, version))
         }.await;
         let _ = chrome.close().await;
         page
     };
     match tokio::time::timeout(Duration::from_secs(30), result).await {
-        Ok(Ok(gpu)) => json!({"ok":true,"milliseconds":started.elapsed().as_millis() as u64,"gpu":gpu}),
-        Ok(Err(error)) => failure(&error),
-        Err(_) => json!({"ok":false,"error":"Chrome did not load a page within 30 seconds","denied":false}),
+        Ok(Ok((gpu, version))) => (json!({"ok":true,"milliseconds":started.elapsed().as_millis() as u64,"gpu":gpu}), version),
+        Ok(Err(error)) => (failure(&error), None),
+        Err(_) => (json!({"ok":false,"error":"Chrome did not load a page within 30 seconds","denied":false}), None),
     }
 }
 
@@ -385,7 +389,13 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
     value["browser"] = runtime.block_on(browser(super::browser::discover(), Duration::from_secs(5)));
     let loopback = loopback();
     if !value["browser"]["executable"].is_null() {
-        value["browser"]["launch"] = if loopback["ok"] == true { runtime.block_on(browser_launch()) } else { json!({"skipped":"network.loopback"}) };
+        let (launch, version) = if loopback["ok"] == true {
+            runtime.block_on(browser_launch(value["browser"]["version"].is_null()))
+        } else { (json!({"skipped":"network.loopback"}), None) };
+        if let Some(version) = version {
+            value["browser"]["version"] = json!(version);
+        }
+        value["browser"]["launch"] = launch;
     }
     value["network"] = json!({"loopback":loopback,"daemon":daemon(),"online":online_probe()});
     value["sandbox"] = json!(sandbox);

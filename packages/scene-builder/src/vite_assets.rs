@@ -372,13 +372,16 @@ fn resolve_glob_keys(importer: &Path, root: &Path, patterns: &[String]) -> Resul
 }
 
 pub fn transform(id: &str, code: &str, root: &Path) -> HookTransformReturn {
-    let path = Path::new(id);
-    if !path.starts_with(root)
-        || (!code.contains("import.meta.url") && !code.contains("import.meta.glob"))
-    {
+    if !code.contains("import.meta.url") && !code.contains("import.meta.glob") {
         return Ok(None);
     }
-    let Ok(source_type) = SourceType::from_path(path) else {
+    let Ok(path) = Path::new(id).canonicalize() else {
+        return Ok(None);
+    };
+    if !path.starts_with(root) {
+        return Ok(None);
+    }
+    let Ok(source_type) = SourceType::from_path(&path) else {
         return Ok(None);
     };
     let allocator = Allocator::default();
@@ -425,7 +428,7 @@ pub fn transform(id: &str, code: &str, root: &Path) -> HookTransformReturn {
                 query,
                 import_name,
             } => {
-                let keys = resolve_glob_keys(path, root, &patterns)?;
+                let keys = resolve_glob_keys(&path, root, &patterns)?;
                 let mut entries = Vec::with_capacity(keys.len());
                 for key in keys {
                     let ident = format!("__mh_glob_{counter}");

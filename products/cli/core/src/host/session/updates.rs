@@ -206,6 +206,7 @@ impl Session {
             &self.runtime,
             project_type,
             source.path(),
+            &self.root,
             &directory,
             &external,
             self.capture_probe.load(Ordering::SeqCst),

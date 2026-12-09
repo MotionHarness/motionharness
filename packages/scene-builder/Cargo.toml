@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+cap-std = "3"
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor", "bundler"] }
 oxc = { version = "=0.146.0", features = ["ast_visit", "semantic"] }
 percent-encoding = "2"
@@ -29,6 +30,9 @@ serde_json = "1"
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+junction = "1.4"
 
 [profile.release]
 strip = true
