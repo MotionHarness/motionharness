@@ -165,15 +165,15 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
       <p className="studio-welcome-telemetry-scope">{text('您可以随时在 Studio 设置里更改选择。本机 CLI 共用此设置。')}</p>
       <fieldset className="studio-welcome-telemetry-options" disabled={disabled}>
        <legend className="sr-only">{text('使用统计偏好')}</legend>
-       <label><input type="radio" name={telemetryChoice} checked={!allowTelemetry} onChange={()=>setAllowTelemetry(false)}/>{text('关闭统计')}</label>
-       <label><input type="radio" name={telemetryChoice} checked={allowTelemetry} onChange={()=>setAllowTelemetry(true)}/>{text('允许统计')}</label>
+       <label><input type="radio" name={telemetryChoice} data-telemetry-id="studio.quick-start.telemetry-option" checked={!allowTelemetry} onChange={()=>setAllowTelemetry(false)}/>{text('关闭统计')}</label>
+       <label><input type="radio" name={telemetryChoice} data-telemetry-id="studio.quick-start.telemetry-option" checked={allowTelemetry} onChange={()=>setAllowTelemetry(true)}/>{text('允许统计')}</label>
       </fieldset>
       {saveError&&<p role="alert">{text('无法保存使用统计设置，请重试。')}</p>}
      </div>:<WelcomeBrand/>}
     </div>
     {error&&<p role="alert">{text(error)}</p>}
     <footer>
-     {showTelemetry?<Button type="button" disabled={disabled} onClick={()=>void confirmTelemetry()}>{text('继续教程')}</Button>:<>
+     {showTelemetry?<Button type="button" data-telemetry-id="studio.quick-start.telemetry-continue" disabled={disabled} onClick={()=>void confirmTelemetry()}>{text('继续教程')}</Button>:<>
       <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" disabled={disabled} onClick={onSkip}>{text('跳过')}</Button>
       <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={disabled} onClick={()=>void begin()}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>
      </>}
