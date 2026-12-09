@@ -1,6 +1,9 @@
+mod platform;
 mod styles;
 mod vite_assets;
 mod workers;
+
+pub use platform::build_platform;
 
 use anyhow::{Context, Result, bail, ensure};
 use rolldown::plugin::{
@@ -15,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::{CStr, c_char},
     fs,
@@ -24,47 +27,29 @@ use std::{
     process::Stdio,
     sync::{Arc, Mutex},
 };
-use styles::COMPAT_PREFIX;
 
-pub const BUILDER_VERSION: &str = "rust-rolldown-3";
+pub const BUILDER_VERSION: &str = "rust-rolldown-4";
 pub const DEFAULT_RUNTIME_ENTRY_VERSION: &str = "core-frame-session-v1";
-static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-3\0";
-
-#[derive(Debug)]
-pub enum SceneBuildError {
-    CompatibilityRequired(String),
-    Failed(anyhow::Error),
-}
-
-impl std::fmt::Display for SceneBuildError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::CompatibilityRequired(reason) => write!(f, "Compatibility builder required: {reason}"),
-            Self::Failed(error) => write!(f, "{error:#}"),
-        }
-    }
-}
-
-impl std::error::Error for SceneBuildError {}
-
-impl From<anyhow::Error> for SceneBuildError {
-    fn from(error: anyhow::Error) -> Self {
-        let full = format!("{error:#}");
-        if let Some((_, reason)) = full.split_once(COMPAT_PREFIX) {
-            let reason = reason.lines().next().unwrap_or(reason).trim().to_owned();
-            return Self::CompatibilityRequired(reason);
-        }
-        Self::Failed(error)
-    }
-}
+static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-4\0";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneBuildRequest {
     pub version: u32,
+    #[serde(default)]
+    pub mode: Option<String>,
     pub project_root: PathBuf,
     pub directory: PathBuf,
-    pub core_dist_dir: PathBuf,
+    #[serde(default)]
+    pub core_dist_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub host_entries: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub scene_entries: Option<Vec<String>>,
+    #[serde(default)]
+    pub prebuilt_hosts: bool,
+    #[serde(default)]
+    pub external_runtime: Option<Vec<String>>,
     #[serde(default)]
     pub cache_key: Option<String>,
     #[serde(default)]
@@ -228,7 +213,7 @@ fn stage_static_asset(
         .map(|e| e.to_ascii_lowercase())
         .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
         .unwrap_or_else(|| "bin".into());
-    let filename = format!("{hash}.{ext}");
+    let filename = format!("a-{hash}.{ext}");
     fs::create_dir_all(asset_dir)?;
     let target = asset_dir.join(&filename);
     if !target.exists() {
@@ -237,6 +222,15 @@ fn stage_static_asset(
     let relative = format!("./assets/{filename}");
     cache.insert(path.to_owned(), relative.clone());
     Ok(relative)
+}
+
+fn asset_relative_to_entry(entry_name: &str, relative: &str) -> String {
+    let depth = entry_name.matches('/').count();
+    if depth == 0 {
+        return relative.to_owned();
+    }
+    let trimmed = relative.strip_prefix("./").unwrap_or(relative);
+    format!("{}{trimmed}", "../".repeat(depth))
 }
 
 pub fn verify_sdk_compatibility(project: &Path) -> Result<()> {
@@ -296,6 +290,7 @@ struct SceneImports {
     style_inputs: PathBuf,
     asset_dir: PathBuf,
     author_entry: String,
+    external_specs: HashSet<String>,
     originals: Mutex<BTreeMap<String, (Value, Vec<u8>)>>,
     static_assets: Arc<Mutex<HashMap<PathBuf, String>>>,
     standard_audio_mutable: Mutex<bool>,
@@ -344,6 +339,20 @@ impl Plugin for SceneImports {
         ctx: &PluginContext,
         args: &HookResolveIdArgs<'_>,
     ) -> HookResolveIdReturn {
+        if let Some(target) = args.specifier.strip_prefix("\0mh-prebuilt:") {
+            return Ok(Some(HookResolveIdOutput {
+                id: target.into(),
+                external: Some(true.into()),
+                ..Default::default()
+            }));
+        }
+        if self.external_specs.contains(args.specifier) {
+            return Ok(Some(HookResolveIdOutput {
+                id: args.specifier.into(),
+                external: Some(true.into()),
+                ..Default::default()
+            }));
+        }
         if let Some((specifier, query)) = args.specifier.split_once('?') {
             if query
                 .split('&')
@@ -351,7 +360,7 @@ impl Plugin for SceneImports {
             {
                 ensure!(
                     query == "worker",
-                    "{COMPAT_PREFIX}Only a plain ?worker module import is supported by the Rust builder"
+                    "Only a plain ?worker module import is supported by the native MotionHarness builder"
                 );
                 let importer = Path::new(args.importer.context("Expected a worker importer")?);
                 let entry = workers::worker_entry(importer, &self.root, specifier)?;
@@ -515,14 +524,12 @@ impl Plugin for SceneImports {
     }
 }
 
-pub async fn build_scene(request: &SceneBuildRequest) -> std::result::Result<Value, SceneBuildError> {
-    build_scene_inner(request).await.map_err(SceneBuildError::from)
-}
-
-async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
+pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
     ensure!(request.version == 1, "Unsupported scene build request version");
+    if request.mode.as_deref() == Some("platform") {
+        return platform::build_platform(&request.project_root, &request.directory).await;
+    }
     let project = request.project_root.canonicalize()?;
-    let core = request.core_dist_dir.canonicalize()?;
     let config_path = if project.join("mh.json").is_file() {
         project.join("mh.json")
     } else {
@@ -534,7 +541,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         let name = file?.file_name();
         if name.to_string_lossy().starts_with("vite.config.") {
             bail!(
-                "{COMPAT_PREFIX}Project defines custom Vite configuration ({})",
+                "Custom Vite configuration ({}) is not supported by the native MotionHarness builder.",
                 name.to_string_lossy()
             );
         }
@@ -591,6 +598,9 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     let mut entries = Vec::new();
     let mut add = |name: &str, source: String| -> Result<()> {
         let path = inputs.path().join(format!("{name}.js"));
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
         fs::write(&path, source)?;
         entries.push(InputItem {
             name: Some(name.into()),
@@ -601,56 +611,100 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     let mut pro_typechecker = None;
     let manifest_entries = match kind {
         "standard" => {
-            let frame = core.join("standard/frame-entry.js");
-            let capture = core.join("standard/capture-host.js");
-            ensure!(frame.is_file(), "Missing Core standard/frame-entry.js");
-            ensure!(capture.is_file(), "Missing Core standard/capture-host.js");
-            let audio_expr = if let Some(tracks) = config["audio"].as_array() {
+            let mut staged_audio = Vec::new();
+            if let Some(tracks) = config["audio"].as_array() {
                 let mut cache = static_assets.lock().unwrap();
-                let mut items = Vec::with_capacity(tracks.len());
                 for track in tracks {
                     let src = track["src"]
                         .as_str()
                         .context("Missing src in Standard audio track")?;
                     let target = resolve_project_file(None, &project, src)?;
                     let relative = stage_static_asset(&target, &asset_dir, &mut cache)?;
-                    items.push(format!(
-                        "{{...{},src:new URL({},import.meta.url).href}}",
-                        track,
-                        json!(relative)
-                    ));
+                    staged_audio.push((track.clone(), relative));
                 }
+            }
+            let format_audio = |entry_name: &str| -> String {
+                if staged_audio.is_empty() {
+                    return "[]".into();
+                }
+                let items: Vec<String> = staged_audio
+                    .iter()
+                    .map(|(track, rel)| {
+                        let mapped = asset_relative_to_entry(entry_name, rel);
+                        format!("{{...{track},src:new URL({},import.meta.url).href}}", json!(mapped))
+                    })
+                    .collect();
                 format!("[{}]", items.join(","))
-            } else {
-                "[]".into()
             };
-            let fields = format!(
-                "config:{config},buildId:{},audio:{audio_expr}",
-                json!(build_id)
-            );
-            add(
-                "frame",
-                format!(
-                    "import factory from {author};import {{mountStandardHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardHost({{{fields},createScene:factory}}));",
-                    json!(frame)
-                ),
-            )?;
-            add(
-                "capture",
-                format!(
-                    "import {{mountStandardCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardCaptureHost({{{fields}}}));",
-                    json!(capture)
-                ),
-            )?;
-            json!({"frame": "frame.js", "capture": "capture.js"})
+            add("project", format!("export const audio={};", format_audio("project")))?;
+            if let Some(host_map) = &request.host_entries {
+                let scene_set: HashSet<&str> = request
+                    .scene_entries
+                    .as_ref()
+                    .map(|list| list.iter().map(String::as_str).collect())
+                    .unwrap_or_else(|| HashSet::from(["frame", "execution"]));
+                let mut map = serde_json::Map::new();
+                for (name, target) in host_map {
+                    let host_spec = if request.prebuilt_hosts {
+                        format!("\0mh-prebuilt:{target}")
+                    } else {
+                        target.clone()
+                    };
+                    let audio_expr = format_audio(name);
+                    let fields = format!(
+                        "config:{config},buildId:{},audio:{audio_expr}",
+                        json!(build_id)
+                    );
+                    let code = if scene_set.contains(name.as_str()) {
+                        format!(
+                            "import {{mountStandardHost}} from {};let disposed=false;addEventListener('pagehide',()=>{{disposed=true;}},{{once:true}});const cancelled=()=>new DOMException('Scene initialization was cancelled','AbortError');import factory from {author};globalThis.__mhMount=Promise.resolve().then(async()=>{{if(disposed)throw cancelled();if(typeof factory!=='function')throw new Error('Standard entry must export a default scene factory');const createScene=async context=>{{if(disposed)throw cancelled();const scene=await factory(context);if(disposed){{if(typeof scene?.dispose==='function')await scene.dispose();throw cancelled();}}return scene;}};return mountStandardHost({{{fields},createScene}});}});globalThis.__mhMount.catch(()=>{{}});",
+                            json!(host_spec)
+                        )
+                    } else {
+                        format!(
+                            "import {{mountStandardHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardHost({{{fields}}}));globalThis.__mhMount.catch(()=>{{}});",
+                            json!(host_spec)
+                        )
+                    };
+                    add(name, code)?;
+                    map.insert(name.clone(), json!(format!("{name}.js")));
+                }
+                Value::Object(map)
+            } else {
+                let core = request
+                    .core_dist_dir
+                    .as_ref()
+                    .context("Missing coreDistDir")?
+                    .canonicalize()?;
+                let frame = core.join("standard/frame-entry.js");
+                let capture = core.join("standard/capture-host.js");
+                ensure!(frame.is_file(), "Missing Core standard/frame-entry.js");
+                ensure!(capture.is_file(), "Missing Core standard/capture-host.js");
+                let fields = format!(
+                    "config:{config},buildId:{},audio:{}",
+                    json!(build_id),
+                    format_audio("frame")
+                );
+                add(
+                    "frame",
+                    format!(
+                        "import factory from {author};import {{mountStandardHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardHost({{{fields},createScene:factory}}));",
+                        json!(frame)
+                    ),
+                )?;
+                add(
+                    "capture",
+                    format!(
+                        "import {{mountStandardCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardCaptureHost({{{fields}}}));",
+                        json!(capture)
+                    ),
+                )?;
+                json!({"frame": "frame.js", "capture": "capture.js"})
+            }
         }
         "pro" => {
             verify_sdk_compatibility(&project)?;
             pro_typechecker = Some(resolve_typechecker(request.typechecker_path.as_deref())?);
-            let frame = core.join("composition/frame-entry.js");
-            let capture = core.join("composition/capture-host.js");
-            ensure!(frame.is_file(), "Missing Core composition/frame-entry.js");
-            ensure!(capture.is_file(), "Missing Core composition/capture-host.js");
             add(
                 "discovery",
                 format!(
@@ -658,27 +712,65 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
                     json!(build_id)
                 ),
             )?;
-            add(
-                "frame",
-                format!(
-                    "import {{composition,schema,buildId}} from './discovery.js';import {{mountCompositionHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionHost({{composition,schema,buildId}}));",
-                    json!(frame)
-                ),
-            )?;
-            add(
-                "capture",
-                format!(
-                    "import {{schema,buildId}} from './discovery.js';import {{mountCompositionCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionCaptureHost({{schema,buildId}}));",
-                    json!(capture)
-                ),
-            )?;
-            json!({"frame": "frame.js", "capture": "capture.js", "discovery": "discovery.js"})
+            if let Some(host_map) = &request.host_entries {
+                let mut map = serde_json::Map::new();
+                map.insert("discovery".into(), json!("discovery.js"));
+                for (name, target) in host_map {
+                    let host_spec = if request.prebuilt_hosts {
+                        format!("\0mh-prebuilt:{target}")
+                    } else {
+                        target.clone()
+                    };
+                    let discovery_rel = asset_relative_to_entry(name, "./discovery.js");
+                    add(
+                        name,
+                        format!(
+                            "import {{composition,schema,buildId}} from {};import {{mountCompositionHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionHost({{composition,schema,buildId}}));globalThis.__mhMount.catch(()=>{{}});",
+                            json!(discovery_rel),
+                            json!(host_spec)
+                        ),
+                    )?;
+                    map.insert(name.clone(), json!(format!("{name}.js")));
+                }
+                Value::Object(map)
+            } else {
+                let core = request
+                    .core_dist_dir
+                    .as_ref()
+                    .context("Missing coreDistDir")?
+                    .canonicalize()?;
+                let frame = core.join("composition/frame-entry.js");
+                let capture = core.join("composition/capture-host.js");
+                ensure!(frame.is_file(), "Missing Core composition/frame-entry.js");
+                ensure!(capture.is_file(), "Missing Core composition/capture-host.js");
+                add(
+                    "frame",
+                    format!(
+                        "import {{composition,schema,buildId}} from './discovery.js';import {{mountCompositionHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionHost({{composition,schema,buildId}}));",
+                        json!(frame)
+                    ),
+                )?;
+                add(
+                    "capture",
+                    format!(
+                        "import {{schema,buildId}} from './discovery.js';import {{mountCompositionCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionCaptureHost({{schema,buildId}}));",
+                        json!(capture)
+                    ),
+                )?;
+                json!({"frame": "frame.js", "capture": "capture.js", "discovery": "discovery.js"})
+            }
         }
         _ => bail!("Unsupported project type {kind}"),
     };
 
     let style_dir = staging.path().join("styles");
     fs::create_dir(&style_dir)?;
+    let external_specs: HashSet<String> = request
+        .external_runtime
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let plugin = Arc::new(SceneImports {
         pro_entry: (kind == "pro").then(|| entry.to_string_lossy().into_owned()),
         originals: Mutex::default(),
@@ -689,6 +781,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         root: project.clone(),
         config_path,
         author_entry: entry.to_str().context("Expected UTF-8 entry")?.to_owned(),
+        external_specs,
         static_assets,
         standard_audio_mutable: Mutex::new(true),
     });
@@ -750,6 +843,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     }
     ensure!(!request.directory.exists(), "Output directory already exists");
     fs::rename(staging.path(), &request.directory)?;
+    let _ = staging.keep();
     let mut manifest = json!({
         "version": 1,
         "projectType": kind,
@@ -838,55 +932,31 @@ pub unsafe extern "C" fn mh_scene_build_v1(
     request_path: *const c_char,
     response_path: *const c_char,
 ) -> i32 {
-    let outcome = std::panic::catch_unwind(|| {
+    let outcome = std::panic::catch_unwind(|| -> Result<i32> {
         let req_path = if request_path.is_null() {
-            return Err(SceneBuildError::Failed(anyhow::anyhow!(
-                "Missing build request path"
-            )));
+            bail!("Missing build request path");
         } else {
-            let s = unsafe { CStr::from_ptr(request_path) }
-                .to_str()
-                .map_err(|e| SceneBuildError::Failed(e.into()))?;
-            PathBuf::from(s)
+            PathBuf::from(unsafe { CStr::from_ptr(request_path) }.to_str()?)
         };
         let resp_path = if response_path.is_null() {
-            return Err(SceneBuildError::Failed(anyhow::anyhow!(
-                "Missing build response path"
-            )));
+            bail!("Missing build response path");
         } else {
-            let s = unsafe { CStr::from_ptr(response_path) }
-                .to_str()
-                .map_err(|e| SceneBuildError::Failed(e.into()))?;
-            PathBuf::from(s)
+            PathBuf::from(unsafe { CStr::from_ptr(response_path) }.to_str()?)
         };
-        let request: SceneBuildRequest = serde_json::from_slice(
-            &fs::read(&req_path).map_err(|e| SceneBuildError::Failed(e.into()))?,
-        )
-        .map_err(|e| SceneBuildError::Failed(e.into()))?;
+        let request: SceneBuildRequest = serde_json::from_slice(&fs::read(&req_path)?)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
-            .build()
-            .map_err(|e| SceneBuildError::Failed(e.into()))?;
-        let result = runtime.block_on(build_scene(&request));
-        match result {
+            .build()?;
+        match runtime.block_on(build_scene(&request)) {
             Ok(manifest) => {
-                let body = serde_json::to_vec(&json!({"status": "ok", "manifest": manifest}))
-                    .map_err(|e| SceneBuildError::Failed(e.into()))?;
-                fs::write(&resp_path, body).map_err(|e| SceneBuildError::Failed(e.into()))?;
+                let body = serde_json::to_vec(&json!({"status": "ok", "manifest": manifest}))?;
+                fs::write(&resp_path, body)?;
                 Ok(0)
             }
-            Err(SceneBuildError::CompatibilityRequired(reason)) => {
-                let body =
-                    serde_json::to_vec(&json!({"status": "compat_required", "reason": reason}))
-                        .map_err(|e| SceneBuildError::Failed(e.into()))?;
-                let _ = fs::write(&resp_path, body);
-                Ok(10)
-            }
-            Err(SceneBuildError::Failed(error)) => {
+            Err(error) => {
                 let body = serde_json::to_vec(
                     &json!({"status": "error", "message": format!("{error:#}")}),
-                )
-                .map_err(|e| SceneBuildError::Failed(e.into()))?;
+                )?;
                 let _ = fs::write(&resp_path, body);
                 Ok(1)
             }
@@ -924,7 +994,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reports_vite_config_as_compatibility_required_and_builds_standard_scene() -> Result<()> {
+    async fn rejects_vite_config_and_builds_standard_scene() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let project = dir.path().join("standard");
         fs::create_dir_all(&project)?;
@@ -940,9 +1010,14 @@ mod tests {
         let out_ok = dir.path().join("out-ok");
         let manifest = build_scene(&SceneBuildRequest {
             version: 1,
+            mode: None,
             project_root: project.clone(),
             directory: out_ok.clone(),
-            core_dist_dir: core_dist.clone(),
+            core_dist_dir: Some(core_dist.clone()),
+            host_entries: None,
+            scene_entries: None,
+            prebuilt_hosts: false,
+            external_runtime: None,
             cache_key: Some("cache-key-1".into()),
             source_hash: Some("source-hash-1".into()),
             runtime_entry_version: None,
@@ -956,13 +1031,19 @@ mod tests {
         assert_eq!(manifest["cacheKey"], "cache-key-1");
         assert!(out_ok.join("frame.js").is_file());
         assert!(out_ok.join("capture.js").is_file());
+        assert!(out_ok.join("project.js").is_file());
 
         fs::write(project.join("vite.config.js"), "export default {};\n")?;
         let err = build_scene(&SceneBuildRequest {
             version: 1,
+            mode: None,
             project_root: project,
             directory: dir.path().join("out-compat"),
-            core_dist_dir: core_dist,
+            core_dist_dir: Some(core_dist),
+            host_entries: None,
+            scene_entries: None,
+            prebuilt_hosts: false,
+            external_runtime: None,
             cache_key: None,
             source_hash: None,
             runtime_entry_version: None,
@@ -971,7 +1052,7 @@ mod tests {
         })
         .await
         .unwrap_err();
-        assert!(matches!(err, SceneBuildError::CompatibilityRequired(_)));
+        assert!(err.to_string().contains("Custom Vite configuration"));
         Ok(())
     }
 
@@ -1014,9 +1095,14 @@ export default function() {
         let out = dir.path().join("out");
         let manifest = build_scene(&SceneBuildRequest {
             version: 1,
+            mode: None,
             project_root: project,
             directory: out.clone(),
-            core_dist_dir: core_dist,
+            core_dist_dir: Some(core_dist),
+            host_entries: None,
+            scene_entries: None,
+            prebuilt_hosts: false,
+            external_runtime: None,
             cache_key: None,
             source_hash: None,
             runtime_entry_version: None,
@@ -1034,6 +1120,126 @@ export default function() {
         assert!(frame_js.contains("../assets/img/b.jpg"));
         let asset_count = fs::read_dir(out.join("assets"))?.count();
         assert_eq!(asset_count, 4);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn builds_standard_scene_with_prebuilt_host_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("prebuilt-standard");
+        fs::create_dir_all(&project)?;
+        fs::write(
+            project.join("mh.json"),
+            r#"{"version":3,"projectType":"standard","runtimeVersion":1,"entry":"scene.js","width":320,"height":180,"duration":2,"fps":30}"#,
+        )?;
+        fs::write(
+            project.join("scene.js"),
+            "export default function() { return { prepareFrame() {}, dispose() {} }; }\n",
+        )?;
+        let out = dir.path().join("out");
+        let manifest = build_scene(&SceneBuildRequest {
+            version: 1,
+            mode: None,
+            project_root: project,
+            directory: out.clone(),
+            core_dist_dir: None,
+            host_entries: Some(BTreeMap::from([
+                ("frame".into(), "../../prebuilt/standard/frame.js".into()),
+                ("studio".into(), "../../prebuilt/standard/studio.js".into()),
+                ("studio/runtime".into(), "../../../prebuilt/hub/standard-studio.js".into()),
+            ])),
+            scene_entries: Some(vec!["frame".into(), "studio/runtime".into()]),
+            prebuilt_hosts: true,
+            external_runtime: None,
+            cache_key: None,
+            source_hash: None,
+            runtime_entry_version: None,
+            typechecker_path: None,
+            performance: false,
+        })
+        .await?;
+        assert_eq!(manifest["entries"]["frame"], "frame.js");
+        assert_eq!(manifest["entries"]["studio"], "studio.js");
+        assert_eq!(manifest["entries"]["studio/runtime"], "studio/runtime.js");
+        assert!(fs::read_to_string(out.join("frame.js"))?.contains("../../prebuilt/standard/frame.js"));
+        assert!(fs::read_to_string(out.join("studio.js"))?.contains("../../prebuilt/standard/studio.js"));
+        assert!(
+            fs::read_to_string(out.join("studio/runtime.js"))?
+                .contains("../../../prebuilt/hub/standard-studio.js")
+        );
+        assert!(out.join("project.js").is_file());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn builds_platform_runtime_modules() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("pro-platform");
+        let nm = project.join("node_modules");
+        fs::create_dir_all(nm.join("@motionharness"))?;
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()?;
+        let sdk_pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../products/sdk")
+            .canonicalize()?;
+        if !repo_root.join("node_modules/react/package.json").is_file()
+            || !sdk_pkg.join("dist/index.js").is_file()
+        {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(repo_root.join("node_modules/react"), nm.join("react"))?;
+            std::os::unix::fs::symlink(
+                repo_root.join("node_modules/react-dom"),
+                nm.join("react-dom"),
+            )?;
+            std::os::unix::fs::symlink(&sdk_pkg, nm.join("@motionharness/sdk"))?;
+        }
+        #[cfg(not(unix))]
+        {
+            return Ok(());
+        }
+        fs::write(project.join("package.json"), r#"{"name":"pro-platform"}"#)?;
+        let out = dir.path().join("platform-out");
+        let result = build_scene(&SceneBuildRequest {
+            version: 1,
+            mode: Some("platform".into()),
+            project_root: project,
+            directory: out.clone(),
+            core_dist_dir: None,
+            host_entries: None,
+            scene_entries: None,
+            prebuilt_hosts: false,
+            external_runtime: None,
+            cache_key: None,
+            source_hash: None,
+            runtime_entry_version: None,
+            typechecker_path: None,
+            performance: false,
+        })
+        .await?;
+        let imports = result["imports"].as_object().context("Missing imports map")?;
+        for spec in [
+            "react",
+            "react/jsx-runtime",
+            "react/jsx-dev-runtime",
+            "react-dom",
+            "react-dom/client",
+            "@motionharness/sdk",
+            "@motionharness/sdk/host",
+        ] {
+            let url = imports
+                .get(spec)
+                .and_then(Value::as_str)
+                .with_context(|| format!("Missing platform import for {spec}"))?;
+            let rel = url.strip_prefix("/platform/").context("Expected /platform/ prefix")?;
+            assert!(out.join(rel).is_file(), "Missing emitted file {}", rel);
+        }
+        let react_js = fs::read_to_string(out.join("react.js"))?;
+        assert!(react_js.contains("useState"));
+        assert!(react_js.contains("createElement"));
         Ok(())
     }
 }

@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
-const builderRequire = createRequire(import.meta.resolve('@motionharness/builder'));
-const ts = builderRequire('typescript');
 const resolveAlias = (checker, symbol) => symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 
 const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";

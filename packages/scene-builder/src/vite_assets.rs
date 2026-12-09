@@ -1,4 +1,3 @@
-use crate::styles::COMPAT_PREFIX;
 use anyhow::{Context, Result, bail, ensure};
 use oxc::{
     allocator::Allocator,
@@ -69,19 +68,19 @@ fn parse_glob_options(
     let mut import_name = None;
     for prop in &obj.properties {
         let ObjectPropertyKind::ObjectProperty(item) = prop else {
-            return Err("Spread properties in import.meta.glob options require Vite".into());
+            return Err("Spread properties in import.meta.glob options are not supported".into());
         };
         if item.computed {
-            return Err("Computed keys in import.meta.glob options require Vite".into());
+            return Err("Computed keys in import.meta.glob options are not supported".into());
         }
         if item.key.is_specific_static_name("eager") {
             let Expression::BooleanLiteral(b) = &item.value else {
-                return Err("Non-literal eager option in import.meta.glob requires Vite".into());
+                return Err("Non-literal eager option in import.meta.glob is not supported".into());
             };
             eager = b.value;
         } else if item.key.is_specific_static_name("query") {
             let Expression::StringLiteral(s) = &item.value else {
-                return Err("Non-string query option in import.meta.glob requires Vite".into());
+                return Err("Non-string query option in import.meta.glob is not supported".into());
             };
             let q = s.value.as_str();
             if q != "?url" && q != "?raw" {
@@ -90,11 +89,11 @@ fn parse_glob_options(
             query = Some(q.to_owned());
         } else if item.key.is_specific_static_name("import") {
             let Expression::StringLiteral(s) = &item.value else {
-                return Err("Non-string import option in import.meta.glob requires Vite".into());
+                return Err("Non-string import option in import.meta.glob is not supported".into());
             };
             import_name = Some(s.value.as_str().to_owned());
         } else {
-            return Err("Unsupported import.meta.glob option requires Vite".into());
+            return Err("Unsupported import.meta.glob option".into());
         }
     }
     Ok((eager, query, import_name))
@@ -130,7 +129,7 @@ impl<'a> Visit<'a> for AssetVisitor<'_> {
                 return;
             };
             let Some(patterns) = parse_glob_patterns(first) else {
-                self.unsupported = Some("Dynamic import.meta.glob patterns require Vite".into());
+                self.unsupported = Some("Dynamic import.meta.glob patterns are not supported".into());
                 return;
             };
             let (eager, query, import_name) = match expr.arguments.get(1) {
@@ -143,16 +142,16 @@ impl<'a> Visit<'a> for AssetVisitor<'_> {
                     }
                 },
                 Some(_) => {
-                    self.unsupported = Some("Non-literal import.meta.glob options require Vite".into());
+                    self.unsupported = Some("Non-literal import.meta.glob options are not supported".into());
                     return;
                 }
             };
             if !eager {
-                self.unsupported = Some("Lazy import.meta.glob requires the Vite compatibility builder".into());
+                self.unsupported = Some("Lazy import.meta.glob is not supported; pass { eager: true }".into());
                 return;
             }
             if expr.arguments.len() > 2 {
-                self.unsupported = Some("Unexpected import.meta.glob arguments require Vite".into());
+                self.unsupported = Some("Unexpected import.meta.glob arguments".into());
                 return;
             }
             self.sites.push(AssetSite {
@@ -188,7 +187,7 @@ fn expand_braces(pattern: &str) -> Result<Vec<String>> {
         }
     }
     let Some(close) = close else {
-        bail!("{COMPAT_PREFIX}Unclosed brace in glob pattern {pattern}");
+        bail!("Unclosed brace in glob pattern {pattern}");
     };
     let prefix = &pattern[..open];
     let body = &pattern[open + 1..close];
@@ -324,7 +323,7 @@ fn collect_glob_files(
 fn expand_single_glob(importer_dir: &Path, root: &Path, pattern: &str) -> Result<Vec<String>> {
     ensure!(
         pattern.starts_with("./") || pattern.starts_with("../"),
-        "{COMPAT_PREFIX}Only relative import.meta.glob patterns are supported ({pattern})"
+        "Only relative import.meta.glob patterns are supported ({pattern})"
     );
     let expanded = expand_braces(pattern)?;
     let mut matched = BTreeSet::new();
@@ -396,7 +395,7 @@ pub fn transform(id: &str, code: &str, root: &Path) -> HookTransformReturn {
     };
     visitor.visit_program(&parsed.program);
     if let Some(reason) = visitor.unsupported {
-        bail!("{COMPAT_PREFIX}{reason} in {id}");
+        bail!("{reason} in {id}");
     }
     if visitor.sites.is_empty() {
         return Ok(None);

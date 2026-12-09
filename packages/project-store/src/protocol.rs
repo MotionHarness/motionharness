@@ -34,15 +34,12 @@ impl ProjectType {
 pub enum BuilderKind {
     #[serde(rename = "rust-rolldown")]
     RustRolldown,
-    #[serde(rename = "vite-compat")]
-    ViteCompat,
 }
 
 impl BuilderKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::RustRolldown => "rust-rolldown",
-            Self::ViteCompat => "vite-compat",
         }
     }
 }

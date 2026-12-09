@@ -1,71 +1,347 @@
-use super::process;
-use anyhow::{bail, Result};
-use serde_json::{json, Value};
-use std::{path::Path, time::Duration};
+use anyhow::{Context, Result, bail, ensure};
+use mh_project_store::build_cache::{invoke_scene_builder_dylib, query_scene_builder_version};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 use tokio_util::sync::CancellationToken;
 
-pub async fn compile(
+#[cfg(target_os = "macos")]
+pub const SCENE_BUILDER_LIBRARY: &str = "libmh_scene_builder.dylib";
+#[cfg(target_os = "linux")]
+pub const SCENE_BUILDER_LIBRARY: &str = "libmh_scene_builder.so";
+#[cfg(target_os = "windows")]
+pub const SCENE_BUILDER_LIBRARY: &str = "mh_scene_builder.dll";
+
+#[cfg(windows)]
+const TYPECHECKER_NAME: &str = "tsc.exe";
+#[cfg(not(windows))]
+const TYPECHECKER_NAME: &str = "tsc";
+
+pub fn community_config_url() -> String {
+    std::env::var("MH_COMMUNITY_CONFIG_URL")
+        .unwrap_or_else(|_| crate::build_info::get().community_default_config_url.into())
+}
+
+pub fn escape_html_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+pub fn scene_builder_library(runtime: &Path) -> Result<PathBuf> {
+    if let Some(configured) = std::env::var_os("MH_SCENE_BUILDER_DYLIB") {
+        let path = PathBuf::from(configured);
+        ensure!(
+            path.is_file(),
+            "Configured MH_SCENE_BUILDER_DYLIB does not exist: {}",
+            path.display()
+        );
+        return Ok(fs::canonicalize(path)?);
+    }
+    let mut candidates = vec![
+        runtime.join("native").join(SCENE_BUILDER_LIBRARY),
+        runtime
+            .join("../../packages/scene-builder/target/release")
+            .join(SCENE_BUILDER_LIBRARY),
+        runtime
+            .join("../../packages/scene-builder/target/debug")
+            .join(SCENE_BUILDER_LIBRARY),
+    ];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(SCENE_BUILDER_LIBRARY));
+        }
+    }
+    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let target_dir = PathBuf::from(target_dir);
+        candidates.push(target_dir.join("release").join(SCENE_BUILDER_LIBRARY));
+        candidates.push(target_dir.join("debug").join(SCENE_BUILDER_LIBRARY));
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return Ok(fs::canonicalize(candidate)?);
+        }
+    }
+    bail!(
+        "Cannot locate native scene builder library ({SCENE_BUILDER_LIBRARY}); build packages/scene-builder or set MH_SCENE_BUILDER_DYLIB"
+    )
+}
+
+pub fn typechecker_binary(runtime: &Path) -> Option<PathBuf> {
+    if let Some(configured) = std::env::var_os("MH_TYPECHECKER_PATH") {
+        let path = PathBuf::from(configured);
+        if path.is_file() {
+            return fs::canonicalize(path).ok();
+        }
+    }
+    let mut candidates = vec![
+        runtime.join("native/ts7/lib").join(TYPECHECKER_NAME),
+        runtime.join("native/ts7").join(TYPECHECKER_NAME),
+    ];
+    if let Ok(canonical_runtime) = fs::canonicalize(runtime) {
+        for ancestor in canonical_runtime.ancestors() {
+            candidates.push(
+                ancestor
+                    .join(".tmp/engine-study/ts7/package/lib")
+                    .join(TYPECHECKER_NAME),
+            );
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            if let Ok(resolved) = fs::canonicalize(candidate) {
+                return Some(resolved);
+            }
+        }
+    }
+    None
+}
+
+pub fn prebuilt_manifest(runtime: &Path) -> Result<Value> {
+    let path = runtime.join("prebuilt/manifest.json");
+    let bytes = fs::read(&path).with_context(|| {
+        format!(
+            "Missing prebuilt CLI frontend shells at {}; run pnpm --filter @motionharness/cli run build:shells",
+            path.display()
+        )
+    })?;
+    let manifest: Value = serde_json::from_slice(&bytes)
+        .with_context(|| format!("Invalid prebuilt manifest {}", path.display()))?;
+    ensure!(
+        manifest["version"] == 1,
+        "Incompatible prebuilt shell manifest version"
+    );
+    Ok(manifest)
+}
+
+pub fn builder_version(runtime: &Path) -> Result<String> {
+    let library = scene_builder_library(runtime)?;
+    query_scene_builder_version(&library)
+}
+
+fn performance_enabled() -> bool {
+    std::env::var("MH_PERF").is_ok_and(|value| value == "1")
+}
+
+async fn run_native_build(
     runtime: &Path,
-    operation: &str,
-    options: Value,
+    payload: Value,
+    scratch_parent: &Path,
     cancel: &CancellationToken,
 ) -> Result<Value> {
-    let entry = runtime.join("node/build-tool.mjs");
-    let bytes = process::run(
-        "node",
-        &[entry.to_string_lossy().into_owned()],
-        runtime,
-        Some(serde_json::to_vec(
-            &json!({"version":1,"operation":operation,"options":options,
-                "communityConfigUrl":std::env::var("MH_COMMUNITY_CONFIG_URL")
-                    .unwrap_or_else(|_| crate::build_info::get().community_default_config_url.into())}),
-        )?),
-        cancel,
-        Duration::from_secs(120),
-    )
-    .await?;
-    let response: Value = serde_json::from_slice(&bytes)?;
-    if response["version"] != 1 {
-        bail!("Incompatible build tool protocol");
+    if cancel.is_cancelled() {
+        bail!("Build cancelled");
     }
-    if let Some(version) = response["nodeVersion"].as_str() { crate::telemetry::node_version(version); }
-    if let Some(error) = response["error"].as_str() {
-        bail!("{error}");
+    let library = scene_builder_library(runtime)?;
+    let scratch_parent = scratch_parent.to_owned();
+    let handle = tokio::task::spawn_blocking(move || {
+        fs::create_dir_all(&scratch_parent)?;
+        let scratch = tempfile::Builder::new()
+            .prefix("mh-native-build-")
+            .tempdir_in(&scratch_parent)?;
+        invoke_scene_builder_dylib(&library, &payload, scratch.path())
+    });
+    tokio::select! {
+        _ = cancel.cancelled() => bail!("Build cancelled"),
+        result = handle => result.context("Native scene builder task failed")?,
     }
-    if response.get("result").is_none() {
-        bail!("Build tool returned no result");
+}
+
+pub async fn compile_platform(
+    runtime: &Path,
+    project_root: &Path,
+    directory: &Path,
+    cancel: &CancellationToken,
+) -> Result<Value> {
+    let scratch_parent = directory.parent().context("Missing platform output parent")?;
+    let payload = json!({
+        "version": 1,
+        "mode": "platform",
+        "projectRoot": project_root,
+        "directory": directory,
+    });
+    run_native_build(runtime, payload, scratch_parent, cancel).await
+}
+
+pub async fn compile_session_scene(
+    runtime: &Path,
+    project_type: &str,
+    project_root: &Path,
+    directory: &Path,
+    external_runtime: &[String],
+    capture_probe: bool,
+    cancel: &CancellationToken,
+) -> Result<Value> {
+    let manifest = prebuilt_manifest(runtime)?;
+    let scratch_parent = directory.parent().context("Missing build output parent")?;
+    let mut host_entries = BTreeMap::new();
+    let scene_entries: Option<Vec<&str>>;
+    let external: Option<&[String]>;
+    match project_type {
+        "standard" => {
+            for name in ["studio", "frame", "execution", "export", "preview", "view"] {
+                host_entries.insert(name.to_owned(), format!("../../prebuilt/standard/{name}.js"));
+            }
+            scene_entries = Some(vec!["frame", "execution"]);
+            external = None;
+        }
+        "pro" => {
+            for name in ["studio", "frame", "view", "view-frame", "execution", "export"] {
+                host_entries.insert(name.to_owned(), format!("../../prebuilt/pro/{name}.js"));
+            }
+            if capture_probe {
+                ensure!(
+                    runtime.join("prebuilt/pro/capture.js").is_file(),
+                    "Capture probe requires a development runtime"
+                );
+                host_entries.insert("capture".to_owned(), "../../prebuilt/pro/capture.js".to_owned());
+            }
+            scene_entries = None;
+            external = Some(external_runtime);
+        }
+        other => bail!("Unsupported project type: {other}"),
     }
-    Ok(response["result"].clone())
+    let typechecker = if project_type == "pro" {
+        typechecker_binary(runtime)
+    } else {
+        None
+    };
+    let mut payload = json!({
+        "version": 1,
+        "projectRoot": project_root,
+        "directory": directory,
+        "hostEntries": host_entries,
+        "prebuiltHosts": true,
+        "performance": performance_enabled(),
+    });
+    if let Some(entries) = scene_entries {
+        payload["sceneEntries"] = json!(entries);
+    }
+    if let Some(specs) = external {
+        payload["externalRuntime"] = json!(specs);
+    }
+    if let Some(path) = typechecker {
+        payload["typecheckerPath"] = json!(path);
+    }
+    let mut result = run_native_build(runtime, payload, scratch_parent, cancel).await?;
+    if let Some(styles) = manifest["hostStyles"].get(project_type).cloned() {
+        result["hostStyles"] = styles;
+    } else {
+        result["hostStyles"] = json!({});
+    }
+    Ok(result)
+}
+
+pub async fn compile_hub_scene(
+    runtime: &Path,
+    project_type: &str,
+    project_root: &Path,
+    directory: &Path,
+    cancel: &CancellationToken,
+) -> Result<Value> {
+    let _ = prebuilt_manifest(runtime)?;
+    let scratch_parent = directory.parent().context("Missing Hub build output parent")?;
+    let mut host_entries = BTreeMap::new();
+    let scene_entries: Option<Vec<&str>>;
+    match project_type {
+        "standard" => {
+            let scene_host = runtime.join("prebuilt/hub/standard-scene.js");
+            let studio_host = runtime.join("prebuilt/hub/standard-studio.js");
+            ensure!(scene_host.is_file(), "Missing prebuilt Hub standard-scene host");
+            ensure!(studio_host.is_file(), "Missing prebuilt Hub standard-studio host");
+            host_entries.insert(
+                "frame".to_owned(),
+                fs::canonicalize(scene_host)?.to_string_lossy().into_owned(),
+            );
+            host_entries.insert(
+                "studio/runtime".to_owned(),
+                fs::canonicalize(studio_host)?.to_string_lossy().into_owned(),
+            );
+            scene_entries = Some(vec!["frame", "studio/runtime"]);
+        }
+        "pro" => {
+            let pro_host = runtime.join("prebuilt/hub/pro-scene.js");
+            ensure!(pro_host.is_file(), "Missing prebuilt Hub pro-scene host");
+            host_entries.insert(
+                "frame".to_owned(),
+                fs::canonicalize(pro_host)?.to_string_lossy().into_owned(),
+            );
+            scene_entries = None;
+        }
+        other => bail!("Unsupported Hub project type: {other}"),
+    }
+    let typechecker = if project_type == "pro" {
+        typechecker_binary(runtime)
+    } else {
+        None
+    };
+    let mut payload = json!({
+        "version": 1,
+        "projectRoot": project_root,
+        "directory": directory,
+        "hostEntries": host_entries,
+        "prebuiltHosts": false,
+        "performance": false,
+    });
+    if let Some(entries) = scene_entries {
+        payload["sceneEntries"] = json!(entries);
+    }
+    if let Some(path) = typechecker {
+        payload["typecheckerPath"] = json!(path);
+    }
+    run_native_build(runtime, payload, scratch_parent, cancel).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[tokio::test]
-    async fn rejects_unknown_operations_and_protocol_versions() -> Result<()> {
+    async fn compiles_standard_scene_and_rejects_vite_config_natively() -> Result<()> {
         let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        if !runtime.join("prebuilt/manifest.json").is_file()
+            || scene_builder_library(runtime).is_err()
+        {
+            return Ok(());
+        }
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("project");
+        fs::create_dir_all(&project)?;
+        fs::write(
+            project.join("mh.json"),
+            r#"{"version":3,"projectType":"standard","runtimeVersion":1,"entry":"scene.js","width":320,"height":180,"duration":2,"fps":30}"#,
+        )?;
+        fs::write(
+            project.join("scene.js"),
+            "export default function() { return { prepareFrame() {}, dispose() {} }; }\n",
+        )?;
+        let out = temp.path().join("out");
         let cancel = CancellationToken::new();
-        let error = compile(runtime, "not-a-build", json!({}), &cancel)
-            .await
-            .unwrap_err();
-        assert!(error.to_string().contains("Unknown build operation"));
-        let output = process::run(
-            "node",
-            &[runtime
-                .join("node/build-tool.mjs")
-                .to_string_lossy()
-                .into_owned()],
+        let built = compile_session_scene(runtime, "standard", &project, &out, &[], false, &cancel)
+            .await?;
+        assert_eq!(built["builder"], "rust-rolldown");
+        assert!(out.join("frame.js").is_file());
+        assert!(out.join("studio.js").is_file());
+        assert!(fs::read_to_string(out.join("frame.js"))?.contains("../../prebuilt/standard/frame.js"));
+
+        fs::write(project.join("vite.config.js"), "export default {};\n")?;
+        let error = compile_session_scene(
             runtime,
-            Some(br#"{"version":999,"operation":"platform","options":{}}"#.to_vec()),
+            "standard",
+            &project,
+            &temp.path().join("out-rejected"),
+            &[],
+            false,
             &cancel,
-            Duration::from_secs(10),
         )
-        .await?;
-        let result: Value = serde_json::from_slice(&output)?;
-        assert!(result["error"]
-            .as_str()
-            .unwrap()
-            .contains("Incompatible build tool protocol"));
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("Custom Vite configuration"));
         Ok(())
     }
 }

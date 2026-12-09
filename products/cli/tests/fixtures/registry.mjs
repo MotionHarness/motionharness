@@ -24,8 +24,15 @@ async function packageAt(name, from) {
 }
 export async function createRegistry({ cliPackageJson = new URL('../../package.json', import.meta.url) } = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'mh-init-registry-')), packs = join(temporary, 'packs'); await mkdir(packs);
-  const rootRequire = createRequire(cliPackageJson), builder = await packageAt('@motionharness/builder', rootRequire), fromBuilder = createRequire(join(builder.path, 'package.json'));
-  const packages = new Map(), pending = ['@motionharness/sdk', 'react', 'react-dom', 'typescript', '@types/react', '@types/react-dom'].map(name => ({ name, from: fromBuilder }));
+  const rootRequire = createRequire(cliPackageJson), sdk = await packageAt('@motionharness/sdk', rootRequire), fromSdk = createRequire(join(sdk.path, 'package.json'));
+  const packages = new Map(), pending = [
+    { name: '@motionharness/sdk', from: rootRequire },
+    { name: 'react', from: rootRequire },
+    { name: 'react-dom', from: rootRequire },
+    { name: 'typescript', from: rootRequire },
+    { name: '@types/react', from: fromSdk },
+    { name: '@types/react-dom', from: fromSdk },
+  ];
   try { while (pending.length) {
     const { name, from } = pending.shift(); if (packages.has(name)) continue;
     const value = await packageAt(name, from);

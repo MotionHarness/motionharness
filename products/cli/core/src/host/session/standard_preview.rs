@@ -20,11 +20,20 @@ impl Session {
                 return Ok(response);
             }
             if let Some(path) = path.strip_prefix("/platform/") {
+                if path == "audio-tools.js" {
+                    return Ok(content(
+                        "text/javascript",
+                        tokio::fs::read(self.runtime.join("prebuilt/shared/audio-tools.js")).await?,
+                    ));
+                }
                 return serve_file(&self.scratch.path().join("platform"), path).await;
             }
             if let Some(hash) = path.strip_prefix("/preview/assets/") {
                 return self.original_asset(hash, &axum::http::Method::GET, headers).await;
             }
+        }
+        if let Some(path) = path.strip_prefix("/prebuilt/") {
+            return serve_file(&self.runtime.join("prebuilt"), path).await;
         }
         if let Some(path) = path.strip_prefix("/build/") {
             let (generation, file) = path.split_once('/').context("Invalid preview build path")?;

@@ -13,8 +13,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const COMPAT_PREFIX: &str = "MH_COMPAT_REQUIRED:";
-
 #[derive(Debug, Default)]
 pub struct Styles {
     pub entries: Vec<String>,
@@ -70,13 +68,13 @@ impl Styles {
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         ensure!(
             printed.references.is_none_or(|r| r.is_empty()),
-            "{COMPAT_PREFIX}CSS module references require the Vite compatibility builder"
+            "CSS Modules comptime references are not supported by the native MotionHarness builder"
         );
         let mut names = BTreeMap::new();
         for (key, export) in printed.exports.unwrap_or_default() {
             ensure!(
                 export.composes.is_empty(),
-                "{COMPAT_PREFIX}CSS Modules composes requires the Vite compatibility builder"
+                "CSS Modules composes is not supported by the native MotionHarness builder"
             );
             names.insert(key, export.name);
         }
@@ -120,7 +118,7 @@ impl Styles {
         }
         ensure!(
             entries.len() == self.roots.len(),
-            "{COMPAT_PREFIX}Lazy, worker or host-only CSS requires the Vite compatibility builder"
+            "Lazy, worker, or unreachable CSS imports are not supported by the native MotionHarness builder"
         );
         if !entries.is_empty() {
             let index = inputs.join("scene.css");

@@ -784,25 +784,431 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
     Ok(result)
 }
 
+fn hub_mime(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") => "text/html",
+        Some("js" | "mjs") => "text/javascript",
+        Some("css") => "text/css",
+        Some("json" | "map") => "application/json",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("gif") => "image/gif",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
+        Some("wav") => "audio/wav",
+        Some("aac") => "audio/aac",
+        Some("ogg") => "audio/ogg",
+        Some("wasm") => "application/wasm",
+        Some("txt") => "text/plain",
+        Some("csv") => "text/csv",
+        Some("glb") => "model/gltf-binary",
+        Some("gltf") => "model/gltf+json",
+        _ => "application/octet-stream",
+    }
+}
+
+fn hub_page_html(styles: &[String]) -> String {
+    let links: String = styles
+        .iter()
+        .map(|path| format!(r#"<link rel="stylesheet" href="{path}">"#))
+        .collect();
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{links}<style>html,body{{margin:0;padding:0;overflow:hidden}}</style></head><body><div id="root"></div><script type="module" src="frame.js"></script></body></html>"#
+    )
+}
+
+fn collect_hub_inventory(
+    root: &Path,
+    directory: &Path,
+    mime_overrides: &BTreeMap<String, String>,
+    entries: &mut Vec<Value>,
+) -> Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            collect_hub_inventory(root, &path, mime_overrides, entries)?;
+        } else if entry.file_type()?.is_file() {
+            let rel = path
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = fs::read(&path)?;
+            let mime = mime_overrides
+                .get(&rel)
+                .map(String::as_str)
+                .unwrap_or_else(|| hub_mime(&path));
+            let digest = format!("{:x}", Sha256::digest(&bytes));
+            entries.push(json!({
+                "path": rel,
+                "bytes": bytes.len(),
+                "mime": mime,
+                "sha256": digest,
+            }));
+        }
+    }
+    Ok(())
+}
+
+async fn discover_hub_pro_schema(
+    compiled_root: &Path,
+    scratch: &Path,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<Value> {
+    use axum::{
+        extract::Path as AxumPath,
+        http::{header, StatusCode},
+        response::IntoResponse,
+        routing::get,
+        Router,
+    };
+    let root = std::sync::Arc::new(fs::canonicalize(compiled_root)?);
+    let root_for_files = root.clone();
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/html")],
+                    "<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>",
+                )
+            }),
+        )
+        .route(
+            "/{*path}",
+            get(move |AxumPath(path): AxumPath<String>| {
+                let root = root_for_files.clone();
+                async move {
+                    if crate::host::workspace::relative_path(&path).is_err() {
+                        return StatusCode::BAD_REQUEST.into_response();
+                    }
+                    let Ok(target) = fs::canonicalize(root.join(&path)) else {
+                        return StatusCode::NOT_FOUND.into_response();
+                    };
+                    if !target.starts_with(root.as_ref()) {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    let Ok(bytes) = tokio::fs::read(&target).await else {
+                        return StatusCode::NOT_FOUND.into_response();
+                    };
+                    (
+                        [
+                            (header::CONTENT_TYPE, hub_mime(&target)),
+                            (header::CACHE_CONTROL, "no-store"),
+                        ],
+                        bytes,
+                    )
+                        .into_response()
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let server_shutdown = shutdown.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async move { server_shutdown.cancelled().await })
+            .await;
+    });
+    let chrome = crate::host::browser::Chrome::launch(scratch, cancel).await?;
+    let result = async {
+        let page = chrome.new_render_window().await?;
+        let discovered = async {
+            page.goto(format!("http://127.0.0.1:{port}/")).await?;
+            crate::host::browser::evaluate(
+                &page,
+                "(async () => (await import('/discovery.js')).schema)()".into(),
+                cancel,
+                Duration::from_secs(30),
+            )
+            .await
+        }
+        .await;
+        let _ = page.close().await;
+        discovered
+    }
+    .await;
+    let _ = chrome.close().await;
+    shutdown.cancel();
+    let _ = server.await;
+    result
+}
+
 pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Option<&str>) -> Result<Value> {
     ensure!(source.is_file(), "The Hub build input must be a packed .vmg file");
     ensure!(source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vmg")), "The Hub build input must end with .vmg");
     let source = fs::canonicalize(source)?;
     let output = if output.is_absolute() { output.to_owned() } else { std::env::current_dir()?.join(output) };
     let location = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))?;
-    let script = location.root.join("node/hub-build.mjs");
-    ensure!(script.is_file(), "This CLI release does not include the local Hub builder");
-    let request = json!({"version": 1, "source": source, "output": output, "toolchainDigest": toolchain_digest});
+    let _ = crate::host::build::prebuilt_manifest(&location.root)?;
+    let source_bytes = fs::read(&source)?;
+    let source_sha256 = format!("{:x}", Sha256::digest(&source_bytes));
+    let work_temp = tempfile::Builder::new().prefix("mh-hub-build-").tempdir()?;
+    let project_root = work_temp.path().join("project");
+    let originals_dir = work_temp.path().join("archive-originals");
+    let compiled_root = work_temp.path().join("compiled");
+    let browser_scratch = work_temp.path().join("chrome");
+    fs::create_dir_all(&project_root)?;
+    fs::create_dir_all(&originals_dir)?;
+    fs::create_dir_all(&browser_scratch)?;
+
+    let mut source_file = File::open(&source)?;
+    let mut archived_originals = Vec::new();
+    let package = crate::host::archive::inspect_with(&mut source_file, &mut |name, contents| {
+        if let Some(rel) = name.strip_prefix("work/") {
+            let target = project_root.join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out = File::create(&target)?;
+            io::copy(contents, &mut out)?;
+        } else if let Some(hash) = name.strip_prefix("originals/") {
+            ensure!(
+                hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "Invalid original identity"
+            );
+            let target = originals_dir.join(hash);
+            let mut out = File::create(&target)?;
+            io::copy(contents, &mut out)?;
+            archived_originals.push(hash.to_owned());
+        }
+        Ok(())
+    })?;
+    for (name, bytes) in &package.files {
+        if let Some(rel) = name.strip_prefix("work/") {
+            let target = project_root.join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&target, bytes)?;
+        }
+    }
+    let project_type = package.manifest["projectType"]
+        .as_str()
+        .context("Missing projectType in archive manifest")?
+        .to_owned();
+    let config_path = if project_root.join("mh.json").is_file() {
+        project_root.join("mh.json")
+    } else if project_root.join("vmg.json").is_file() {
+        project_root.join("vmg.json")
+    } else {
+        anyhow::bail!("The project package is missing mh.json")
+    };
+    let config = crate::host::files::json(&config_path)?;
+    crate::host::domain::project::validate(&config)?;
+
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let bytes = runtime.block_on(crate::host::process::run(
-        "node",
-        &[script.to_string_lossy().into_owned()],
-        &location.root,
-        Some(serde_json::to_vec(&request)?),
-        &tokio_util::sync::CancellationToken::new(),
-        Duration::from_secs(30 * 60),
-    ))?;
-    serde_json::from_slice(&bytes).context("The local Hub builder returned invalid JSON")
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (built, runtime_fields) = runtime.block_on(async {
+        let snapshot = crate::host::workspace::Snapshot::read(&project_root)?;
+        if project_type == "pro" || crate::host::workspace::needs_dependencies(&snapshot)? {
+            crate::host::workspace::prepare_dependencies(&project_root, &snapshot, &cancel).await?;
+        }
+        let built = crate::host::build::compile_hub_scene(
+            &location.root,
+            &project_type,
+            &project_root,
+            &compiled_root,
+            &cancel,
+        )
+        .await?;
+        let fields = match project_type.as_str() {
+            "standard" => {
+                fs::create_dir_all(compiled_root.join("studio"))?;
+                let studio_links: String = built["styles"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|path| format!(r#"<link rel="stylesheet" href="../{path}">"#))
+                    .collect();
+                fs::write(
+                    compiled_root.join("studio/runtime.html"),
+                    format!(
+                        r#"<!doctype html><html><head><meta charset="utf-8">{studio_links}<style>html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}}</style></head><body><div id="root"></div><script type="module" src="runtime.js"></script></body></html>"#
+                    ),
+                )?;
+                json!({
+                    "projectType": project_type,
+                    "config": config,
+                    "settings": {
+                        "width": config["width"],
+                        "height": config["height"],
+                        "duration": config["duration"],
+                        "fps": config["fps"],
+                    },
+                })
+            }
+            "pro" => {
+                let schema = discover_hub_pro_schema(&compiled_root, &browser_scratch, &cancel).await?;
+                let doc_path = project_root.join("document.json");
+                let document = if doc_path.is_file() {
+                    crate::host::files::json(&doc_path)?
+                } else {
+                    crate::host::domain::document::create(&schema, &json!({}))?
+                };
+                json!({
+                    "projectType": project_type,
+                    "schema": schema,
+                    "document": document,
+                    "settings": {
+                        "width": document["settings"]["width"],
+                        "height": document["settings"]["height"],
+                        "duration": document["settings"]["duration"],
+                        "fps": document["settings"]["fps"],
+                    },
+                })
+            }
+            other => anyhow::bail!("Unsupported Hub project type: {other}"),
+        };
+        Ok::<_, anyhow::Error>((built, fields))
+    })?;
+
+    let mut assets_map: BTreeMap<String, Value> = BTreeMap::new();
+    for asset in built["assets"].as_array().into_iter().flatten() {
+        if let Some(hash) = asset["reference"]["$asset"].as_str() {
+            assets_map.insert(hash.to_owned(), asset.clone());
+        }
+    }
+    for hash in archived_originals {
+        if assets_map.contains_key(&hash) {
+            continue;
+        }
+        let orig_path = originals_dir.join(&hash);
+        let mut orig_file = File::open(&orig_path)?;
+        let media = crate::host::assets::Media::from_file(&mut orig_file)?;
+        let bytes = fs::read(&orig_path)?;
+        let rel = format!("originals/{hash}");
+        let target = compiled_root.join(&rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, &bytes)?;
+        assets_map.insert(
+            hash.clone(),
+            json!({
+                "reference": {"$asset": hash, "kind": media.kind, "name": hash},
+                "file": rel,
+                "mime": media.mime,
+            }),
+        );
+    }
+    let mut asset_list: Vec<Value> = assets_map.into_values().collect();
+    asset_list.sort_by(|a, b| {
+        a["file"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["file"].as_str().unwrap_or(""))
+    });
+    let mut mime_overrides = BTreeMap::new();
+    for asset in &asset_list {
+        if let (Some(file), Some(mime)) = (asset["file"].as_str(), asset["mime"].as_str()) {
+            mime_overrides.insert(file.to_owned(), mime.to_owned());
+        }
+    }
+
+    let styles: Vec<String> = built["styles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    let page = hub_page_html(&styles);
+    fs::write(compiled_root.join("experience.html"), &page)?;
+    fs::write(compiled_root.join("frame.html"), &page)?;
+    let default_cover: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60,
+        0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    fs::write(compiled_root.join("cover.png"), default_cover)?;
+
+    let toolchain = toolchain_digest.map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "sha256:{:x}",
+            Sha256::digest(b"motionharness-hub-local-builder-v2-native")
+        )
+    });
+    let mut entries = Vec::new();
+    collect_hub_inventory(&compiled_root, &compiled_root, &mime_overrides, &mut entries)?;
+    entries.sort_by(|a, b| {
+        a["path"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["path"].as_str().unwrap_or(""))
+    });
+
+    let build_id = built["buildId"]
+        .as_str()
+        .context("Missing buildId from Hub scene build")?;
+    let mut manifest = json!({
+        "format": "mh-template-runtime",
+        "version": 1,
+        "sourceSha256": source_sha256,
+        "toolchainDigest": toolchain,
+        "buildId": build_id,
+        "entry": "experience.html",
+        "frame": "frame.html",
+        "cover": "cover.png",
+        "styles": styles,
+        "assets": asset_list,
+        "files": entries,
+    });
+    if let (Some(target), Some(fields)) = (manifest.as_object_mut(), runtime_fields.as_object()) {
+        for (k, v) in fields {
+            target.insert(k.clone(), v.clone());
+        }
+    }
+
+    if output.exists() {
+        fs::remove_dir_all(&output)?;
+    }
+    fs::create_dir_all(output.join("files"))?;
+    for entry in &entries {
+        let rel = entry["path"].as_str().unwrap_or("");
+        if rel == "cover.png" {
+            continue;
+        }
+        let target = output.join("files").join(rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(compiled_root.join(rel), target)?;
+    }
+    fs::write(
+        output.join("manifest.json"),
+        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
+    )?;
+    fs::copy(compiled_root.join("cover.png"), output.join("cover.png"))?;
+
+    Ok(json!({
+        "version": 1,
+        "output": output,
+        "projectType": project_type,
+        "sourceBytes": source_bytes.len(),
+        "sourceSha256": source_sha256,
+        "buildId": build_id,
+        "files": entries.len(),
+    }))
 }
 
 fn build(matches: &ArgMatches) -> Result<()> {

@@ -1,7 +1,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use mh_frame_runtime::session::{FrameOutcome, RenderSession, SessionConfig};
 use mh_project_store::{
-    build_cache::{BuildCoordinator, BuildPolicy, RolldownDylibBackend, ViteCompatBackend},
+    build_cache::{BuildCoordinator, RolldownDylibBackend},
     protocol::{AlphaMode, EditOperation, FrameRequest, SubprojectId},
     store::ProjectStore,
 };
@@ -54,12 +54,7 @@ fn locate_builder_coordinator(
     subproject_id: SubprojectId,
     cache_root: &Path,
 ) -> Result<BuildCoordinator> {
-    let policy = match env::var("MH_HOST_BUILD_POLICY").as_deref() {
-        Ok("rust") => BuildPolicy::ForceRust,
-        Ok("vite") => BuildPolicy::ForceVite,
-        _ => BuildPolicy::Auto,
-    };
-    let mut coordinator = BuildCoordinator::new(subproject_id, cache_root, policy)?;
+    let mut coordinator = BuildCoordinator::new(subproject_id, cache_root)?;
     if let (Some(dylib), Some(core_dist)) = (
         env::var_os("MH_SCENE_BUILDER_DYLIB"),
         env::var_os("MH_CORE_DIST"),
@@ -69,13 +64,6 @@ fn locate_builder_coordinator(
             backend = backend.with_typechecker(PathBuf::from(typechecker))?;
         }
         coordinator = coordinator.with_rust_backend(Box::new(backend));
-    }
-    if let Some(compat_cli) = env::var_os("MH_BUILDER_COMPAT_CLI") {
-        let node = env::var_os("MH_NODE_EXECUTABLE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("node"));
-        coordinator = coordinator
-            .with_vite_backend(Box::new(ViteCompatBackend::new(node, PathBuf::from(compat_cli))?));
     }
     Ok(coordinator)
 }
@@ -181,7 +169,6 @@ async fn run_batch(project: PathBuf, spec_path: PathBuf) -> Result<()> {
             "projectType": built.manifest.project_type.as_str(),
             "builder": built.manifest.builder.as_str(),
             "builderVersion": built.manifest.builder_version,
-            "selectionReason": built.selection_reason,
             "cacheHit": built.cache_hit,
             "buildId": built.manifest.build_id,
             "buildDir": built.manifest.directory,

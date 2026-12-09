@@ -10,9 +10,14 @@ async fn main() -> Result<()> {
     }
     let manifest = build_scene(&SceneBuildRequest {
         version: 1,
+        mode: None,
         project_root: PathBuf::from(&args[0]),
         directory: PathBuf::from(&args[1]),
-        core_dist_dir: PathBuf::from(&args[2]),
+        core_dist_dir: Some(PathBuf::from(&args[2])),
+        host_entries: None,
+        scene_entries: None,
+        prebuilt_hosts: false,
+        external_runtime: None,
         cache_key: None,
         source_hash: None,
         runtime_entry_version: None,

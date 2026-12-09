@@ -1,4 +1,3 @@
-use crate::styles::COMPAT_PREFIX;
 use anyhow::{Context, Result, ensure};
 use oxc::{
     allocator::Allocator,
@@ -97,7 +96,7 @@ pub fn transform(
     workers.visit_program(&parsed.program);
     ensure!(
         !workers.unsupported,
-        "{COMPAT_PREFIX}Expected a static module Worker URL and literal options in {}",
+        "Expected a static module Worker URL and literal options in {}",
         args.id
     );
     if workers.sites.is_empty() {
@@ -124,7 +123,7 @@ pub fn transform(
 pub fn worker_entry(importer: &Path, root: &Path, specifier: &str) -> Result<String> {
     ensure!(
         specifier.starts_with("./") || specifier.starts_with("../"),
-        "{COMPAT_PREFIX}Expected a relative worker module path"
+        "Expected a relative worker module path: {specifier}"
     );
     let file = importer
         .with_file_name(specifier)

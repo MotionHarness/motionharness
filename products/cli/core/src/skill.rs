@@ -115,12 +115,7 @@ pub fn text(value: &Value) -> Option<String> {
 
 pub fn read(project: &Path, name: Option<&str>, reference: Option<Reference>, selected_section: Option<&str>, list: bool, deadline: Instant) -> Result<Value> {
     crate::check_cancel(deadline)?;
-    let bridge = crate::bridge_path(deadline)?;
-    let skills_root = bridge
-        .parent()
-        .and_then(|path| path.parent())
-        .context("Cannot locate the installed authoring guide")?
-        .join("skills");
+    let skills_root = crate::runtime_resources::locate(deadline)?.root.join("skills");
     let skill_name = name.unwrap_or("mh-author");
     if skill_name == "mh-style" {
         if !cfg!(feature = "auth") {

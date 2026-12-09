@@ -869,8 +869,6 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "tempfile",
- "tokio",
- "tokio-util",
  "uuid",
  "windows-sys",
 ]

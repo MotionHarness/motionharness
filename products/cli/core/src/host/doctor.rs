@@ -20,76 +20,19 @@ pub fn package_root(from: &Path, name: &str) -> Result<PathBuf> {
     bail!("Missing installed host dependency: {name}")
 }
 fn toolchain(root: &Path) -> Result<Value> {
-    let builder = package_root(root, "@motionharness/builder")?;
-    let manifest = files::json(&builder.join("package.json"))?;
-    let mut versions = json!({"builder":manifest["version"]});
-    for (key, name) in [
-        ("sdk", "@motionharness/sdk"),
-        ("react", "react"),
-        ("reactDom", "react-dom"),
-        ("typescript", "typescript"),
-        ("reactTypes", "@types/react"),
-        ("reactDomTypes", "@types/react-dom"),
-        ("vite", "vite"),
-        ("core", "@motionharness/core"),
-        ("projectFormat", "@motionharness/project-format"),
-    ] {
-        let directory = package_root(&builder, name)?;
-        let installed = files::json(&directory.join("package.json"))?;
-        let version = installed["version"]
-            .as_str()
-            .context("Invalid host package version")?;
-        if version.split('.').count() < 3 {
-            bail!("Invalid host version: {name}");
-        }
-        if let Some(wanted) = manifest["dependencies"][name].as_str() {
-            if wanted
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || byte == b'.')
-                && wanted != version
-            {
-                bail!("Host {name} version differs from Builder");
-            }
-        }
-        versions[key] = json!(version);
-        if key == "sdk" {
-            let exports = installed["exports"]
-                .as_object()
-                .context("SDK root declarations are absent")?;
-            for (name, entry) in exports {
-                let entry = entry.as_object().context("Unsupported SDK exports")?;
-                if entry
-                    .keys()
-                    .any(|key| !["types", "import"].contains(&key.as_str()))
-                    || !entry
-                        .get("types")
-                        .and_then(Value::as_str)
-                        .is_some_and(|path| path.ends_with(".d.ts"))
-                {
-                    bail!("SDK {name} has unsupported exports");
-                }
-                for (kind, path) in entry {
-                    let path = path.as_str().context("Invalid SDK export")?;
-                    if kind == "import" && !path.ends_with(".js") {
-                        bail!("SDK runtime entry escapes its package");
-                    }
-                    let target = std::fs::canonicalize(directory.join(path))?;
-                    if !target.starts_with(&directory) {
-                        bail!("SDK export escapes its package");
-                    }
-                }
-            }
-            if !exports
-                .get(".")
-                .is_some_and(|entry| entry["import"].is_string())
-            {
-                bail!("SDK authoring runtime is absent");
-            }
-        }
-    }
-    Ok(
-        json!({"versions":versions,"validation":"installed-versions-and-sdk-declarations","buildValidated":false}),
-    )
+    let manifest = super::build::prebuilt_manifest(root)?;
+    let builder_lib = super::build::scene_builder_library(root)?;
+    let builder_version = super::build::builder_version(root)?;
+    let typechecker = super::build::typechecker_binary(root);
+    Ok(json!({
+        "builder": "rust-rolldown",
+        "builderVersion": builder_version,
+        "sceneBuilderLibrary": builder_lib,
+        "typechecker": typechecker,
+        "prebuiltShellsDigest": manifest["digest"],
+        "validation": "native-scene-builder-and-prebuilt-shells",
+        "buildValidated": false,
+    }))
 }
 async fn project_sdk(project: &Path) -> Result<Value> {
     let project = std::fs::canonicalize(project)?;
@@ -404,11 +347,22 @@ pub fn run(project: Option<&Path>) -> Result<()> {
     };
     let result=runtime.block_on(async{
         let cancel=CancellationToken::new();
-        let node=process::run("node",&["--version".into()],&resources.root,None,&cancel,Duration::from_secs(10)).await?;
-        let node=String::from_utf8(node)?.trim().trim_start_matches('v').to_owned();
+        let node = match process::run("node",&["--version".into()],&resources.root,None,&cancel,Duration::from_secs(10)).await {
+            Ok(bytes) => {
+                let ver = String::from_utf8(bytes)?.trim().trim_start_matches('v').to_owned();
+                crate::telemetry::node_version(&format!("v{ver}"));
+                Some(ver)
+            }
+            Err(_) => None,
+        };
         let host=toolchain(&resources.root)?;
-        let parts=node.split('.').map(str::parse::<u32>).collect::<std::result::Result<Vec<_>,_>>()?;
-        let ok=parts.len()>=2&&(parts[0]>22||parts[0]==22&&parts[1]>=15);
+        let ok = match node.as_deref() {
+            Some(ver) => {
+                let parts=ver.split('.').map(str::parse::<u32>).collect::<std::result::Result<Vec<_>,_>>()?;
+                parts.len()>=2&&(parts[0]>22||parts[0]==22&&parts[1]>=15)
+            }
+            None => true,
+        };
         let mut result=json!({"ok":ok,"resources":resources,"environment":{"node":node},"host":host,"buildValidated":false});
         result["exportCapabilities"] = super::encoders::capabilities_local(&resources.root).await;
         let ffmpeg = crate::media_tools::resolve_local("ffmpeg");

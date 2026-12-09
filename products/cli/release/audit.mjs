@@ -1,12 +1,13 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join, basename, resolve, relative, isAbsolute } from 'node:path';
+import { join, basename, relative, isAbsolute } from 'node:path';
 import { assertNativeArchitecture, releasePlatform } from './platform.mjs';
 import { auditMedia } from './media/build.mjs';
 import { assertNativeDependencies, browserExportPackages, filesUnder, installedPackage, sha256 } from './dependencies.mjs';
 import { runtimeFiles, allowedRuntimeFiles } from './runtime-files.mjs';
 
 const inside = (root, path) => { const value = relative(root, path); return value !== '' && !value.startsWith('..') && !isAbsolute(value); };
+const forbiddenRuntimePackages = new Set(['@motionharness/builder', 'vite', '@motionharness/studio', '@motionharness/ui']);
 
 async function runPool(items, concurrency, worker) {
   const results = new Array(items.length);
@@ -23,7 +24,9 @@ async function runPool(items, concurrency, worker) {
 
 export async function auditReleaseFile(file, platform, { forbiddenBuffers, firstPartyForbiddenBuffers }) {
   for (const name of browserExportPackages) if (`/${file.path}`.includes(`/node_modules/${name}/`)) throw new Error(`Browser export payload in native release: ${name}`);
-  if (!/^(?:node|shared|skills|dev-runtime|node_modules|licenses|media)\//.test(file.path) && !['package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'release-manifest.json'].includes(file.path)) throw new Error(`Unexpected release root payload: ${file.path}`);
+  for (const name of forbiddenRuntimePackages) if (`/${file.path}`.includes(`/node_modules/${name}/`)) throw new Error(`Retired Node build chain payload in native release: ${name}`);
+  if (!/^(?:node|prebuilt|native|shared|skills|dev-runtime|node_modules|licenses|media)\//.test(file.path) && !['package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'release-manifest.json'].includes(file.path)) throw new Error(`Unexpected release root payload: ${file.path}`);
+  if (file.path === 'prebuilt/pro/capture.js') throw new Error('Development capture probe cannot ship in a release');
   const bytes = await readFile(file.absolute);
   const firstParty = file.path.startsWith('node_modules/@motionharness/') || file.path.startsWith('node_modules/@motionharness/sdk/');
   if (/(^|\/)(?:\.git|target|\.env)(?:\/|$)/.test(file.path) || /^(?:src|tests|dev-client)\//.test(file.path)) throw new Error(`Source/development payload in release: ${file.path}`);
@@ -43,11 +46,14 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
   root = await realpath(root);
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assertNativeDependencies(Object.keys(manifest.dependencies ?? {}));
+  for (const name of Object.keys(manifest.dependencies ?? {})) {
+    if (forbiddenRuntimePackages.has(name)) throw new Error(`Retired Node build chain dependency in release: ${name}`);
+  }
   const platform = releasePlatform(manifest.os?.[0], manifest.cpu?.[0]);
   if (manifest.bin || manifest.os?.length !== 1 || manifest.cpu?.length !== 1) throw new Error('Release must describe the actually supported native platform');
   if (Object.keys(manifest.scripts ?? {}).length) throw new Error('Installation must not need lifecycle/build/download scripts');
   const from = createRequire(join(root, 'package.json')), dependencies = [];
-  for (const [name, version] of Object.entries(manifest.dependencies)) {
+  for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
     const node = await installedPackage(name, from); if (!node || node.manifest.version !== version || !inside(root, node.root)) throw new Error(`Dependency escaped or differs: ${name}`);
     for (const [field, values] of Object.entries(node.manifest)) if (['dependencies', 'optionalDependencies', 'peerDependencies'].includes(field)) for (const [dependency, wanted] of Object.entries(values)) {
       const actual = await installedPackage(dependency, createRequire(join(node.root, 'package.json')));
@@ -55,24 +61,57 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
     }
     dependencies.push({ name, version });
   }
-  const sdk = await installedPackage('@motionharness/sdk', from);
-  if (!sdk?.manifest.exports?.['.']?.types) throw new Error('Missing SDK declarations');
-  for (const [name, entry] of Object.entries(sdk.manifest.exports)) {
-    if (!entry || Object.keys(entry).some(key => !['types', 'import'].includes(key)) || !entry.types?.endsWith('.d.ts') || entry.import !== undefined && !entry.import.endsWith('.js')) throw new Error(`Malformed SDK export: ${name}`);
-    for (const path of Object.values(entry)) {
-      const target = resolve(sdk.root, path); if (!inside(join(sdk.root, 'dist'), target)) throw new Error('SDK export path escapes its dist directory'); await readFile(target);
-    }
-  }
   const forbiddenBuffers = forbiddenPaths.filter(Boolean).map(path => Buffer.from(path));
   const firstPartyForbiddenBuffers = firstPartyForbiddenPaths.filter(Boolean).map(path => Buffer.from(path));
   const allFiles = await filesUnder(root);
   const files = await runPool(allFiles, 64, file => auditReleaseFile(file, platform, { forbiddenBuffers, firstPartyForbiddenBuffers }));
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const present = new Set(files.map(file => file.path));
-  for (const required of [...Array.from(runtimeFiles.values(), name => `node/${name}`), 'node_modules/@motionharness/studio/dist/studio/CompositionStudio.js', 'node_modules/@motionharness/ui/dist/styles.css', 'node_modules/@motionharness/ui/dist/components/dialog.js', 'skills/mh-author/SKILL.md', 'skills/mh-style/SKILL.md', 'skills/mh-author/pro/guide.md', 'skills/mh-author/pro/conversion.md', 'skills/mh-author/pro/assets/selected-title.tsx', 'skills/mh-author/standard/materials.md', 'skills/mh-author/standard/audio.md', 'skills/mh-author/standard/rendering.md', 'skills/mh-author/hub.md', 'skills/mh-author/pro/references/authoring.md', 'skills/mh-author/pro/references/editing.md', 'skills/mh-author/pro/references/materials.md', 'skills/mh-author/pro/references/audio.md', 'skills/mh-author/pro/references/rendering.md', 'skills/mh-author/pro/references/time-remapping.md', 'LICENSE']) if (!present.has(required)) throw new Error(`Missing release entry ${required}`);
+  const requiredFiles = [
+    ...Array.from(runtimeFiles.values(), name => `node/${name}`),
+    `native/${platform.sceneBuilderLibrary}`,
+    'prebuilt/manifest.json',
+    'prebuilt/studio-home/studio-home.js',
+    'prebuilt/studio-home/studio-home.css',
+    'prebuilt/shared/audio-tools.js',
+    'prebuilt/shared/image-tools.js',
+    'prebuilt/shared/browser-assets.mjs',
+    'prebuilt/standard/studio.js',
+    'prebuilt/standard/frame.js',
+    'prebuilt/standard/execution.js',
+    'prebuilt/standard/export.js',
+    'prebuilt/standard/preview.js',
+    'prebuilt/standard/view.js',
+    'prebuilt/pro/studio.js',
+    'prebuilt/pro/frame.js',
+    'prebuilt/pro/view.js',
+    'prebuilt/pro/view-frame.js',
+    'prebuilt/pro/execution.js',
+    'prebuilt/pro/export.js',
+    'prebuilt/hub/standard-scene.js',
+    'prebuilt/hub/standard-studio.js',
+    'prebuilt/hub/pro-scene.js',
+    'skills/mh-author/SKILL.md',
+    'skills/mh-style/SKILL.md',
+    'skills/mh-author/pro/guide.md',
+    'skills/mh-author/pro/conversion.md',
+    'skills/mh-author/pro/assets/selected-title.tsx',
+    'skills/mh-author/standard/materials.md',
+    'skills/mh-author/standard/audio.md',
+    'skills/mh-author/standard/rendering.md',
+    'skills/mh-author/hub.md',
+    'skills/mh-author/pro/references/authoring.md',
+    'skills/mh-author/pro/references/editing.md',
+    'skills/mh-author/pro/references/materials.md',
+    'skills/mh-author/pro/references/audio.md',
+    'skills/mh-author/pro/references/rendering.md',
+    'skills/mh-author/pro/references/time-remapping.md',
+    'LICENSE',
+  ];
+  for (const required of requiredFiles) if (!present.has(required)) throw new Error(`Missing release entry ${required}`);
   const hasBundledMedia = files.some(file => file.path.startsWith('media/'));
   if ((requireMedia || hasBundledMedia) && platform.os !== 'linux') await auditMedia(root, { platform: `${platform.os}-${platform.cpu}` });
-  return { dependencies, files, bytes: files.reduce((sum, file) => sum + file.size, 0), nodeBundled: false, sdkRuntime: Boolean(sdk.manifest.exports['.'].import) };
+  return { dependencies, files, bytes: files.reduce((sum, file) => sum + file.size, 0), nodeBundled: false, nativeSceneBuilder: true };
 }
 
 export async function auditBinary(path, { forbiddenPaths = [], platform = releasePlatform() } = {}) {

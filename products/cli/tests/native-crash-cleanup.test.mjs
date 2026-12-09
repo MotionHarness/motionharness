@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFile,writeFile,mkdir,stat,rm} from 'node:fs/promises';
+import {chmod,readFile,writeFile,mkdir,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {processSnapshot as processes,descendants,sameProcess} from './process-snapshot.mjs';
@@ -10,13 +10,18 @@ const sdk=fileURLToPath(new URL('../../sdk',import.meta.url));
 const browsers=rows=>rows.filter(row=>!row.command.includes('--internal-process-guard')&&!row.command.includes('--type=')&&row.command.includes('--remote-debugging-port=0')&&row.command.includes('--user-data-dir='));
 test('SIGKILL daemon reaps validation Chrome and blocked build descendants before restart', {timeout:90000},async t=>{
   const f=await nativeFixture(t,'crash-cleanup');
-  const blocked=join(f.root,'blocked'),ready=join(f.root,'ready'),blocker=join(f.root,'blocker.cjs');
-  await writeFile(blocker,`if(process.argv[1]?.endsWith('build-tool.mjs')&&require('fs').existsSync(${JSON.stringify(blocked)})){
-    require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)','mh-crash-test-worker'],{env:{...process.env,NODE_OPTIONS:''},stdio:'inherit'});
-    require('fs').writeFileSync(${JSON.stringify(ready)},String(process.pid));
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);
-  }`);
-  f.env.NODE_OPTIONS=`${f.env.NODE_OPTIONS??''} --require "${blocker.replaceAll('\\','/')}"`;
+  const blocked=join(f.root,'blocked'),ready=join(f.root,'ready'),blocker=join(f.root,'fake-tsc.sh');
+  const realTsc=f.env.MH_TYPECHECKER_PATH||fileURLToPath(new URL('../../../../.tmp/engine-study/ts7/package/lib/tsc',import.meta.url));
+  await writeFile(blocker,`#!/bin/sh
+if [ -f ${JSON.stringify(blocked)} ]; then
+  ${JSON.stringify(process.execPath)} -e "setInterval(()=>{},1000)" mh-crash-test-worker &
+  echo $$ > ${JSON.stringify(ready)}
+  while true; do sleep 1; done
+fi
+exec ${JSON.stringify(realTsc)} "$@"
+`);
+  await chmod(blocker,0o755);
+  f.env.MH_TYPECHECKER_PATH=blocker;
   const a=await f.project('a');
   const b=join(f.root,'b');await f.run("new", b, '--type', 'pro', '--sdk', 'file:'+sdk, "--no-install");
   await execute('pnpm',['install','--ignore-workspace','--ignore-scripts'],f.env,b);

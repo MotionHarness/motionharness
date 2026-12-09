@@ -2,7 +2,7 @@ import type { AssetReference, CompositionSchema } from '@motionharness/sdk';
 import type { StandardConfig } from '@motionharness/project-format';
 
 export type ProjectType = 'standard' | 'pro';
-export type BuilderKind = 'rust-rolldown' | 'vite-compat';
+export type BuilderKind = 'rust-rolldown';
 export type AlphaMode = 'none' | 'straight';
 
 export interface BuildAssetEntry {

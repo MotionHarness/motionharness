@@ -1,6 +1,6 @@
 # MotionHarness Project Store
 
-Shared Rust library for host-agnostic MotionHarness project storage, workspace snapshots, exclusive locking, crash-recoverable activation journals, content-addressed originals, cross-host runtime protocols, and build artifact caching.
+Shared Rust library for host-agnostic MotionHarness project storage, workspace snapshots, exclusive locking, crash-recoverable activation journals, content-addressed originals, cross-host runtime protocols, and native build artifact caching.
 
 ## Modules
 
@@ -10,4 +10,4 @@ Shared Rust library for host-agnostic MotionHarness project storage, workspace s
 - `recovery`: Durable `.mh/activation.json` journal replay, including Standard dual-file `mh.json` + `document.json` audio commits and external-edit conflict preservation.
 - `assets`: Content-addressed `.mh/objects/` store and magic-byte media identification.
 - `store`: High-level `ProjectStore` unifying locking, document initialization, revision checks, `mh-edit-kernel` edits, and atomic commits.
-- `build_cache`: `BuildCoordinator`, capability-based builder selection, persistent artifact cache with last-valid retention on failure, `RolldownDylibBackend`, and `ViteCompatBackend`.
+- `build_cache`: `BuildCoordinator`, native project validation (explicitly rejecting unsupported `vite.config.*`), persistent artifact cache with last-valid retention on failure, and `RolldownDylibBackend` (`mh_scene_build_v1` C ABI).

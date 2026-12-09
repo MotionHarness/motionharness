@@ -148,24 +148,23 @@ pub fn cli_update_lease() -> Result<Option<fs::File>> {
 pub fn runtime_identity() -> Result<String> {
     let location = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(30))?;
     let mut rows = vec![("native".to_owned(), files::hash(&fs::read(std::env::current_exe()?)?))];
-    fn visit(root: &Path, directory: &Path, prefix: &str, rows: &mut Vec<(String,String)>) -> Result<()> {
-        for entry in fs::read_dir(directory)? {
-            let entry=entry?; let path=entry.path(); let kind=entry.file_type()?;
-            if kind.is_symlink() { continue; }
-            if kind.is_dir() { if !matches!(entry.file_name().to_str(),Some("node_modules"|"target"|".tmp"|".git"|"tests")) { visit(root,&path,prefix,rows)?; } }
-            else if path.extension().is_some_and(|extension|matches!(extension.to_str(),Some("js"|"mjs"|"ts"|"tsx"|"json"|"wasm"))) {
-                rows.push((format!("{prefix}/{}",path.strip_prefix(root)?.to_string_lossy()),files::hash(&fs::read(path)?)));
-            }
-        }
-        Ok(())
+    if let Some(sha) = location.payload_sha256 {
+        rows.push(("payload".to_owned(), sha.to_owned()));
+    } else {
+        let manifest_path = location.root.join("prebuilt/manifest.json");
+        rows.push((
+            "prebuilt/manifest.json".to_owned(),
+            files::hash(&fs::read(&manifest_path)?),
+        ));
     }
-    visit(&location.root.join("node"), &location.root.join("node"), "host", &mut rows)?;
-    for name in ["core","builder","project-format","sdk"] {
-        let package=crate::host::doctor::package_root(&location.root,&format!("@motionharness/{name}"))?;
-        if package.join("dist").is_dir() { visit(&package.join("dist"),&package.join("dist"),name,&mut rows)?; }
-        rows.push((format!("{name}/package.json"),files::hash(&fs::read(package.join("package.json"))?)));
+    if let Ok(builder_lib) = crate::host::build::scene_builder_library(&location.root) {
+        rows.push((
+            "native/scene-builder".to_owned(),
+            files::hash(&fs::read(builder_lib)?),
+        ));
     }
-    rows.sort(); Ok(files::hash(&serde_json::to_vec(&rows)?))
+    rows.sort();
+    Ok(files::hash(&serde_json::to_vec(&rows)?))
 }
 
 fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Value, root: &Path, workspace: &Path, installation_lease: Option<&fs::File>) -> Result<Value> {

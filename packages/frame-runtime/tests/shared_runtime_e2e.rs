@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use mh_frame_runtime::session::{FrameOutcome, RenderSession, SessionConfig};
 use mh_project_store::{
-    build_cache::{BuildCoordinator, BuildPolicy, RolldownDylibBackend, ViteCompatBackend},
+    build_cache::{BuildCoordinator, RolldownDylibBackend},
     files,
     protocol::{AlphaMode, BuilderKind, EditOperation, FrameRequest, SubprojectId},
     store::ProjectStore,
@@ -20,7 +20,6 @@ struct EnvPaths {
     dylib: PathBuf,
     core_dist: PathBuf,
     typechecker: PathBuf,
-    compat_cli: PathBuf,
     scratch_root: PathBuf,
 }
 
@@ -35,22 +34,17 @@ impl EnvPaths {
             typechecker: PathBuf::from(
                 env::var("MH_TYPECHECKER_PATH").context("Set MH_TYPECHECKER_PATH")?,
             ),
-            compat_cli: PathBuf::from(
-                env::var("MH_BUILDER_COMPAT_CLI").context("Set MH_BUILDER_COMPAT_CLI")?,
-            ),
             scratch_root: PathBuf::from(
                 env::var("MH_E2E_SCRATCH").context("Set MH_E2E_SCRATCH under .tmp/")?,
             ),
         })
     }
 
-    fn coordinator(&self, subproject_id: SubprojectId, cache: &Path, policy: BuildPolicy) -> Result<BuildCoordinator> {
-        Ok(BuildCoordinator::new(subproject_id, cache, policy)?
-            .with_rust_backend(Box::new(
-                RolldownDylibBackend::new(&self.dylib, &self.core_dist)?
-                    .with_typechecker(&self.typechecker)?,
-            ))
-            .with_vite_backend(Box::new(ViteCompatBackend::new("node", &self.compat_cli)?)))
+    fn coordinator(&self, subproject_id: SubprojectId, cache: &Path) -> Result<BuildCoordinator> {
+        Ok(BuildCoordinator::new(subproject_id, cache)?.with_rust_backend(Box::new(
+            RolldownDylibBackend::new(&self.dylib, &self.core_dist)?
+                .with_typechecker(&self.typechecker)?,
+        )))
     }
 }
 
@@ -94,7 +88,7 @@ fn diff_pixels(left: &[u8], right: &[u8]) -> (usize, u8) {
 
 #[tokio::test]
 #[ignore = "requires Headless Shell and built scene-builder; run explicitly"]
-async fn transparent_canvas_matches_across_rust_and_vite_builders() -> Result<()> {
+async fn transparent_canvas_renders_straight_and_opaque_alpha() -> Result<()> {
     let paths = EnvPaths::from_env()?;
     fs::create_dir_all(&paths.scratch_root)?;
     let run = tempfile::Builder::new()
@@ -130,12 +124,9 @@ async fn transparent_canvas_matches_across_rust_and_vite_builders() -> Result<()
     let config = snapshot.config()?;
     let document = mh_edit_kernel::standard::create(&config)?;
 
-    let rust_coord = paths.coordinator(subproject.clone(), &run.path().join("cache-rust"), BuildPolicy::ForceRust)?;
-    let vite_coord = paths.coordinator(subproject.clone(), &run.path().join("cache-vite"), BuildPolicy::ForceVite)?;
+    let rust_coord = paths.coordinator(subproject.clone(), &run.path().join("cache-rust"))?;
     let rust_build = rust_coord.ensure_build(&project, &snapshot, &config)?;
-    let vite_build = vite_coord.ensure_build(&project, &snapshot, &config)?;
     assert_eq!(rust_build.manifest.builder, BuilderKind::RustRolldown);
-    assert_eq!(vite_build.manifest.builder, BuilderKind::ViteCompat);
 
     let cancel = CancellationToken::new();
     let session = RenderSession::start(SessionConfig::new(&paths.browser, run.path()), &cancel).await?;
@@ -184,36 +175,10 @@ async fn transparent_canvas_matches_across_rust_and_vite_builders() -> Result<()
         panic!("expected opaque frame");
     };
 
-    session
-        .mount_artifact(subproject.clone(), &vite_build.manifest, None, &cancel)
-        .await?;
-    let FrameOutcome::Rendered(vite_straight) = session
-        .render_frame(
-            &document,
-            FrameRequest {
-                subproject_id: subproject.clone(),
-                build_id: vite_build.manifest.build_id.clone(),
-                revision: 0,
-                request_id: 1,
-                playhead_id: "motion".into(),
-                time: 0.0,
-                width: 64,
-                height: 64,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected vite frame");
-    };
-
     session.close().await?;
 
     let (_, _, rust_rgba) = decode_rgba(&rust_straight.png)?;
-    let (_, _, vite_rgba) = decode_rgba(&vite_straight.png)?;
     let (_, _, opaque_rgba) = decode_rgba(&rust_opaque.png)?;
-    assert_eq!(diff_pixels(&rust_rgba, &vite_rgba), (0, 0));
 
     let corner = &rust_rgba[0..4];
     assert_eq!(corner[3], 0, "straight alpha background pixel must be fully transparent");
@@ -250,7 +215,7 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
 
     let std_id = SubprojectId::new("std-session")?;
     let mut std_store = ProjectStore::open(&standard_src, std_id.clone())?;
-    let std_coord = paths.coordinator(std_id.clone(), &cache, BuildPolicy::Auto)?;
+    let std_coord = paths.coordinator(std_id.clone(), &cache)?;
     let std_build_1 = std_coord.ensure_build(std_store.root(), std_store.snapshot(), std_store.config())?;
     assert!(!std_build_1.cache_hit);
     assert_eq!(std_build_1.manifest.builder, BuilderKind::RustRolldown);
@@ -435,7 +400,7 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
 
     let pro_id = SubprojectId::new("pro-session")?;
     let mut pro_store = ProjectStore::open(&pro_src, pro_id.clone())?;
-    let pro_coord = paths.coordinator(pro_id.clone(), &cache, BuildPolicy::Auto)?;
+    let pro_coord = paths.coordinator(pro_id.clone(), &cache)?;
     let pro_build = pro_coord.ensure_build(pro_store.root(), pro_store.snapshot(), pro_store.config())?;
     assert_eq!(pro_build.manifest.builder, BuilderKind::RustRolldown);
     let pro_mounted = session
@@ -564,12 +529,12 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
 }
 
 #[tokio::test]
-#[ignore = "requires Headless Shell, scene-builder, and compat Vite builder; run explicitly"]
-async fn custom_vite_config_routes_to_compat_and_old_sdk_reports_clear_error() -> Result<()> {
+#[ignore = "requires built scene-builder; run explicitly"]
+async fn rejects_custom_vite_config_and_old_sdk_with_clear_errors() -> Result<()> {
     let paths = EnvPaths::from_env()?;
     fs::create_dir_all(&paths.scratch_root)?;
     let run = tempfile::Builder::new()
-        .prefix("compat-")
+        .prefix("reject-")
         .tempdir_in(&paths.scratch_root)?;
     let project = run.path().join("custom-vite");
     fs::create_dir_all(&project)?;
@@ -592,49 +557,21 @@ async fn custom_vite_config_routes_to_compat_and_old_sdk_reports_clear_error() -
     )?;
     fs::write(
         project.join("scene.js"),
-        r#"export default function({ root }) {
-  root.style.background = __CUSTOM_BANNER__;
-  return { prepareFrame() {}, dispose() {} };
-}
-"#,
+        "export default function() { return { prepareFrame() {}, dispose() {} }; }\n",
     )?;
 
     let subproject = SubprojectId::new("custom-vite")?;
     let snapshot = Snapshot::read(&project)?;
     let config = snapshot.config()?;
-    let document = mh_edit_kernel::standard::create(&config)?;
-    let coord = paths.coordinator(subproject.clone(), &run.path().join("cache"), BuildPolicy::Auto)?;
-    let built = coord.ensure_build(&project, &snapshot, &config)?;
-    assert_eq!(built.manifest.builder, BuilderKind::ViteCompat);
-
-    let cancel = CancellationToken::new();
-    let session = RenderSession::start(SessionConfig::new(&paths.browser, run.path()), &cancel).await?;
-    session
-        .mount_artifact(subproject.clone(), &built.manifest, None, &cancel)
-        .await?;
-    let FrameOutcome::Rendered(frame) = session
-        .render_frame(
-            &document,
-            FrameRequest {
-                subproject_id: subproject,
-                build_id: built.manifest.build_id.clone(),
-                revision: 0,
-                request_id: 1,
-                playhead_id: "motion".into(),
-                time: 0.0,
-                width: 160,
-                height: 90,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected custom vite frame");
-    };
-    session.close().await?;
-    let (_, _, rgba) = decode_rgba(&frame.png)?;
-    assert_eq!(&rgba[0..4], &[0, 180, 90, 255]);
+    let coord = paths.coordinator(subproject, &run.path().join("cache"))?;
+    let vite_err = coord
+        .ensure_build(&project, &snapshot, &config)
+        .unwrap_err();
+    assert!(
+        vite_err.message.contains("Custom Vite configuration"),
+        "expected explicit unsupported Vite config error, got: {}",
+        vite_err.message
+    );
 
     if let Ok(old_sdk_project) = env::var("MH_E2E_OLD_SDK_PROJECT") {
         let old_root = PathBuf::from(old_sdk_project);
@@ -643,7 +580,6 @@ async fn custom_vite_config_routes_to_compat_and_old_sdk_reports_clear_error() -
         let old_coord = paths.coordinator(
             SubprojectId::new("old-sdk")?,
             &run.path().join("cache-old"),
-            BuildPolicy::Auto,
         )?;
         let err = old_coord
             .ensure_build(&old_root, &old_snap, &old_cfg)
