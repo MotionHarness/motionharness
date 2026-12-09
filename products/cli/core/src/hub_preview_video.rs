@@ -38,8 +38,12 @@ const PROTOCOL: &str = "mh-template-preview-v1";
 pub(crate) const PREVIEW_VIDEO_FILE: &str = "preview.mp4";
 const PREVIEW_FPS: u32 = 24;
 const PREVIEW_MAX_SECONDS: f64 = 5.0;
-const PREVIEW_MAX_DIMENSION: u32 = 640;
+const PREVIEW_MAX_DIMENSION: u32 = 1280;
 const PREVIEW_MAX_BYTES: u64 = 10 * 1024 * 1024;
+const PREVIEW_SPEC_VERSION: u32 = 2;
+const PREVIEW_HW_BASE_BITRATE_BPS: f64 = 3_500_000.0;
+const PREVIEW_HW_MIN_BITRATE_BPS: u64 = 1_000_000;
+const PREVIEW_HW_MAX_BITRATE_BPS: u64 = 4_000_000;
 const MAX_CANVAS_PIXELS: i64 = 16_777_216;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +59,8 @@ pub(crate) struct PreviewVideoPlan {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PreviewVideoReceipt {
+    #[serde(default)]
+    pub spec_version: u32,
     pub source_sha256: String,
     pub build_id: String,
     pub bytes: u64,
@@ -63,6 +69,26 @@ pub(crate) struct PreviewVideoReceipt {
     pub height: u32,
     pub frames: usize,
     pub duration_seconds: f64,
+}
+
+fn hardware_bitrate_bps(width: u32, height: u32) -> u64 {
+    let pixels = f64::from(width) * f64::from(height);
+    let scaled = (pixels / (1280.0 * 720.0) * PREVIEW_HW_BASE_BITRATE_BPS).round() as u64;
+    scaled.clamp(PREVIEW_HW_MIN_BITRATE_BPS, PREVIEW_HW_MAX_BITRATE_BPS)
+}
+
+fn receipt_matches_plan(
+    cached: &PreviewVideoReceipt,
+    source_sha256: &str,
+    build_id: &str,
+    planned: &PreviewVideoPlan,
+) -> bool {
+    cached.spec_version == PREVIEW_SPEC_VERSION
+        && cached.source_sha256 == source_sha256
+        && cached.build_id == build_id
+        && cached.width == planned.width
+        && cached.height == planned.height
+        && cached.frames == planned.frame_count
 }
 
 pub(crate) fn plan(width: i64, height: i64, duration: f64) -> Result<PreviewVideoPlan> {
@@ -114,44 +140,88 @@ fn cache_receipt_path(artifacts: &Path) -> PathBuf {
         .join(format!("{name}-preview-video.json"))
 }
 
-fn verify_mp4_header(bytes: &[u8]) -> Result<()> {
+fn iter_mp4_boxes(slice: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    while offset < slice.len() {
+        ensure!(slice.len() - offset >= 8, "Truncated MP4 box");
+        let size32 = u32::from_be_bytes(slice[offset..offset + 4].try_into().unwrap());
+        let kind: [u8; 4] = slice[offset + 4..offset + 8].try_into().unwrap();
+        let (header, total) = match size32 {
+            0 => (8usize, slice.len() - offset),
+            1 => {
+                ensure!(slice.len() - offset >= 16, "Truncated MP4 box");
+                let large = u64::from_be_bytes(slice[offset + 8..offset + 16].try_into().unwrap());
+                ensure!(large >= 16, "Invalid MP4 box size");
+                (16usize, usize::try_from(large).context("MP4 box overflow")?)
+            }
+            n => {
+                ensure!(n >= 8, "Invalid MP4 box size");
+                (8usize, n as usize)
+            }
+        };
+        let end = offset.checked_add(total).context("MP4 box overflow")?;
+        ensure!(end <= slice.len(), "Truncated MP4 container");
+        out.push((kind, &slice[offset + header..end]));
+        offset = end;
+    }
+    Ok(out)
+}
+
+fn mp4_video_dimensions(moov_body: &[u8]) -> Option<(u32, u32)> {
+    let tracks = iter_mp4_boxes(moov_body).ok()?;
+    for (kind, body) in tracks {
+        if &kind != b"trak" {
+            continue;
+        }
+        let mdia = iter_mp4_boxes(body).ok()?.into_iter().find(|(k, _)| k == b"mdia")?.1;
+        let mdia_children = iter_mp4_boxes(mdia).ok()?;
+        let is_video = mdia_children.iter().any(|(k, b)| k == b"hdlr" && b.len() >= 12 && &b[8..12] == b"vide");
+        if !is_video {
+            continue;
+        }
+        let minf = mdia_children.into_iter().find(|(k, _)| k == b"minf")?.1;
+        let stbl = iter_mp4_boxes(minf).ok()?.into_iter().find(|(k, _)| k == b"stbl")?.1;
+        let stsd = iter_mp4_boxes(stbl).ok()?.into_iter().find(|(k, _)| k == b"stsd")?.1;
+        if stsd.len() < 8 {
+            return None;
+        }
+        let entries = iter_mp4_boxes(&stsd[8..]).ok()?;
+        let (_, entry) = entries.first()?;
+        if entry.len() < 28 {
+            return None;
+        }
+        let width = u32::from(u16::from_be_bytes(entry[24..26].try_into().unwrap()));
+        let height = u32::from(u16::from_be_bytes(entry[26..28].try_into().unwrap()));
+        return Some((width, height));
+    }
+    None
+}
+
+fn verify_mp4_header(bytes: &[u8]) -> Result<Option<(u32, u32)>> {
     ensure!(
         bytes.len() >= 24 && (bytes.len() as u64) <= PREVIEW_MAX_BYTES,
         "Generated preview video size ({} bytes) is out of bounds",
         bytes.len()
     );
     ensure!(&bytes[4..8] == b"ftyp", "Generated preview video is not an MP4 file");
-    let mut offset = 0usize;
-    let mut moov_pos: Option<usize> = None;
-    let mut mdat_pos: Option<usize> = None;
-    while offset + 8 <= bytes.len() {
-        let size32 = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
-        let kind = &bytes[offset + 4..offset + 8];
-        let total = match size32 {
-            0 => bytes.len() - offset,
-            1 => {
-                ensure!(offset + 16 <= bytes.len(), "Truncated MP4 box");
-                usize::try_from(u64::from_be_bytes(bytes[offset + 8..offset + 16].try_into().unwrap()))
-                    .context("MP4 box overflow")?
-            }
-            n => {
-                ensure!(n >= 8, "Invalid MP4 box size");
-                n as usize
-            }
-        };
-        if kind == b"moov" && moov_pos.is_none() {
-            moov_pos = Some(offset);
-        } else if kind == b"mdat" && mdat_pos.is_none() {
-            mdat_pos = Some(offset);
+    let boxes = iter_mp4_boxes(bytes)?;
+    let mut moov_index: Option<usize> = None;
+    let mut moov_body: Option<&[u8]> = None;
+    let mut mdat_index: Option<usize> = None;
+    for (index, (kind, body)) in boxes.iter().enumerate() {
+        if kind == b"moov" && moov_index.is_none() {
+            moov_index = Some(index);
+            moov_body = Some(body);
+        } else if kind == b"mdat" && mdat_index.is_none() {
+            mdat_index = Some(index);
         }
-        offset = offset.checked_add(total).context("MP4 box overflow")?;
-        ensure!(offset <= bytes.len(), "Truncated MP4 container");
     }
     ensure!(
-        matches!((moov_pos, mdat_pos), (Some(moov), Some(mdat)) if moov < mdat),
+        matches!((moov_index, mdat_index), (Some(moov), Some(mdat)) if moov < mdat),
         "Generated preview video is missing faststart moov box"
     );
-    Ok(())
+    Ok(moov_body.and_then(mp4_video_dimensions))
 }
 
 pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoReceipt> {
@@ -168,13 +238,19 @@ pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoRecei
         .as_str()
         .context("Runtime manifest missing buildId")?
         .to_owned();
+    let settings = &manifest["settings"];
+    let planned = plan(
+        domain::number(&settings["width"])? as i64,
+        domain::number(&settings["height"])? as i64,
+        domain::number(&settings["duration"])?,
+    )?;
     let video_path = artifacts.join(PREVIEW_VIDEO_FILE);
     let receipt_path = cache_receipt_path(artifacts);
 
     if video_path.is_file() {
         if let Ok(raw) = files::json(&receipt_path) {
             if let Ok(cached) = serde_json::from_value::<PreviewVideoReceipt>(raw) {
-                if cached.source_sha256 == source_sha256 && cached.build_id == build_id {
+                if receipt_matches_plan(&cached, &source_sha256, &build_id, &planned) {
                     if let Ok((bytes, sha256)) = hub::file_digest(&video_path) {
                         if bytes == cached.bytes && sha256 == cached.sha256 {
                             return Ok(cached);
@@ -184,27 +260,21 @@ pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoRecei
             }
         }
         if let Ok(bytes) = fs::read(&video_path) {
-            if verify_mp4_header(&bytes).is_ok() {
-                let settings = &manifest["settings"];
-                if let (Ok(w), Ok(h), Ok(d)) = (
-                    domain::number(&settings["width"]),
-                    domain::number(&settings["height"]),
-                    domain::number(&settings["duration"]),
-                ) {
-                    if let Ok(planned) = plan(w as i64, h as i64, d) {
-                        let receipt = PreviewVideoReceipt {
-                            source_sha256,
-                            build_id,
-                            bytes: bytes.len() as u64,
-                            sha256: files::hash(&bytes),
-                            width: planned.width,
-                            height: planned.height,
-                            frames: planned.frame_count,
-                            duration_seconds: planned.duration_seconds,
-                        };
-                        let _ = files::atomic_json(&receipt_path, &receipt);
-                        return Ok(receipt);
-                    }
+            if let Ok(Some((actual_w, actual_h))) = verify_mp4_header(&bytes) {
+                if actual_w == planned.width && actual_h == planned.height {
+                    let receipt = PreviewVideoReceipt {
+                        spec_version: PREVIEW_SPEC_VERSION,
+                        source_sha256,
+                        build_id,
+                        bytes: bytes.len() as u64,
+                        sha256: files::hash(&bytes),
+                        width: planned.width,
+                        height: planned.height,
+                        frames: planned.frame_count,
+                        duration_seconds: planned.duration_seconds,
+                    };
+                    let _ = files::atomic_json(&receipt_path, &receipt);
+                    return Ok(receipt);
                 }
             }
         }
@@ -652,16 +722,22 @@ async fn render_async(
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
-                "veryfast".into(),
+                "fast".into(),
                 "-crf".into(),
-                "23".into(),
+                "20".into(),
+                "-maxrate".into(),
+                "3500k".into(),
+                "-bufsize".into(),
+                "7000k".into(),
+                "-g".into(),
+                planned.fps.to_string(),
                 "-profile:v".into(),
                 "main".into(),
             ]);
         } else {
             ffmpeg_args.extend(encoders::mp4_options(
                 &selected_encoder,
-                1_500_000,
+                hardware_bitrate_bps(planned.width, planned.height),
                 f64::from(planned.fps),
                 "standard",
             ));
@@ -754,6 +830,7 @@ async fn render_async(
             .map_err(|error| error.error)
             .context("Persist preview.mp4 into runtime artifacts")?;
         Ok(PreviewVideoReceipt {
+            spec_version: PREVIEW_SPEC_VERSION,
             source_sha256,
             build_id,
             bytes: encoded.len() as u64,
@@ -783,11 +860,15 @@ mod tests {
         let wide = plan(1920, 1080, 9.0).unwrap();
         assert_eq!(wide.fps, 24);
         assert_eq!(wide.frame_count, 120);
-        assert_eq!((wide.width, wide.height), (640, 360));
+        assert_eq!((wide.width, wide.height), (1280, 720));
 
         let portrait = plan(1080, 1920, 4.0).unwrap();
         assert_eq!(portrait.frame_count, 96);
-        assert_eq!((portrait.width, portrait.height), (360, 640));
+        assert_eq!((portrait.width, portrait.height), (720, 1280));
+
+        let legacy = plan(640, 360, 3.0).unwrap();
+        assert_eq!((legacy.width, legacy.height), (640, 360));
+        assert!((legacy.capture_scale - 1.0).abs() < 1e-9);
 
         let small = plan(333, 201, 2.5).unwrap();
         assert_eq!(small.frame_count, 60);
@@ -800,7 +881,47 @@ mod tests {
     }
 
     #[test]
-    fn verify_mp4_header_requires_faststart_ftyp_moov_before_mdat() {
+    fn hardware_bitrate_scales_with_resolution_and_clamps() {
+        assert_eq!(hardware_bitrate_bps(1280, 720), 3_500_000);
+        assert_eq!(hardware_bitrate_bps(640, 360), 1_000_000);
+        assert_eq!(hardware_bitrate_bps(1280, 1280), 4_000_000);
+    }
+
+    #[test]
+    fn receipt_matching_rejects_legacy_spec_and_mismatched_dimensions() {
+        let planned = plan(1920, 1080, 5.0).unwrap();
+        let legacy = PreviewVideoReceipt {
+            spec_version: 0,
+            source_sha256: "src".into(),
+            build_id: "build".into(),
+            bytes: 100,
+            sha256: "hash".into(),
+            width: 640,
+            height: 360,
+            frames: 120,
+            duration_seconds: 5.0,
+        };
+        assert!(!receipt_matches_plan(&legacy, "src", "build", &planned));
+
+        let wrong_dims = PreviewVideoReceipt {
+            spec_version: PREVIEW_SPEC_VERSION,
+            width: 640,
+            height: 360,
+            ..legacy.clone()
+        };
+        assert!(!receipt_matches_plan(&wrong_dims, "src", "build", &planned));
+
+        let matching = PreviewVideoReceipt {
+            spec_version: PREVIEW_SPEC_VERSION,
+            width: 1280,
+            height: 720,
+            ..legacy
+        };
+        assert!(receipt_matches_plan(&matching, "src", "build", &planned));
+    }
+
+    #[test]
+    fn verify_mp4_header_requires_faststart_and_parses_video_dimensions() {
         fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
             let mut out = Vec::with_capacity(8 + body.len());
             out.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());
@@ -808,10 +929,25 @@ mod tests {
             out.extend_from_slice(body);
             out
         }
+        let mut hdlr = vec![0u8; 16];
+        hdlr[8..12].copy_from_slice(b"vide");
+        let mut entry = vec![0u8; 78];
+        entry[24..26].copy_from_slice(&1280u16.to_be_bytes());
+        entry[26..28].copy_from_slice(&720u16.to_be_bytes());
+        let mut stsd = vec![0u8; 8];
+        stsd[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd.extend_from_slice(&mp4_box(b"avc1", &entry));
+        let stbl = mp4_box(b"stbl", &mp4_box(b"stsd", &stsd));
+        let minf = mp4_box(b"minf", &stbl);
+        let mdia = mp4_box(b"mdia", &[mp4_box(b"hdlr", &hdlr), minf].concat());
+        let trak = mp4_box(b"trak", &mdia);
         let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isomavc1");
-        let moov = mp4_box(b"moov", b"01234567");
+        let moov = mp4_box(b"moov", &trak);
         let mdat = mp4_box(b"mdat", b"01234567");
-        assert!(verify_mp4_header(&[ftyp.clone(), moov.clone(), mdat.clone()].concat()).is_ok());
+        assert_eq!(
+            verify_mp4_header(&[ftyp.clone(), moov.clone(), mdat.clone()].concat()).unwrap(),
+            Some((1280, 720))
+        );
         assert!(verify_mp4_header(&[ftyp, mdat, moov].concat()).is_err());
         assert!(verify_mp4_header(b"not-an-mp4").is_err());
     }
