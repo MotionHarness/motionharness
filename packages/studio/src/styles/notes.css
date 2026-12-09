@@ -9,8 +9,7 @@
  .studio-notes-filter>button[aria-selected="true"]>small{color:var(--studio-ink-2)}
  .studio-notes-head>[data-slot="button"]{flex:none;color:var(--studio-faint)}
  .studio-notes-head>[data-slot="button"]:hover{color:var(--studio-highlight)}
- .studio-note-policy-auto{display:grid;justify-items:center;gap:1px;font:650 7px/1 var(--studio-mono);letter-spacing:.035em;color:var(--studio-ink-2)}
- .studio-note-policy-auto>svg{width:13px;height:13px}
+ .studio-notes-head svg[data-agent-decides]>circle{fill:var(--studio-orange-hot);stroke:var(--studio-orange-hot);filter:drop-shadow(0 0 2px color-mix(in srgb,var(--studio-orange) 55%,transparent))}
  @container (max-width:350px){
   .studio-notes-head{padding-inline:8px;gap:2px}
   .studio-notes-filter>button{padding-inline:5px;gap:3px}

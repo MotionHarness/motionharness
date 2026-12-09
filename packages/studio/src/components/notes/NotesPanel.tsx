@@ -197,7 +197,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
     <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" data-telemetry-id="markers.settings" aria-label={text('AI 标记设置')}
      aria-description={agentDecides?text('由 Agent 决定是否保留 · 本机所有工程'):undefined}
      title={text(agentDecides?'由 Agent 决定是否保留 · 本机所有工程':'AI 标记设置')}>
-     {agentDecides?<span className="studio-note-policy-auto" aria-hidden="true"><Settings2/><span>AUTO</span></span>:<Settings2/>}
+     <Settings2 aria-hidden="true" data-agent-decides={agentDecides||undefined}/>
     </Button></PopoverTrigger>
     <PopoverContent className="studio-notes-settings" side="bottom" align="end" collisionPadding={12}>
      <header><b>{text('AI 标记设置')}</b></header>

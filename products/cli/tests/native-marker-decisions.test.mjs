@@ -10,7 +10,7 @@ import {execute,nativeFixture} from './native-harness.mjs';
 import {proSource} from './fixtures/pro-handoff-projects.mjs';
 
 const control=(page,id)=>page.locator('[data-telemetry-id="'+id+'"]');
-const auto=page=>control(page,'markers.settings').locator('.studio-note-policy-auto');
+const auto=page=>control(page,'markers.settings').locator('svg[data-agent-decides]');
 const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
 
 test('Studio adds unpositioned notes, and one user policy governs both projects and Agent receipts',{timeout:120000},async t=>{
@@ -64,14 +64,13 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
  assert.equal(await auto(page).count(),0);
  await toggle(page,true);
  await auto(page).waitFor();await auto(other).waitFor();
- assert.deepEqual(await layout(page),before,'AUTO preserves the sidebar controls geometry');
- assert.equal(await page.locator('.studio-agent-row .studio-note-policy-auto').count(),0);
- assert.equal(await auto(page).textContent(),'AUTO');
- assert.equal(await auto(page).evaluate(node=>{
-  const icon=node.querySelector('svg').getBoundingClientRect(),label=node.querySelector('span').getBoundingClientRect();
-  return label.top>=icon.bottom&&Math.abs((icon.left+icon.right-label.left-label.right)/2)<1;
- }),true,'AUTO is centered under the settings icon');
- assert.equal(await page.locator('.studio-note-policy-light').count(),0);
+ assert.deepEqual(await layout(page),before,'the active icon preserves the sidebar controls geometry');
+ assert.equal(await control(page,'markers.settings').textContent(),'');
+ assert.deepEqual(await auto(page).locator('circle').evaluateAll(circles=>circles.map(circle=>{
+  const {fill,stroke,filter}=getComputedStyle(circle);
+  return [fill,stroke,filter.startsWith('drop-shadow(')];
+ })),[['rgb(255, 138, 61)','rgb(255, 138, 61)',true],['rgb(255, 138, 61)','rgb(255, 138, 61)',true]]);
+ assert.deepEqual(await auto(page).locator('path').evaluateAll(paths=>paths.map(path=>getComputedStyle(path).fill)),['none','none']);
  assert.equal((await list(directory)).markerAgentDecides,true);
  assert.equal((await list(pro.directory)).markerAgentDecides,true);
 
@@ -103,6 +102,7 @@ test('Studio adds unpositioned notes, and one user policy governs both projects 
 
  await toggle(other,false);
  await auto(page).waitFor({state:'detached'});
+ assert.deepEqual(await control(page,'markers.settings').locator('circle').evaluateAll(circles=>circles.map(circle=>getComputedStyle(circle).fill)),['none','none']);
  await assert.rejects(complete(pro.directory,{...proTask,decision:'delete'}),/Agent marker decisions are off/);
  const normal=await add(page,directory,'默认删除的普通标记',2);
  const normalTask={id:normal.id,requestVersion:normal.requestVersion};
