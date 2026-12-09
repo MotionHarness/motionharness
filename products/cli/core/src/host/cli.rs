@@ -296,8 +296,12 @@ fn project_response(session: &Value, response: std::result::Result<ureq::Respons
             result["error"].as_str().unwrap_or("Project request failed")
         );
     }
-    if let (Some(root),Some(document)) = (session["directory"].as_str(),result.get("document").filter(|value| value.is_object())) {
-        if let Ok(snapshot) = crate::marker_context::snapshot(std::path::Path::new(root),document) {
+    if let (Some(root), Some(document), Some(agent_decides)) = (
+        session["directory"].as_str(),
+        result.get("document").filter(|value| value.is_object()),
+        result["uiPreferences"]["markerAgentDecides"].as_bool(),
+    ) {
+        if let Ok(snapshot) = crate::marker_context::snapshot_with_policy(Path::new(root), document, agent_decides) {
             crate::cli::set_marker_reminder(&snapshot);
         }
     }
@@ -558,7 +562,9 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         if let Some(id)=options.get("instance"){query["instanceId"]=id.clone();}if let Some(kind)=options.get("kind"){query["kind"]=kind.clone();}
         let mut result=super::domain::markers::list(&state["document"],&state["schema"],&query)?;result["revision"]=state["document"]["revision"].clone();result["buildId"]=state["buildId"].clone();
         crate::marker_context::attachment_files(&fs::canonicalize(&root)?,result["markers"].as_array_mut().context("Invalid marker list")?)?;
-        let snapshot = crate::marker_context::snapshot(&fs::canonicalize(&root)?, &state["document"])?;
+        let agent_decides = state["uiPreferences"]["markerAgentDecides"].as_bool()
+            .context("Cannot read the Studio marker retention setting")?;
+        let snapshot = crate::marker_context::snapshot_with_policy(&fs::canonicalize(&root)?, &state["document"], agent_decides)?;
         result["markerAgentDecides"] = snapshot["markerAgentDecides"].clone();
         result["markerSnapshot"] = crate::marker_context::reminder(&snapshot);
         result["markerSnapshot"]["complete"] = json!(query.as_object().unwrap().is_empty());

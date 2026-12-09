@@ -112,6 +112,8 @@ mh hook context --agent codex --project /absolute/path/to/project
 标记纯展示颜色变化不触发补读；新增、修改、完成、取消或恢复请求会改变版本。
 相关 CLI 结果包含轻量的 `userMarkers`（工程、版本、待处理数）。完整 `marker list`
 给出 `markerSnapshot.complete=true`，按对象或类型筛选的列表为 false。
+工程有活动宿主时，Hook、`marker list` 和 `userMarkers` 都使用宿主的保留设置生成版本，
+`marker complete` 也由该宿主按这份设置执行。
 
 每轮必须确保拿到最新完整内容，而非每轮必须再次调用读取命令：
 

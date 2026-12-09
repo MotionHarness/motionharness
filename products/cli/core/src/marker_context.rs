@@ -25,7 +25,7 @@ pub fn snapshot(root: &Path, document: &Value) -> Result<Value> {
     snapshot_with_policy(root, document, crate::marker_policy::read()?)
 }
 
-fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> Result<Value> {
+pub(crate) fn snapshot_with_policy(root: &Path, document: &Value, agent_decides: bool) -> Result<Value> {
     let mut markers = mh_edit_kernel::markers::pending(document)?;
     let instructions: Vec<Value> = markers.iter().map(|marker| {
         let mut value = json!({});
