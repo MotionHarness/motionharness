@@ -57,6 +57,24 @@ const PATH_BROWSERS: [&str; 7] = [
 const PATH_FALLBACKS: [&str; 3] = ["microsoft-edge", "microsoft-edge-stable", "msedge.exe"];
 
 pub fn discover() -> Result<Discovered> {
+    let override_path = std::env::var_os("MH_BROWSER_PATH");
+    if override_path.is_some() {
+        return resolve_executable(
+            override_path.as_deref(),
+            std::env::var_os("PATH").as_deref(),
+            &[],
+            &[],
+        );
+    }
+    let cache_base = crate::runtime_resources::cache_base().ok();
+    if let Ok(Some(path)) =
+        mh_frame_runtime::managed_browser::resolve(cache_base.as_deref(), true)
+    {
+        return Ok(Discovered {
+            path: std::fs::canonicalize(path)?,
+            source: "managed",
+        });
+    }
     let installed = |names: &[&str]| -> Vec<PathBuf> {
         if cfg!(windows) {
             ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"]
@@ -96,7 +114,7 @@ pub fn discover() -> Result<Discovered> {
         )
     };
     resolve_executable(
-        std::env::var_os("MH_BROWSER_PATH").as_deref(),
+        None,
         std::env::var_os("PATH").as_deref(),
         &applications,
         &fallbacks,
@@ -244,8 +262,9 @@ impl Chrome {
         }
         let extra = extra_arguments()?;
         let profile = BrowserProfile::new(scratch)?;
-        let mut command = super::process_guard::command(executable()?)?;
-        profile.configure(&mut command, capture, unlimited_frames, &extra)?;
+        let browser_path = tokio::task::spawn_blocking(executable).await??;
+        let mut command = super::process_guard::command(&browser_path)?;
+        profile.configure_for_executable(&browser_path, &mut command, capture, unlimited_frames, &extra)?;
         let mut process = OwnedProcess::spawn(command)?;
         let connection = match profile.connect(cancel, || process.try_wait()).await {
             Ok(connection) => connection,

@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use clap::{builder::{EnumValueParser, PossibleValue, TypedValueParser}, ValueEnum};
 use serde_json::{json, Value};
-use std::{fs::File, io::Read, path::Path, time::{Duration, Instant}};
+use std::{fs::File, io::Read, path::Path, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Reference {
@@ -219,13 +219,9 @@ pub fn symbol(project: &Path, symbol: &str, deadline: Instant) -> Result<Value> 
     }
     let resources = crate::runtime_resources::locate(deadline)?;
     let project = std::fs::canonicalize(project)?;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let output = runtime.block_on(crate::host::process::run("node", &[
-        resources.root.join("node/sdk-reference.mjs").to_string_lossy().into_owned(),
-        project.to_string_lossy().into_owned(), symbol.to_owned(),
-    ], &resources.root, None, &tokio_util::sync::CancellationToken::new(), Duration::from_secs(30)))?;
+    let result = crate::host::build::inspect_sdk_symbol(&resources.root, &project, symbol)?;
     crate::check_cancel(deadline)?;
-    Ok(serde_json::from_slice(&output)?)
+    Ok(result)
 }
 
 #[cfg(test)]

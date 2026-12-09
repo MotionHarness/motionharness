@@ -55,7 +55,7 @@ test('native production graph excludes browser export and retired Node build cha
   assert(!graph.byName.has('vite'));
   assert(!graph.byName.has('@motionharness/studio'));
   assert(!graph.byName.has('@motionharness/ui'));
-  assert(graph.byName.has('typescript'), 'SDK symbol inspection retains TypeScript');
+  assert(!graph.byName.has('typescript'), 'SDK symbol inspection runs natively without JS TypeScript');
   assert(graph.byName.has(`@typescript/typescript-${process.platform}-${process.arch}`), 'Pro typechecking bundles native TypeScript 7 for the target platform');
   const renderer = JSON.parse(await readFile(new URL('../../../packages/renderer/package.json', import.meta.url), 'utf8'));
   assert(renderer.dependencies['@mediabunny/aac-encoder'], 'the separate browser encoder remains buildable');
@@ -136,11 +136,13 @@ test('published-file paths must be canonical relative paths before any copy begi
     await assert.rejects(stat(stage), { code: 'ENOENT' });
   }
 }));
-test('artifact audit rejects retired Node build chain, loose scripts, dev capture probe and bundled Node', () => temporary(async root => {
-  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { typescript: '5.9.3' } });
-  await json(root, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
-  await file(root, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};');
+test('artifact audit rejects retired Node build chain, JS TypeScript, loose scripts, dev capture probe and bundled Node', () => temporary(async root => {
+  const ts7Pkg = '@typescript/typescript-darwin-arm64';
+  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { [ts7Pkg]: '7.0.2' } });
+  await json(root, `node_modules/${ts7Pkg}/package.json`, { name: ts7Pkg, version: '7.0.2' });
+  await file(root, `node_modules/${ts7Pkg}/lib/tsc`, 'native-ts7');
   await assert.rejects(auditRelease(root), /Missing release entry/, 'valid release metadata passes before required asset checks');
+  await file(root, 'node_modules/typescript/lib/typescript.js', 'legacy js ts'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/typescript'), { recursive: true });
   await file(root, 'prebuilt/pro/capture.js', 'dev probe'); await assert.rejects(auditRelease(root), /Development capture probe/); await rm(join(root, 'prebuilt/pro/capture.js'));
   await file(root, 'node_modules/@motionharness/builder/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/@motionharness'), { recursive: true });
   await file(root, 'node_modules/vite/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/vite'), { recursive: true });
@@ -162,10 +164,11 @@ test('artifact audit rejects retired Node build chain, loose scripts, dev captur
   await file(root, 'node/bin/node', 'forbidden executable location'); await assert.rejects(auditRelease(root), /Bundled Node executable is forbidden/);
 }));
 
-test('resource audit allows upstream runner paths while rejecting our workspace and home paths', () => temporary(async root => {
-  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { typescript: '5.9.3' } });
-  await json(root, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
-  await file(root, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};');
+test('resource audit enforces bundled TS7 and allows upstream runner paths while rejecting our workspace and home paths', () => temporary(async root => {
+  const ts7Pkg = '@typescript/typescript-darwin-arm64';
+  await json(root, 'package.json', { os: ['darwin'], cpu: ['arm64'], dependencies: { [ts7Pkg]: '7.0.2' } });
+  await json(root, `node_modules/${ts7Pkg}/package.json`, { name: ts7Pkg, version: '7.0.2' });
+  await file(root, `node_modules/${ts7Pkg}/lib/tsc`, 'native-ts7');
   const required = [
     ...Array.from(runtimeFiles.values(), name => `node/${name}`),
     'native/libmh_scene_builder.dylib',
@@ -206,22 +209,29 @@ test('resource audit allows upstream runner paths while rejecting our workspace 
     await file(root, name, 'valid resource');
   }
   const home = '/Users/runner/', workspace = `${home}work/mh/mh`;
-  const vendor = 'node_modules/typescript/lib/upstream.txt';
+  const vendor = `node_modules/${ts7Pkg}/lib/upstream.txt`;
   const upstreamBytes = Buffer.from(`upstream library ${home}work/ts/ts`);
   await file(root, vendor, upstreamBytes);
   const options = { forbiddenPaths: [workspace], firstPartyForbiddenPaths: [home] };
   const audit = await auditRelease(root, options);
+  assert.equal(audit.bundledTypechecker, true);
   assert(audit.files.some(file => file.path === vendor));
   assert.deepEqual(await readFile(join(root, vendor)), upstreamBytes, 'vendor bytes remain unchanged');
   await assert.rejects(auditRelease(root, { forbiddenPaths: [home] }), /Build directory leaked/, 'global forbidden paths stay strict');
   await file(root, vendor, workspace);
   await assert.rejects(auditRelease(root, options), /Build directory leaked/, 'our workspace is rejected even in a vendor file');
   await file(root, vendor, upstreamBytes);
-  for (const owned of ['prebuilt/manifest.json', `node/${runtimeFiles.values().next().value}`, 'LICENSE']) {
+  for (const owned of ['prebuilt/manifest.json', 'prebuilt/studio-home/studio-home.js', 'LICENSE']) {
     await file(root, owned, home);
     await assert.rejects(auditRelease(root, options), /Build directory leaked/, owned);
     await file(root, owned, 'valid resource');
   }
+  await rm(join(root, `node_modules/${ts7Pkg}/lib/tsc`));
+  await assert.rejects(auditRelease(root, options), /Missing required TypeScript 7 typechecker binary/);
+  await file(root, 'native/ts7/lib/tsc', 'native-ts7-override');
+  assert.equal((await auditRelease(root, options)).bundledTypechecker, true);
+  await rm(join(root, 'native/ts7'), { recursive: true });
+  await file(root, `node_modules/${ts7Pkg}/lib/tsc`, 'native-ts7');
   const example = 'skills/mh-author/pro/assets/selected-title.tsx';
   await rm(join(root, example));
   await assert.rejects(auditRelease(root, options), /Missing release entry skills\/mh-author\/pro\/assets\/selected-title\.tsx/);

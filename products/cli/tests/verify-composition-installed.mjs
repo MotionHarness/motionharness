@@ -51,7 +51,7 @@ try {
   const mediaRoot = doctor.mediaTools.sources ? resolve(doctor.mediaTools.sources, '../..') : doctor.resources.root;
   for(const name of ['ffmpeg','ffprobe'])assert.equal(doctor.mediaTools[name],systemMedia ? name : join(mediaRoot,'media',name+suffix));
   const dependencies=JSON.parse(await readFile(join(doctor.resources.root,'package.json'),'utf8')).dependencies;
-  assert(!dependencies['@motionharness/renderer']);assert(!dependencies['@mediabunny/aac-encoder']);assert(dependencies.mediabunny);
+  assert(!dependencies['@motionharness/renderer']);assert(!dependencies['@mediabunny/aac-encoder']);assert(!dependencies.typescript);assert(!dependencies['@motionharness/builder']);assert(dependencies[`@typescript/typescript-${process.platform}-${process.arch}`]);
   if (systemMedia) {
     assert.equal(doctor.mediaTools.sources, null);
     await assert.rejects(stat(join(doctor.resources.root, 'media')), { code: 'ENOENT' });
@@ -61,8 +61,7 @@ try {
   await run(["new", project, "--type", "pro", "--no-install"]);
   const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
   const candidate = await stat(join(doctor.resources.root, 'node/sdk-candidate.tgz')).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
-  const sdk = JSON.parse(await readFile(join(doctor.resources.root, 'node_modules/@motionharness/sdk/package.json'), 'utf8'));
-  assert.equal(manifest.dependencies['@motionharness/sdk'], candidate ? 'file:./vendor/mh-sdk.tgz' : sdk.version);
+  assert.equal(manifest.dependencies['@motionharness/sdk'], candidate ? 'file:./vendor/mh-sdk.tgz' : doctor.cli.version);
   await command('pnpm', ['install', '--ignore-workspace', '--ignore-scripts'], project);
   await launch(project);
   const state = await run(["inspect", "--view", "full", "--project", project]);

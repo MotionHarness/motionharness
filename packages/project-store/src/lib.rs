@@ -1,6 +1,8 @@
 pub mod assets;
 pub mod build_cache;
 pub mod files;
+pub mod managed_pnpm;
+pub mod managed_tools;
 pub mod platform;
 pub mod protocol;
 pub mod recovery;

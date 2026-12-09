@@ -8,4 +8,4 @@ This crate declares its own `[workspace]` and `Cargo.lock` so `rolldown`'s `serd
 
 ## Protocol
 
-Outputs the unified `BuildArtifactManifest` v1 JSON schema for both standalone host runtimes (`frame.js`, `capture.js`, `discovery.js`) and prebuilt CLI shells (`prebuiltHosts: true`, `mode: "platform"`). Custom `vite.config.*` files are explicitly rejected. For Pro projects, hosts provide `typecheckerPath` (or set `MH_TYPECHECKER_PATH`) pointing to the bundled TypeScript 7 native `tsc` binary.
+Outputs the unified `BuildArtifactManifest` v1 JSON schema for both standalone host runtimes (`frame.js`, `capture.js`, `discovery.js`) and prebuilt CLI shells (`prebuiltHosts: true`, `mode: "platform"`), and exposes `mode: "sdk-reference"` (`sdk_reference`) for pure-Rust Oxc `.d.ts` SDK symbol inspection without Node.js or JS TypeScript. Custom `vite.config.*` files are explicitly rejected. For Pro projects, hosts provide `typecheckerPath` (or set `MH_TYPECHECKER_PATH`) pointing to the bundled TypeScript 7 native `tsc` binary.

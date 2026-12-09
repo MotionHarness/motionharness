@@ -6,7 +6,7 @@
     "^products/cli/(?:core/)?src/host/process\\.rs$",
     "^products/cli/(?:core/)?src/host/daemon/",
     "^products/cli/(?:core/)?src/telemetry/",
-    "^products/cli/node/(sdk-reference|browser-assets)\\.mjs$"
+    "^products/cli/node/browser-assets\\.mjs$"
   ],
   "messages": {
     "Invalid MotionHarness wrapper PID": "Only returned when the Windows npm wrapper fails before CLI startup.",

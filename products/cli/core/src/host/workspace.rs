@@ -8,12 +8,38 @@ use anyhow::{bail, Context, Result};
 use std::{fs, path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
 
+pub async fn pnpm_executable() -> Result<String> {
+    let cache_base = crate::runtime_resources::cache_base().ok();
+    let resolved = tokio::task::spawn_blocking(move || {
+        mh_project_store::managed_pnpm::executable(cache_base.as_deref())
+    })
+    .await??;
+    Ok(resolved.to_string_lossy().into_owned())
+}
+
+pub async fn run_pnpm(
+    args: &[String],
+    cwd: &Path,
+    cancel: &CancellationToken,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    let program = pnpm_executable().await?;
+    process::run_with_env(
+        &program,
+        args,
+        cwd,
+        &[("npm_config_manage_package_manager_versions", "false")],
+        None,
+        cancel,
+        timeout,
+    )
+    .await
+}
+
 pub async fn require_pnpm(root: &Path, cancel: &CancellationToken) -> Result<()> {
-    let output = process::run(
-        "pnpm",
+    let output = run_pnpm(
         &["--ignore-workspace".into(), "--version".into()],
         root,
-        None,
         cancel,
         Duration::from_secs(10),
     )
@@ -72,8 +98,7 @@ pub async fn prepare_dependencies(
     }
     require_pnpm(root, cancel).await?;
     unchanged()?;
-    process::run(
-        "pnpm",
+    run_pnpm(
         &[
             "install",
             "--ignore-workspace",
@@ -82,7 +107,6 @@ pub async fn prepare_dependencies(
         ]
         .map(str::to_owned),
         root,
-        None,
         cancel,
         Duration::from_secs(120),
     )

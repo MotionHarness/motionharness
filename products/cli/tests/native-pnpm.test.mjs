@@ -21,7 +21,7 @@ else process.exitCode = 1;
 `, { mode: 0o700 });
   if (windows) await writeFile(join(shim, 'pnpm.cmd'), `@echo off\r\n"${process.execPath}" "${probe}" %*\r\n`);
   const pathKey = Object.keys(f.env).find(key => key.toLowerCase() === 'path') ?? 'PATH';
-  const env = { ...f.env, [pathKey]: [shim, f.env[pathKey]].filter(Boolean).join(delimiter) };
+  const env = { ...f.env, MH_CACHE_DIR: join(f.root, 'cache'), MH_PNPM_AUTO_DOWNLOAD: '0', MH_BROWSER_AUTO_DOWNLOAD: '0', [pathKey]: [shim, f.env[pathKey]].filter(Boolean).join(delimiter) };
   const run = async (...args) => JSON.parse(await execute(binary, args, env, f.root));
   const standard = join(f.root, 'standard');
   assert.equal((await run('doctor')).ok, true);

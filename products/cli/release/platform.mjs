@@ -1,11 +1,11 @@
 export { repositoryUrl } from '../../../scripts/repository.mjs';
 
 export const releasePlatforms=Object.freeze({
-  'darwin-arm64': {os:'darwin',cpu:'arm64',target:'aarch64-apple-darwin',filename:'MotionHarness-darwin-arm64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.dylib',description:'macOS arm64'},
-  'darwin-x64': {os:'darwin',cpu:'x64',target:'x86_64-apple-darwin',filename:'MotionHarness-darwin-x64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.dylib',description:'macOS Intel x64'},
-  'win32-x64': {os:'win32',cpu:'x64',target:'x86_64-pc-windows-msvc',filename:'MotionHarness-win32-x64.exe',binary:'MotionHarness.exe',sceneBuilderLibrary:'mh_scene_builder.dll',description:'Windows x64'},
-  'linux-x64': {os:'linux',cpu:'x64',libc:'glibc',target:'x86_64-unknown-linux-gnu',filename:'MotionHarness-linux-x64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.so',description:'Linux x64 (glibc)'},
-  'linux-arm64': {os:'linux',cpu:'arm64',libc:'glibc',target:'aarch64-unknown-linux-gnu',filename:'MotionHarness-linux-arm64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.so',description:'Linux arm64 (glibc)'},
+  'darwin-arm64': {os:'darwin',cpu:'arm64',target:'aarch64-apple-darwin',filename:'MotionHarness-darwin-arm64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.dylib',typecheckerPackage:'@typescript/typescript-darwin-arm64',typecheckerBinary:'tsc',description:'macOS arm64'},
+  'darwin-x64': {os:'darwin',cpu:'x64',target:'x86_64-apple-darwin',filename:'MotionHarness-darwin-x64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.dylib',typecheckerPackage:'@typescript/typescript-darwin-x64',typecheckerBinary:'tsc',description:'macOS Intel x64'},
+  'win32-x64': {os:'win32',cpu:'x64',target:'x86_64-pc-windows-msvc',filename:'MotionHarness-win32-x64.exe',binary:'MotionHarness.exe',sceneBuilderLibrary:'mh_scene_builder.dll',typecheckerPackage:'@typescript/typescript-win32-x64',typecheckerBinary:'tsc.exe',description:'Windows x64'},
+  'linux-x64': {os:'linux',cpu:'x64',libc:'glibc',target:'x86_64-unknown-linux-gnu',filename:'MotionHarness-linux-x64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.so',typecheckerPackage:'@typescript/typescript-linux-x64',typecheckerBinary:'tsc',description:'Linux x64 (glibc)'},
+  'linux-arm64': {os:'linux',cpu:'arm64',libc:'glibc',target:'aarch64-unknown-linux-gnu',filename:'MotionHarness-linux-arm64',binary:'MotionHarness',sceneBuilderLibrary:'libmh_scene_builder.so',typecheckerPackage:'@typescript/typescript-linux-arm64',typecheckerBinary:'tsc',description:'Linux arm64 (glibc)'},
 });
 export function releasePlatform(os=process.platform,cpu=process.arch) {
   const platform=releasePlatforms[`${os}-${cpu}`];

@@ -1,15 +1,13 @@
 use anyhow::{bail, Context, Result};
-use flate2::read::GzDecoder;
-use fs2::FileExt;
+use mh_project_store::managed_tools::{
+    auto_download_enabled, provision_archive, sha256_file, ArchiveFormat, ArchiveSpec, Checksum,
+};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs::{self, File, OpenOptions},
-    io::{Cursor, Read},
+    fs,
     path::{Path, PathBuf},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -58,20 +56,6 @@ fn select(name: &str, configured: Option<OsString>, resources: Option<&Path>) ->
     Ok(name.into())
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    Ok(format!("{:x}", hash.finalize()))
-}
-
 fn verify_media_directory(root: &Path, expected_platform: &str) -> Result<()> {
     let manifest_path = root.join("licenses/media/build.json");
     let manifest: MediaManifest = serde_json::from_slice(
@@ -106,181 +90,48 @@ fn has_media_binaries(root: &Path) -> bool {
         && root.join("media").join(tool_filename("ffprobe")).is_file()
 }
 
-fn parse_checksums(text: &str, filename: &str) -> Option<String> {
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some((digest, name)) = trimmed.split_once("  ") {
-            if name == filename
-                && digest.len() == 64
-                && digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            {
-                return Some(digest.to_owned());
-            }
-        }
-    }
-    None
-}
-
-fn validate_archive_relative(path: &str) -> Result<String> {
-    let normalized = path.trim_start_matches("./");
-    if normalized.is_empty()
-        || normalized.starts_with('/')
-        || normalized.contains(['\\', '\0', ':'])
-        || normalized.split('/').any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        bail!("Unsafe media archive path: {path}");
-    }
-    Ok(normalized.to_owned())
-}
-
-fn strip_top_directory(path: &str, expected_prefix: &str) -> Result<Option<String>> {
-    let normalized = validate_archive_relative(path)?;
-    if let Some(rest) = normalized.strip_prefix(expected_prefix) {
-        if rest.is_empty() {
-            return Ok(None);
-        }
-        return Ok(Some(validate_archive_relative(rest)?));
-    }
-    Ok(Some(normalized))
-}
-
-fn extract_media_archive(
-    archive_bytes: &[u8],
-    is_zip: bool,
-    destination: &Path,
-    expected_prefix: &str,
-) -> Result<()> {
-    if is_zip {
-        let mut archive = zip::ZipArchive::new(Cursor::new(archive_bytes))
-            .context("Invalid media ZIP archive")?;
-        for index in 0..archive.len() {
-            let mut entry = archive.by_index(index)?;
-            let name = entry.name().to_owned();
-            if name.ends_with('/') {
-                continue;
-            }
-            let Some(relative) = strip_top_directory(&name, expected_prefix)? else {
-                continue;
-            };
-            let target = destination.join(&relative);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut output = OpenOptions::new().write(true).create_new(true).open(&target)?;
-            std::io::copy(&mut entry, &mut output)?;
-        }
-    } else {
-        let mut archive = tar::Archive::new(GzDecoder::new(archive_bytes));
-        for entry in archive.entries()? {
-            let mut entry = entry?;
-            let entry_type = entry.header().entry_type();
-            if entry_type.is_dir() {
-                continue;
-            }
-            if !entry_type.is_file() {
-                bail!("Unexpected non-regular entry in media archive");
-            }
-            let raw_name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
-            let Some(relative) = strip_top_directory(&raw_name, expected_prefix)? else {
-                continue;
-            };
-            let target = destination.join(&relative);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut output = OpenOptions::new().write(true).create_new(true).open(&target)?;
-            std::io::copy(&mut entry, &mut output)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = if relative.starts_with("media/") { 0o755 } else { 0o644 };
-                output.set_permissions(fs::Permissions::from_mode(mode))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn fetch_bytes(url: &str, timeout: Duration) -> Result<Vec<u8>> {
-    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
-    let response = agent
-        .get(url)
-        .call()
-        .with_context(|| format!("Failed to download media asset from {url}"))?;
-    let mut bytes = Vec::new();
-    response
-        .into_reader()
-        .take(512 * 1024 * 1024)
-        .read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-fn acquire_media_lock(path: &Path, deadline: Instant) -> Result<File> {
-    let file = crate::platform::lock_file_in_private_directory(path)
-        .with_context(|| format!("Open media cache lock {}", path.display()))?;
-    loop {
-        crate::check_cancel(deadline)?;
-        match file.try_lock_exclusive() {
-            Ok(()) => return Ok(file),
-            Err(error) if crate::platform::lock_contended(&error) || error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error.into()),
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn provision_media_cache(cache_base: &Path, platform: &str, media_version: &str, base_url: &str) -> Result<PathBuf> {
+fn provision_media_cache(
+    cache_base: &Path,
+    platform: &str,
+    media_version: &str,
+    base_url: &str,
+) -> Result<PathBuf> {
     let deadline = Instant::now() + Duration::from_secs(300);
-    let media_parent = cache_base.join("media");
-    crate::platform::private_directory(&media_parent)?;
     let entry_name = format!("{media_version}-{platform}");
-    let target = media_parent.join(&entry_name);
-    let _lock = acquire_media_lock(&media_parent.join(format!("{entry_name}.lock")), deadline)?;
-    if has_media_binaries(&target) {
-        verify_media_directory(&target, platform)?;
-        return Ok(target);
-    }
     let is_zip = platform.starts_with("win32-");
     let ext = if is_zip { "zip" } else { "tar.gz" };
     let stem = format!("motionharness-media-{media_version}-{platform}");
     let filename = format!("{stem}.{ext}");
     let trimmed_base = base_url.trim_end_matches('/');
     let checksums_url = format!("{trimmed_base}/SHA256SUMS.txt");
-    let checksums_bytes = fetch_bytes(&checksums_url, Duration::from_secs(30))?;
-    let checksums_text = String::from_utf8(checksums_bytes).context("Invalid media SHA256SUMS.txt")?;
-    let expected_sha256 = parse_checksums(&checksums_text, &filename)
-        .with_context(|| format!("Media checksum missing for {filename}"))?;
     let archive_url = format!("{trimmed_base}/{filename}");
-    let archive_bytes = fetch_bytes(&archive_url, Duration::from_secs(240))?;
-    let actual_sha256 = format!("{:x}", Sha256::digest(&archive_bytes));
-    if actual_sha256 != expected_sha256 {
-        bail!("Downloaded media archive digest mismatch for {filename}");
-    }
-    let prefix = format!(".{entry_name}-");
-    #[cfg(unix)]
-    let temporary = {
-        use std::os::unix::fs::PermissionsExt;
-        tempfile::Builder::new()
-            .prefix(&prefix)
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir_in(&media_parent)?
+    let strip_prefix = format!("{stem}/");
+    let spec = ArchiveSpec {
+        category: "media",
+        entry_name: &entry_name,
+        url: &archive_url,
+        format: if is_zip {
+            ArchiveFormat::Zip
+        } else {
+            ArchiveFormat::TarGz
+        },
+        checksum: Checksum::ChecksumsFile {
+            url: &checksums_url,
+            filename: &filename,
+        },
+        strip_prefix: &strip_prefix,
+        max_bytes: 512 * 1024 * 1024,
+        timeout: Duration::from_secs(240),
     };
-    #[cfg(windows)]
-    let temporary = {
-        let security = crate::platform::windows::PrivateSecurity::new()?;
-        security.temp_directory(&media_parent, &prefix)?
-    };
-    extract_media_archive(&archive_bytes, is_zip, temporary.path(), &format!("{stem}/"))?;
-    verify_media_directory(temporary.path(), platform)?;
-    let parent = cap_std::fs::Dir::open_ambient_dir(&media_parent, cap_std::ambient_authority())
-        .context("Open media cache parent")?;
-    crate::atomic_directory::rename_new(
-        &parent,
-        temporary.path().file_name().unwrap(),
-        std::ffi::OsStr::new(&entry_name),
+    provision_archive(
+        cache_base,
+        &spec,
+        deadline,
+        has_media_binaries,
+        |dir| verify_media_directory(dir, platform),
+        |relative, _| relative.starts_with("media/"),
+        || crate::check_cancel(deadline),
     )
-    .context("Publish verified media cache")?;
-    Ok(target)
 }
 
 fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
@@ -321,14 +172,16 @@ fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
         verify_media_directory(&cached, platform)?;
         return Ok(Some(cached));
     }
-    if allow_download && std::env::var_os("MH_MEDIA_AUTO_DOWNLOAD").as_deref() != Some(std::ffi::OsStr::new("0")) {
+    if allow_download && auto_download_enabled("MH_MEDIA_AUTO_DOWNLOAD") {
         let base_url = std::env::var("MH_MEDIA_DOWNLOAD_BASE_URL").unwrap_or_else(|_| {
             format!(
                 "https://github.com/{}/releases/download/media-v{}",
                 info.repository, info.media_package_version
             )
         });
-        if let Ok(provisioned) = provision_media_cache(&cache_base, platform, info.media_package_version, &base_url) {
+        if let Ok(provisioned) =
+            provision_media_cache(&cache_base, platform, info.media_package_version, &base_url)
+        {
             return Ok(Some(provisioned));
         }
     }
@@ -372,11 +225,16 @@ pub fn sources_directory() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use flate2::{write::GzEncoder, Compression};
+    use mh_project_store::managed_tools::{extract_archive, parse_checksums};
     use serde_json::json;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn overrides_and_development_path_do_not_depend_on_bundled_files() -> Result<()> {
-        assert_eq!(select("ffmpeg", Some("custom encoder".into()), Some(Path::new("missing")))?, OsString::from("custom encoder"));
+        assert_eq!(
+            select("ffmpeg", Some("custom encoder".into()), Some(Path::new("missing")))?,
+            OsString::from("custom encoder")
+        );
         assert_eq!(select("ffprobe", None, None)?, OsString::from("ffprobe"));
         assert!(select("ffmpeg", Some("".into()), None).is_err());
         Ok(())
@@ -384,7 +242,10 @@ mod tests {
 
     #[test]
     fn a_broken_installation_does_not_silently_select_path() {
-        assert!(select("ffmpeg", None, Some(Path::new("missing-media-resources"))).unwrap_err().to_string().contains("Bundled ffmpeg is missing"));
+        assert!(select("ffmpeg", None, Some(Path::new("missing-media-resources")))
+            .unwrap_err()
+            .to_string()
+            .contains("Bundled ffmpeg is missing"));
     }
 
     #[test]
@@ -427,7 +288,13 @@ mod tests {
         }
         let archive = tar.into_inner()?.finish()?;
         let out = tempfile::tempdir()?;
-        extract_media_archive(&archive, false, out.path(), "motionharness-media-1.0.0-darwin-arm64/")?;
+        extract_archive(
+            &archive,
+            ArchiveFormat::TarGz,
+            out.path(),
+            "motionharness-media-1.0.0-darwin-arm64/",
+            |relative, _| relative.starts_with("media/"),
+        )?;
         assert_eq!(fs::read(out.path().join("media/ffmpeg"))?, b"ff");
         assert_eq!(fs::read(out.path().join("licenses/media/build.json"))?, b"{}");
         assert!(parse_checksums(&format!("{}  file.tar.gz\n", "a".repeat(64)), "file.tar.gz").is_some());

@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod managed_browser;
 pub mod server;
 pub mod session;
 
