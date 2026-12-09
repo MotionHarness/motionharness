@@ -161,6 +161,7 @@ fn performance_enabled() -> bool {
 async fn check_pro_types_guarded(
     runtime: &Path,
     project_root: &Path,
+    diagnostics_root: &Path,
     cancel: &CancellationToken,
 ) -> Result<()> {
     let executable = typechecker_binary(runtime).context(
@@ -196,20 +197,21 @@ async fn check_pro_types_guarded(
                 .and_then(|rest| rest.split_once("): "))
                 .map(|(_, body)| body)
                 .unwrap_or(&full);
-            let formatted = format_typecheck_diagnostics(runtime, project_root, raw)
+            let formatted = format_typecheck_diagnostics(runtime, project_root, diagnostics_root, raw)
                 .unwrap_or_else(|_| raw.to_owned());
             bail!("Pro TypeScript validation failed:\n{formatted}")
         }
     }
 }
 
-fn format_typecheck_diagnostics(runtime: &Path, project: &Path, raw: &str) -> Result<String> {
+fn format_typecheck_diagnostics(runtime: &Path, project: &Path, diagnostics_root: &Path, raw: &str) -> Result<String> {
     let library = scene_builder_library(runtime)?;
     let scratch = tempfile::Builder::new().prefix("mh-ts-diag-").tempdir()?;
     let payload = json!({
         "version": 1,
         "mode": "format-diagnostics",
         "projectRoot": project,
+        "directory": diagnostics_root,
         "diagnostics": raw,
     });
     let result = invoke_scene_builder_dylib(&library, &payload, scratch.path())?;
@@ -263,6 +265,7 @@ pub async fn compile_session_scene(
     runtime: &Path,
     project_type: &str,
     project_root: &Path,
+    diagnostics_root: &Path,
     directory: &Path,
     external_runtime: &[String],
     capture_probe: bool,
@@ -315,7 +318,7 @@ pub async fn compile_session_scene(
     let mut result = if project_type == "pro" {
         let (build_result, typecheck_result) = tokio::join!(
             run_native_build(runtime, payload, scratch_parent, cancel),
-            check_pro_types_guarded(runtime, project_root, cancel)
+            check_pro_types_guarded(runtime, project_root, diagnostics_root, cancel)
         );
         typecheck_result?;
         build_result?
@@ -396,7 +399,7 @@ pub async fn compile_hub_scene(
     if project_type == "pro" {
         let (build_result, typecheck_result) = tokio::join!(
             run_native_build(runtime, payload, scratch_parent, cancel),
-            check_pro_types_guarded(runtime, project_root, cancel)
+            check_pro_types_guarded(runtime, project_root, project_root, cancel)
         );
         typecheck_result?;
         build_result
@@ -430,7 +433,7 @@ mod tests {
         )?;
         let out = temp.path().join("out");
         let cancel = CancellationToken::new();
-        let built = compile_session_scene(runtime, "standard", &project, &out, &[], false, &cancel)
+        let built = compile_session_scene(runtime, "standard", &project, &project, &out, &[], false, &cancel)
             .await?;
         assert_eq!(built["builder"], "rust-rolldown");
         assert!(out.join("frame.js").is_file());
@@ -441,6 +444,7 @@ mod tests {
         let error = compile_session_scene(
             runtime,
             "standard",
+            &project,
             &project,
             &temp.path().join("out-rejected"),
             &[],

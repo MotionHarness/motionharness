@@ -18,13 +18,15 @@ pub struct Styles {
     pub entries: Vec<String>,
     sheets: HashMap<PathBuf, (String, String)>,
     visiting: HashSet<PathBuf>,
-    roots: HashSet<PathBuf>,
+    roots: HashMap<String, PathBuf>,
 }
 
 impl Styles {
-    pub fn load(&mut self, path: &Path, root: &Path, out: &Path, inputs: &Path) -> Result<String> {
-        self.roots.insert(path.to_owned());
-        Ok(self.compile(path, root, out, inputs)?.1)
+    pub fn load(&mut self, id: &str, root: &Path, out: &Path, inputs: &Path) -> Result<String> {
+        let path = Path::new(id).canonicalize()?;
+        let (_, source) = self.compile(&path, root, out, inputs)?;
+        self.roots.insert(id.to_owned(), path);
+        Ok(source)
     }
 
     fn compile(
@@ -105,8 +107,8 @@ impl Styles {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if self.roots.contains(Path::new(&id)) {
-                entries.push(format!("@import \"{}\";", self.sheets[Path::new(&id)].0));
+            if let Some(path) = self.roots.get(&id) {
+                entries.push(format!("@import \"{}\";", self.sheets[path].0));
             } else if let Some(info) = ctx.get_module_info(&id) {
                 stack.extend(
                     info.imported_ids

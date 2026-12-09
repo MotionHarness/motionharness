@@ -73,11 +73,16 @@ pub fn transform(
     args: &HookTransformArgs<'_>,
     root: &Path,
 ) -> HookTransformReturn {
-    let path = Path::new(args.id);
-    if !path.starts_with(root) || !args.code.contains("Worker") {
+    if !args.code.contains("Worker") {
         return Ok(None);
     }
-    let Ok(source_type) = SourceType::from_path(path) else {
+    let Ok(path) = Path::new(args.id).canonicalize() else {
+        return Ok(None);
+    };
+    if !path.starts_with(root) {
+        return Ok(None);
+    }
+    let Ok(source_type) = SourceType::from_path(&path) else {
         return Ok(None);
     };
     let allocator = Allocator::default();
@@ -104,7 +109,7 @@ pub fn transform(
     }
     let mut code = args.code.to_string();
     for (span, specifier) in workers.sites.into_iter().rev() {
-        let entry = worker_entry(path, root, &specifier)?;
+        let entry = worker_entry(&path, root, &specifier)?;
         let reference = ctx.emit_chunk(EmittedChunk {
             id: entry,
             ..Default::default()
@@ -133,8 +138,5 @@ pub fn worker_entry(importer: &Path, root: &Path, specifier: &str) -> Result<Str
         file.starts_with(root) && file.is_file(),
         "Worker entry outside project"
     );
-    Ok(file
-        .to_str()
-        .context("Expected UTF-8 worker path")?
-        .to_owned())
+    Ok(crate::module_path(&file)?.into_owned())
 }

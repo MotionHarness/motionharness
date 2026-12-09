@@ -1436,7 +1436,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&sdk, project.join("node_modules/@motionharness/sdk")).unwrap();
         #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(&sdk, project.join("node_modules/@motionharness/sdk"))
+        junction::create(&sdk, project.join("node_modules/@motionharness/sdk"))
             .unwrap();
         (root, sdk, project)
     }
