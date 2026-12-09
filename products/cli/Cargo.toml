@@ -7,7 +7,7 @@ authors = ["MotionHarness contributors"]
 license = "GPL-3.0-only"
 repository = "https://github.com/MotionHarness/motionharness"
 readme = "README.md"
-description = "Native MotionHarness project tools using the user's Node installation"
+description = "Native MotionHarness project tools and scene runtime"
 
 [[bin]]
 name = "MotionHarness"

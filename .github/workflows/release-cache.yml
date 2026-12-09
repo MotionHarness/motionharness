@@ -176,10 +176,10 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
           restore-keys: |
-            cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-
-            cargo-rel-v1-${{ matrix.platform }}-
+            cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
+            cargo-rel-v2-${{ matrix.platform }}-
       - name: Prepare Rust toolchain
         if: steps.cargo_cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/prepare-native-build
@@ -204,4 +204,4 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v1-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}

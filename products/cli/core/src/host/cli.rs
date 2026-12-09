@@ -65,9 +65,9 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
                 tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
                     let cancel = tokio_util::sync::CancellationToken::new();
                     workspace::require_pnpm(&directory, &cancel).await?;
-                    super::process::run(
-                        "pnpm", &["install", "--ignore-workspace", "--ignore-scripts"].map(str::to_owned),
-                        &directory, None, &cancel, Duration::from_secs(120),
+                    workspace::run_pnpm(
+                        &["install", "--ignore-workspace", "--ignore-scripts"].map(str::to_owned),
+                        &directory, &cancel, Duration::from_secs(120),
                     ).await
                 })
                     .with_context(||format!("Project retained at {}; after fixing the dependency error, run pnpm install --ignore-workspace --ignore-scripts there",directory.display()))?;

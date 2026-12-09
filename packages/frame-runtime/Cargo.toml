@@ -27,3 +27,4 @@ libc = "0.2"
 [dev-dependencies]
 mh-edit-kernel = { path = "../edit-kernel" }
 png = "0.18"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }

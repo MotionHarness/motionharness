@@ -82,17 +82,25 @@ try {
     }
   }
 
-  await mkdir(join(stage, 'node'));
-  await Promise.all([...runtimeFiles.entries()].map(async ([source, destination]) => {
-    await mkdir(dirname(join(stage, 'node', destination)), { recursive: true });
-    await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
-  }));
+  if (runtimeFiles.size > 0 || candidate) {
+    await mkdir(join(stage, 'node'), { recursive: true });
+    await Promise.all([...runtimeFiles.entries()].map(async ([source, destination]) => {
+      await mkdir(dirname(join(stage, 'node', destination)), { recursive: true });
+      await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
+    }));
+  }
 
   const prebuilt = await buildPrebuiltShells({ outDir: join(stage, 'prebuilt'), release: true });
   await sceneBuilderBuildPromise;
   await mkdir(join(stage, 'native'), { recursive: true });
   const sceneBuilderPath = join(cargoTarget, platform.target, 'release', platform.sceneBuilderLibrary);
-  await cp(sceneBuilderPath, join(stage, 'native', platform.sceneBuilderLibrary));
+  const stagedSceneBuilder = join(stage, 'native', platform.sceneBuilderLibrary);
+  await cp(sceneBuilderPath, stagedSceneBuilder);
+  if (platform.os === 'darwin' && process.platform === 'darwin') {
+    await command('install_name_tool', ['-id', `@loader_path/${platform.sceneBuilderLibrary}`, stagedSceneBuilder], { cwd: output, env });
+    await command('strip', ['-x', stagedSceneBuilder], { cwd: output, env });
+    await command('codesign', ['--force', '--sign', '-', stagedSceneBuilder], { cwd: output, env });
+  }
   if (process.env.MH_TYPECHECKER_ROOT) {
     await cp(resolve(process.env.MH_TYPECHECKER_ROOT), join(stage, 'native/ts7'), { recursive: true });
   }
@@ -185,6 +193,8 @@ try {
       MH_TELEMETRY_DATA_DIR: join(assembly, 'telemetry'),
       MH_TELEMETRY_ENDPOINT: '',
       MH_MEDIA_AUTO_DOWNLOAD: '0',
+      MH_BROWSER_AUTO_DOWNLOAD: '0',
+      MH_PNPM_AUTO_DOWNLOAD: '0',
       ...(verifiedMediaRoot && !bundleMedia ? { MH_MEDIA_ROOT: verifiedMediaRoot } : {}),
     };
     const nativeVersion = (await command(executable, ['--version'], { cwd: output, env: verificationEnv, capture: true })).stdout.trim();

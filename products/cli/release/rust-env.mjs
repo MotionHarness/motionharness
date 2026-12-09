@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 const rustCoreSourcePaths = [
   'products/cli/core',
   'packages/edit-kernel',
+  'packages/project-store',
+  'packages/frame-runtime',
+  'packages/scene-builder',
   'packages/studio/src/styles',
   'packages/ui/src/styles',
   'products/cli/release/software-update.mjs',

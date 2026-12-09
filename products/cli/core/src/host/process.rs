@@ -155,6 +155,18 @@ pub async fn run(
     run_with_signal(program, args, cwd, input, cancel, timeout, None).await
 }
 
+pub async fn run_with_env(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    envs: &[(&str, &str)],
+    input: Option<Vec<u8>>,
+    cancel: &CancellationToken,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    Ok(run_output_with_env(program, args, cwd, envs, input, cancel, timeout, None).await?.0)
+}
+
 pub async fn run_with_signal(
     program: &str,
     args: &[String],
@@ -176,6 +188,20 @@ pub async fn run_output(
     timeout: Duration,
     signal: Option<&std::sync::atomic::AtomicI32>,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
+    run_output_with_env(program, args, cwd, &[], input, cancel, timeout, signal).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_output_with_env(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    envs: &[(&str, &str)],
+    input: Option<Vec<u8>>,
+    cancel: &CancellationToken,
+    timeout: Duration,
+    signal: Option<&std::sync::atomic::AtomicI32>,
+) -> Result<(Vec<u8>, Vec<u8>)> {
     if cancel.is_cancelled() {
         bail!("Operation cancelled");
     }
@@ -184,6 +210,7 @@ pub async fn run_output(
         .args(args)
         .current_dir(cwd)
         .env("CI", "true")
+        .envs(envs.iter().copied())
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {

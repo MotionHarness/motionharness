@@ -269,8 +269,17 @@ pub fn lock_identity(bytes: &[u8]) -> Result<String> {
             value => value,
         }
     }
-    let value: Value = serde_yaml::from_slice(bytes)?;
-    Ok(files::hash(&serde_json::to_vec(&canonical(value))?))
+    let mut docs = Vec::new();
+    for document in serde_yaml::Deserializer::from_slice(bytes) {
+        let value = Value::deserialize(document)?;
+        docs.push(canonical(value));
+    }
+    let normalized = match docs.len() {
+        0 => Value::Null,
+        1 => docs.into_iter().next().unwrap(),
+        _ => Value::Array(docs),
+    };
+    Ok(files::hash(&serde_json::to_vec(&normalized)?))
 }
 
 pub fn needs_dependencies(snapshot: &Snapshot) -> Result<bool> {
@@ -349,6 +358,10 @@ mod tests {
             lock_identity(
                 b"# generated\nsettings: {a: false, b: true}\nlockfileVersion: '9.0'\n"
             )?
+        );
+        assert_eq!(
+            lock_identity(b"lockfileVersion: '9.0'\n---\npackages:\n  b: 2\n  a: 1\n")?,
+            lock_identity(b"lockfileVersion: '9.0'\n---\npackages: {a: 1, b: 2}\n")?
         );
         Ok(())
     }

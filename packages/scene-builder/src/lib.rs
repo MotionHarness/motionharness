@@ -1,3 +1,5 @@
+pub mod diagnostics;
+pub mod sdk_reference;
 mod platform;
 mod styles;
 mod vite_assets;
@@ -39,7 +41,12 @@ pub struct SceneBuildRequest {
     #[serde(default)]
     pub mode: Option<String>,
     pub project_root: PathBuf,
+    #[serde(default)]
     pub directory: PathBuf,
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub diagnostics: Option<String>,
     #[serde(default)]
     pub core_dist_dir: Option<PathBuf>,
     #[serde(default)]
@@ -528,6 +535,10 @@ impl Plugin for SceneImports {
 
 pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
     ensure!(request.version == 1, "Unsupported scene build request version");
+    if request.mode.as_deref() == Some("sdk-reference") {
+        let query = request.symbol.as_deref().context("Missing SDK symbol query")?;
+        return sdk_reference::inspect_symbol(&request.project_root, query);
+    }
     if request.mode.as_deref() == Some("platform") {
         return platform::build_platform(&request.project_root, &request.directory).await;
     }
@@ -915,13 +926,14 @@ pub async fn check_pro_types(project: &Path, typechecker_path: Option<&Path>) ->
     if !output.status.success() {
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let diagnostics = match (stdout.is_empty(), stderr.is_empty()) {
+        let raw = match (stdout.is_empty(), stderr.is_empty()) {
             (false, false) => format!("{stdout}\n{stderr}"),
             (false, true) => stdout,
             (true, false) => stderr,
             (true, true) => format!("exit status {}", output.status),
         };
-        bail!("Pro TypeScript validation failed:\n{diagnostics}");
+        let formatted = diagnostics::format_typecheck_diagnostics(project, &raw);
+        bail!("Pro TypeScript validation failed:\n{formatted}");
     }
     Ok(())
 }
@@ -948,10 +960,25 @@ pub unsafe extern "C" fn mh_scene_build_v1(
             PathBuf::from(unsafe { CStr::from_ptr(response_path) }.to_str()?)
         };
         let request: SceneBuildRequest = serde_json::from_slice(&fs::read(&req_path)?)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?;
-        match runtime.block_on(build_scene(&request)) {
+        let result = if request.mode.as_deref() == Some("sdk-reference") {
+            match request.symbol.as_deref() {
+                Some(query) => sdk_reference::inspect_symbol(&request.project_root, query),
+                None => Err(anyhow::anyhow!("Missing SDK symbol query")),
+            }
+        } else if request.mode.as_deref() == Some("format-diagnostics") {
+            match request.diagnostics.as_deref() {
+                Some(raw) => Ok(json!({
+                    "formatted": diagnostics::format_typecheck_diagnostics(&request.project_root, raw)
+                })),
+                None => Err(anyhow::anyhow!("Missing diagnostics payload")),
+            }
+        } else {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(build_scene(&request))
+        };
+        match result {
             Ok(manifest) => {
                 let body = serde_json::to_vec(&json!({"status": "ok", "manifest": manifest}))?;
                 fs::write(&resp_path, body)?;
@@ -1017,6 +1044,8 @@ mod tests {
             mode: None,
             project_root: project.clone(),
             directory: out_ok.clone(),
+            symbol: None,
+            diagnostics: None,
             core_dist_dir: Some(core_dist.clone()),
             host_entries: None,
             scene_entries: None,
@@ -1044,6 +1073,8 @@ mod tests {
             mode: None,
             project_root: project,
             directory: dir.path().join("out-compat"),
+            symbol: None,
+            diagnostics: None,
             core_dist_dir: Some(core_dist),
             host_entries: None,
             scene_entries: None,
@@ -1104,6 +1135,8 @@ export default function() {
             mode: None,
             project_root: project,
             directory: out.clone(),
+            symbol: None,
+            diagnostics: None,
             core_dist_dir: Some(core_dist),
             host_entries: None,
             scene_entries: None,
@@ -1149,6 +1182,8 @@ export default function() {
             mode: None,
             project_root: project,
             directory: out.clone(),
+            symbol: None,
+            diagnostics: None,
             core_dist_dir: None,
             host_entries: Some(BTreeMap::from([
                 ("frame".into(), "../../prebuilt/standard/frame.js".into()),
@@ -1216,6 +1251,8 @@ export default function() {
             mode: Some("platform".into()),
             project_root: project,
             directory: out.clone(),
+            symbol: None,
+            diagnostics: None,
             core_dist_dir: None,
             host_entries: None,
             scene_entries: None,

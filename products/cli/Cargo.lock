@@ -1285,6 +1285,8 @@ name = "mh-project-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cap-std",
+ "flate2",
  "fs2",
  "icu_collator",
  "icu_locale_core",
@@ -1296,9 +1298,12 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tar",
  "tempfile",
+ "ureq",
  "uuid",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

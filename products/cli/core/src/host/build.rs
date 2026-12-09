@@ -179,7 +179,7 @@ async fn check_pro_types_guarded(
         "--project".to_owned(),
         project_str.to_owned(),
     ];
-    super::process::run_output(
+    match super::process::run_output(
         executable_str,
         &args,
         project_root,
@@ -189,8 +189,37 @@ async fn check_pro_types_guarded(
         None,
     )
     .await
-    .map(|_| ())
-    .map_err(|error| anyhow::anyhow!("Pro TypeScript validation failed:\n{error:#}"))
+    {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            let full = format!("{error:#}");
+            let raw = full
+                .strip_prefix(executable_str)
+                .and_then(|rest| rest.strip_prefix(" failed ("))
+                .and_then(|rest| rest.split_once("): "))
+                .map(|(_, body)| body)
+                .unwrap_or(&full);
+            let formatted = format_typecheck_diagnostics(runtime, project_root, raw)
+                .unwrap_or_else(|_| raw.to_owned());
+            bail!("Pro TypeScript validation failed:\n{formatted}")
+        }
+    }
+}
+
+fn format_typecheck_diagnostics(runtime: &Path, project: &Path, raw: &str) -> Result<String> {
+    let library = scene_builder_library(runtime)?;
+    let scratch = tempfile::Builder::new().prefix("mh-ts-diag-").tempdir()?;
+    let payload = json!({
+        "version": 1,
+        "mode": "format-diagnostics",
+        "projectRoot": project,
+        "diagnostics": raw,
+    });
+    let result = invoke_scene_builder_dylib(&library, &payload, scratch.path())?;
+    result["formatted"]
+        .as_str()
+        .map(str::to_owned)
+        .context("Missing formatted diagnostics")
 }
 
 async fn run_native_build(
@@ -302,6 +331,18 @@ pub async fn compile_session_scene(
         result["hostStyles"] = json!({});
     }
     Ok(result)
+}
+
+pub fn inspect_sdk_symbol(runtime: &Path, project: &Path, symbol: &str) -> Result<Value> {
+    let library = scene_builder_library(runtime)?;
+    let scratch = tempfile::Builder::new().prefix("mh-sdk-ref-").tempdir()?;
+    let payload = json!({
+        "version": 1,
+        "mode": "sdk-reference",
+        "projectRoot": project,
+        "symbol": symbol,
+    });
+    invoke_scene_builder_dylib(&library, &payload, scratch.path())
 }
 
 #[cfg(feature = "auth")]

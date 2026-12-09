@@ -1,4 +1,2 @@
-export const runtimeFiles = new Map([
-  ['sdk-reference.mjs', 'sdk-reference.mjs'],
-]);
+export const runtimeFiles = new Map();
 export const allowedRuntimeFiles = new Set([...runtimeFiles.values(), 'sdk-candidate.tgz']);

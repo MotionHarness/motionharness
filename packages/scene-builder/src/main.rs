@@ -13,6 +13,8 @@ async fn main() -> Result<()> {
         mode: None,
         project_root: PathBuf::from(&args[0]),
         directory: PathBuf::from(&args[1]),
+        symbol: None,
+        diagnostics: None,
         core_dist_dir: Some(PathBuf::from(&args[2])),
         host_entries: None,
         scene_entries: None,

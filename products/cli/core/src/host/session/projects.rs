@@ -52,8 +52,7 @@ impl Manager {
                     .join("sdk");
                 if sdk.join("package.json").is_file() {
                     let temporary = tempfile::tempdir()?;
-                    super::super::process::run(
-                        "pnpm",
+                    workspace::run_pnpm(
                         &[
                             "--config.ignore-scripts=true".into(),
                             "pack".into(),
@@ -61,7 +60,6 @@ impl Manager {
                             temporary.path().to_string_lossy().into_owned(),
                         ],
                         &sdk,
-                        None,
                         &self.cancel,
                         Duration::from_secs(120),
                     )
@@ -86,8 +84,7 @@ impl Manager {
                     workspace::initialize(&directory, &self.runtime, None)?;
                 }
                 workspace::require_pnpm(&directory, &self.cancel).await?;
-                super::super::process::run(
-                    "pnpm",
+                workspace::run_pnpm(
                     &[
                         "install",
                         "--ignore-workspace",
@@ -96,7 +93,6 @@ impl Manager {
                     ]
                     .map(str::to_owned),
                     &directory,
-                    None,
                     &self.cancel,
                     Duration::from_secs(120),
                 )

@@ -7,7 +7,7 @@ import { assertNativeDependencies, browserExportPackages, filesUnder, installedP
 import { runtimeFiles, allowedRuntimeFiles } from './runtime-files.mjs';
 
 const inside = (root, path) => { const value = relative(root, path); return value !== '' && !value.startsWith('..') && !isAbsolute(value); };
-const forbiddenRuntimePackages = new Set(['@motionharness/builder', 'vite', '@motionharness/studio', '@motionharness/ui']);
+const forbiddenRuntimePackages = new Set(['@motionharness/builder', 'vite', '@motionharness/studio', '@motionharness/ui', 'typescript']);
 
 async function runPool(items, concurrency, worker) {
   const results = new Array(items.length);
@@ -109,9 +109,16 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
     'LICENSE',
   ];
   for (const required of requiredFiles) if (!present.has(required)) throw new Error(`Missing release entry ${required}`);
+  const typecheckerCandidates = [
+    `node_modules/${platform.typecheckerPackage}/lib/${platform.typecheckerBinary}`,
+    `native/ts7/lib/${platform.typecheckerBinary}`,
+  ];
+  if (!typecheckerCandidates.some(candidate => present.has(candidate))) {
+    throw new Error(`Missing required TypeScript 7 typechecker binary (${typecheckerCandidates.join(' or ')})`);
+  }
   const hasBundledMedia = files.some(file => file.path.startsWith('media/'));
   if ((requireMedia || hasBundledMedia) && platform.os !== 'linux') await auditMedia(root, { platform: `${platform.os}-${platform.cpu}` });
-  return { dependencies, files, bytes: files.reduce((sum, file) => sum + file.size, 0), nodeBundled: false, nativeSceneBuilder: true };
+  return { dependencies, files, bytes: files.reduce((sum, file) => sum + file.size, 0), nodeBundled: false, nativeSceneBuilder: true, bundledTypechecker: true };
 }
 
 export async function auditBinary(path, { forbiddenPaths = [], platform = releasePlatform() } = {}) {

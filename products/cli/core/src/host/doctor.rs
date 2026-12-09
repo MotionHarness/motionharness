@@ -21,20 +21,33 @@ pub fn package_root(from: &Path, name: &str) -> Result<PathBuf> {
 }
 fn toolchain(root: &Path) -> Result<Value> {
     let manifest = super::build::prebuilt_manifest(root)?;
-    let builder_lib = super::build::scene_builder_library(root)?;
+    let scene_builder = super::build::scene_builder_library(root)?;
     let builder_version = super::build::builder_version(root)?;
     let typechecker = super::build::typechecker_binary(root);
     Ok(json!({
         "builder": "rust-rolldown",
         "builderVersion": builder_version,
-        "sceneBuilderLibrary": builder_lib,
+        "sceneBuilder": scene_builder,
         "typechecker": typechecker,
         "prebuiltShellsDigest": manifest["digest"],
         "validation": "native-scene-builder-and-prebuilt-shells",
         "buildValidated": false,
     }))
 }
-async fn project_sdk(project: &Path) -> Result<Value> {
+fn resolve_sdk_package(project: &Path) -> Result<PathBuf> {
+    for ancestor in project.ancestors() {
+        let candidate = ancestor.join("node_modules/@motionharness/sdk");
+        if candidate.join("package.json").is_file() {
+            let directory = std::fs::canonicalize(&candidate)?;
+            if files::json(&directory.join("package.json"))?["name"] == "@motionharness/sdk" {
+                return Ok(directory);
+            }
+        }
+    }
+    bail!("Cannot resolve the project's @motionharness/sdk; run pnpm install --ignore-workspace --ignore-scripts in the project and retry mh doctor --project <directory>")
+}
+
+fn project_sdk(project: &Path) -> Result<Value> {
     let project = std::fs::canonicalize(project)?;
     let config_path = if project.join("mh.json").exists() { project.join("mh.json") } else { project.join("vmg.json") };
     if config_path.exists() {
@@ -44,25 +57,21 @@ async fn project_sdk(project: &Path) -> Result<Value> {
             return Ok(json!({"directory":project,"projectType":"standard","entry":config["entry"],"dependencies":{"required":super::workspace::needs_dependencies(&snapshot)?,"prepared":super::workspace::verify_dependencies(&project,&snapshot).is_ok()},"buildValidated":false}));
         }
     }
-    let cancel = CancellationToken::new();
-    let script = r#"
-import {realpathSync,readFileSync} from 'node:fs';
-import {dirname,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-const runtimeEntry=realpathSync(fileURLToPath(import.meta.resolve('@motionharness/sdk')));
-let directory=dirname(runtimeEntry);
-while(true){
-  let manifest;try{manifest=JSON.parse(readFileSync(join(directory,'package.json'),'utf8'));}catch{}
-  if(manifest?.name==='@motionharness/sdk'){process.stdout.write(JSON.stringify({directory,runtimeEntry}));break;}
-  const parent=dirname(directory);if(parent===directory)throw new Error('Resolved SDK entry has no package manifest');directory=parent;
-}
-"#;
-    let output = process::run("node", &["--input-type=module".into(),"--eval".into(),script.into()], &project, None, &cancel, Duration::from_secs(10)).await
-        .context("Cannot resolve the project's @motionharness/sdk; run pnpm install --ignore-workspace --ignore-scripts in the project and retry mh doctor --project <directory>")?;
-    let resolved: Value = serde_json::from_slice(&output)?;
-    let directory = PathBuf::from(resolved["directory"].as_str().context("Missing resolved SDK directory")?);
+    let directory = resolve_sdk_package(&project)?;
     let installed = files::json(&directory.join("package.json"))?;
     let exports = installed["exports"].as_object().context("Project SDK has no public exports; install a supported SDK")?;
+    let root_export = exports.get(".").context("Project SDK has no root export; reinstall the SDK")?;
+    let runtime_relative = root_export
+        .as_str()
+        .or_else(|| root_export["import"].as_str())
+        .or_else(|| root_export["default"].as_str())
+        .or_else(|| installed["main"].as_str())
+        .context("Project SDK has no runtime entry; reinstall the SDK")?;
+    let runtime_entry = std::fs::canonicalize(directory.join(runtime_relative))
+        .with_context(|| format!("Project SDK runtime entry missing: {runtime_relative}; reinstall the SDK"))?;
+    if !runtime_entry.starts_with(&directory) || !runtime_entry.is_file() {
+        bail!("Project SDK runtime entry escapes its package or is not a file: {runtime_relative}");
+    }
     let mut declarations = serde_json::Map::new();
     for (name, entry) in exports {
         let types = entry["types"].as_str().with_context(|| format!("Project SDK export {name} has no types entry; reinstall the SDK"))?;
@@ -72,7 +81,7 @@ while(true){
     }
     if !declarations.contains_key(".") { bail!("Project SDK has no root types entry; reinstall the SDK"); }
     let matching = installed["version"] == crate::build_info::cli_version();
-    Ok(json!({"directory":project,"sdk":{"version":installed["version"],"packagePath":directory,"runtimeEntry":resolved["runtimeEntry"],"types":declarations},
+    Ok(json!({"directory":project,"sdk":{"version":installed["version"],"packagePath":directory,"runtimeEntry":runtime_entry,"types":declarations},
         "compatibility":{"status":if matching {"matching-version"} else {"unverified"},"cliVersion":crate::build_info::cli_version(),
             "basis":"Resolved import entry and public type files exist. Matching versions are recommended; different version numbers alone do not establish incompatibility. Build and preview verify runtime behavior.","buildValidated":false}}))
 }
@@ -220,9 +229,6 @@ fn assess(value: &Value, sandbox: &crate::sandbox::Detection) -> Assessment {
     };
     if value["resources"]["error"].is_string() { classify("resources", &value["resources"]); }
     if value["error"].is_string() { classify("toolchain", value); }
-    if value["environment"]["node"].is_string() && value["installOk"] == false && value["project"]["error"].is_null() {
-        install.push(("node".into(), format!("Node {} is older than 22.15", value["environment"]["node"].as_str().unwrap_or("?"))));
-    }
     if value["project"]["error"].is_string() { install.push(("project".into(), error_text(&value["project"]))); }
     if value["browser"]["executable"].is_null() { install.push(("browser".into(), error_text(&value["browser"]))); }
     for entry in value["state"].as_array().into_iter().flatten() {
@@ -285,7 +291,7 @@ fn capabilities(assessment: &Assessment, value: &Value) -> Value {
         let blocked_by = [install, blocked].concat();
         json!({"status":status,"blockedBy":blocked_by})
     };
-    let base = ["resources", "toolchain", "node", "project", "state.cache"];
+    let base = ["resources", "toolchain", "project", "state.cache"];
     let preview = [&base[..], &["state.daemon", "network.loopback", "network.daemon", "browser"]].concat();
     let mut export = capability(&[&preview[..], &["export.mp4"]].concat());
     export["formats"] = value["exportCapabilities"]["formats"].clone();
@@ -312,7 +318,7 @@ fn blocked_features(assessment: &Assessment) -> &'static str {
 fn next_step(status: &str, assessment: &Assessment, sandbox: &crate::sandbox::Detection, value: &Value) -> Value {
     let causes = |list: &[(String, String)]| list.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("; ");
     match status {
-        "install-broken" => json!(format!("MotionHarness is not fully installed here: {}. Fix these, or ask the user when it needs their computer or consent (such as installing Chrome or Node), then rerun mh doctor.", causes(&assessment.install))),
+        "install-broken" => json!(format!("MotionHarness is not fully installed here: {}. Fix these, or ask the user when it needs their computer or consent (such as installing Chrome), then rerun mh doctor.", causes(&assessment.install))),
         "environment-blocked" => {
             let mut fix = if sandbox.harness == Some("codex") {
                 "Rerun the mh command with escalated sandbox permissions and a one-line justification so Codex asks the user to approve; to stop approving each command, the user can add `prefix_rule(pattern=[\"mh\"], decision=\"allow\")` to ~/.codex/rules/default.rules".to_owned()
@@ -346,24 +352,8 @@ pub fn run(project: Option<&Path>) -> Result<()> {
         }
     };
     let result=runtime.block_on(async{
-        let cancel=CancellationToken::new();
-        let node = match process::run("node",&["--version".into()],&resources.root,None,&cancel,Duration::from_secs(10)).await {
-            Ok(bytes) => {
-                let ver = String::from_utf8(bytes)?.trim().trim_start_matches('v').to_owned();
-                crate::telemetry::node_version(&format!("v{ver}"));
-                Some(ver)
-            }
-            Err(_) => None,
-        };
         let host=toolchain(&resources.root)?;
-        let ok = match node.as_deref() {
-            Some(ver) => {
-                let parts=ver.split('.').map(str::parse::<u32>).collect::<std::result::Result<Vec<_>,_>>()?;
-                parts.len()>=2&&(parts[0]>22||parts[0]==22&&parts[1]>=15)
-            }
-            None => true,
-        };
-        let mut result=json!({"ok":ok,"resources":resources,"environment":{"node":node},"host":host,"buildValidated":false});
+        let mut result=json!({"ok":true,"resources":resources,"host":host,"buildValidated":false});
         result["exportCapabilities"] = super::encoders::capabilities_local(&resources.root).await;
         let ffmpeg = crate::media_tools::resolve_local("ffmpeg");
         let ffprobe = crate::media_tools::resolve_local("ffprobe");
@@ -375,7 +365,7 @@ pub fn run(project: Option<&Path>) -> Result<()> {
             "error": media_error,
         });
         if let Some(project)=project {
-            match project_sdk(project).await {
+            match project_sdk(project) {
                 Ok(diagnostic)=>result["project"]=diagnostic,
                 Err(error)=>{result["ok"]=json!(false);result["project"]=json!({"directory":project,"error":format!("{error:#}"),"buildValidated":false});}
             }
@@ -392,7 +382,6 @@ pub fn run(project: Option<&Path>) -> Result<()> {
 }
 
 fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::sandbox::Detection, state: Vec<Value>) -> Result<()> {
-    value["installOk"] = value["ok"].clone();
     value["browser"] = runtime.block_on(browser(super::browser::discover(), Duration::from_secs(5)));
     let loopback = loopback();
     if !value["browser"]["executable"].is_null() {
@@ -413,7 +402,6 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
     value["warnings"] = json!(assessment.warnings);
     value["status"] = json!(status);
     value["ok"] = json!(status == "ready");
-    if let Some(object) = value.as_object_mut() { object.remove("installOk"); }
     crate::cli::output(&value)?;
     if status != "ready" {
         return Err(Unready { status }.into());
@@ -424,29 +412,30 @@ fn finish(mut value: Value, runtime: &tokio::runtime::Runtime, sandbox: crate::s
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn resolves_project_symlinks_and_reports_actual_type_entries_without_installing() {
+    #[test]
+    fn resolves_project_symlinks_and_reports_actual_type_entries_without_installing() {
         let temp=tempfile::tempdir().unwrap();let root=temp.path();
         let package=root.join("store/sdk");let modules=root.join("project/node_modules/@motionharness");
         std::fs::create_dir_all(package.join("dist")).unwrap();std::fs::create_dir_all(&modules).unwrap();
         std::fs::write(package.join("package.json"),r#"{"name":"@motionharness/sdk","version":"0.0.1","type":"module","exports":{".":{"types":"./dist/index.d.ts","import":"./dist/index.js"}}}"#).unwrap();
         std::fs::write(package.join("dist/index.js"),"export {};").unwrap();std::fs::write(package.join("dist/index.d.ts"),"export {};").unwrap();
         std::os::unix::fs::symlink(&package,modules.join("sdk")).unwrap();
-        let found=project_sdk(&root.join("project")).await.unwrap();
+        let found=project_sdk(&root.join("project")).unwrap();
         assert_eq!(found["sdk"]["packagePath"],json!(std::fs::canonicalize(&package).unwrap()));
         assert_eq!(found["sdk"]["version"],"0.0.1");assert_eq!(found["compatibility"]["status"],"unverified");
+        assert!(found["sdk"]["runtimeEntry"].as_str().unwrap().ends_with("/dist/index.js"));
         assert!(found["sdk"]["types"]["."].as_str().unwrap().ends_with("/dist/index.d.ts"));
         std::fs::remove_file(package.join("dist/index.d.ts")).unwrap();
-        assert!(project_sdk(&root.join("project")).await.unwrap_err().to_string().contains("declaration missing"));
+        assert!(project_sdk(&root.join("project")).unwrap_err().to_string().contains("declaration missing"));
         std::fs::remove_file(modules.join("sdk")).unwrap();
-        assert!(project_sdk(&root.join("project")).await.unwrap_err().to_string().contains("Cannot resolve"));
+        assert!(project_sdk(&root.join("project")).unwrap_err().to_string().contains("Cannot resolve"));
         assert!(!root.join("project/pnpm-lock.yaml").exists());
     }
-    #[tokio::test]
-    async fn incomplete_config_reports_the_file_error_without_suggesting_a_pro_sdk() {
+    #[test]
+    fn incomplete_config_reports_the_file_error_without_suggesting_a_pro_sdk() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("mh.json"), "{\"unfinished\":").unwrap();
-        let error = project_sdk(temp.path()).await.unwrap_err().to_string();
+        let error = project_sdk(temp.path()).unwrap_err().to_string();
         assert!(error.contains("Invalid JSON"), "{error}");
         assert!(error.contains("mh.json"), "{error}");
         assert!(!error.contains("SDK"), "{error}");
@@ -472,7 +461,7 @@ mod tests {
     }
 
     fn healthy() -> Value {
-        json!({"installOk":true,"environment":{"node":"24.0.0"},"browser":{"executable":"/chrome","launch":{"ok":true}},
+        json!({"browser":{"executable":"/chrome","launch":{"ok":true}},
             "exportCapabilities":{"mp4":true,"formats":["png","mp4"]},
             "state":[{"purpose":"daemon","source":"default","writable":true}],
             "network":{"loopback":{"ok":true},"daemon":{"running":false},"online":{"ok":true,"host":"api.example.com"}}})
