@@ -9,7 +9,9 @@ import { useStudioI18n } from '../lib/i18n.js';
 import { isTelemetryPreview, type StudioTelemetryController } from './telemetry-controller.js';
 import { useProjectMenuItem } from '../components/workspace/project-menu.js';
 
-export const telemetryDisclosure = '允许后，MotionHarness 将用随机生成的安装 ID 关联固定控件的点击、编辑区域外的非文本按键、环境版本、性能和错误分类。作品内容、文件路径和输入文字不在采集范围内。';
+export const telemetryPrivacy = '使用统计不会记录您的账号信息、作品内容、素材原件、文件路径或输入的文字。';
+export const telemetryPurpose = '感谢您使用 MotionHarness！如果您愿意分享使用统计，这些数据会对项目改进很有帮助。我们会用它们了解哪些功能最常用、哪些操作可以更流畅，以及哪些问题需要优先修复。';
+export const telemetryDisclosure = '统计包括功能和命令的使用情况、文本编辑区以外的快捷键、软件和系统版本、运行耗时和错误类型。我们用随机生成的安装 ID 关联同一次安装的记录。';
 const scope = '此设置由本机 CLI、Standard 和 Pro Studio 共用。关闭会停止采集和发送，并清除未发送事件，保留安装 ID。';
 export function TelemetryControls({ controller }: { controller: StudioTelemetryController }) {
   return isTelemetryPreview() ? null : <LocalTelemetryControls controller={controller}/>;
@@ -42,7 +44,9 @@ function LocalTelemetryControls({ controller }: { controller: StudioTelemetryCon
     </Button>}
     <Dialog open={open} onOpenChange={setOpen}><CornerFrame asChild tone="neutral" surface><DialogContent className="studio-telemetry-dialog" data-telemetry-region="telemetry" showCloseButton={false}
       onCloseAutoFocus={event => { if (opener.current) { event.preventDefault(); opener.current.focus(); } }}>
-      <DialogHeading icon={<Activity size={18}/>} title={text('使用统计与诊断')} description={text(telemetryDisclosure)}/>
+      <DialogHeading icon={<Activity size={18}/>} title={text('使用统计与诊断')} description={text(telemetryPurpose)}/>
+      <p><strong>{text(telemetryPrivacy)}</strong></p>
+      <p>{text(telemetryDisclosure)}</p>
       <p className="studio-telemetry-scope">{text(scope)}</p>
       <p id={statusId} className="studio-telemetry-status" role="status" aria-live="polite">{text(status)}</p>
       {state.kind === 'ready' && <label className="studio-telemetry-switch">

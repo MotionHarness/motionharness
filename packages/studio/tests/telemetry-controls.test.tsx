@@ -84,6 +84,12 @@ it.each([true, false])('persists the first tutorial choice (%s) and continues to
   fireEvent.click(control('studio.quick-start.begin'));
   const notice = await screen.findByRole('dialog', { name: '使用统计与诊断' });
   expect(notice).toBe(welcome);
+  const purpose = within(notice).getByText(/^感谢您使用 MotionHarness！/);
+  const privacy = within(notice).getByText(/^使用统计不会记录您的账号信息/);
+  const details = within(notice).getByText(/^统计包括功能和命令的使用情况/);
+  expect(privacy.tagName).toBe('STRONG');
+  expect(purpose.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(privacy.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const allow = within(notice).getByRole('radio', { name: '允许统计' }) as HTMLInputElement;
   const decline = within(notice).getByRole('radio', { name: '关闭统计' }) as HTMLInputElement;
   const continueTutorial = within(notice).getByRole('button', { name: '继续教程' });
@@ -175,8 +181,10 @@ it('explains the unconfigured build in settings', async () => {
 it('localizes the disclosure and settings without exposing implementation details', async () => {
   telemetryHost(); await mount({ locale: 'en' }); await openTelemetry('en');
   const dialog = within(screen.getByRole('dialog', { name: 'Usage statistics and diagnostics' }));
+  expect(dialog.getByText(/^Thank you for using MotionHarness!/)).toBeTruthy();
+  expect(dialog.getByText(/do not include your account information, project contents, original media/).tagName).toBe('STRONG');
   expect(dialog.getByText(/randomly generated installation ID/)).toBeTruthy();
-  expect(dialog.getByText(/non-text key presses outside editors/)).toBeTruthy();
+  expect(dialog.getByText(/keyboard shortcuts outside text editors/)).toBeTruthy();
   expect(dialog.getByRole('switch', { name: 'Send usage statistics and diagnostics' })).toBeTruthy();
   expect(screen.getByRole('dialog').textContent).not.toMatch(/epoch|policy\.lock|upload\.lock/);
 });

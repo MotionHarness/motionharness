@@ -3,8 +3,10 @@ import { errorMessages } from './errors.js';
 export default {
   "反馈问题": "Report an issue",
   "使用统计与诊断": "Usage statistics and diagnostics",
-  "允许后，MotionHarness 将用随机生成的安装 ID 关联固定控件的点击、编辑区域外的非文本按键、环境版本、性能和错误分类。作品内容、文件路径和输入文字不在采集范围内。": "When allowed, MotionHarness uses a randomly generated installation ID to link clicks on predefined controls, non-text key presses outside editors, environment versions, performance and error categories. Project contents, file paths and typed text are excluded.",
-  "你可以随时在 Studio 设置中更改此选择。此设置也适用于本机 CLI。": "You can change this choice anytime in Studio settings. It also applies to the local CLI.",
+  "使用统计不会记录您的账号信息、作品内容、素材原件、文件路径或输入的文字。": "Usage statistics do not include your account information, project contents, original media, file paths, or anything you type.",
+  "感谢您使用 MotionHarness！如果您愿意分享使用统计，这些数据会对项目改进很有帮助。我们会用它们了解哪些功能最常用、哪些操作可以更流畅，以及哪些问题需要优先修复。": "Thank you for using MotionHarness! If you choose to share usage statistics, they make a real difference to our work. They help us see which features people use most, where things could run faster, and which issues to fix first.",
+  "统计包括功能和命令的使用情况、文本编辑区以外的快捷键、软件和系统版本、运行耗时和错误类型。我们用随机生成的安装 ID 关联同一次安装的记录。": "Statistics cover feature and command usage, keyboard shortcuts outside text editors, software and system versions, timings, and error categories. We use a randomly generated installation ID to link records from the same installation.",
+  "您可以随时在 Studio 设置里更改选择。本机 CLI 共用此设置。": "You can change your choice at any time in Studio settings. The CLI on this device uses the same setting.",
   "使用统计偏好": "Usage statistics preference",
   "关闭统计": "Keep statistics off",
   "允许统计": "Allow statistics",

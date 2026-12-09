@@ -130,7 +130,9 @@
  .studio-quick-start-welcome[data-telemetry-choice] [data-slot="dialog-title"]{color:inherit;font-size:clamp(18px,3vw,23px);letter-spacing:0}
  .studio-welcome-telemetry{font:400 14px/1.65 var(--studio-sans);color:#ddd7cc}
  .studio-welcome-telemetry p{margin:0;color:inherit;font:inherit}
- .studio-welcome-telemetry p+p{margin-top:8px;color:var(--studio-dim)}
+ .studio-welcome-telemetry p+p{margin-top:8px}
+ .studio-welcome-telemetry .studio-welcome-telemetry-privacy{padding-inline-start:10px;border-inline-start:2px solid var(--studio-orange-hot);color:#f3efe6}
+ .studio-welcome-telemetry .studio-welcome-telemetry-scope{color:var(--studio-ink-2);font-size:12px}
  .studio-welcome-telemetry-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0;margin:18px 0 0;padding:0;border:0}
  .studio-welcome-telemetry-options label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:7px 9px;border:1px solid var(--studio-line);border-radius:2px;background:#211e1b;cursor:pointer}
  .studio-welcome-telemetry-options label:has(:checked){border-color:var(--studio-orange-hot);color:#f3efe6}
@@ -225,6 +227,7 @@
  [data-slot=dialog-content].studio-telemetry-dialog{width:min(520px,calc(100vw - 24px));max-width:none;padding:24px;gap:12px}
  .studio-telemetry-dialog [data-slot=dialog-description],.studio-telemetry-dialog p{margin:0;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
  .studio-telemetry-dialog [data-slot=dialog-description]{color:var(--studio-muted)}
+ .studio-telemetry-dialog p strong{color:var(--studio-ink)}
  .studio-telemetry-dialog .studio-telemetry-scope{color:var(--studio-muted);font-size:11px}
  .studio-telemetry-dialog .studio-telemetry-status{color:var(--studio-glass-caption,var(--studio-ink));font-size:11px;padding-top:12px;border-top:1px solid var(--studio-line)}
  .studio-telemetry-switch{display:flex;align-items:center;gap:12px;font-size:12px;cursor:pointer}

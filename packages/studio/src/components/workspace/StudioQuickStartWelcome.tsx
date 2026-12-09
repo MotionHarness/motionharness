@@ -4,7 +4,7 @@ import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@motionharness/ui/dialog';
 import {useStudioI18n} from '../../lib/i18n.js';
-import {telemetryDisclosure} from '../../studio/TelemetryControls.js';
+import {telemetryDisclosure,telemetryPrivacy,telemetryPurpose} from '../../studio/TelemetryControls.js';
 import type {StudioTelemetryController} from '../../studio/telemetry-controller.js';
 import {StudioLogo,StudioWordmarkDrawing} from './StudioLogo.js';
 import {WELCOME_DURATION,welcomeMarkFrame,welcomeWordmarkFrame,strokeRevealPath} from './studio-welcome-motion.js';
@@ -159,8 +159,10 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
      {!showTelemetry&&<WelcomeCollage/>}
      <DialogTitle ref={heading} tabIndex={-1}>{text(showTelemetry?'使用统计与诊断':'欢迎使用 MotionHarness')}</DialogTitle>
      {showTelemetry?<div className="studio-welcome-telemetry">
-      <DialogDescription>{text(telemetryDisclosure)}</DialogDescription>
-      <p>{text('你可以随时在 Studio 设置中更改此选择。此设置也适用于本机 CLI。')}</p>
+      <DialogDescription>{text(telemetryPurpose)}</DialogDescription>
+      <p className="studio-welcome-telemetry-privacy"><strong>{text(telemetryPrivacy)}</strong></p>
+      <p>{text(telemetryDisclosure)}</p>
+      <p className="studio-welcome-telemetry-scope">{text('您可以随时在 Studio 设置里更改选择。本机 CLI 共用此设置。')}</p>
       <fieldset className="studio-welcome-telemetry-options" disabled={disabled}>
        <legend className="sr-only">{text('使用统计偏好')}</legend>
        <label><input type="radio" name={telemetryChoice} checked={!allowTelemetry} onChange={()=>setAllowTelemetry(false)}/>{text('关闭统计')}</label>
