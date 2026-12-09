@@ -1,0 +1,29 @@
+[package]
+name = "mh-frame-runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors = ["MotionHarness contributors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/MotionHarness/motionharness"
+description = "Shared MotionHarness Chromium Headless Shell lifecycle, CDP frame capture, and persistent render sessions"
+
+[dependencies]
+mh-project-store = { path = "../project-store" }
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+chromiumoxide = "=0.9.1"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "macros", "net", "process", "rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+mh-edit-kernel = { path = "../edit-kernel" }
+png = "0.18"

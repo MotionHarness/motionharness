@@ -1,34 +1,38 @@
 use super::process::OwnedProcess;
 use anyhow::{bail, Context, Result};
-use chromiumoxide::cdp::browser_protocol::{
-    browser::{Bounds, GetWindowForTargetParams, SetWindowBoundsParams},
-    emulation::{
-        SetDeviceMetricsOverrideParams,
-        SetFocusEmulationEnabledParams,
-    },
-    system_info::GetInfoParams,
-    target::CreateTargetParams,
-};
+use chromiumoxide::cdp::browser_protocol::system_info::GetInfoParams;
 use chromiumoxide::{Browser, Page};
-use futures::StreamExt;
+use mh_frame_runtime::browser::{BrowserConnection, BrowserProfile, CaptureDiagnostics};
 use serde_json::Value;
 use std::{
     ffi::OsStr,
-    io::Read,
     path::{Path, PathBuf},
-    process::Stdio,
     time::Duration,
 };
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+pub use mh_frame_runtime::{page_error, viewport};
+
 pub struct Chrome {
-    pub browser: Browser,
+    connection: BrowserConnection,
     process: OwnedProcess,
-    handler: JoinHandle<()>,
-    _profile: tempfile::TempDir,
+    profile: BrowserProfile,
+}
+
+impl std::ops::Deref for Chrome {
+    type Target = BrowserConnection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.connection
+    }
+}
+
+impl std::ops::DerefMut for Chrome {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.connection
+    }
 }
 
 pub fn executable() -> Result<PathBuf> {
@@ -41,27 +45,55 @@ pub struct Discovered {
     pub source: &'static str,
 }
 
-const PATH_BROWSERS: [&str; 7] = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "Google Chrome", "chrome.exe", "chromium.exe"];
+const PATH_BROWSERS: [&str; 7] = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "Google Chrome",
+    "chrome.exe",
+    "chromium.exe",
+];
 const PATH_FALLBACKS: [&str; 3] = ["microsoft-edge", "microsoft-edge-stable", "msedge.exe"];
 
 pub fn discover() -> Result<Discovered> {
     let installed = |names: &[&str]| -> Vec<PathBuf> {
         if cfg!(windows) {
-            ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"].into_iter().filter_map(std::env::var_os).flat_map(|root| names.iter().map(move |name| PathBuf::from(&root).join(name))).collect()
+            ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"]
+                .into_iter()
+                .filter_map(std::env::var_os)
+                .flat_map(|root| names.iter().map(move |name| PathBuf::from(&root).join(name)))
+                .collect()
         } else if cfg!(target_os = "macos") {
             let mut roots = vec![PathBuf::from("/Applications")];
             if let Some(home) = std::env::var_os("HOME") {
                 roots.push(PathBuf::from(home).join("Applications"));
             }
-            roots.into_iter().flat_map(|root| names.iter().map(move |name| root.join(format!("{name}.app/Contents/MacOS/{name}")))).collect()
+            roots
+                .into_iter()
+                .flat_map(|root| {
+                    names
+                        .iter()
+                        .map(move |name| root.join(format!("{name}.app/Contents/MacOS/{name}")))
+                })
+                .collect()
         } else {
             Vec::new()
         }
     };
     let (applications, fallbacks) = if cfg!(windows) {
-        (installed(&["Google/Chrome/Application/chrome.exe", "Chromium/Application/chrome.exe"]), installed(&["Microsoft/Edge/Application/msedge.exe"]))
+        (
+            installed(&[
+                "Google/Chrome/Application/chrome.exe",
+                "Chromium/Application/chrome.exe",
+            ]),
+            installed(&["Microsoft/Edge/Application/msedge.exe"]),
+        )
     } else {
-        (installed(&["Google Chrome", "Chromium"]), installed(&["Microsoft Edge"]))
+        (
+            installed(&["Google Chrome", "Chromium"]),
+            installed(&["Microsoft Edge"]),
+        )
     };
     resolve_executable(
         std::env::var_os("MH_BROWSER_PATH").as_deref(),
@@ -80,9 +112,11 @@ fn resolve_executable(
     let usable = |path: &Path| {
         std::fs::metadata(path).is_ok_and(|metadata| {
             #[cfg(unix)]
-            let executable=metadata.permissions().mode() & 0o111 != 0;
+            let executable = metadata.permissions().mode() & 0o111 != 0;
             #[cfg(windows)]
-            let executable=path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("exe"));
+            let executable = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
             metadata.is_file() && executable
         })
     };
@@ -93,7 +127,12 @@ fn resolve_executable(
             .map(|directory| directory.join(name))
             .find(|path| usable(path))
     };
-    let found = |path: PathBuf, source| Ok(Discovered { path: std::fs::canonicalize(path)?, source });
+    let found = |path: PathBuf, source| {
+        Ok(Discovered {
+            path: std::fs::canonicalize(path)?,
+            source,
+        })
+    };
     if let Some(value) = override_path {
         let path = PathBuf::from(value);
         let resolved = if value.is_empty() {
@@ -112,7 +151,10 @@ fn resolve_executable(
             })
             .and_then(|path| found(path, "MH_BROWSER_PATH"));
     }
-    for (names, installed) in [(&PATH_BROWSERS[..], applications), (&PATH_FALLBACKS[..], fallbacks)] {
+    for (names, installed) in [
+        (&PATH_BROWSERS[..], applications),
+        (&PATH_FALLBACKS[..], fallbacks),
+    ] {
         if let Some(path) = names.iter().find_map(|name| on_path(OsStr::new(name))) {
             return found(path, "PATH");
         }
@@ -123,24 +165,24 @@ fn resolve_executable(
     bail!("Chrome/Chromium was not found. Install Google Chrome (or Chromium, or Microsoft Edge as a fallback) on PATH or in its standard location, or set MH_BROWSER_PATH to its executable.")
 }
 
-#[cfg(unix)]
-fn chrome_temporary_directory(inherited: &Path) -> Option<&'static Path> {
-    const SOCKET_SUFFIX: &str = "/org.chromium.Chromium.XXXXXX/SingletonSocket";
-    let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    (inherited.as_os_str().len() + SOCKET_SUFFIX.len() >= address.sun_path.len())
-        .then_some(Path::new("/tmp"))
-}
-
 fn extra_arguments() -> Result<Vec<String>> {
     parse_extra_arguments(std::env::var_os("MH_BROWSER_ARGS"))
 }
 
 fn parse_extra_arguments(value: Option<std::ffi::OsString>) -> Result<Vec<String>> {
-    let Some(value) = value else { return Ok(Vec::new()) };
-    let value = value.into_string().map_err(|_| anyhow::anyhow!("MH_BROWSER_ARGS must be valid Unicode"))?;
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let value = value
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("MH_BROWSER_ARGS must be valid Unicode"))?;
     let arguments: Vec<String> = value.split_whitespace().map(str::to_owned).collect();
-    if let Some(argument) = arguments.iter().find(|argument| !argument.starts_with("--")
-        || ["--headless", "--remote-debugging", "--user-data-dir"].iter().any(|owned| argument.starts_with(owned))) {
+    if let Some(argument) = arguments.iter().find(|argument| {
+        !argument.starts_with("--")
+            || ["--headless", "--remote-debugging", "--user-data-dir"]
+                .iter()
+                .any(|owned| argument.starts_with(owned))
+    }) {
         bail!("MH_BROWSER_ARGS accepts Chromium switches other than --headless, --remote-debugging-* and --user-data-dir: {argument}");
     }
     Ok(arguments)
@@ -148,20 +190,34 @@ fn parse_extra_arguments(value: Option<std::ffi::OsString>) -> Result<Vec<String
 
 pub async fn gpu_report(browser: &Browser, timeout: Duration) -> Result<Value> {
     let info = tokio::time::timeout(timeout, browser.execute(GetInfoParams::default()))
-        .await.context("Browser GPU report timed out")??;
+        .await
+        .context("Browser GPU report timed out")??;
     let gpu = &info.result.gpu;
     let features = gpu.feature_status.clone().unwrap_or(Value::Null);
-    let device = gpu.devices.first().map(|device| [device.vendor_string.as_str(), device.device_string.as_str()]
-        .into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join(" ")).filter(|name| !name.is_empty());
+    let device = gpu
+        .devices
+        .first()
+        .map(|device| {
+            [device.vendor_string.as_str(), device.device_string.as_str()]
+                .into_iter()
+                .filter(|text| !text.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|name| !name.is_empty());
     Ok(serde_json::json!({
-        "compositing": features["gpu_compositing"], "rasterization": features["rasterization"],
-        "webgl": features["webgl"], "device": device,
+        "compositing": features["gpu_compositing"],
+        "rasterization": features["rasterization"],
+        "webgl": features["webgl"],
+        "device": device,
         "driver": gpu.devices.first().map(|device| device.driver_version.clone()).filter(|version| !version.is_empty()),
     }))
 }
 
 pub fn hardware_compositing(report: &Value) -> Option<bool> {
-    report["compositing"].as_str().map(|status| status.starts_with("enabled"))
+    report["compositing"]
+        .as_str()
+        .map(|status| status.starts_with("enabled"))
 }
 
 impl Chrome {
@@ -169,252 +225,69 @@ impl Chrome {
         Self::launch_with_capture(scratch, cancel, false, false).await
     }
 
-    pub async fn launch_export(scratch: &Path, cancel: &CancellationToken, unlimited_frames: bool) -> Result<Self> {
+    pub async fn launch_export(
+        scratch: &Path,
+        cancel: &CancellationToken,
+        unlimited_frames: bool,
+    ) -> Result<Self> {
         Self::launch_with_capture(scratch, cancel, true, unlimited_frames).await
     }
 
-    async fn launch_with_capture(scratch: &Path, cancel: &CancellationToken, capture: bool, unlimited_frames: bool) -> Result<Self> {
+    async fn launch_with_capture(
+        scratch: &Path,
+        cancel: &CancellationToken,
+        capture: bool,
+        unlimited_frames: bool,
+    ) -> Result<Self> {
         if cancel.is_cancelled() {
             bail!("Browser launch cancelled");
         }
         let extra = extra_arguments()?;
-        let profile = tempfile::Builder::new()
-            .prefix("chrome-")
-            .tempdir_in(scratch)?;
-        let log = std::fs::File::create(profile.path().join("chrome.log"))?;
+        let profile = BrowserProfile::new(scratch)?;
         let mut command = super::process_guard::command(executable()?)?;
-        command
-            .args([
-                "--headless=new",
-                "--disable-infobars",
-                "--remote-debugging-port=0",
-                "--remote-debugging-address=127.0.0.1",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-background-networking",
-                "--disable-extensions",
-                "--disable-background-timer-throttling",
-                "--disable-backgrounding-occluded-windows",
-                "--disable-renderer-backgrounding",
-                "--disable-hang-monitor",
-                "--force-color-profile=srgb",
-                "--enable-unsafe-swiftshader",
-                "--no-startup-window",
-                "--hide-scrollbars",
-                "--mute-audio",
-            ])
-            .arg(format!("--user-data-dir={}", profile.path().display()))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log);
-        #[cfg(unix)]
-        if let Some(temporary) = chrome_temporary_directory(&std::env::temp_dir()) {
-            command.env("TMPDIR", temporary);
-        }
-        if capture {
-            command.args([
-                "--force-gpu-mem-available-mb=2048",
-                "--run-all-compositor-stages-before-draw",
-                "--disable-checker-imaging",
-            ]);
-            if unlimited_frames {
-                command.arg("--disable-frame-rate-limit");
-            }
-        }
-        command.args(&extra);
+        profile.configure(&mut command, capture, unlimited_frames, &extra)?;
         let mut process = OwnedProcess::spawn(command)?;
-        let endpoint = tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                if cancel.is_cancelled() {
-                    bail!("Browser launch cancelled");
-                }
-                if let Some(status) = process.try_wait()? {
-                    let log = std::fs::read_to_string(profile.path().join("chrome.log"))
-                        .unwrap_or_default();
-                    bail!("Chrome exited during startup ({status}): {log}");
-                }
-                if let Ok(port_file) =
-                    tokio::fs::read_to_string(profile.path().join("DevToolsActivePort")).await
-                {
-                    let mut lines = port_file.lines();
-                    if let (Some(port), Some(path)) = (lines.next(), lines.next()) {
-                        let port: u16 = port.parse().context("Invalid Chrome debugging port")?;
-                        if !path.starts_with("/devtools/browser/") {
-                            bail!("Invalid Chrome debugging endpoint");
-                        }
-                        return Ok(format!("ws://127.0.0.1:{port}{path}"));
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .context("Chrome startup timed out")
-        .and_then(|result| result);
-        let connected = match endpoint {
-            Ok(endpoint) => tokio::select! {
-                result = Browser::connect(endpoint) => result.map_err(anyhow::Error::from),
-                _ = cancel.cancelled() => Err(anyhow::anyhow!("Browser launch cancelled")),
-            },
-            Err(error) => Err(error),
-        };
-        let (browser, mut events) = match connected {
-            Ok(result) => result,
+        let connection = match profile.connect(cancel, || process.try_wait()).await {
+            Ok(connection) => connection,
             Err(error) => {
                 process.stop().await?;
                 return Err(error);
             }
         };
-        let handler = tokio::spawn(async move {
-            while let Some(event) = events.next().await {
-                if let Err(error) = event {
-                    eprintln!("Chrome handler: {error}");
-                    break;
-                }
-            }
-        });
         if crate::telemetry::endpoint().is_some() {
             if let Ok(Ok(version)) =
-                tokio::time::timeout(Duration::from_millis(200), browser.version()).await
+                tokio::time::timeout(Duration::from_millis(200), connection.browser.version()).await
             {
                 crate::telemetry::browser_version(&version.product);
             }
         }
         Ok(Self {
-            browser,
+            connection,
             process,
-            handler,
-            _profile: profile,
+            profile,
         })
     }
 
+    #[cfg(test)]
     pub fn pid(&self) -> Option<u32> {
         self.process.id()
     }
 
     pub fn connected(&self) -> bool {
-        !self.handler.is_finished()
+        self.connection.connected()
     }
 
     pub async fn new_render_window(&self) -> Result<Page> {
-        let mut target = CreateTargetParams::new("about:blank");
-        target.new_window = Some(true);
-        if cfg!(target_os = "macos") {
-            target.background = Some(true);
-        }
-        Ok(self.browser.new_page(target).await?)
+        mh_frame_runtime::new_render_window(&self.connection.browser).await
     }
 
     pub fn capture_diagnostics(&self) -> Result<CaptureDiagnostics> {
-        Ok(CaptureDiagnostics {
-            log: std::fs::File::open(self._profile.path().join("chrome.log"))?,
-            tail: Vec::new(),
-            missing_tiles: false,
-        })
+        self.profile.capture_diagnostics()
     }
 
     pub async fn close(mut self) -> Result<()> {
-        let _ = tokio::time::timeout(Duration::from_secs(2), self.browser.close()).await;
+        self.connection.close().await;
         self.process.stop().await?;
-        self.handler.abort();
-        Ok(())
-    }
-}
-
-pub struct CaptureDiagnostics {
-    log: std::fs::File,
-    tail: Vec<u8>,
-    missing_tiles: bool,
-}
-
-impl CaptureDiagnostics {
-    pub fn check(&mut self) -> Result<()> {
-        let mut chunk = [0; 8192];
-        loop {
-            let count = self.log.read(&mut chunk)?;
-            if count == 0 { break; }
-            self.tail.extend_from_slice(&chunk[..count]);
-            self.missing_tiles |= String::from_utf8_lossy(&self.tail).lines().any(|line|
-                line.contains("tile_manager.cc") && line.contains("tile memory limits exceeded"));
-            let keep = self.tail.len().saturating_sub(512);
-            self.tail.drain(..keep);
-        }
-        if self.missing_tiles {
-            bail!("Chrome could not draw a complete frame: raster tile memory limit exceeded. Export stopped to avoid saving incomplete frames; retry at a lower resolution.");
-        }
-        Ok(())
-    }
-}
-
-impl Drop for Chrome {
-    fn drop(&mut self) {
-        self.handler.abort();
-    }
-}
-
-#[cfg(test)]
-mod capture_tests {
-    use super::*;
-    use std::io::Write;
-
-    #[cfg(unix)]
-    #[test]
-    fn deep_temporary_directories_keep_the_chrome_singleton_socket_bindable() {
-        assert_eq!(chrome_temporary_directory(Path::new("/tmp")), None);
-        assert_eq!(chrome_temporary_directory(Path::new("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/")), None);
-        let deep = Path::new("/home/runner/work/motionharness/motionharness/.tmp/contribution-checks/tmp");
-        assert_eq!(chrome_temporary_directory(deep), Some(Path::new("/tmp")));
-    }
-
-    #[test]
-    fn refuses_incomplete_raster_even_when_the_warning_arrives_in_parts() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let path = root.path().join("chrome.log");
-        let mut writer = std::fs::File::create(&path)?;
-        let mut diagnostics = CaptureDiagnostics {
-            log: std::fs::File::open(&path)?, tail: Vec::new(), missing_tiles: false,
-        };
-        writeln!(writer, "Unrelated Chrome diagnostic")?;
-        diagnostics.check()?;
-        writer.write_all(b"[123:456:ERROR:cc/tiles/tile_manager.cc:1046] WARNING: tile memory limits")?;
-        diagnostics.check()?;
-        writer.write_all(b" exceeded, some content may not draw\n")?;
-        assert!(diagnostics.check().unwrap_err().to_string().contains("incomplete frames"));
-        assert!(diagnostics.check().is_err(), "A later frame must not erase the capture failure");
-        Ok(())
-    }
-
-    #[test]
-    fn extra_browser_arguments_exclude_host_owned_switches() -> Result<()> {
-        assert!(parse_extra_arguments(None)?.is_empty());
-        assert_eq!(parse_extra_arguments(Some(" --use-angle=d3d11 \t--disable-gpu ".into()))?, ["--use-angle=d3d11", "--disable-gpu"]);
-        for owned in ["--headless=old", "--remote-debugging-port=9222", "--user-data-dir=/tmp/x", "about:blank"] {
-            assert!(parse_extra_arguments(Some(owned.into())).unwrap_err().to_string().contains("MH_BROWSER_ARGS"), "{owned}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn hardware_compositing_reads_chromium_feature_status() {
-        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"enabled"})), Some(true));
-        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"enabled_on"})), Some(true));
-        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":"disabled_software"})), Some(false));
-        assert_eq!(hardware_compositing(&serde_json::json!({"compositing":null})), None);
-    }
-
-    #[test]
-    fn capture_diagnostics_keep_bounded_state_and_ignore_unrelated_output() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let path = root.path().join("chrome.log");
-        let mut writer = std::fs::File::create(&path)?;
-        let mut diagnostics = CaptureDiagnostics {
-            log: std::fs::File::open(&path)?, tail: Vec::new(), missing_tiles: false,
-        };
-        writer.write_all(&vec![b'x'; 50_000])?;
-        writeln!(writer, "\nOther message: tile memory limits exceeded")?;
-        diagnostics.check()?;
-        assert!(diagnostics.tail.len() <= 512);
-        diagnostics.check()?;
         Ok(())
     }
 }
@@ -429,39 +302,6 @@ pub async fn evaluate(
         result = tokio::time::timeout(timeout, page.evaluate(expression)) => Ok(result.context("Browser operation timed out")?.map_err(page_error)?.into_value()?),
         _ = cancel.cancelled() => bail!("Browser operation cancelled"),
     }
-}
-
-pub fn page_error(error: chromiumoxide::error::CdpError) -> anyhow::Error {
-    let chromiumoxide::error::CdpError::JavascriptException(details) = error else { return error.into() };
-    let description = details.exception.as_ref().and_then(|exception| exception.description.clone())
-        .filter(|text| !text.trim().is_empty()).unwrap_or_else(|| details.text.clone());
-    anyhow::anyhow!("{}", description.split("\n    at ").next().unwrap_or_default().trim())
-}
-
-const MIN_WINDOW: i64 = 200;
-
-pub async fn viewport(page: &Page, width: i64, height: i64) -> Result<()> {
-    page.execute(chromiumoxide::cdp::browser_protocol::emulation::ClearDeviceMetricsOverrideParams::default()).await.context("Cannot reset browser viewport metrics")?;
-    let insets: [i64; 2] = page.evaluate("[Math.max(0, outerWidth-innerWidth), Math.max(0, outerHeight-innerHeight)]")
-        .await.context("Cannot measure browser window insets")?.into_value()?;
-    let window = page
-        .execute(GetWindowForTargetParams::default())
-        .await.context("Cannot identify browser window")?
-        .result
-        .window_id;
-    page.execute(SetWindowBoundsParams::new(
-        window,
-        Bounds::builder().width((width + insets[0]).max(MIN_WINDOW)).height((height + insets[1]).max(MIN_WINDOW)).build(),
-    ))
-    .await.context("Cannot resize browser window")?;
-    let mut metrics = SetDeviceMetricsOverrideParams::new(width, height, 1.0, false);
-    metrics.screen_width = Some(width);
-    metrics.screen_height = Some(height);
-    metrics.dont_set_visible_size = Some(false);
-    page.execute(metrics).await.context("Cannot apply browser viewport metrics")?;
-    page.execute(SetFocusEmulationEnabledParams::new(true))
-        .await.context("Cannot activate browser viewport focus")?;
-    Ok(())
 }
 
 pub async fn wait_for(
@@ -479,7 +319,56 @@ pub async fn wait_for(
         if evaluate(page, format!("Boolean({predicate})"), cancel, remaining).await? == true {
             return Ok(());
         }
-        tokio::select! { _ = cancel.cancelled() => bail!("Browser operation cancelled"), _ = tokio::time::sleep(Duration::from_millis(20)) => {} }
+        tokio::select! {
+            _ = cancel.cancelled() => bail!("Browser operation cancelled"),
+            _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn extra_browser_arguments_exclude_host_owned_switches() -> Result<()> {
+        assert!(parse_extra_arguments(None)?.is_empty());
+        assert_eq!(
+            parse_extra_arguments(Some(" --use-angle=d3d11 \t--disable-gpu ".into()))?,
+            ["--use-angle=d3d11", "--disable-gpu"]
+        );
+        for owned in [
+            "--headless=old",
+            "--remote-debugging-port=9222",
+            "--user-data-dir=/tmp/x",
+            "about:blank",
+        ] {
+            assert!(parse_extra_arguments(Some(owned.into()))
+                .unwrap_err()
+                .to_string()
+                .contains("MH_BROWSER_ARGS"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hardware_compositing_reads_chromium_feature_status() {
+        assert_eq!(
+            hardware_compositing(&serde_json::json!({"compositing":"enabled"})),
+            Some(true)
+        );
+        assert_eq!(
+            hardware_compositing(&serde_json::json!({"compositing":"enabled_on"})),
+            Some(true)
+        );
+        assert_eq!(
+            hardware_compositing(&serde_json::json!({"compositing":"disabled_software"})),
+            Some(false)
+        );
+        assert_eq!(
+            hardware_compositing(&serde_json::json!({"compositing":null})),
+            None
+        );
     }
 }
 
@@ -521,7 +410,10 @@ mod tests {
             custom.canonicalize()?
         );
         let named = resolve_executable(Some(OsStr::new("custom chrome")), search, &[], &[])?;
-        assert_eq!((named.path, named.source), (custom.canonicalize()?, "MH_BROWSER_PATH"));
+        assert_eq!(
+            (named.path, named.source),
+            (custom.canonicalize()?, "MH_BROWSER_PATH")
+        );
         for invalid in [
             OsStr::new(""),
             OsStr::new("not-installed"),
@@ -543,9 +435,16 @@ mod tests {
             .join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
         browser_file(&application, 0o755);
         let found = resolve_executable(None, None, &[application.clone()], &[])?;
-        assert_eq!((found.path, found.source), (application.canonicalize()?, "installLocation"));
-        let error = resolve_executable(None, None, &[], &[]).unwrap_err().to_string();
-        assert!(error.contains("PATH") && error.contains("MH_BROWSER_PATH") && error.contains("Edge"));
+        assert_eq!(
+            (found.path, found.source),
+            (application.canonicalize()?, "installLocation")
+        );
+        let error = resolve_executable(None, None, &[], &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("PATH") && error.contains("MH_BROWSER_PATH") && error.contains("Edge")
+        );
         Ok(())
     }
 
@@ -555,20 +454,38 @@ mod tests {
         let bin = root.path().join("bin");
         let edge_on_path = bin.join("microsoft-edge");
         browser_file(&edge_on_path, 0o755);
-        let edge = root.path().join("Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge");
+        let edge = root
+            .path()
+            .join("Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge");
         browser_file(&edge, 0o755);
-        let chrome = root.path().join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+        let chrome = root
+            .path()
+            .join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
         browser_file(&chrome, 0o755);
         let search = Some(bin.as_os_str());
-        assert_eq!(resolve_executable(None, search, &[chrome.clone()], &[edge.clone()])?.path, chrome.canonicalize()?);
+        assert_eq!(
+            resolve_executable(None, search, &[chrome.clone()], &[edge.clone()])?.path,
+            chrome.canonicalize()?
+        );
         let found = resolve_executable(None, search, &[], &[edge.clone()])?;
-        assert_eq!((found.path, found.source), (edge_on_path.canonicalize()?, "PATH"));
+        assert_eq!(
+            (found.path, found.source),
+            (edge_on_path.canonicalize()?, "PATH")
+        );
         let found = resolve_executable(None, None, &[], &[edge.clone()])?;
-        assert_eq!((found.path, found.source), (edge.canonicalize()?, "installLocation"));
+        assert_eq!(
+            (found.path, found.source),
+            (edge.canonicalize()?, "installLocation")
+        );
         browser_file(&bin.join("msedge.exe"), 0o644);
         std::fs::remove_file(&edge_on_path)?;
-        assert!(resolve_executable(None, search, &[], &[]).is_err(), "Non-executable Edge is skipped");
-        assert!(resolve_executable(Some(OsStr::new("missing")), search, &[chrome], &[edge]).unwrap_err().to_string().contains("MH_BROWSER_PATH"));
+        assert!(resolve_executable(None, search, &[], &[]).is_err());
+        assert!(
+            resolve_executable(Some(OsStr::new("missing")), search, &[chrome], &[edge])
+                .unwrap_err()
+                .to_string()
+                .contains("MH_BROWSER_PATH")
+        );
         Ok(())
     }
 

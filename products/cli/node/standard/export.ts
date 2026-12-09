@@ -1,5 +1,6 @@
 import { mountExportHost } from '../export-runner.js';
-import { createStandardViewport, type StandardState } from '@motionharness/core/standard-viewport';
+import type { StandardState } from '@motionharness/core/standard-viewport';
+import { mountStandardExportSurface } from '@motionharness/core/standard-export-surface';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import type { StandardConfig } from '@motionharness/project-format';
 import {resolveStandardAudioTracks} from '@motionharness/core/standard-audio';
@@ -7,7 +8,7 @@ export async function mountStandardHost(options:{config:StandardConfig;buildId:s
   const base=document.querySelector<HTMLMetaElement>('meta[name="mh-base"]')!.content;
   const cancellation=new AbortController();
   let audio:ReturnType<typeof import('@motionharness/core/standard-audio').createStandardAudio>|undefined;
-  let viewport:ReturnType<typeof createStandardViewport>|undefined;
+  let viewport:ReturnType<typeof mountStandardExportSurface>|undefined;
   return mountExportHost<StandardState['document'],StandardConfig>({
     validate(snapshot){
       const visual=(config:StandardConfig)=>JSON.stringify({...config,audio:undefined});
@@ -17,10 +18,7 @@ export async function mountStandardHost(options:{config:StandardConfig;buildId:s
     },
     async surface(snapshot,signal){
       const root=document.getElementById('root')!;
-      const zoom=(window.visualViewport?.scale??1)*(window.devicePixelRatio||1);
-      const target={width:snapshot.request.width/zoom,height:snapshot.request.height/zoom,pixelRatio:Math.max(snapshot.request.width/options.config.width,snapshot.request.height/options.config.height)};
-      document.body.style.background=snapshot.request.alpha==='straight'?'transparent':'#000';
-      viewport=createStandardViewport(root,base,{...snapshot,projectType:'standard',sourceCurrent:true},target);
+      viewport=mountStandardExportSurface(root,base,{...snapshot,projectType:'standard',sourceCurrent:true},snapshot.request);
       return async(time:number)=>{signal.throwIfAborted();const start=performance.now();await viewport!.prepareFrame(time);signal.throwIfAborted();return {prepareMs:performance.now()-start};};
     },
     async audio(snapshot){if(!options.audio.length)return;if(!audio){const {createStandardAudio}=await import('@motionharness/core/standard-audio');audio=createStandardAudio(resolveStandardAudioTracks(snapshot.document.audio as StandardAudioTrack[],options.audio),cancellation.signal);await audio.prepare();}return audio;},

@@ -1,6 +1,5 @@
 use super::*;
 use base64::Engine;
-use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, CaptureScreenshotParams};
 use std::{collections::BTreeMap, io::Cursor, process::Stdio, time::Instant};
 use tokio::{io::AsyncWriteExt, task::JoinSet};
 use super::native_blur::{Accumulator, Sampling};
@@ -59,22 +58,17 @@ struct Frame {
 async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, height: u64) -> Result<Frame> {
     let page = page.lock().await;
     let started = Instant::now();
-    tokio::time::timeout(Duration::from_secs(20), async {
-        #[cfg(not(target_os = "macos"))]
-        page.bring_to_front().await?;
-        let metrics: Value = page.evaluate(format!("(async () => {{ while (!window.__mhExportFrame) await new Promise(resolve => setTimeout(resolve, 10)); return window.__mhExportFrame({time}); }})()"))
-            .await.map_err(super::super::browser::page_error)?.into_value()?;
-        let capturing = Instant::now();
-        let shot = page.execute(CaptureScreenshotParams::builder().format(CaptureScreenshotFormat::Png)
-            .capture_beyond_viewport(false).from_surface(true).optimize_for_speed(true).build()).await?;
-        let png = base64::engine::general_purpose::STANDARD.decode(AsRef::<str>::as_ref(&shot.result.data))?;
-        if png.len() < 24 || &png[..8] != b"\x89PNG\r\n\x1a\n" || &png[12..16] != b"IHDR"
-            || u32::from_be_bytes(png[16..20].try_into().unwrap()) as u64 != width
-            || u32::from_be_bytes(png[20..24].try_into().unwrap()) as u64 != height {
-            bail!("Host screenshot dimensions differ from the export request");
-        }
-        Ok(Frame { worker, png, metrics, started, ready: Instant::now(), capture_ms: capturing.elapsed().as_secs_f64() * 1000.0 })
-    }).await.with_context(|| format!("Export sample at {time} seconds preparation or capture timed out in window {}", worker + 1))?
+    let captured = mh_frame_runtime::capture_png(&page, time, width, height)
+        .await
+        .with_context(|| format!("Export sample at {time} seconds preparation or capture timed out in window {}", worker + 1))?;
+    Ok(Frame {
+        worker,
+        png: captured.png,
+        metrics: captured.metrics,
+        started,
+        ready: Instant::now(),
+        capture_ms: captured.capture_ms,
+    })
 }
 
 fn thumbnail(png: Vec<u8>, frame: u64) -> Result<Value> {

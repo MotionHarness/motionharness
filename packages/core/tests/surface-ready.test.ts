@@ -30,3 +30,29 @@ it('reports broken image decoding instead of publishing an incomplete frame', as
   root.append(image); image.decode = async () => { throw new Error('broken image'); };
   await expect(prepareSurfaceFrame(undefined, () => root, new AbortController().signal)).rejects.toThrow('broken image');
 });
+
+it('flushes document layout before awaiting document fonts readiness', async () => {
+  const root = document.createElement('div');
+  const order: string[] = [];
+  const originalRect = document.documentElement.getBoundingClientRect;
+  const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  document.documentElement.getBoundingClientRect = () => {
+    order.push('layout');
+    return originalRect.call(document.documentElement);
+  };
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    get() {
+      order.push('fonts');
+      return { ready: Promise.resolve() };
+    },
+  });
+  try {
+    await prepareSurfaceFrame(undefined, () => root, new AbortController().signal);
+    expect(order).toEqual(['layout', 'fonts']);
+  } finally {
+    document.documentElement.getBoundingClientRect = originalRect;
+    if (originalFonts) Object.defineProperty(document, 'fonts', originalFonts);
+    else delete (document as unknown as { fonts?: unknown }).fonts;
+  }
+});

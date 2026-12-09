@@ -20,6 +20,7 @@ export async function prepareSurfaceFrame(
       await scope?.wait({ signal: combined, mode: 'preview' });
       combined.throwIfAborted();
       const root = element();
+      root.ownerDocument.documentElement?.getBoundingClientRect?.();
       await Promise.all([
         ...Array.from(root.querySelectorAll('img'), image => image.decode()),
         root.ownerDocument.fonts?.ready,

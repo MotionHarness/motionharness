@@ -11,6 +11,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./artifact": {
+      "types": "./dist/artifact.d.ts",
+      "import": "./dist/artifact.js"
+    },
+    "./compat-cli": {
+      "types": "./dist/compat-cli.d.ts",
+      "import": "./dist/compat-cli.js"
     }
   },
   "files": [
