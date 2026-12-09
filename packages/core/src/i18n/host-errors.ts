@@ -1050,4 +1050,8 @@ export const hostErrorMessages = {
   "保存 preview.mp4 到运行产物目录失败": "Persist preview.mp4 into runtime artifacts",
   "启动 FFmpeg 失败（{0}）": "Start FFmpeg ({0})",
   "音频加载已取消": "Audio load cancelled",
+  "缺少 Pro 工程所需的原生 TypeScript 7 类型检查器；请提供 typecheckerPath 或设置 MH_TYPECHECKER_PATH": "Missing native TypeScript 7 typechecker for Pro project; provide typecheckerPath or set MH_TYPECHECKER_PATH",
+  "类型检查器路径不是 UTF-8": "Expected UTF-8 typechecker path",
+  "工程路径不是 UTF-8": "Expected UTF-8 project path",
+  "Pro TypeScript 类型检查失败：\n{0}": "Pro TypeScript validation failed:\n{0}",
 } as const;
