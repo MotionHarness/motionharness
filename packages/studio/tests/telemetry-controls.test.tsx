@@ -84,8 +84,13 @@ it.each([true, false])('persists the first tutorial choice (%s) and continues to
   fireEvent.click(control('studio.quick-start.begin'));
   const notice = await screen.findByRole('dialog', { name: '使用统计与诊断' });
   expect(notice).toBe(welcome);
-  const button = within(notice).getByRole('button', { name: enabled ? '允许使用统计' : '继续，关闭统计' });
-  fireEvent.click(button);
+  const allow = within(notice).getByRole('button', { name: '允许使用统计' });
+  const decline = within(notice).getByRole('button', { name: '继续，关闭统计' });
+  for (const button of [allow, decline]) {
+    expect(button.getAttribute('data-variant')).toBe('default');
+    expect(button.querySelector('svg')).toBeNull();
+  }
+  fireEvent.click(enabled ? allow : decline);
   await screen.findByRole('region', { name: '认识 Studio' });
   expect(host.policy).toMatchObject({ enabled, choicePending: false, epoch: '1' });
   expect(host.events).toHaveLength(0);

@@ -164,10 +164,10 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
     </div>
     {error&&<p role="alert">{text(error)}</p>}
     <footer>
-     {showTelemetry?<>
-      <Button type="button" variant="ghost" disabled={disabled} onClick={()=>void choose(false)}>{text('继续，关闭统计')}</Button>
-      <Button type="button" disabled={disabled} onClick={()=>void choose(true)}>{text('允许使用统计')}<ArrowRight aria-hidden="true"/></Button>
-     </>:<>
+     {showTelemetry?<div className="studio-welcome-telemetry-actions">
+      <Button type="button" disabled={disabled} onClick={()=>void choose(false)}>{text('继续，关闭统计')}</Button>
+      <Button type="button" disabled={disabled} onClick={()=>void choose(true)}>{text('允许使用统计')}</Button>
+     </div>:<>
       <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" disabled={disabled} onClick={onSkip}>{text('跳过')}</Button>
       <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={disabled} onClick={()=>void begin()}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>
      </>}

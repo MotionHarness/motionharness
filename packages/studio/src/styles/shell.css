@@ -130,7 +130,9 @@
  .studio-welcome-telemetry p+p{margin-top:10px;color:#ddd7cc}
  .studio-quick-start-welcome footer{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:12px;padding:10px clamp(15px,4vw,26px);border-top:1px solid #e0d8c82b;background:#19191a}
  .studio-quick-start-welcome footer::before{content:"";margin-right:auto;width:36px;height:6px;background:repeating-linear-gradient(90deg,#e0d8c866 0 1px,transparent 1px 7px)}
- .studio-quick-start-welcome footer>[data-slot="button"]{min-height:34px}
+ .studio-quick-start-welcome footer [data-slot="button"]{min-height:34px}
+ .studio-welcome-telemetry-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:100%}
+ .studio-welcome-telemetry-actions [data-slot="button"]{height:auto;white-space:normal;text-align:center}
  @media(max-width:350px){.studio-quick-start-welcome footer::before{display:none}}
  .studio-quick-start-spotlight{position:fixed;z-index:48;inset:0;width:100%;height:100%;pointer-events:none}
  .studio-quick-start-spotlight>svg{display:block;width:100%;height:100%}
