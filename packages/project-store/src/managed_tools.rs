@@ -60,6 +60,16 @@ pub fn auto_download_enabled(env_var: &str) -> bool {
     std::env::var_os(env_var).as_deref() != Some(OsStr::new("0"))
 }
 
+pub fn download_base_urls(override_env: &str, defaults: &[&str]) -> Vec<String> {
+    if let Ok(url) = std::env::var(override_env) {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            return vec![trimmed.to_owned()];
+        }
+    }
+    defaults.iter().map(|url| (*url).to_owned()).collect()
+}
+
 pub fn env_override(env_var: &str, label: &str) -> Result<Option<OsString>> {
     match std::env::var_os(env_var) {
         Some(value) if value.is_empty() => bail!("The {label} override ({env_var}) must not be empty"),
@@ -244,7 +254,10 @@ pub fn extract_archive(
 }
 
 pub fn fetch_bytes(url: &str, timeout: Duration, max_bytes: u64) -> Result<Vec<u8>> {
-    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout(timeout)
+        .build();
     let response = agent
         .get(url)
         .call()

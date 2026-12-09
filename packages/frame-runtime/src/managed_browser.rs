@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use mh_project_store::managed_tools::{
-    auto_download_enabled, default_cache_base, provision_archive, ArchiveFormat, ArchiveSpec,
-    Checksum,
+    auto_download_enabled, default_cache_base, download_base_urls, provision_archive,
+    ArchiveFormat, ArchiveSpec, Checksum,
 };
 use std::{
     path::{Path, PathBuf},
@@ -10,7 +10,9 @@ use std::{
 
 pub const HEADLESS_SHELL_VERSION: &str = "159.0.8154.59";
 
-const DEFAULT_BASE_URL: &str = "https://storage.googleapis.com/chrome-for-testing-public";
+const DEFAULT_CDN_BASE_URL: &str =
+    "https://downloads.motionharness.top/motionharness/browser/chrome-headless-shell";
+const UPSTREAM_BASE_URL: &str = "https://storage.googleapis.com/chrome-for-testing-public";
 
 #[derive(Clone, Copy, Debug)]
 struct HeadlessShellRelease {
@@ -120,6 +122,23 @@ fn provision_with_release(
     Ok(dir.join(release.binary))
 }
 
+fn provision_from_sources(
+    cache_base: &Path,
+    release: HeadlessShellRelease,
+    base_urls: &[String],
+    deadline: Instant,
+) -> Result<PathBuf> {
+    let mut last_error = None;
+    for base_url in base_urls {
+        match provision_with_release(cache_base, release, base_url, deadline) {
+            Ok(path) => return Ok(path),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error
+        .unwrap_or_else(|| anyhow::anyhow!("No Chrome Headless Shell download sources configured")))
+}
+
 pub fn resolve_cached(cache_base: &Path) -> Option<PathBuf> {
     let release = current_release()?;
     let entry_name = format!(
@@ -147,10 +166,12 @@ pub fn resolve(cache_base_override: Option<&Path>, allow_download: bool) -> Resu
     if !allow_download || !auto_download_enabled("MH_BROWSER_AUTO_DOWNLOAD") {
         return Ok(None);
     }
-    let base_url = std::env::var("MH_BROWSER_DOWNLOAD_BASE_URL")
-        .unwrap_or_else(|_| DEFAULT_BASE_URL.to_owned());
+    let base_urls = download_base_urls(
+        "MH_BROWSER_DOWNLOAD_BASE_URL",
+        &[DEFAULT_CDN_BASE_URL, UPSTREAM_BASE_URL],
+    );
     let deadline = Instant::now() + Duration::from_secs(360);
-    let path = provision_with_release(&cache_base, release, &base_url, deadline)?;
+    let path = provision_from_sources(&cache_base, release, &base_urls, deadline)?;
     Ok(Some(path))
 }
 
@@ -211,8 +232,9 @@ mod tests {
             },
         };
         let base_url = format!("http://{addr}");
+        let sources = vec!["http://127.0.0.1:1".to_owned(), base_url];
         let deadline = Instant::now() + Duration::from_secs(30);
-        let path = provision_with_release(cache.path(), release, &base_url, deadline)?;
+        let path = provision_from_sources(cache.path(), release, &sources, deadline)?;
         let _ = server.join();
         assert!(is_usable_binary(&path));
         assert!(path.parent().unwrap().join("icudtl.dat").is_file());

@@ -1,7 +1,10 @@
 use anyhow::{bail, Context, Result};
 use mh_project_store::managed_tools::{
-    auto_download_enabled, provision_archive, sha256_file, ArchiveFormat, ArchiveSpec, Checksum,
+    auto_download_enabled, download_base_urls, provision_archive, sha256_file, ArchiveFormat,
+    ArchiveSpec, Checksum,
 };
+
+const DEFAULT_CDN_BASE_URL: &str = "https://downloads.motionharness.top/motionharness/media";
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -173,16 +176,19 @@ fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
         return Ok(Some(cached));
     }
     if allow_download && auto_download_enabled("MH_MEDIA_AUTO_DOWNLOAD") {
-        let base_url = std::env::var("MH_MEDIA_DOWNLOAD_BASE_URL").unwrap_or_else(|_| {
-            format!(
-                "https://github.com/{}/releases/download/media-v{}",
-                info.repository, info.media_package_version
-            )
-        });
-        if let Ok(provisioned) =
-            provision_media_cache(&cache_base, platform, info.media_package_version, &base_url)
+        let cdn_url = format!("{DEFAULT_CDN_BASE_URL}/v{}", info.media_package_version);
+        let upstream_url = format!(
+            "https://github.com/{}/releases/download/media-v{}",
+            info.repository, info.media_package_version
+        );
+        for base_url in
+            download_base_urls("MH_MEDIA_DOWNLOAD_BASE_URL", &[&cdn_url, &upstream_url])
         {
-            return Ok(Some(provisioned));
+            if let Ok(provisioned) =
+                provision_media_cache(&cache_base, platform, info.media_package_version, &base_url)
+            {
+                return Ok(Some(provisioned));
+            }
         }
     }
     bail!(
