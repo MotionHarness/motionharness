@@ -167,7 +167,9 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     if (route === 'markers' && completesPro(input) || route === 'batch' && Array.isArray(input.operations) && input.operations.some((item: Input) => item?.type === 'markers' && completesPro(item)))
       throw new Error('Complete Pro requests with standalone marker complete and handoff.project / handoff.instanceIds so Studio can open the result');
     if (uploadsAttachments(route, input)) throw unsupported('markers/attachments');
-    if (options.readOnly && route !== 'markers') throw new StudioRequestError('只读工程不能修改', 403);
+    const historySettings = route === 'markers' && input.operation === 'history-settings';
+    if (options.readOnly && (route !== 'markers' || historySettings)) throw new StudioRequestError('只读工程不能修改', 403);
+    if (options.markers && historySettings) throw unsupported('markers/history-settings');
     if (options.markers && route === 'markers') return commitMarkers(before, input);
     const candidate = history.clone();
     let committed = false, keyframeOccurrences: unknown[] = [];

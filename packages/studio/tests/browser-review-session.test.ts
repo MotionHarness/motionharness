@@ -49,6 +49,7 @@ it('rejects authoring edits, undo and reset in a read-only session', async () =>
   const edit = await failure(session.request('edit', { instanceId: template.rootInstanceId, parameter: 'gap', value: 1, expectedRevision: 0, expectedBuildId: buildId }));
   expect([edit.status, edit.message]).toEqual([403, '只读工程不能修改']);
   expect((await failure(session.request('undo', { expectedRevision: 0, expectedBuildId: buildId }))).status).toBe(403);
+  expect((await failure(session.request('markers', { operation: 'history-settings', enabled: true, expectedRevision: 0 }))).status).toBe(403);
   expect((await failure(session.resetToTemplateDefaults())).status).toBe(403);
   expect(revision(session)).toBe(0);
 });

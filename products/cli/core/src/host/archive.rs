@@ -786,13 +786,17 @@ mod tests {
         let project = root.path().join("legacy");
         super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
         fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
+        let reference = Assets::open(&project)?.import_attachment(b"Private marker attachment", "private-note.txt")?;
+        let attachment = format!("originals/{}", domain::string(&reference["$asset"])?);
         files::atomic_json(&project.join("document.json"), &json!({"version":1,"revision":7,
-            "recordMarkerHistory":true,"markerHistory":{"record":{"notes":"Private marker history"}}}))?;
+            "recordMarkerHistory":true,"markerHistory":{"record":{"notes":"Private marker history","attachments":[reference]}}}))?;
 
         let bytes = ProjectFiles::publication(&project)?.write_archive(Cursor::new(Vec::new()))?.into_inner();
         let package = inspect(&bytes)?;
         let document: Value = serde_json::from_slice(&package.files["work/document.json"])?;
         assert_eq!(document, json!({"version":1,"revision":0}));
+        assert!(!package.files.contains_key(&attachment));
+        assert!(inspect(&collect(&project)?)?.files.contains_key(&attachment));
         assert_eq!(files::json(&project.join("document.json"))?["revision"], 7);
         assert_eq!(files::json(&project.join("document.json"))?["markerHistory"]["record"]["notes"], "Private marker history");
         Ok(())
