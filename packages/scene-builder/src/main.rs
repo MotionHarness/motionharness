@@ -5,8 +5,8 @@ use std::{env, fs, path::PathBuf};
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.len() != 4 {
-        bail!("Usage: mh-scene-builder PROJECT OUTPUT_DIR CORE_DIST_DIR MANIFEST_JSON");
+    if !(4..=5).contains(&args.len()) {
+        bail!("Usage: mh-scene-builder PROJECT OUTPUT_DIR CORE_DIST_DIR MANIFEST_JSON [TYPECHECKER_PATH]");
     }
     let manifest = build_scene(&SceneBuildRequest {
         version: 1,
@@ -16,6 +16,7 @@ async fn main() -> Result<()> {
         cache_key: None,
         source_hash: None,
         runtime_entry_version: None,
+        typechecker_path: args.get(4).map(PathBuf::from),
         performance: false,
     })
     .await?;

@@ -437,6 +437,7 @@ fn load_shared_library(path: &Path) -> Result<&'static libloading::Library> {
 pub struct RolldownDylibBackend {
     library_path: PathBuf,
     core_dist_dir: PathBuf,
+    typechecker_path: Option<PathBuf>,
     builder_version: String,
 }
 
@@ -460,19 +461,69 @@ impl RolldownDylibBackend {
                 Ok(func) => {
                     let ptr = func();
                     if ptr.is_null() {
-                        "rust-rolldown-1".to_owned()
+                        "rust-rolldown-2".to_owned()
                     } else {
                         std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
                     }
                 }
-                Err(_) => "rust-rolldown-1".to_owned(),
+                Err(_) => "rust-rolldown-2".to_owned(),
             }
         };
         Ok(Self {
             library_path,
             core_dist_dir,
+            typechecker_path: None,
             builder_version,
         })
+    }
+
+    pub fn with_typechecker(mut self, typechecker_path: impl AsRef<Path>) -> Result<Self> {
+        let path = fs::canonicalize(typechecker_path.as_ref()).with_context(|| {
+            format!(
+                "Missing native TypeScript 7 typechecker binary: {}",
+                typechecker_path.as_ref().display()
+            )
+        })?;
+        if !path.is_file() {
+            bail!(
+                "Native TypeScript 7 typechecker is not a file: {}",
+                path.display()
+            );
+        }
+        let output = std::process::Command::new(&path)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .with_context(|| {
+                format!(
+                    "Failed to query TypeScript 7 typechecker version at {}",
+                    path.display()
+                )
+            })?;
+        if !output.status.success() {
+            bail!(
+                "Native TypeScript 7 typechecker failed --version ({}): {}",
+                path.display(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        let raw_version = String::from_utf8_lossy(&output.stdout);
+        let version = raw_version
+            .trim()
+            .strip_prefix("Version ")
+            .unwrap_or(raw_version.trim());
+        if !version.is_empty() {
+            let base = self
+                .builder_version
+                .split("+ts7-")
+                .next()
+                .unwrap_or(&self.builder_version);
+            self.builder_version = format!("{base}+ts7-{version}");
+        }
+        self.typechecker_path = Some(path);
+        Ok(self)
     }
 }
 
@@ -497,7 +548,7 @@ impl SceneBuilderBackend for RolldownDylibBackend {
             .map_err(BuildBackendError::Failed)?;
         let req_path = parent.join("build-request.json");
         let resp_path = parent.join("build-response.json");
-        let payload = json!({
+        let mut payload = json!({
             "version": 1,
             "projectRoot": request.project_root,
             "directory": request.output_directory,
@@ -507,6 +558,9 @@ impl SceneBuilderBackend for RolldownDylibBackend {
             "runtimeEntryVersion": request.runtime_entry_version,
             "performance": request.performance,
         });
+        if let Some(typechecker) = &self.typechecker_path {
+            payload["typecheckerPath"] = json!(typechecker);
+        }
         files::atomic_json(&req_path, &payload).map_err(BuildBackendError::Failed)?;
 
         let req_c = CString::new(
@@ -537,9 +591,10 @@ impl SceneBuilderBackend for RolldownDylibBackend {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or(Value::Null);
         if code == 0 && response["status"] == "ok" {
-            let manifest: BuildArtifactManifest =
+            let mut manifest: BuildArtifactManifest =
                 serde_json::from_value(response["manifest"].clone())
                     .map_err(|error| BuildBackendError::Failed(error.into()))?;
+            manifest.builder_version = self.builder_version.clone();
             return Ok(manifest);
         }
         if response["status"] == "compat_required" {

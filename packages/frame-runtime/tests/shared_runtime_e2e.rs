@@ -19,6 +19,7 @@ struct EnvPaths {
     browser: PathBuf,
     dylib: PathBuf,
     core_dist: PathBuf,
+    typechecker: PathBuf,
     compat_cli: PathBuf,
     scratch_root: PathBuf,
 }
@@ -31,6 +32,9 @@ impl EnvPaths {
                 env::var("MH_SCENE_BUILDER_DYLIB").context("Set MH_SCENE_BUILDER_DYLIB")?,
             ),
             core_dist: PathBuf::from(env::var("MH_CORE_DIST").context("Set MH_CORE_DIST")?),
+            typechecker: PathBuf::from(
+                env::var("MH_TYPECHECKER_PATH").context("Set MH_TYPECHECKER_PATH")?,
+            ),
             compat_cli: PathBuf::from(
                 env::var("MH_BUILDER_COMPAT_CLI").context("Set MH_BUILDER_COMPAT_CLI")?,
             ),
@@ -42,10 +46,10 @@ impl EnvPaths {
 
     fn coordinator(&self, subproject_id: SubprojectId, cache: &Path, policy: BuildPolicy) -> Result<BuildCoordinator> {
         Ok(BuildCoordinator::new(subproject_id, cache, policy)?
-            .with_rust_backend(Box::new(RolldownDylibBackend::new(
-                &self.dylib,
-                &self.core_dist,
-            )?))
+            .with_rust_backend(Box::new(
+                RolldownDylibBackend::new(&self.dylib, &self.core_dist)?
+                    .with_typechecker(&self.typechecker)?,
+            ))
             .with_vite_backend(Box::new(ViteCompatBackend::new("node", &self.compat_cli)?)))
     }
 }
@@ -526,6 +530,11 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     let build_err = pro_coord
         .ensure_build(pro_store.root(), pro_store.snapshot(), pro_store.config())
         .unwrap_err();
+    assert!(
+        build_err.message.contains("TS2322"),
+        "Expected TS2322 diagnostic in failed Pro build error, got: {}",
+        build_err.message
+    );
     let retained = build_err.last_valid.context("Failed rebuild must retain last valid artifact")?;
     assert_eq!(retained.build_id, pro_build.manifest.build_id);
     fs::write(&entry_path, &original_entry)?;

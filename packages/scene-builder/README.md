@@ -1,6 +1,6 @@
 # MotionHarness Scene Builder
 
-Standalone Rust scene builder (`rlib`, `cdylib`, and CLI binary) powered by Rolldown, Oxc, Lightning CSS, and `tsrs` for controlled Standard and Pro MotionHarness projects.
+Standalone Rust scene builder (`rlib`, `cdylib`, and CLI binary) powered by Rolldown, Oxc, and Lightning CSS for controlled Standard and Pro MotionHarness projects, delegating Pro typechecking to the official native TypeScript 7 (`tsc`) binary in a cancellable child process run in parallel with bundling.
 
 ## Isolation
 
@@ -8,4 +8,4 @@ This crate declares its own `[workspace]` and `Cargo.lock` so `rolldown`'s `serd
 
 ## Protocol
 
-Outputs the unified `BuildArtifactManifest` v1 JSON schema shared with `@motionharness/builder`'s Vite compatibility path, distinguishing capability mismatches (`compat_required`) from genuine author or SDK errors (`error`).
+Outputs the unified `BuildArtifactManifest` v1 JSON schema shared with `@motionharness/builder`'s Vite compatibility path, distinguishing capability mismatches (`compat_required`) from genuine author, typecheck, or SDK errors (`error`). For Pro projects, hosts provide `typecheckerPath` (or set `MH_TYPECHECKER_PATH`) pointing to the bundled TypeScript 7 native `tsc` binary.

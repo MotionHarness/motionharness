@@ -474,17 +474,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "displaydoc"
-version = "0.2.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
-]
-
-[[package]]
 name = "dragonbox_ecma"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -828,89 +817,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0b3ba31f6dc772cc8221ce81dbbbd64fa1e668255a6737d95eeace59b5a8823"
 
 [[package]]
-name = "icu_collections"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513"
-dependencies = [
- "displaydoc",
- "potential_utf",
- "utf8_iter",
- "yoke",
- "zerofrom",
- "zerovec",
-]
-
-[[package]]
-name = "icu_locale_core"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
-dependencies = [
- "displaydoc",
- "litemap",
- "tinystr",
- "writeable",
- "zerovec",
-]
-
-[[package]]
-name = "icu_normalizer"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f"
-dependencies = [
- "icu_collections",
- "icu_normalizer_data",
- "icu_properties",
- "icu_provider",
- "smallvec",
- "zerovec",
-]
-
-[[package]]
-name = "icu_normalizer_data"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0"
-
-[[package]]
-name = "icu_properties"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148"
-dependencies = [
- "displaydoc",
- "icu_collections",
- "icu_locale_core",
- "icu_properties_data",
- "icu_provider",
- "zerotrie",
- "zerovec",
-]
-
-[[package]]
-name = "icu_properties_data"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa"
-
-[[package]]
-name = "icu_provider"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514"
-dependencies = [
- "displaydoc",
- "icu_locale_core",
- "writeable",
- "yoke",
- "zerofrom",
- "zerotrie",
- "zerovec",
-]
-
-[[package]]
 name = "idna"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1075,12 +981,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
-name = "litemap"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1122,8 +1022,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
- "tsrs_core",
- "tsrs_execute",
 ]
 
 [[package]]
@@ -1149,6 +1047,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
+]
+
+[[package]]
+name = "mio"
+version = "1.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
+dependencies = [
+ "libc",
+ "wasi",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1986,15 +1895,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "potential_utf"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
-dependencies = [
- "zerovec",
-]
-
-[[package]]
 name = "precomputed-hash"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2786,6 +2686,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook-registry"
+version = "1.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+dependencies = [
+ "errno",
+ "libc",
+]
+
+[[package]]
 name = "simd-abstraction"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2831,12 +2741,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
-name = "smallbitvec"
-version = "2.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b0e903ee191d8f7a8fbf0d712c3a1699d19e04ceba5ad1eb673053c7d938a09"
-
-[[package]]
 name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2850,12 +2754,6 @@ name = "smawk"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
-
-[[package]]
-name = "stable_deref_trait"
-version = "1.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "static_assertions"
@@ -2927,17 +2825,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "synstructure"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
-]
-
-[[package]]
 name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3006,16 +2893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinystr"
-version = "0.8.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
-dependencies = [
- "displaydoc",
- "zerovec",
-]
-
-[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3027,8 +2904,13 @@ version = "1.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
 dependencies = [
+ "bytes",
+ "libc",
+ "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "tokio-macros",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3119,377 +3001,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "termcolor",
-]
-
-[[package]]
-name = "tsrs_ast"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "596e207d8a9bdabc65714e34a616a18a57427ebf9601252a055cb1a77d500115"
-dependencies = [
- "bitflags",
- "hashbrown 0.17.1",
- "memchr",
- "rustc-hash",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_spanmap",
-]
-
-[[package]]
-name = "tsrs_astnav"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "093e16e8dd0c1cf4d2202d641855aee2d4a8beb63ba57d5da111fdbc01838318"
-dependencies = [
- "tsrs_ast",
- "tsrs_core",
- "tsrs_scanner",
-]
-
-[[package]]
-name = "tsrs_binder"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fc3f608a892f5820c206fc5f910e5fd87f3b85d37c4a75e217ba91e3caeed0f"
-dependencies = [
- "bitflags",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_scanner",
-]
-
-[[package]]
-name = "tsrs_checker"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d19b8c8db9f31f30b17c872659c561b36f510bfc8e032c72f7795975ca80970d"
-dependencies = [
- "bitflags",
- "hashbrown 0.17.1",
- "rustc-hash",
- "smallbitvec",
- "smallvec",
- "tsrs_ast",
- "tsrs_astnav",
- "tsrs_binder",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_module",
- "tsrs_modulespecifiers",
- "tsrs_parser",
- "tsrs_printer",
- "tsrs_pseudochecker",
- "tsrs_scanner",
- "tsrs_tsoptions",
- "xxhash-rust",
-]
-
-[[package]]
-name = "tsrs_compiler"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e591075b0c3b5be9034bb7a18a6ca16c7b39b881b80a0500b427eaf5b0754347"
-dependencies = [
- "rayon",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_binder",
- "tsrs_checker",
- "tsrs_contentmapper",
- "tsrs_core",
- "tsrs_declarations",
- "tsrs_diagnostics",
- "tsrs_module",
- "tsrs_modulespecifiers",
- "tsrs_parser",
- "tsrs_printer",
- "tsrs_scanner",
- "tsrs_sourcemap",
- "tsrs_spanmap",
- "tsrs_transformers",
- "tsrs_tsoptions",
- "tsrs_vfs",
-]
-
-[[package]]
-name = "tsrs_contentmapper"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f56d339d43b960de45820d14171fb856a999ed59f4e0ef5160f8e67bd5d1b4bc"
-dependencies = [
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_ipc",
- "tsrs_parser",
- "tsrs_spanmap",
- "tsrs_tsoptions",
- "xxhash-rust",
-]
-
-[[package]]
-name = "tsrs_core"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55435e095987235905f4dc136205cc03a0d464982e9a4234eece4c3f32ad20b7"
-dependencies = [
- "dragonbox_ecma",
- "hashbrown 0.17.1",
- "icu_normalizer",
- "indexmap",
- "libc",
- "memchr",
- "num-bigint",
- "num-traits",
- "rustc-hash",
- "simdutf8",
- "unicode-id-start",
-]
-
-[[package]]
-name = "tsrs_declarations"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc9adaaaebaa64e6dd202a7afe996f976f2fe7fda00d4af60a27521eb0f1f4e4"
-dependencies = [
- "rustc-hash",
- "tsrs_ast",
- "tsrs_checker",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_modulespecifiers",
- "tsrs_printer",
- "tsrs_scanner",
- "tsrs_transformers",
- "tsrs_tsoptions",
-]
-
-[[package]]
-name = "tsrs_diagnostics"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e62dabdd65401a55c6b2d44cdd31ca578b3efeedb149bcd3f24e38a9517b962"
-dependencies = [
- "rustc-hash",
-]
-
-[[package]]
-name = "tsrs_execute"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9205dc7c7e79c3e2abfea6d06d38a41a1cef7a742b3d0d707c8175974542d1c"
-dependencies = [
- "libc",
- "rustc-hash",
- "rustix",
- "tsrs_ast",
- "tsrs_compiler",
- "tsrs_contentmapper",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_fswatch",
- "tsrs_incremental",
- "tsrs_ipc",
- "tsrs_tsoptions",
- "tsrs_vfs",
-]
-
-[[package]]
-name = "tsrs_fswatch"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56a546e5c362ff105a4a0d10f1579199cd2618f3a447da11f23786763eeccced"
-dependencies = [
- "libc",
- "rustc-hash",
- "tsrs_core",
-]
-
-[[package]]
-name = "tsrs_incremental"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20f1dba2869041af1f3a6c8d2e6fc895dc3822e8f312f2d3c78f8616c5285ef9"
-dependencies = [
- "bitflags",
- "rayon",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_binder",
- "tsrs_checker",
- "tsrs_compiler",
- "tsrs_contentmapper",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_module",
- "tsrs_tsoptions",
- "tsrs_vfs",
- "xxhash-rust",
-]
-
-[[package]]
-name = "tsrs_ipc"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ececb3e6cc6d8328fd58f526c3f26d9276ccb40b8d62fddb961d51196ae8912"
-dependencies = [
- "rustc-hash",
- "tsrs_core",
-]
-
-[[package]]
-name = "tsrs_module"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05f4efa552b39ed07c2df97ab99ef698fbd9edb97a7e592bcbdf141fc28d50d4"
-dependencies = [
- "bitflags",
- "hashbrown 0.17.1",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_vfs",
-]
-
-[[package]]
-name = "tsrs_modulespecifiers"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e3192fd6e050b1543eac7083102216274b474637e6985a7ae29e23e0a5f3f91"
-dependencies = [
- "regex",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_module",
- "tsrs_tsoptions",
-]
-
-[[package]]
-name = "tsrs_parser"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bff378e71f353aa8de5251210f24bb2b130f49fc1d730c1e1e7310ea9fbd2cfe"
-dependencies = [
- "bitflags",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_scanner",
-]
-
-[[package]]
-name = "tsrs_printer"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "540b1bb91b13320359bb1a30de24ec077b5c9eed861c2697308b4e4ad73e1901"
-dependencies = [
- "bitflags",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_scanner",
- "tsrs_sourcemap",
-]
-
-[[package]]
-name = "tsrs_pseudochecker"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4c3efe89409ddea8ec74a47e05c89ed8ebb33771c24c01e84b3a7bb314e30ad"
-dependencies = [
- "tsrs_ast",
- "tsrs_core",
-]
-
-[[package]]
-name = "tsrs_scanner"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15ed4ae8ca4f3148a8fb4059bb4275885c607e500c5776f140ad3a830a20ec1c"
-dependencies = [
- "bitflags",
- "memchr",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
-]
-
-[[package]]
-name = "tsrs_sourcemap"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8adb6dbb53603f43b40baf7c69e51c6ddc923a86ca13141d3cb368619c417eca"
-dependencies = [
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_scanner",
-]
-
-[[package]]
-name = "tsrs_spanmap"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1d8fba9b3e8bf2cf78f2bd2c0f7086b236b0b0e96dc9dcb152ff35912862656"
-dependencies = [
- "bitflags",
- "tsrs_core",
-]
-
-[[package]]
-name = "tsrs_transformers"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e5c674d4d72cf7924d76b2b7f42224a574fccac35b4d7c3336015c6934bbac8"
-dependencies = [
- "bitflags",
- "rustc-hash",
- "tsrs_ast",
- "tsrs_binder",
- "tsrs_checker",
- "tsrs_core",
- "tsrs_printer",
- "tsrs_scanner",
- "tsrs_tsoptions",
-]
-
-[[package]]
-name = "tsrs_tsoptions"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59accc639d11706873a0c703faf95085f7181764af04a906a131d763dc8a0a35"
-dependencies = [
- "rustc-hash",
- "tsrs_ast",
- "tsrs_core",
- "tsrs_diagnostics",
- "tsrs_module",
- "tsrs_parser",
- "tsrs_scanner",
- "tsrs_vfs",
- "xxhash-rust",
-]
-
-[[package]]
-name = "tsrs_vfs"
-version = "7.1.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a2f3ea2c9524237adc16a12660f116ccaa0c4cb4545a251f553120babe15504"
-dependencies = [
- "bitflags",
- "rayon",
- "rustc-hash",
- "rustix",
- "tsrs_core",
- "windows-sys",
 ]
 
 [[package]]
@@ -3809,12 +3320,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
-name = "writeable"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
-
-[[package]]
 name = "wyz"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3836,29 +3341,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
 
 [[package]]
-name = "yoke"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3"
-dependencies = [
- "stable_deref_trait",
- "yoke-derive",
- "zerofrom",
-]
-
-[[package]]
-name = "yoke-derive"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
- "synstructure",
-]
-
-[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3876,60 +3358,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "zerofrom"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272"
-dependencies = [
- "zerofrom-derive",
-]
-
-[[package]]
-name = "zerofrom-derive"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
- "synstructure",
-]
-
-[[package]]
-name = "zerotrie"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f"
-dependencies = [
- "displaydoc",
- "yoke",
- "zerofrom",
-]
-
-[[package]]
-name = "zerovec"
-version = "0.11.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
-dependencies = [
- "yoke",
- "zerofrom",
- "zerovec-derive",
-]
-
-[[package]]
-name = "zerovec-derive"
-version = "0.11.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
 ]
 
 [[package]]

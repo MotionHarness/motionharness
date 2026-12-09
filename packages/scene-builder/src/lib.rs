@@ -15,16 +15,18 @@ use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    env,
     ffi::{CStr, c_char},
     fs,
     path::{Path, PathBuf},
+    process::Stdio,
     sync::{Arc, Mutex},
 };
 use styles::COMPAT_PREFIX;
 
-pub const BUILDER_VERSION: &str = "rust-rolldown-1";
+pub const BUILDER_VERSION: &str = "rust-rolldown-2";
 pub const DEFAULT_RUNTIME_ENTRY_VERSION: &str = "core-frame-session-v1";
-static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-1\0";
+static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-2\0";
 
 #[derive(Debug)]
 pub enum SceneBuildError {
@@ -67,6 +69,8 @@ pub struct SceneBuildRequest {
     pub source_hash: Option<String>,
     #[serde(default)]
     pub runtime_entry_version: Option<String>,
+    #[serde(default)]
+    pub typechecker_path: Option<PathBuf>,
     #[serde(default)]
     pub performance: bool,
 }
@@ -450,6 +454,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         });
         Ok(())
     };
+    let mut pro_typechecker = None;
     let manifest_entries = match kind {
         "standard" => {
             let frame = core.join("standard/frame-entry.js");
@@ -475,7 +480,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         }
         "pro" => {
             verify_sdk_compatibility(&project)?;
-            check_pro_types(&project)?;
+            pro_typechecker = Some(resolve_typechecker(request.typechecker_path.as_deref())?);
             let frame = core.join("composition/frame-entry.js");
             let capture = core.join("composition/capture-host.js");
             ensure!(frame.is_file(), "Missing Core composition/frame-entry.js");
@@ -518,7 +523,7 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
         author_entry: entry.to_str().context("Expected UTF-8 entry")?.to_owned(),
     });
     let options = BundlerOptions {
-        cwd: Some(project),
+        cwd: Some(project.clone()),
         dir: Some(
             staging
                 .path()
@@ -544,7 +549,20 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     };
     let mut bundler =
         Bundler::with_plugins(options, vec![plugin.clone()]).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let output = bundler.write().await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    let output = if let Some(typechecker) = pro_typechecker.as_deref() {
+        let bundle_future = async {
+            bundler
+                .write()
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))
+        };
+        let typecheck_future = check_pro_types(&project, Some(typechecker));
+        let (bundle_result, typecheck_result) = tokio::join!(bundle_future, typecheck_future);
+        typecheck_result?;
+        bundle_result?
+    } else {
+        bundler.write().await.map_err(|e| anyhow::anyhow!("{e}"))?
+    };
     ensure!(
         output.warnings.is_empty(),
         "Build warnings: {:?}",
@@ -583,27 +601,60 @@ async fn build_scene_inner(request: &SceneBuildRequest) -> Result<Value> {
     Ok(manifest)
 }
 
-pub fn check_pro_types(project: &Path) -> Result<()> {
-    use tsrs_execute::{
-        execute, sys,
-        tsc::{ExitStatus, System},
-    };
-    static SYSTEM: std::sync::LazyLock<sys::OsSys> = std::sync::LazyLock::new(sys::new_system);
-    let args = [
-        "--noEmit",
-        "--noUncheckedSideEffectImports",
-        "false",
-        "--project",
-        project.to_str().context("Expected UTF-8 project path")?,
-    ]
-    .map(String::from)
-    .to_vec();
-    let result = execute::command_line(&tsrs_core::Context::background(), &*SYSTEM, args);
-    SYSTEM.flush();
+pub fn resolve_typechecker(typechecker_path: Option<&Path>) -> Result<PathBuf> {
+    let candidate = typechecker_path
+        .map(Path::to_path_buf)
+        .or_else(|| env::var_os("MH_TYPECHECKER_PATH").map(PathBuf::from))
+        .context(
+            "Missing native TypeScript 7 typechecker for Pro project; provide typecheckerPath or set MH_TYPECHECKER_PATH",
+        )?;
+    let resolved = fs::canonicalize(&candidate).with_context(|| {
+        format!(
+            "Cannot locate native TypeScript 7 typechecker at {}",
+            candidate.display()
+        )
+    })?;
     ensure!(
-        matches!(result.status, ExitStatus::Success),
-        "Pro TypeScript validation failed"
+        resolved.is_file(),
+        "Native TypeScript 7 typechecker is not a file: {}",
+        resolved.display()
     );
+    Ok(resolved)
+}
+
+pub async fn check_pro_types(project: &Path, typechecker_path: Option<&Path>) -> Result<()> {
+    let executable = resolve_typechecker(typechecker_path)?;
+    let project_str = project.to_str().context("Expected UTF-8 project path")?;
+    let output = tokio::process::Command::new(&executable)
+        .arg("--noEmit")
+        .arg("--noUncheckedSideEffectImports")
+        .arg("false")
+        .arg("--project")
+        .arg(project_str)
+        .current_dir(project)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .with_context(|| {
+            format!(
+                "Failed to run native TypeScript 7 typechecker {}",
+                executable.display()
+            )
+        })?;
+    if !output.status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let diagnostics = match (stdout.is_empty(), stderr.is_empty()) {
+            (false, false) => format!("{stdout}\n{stderr}"),
+            (false, true) => stdout,
+            (true, false) => stderr,
+            (true, true) => format!("exit status {}", output.status),
+        };
+        bail!("Pro TypeScript validation failed:\n{diagnostics}");
+    }
     Ok(())
 }
 
@@ -725,6 +776,7 @@ mod tests {
             cache_key: Some("cache-key-1".into()),
             source_hash: Some("source-hash-1".into()),
             runtime_entry_version: None,
+            typechecker_path: None,
             performance: false,
         })
         .await?;
@@ -744,11 +796,19 @@ mod tests {
             cache_key: None,
             source_hash: None,
             runtime_entry_version: None,
+            typechecker_path: None,
             performance: false,
         })
         .await
         .unwrap_err();
         assert!(matches!(err, SceneBuildError::CompatibilityRequired(_)));
         Ok(())
+    }
+
+    #[test]
+    fn reports_missing_typechecker_path_clearly() {
+        let missing = Path::new("/nonexistent/motionharness/ts7/tsc");
+        let err = resolve_typechecker(Some(missing)).unwrap_err();
+        assert!(err.to_string().contains("Cannot locate native TypeScript 7 typechecker"));
     }
 }

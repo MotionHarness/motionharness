@@ -28,10 +28,11 @@ fn locate_builder_coordinator(
         env::var_os("MH_SCENE_BUILDER_DYLIB"),
         env::var_os("MH_CORE_DIST"),
     ) {
-        coordinator = coordinator.with_rust_backend(Box::new(RolldownDylibBackend::new(
-            PathBuf::from(dylib),
-            PathBuf::from(core_dist),
-        )?));
+        let mut backend = RolldownDylibBackend::new(PathBuf::from(dylib), PathBuf::from(core_dist))?;
+        if let Some(typechecker) = env::var_os("MH_TYPECHECKER_PATH") {
+            backend = backend.with_typechecker(PathBuf::from(typechecker))?;
+        }
+        coordinator = coordinator.with_rust_backend(Box::new(backend));
     }
     if let Some(compat_cli) = env::var_os("MH_BUILDER_COMPAT_CLI") {
         let node = env::var_os("MH_NODE_EXECUTABLE")
