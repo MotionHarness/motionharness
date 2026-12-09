@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {useId,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
@@ -101,6 +101,8 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
  const [leaving,setLeaving]=useState(false);
  useLayoutEffect(()=>()=>{for(const animation of exit.current)animation.cancel();},[]);
  const [showTelemetry,setShowTelemetry]=useState(false);
+ const [allowTelemetry,setAllowTelemetry]=useState(true);
+ const telemetryChoice=useId();
  const [busy,setBusy]=useState(false);
  const [saveError,setSaveError]=useState(false);
  useLayoutEffect(()=>{if(showTelemetry)heading.current?.focus({preventScroll:true});},[showTelemetry]);
@@ -136,11 +138,11 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
   }
   leave();
  };
- const choose=async(enabled:boolean)=>{
+ const confirmTelemetry=async()=>{
   if(!telemetry)return;
   setBusy(true);setSaveError(false);
   try{
-   await telemetry.chooseInitialPreference(enabled);
+   await telemetry.chooseInitialPreference(allowTelemetry);
    leave();
   }catch{
    setSaveError(true);
@@ -149,25 +151,27 @@ export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext(
  const disabled=busy||leaving;
  return <Dialog open>
   <CornerFrame asChild active>
-   <DialogContent ref={card} className="studio-quick-start-welcome" showCloseButton={false} data-studio-chrome="" data-studio-theme="dark" data-mh-ui="" data-mh-ui-theme="dark"
+   <DialogContent ref={card} className="studio-quick-start-welcome" showCloseButton={false} data-telemetry-choice={showTelemetry||undefined} data-studio-chrome="" data-studio-theme="dark" data-mh-ui="" data-mh-ui-theme="dark"
     data-telemetry-region="quick-start" onOpenAutoFocus={event=>{event.preventDefault();heading.current?.focus({preventScroll:true});}}
     onCloseAutoFocus={event=>event.preventDefault()} onInteractOutside={event=>event.preventDefault()}
     onEscapeKeyDown={event=>{event.preventDefault();if(!disabled)onSkip();}}>
     <div className="studio-welcome-cover">
-     <WelcomeCollage/>
+     {!showTelemetry&&<WelcomeCollage/>}
      <DialogTitle ref={heading} tabIndex={-1}>{text(showTelemetry?'使用统计与诊断':'欢迎使用 MotionHarness')}</DialogTitle>
      {showTelemetry?<div className="studio-welcome-telemetry">
       <DialogDescription>{text(telemetryDisclosure)}</DialogDescription>
       <p>{text('你可以随时在 Studio 设置中更改此选择。此设置也适用于本机 CLI。')}</p>
+      <fieldset className="studio-welcome-telemetry-options" disabled={disabled}>
+       <legend className="sr-only">{text('使用统计偏好')}</legend>
+       <label><input type="radio" name={telemetryChoice} checked={!allowTelemetry} onChange={()=>setAllowTelemetry(false)}/>{text('关闭统计')}</label>
+       <label><input type="radio" name={telemetryChoice} checked={allowTelemetry} onChange={()=>setAllowTelemetry(true)}/>{text('允许统计')}</label>
+      </fieldset>
       {saveError&&<p role="alert">{text('无法保存使用统计设置，请重试。')}</p>}
      </div>:<WelcomeBrand/>}
     </div>
     {error&&<p role="alert">{text(error)}</p>}
     <footer>
-     {showTelemetry?<div className="studio-welcome-telemetry-actions">
-      <Button type="button" disabled={disabled} onClick={()=>void choose(false)}>{text('继续，关闭统计')}</Button>
-      <Button type="button" disabled={disabled} onClick={()=>void choose(true)}>{text('允许使用统计')}</Button>
-     </div>:<>
+     {showTelemetry?<Button type="button" disabled={disabled} onClick={()=>void confirmTelemetry()}>{text('继续教程')}</Button>:<>
       <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" disabled={disabled} onClick={onSkip}>{text('跳过')}</Button>
       <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={disabled} onClick={()=>void begin()}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>
      </>}

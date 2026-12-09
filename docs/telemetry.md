@@ -1,6 +1,6 @@
 # 使用统计
 
-新安装的 MotionHarness 默认关闭使用统计。配置了统计接收服务时，首次点击「进入新手教程」会介绍采集范围，并提供「允许使用统计」和「继续，关闭统计」两个选项。也可在 Studio 设置或 CLI 中更改选择。源码构建需显式设置 `MH_TELEMETRY_ENDPOINT` 才能发送统计。未配置接收地址、显式设为空值（`MH_TELEMETRY_ENDPOINT=""`），或设置 `MH_TELEMETRY_DISABLED=1` / `DO_NOT_TRACK=1` 时不采集或上传。官方发行流程从 GitHub 仓库变量读取接收地址。
+新安装的 MotionHarness 默认关闭使用统计。配置了统计接收服务时，首次点击「进入新手教程」会介绍采集范围。页面预选「允许统计」，可以改选「关闭统计」。点击「继续教程」才会保存所选设置。也可在 Studio 设置或 CLI 中更改选择。源码构建需显式设置 `MH_TELEMETRY_ENDPOINT` 才能发送统计。未配置接收地址、显式设为空值（`MH_TELEMETRY_ENDPOINT=""`），或设置 `MH_TELEMETRY_DISABLED=1` / `DO_NOT_TRACK=1` 时不采集或上传。官方发行流程从 GitHub 仓库变量读取接收地址。
 
 ## 查看与关闭
 

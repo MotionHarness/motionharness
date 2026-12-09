@@ -208,7 +208,17 @@ for(const enabled of [false,true]) test(`the first tutorial saves telemetry enab
  await page.reload();await ready(page);
  await welcome(page).getByRole('button',{name:'进入新手教程',exact:true}).click();
  const notice=page.getByRole('dialog',{name:'使用统计与诊断',exact:true});
- await notice.getByRole('button',{name:enabled?'允许使用统计':'继续，关闭统计',exact:true}).click();
+ const allow=notice.getByRole('radio',{name:'允许统计',exact:true});
+ const decline=notice.getByRole('radio',{name:'关闭统计',exact:true});
+ await allow.waitFor();
+ assert.equal(await allow.isChecked(),true);
+ if(!enabled)await decline.check();
+ assert.equal(await allow.isChecked(),enabled);
+ const beforeContinue=await status();
+ assert.equal(beforeContinue.enabled,false);
+ assert.equal(beforeContinue.choicePending,true);
+ assert.equal(uploads.length,0);
+ await notice.getByRole('button',{name:'继续教程',exact:true}).click();
  await page.getByRole('region',{name:'认识 Studio',exact:true}).waitFor();
  const chosen=await status();
  assert.equal(chosen.enabled,enabled);

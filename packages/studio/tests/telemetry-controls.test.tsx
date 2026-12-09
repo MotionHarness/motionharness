@@ -80,17 +80,22 @@ it.each([true, false])('persists the first tutorial choice (%s) and continues to
   const host = telemetryHost(pendingChoice());
   await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
   const welcome = screen.getByRole('dialog', { name: '欢迎使用 MotionHarness' });
-  expect(screen.queryByRole('button', { name: '允许使用统计' })).toBeNull();
+  expect(screen.queryByRole('radio', { name: '允许统计' })).toBeNull();
   fireEvent.click(control('studio.quick-start.begin'));
   const notice = await screen.findByRole('dialog', { name: '使用统计与诊断' });
   expect(notice).toBe(welcome);
-  const allow = within(notice).getByRole('button', { name: '允许使用统计' });
-  const decline = within(notice).getByRole('button', { name: '继续，关闭统计' });
-  for (const button of [allow, decline]) {
-    expect(button.getAttribute('data-variant')).toBe('default');
-    expect(button.querySelector('svg')).toBeNull();
-  }
-  fireEvent.click(enabled ? allow : decline);
+  const allow = within(notice).getByRole('radio', { name: '允许统计' }) as HTMLInputElement;
+  const decline = within(notice).getByRole('radio', { name: '关闭统计' }) as HTMLInputElement;
+  const continueTutorial = within(notice).getByRole('button', { name: '继续教程' });
+  expect(allow.checked).toBe(true);
+  expect(decline.checked).toBe(false);
+  if (!enabled) fireEvent.click(decline);
+  expect(allow.checked).toBe(enabled);
+  expect(decline.checked).toBe(!enabled);
+  expect(continueTutorial.getAttribute('data-variant')).toBe('default');
+  expect(host.policy).toMatchObject({ enabled: false, choicePending: true, epoch: '0' });
+  expect(host.fetch.mock.calls.every(([, request]) => request?.method !== 'POST')).toBe(true);
+  fireEvent.click(continueTutorial);
   await screen.findByRole('region', { name: '认识 Studio' });
   expect(host.policy).toMatchObject({ enabled, choicePending: false, epoch: '1' });
   expect(host.events).toHaveLength(0);
@@ -115,17 +120,29 @@ it('skips from the welcome window without enabling or recording a choice', async
   expect(host.events).toHaveLength(0);
 });
 
-it('keeps the consent step open if saving fails and retries the explicit choice', async () => {
+it('dismisses the preselected preference without saving it', async () => {
+  const host = telemetryHost(pendingChoice());
+  await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
+  fireEvent.click(control('studio.quick-start.begin'));
+  await screen.findByRole('dialog', { name: '使用统计与诊断' });
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(host.policy).toMatchObject({ enabled: false, choicePending: true });
+  expect(host.fetch.mock.calls.every(([, request]) => request?.method !== 'POST')).toBe(true);
+});
+
+it('keeps the preferences open if saving fails and retries with the current selection', async () => {
   const host = telemetryHost(pendingChoice()), write = host.write;
   host.write = async () => json({}, 500);
   await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
   fireEvent.click(control('studio.quick-start.begin'));
-  const enable = await screen.findByRole('button', { name: '允许使用统计' });
-  fireEvent.click(enable);
+  const continueTutorial = await screen.findByRole('button', { name: '继续教程' });
+  fireEvent.click(continueTutorial);
   await screen.findByRole('alert');
   expect(host.policy.enabled).toBe(false);
   host.write = write;
-  fireEvent.click(screen.getByRole('button', { name: '继续，关闭统计' }));
+  fireEvent.click(screen.getByRole('radio', { name: '关闭统计' }));
+  fireEvent.click(continueTutorial);
   await screen.findByRole('region', { name: '认识 Studio' });
   expect(host.policy).toMatchObject({ enabled: false, choicePending: false });
 });
