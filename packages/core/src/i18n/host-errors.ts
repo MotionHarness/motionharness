@@ -926,6 +926,7 @@ export const hostErrorMessages = {
   "新样式加载失败": "New styles failed to load",
   "使用统计设置无效": "Invalid telemetry settings",
   "使用统计设置不一致": "Inconsistent telemetry settings",
+  "请在 Studio 新手教程中选择是否开启使用统计。": "Initial telemetry choice is available in the Studio tutorial",
   "使用统计控制器已释放": "Telemetry controller disposed",
   "时间线数值必须是有限数": "Timeline values must be finite",
   "时间线时长、帧率或视口宽度无效": "Invalid timeline duration, FPS or viewport width",

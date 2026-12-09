@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import type { TelemetrySettings } from '../src/studio/telemetry-controller.js';
 
 export type WireSettings = Omit<TelemetrySettings, 'epoch'> & { epoch: string };
-export const enabledPolicy = (): WireSettings => ({ enabled: true, configured: true, epoch: '0', notice: { state: 'presented', version: 1 } });
+export const enabledPolicy = (): WireSettings => ({ enabled: true, configured: true, choicePending: false, epoch: '0', notice: { state: 'presented', version: 1 } });
 export const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 export function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
@@ -15,8 +15,9 @@ export function telemetryHost(policy = enabledPolicy()) {
   const host = {
     policy, events, notices,
     read: async (): Promise<Response> => json(host.policy),
-    write: async (enabled: boolean): Promise<Response> => {
-      if (enabled !== host.policy.enabled) host.policy = { ...host.policy, enabled, epoch: String(BigInt(host.policy.epoch) + 1n) };
+    write: async (enabled: boolean, initialChoice = false): Promise<Response> => {
+      if (initialChoice && (!host.policy.choicePending || !host.policy.configured)) return json(host.policy);
+      if (host.policy.choicePending || enabled !== host.policy.enabled) host.policy = { ...host.policy, enabled, choicePending: false, epoch: String(BigInt(host.policy.epoch) + 1n) };
       return json(host.policy);
     },
     deliver: async (): Promise<Response> => json({ ok: true, policy: host.policy }),
@@ -25,7 +26,7 @@ export function telemetryHost(policy = enabledPolicy()) {
         if (options?.method === 'POST') {
           const value: unknown = JSON.parse(String(options.body));
           if (typeof value !== 'object' || value === null || !('enabled' in value) || typeof value.enabled !== 'boolean') throw Error('Expected enabled');
-          return host.write(value.enabled);
+          return host.write(value.enabled, 'initialChoice' in value && value.initialChoice === true);
         }
         return host.read();
       }

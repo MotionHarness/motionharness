@@ -17,6 +17,7 @@ test('native Studio telemetry filters fields, preserves project identity and upl
   server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
   f.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${server.address().port}/v1/events`;
+  await f.run('telemetry','enable');
   const project=await f.project('a',`import {defineComponent,defineComposition} from '@motionharness/sdk'; const Scene=defineComponent({id:'scene',parameters:{},component(){return <div style={{width:64,height:48,background:'#00ff00'}}/>;}}); export default defineComposition({id:'telemetry',component:Scene,width:64,height:48,fps:10,duration:5});`);
   const checkpoint=await f.run("checkpoint", 'create', 'SECRET_USER_TEXT', "--project", project.directory);
   await f.run("project", "rename", 'SECRET_USER_TEXT', "--project", project.directory);

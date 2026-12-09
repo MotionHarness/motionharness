@@ -326,4 +326,4 @@ SDK、CLI、平台安装包和 DaVinci 桥接组件采用统一版本号。版�
 
 ## 使用统计
 
-配置了统计接收服务的发行版默认启用匿名使用统计，并在首次使用时说明。源码构建只有显式配置 `MH_TELEMETRY_ENDPOINT` 才启用统计。CLI 和本地 Studio 共用一项持久选择，可用 `mh telemetry disable` 或 Studio 设置关闭。单进程也可通过 `MH_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` 或 `MH_TELEMETRY_ENDPOINT=""` 禁用。 [采集字段与保存方式](docs/telemetry.md)
+新安装默认关闭使用统计。配置了统计接收服务时，首次进入新手教程可以选择是否开启。CLI 和本地 Studio 共用保存的偏好，可在 Studio 设置里更改，也可运行 `mh telemetry enable` 或 `mh telemetry disable`。源码构建需要显式设置 `MH_TELEMETRY_ENDPOINT` 才能采集和发送统计。单进程也可通过 `MH_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` 或 `MH_TELEMETRY_ENDPOINT=""` 禁用。 [采集字段与保存方式](docs/telemetry.md)
