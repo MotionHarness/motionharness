@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +11,42 @@ import {proSource} from './fixtures/pro-handoff-projects.mjs';
 const control=(page,id)=>page.locator('[data-telemetry-id="'+id+'"]');
 const light=page=>control(page,'markers.settings').locator('.studio-note-policy-light');
 const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
+
+test('Agent marker reads and updates use the Studio retention policy across settings directories',{timeout:60000},async t=>{
+ const f=await nativeFixture(t,'marker-retention-policy'),directory=join(f.root,'standard');
+ const agentSettings=join(f.root,'agent-settings'),agentEnv={...f.env,MH_SETTINGS_DIR:agentSettings};
+ const run=async(...args)=>JSON.parse(await execute(binary,[...args,'--project',directory],agentEnv,f.root));
+ const hook=async()=>JSON.parse((await execute(binary,['hook','context','--project',directory],agentEnv,f.root)).split('\n')[1]);
+ const setPolicy=(settings,agentDecides)=>writeFile(join(settings,'marker-completion.json'),JSON.stringify({agentDecides}));
+ const add=(...ids)=>run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:ids.map(id=>({
+  id,label:id,timeSpace:'none',origin:'user',onResolve:'delete',
+ }))}));
+ await mkdir(agentSettings);
+ await f.run('new',directory);
+ await f.run('open',directory);
+ await add('pending');
+
+ for(const agentDecides of [true,false]){
+  await setPolicy(f.env.MH_SETTINGS_DIR,agentDecides);
+  await setPolicy(agentSettings,!agentDecides);
+  const id=agentDecides?'retain':'remove';
+  const added=await add(id);
+  const [list,context,inspect]=await Promise.all([run('marker','list'),hook(),run('inspect')]);
+  assert.equal(list.markerAgentDecides,agentDecides);
+  assert.equal(context.markerAgentDecides??false,agentDecides);
+  assert.equal(list.markerSnapshot.version,context.version);
+  for(const receipt of [list,added,inspect])assert.equal(receipt.userMarkers.version,context.version);
+
+  const {requestVersion}=list.markers.find(marker=>marker.id===id);
+  const done=await run('marker','complete','--json',JSON.stringify({completions:[{id,requestVersion}]}));
+  const [updated,current]=await Promise.all([run('marker','list'),hook()]);
+  const completed=updated.markers.find(marker=>marker.id===id);
+  if(agentDecides)assert.equal(completed?.completion?.requestVersion,requestVersion);
+  else assert.equal(completed,undefined);
+  assert.equal(done.userMarkers.pendingCount,1);
+  assert.equal(done.userMarkers.version,current.version);
+ }
+});
 
 test('Studio adds unpositioned notes, and one user policy governs both projects and Agent receipts',{timeout:120000},async t=>{
  const f=await nativeFixture(t,'marker-decisions'),directory=join(f.root,'standard');
