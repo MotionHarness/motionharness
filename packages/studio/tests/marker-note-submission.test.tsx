@@ -11,14 +11,14 @@ import {StudioThemeProvider} from '../src/lib/theme.js';
 
 vi.mock('../src/studio/marker-attachments.js',async original=>({...await original<typeof import('../src/studio/marker-attachments.js')>(),captureMarkerAttachment:vi.fn()}));
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
-const reference={$asset:'a'.repeat(64),kind:'image' as const,name:'frame.jpg'};
-const attachment:MarkerAttachmentDraft={reference,upload:{reference,base64:'aW1hZ2U='}};
+const frameFile=new File(['image'],'frame.jpg',{type:'image/jpeg'});
+const attachment:MarkerAttachmentDraft={file:new File(['file'],'reference.txt'),kind:'file'};
 const state={buildId:'source',document:{revision:1,timeMarkers:{} as Record<string,unknown>,settings:{width:200,height:100,fps:30,duration:10}}};
 const draft={time:1,number:1,color:'#169cff',x:50,y:40};
 const marker={id:'note',label:'AI 标记',notes:'Make this bigger',timeSpace:'project' as const,start:1,number:1,color:draft.color,anchor:{x:50,y:40}};
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(yes=>{resolve=yes;});return {promise,resolve};}
 function setup(){
- const frame=deferred<MarkerAttachmentDraft|undefined>();vi.mocked(captureMarkerAttachment).mockReset().mockReturnValue(frame.promise);
+ const frame=deferred<File|undefined>();vi.mocked(captureMarkerAttachment).mockReset().mockReturnValue(frame.promise);
  const command=vi.fn(async(_body:Record<string,unknown>)=>{}),capture=vi.fn();
  const hook=renderHook(({current,pending})=>useMarkerNotes({state:current,draft:pending,capture,command}),{initialProps:{current:state,pending:draft as typeof draft|undefined}});
  return {...hook,frame,command,capture};
@@ -30,8 +30,8 @@ it('starts capture while typing and returns a saving marker before capture or pe
  expect(f.result.current.markers[0]).toMatchObject(marker);expect(f.result.current.saves.get('note')?.phase).toBe('saving');
  f.rerender({current:state,pending:undefined});
  expect(captureMarkerAttachment).toHaveBeenCalledTimes(1);expect(f.command).not.toHaveBeenCalled();
- await act(async()=>f.frame.resolve(attachment));
- expect(f.command).toHaveBeenCalledTimes(1);expect(f.command.mock.calls[0][0]).toMatchObject({expectedBuildId:'source',expectedRevision:1,markers:[{id:'note',notes:marker.notes,screenshot:reference}],attachmentUploads:[attachment.upload]});
+ await act(async()=>f.frame.resolve(frameFile));
+ expect(f.command).toHaveBeenCalledTimes(1);expect(f.command.mock.calls[0][0]).toMatchObject({expectedBuildId:'source',expectedRevision:1,markers:[{id:'note',notes:marker.notes,screenshot:{upload:0,name:frameFile.name}}],files:[frameFile]});
  expect(f.command.mock.calls[0][0]).not.toHaveProperty('markers.0.attachments');
  expect(f.command.mock.calls[0][0]).not.toHaveProperty('markers.0.number');
  expect(f.result.current.saves.get('note')?.phase).toBe('saving');
@@ -39,7 +39,7 @@ it('starts capture while typing and returns a saving marker before capture or pe
 });
 it('retains failed notes and retries with the same identity and upload',async()=>{
  const f=setup();f.command.mockRejectedValueOnce(Error('Offline'));
- act(()=>f.result.current.submit(marker,[]));await act(async()=>f.frame.resolve(attachment));
+ act(()=>f.result.current.submit(marker,[]));await act(async()=>f.frame.resolve(frameFile));
  expect(f.result.current.saves.get('note')).toMatchObject({phase:'error',error:'Offline'});
  await expect(f.result.current.flush()).rejects.toThrow('尚未保存');
  act(()=>f.result.current.saves.get('note')!.retry());
@@ -51,10 +51,10 @@ it('keeps the point screenshot alongside six user attachments',async()=>{
  act(()=>f.result.current.submit(marker,files));
  f.rerender({current:state,pending:undefined});
  expect(f.command).not.toHaveBeenCalled();
- await act(async()=>f.frame.resolve(attachment));
+ await act(async()=>f.frame.resolve(frameFile));
  expect(f.command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-  markers:[expect.objectContaining({screenshot:reference,attachments:files.map(file=>file.reference)})],
-  attachmentUploads:Array.from({length:7},()=>attachment.upload),
+  markers:[expect.objectContaining({screenshot:{upload:6,name:frameFile.name},attachments:files.map((file,upload)=>({upload,name:file.file.name}))})],
+  files:[...files.map(file=>file.file),frameFile],
  }));
 });
 it('includes the colored region screenshot alongside references and recaptures after a capture failure',async()=>{
@@ -67,18 +67,18 @@ it('includes the colored region screenshot alongside references and recaptures a
  await waitFor(()=>expect(f.result.current.saves.get('note')).toMatchObject({phase:'error'}));
  expect(f.command).not.toHaveBeenCalled();
  expect(capture).toHaveBeenLastCalledWith(f.capture,1,anchor,expect.any(AbortSignal),draft.color);
- const screenshot={...attachment,reference:{...reference,$asset:'b'.repeat(64),name:'marked-frame-1s.jpg'}};
+ const screenshot=new File(['image'],'marked-frame-1s.jpg',{type:'image/jpeg'});
  capture.mockResolvedValueOnce(screenshot);
  act(()=>f.result.current.saves.get('note')!.retry());
  await waitFor(()=>expect(f.command).toHaveBeenCalledOnce());
- expect(f.command.mock.calls[0][0]).toMatchObject({markers:[{id:'note',anchor,screenshot:screenshot.reference,attachments:references.map(item=>item.reference)}]});
- expect(f.command.mock.calls[0][0].attachmentUploads).toHaveLength(7);
+ expect(f.command.mock.calls[0][0]).toMatchObject({markers:[{id:'note',anchor,screenshot:{upload:6,name:screenshot.name},attachments:references.map((file,upload)=>({upload,name:file.file.name}))}]});
+ expect(f.command.mock.calls[0][0].files).toEqual([...references.map(file=>file.file),screenshot]);
  expect(capture).toHaveBeenCalledTimes(3);
 });
 it('rejects an outdated picture and captures the new source on explicit retry',async()=>{
  const f=setup();act(()=>f.result.current.submit(marker,[]));
  f.rerender({current:{...state,buildId:'new-source'},pending:undefined});
- await act(async()=>f.frame.resolve(attachment));expect(f.command).not.toHaveBeenCalled();
+ await act(async()=>f.frame.resolve(frameFile));expect(f.command).not.toHaveBeenCalled();
  expect(f.result.current.saves.get('note')?.phase).toBe('error');
  act(()=>f.result.current.saves.get('note')!.retry());
  await waitFor(()=>expect(f.command).toHaveBeenCalledOnce());
@@ -87,7 +87,7 @@ it('rejects an outdated picture and captures the new source on explicit retry',a
 it('queues consecutive notes and accepts annotation-only revision advances',async()=>{
  const f=setup(),commit=deferred<void>();f.command.mockImplementationOnce(()=>commit.promise);
  act(()=>{f.result.current.submit(marker,[]);f.result.current.submit({...marker,id:'second',number:2},[]);});
- await act(async()=>f.frame.resolve(attachment));expect(f.command).toHaveBeenCalledTimes(1);
+ await act(async()=>f.frame.resolve(frameFile));expect(f.command).toHaveBeenCalledTimes(1);
  f.rerender({current:{...state,document:{...state.document,revision:2,timeMarkers:{note:marker},markerSequence:1}},pending:undefined} as any);
  await act(async()=>commit.resolve());
  await waitFor(()=>expect(f.command).toHaveBeenCalledTimes(2));
@@ -95,7 +95,7 @@ it('queues consecutive notes and accepts annotation-only revision advances',asyn
 });
 it('reconciles a lost receipt from polling without duplicating the marker',async()=>{
  const f=setup();f.command.mockRejectedValueOnce(Error('Lost receipt'));
- act(()=>f.result.current.submit(marker,[attachment]));await act(async()=>f.frame.resolve(attachment));
+ act(()=>f.result.current.submit(marker,[attachment]));await act(async()=>f.frame.resolve(frameFile));
  expect(f.result.current.saves.get('note')?.phase).toBe('error');
  f.rerender({current:{...state,document:{...state.document,revision:2,timeMarkers:{note:marker}}},pending:undefined});
  expect(f.result.current.markers).toEqual([]);expect(f.command).toHaveBeenCalledOnce();

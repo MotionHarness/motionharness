@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
@@ -34,8 +34,11 @@ test('mixed annotation files are atomic, readable and portable without changing 
  const file=(name,bytes,kind='file')=>({bytes,reference:{$asset:createHash('sha256').update(bytes).digest('hex'),kind,name},base64:bytes.toString('base64')});
  const brief=file('design-brief.txt',Buffer.from('Use the attached palette.')),
   empty=file('empty',Buffer.alloc(0)),binaryFile=file('unknown.weird',Buffer.from([0,255,1,37])),
-  browserFile=file('report.docx',Buffer.from('An ordinary attached document.')),
   brokenImage=file('broken.png',Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(16)]),'image');
+ const largeBytes=Buffer.alloc(76*1024*1024+23,0x37);
+ const browserFile={reference:{$asset:createHash('sha256').update(largeBytes).digest('hex'),kind:'file',name:'reference.bin'}};
+ const browserPath=join(f.root,browserFile.reference.name);
+ await writeFile(browserPath,largeBytes);
  const before=join(f.root,'before.png'),after=join(f.root,'after.png');
  await run('preview','--time','0','--output',before);
  await run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:[{id:'reference',label:'Reference',origin:'user',timeSpace:'project',start:0,anchor:{x:90,y:70},notes:'Keep this text',screenshot:screenshot.reference,attachments:[red.reference,brief.reference]},{id:'other-files',label:'Files of any type',origin:'user',timeSpace:'project',start:.5,attachments:[empty.reference,binaryFile.reference,brokenImage.reference]}],attachmentUploads:[screenshot,red,brief,empty,binaryFile,brokenImage].map(({reference,base64})=>({reference,base64}))}));
@@ -93,8 +96,8 @@ test('mixed annotation files are atomic, readable and portable without changing 
    element.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
   },{base64:green.base64});
   await page.getByRole('button',{name:'Preview image 3',exact:true}).waitFor();assert.equal(await comment.inputValue(),'Keep this text');
-  await page.locator('.studio-note-editor').getByLabel('Choose annotation attachments',{exact:true}).setInputFiles({name:browserFile.reference.name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:browserFile.bytes});
-  await page.getByText('report.docx',{exact:true}).waitFor();
+  await page.locator('.studio-note-editor').getByLabel('Choose annotation attachments',{exact:true}).setInputFiles(browserPath);
+  await page.getByText(browserFile.reference.name,{exact:true}).waitFor();
   await comment.fill('Use the green in image 3');
   let fail=true;
   await page.route('**/api/markers',route=>{if(fail&&route.request().method()==='POST'){fail=false;return route.fulfill({status:500,json:{error:'Temporary image save failure'}});}return route.continue();});
@@ -138,6 +141,10 @@ test('mixed annotation files are atomic, readable and portable without changing 
  }finally{await browser.close();}
 
  listed=await run('marker','list');marker=listed.markers.find(item=>item.id==='reference');
+ const largePath=marker.attachmentFiles[3].path;
+ assert.equal(createHash('sha256').update(await readFile(largePath)).digest('hex'),browserFile.reference.$asset);
+ const streamedHook=await hookContext(f,project.directory);
+ assert(streamedHook.stdout.includes(largePath));assert(streamedHook.stdout.length<64*1024);
  const version=marker.requestVersion;
  await run('marker','complete','--json',JSON.stringify({completions:[{id:marker.id,requestVersion:version}]}));
  await run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:[{id:marker.id,attachments:[green.reference,brief.reference,red.reference,browserFile.reference]}]}));
@@ -166,5 +173,6 @@ test('mixed annotation files are atomic, readable and portable without changing 
  assert.deepEqual(await readFile(restoredMarker.screenshotFile),screenshot.bytes);
  const restoredFiles=reopened.markers.find(item=>item.id==='other-files');
  for(const [index,attachment] of restoredFiles.attachmentFiles.entries())assert.deepEqual(await readFile(attachment.path),[empty,binaryFile,brokenImage][index].bytes);
- for(const image of restoredMarker.attachmentFiles){assert(image.path.startsWith(restored));assert((await readFile(image.path)).length>0);}
+ for(const attachment of restoredMarker.attachmentFiles){assert(attachment.path.startsWith(restored));assert((await readFile(attachment.path)).length>0);}
+ assert.equal(createHash('sha256').update(await readFile(restoredMarker.attachmentFiles[3].path)).digest('hex'),browserFile.reference.$asset);
 });

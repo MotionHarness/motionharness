@@ -6,7 +6,7 @@ import type {MarkerSketch,ProEditIntent} from '@motionharness/sdk';
 import {CornerDownLeft,Trash2} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import type {MarkerAttachmentDraft} from '../../studio/marker-attachments.js';
-import {savedMarkerAttachments} from '../../studio/marker-attachments.js';
+import {sameMarkerAttachments,savedMarkerAttachments} from '../../studio/marker-attachments.js';
 import {useMarkerAttachments} from '../../studio/useMarkerAttachments.js';
 import {MarkerAttachmentFeedback} from '../markers/MarkerAttachmentFeedback.js';
 import {MarkerAttachmentPicker,MarkerAttachmentStrip,type MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
@@ -456,8 +456,7 @@ export function AgentInput({locked,pointing,onPointingChange,pending,onCancelPen
    const baseline=editing.intent?.kind==='pro-edit'?(editing.intent.controls??[]):[];
    if(proControls.length!==baseline.length||proControls.some((item,i)=>item!==baseline[i]))return true;
   }
-  const savedAttachments=savedMarkerAttachments(editing.attachments);
-  if(attachments.length!==savedAttachments.length||attachments.some((item,i)=>item.reference!==savedAttachments[i]?.reference))return true;
+  if(!sameMarkerAttachments(attachments,editing.attachments))return true;
   if(!isPro&&editing.start!==undefined){
    const hadRange=Boolean(editingDuration&&editingDuration>0);
    if(composer.range?.changedStart)return true;

@@ -25,14 +25,6 @@ export interface AssetInfo {
   frameCount?: number;
   thumbnail?: string;
 }
-export async function fileBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = () => reject(new Error("无法读取素材文件"));
-    reader.readAsDataURL(file);
-  });
-}
 export const assetAccept =
   "image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/avif,video/mp4,video/webm,audio/wav,audio/mpeg,audio/mp4,audio/aac,.m4a,.woff,.woff2,.ttf,.otf";
 export const assetKindLabel = { image: "图片", video: "视频", font: "字体", audio: "音频" };

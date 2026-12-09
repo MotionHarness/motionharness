@@ -156,7 +156,7 @@ export async function createBrowserProjectSession(options: BrowserProjectSession
     && request.completions.some((item: Input) => typeof item?.id === 'string' && state.document.timeMarkers?.[item.id]?.intent?.kind === 'pro-edit');
   const uploadsAttachments = (route: string, request: Input): boolean => route === 'batch'
     ? Array.isArray(request.operations) && request.operations.some((item: Input) => uploadsAttachments(String(item?.type ?? ''), item ?? {}))
-    : route === 'markers' && request.attachmentUploads !== undefined;
+    : route === 'markers' && (request.files !== undefined || request.attachmentUploads !== undefined);
 
   const write = (route: string, input: Input) => exclusive(() => commit(route, input).catch(error => { throw conflict(error); }));
   const commit = async (route: string, input: Input) => {

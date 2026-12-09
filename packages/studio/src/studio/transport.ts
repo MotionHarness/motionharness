@@ -19,17 +19,23 @@ export interface StudioRequestOptions {signal?:AbortSignal;keepalive?:boolean}
 export type StudioRequest = <T>(path:string,body?:unknown,options?:StudioRequestOptions)=>Promise<T>;
 const writes=new Set(['rename','instance/rename','camera','audio','audio/config','time-remap','time-remap/stretch','time-remap/retime','markers','batch','edit','settings','timing','list','stagger','table','sequence','reset','effects','geometry','library','bake','undo','redo','history/seek','document/reload','migrate','assets/import','assets/replace','assets/library-replace','assets/device/use','component/action','component/control','keyframes/selection','keyframe/set','keyframe/edit','keyframe/remove','keyframe/loop']);
 const originalUploads=new Set(['assets/import','assets/replace','assets/library-replace']);
+function uploadFiles(route:string,input:Record<string,unknown>){
+ if(originalUploads.has(route)&&input.file instanceof Blob)return {key:'file',files:[input.file]};
+ if(route==='markers'&&Array.isArray(input.files)&&input.files.length&&input.files.every(file=>file instanceof Blob))
+  return {key:'files',files:[...input.files] as Blob[]};
+}
 export function createStudioTransport(base:string,fetcher:typeof fetch=fetch,origin:'studio'|'agent'='studio'){
  const closed=new AbortController();
  const transport=createOperationTransport(async<T>(path:string,body?:unknown,options?:StudioRequestOptions)=>{
   const polling=(body===undefined&&path!=='exports/capabilities')||['studio/report','studio/attach'].includes(path);
   const input:Record<string,unknown>|undefined=body===undefined?undefined:{...body as object,origin};
   let init:RequestInit;
-  if(input&&originalUploads.has(path)&&input.file instanceof Blob){
-   const {file,...metadata}=input;
+  const upload=input&&uploadFiles(path,input);
+  if(input&&upload){
+   const {[upload.key]:_files,...metadata}=input;
    const form=new FormData();
    form.append('metadata',JSON.stringify(metadata));
-   form.append('file',file);
+   for(const file of upload.files)form.append('file',file);
    const signal=AbortSignal.any([closed.signal,...(options?.signal?[options.signal]:[])]);
    init={...options,signal,method:'POST',body:form};
   }else{
@@ -88,10 +94,10 @@ export function createStudioCommands<S extends StudioVersion>({transport,read,pu
    if(locked())throw new Error('Studio editing is locked');
    const state=read(),captured=version(state),behind=queued>0;
    const input:Record<string,unknown>={...change,expectedRevision:change.expectedRevision??state.document.revision,expectedBuildId:change.expectedBuildId??state.buildId};
-   const file=originalUploads.has(route)&&input.file instanceof Blob?input.file:undefined;
-   if(file)delete input.file;
+   const upload=uploadFiles(route,input);
+   if(upload)delete input[upload.key];
    const body=structuredClone(input);
-   if(file)body.file=file;
+   if(upload)body[upload.key]=upload.key==='file'?upload.files[0]:upload.files;
    const explicit=change.expectedRevision!==undefined||change.expectedBuildId!==undefined;
    const explicitAtCapture=!explicit||body.expectedBuildId===state.buildId&&body.expectedRevision===state.document.revision;
    if(!behind)advances.clear();

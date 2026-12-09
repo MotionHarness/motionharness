@@ -1098,12 +1098,20 @@ impl Session {
             }
         }
         if method == "POST" {
-            let (mut input, upload): (Value, _) = if assets::UPLOAD_ROUTES.contains(&path) && assets::is_multipart(&request) {
-                let (input, file) = assets::read_upload(request, self.scratch.path(), &self.cancel).await?;
+            let json_limit = if matches!(path, "/api/markers" | "/api/batch") { 96 } else { 32 } * 1024 * 1024;
+            let mut attachments = Vec::new();
+            let (mut input, upload) = if assets::is_multipart(&request) && path == "/api/markers" {
+                let (input, files) = assets::read_upload(request, self.scratch.path(), &self.cancel,
+                    domain::markers::MAX_ATTACHMENTS + 1, json_limit).await?;
+                let (input, originals) = self.jobs.spawn_blocking(move || marker_attachments::resolve(input, files)).await??;
+                attachments = originals;
+                (input, None)
+            } else if assets::UPLOAD_ROUTES.contains(&path) && assets::is_multipart(&request) {
+                let (input, file) = assets::read_original_upload(request, self.scratch.path(), &self.cancel).await?;
                 (input, Some(file))
             } else {
                 let bytes = tokio::select! {
-                    result=to_bytes(request.into_body(),if matches!(path,"/api/markers"|"/api/batch"){96*1024*1024}else{32*1024*1024})=>result?,
+                    result=to_bytes(request.into_body(),json_limit)=>result?,
                     _=self.cancel.cancelled()=>bail!("Session is closing"),
                 };
                 (serde_json::from_slice(&bytes)?, None)
@@ -1349,6 +1357,7 @@ impl Session {
                     || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && completes_pro(item))) {
                     bail!("Complete Pro requests with standalone marker complete and handoff.project / handoff.instanceIds so Studio can open the result");
                 }
+                let uploaded_attachments = attachments.len();
                 let agent_decides = crate::marker_policy::for_edit(operation, &input)?;
                 let mut history = self.undo.lock().await.clone();
                 let mut baseline_hash = active.document_hash.clone();
@@ -1416,7 +1425,11 @@ impl Session {
                             agent_decides,
                         )?
                     };
-                    self.save_marker_attachments(operation, &input).await?;
+                    if uploaded_attachments == 0 {
+                        self.save_marker_attachments(operation, &input).await?;
+                    } else {
+                        self.store_originals(attachments).await?;
+                    }
                     let marker_completion = input["origin"] != "studio" && (
                         operation == "markers" && input["operation"] == "complete"
                         || operation == "batch" && input["operations"].as_array().is_some_and(|items| items.iter().any(|item| item["type"] == "markers" && item["operation"] == "complete"))
@@ -1479,7 +1492,7 @@ impl Session {
                     self.commit_standard_audio_edit(&active, next, history).await?;
                     #[cfg(feature = "auth")]
                     report_preparation.await?;
-                    self.record_committed_edit(operation, &input, &active.state["document"], &active.state["document"], observed, false);
+                    self.record_committed_edit(operation, &input, &active.state["document"], &active.state["document"], observed, false, uploaded_attachments);
                     return Ok(Json(self.state().await?).into_response());
                 }
                 let retimed = operation == "keyframes/selection" && input["operation"] == "scale"
@@ -1496,7 +1509,7 @@ impl Session {
                     false,
                     pro_handoff,
                 ))?;
-                self.record_committed_edit(operation, &input, &active.state["document"], &next, observed, handoff_committed);
+                self.record_committed_edit(operation, &input, &active.state["document"], &next, observed, handoff_committed, uploaded_attachments);
                 let mut active = active;
                 active.state["document"] = next;
                 active.document_hash = hash;

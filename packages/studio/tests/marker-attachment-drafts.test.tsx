@@ -7,10 +7,9 @@ import {PointNote,type AgentNote} from '../src/components/agent/AgentInput.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 
 vi.mock('../src/studio/marker-attachments.js',async original=>({...await original<object>(),prepareMarkerAttachment:vi.fn()}));
-const reference={$asset:'a'.repeat(64),kind:'file' as const,name:'reference.txt'};
-const draft=(url?:string):MarkerAttachmentDraft=>({reference,...(url?{url}:{}),upload:{reference,base64:'YQ=='}});
+const draft=(url?:string):MarkerAttachmentDraft=>({file:new File(['a'],'reference.txt'),kind:'file',...(url?{url}:{})});
 beforeEach(()=>{
- vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({...draft(),reference:{...reference,name:file.name}}));
+ vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({file,kind:'file'}));
  vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();});
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  vi.stubGlobal('matchMedia',()=>({matches:true}));
@@ -55,7 +54,7 @@ it.each(['reset','unmount'])('releases a late preview after %s without reviving 
  if(operation==='reset'){
   expect(result.current.attachments).toHaveLength(0);expect(result.current.preparing).toBe(false);expect(result.current.hasFailed).toBe(false);
   await act(async()=>{await result.current.add([new File(['b'],'current.txt')]);});
-  expect(result.current.attachments.map(item=>item.reference.name)).toEqual(['current.txt']);
+  expect(result.current.attachments.map(item=>item.file?.name)).toEqual(['current.txt']);
  }
 });
 

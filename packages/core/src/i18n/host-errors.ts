@@ -449,7 +449,6 @@ export const hostErrorMessages = {
   "磁盘已满": "disk full",
   "attachmentUploads 必须是数组": "attachmentUploads must be an array",
   "标记的上传文件需要已存储的文件引用": "Marker uploads require a stored file reference",
-  "每个标记附件不能超过 10 MiB": "Marker attachments must not exceed 10 MiB each",
   "标记附件的内容与引用不一致": "Marker attachment content differs from its reference",
   "采样开始时间无效": "Invalid sampling start",
   "采样帧率无效": "Invalid sampling FPS",
