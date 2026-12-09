@@ -326,4 +326,4 @@ The SDK, CLI, platform packages, and DaVinci bridge share a release version. Ver
 
 ## Telemetry
 
-Releases configured with a telemetry endpoint enable anonymous usage telemetry by default and show a notice on first use. Source builds enable telemetry only when `MH_TELEMETRY_ENDPOINT` is explicitly configured. CLI and local Studio share the same preference. Turn it off with `mh telemetry disable` or in Studio settings. To disable it for one process, use `MH_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or `MH_TELEMETRY_ENDPOINT=""`. [Event fields and retention](docs/telemetry.md)
+Releases configured with a telemetry endpoint enable anonymous usage telemetry by default. The CLI prints a notice on first use, and Studio settings explain what is collected. Source builds enable telemetry only when `MH_TELEMETRY_ENDPOINT` is explicitly configured. CLI and local Studio share the same preference. Turn it off with `mh telemetry disable` or in Studio settings. To disable it for one process, use `MH_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or `MH_TELEMETRY_ENDPOINT=""`. [Event fields and retention](docs/telemetry.md)

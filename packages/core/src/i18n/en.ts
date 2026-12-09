@@ -15,7 +15,6 @@ export default {
   "发送使用统计与诊断": "Send usage statistics and diagnostics",
   "重新读取设置": "Reload settings",
   "关闭使用统计": "Turn off usage statistics",
-  "未能保存告知状态，请重试。": "Could not save the notice status. Try again.",
   "工程暂时无法编辑，请等待当前操作完成。": "Editing is temporarily unavailable. Wait for the current operation to finish.",
   "与工程的连接已中断，正在重新连接…": "Project connection lost. Reconnecting…",
   "正在更新预览": "Updating preview",
