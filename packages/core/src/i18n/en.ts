@@ -3184,6 +3184,7 @@ export default {
   "后台任务会继续生成导出文件。": "The background task will continue generating the export.",
   "{0} 已生成": "{0} generated",
   "运动曲线编辑器": "Motion curve editor",
+  "查看和编辑关键帧曲线，精细调整数值变化和缓动": "View and edit keyframe curves to fine-tune value changes and easing",
   "图层 / 曲线": "Layers / Curves",
   "显示{0}运动曲线": "Show curves for {0}",
   "显示曲线：{0}": "Show curve: {0}",

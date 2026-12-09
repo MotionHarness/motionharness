@@ -147,9 +147,10 @@ it('shows keyframe and motion-curve help tooltips after a 250ms hover without in
   const keyframeTooltip = document.querySelector('.studio-info-tooltip')!;
   expect(keyframeTooltip).toBeTruthy();
   expect(keyframeTooltip.querySelector('strong')?.textContent).toBe('关键帧操作说明');
-  expect(keyframeTooltip.querySelectorAll(':scope > p')).toHaveLength(2);
+  expect(keyframeTooltip.querySelectorAll(':scope > p')).toHaveLength(3);
   expect(keyframeTooltip.textContent).toContain('在属性面板点击菱形添加关键帧');
   expect(keyframeTooltip.textContent).toContain('双击编辑运动曲线');
+  expect(keyframeTooltip.textContent).toContain('Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间');
   expect(keyframeTooltip.querySelector('[data-slot="tooltip-arrow"]')).toBeNull();
   fireEvent.pointerLeave(keyframeTrigger, { pointerType: 'mouse' });
   expect(document.querySelector('.studio-info-tooltip')).toBeNull();
@@ -164,13 +165,17 @@ it('shows keyframe and motion-curve help tooltips after a 250ms hover without in
   act(() => { vi.advanceTimersByTime(200); });
   expect(document.querySelector('.studio-info-tooltip')).toBeNull();
   act(() => { vi.advanceTimersByTime(60); });
-  expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间');
+  expect(document.querySelector('.studio-info-tooltip > p')?.textContent).toBe('查看和编辑关键帧曲线，精细调整数值变化和缓动');
   fireEvent.pointerLeave(curveButton, { pointerType: 'mouse' });
 
   view.rerender(<TimelineTransport {...props} curveOpen />);
-  fireEvent.pointerMove(curveButton, { pointerType: 'mouse' });
+  fireEvent.pointerMove(keyframeTrigger, { pointerType: 'mouse' });
   act(() => { vi.advanceTimersByTime(260); });
   expect(document.querySelector('.studio-info-tooltip')?.textContent).toContain('拖动关键帧 · Shift 仅改时间 · 右键缓动');
+  fireEvent.pointerLeave(keyframeTrigger, { pointerType: 'mouse' });
+  fireEvent.pointerMove(curveButton, { pointerType: 'mouse' });
+  act(() => { vi.advanceTimersByTime(260); });
+  expect(document.querySelector('.studio-info-tooltip > p')?.textContent).toBe('查看和编辑关键帧曲线，精细调整数值变化和缓动');
   fireEvent.pointerLeave(curveButton, { pointerType: 'mouse' });
  } finally {
   vi.useRealTimers();

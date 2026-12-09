@@ -97,7 +97,7 @@ export function TimelineTransport({
   const seek = (time:number) => playback({type:"seek",time});
   const keyframeDisabled = locked || !canAddKeyframe;
   const keyframeTips = keyframeHelp ?? [text("在属性面板点击菱形添加关键帧。"), text("拖动关键帧调整时间，双击编辑运动曲线。")];
-  const curveTip = text(curveOpen ? "拖动关键帧 · Shift 仅改时间 · 右键缓动" : "Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间");
+  const keyframeShortcutTip = text(curveOpen ? "拖动关键帧 · Shift 仅改时间 · 右键缓动" : "Shift / ⌘ / Ctrl 多选 · 空白处框选 · 拖动改时间");
   const editingControls=(onAddKeyframe||onCurveToggle)&&<TooltipProvider delayDuration={250} skipDelayDuration={0} disableHoverableContent><div className="studio-transport-editing" data-compact={compact||undefined}>
       {onAddKeyframe && <Tooltip>
         <TooltipTrigger asChild>
@@ -108,6 +108,7 @@ export function TimelineTransport({
         <TooltipContent data-help-content="" className="studio-info-tooltip" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>
           <strong>{text("关键帧操作说明")}</strong>
           {keyframeTips.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+          <p>{keyframeShortcutTip}</p>
         </TooltipContent>
       </Tooltip>}
       {onCurveToggle && <Tooltip>
@@ -116,7 +117,7 @@ export function TimelineTransport({
         </TooltipTrigger>
         <TooltipContent data-help-content="" className="studio-info-tooltip" showArrow={false} side="top" sideOffset={8} collisionPadding={12}>
           <strong>{text("运动曲线")}</strong>
-          <p>{curveTip}</p>
+          <p>{text("查看和编辑关键帧曲线，精细调整数值变化和缓动")}</p>
         </TooltipContent>
       </Tooltip>}
   </div></TooltipProvider>;
