@@ -131,16 +131,16 @@ Upgrade with `mh update` (or `npm install -g @motionharness/cli@latest`); uninst
 `npm uninstall -g @motionharness/cli`. Cached runtime resources remain on disk.
 The independently distributed native binary continues to work without npm.
 
-The public CLI collects anonymous usage events by default when built with a
-configured telemetry endpoint: command and run outcomes, Studio control clicks
+New installations have usage statistics off. When the user allows collection
+and a telemetry endpoint is configured, the CLI and Studio collect command and run outcomes, Studio control clicks
 and keys outside text editors, versions, system details, and the coding agent
 when identifiable. An installation uses a random local ID. Source code,
 projects, assets, paths, command arguments, and typed text are not uploaded. A
 bounded local queue retries failed uploads without changing command output or
 exit status.
 
-To opt out at any time, run `mh telemetry disable` (or toggle usage telemetry
-in local Studio settings). CLI and Studio share this persistent preference,
+Choose whether to allow usage statistics when starting the Studio tutorial.
+You can also use `mh telemetry enable`, `mh telemetry disable`, or local Studio settings. CLI and Studio share this persistent preference,
 stopping collection/uploads and clearing queued events. You can also check the
 active setting with `mh telemetry status`, or disable uploads per process with
 `MH_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or `MH_TELEMETRY_ENDPOINT=""`.

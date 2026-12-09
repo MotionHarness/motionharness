@@ -35,7 +35,7 @@ use super::{
     recovery::{self, Recovery},
     workspace::{self, Snapshot},
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::Request,
@@ -748,7 +748,11 @@ impl Session {
     async fn telemetry_route(&self, path: &str, request: Request<Body>) -> Result<Response> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct Enabled { enabled: bool }
+        struct Enabled {
+            enabled: bool,
+            #[serde(default, rename = "initialChoice")]
+            initial_choice: bool,
+        }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Notice { version: u32 }
@@ -763,7 +767,14 @@ impl Session {
         let bytes = to_bytes(request.into_body(), 4096).await?;
         if path == "/api/telemetry/settings" {
             let input: Enabled = serde_json::from_slice(&bytes)?;
-            let settings = tokio::task::spawn_blocking(move || crate::telemetry::set_enabled(input.enabled)).await??;
+            ensure!(!input.initial_choice || self.tutorial_directory.is_some(), "Initial telemetry choice is available in the Studio tutorial");
+            let settings = tokio::task::spawn_blocking(move || {
+                if input.initial_choice {
+                    crate::telemetry::choose_initial_preference(input.enabled)
+                } else {
+                    crate::telemetry::set_enabled(input.enabled)
+                }
+            }).await??;
             return Ok(Json(settings).into_response());
         }
         if path == "/api/telemetry/notice" {

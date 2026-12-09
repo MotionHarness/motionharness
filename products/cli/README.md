@@ -160,7 +160,7 @@ SDK 类型、约束、示例与声明位置；`mh skill --symbol '*'` 列出公�
 
 ## 使用统计
 
-配置了统计接收服务的版本默认启用使用统计，首次使用会说明范围和关闭方式。CLI 和 Standard、Pro 的本地 Studio 共用持久选择：
+新安装默认关闭使用统计。配置了统计接收服务时，可以在首次新手教程中选择是否开启。CLI 和 Standard、Pro 的本地 Studio 共用持久选择。
 
 ```sh
 mh telemetry status

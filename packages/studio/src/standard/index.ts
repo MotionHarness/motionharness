@@ -67,8 +67,8 @@ export async function mountStandardStudio(options:{config:StandardConfig;buildId
   const api=meta('mh-api'),base=meta('mh-base'),client=meta('mh-client');
   const practice = Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));
   const publication = Boolean(document.querySelector('meta[name="mh-studio-publication-preview"][content="true"]'));
-  const telemetry=practice||publication?undefined:createStudioTelemetryController(api);
-  const stopCollecting=telemetry?installStudioTelemetry(telemetry):undefined;
+  const telemetry=publication?undefined:createStudioTelemetryController(api);
+  const stopCollecting=telemetry&&!practice?installStudioTelemetry(telemetry):undefined;
   const stopTelemetry=()=>{stopCollecting?.();telemetry?.dispose();};
   const entry=document.querySelector<HTMLMetaElement>('meta[name="mh-project-entry"]')?.content;
   const stableEntry=entry?.startsWith('/projects/')?entry:undefined;
@@ -397,7 +397,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const publishProject=publisher?()=>publisher(async()=>{pause();await workspace?.prepareArchive();}):undefined;
   const renderTopbarActions=local?.renderTopbarActions;
   workspace=mountStandardWorkspace(host.root,{area},{state,locked:locked(),disconnected:false,save:project.getSnapshot().save,previewError,operationError,zoom,hand,player,monitorMuted,pointMode,proMode,previewSettings,playbackMode},{
-    request:call,command:mutate,exports,telemetry:managedTutorial?undefined:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
+    request:call,command:mutate,exports,telemetry:local?.telemetry,track:project.transport.track,flushWrites:()=>project.transport.flush(),runtime,urls:host.urls,features,
     opening:features.agent&&!managedTutorial&&!restored&&(!local||new URLSearchParams(location.search).get('telemetry')!=='preview'),
     hostActions:local?local.renderHostActions?.({request:call,currentVersion:document.querySelector<HTMLMetaElement>('meta[name="mh-version"]')?.content??'',clientId:client,prepare:async()=>{pause();await workspace?.prepareProjectReopen();await project.transport.flush();},navigate}):host.hostActions,
     topbarActions:renderTopbarActions?({busy})=>renderTopbarActions({busy,publishProject,cloudReviewProject:cloudReviewer?()=>cloudReviewer(async()=>{pause();await workspace?.prepareArchive();}):undefined}):host.topbarActions,notice:host.notice,managedTutorial,

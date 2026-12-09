@@ -20,11 +20,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); for (const controller of controllers.splice(0)) controller.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); localStorage.clear(); });
 const create = () => { const controller = createStudioTelemetryController('/api'); controllers.push(controller); return controller; };
 const control = (id: string) => { const element = document.querySelector(`[data-telemetry-id="${id}"]`); if (!(element instanceof HTMLElement)) throw Error(id); return element; };
-async function mount(options: { locale?: 'zh-CN' | 'en'; mode?: 'standard' | 'pro'; welcome?: () => Promise<void> } = {}) {
+async function mount(options: { locale?: 'zh-CN' | 'en'; mode?: 'standard' | 'pro'; tutorial?: boolean; welcome?: () => Promise<void> } = {}) {
   const controller = create(); await controller.refresh();
   const ui = render(<StudioI18nProvider locale={options.locale ?? 'zh-CN'}><StudioThemeProvider persist={false}>
     <WorkspaceShell locked={false} projectType={options.mode ?? 'pro'} title="Project" canvas={() => <div>Frame</div>} inspector={null} settings={null} history={null}
-      actions={null} saveStatus={null} transport={null} timeline={null} acknowledgeWelcome={options.welcome} quickStartReady={Boolean(options.welcome)} hostActions={<TelemetryControls controller={controller}/>}/>
+      actions={null} saveStatus={null} transport={null} timeline={null} acknowledgeWelcome={options.welcome} managedTutorial={options.tutorial} tutorialTelemetry={options.tutorial ? controller : undefined} quickStartReady={Boolean(options.welcome)} hostActions={<TelemetryControls controller={controller}/>}/>
   </StudioThemeProvider></StudioI18nProvider>);
   return { controller, ui };
 }
@@ -74,6 +74,57 @@ it('keeps usage statistics in settings after the quick-start tour', async () => 
   expect(host.policy.enabled).toBe(true);
 });
 
+const pendingChoice = () => ({ ...enabledPolicy(), enabled: false, choicePending: true });
+
+it.each([true, false])('persists the first tutorial choice (%s) and continues to the overview', async enabled => {
+  const host = telemetryHost(pendingChoice());
+  await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
+  const welcome = screen.getByRole('dialog', { name: '欢迎使用 MotionHarness' });
+  expect(screen.queryByRole('button', { name: '允许使用统计' })).toBeNull();
+  fireEvent.click(control('studio.quick-start.begin'));
+  const notice = await screen.findByRole('dialog', { name: '使用统计与诊断' });
+  expect(notice).toBe(welcome);
+  const button = within(notice).getByRole('button', { name: enabled ? '允许使用统计' : '继续，关闭统计' });
+  fireEvent.click(button);
+  await screen.findByRole('region', { name: '认识 Studio' });
+  expect(host.policy).toMatchObject({ enabled, choicePending: false, epoch: '1' });
+  expect(host.events).toHaveLength(0);
+});
+
+it.each(['unconfigured', 'already decided', 'unavailable'] as const)('continues without a statistics step when %s', async state => {
+  const host = telemetryHost({ ...pendingChoice(), configured: state !== 'unconfigured', choicePending: state !== 'already decided' });
+  if (state === 'unavailable') host.read = async () => json({}, 500);
+  await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
+  fireEvent.click(control('studio.quick-start.begin'));
+  await screen.findByRole('region', { name: '认识 Studio' });
+  expect(screen.queryByRole('dialog', { name: '使用统计与诊断' })).toBeNull();
+  expect(host.fetch.mock.calls.every(([, request]) => request?.method !== 'POST')).toBe(true);
+});
+
+it('skips from the welcome window without enabling or recording a choice', async () => {
+  const host = telemetryHost(pendingChoice());
+  await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
+  fireEvent.click(control('studio.quick-start.skip'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(host.policy).toMatchObject({ enabled: false, choicePending: true });
+  expect(host.events).toHaveLength(0);
+});
+
+it('keeps the consent step open if saving fails and retries the explicit choice', async () => {
+  const host = telemetryHost(pendingChoice()), write = host.write;
+  host.write = async () => json({}, 500);
+  await mount({ mode: 'standard', tutorial: true, welcome: async () => {} });
+  fireEvent.click(control('studio.quick-start.begin'));
+  const enable = await screen.findByRole('button', { name: '允许使用统计' });
+  fireEvent.click(enable);
+  await screen.findByRole('alert');
+  expect(host.policy.enabled).toBe(false);
+  host.write = write;
+  fireEvent.click(screen.getByRole('button', { name: '继续，关闭统计' }));
+  await screen.findByRole('region', { name: '认识 Studio' });
+  expect(host.policy).toMatchObject({ enabled: false, choicePending: false });
+});
+
 it('shows a background status failure only when the user opens settings', async () => {
   const host = telemetryHost({ ...enabledPolicy(), notice: { state: 'pending', version: 1 } });
   const { controller } = await mount();
@@ -102,8 +153,8 @@ it('explains the unconfigured build in settings', async () => {
 it('localizes the disclosure and settings without exposing implementation details', async () => {
   telemetryHost(); await mount({ locale: 'en' }); await openTelemetry('en');
   const dialog = within(screen.getByRole('dialog', { name: 'Usage statistics and diagnostics' }));
-  expect(dialog.getByText(/stable random installation ID/)).toBeTruthy();
-  expect(dialog.getByText(/non-text key codes outside editors/)).toBeTruthy();
+  expect(dialog.getByText(/randomly generated installation ID/)).toBeTruthy();
+  expect(dialog.getByText(/non-text key presses outside editors/)).toBeTruthy();
   expect(dialog.getByRole('switch', { name: 'Send usage statistics and diagnostics' })).toBeTruthy();
   expect(screen.getByRole('dialog').textContent).not.toMatch(/epoch|policy\.lock|upload\.lock/);
 });

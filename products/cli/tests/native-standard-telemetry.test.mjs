@@ -13,6 +13,7 @@ test('Standard reports real controls, one right click, first frame and separate 
  const server=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));batches.push(body);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await acceptTelemetryBatch(body)));});
  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
  f.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${server.address().port}/v1/events`;
+ await f.run('telemetry','enable');
  const project=join(f.root,'project');await f.run('new',project);const session=await f.run('open',project);
  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',error=>errors.push(String(error)));

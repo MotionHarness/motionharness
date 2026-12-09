@@ -20,6 +20,7 @@ import type { StudioProjectType } from "./ProjectTypeInfo.js";
 import { WorkspaceTopbar, type StudioTopbarActions } from "./WorkspaceTopbar.js";
 import { StudioQuickStart, type QuickStartStep } from "./StudioQuickStart.js";
 import { StudioQuickStartOverview } from "./StudioQuickStartOverview.js";
+import type { StudioTelemetryController } from "../../studio/telemetry-controller.js";
 import { StudioQuickStartWelcome } from "./StudioQuickStartWelcome.js";
 import { WorkspaceToolrail } from "./WorkspaceToolrail.js";
 import { StudioChrome, useStudioTheme, type StudioTheme } from "../../lib/theme.js";
@@ -65,6 +66,7 @@ export function WorkspaceShell({
   hostActions,
   acknowledgeWelcome,
   managedTutorial = false,
+  tutorialTelemetry,
   onStartQuickStart,
   topbarActions,
   quickStartReady = false,
@@ -127,6 +129,7 @@ export function WorkspaceShell({
   hostActions?: ReactNode;
   acknowledgeWelcome?(): Promise<void>;
   managedTutorial?: boolean;
+  tutorialTelemetry?: StudioTelemetryController;
   onStartQuickStart?(): void;
   topbarActions?: StudioTopbarActions;
   quickStartReady?: boolean;
@@ -536,7 +539,7 @@ export function WorkspaceShell({
       {overlays}
       {tutorialError&&quickStart!=="welcome"&&<div className="studio-product-notice" role="alert">{text(tutorialError)} <Button data-telemetry-id="studio.quick-start.retry-exit" size="sm" onClick={finishQuickStart}>{locale==='en'?'Retry exit':'重试退出'}</Button></div>}
       {quickStart === "welcome" && showQuickStart &&
-        <StudioQuickStartWelcome error={tutorialError} onNext={nextQuickStart} onSkip={skipQuickStart} />}
+        <StudioQuickStartWelcome telemetry={tutorialTelemetry} error={tutorialError} onNext={nextQuickStart} onSkip={skipQuickStart} />}
       {quickStart === "overview" &&
         <StudioQuickStartOverview root={root} visible={showQuickStart} pro={!standard} dockOpen={dockOpen}
           onNext={nextQuickStart} onSkip={skipQuickStart} />}

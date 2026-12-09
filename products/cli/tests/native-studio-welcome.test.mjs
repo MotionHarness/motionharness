@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {access,readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {test} from 'node:test';
 import {chromium} from 'playwright-core';
 import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
@@ -163,7 +165,8 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
   if(stage!=='workflow'){
    await page.getByRole('button',{name:'退出教程',exact:true}).click();
    await page.getByRole('button',{name:'最近工程',exact:true}).click();
-   await page.getByRole('button',{name:'快速上手',exact:true}).click();
+   await page.getByRole('button',{name:'打开 / 导入',exact:true}).click();
+   await page.getByRole('menuitem',{name:'快速上手教程',exact:true}).click();
   }
  }
  await page.route('**/api/studio/welcome/acknowledge',route=>route.fulfill({status:409,json:{error:'Settings unavailable'}}),{times:1});
@@ -172,6 +175,61 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  await page.getByRole('button',{name:'重试退出',exact:true}).click();
  await page.locator('.hub-heading h1').waitFor();
  assert.deepEqual(errors,[]);
+});
+
+for(const enabled of [false,true]) test(`the first tutorial saves telemetry enabled=${enabled} and replay respects it`, {timeout:120000}, async t=>{
+ const fixture=await nativeFixture(t,'tutorial-telemetry',{firstUse:true});
+ const uploads=[];
+ const receiver=createServer(async (request,response)=>{
+  const chunks=[];
+  for await(const chunk of request)chunks.push(chunk);
+  uploads.push(JSON.parse(Buffer.concat(chunks)));
+  response.setHeader('Content-Type','application/json');
+  response.end(JSON.stringify({accepted:uploads.at(-1).events.length}));
+ });
+ receiver.listen(0,'127.0.0.1');await once(receiver,'listening');
+ t.after(async()=>{receiver.closeAllConnections();await new Promise(resolve=>receiver.close(resolve));});
+ fixture.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${receiver.address().port}/v1/events`;
+ const home=new URL((await fixture.run('studio','home','--no-browser','--first-install')).url);
+ home.searchParams.set('lang','zh-CN');
+ const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'reduce'});
+ const status=()=>fixture.run('telemetry','status');
+ await page.goto(home.href);await ready(page);
+ await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();
+ const initial=await status();
+ assert.equal(initial.enabled,false);
+ assert.equal(initial.choicePending,true);
+ await assert.rejects(access(join(fixture.env.MH_TELEMETRY_DATA_DIR,'installation-id')),{code:'ENOENT'});
+ await welcome(page).getByRole('button',{name:'跳过',exact:true}).click();
+ await welcome(page).waitFor({state:'detached'});
+ assert.equal((await status()).choicePending,true);
+ assert.equal(uploads.length,0);
+ await page.reload();await ready(page);
+ await welcome(page).getByRole('button',{name:'进入新手教程',exact:true}).click();
+ const notice=page.getByRole('dialog',{name:'使用统计与诊断',exact:true});
+ await notice.getByRole('button',{name:enabled?'允许使用统计':'继续，关闭统计',exact:true}).click();
+ await page.getByRole('region',{name:'认识 Studio',exact:true}).waitFor();
+ const chosen=await status();
+ assert.equal(chosen.enabled,enabled);
+ assert.equal(chosen.choicePending,false);
+ await page.getByRole('button',{name:'跳过',exact:true}).click();
+ await page.getByRole('button',{name:'退出教程',exact:true}).click();
+ await page.getByRole('button',{name:'最近工程',exact:true}).click();
+ await page.getByRole('button',{name:'打开 / 导入',exact:true}).click();
+ await page.getByRole('menuitem',{name:'快速上手教程',exact:true}).click();
+ await ready(page);
+ await welcome(page).getByRole('button',{name:'进入新手教程',exact:true}).click();
+ await page.getByRole('region',{name:'认识 Studio',exact:true}).waitFor();
+ assert.equal(await notice.count(),0);
+ assert.equal((await status()).epoch,chosen.epoch);
+ await fixture.run('daemon','status');
+ if(enabled){
+  await fixture.until(()=>uploads.some(batch=>batch.events.some(event=>event.event_name==='command.completed')),'events upload after approval');
+ }else{
+  await assert.rejects(access(join(fixture.env.MH_TELEMETRY_DATA_DIR,'installation-id')),{code:'ENOENT'});
+  assert.equal(uploads.length,0);
+ }
 });
 
 test('interrupted tutorial cleanup leaves completion pending and only permits finishing the closed generation', {timeout:60000,skip:process.platform==='win32'||process.getuid?.()===0},async t=>{

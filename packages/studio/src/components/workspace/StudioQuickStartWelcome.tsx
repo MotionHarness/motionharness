@@ -4,6 +4,8 @@ import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@motionharness/ui/dialog';
 import {useStudioI18n} from '../../lib/i18n.js';
+import {telemetryDisclosure} from '../../studio/TelemetryControls.js';
+import type {StudioTelemetryController} from '../../studio/telemetry-controller.js';
 import {StudioLogo,StudioWordmarkDrawing} from './StudioLogo.js';
 import {WELCOME_DURATION,welcomeMarkFrame,welcomeWordmarkFrame,strokeRevealPath} from './studio-welcome-motion.js';
 
@@ -92,13 +94,17 @@ function WelcomeCollage(){
  </div>;
 }
 
-export function StudioQuickStartWelcome({onNext,onSkip,error}:{onNext():void;onSkip():void;error?:string}){
+export function StudioQuickStartWelcome({onNext,onSkip,error,telemetry}:{onNext():void;onSkip():void;error?:string;telemetry?:StudioTelemetryController}){
  const {text}=useStudioI18n();
  const heading=useRef<HTMLHeadingElement>(null),card=useRef<HTMLDivElement>(null);
  const exit=useRef<Animation[]>([]);
  const [leaving,setLeaving]=useState(false);
  useLayoutEffect(()=>()=>{for(const animation of exit.current)animation.cancel();},[]);
- const begin=()=>{
+ const [showTelemetry,setShowTelemetry]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [saveError,setSaveError]=useState(false);
+ useLayoutEffect(()=>{if(showTelemetry)heading.current?.focus({preventScroll:true});},[showTelemetry]);
+ const leave=()=>{
   if(exit.current.length)return;
   const panel=card.current,view=panel?.ownerDocument.defaultView;
   const veil=panel?.previousElementSibling;
@@ -117,21 +123,54 @@ export function StudioQuickStartWelcome({onNext,onSkip,error}:{onNext():void;onS
   setLeaving(true);
   void Promise.all(exit.current.map(animation=>animation.finished)).then(onNext,()=>{});
  };
+ const begin=async()=>{
+  if(!telemetry){leave();return;}
+  setBusy(true);
+  const current=telemetry.getSnapshot();
+  if(current.kind==='loading')await telemetry.refresh();
+  const state=telemetry.getSnapshot();
+  setBusy(false);
+  if(state.kind==='ready'&&state.settings.configured&&state.settings.choicePending){
+   setShowTelemetry(true);
+   return;
+  }
+  leave();
+ };
+ const choose=async(enabled:boolean)=>{
+  if(!telemetry)return;
+  setBusy(true);setSaveError(false);
+  try{
+   await telemetry.chooseInitialPreference(enabled);
+   leave();
+  }catch{
+   setSaveError(true);
+  }finally{setBusy(false);}
+ };
+ const disabled=busy||leaving;
  return <Dialog open>
   <CornerFrame asChild active>
    <DialogContent ref={card} className="studio-quick-start-welcome" showCloseButton={false} data-studio-chrome="" data-studio-theme="dark" data-mh-ui="" data-mh-ui-theme="dark"
     data-telemetry-region="quick-start" onOpenAutoFocus={event=>{event.preventDefault();heading.current?.focus({preventScroll:true});}}
     onCloseAutoFocus={event=>event.preventDefault()} onInteractOutside={event=>event.preventDefault()}
-    onEscapeKeyDown={event=>{event.preventDefault();onSkip();}}>
+    onEscapeKeyDown={event=>{event.preventDefault();if(!disabled)onSkip();}}>
     <div className="studio-welcome-cover">
      <WelcomeCollage/>
-     <DialogTitle ref={heading} tabIndex={-1}>{text('欢迎使用 MotionHarness')}</DialogTitle>
-     <WelcomeBrand/>
+     <DialogTitle ref={heading} tabIndex={-1}>{text(showTelemetry?'使用统计与诊断':'欢迎使用 MotionHarness')}</DialogTitle>
+     {showTelemetry?<div className="studio-welcome-telemetry">
+      <DialogDescription>{text(telemetryDisclosure)}</DialogDescription>
+      <p>{text('你可以随时在 Studio 设置中更改此选择。此设置也适用于本机 CLI。')}</p>
+      {saveError&&<p role="alert">{text('无法保存使用统计设置，请重试。')}</p>}
+     </div>:<WelcomeBrand/>}
     </div>
     {error&&<p role="alert">{text(error)}</p>}
     <footer>
-     <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" onClick={onSkip}>{text('跳过')}</Button>
-     <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={leaving} onClick={begin}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>
+     {showTelemetry?<>
+      <Button type="button" variant="ghost" disabled={disabled} onClick={()=>void choose(false)}>{text('继续，关闭统计')}</Button>
+      <Button type="button" disabled={disabled} onClick={()=>void choose(true)}>{text('允许使用统计')}<ArrowRight aria-hidden="true"/></Button>
+     </>:<>
+      <Button type="button" variant="ghost" data-telemetry-id="studio.quick-start.skip" disabled={disabled} onClick={onSkip}>{text('跳过')}</Button>
+      <Button type="button" data-telemetry-id="studio.quick-start.begin" disabled={disabled} onClick={()=>void begin()}>{text('进入新手教程')}<ArrowRight aria-hidden="true"/></Button>
+     </>}
     </footer>
    </DialogContent>
   </CornerFrame>

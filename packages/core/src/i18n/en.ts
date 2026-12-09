@@ -3,7 +3,11 @@ import { errorMessages } from './errors.js';
 export default {
   "反馈问题": "Report an issue",
   "使用统计与诊断": "Usage statistics and diagnostics",
-  "MotionHarness 默认开启使用统计与诊断，以稳定的随机安装 ID 关联固定的点击操作标识、编辑区域外的非文本按键代码、环境版本、性能和错误分类。不采集作品内容、文件路径或输入的文本内容。": "MotionHarness enables usage statistics and diagnostics by default. A stable random installation ID links fixed click identifiers, non-text key codes outside editors, environment versions, performance and error categories. Project contents, file paths and entered text are not collected.",
+  "允许后，MotionHarness 将用随机生成的安装 ID 关联固定控件的点击、编辑区域外的非文本按键、环境版本、性能和错误分类。作品内容、文件路径和输入文字不在采集范围内。": "When allowed, MotionHarness uses a randomly generated installation ID to link clicks on predefined controls, non-text key presses outside editors, environment versions, performance and error categories. Project contents, file paths and typed text are excluded.",
+  "你可以随时在 Studio 设置中更改此选择。此设置也适用于本机 CLI。": "You can change this choice anytime in Studio settings. It also applies to the local CLI.",
+  "继续，关闭统计": "Continue with statistics off",
+  "允许使用统计": "Allow usage statistics",
+  "无法保存使用统计设置，请重试。": "Could not save usage statistics settings. Try again.",
   "此设置由本机 CLI、Standard 和 Pro Studio 共用。关闭会停止采集和发送，并清除未发送事件，保留安装 ID。": "This setting is shared by the local CLI, Standard and Pro Studio. Turning it off stops collection and sending, clears unsent events and retains the installation ID.",
   "正在读取使用统计设置…": "Reading usage statistics settings…",
   "使用统计状态不可用，请重试。": "Usage statistics status is unavailable. Try again.",

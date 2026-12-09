@@ -45,6 +45,8 @@ impl Epoch {
 pub(crate) struct TelemetrySettings {
     pub enabled: bool,
     pub configured: bool,
+    #[serde(rename = "choicePending")]
+    pub choice_pending: bool,
     pub epoch: Epoch,
     pub notice: Notice,
 }
@@ -67,7 +69,7 @@ struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { schema_version: 1, enabled: true, epoch: Epoch::default(), cli_notice_version: 0, studio_notice_version: 0 }
+        Self { schema_version: 1, enabled: false, epoch: Epoch::default(), cli_notice_version: 0, studio_notice_version: 0 }
     }
 }
 
@@ -172,10 +174,13 @@ impl Locked {
         TelemetrySettings {
             enabled: self.policy.enabled,
             configured: super::endpoint().is_some(),
+            choice_pending: self.choice_pending(),
             epoch: self.policy.epoch,
             notice: Notice { state: if self.policy.studio_notice_version >= NOTICE_VERSION { "presented" } else { "pending" }, version: self.policy.studio_notice_version.max(NOTICE_VERSION) },
         }
     }
+
+    fn choice_pending(&self) -> bool { !self.policy.enabled && self.policy.epoch == Epoch::default() }
 
     pub fn epoch(&self) -> Epoch { self.policy.epoch }
     pub fn enabled(&self) -> bool { self.policy.enabled }
@@ -193,18 +198,24 @@ pub(crate) fn settings() -> io::Result<TelemetrySettings> {
 }
 
 pub(crate) fn set_enabled(enabled: bool) -> io::Result<TelemetrySettings> {
-    let base = base()?;
-    set_enabled_at(&base, enabled)
+    set_enabled_at(&base()?, enabled, false)
 }
 
-fn set_enabled_at(base: &Path, enabled: bool) -> io::Result<TelemetrySettings> {
+pub(crate) fn choose_initial_preference(enabled: bool) -> io::Result<TelemetrySettings> {
+    set_enabled_at(&base()?, enabled, true)
+}
+
+fn set_enabled_at(base: &Path, enabled: bool, initial_choice: bool) -> io::Result<TelemetrySettings> {
     let deadline = Instant::now() + SETTINGS_WAIT;
     let _upload = lock(base, "upload.lock", deadline)?;
     let mut state = Locked::read(base, deadline)?;
+    if initial_choice && (!state.choice_pending() || super::endpoint().is_none()) {
+        return Ok(state.snapshot());
+    }
     if enabled && !state.enabled() {
         super::outbox::clear(base).map_err(|error| io::Error::other(format!("Telemetry remains disabled; queue cleanup failed; retry: {error}")))?;
     }
-    if state.enabled() != enabled {
+    if state.enabled() != enabled || state.choice_pending() {
         state.policy.epoch = state.epoch().next()?;
         state.policy.enabled = enabled;
         state.persist()?;
@@ -230,8 +241,8 @@ pub(crate) fn present_cli_notice() -> io::Result<()> {
     let mut state = Locked::read(&base()?, Instant::now() + PRODUCER_WAIT)?;
     if state.policy.cli_notice_version >= NOTICE_VERSION { return Ok(()); }
     let mut stderr = io::stderr().lock();
-    writeln!(stderr, "MotionHarness telemetry is {}. It uses a stable random installation ID for fixed interactions, non-text key codes, versions and error categories. Run `mh telemetry disable` to stop collection, stop future uploads and clear unsent events; `mh telemetry status` shows the setting.",
-        if state.enabled() { "enabled by default" } else { "disabled" })?;
+    writeln!(stderr, "MotionHarness telemetry is {}. It uses a stable random installation ID for fixed interactions, non-text key codes, versions and error categories. Run `mh telemetry enable` to allow collection, `mh telemetry disable` to stop collection and future uploads and clear unsent events, or `mh telemetry status` to check your preference.",
+        if state.enabled() { "enabled" } else { "disabled" })?;
     stderr.flush()?;
     state.policy.cli_notice_version = NOTICE_VERSION;
     state.persist()
@@ -272,8 +283,10 @@ mod tests {
         let directory = directory();
         let base = directory.path();
         let mut state = Locked::read(base, Instant::now() + SETTINGS_WAIT).unwrap();
-        assert!(state.enabled());
+        assert!(!state.enabled());
+        assert!(state.snapshot().choice_pending);
         assert_eq!(state.epoch(), Epoch(0));
+        state.policy.enabled = true;
         state.policy.cli_notice_version = 1;
         state.policy.studio_notice_version = 1;
         state.persist().unwrap();
@@ -284,20 +297,34 @@ mod tests {
         fs::create_dir(&outbox).unwrap();
         fs::write(outbox.join("event.json"), "{}").unwrap();
         fs::write(outbox.join("event.incomplete.tmp"), "partial").unwrap();
-        assert_eq!(set_enabled_at(base, true).unwrap().epoch, Epoch(0));
+        assert_eq!(set_enabled_at(base, true, false).unwrap().epoch, Epoch(0));
         assert_eq!(fs::read_dir(&outbox).unwrap().count(), 2);
-        let disabled = set_enabled_at(base, false).unwrap();
+        let disabled = set_enabled_at(base, false, false).unwrap();
         assert!(!disabled.enabled);
         assert_eq!(disabled.epoch, Epoch(1));
         assert_eq!(disabled.notice.state, "presented");
         assert_eq!(fs::read_dir(&outbox).unwrap().count(), 0);
-        assert_eq!(set_enabled_at(base, false).unwrap().epoch, Epoch(1));
-        assert_eq!(set_enabled_at(base, true).unwrap().epoch, Epoch(2));
+        assert_eq!(set_enabled_at(base, false, false).unwrap().epoch, Epoch(1));
+        assert_eq!(set_enabled_at(base, true, false).unwrap().epoch, Epoch(2));
         let state = Locked::read(base, Instant::now() + SETTINGS_WAIT).unwrap();
         assert_eq!(state.policy.cli_notice_version, 1);
         assert_eq!(state.policy.studio_notice_version, 1);
         assert_eq!(fs::read(base.join("installation-id")).unwrap(), b"stable-original-id\n");
         assert_eq!(fs::read(base.join("upload-state.json")).unwrap(), b"unchanged-backoff");
+    }
+
+    #[test]
+    fn explicit_disable_resolves_an_initial_choice_without_enabling_collection() {
+        let directory = directory();
+        let base = directory.path();
+        let initial = Locked::read(base, Instant::now() + SETTINGS_WAIT).unwrap().snapshot();
+        assert!(initial.choice_pending);
+        assert!(!initial.enabled);
+        let disabled = set_enabled_at(base, false, false).unwrap();
+        assert!(!disabled.choice_pending);
+        assert!(!disabled.enabled);
+        assert_eq!(disabled.epoch, Epoch(1));
+        assert_eq!(set_enabled_at(base, false, false).unwrap().epoch, disabled.epoch);
     }
 
     #[test]
@@ -307,18 +334,18 @@ mod tests {
         let outbox = base.join("outbox");
         fs::create_dir(&outbox).unwrap();
         fs::create_dir(outbox.join("blocked.json")).unwrap();
-        assert!(set_enabled_at(base, false).unwrap_err().to_string().contains("Telemetry is disabled"));
+        assert!(set_enabled_at(base, false, false).unwrap_err().to_string().contains("Telemetry is disabled"));
         assert!(!Locked::read(base, Instant::now() + SETTINGS_WAIT).unwrap().enabled());
-        assert!(set_enabled_at(base, true).unwrap_err().to_string().contains("remains disabled"));
+        assert!(set_enabled_at(base, true, false).unwrap_err().to_string().contains("remains disabled"));
         assert!(!Locked::read(base, Instant::now() + SETTINGS_WAIT).unwrap().enabled());
         fs::remove_dir(outbox.join("blocked.json")).unwrap();
-        assert_eq!(set_enabled_at(base, false).unwrap().epoch, Epoch(1));
-        assert_eq!(set_enabled_at(base, true).unwrap().epoch, Epoch(2));
+        assert_eq!(set_enabled_at(base, false, false).unwrap().epoch, Epoch(1));
+        assert_eq!(set_enabled_at(base, true, false).unwrap().epoch, Epoch(2));
         assert!(!base.join("installation-id").exists());
     }
 
     #[test]
-    fn malformed_policy_is_never_replaced_by_default_enabled() {
+    fn malformed_policy_is_never_replaced_by_default_settings() {
         let directory = directory();
         let base = directory.path();
         let path = base.join("policy.json");
@@ -326,8 +353,8 @@ mod tests {
             r#"{"schemaVersion":1,"enabled":true,"epoch":"00","cliNoticeVersion":0,"studioNoticeVersion":0}"#] {
             fs::write(&path, bytes).unwrap();
             assert!(Locked::read(base, Instant::now() + SETTINGS_WAIT).is_err());
-            assert!(set_enabled_at(base, true).is_err());
-            assert!(set_enabled_at(base, false).is_err());
+            assert!(set_enabled_at(base, true, false).is_err());
+            assert!(set_enabled_at(base, false, false).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
         }
         assert!(!base.join("installation-id").exists());
@@ -339,7 +366,8 @@ mod tests {
         let base = directory.path();
         let _upload = lock(base, "upload.lock", Instant::now() + SETTINGS_WAIT).unwrap();
         let state = Locked::producer(base, Instant::now() + PRODUCER_WAIT).unwrap();
-        assert!(state.enabled());
+        assert!(!state.enabled());
+        assert!(state.choice_pending());
         drop(state);
         let second = lock(base, "upload.lock", Instant::now()).unwrap_err();
         assert_eq!(second.kind(), io::ErrorKind::TimedOut);

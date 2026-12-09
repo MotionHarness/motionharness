@@ -25,7 +25,7 @@ async function waitFor(check) {
   while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error('Telemetry condition timed out');
 }
-async function fixture(callback) {
+async function fixture(callback, { existingEnabled = true } = {}) {
   const temporary = fileURLToPath(new URL('../../../.tmp/telemetry-controls/cli-tests/', import.meta.url));
   await mkdir(temporary, { recursive: true });
   const directory = await mkdtemp(join(temporary, 'mh-native-telemetry-test-'));
@@ -42,6 +42,9 @@ async function fixture(callback) {
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const env = { MH_DAEMON_DIR: join(directory, 'daemon'), MH_SETTINGS_DIR: join(directory, 'settings'), MH_TELEMETRY_DATA_DIR: directory, MH_TELEMETRY_ENDPOINT: `http://127.0.0.1:${server.address().port}/v1/events`, MH_TELEMETRY_EXECUTABLE: binary };
     clientEnv = env;
+    if (existingEnabled) {
+      await writeFile(join(directory, 'policy.json'), JSON.stringify({ schemaVersion: 1, enabled: true, epoch: '0', cliNoticeVersion: 0, studioNoticeVersion: 0 }));
+    }
     let seeded = false;
     const installationId = randomUUID();
     const environment = { product: 'cli', product_version: '0.0.8', os: 'darwin', os_version: 'test', arch: 'arm64', node_version: null, browser_version: null, sdk_version: null, release_channel: 'development' };
@@ -71,9 +74,27 @@ async function fixture(callback) {
   }
 }
 
+test('a fresh CLI starts with collection off until the user opts in', () => fixture(async ({ directory, env, requests, flush }) => {
+  const first = await run(binary, ['--version'], env);
+  assert.equal(first.code, 0);
+  assert.match(first.stderr, /telemetry is disabled.*mh telemetry enable/);
+  const initial = JSON.parse((await run(binary, ['telemetry', 'status'], env)).stdout);
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.choicePending, true);
+  await flush();
+  assert.equal(requests.length, 0);
+  await assert.rejects(readFile(join(directory, 'installation-id')), { code: 'ENOENT' });
+  const enabled = JSON.parse((await run(binary, ['telemetry', 'enable'], env)).stdout);
+  assert.equal(enabled.enabled, true);
+  assert.equal(enabled.choicePending, false);
+  assert.equal((await run(binary, ['--version'], env)).code, 0);
+  await flush();
+  await waitFor(() => requests.some(body => body.events.some(event => event.event_name === 'installation.first_run')));
+}, { existingEnabled: false }));
+
 test('Rust-only commands upload without Node and preserve output and exit status', () => fixture(async ({ env, requests, queued }) => {
   const result = await run(binary, ['--version'], { ...env, PATH: '/usr/bin:/bin' });
-  assert.equal(result.code, 0); assert.match(result.stdout, /^mh \d+\.\d+\.\d+\n$/); assert.match(result.stderr, /^MotionHarness telemetry is enabled by default\..*stable random installation ID.*mh telemetry disable.*\n$/);
+  assert.equal(result.code, 0); assert.match(result.stdout, /^mh \d+\.\d+\.\d+\n$/); assert.match(result.stderr, /^MotionHarness telemetry is enabled\..*stable random installation ID.*mh telemetry disable.*\n$/);
   await waitFor(async () => requests.length > 0 && (await queued()).length === 0);
   assert.deepEqual(new Set(requests.flatMap(body => body.events.map(event => event.event_name))), new Set(['installation.first_run', 'command.completed']));
   const failed = await run(binary, ['build'], { ...env, PATH: '/usr/bin:/bin' });
@@ -107,6 +128,7 @@ test('read-only hooks stay silent and hook management presents the first configu
   const managed = await run(binary, ['hook', 'disable'], env);
   assert.equal(managed.code, 0, managed.stderr);
   assert.match(managed.stderr, /MotionHarness telemetry.*mh telemetry disable/);
+  assert.equal((await run(binary, ['telemetry', 'enable'], env)).code, 0);
   assert.equal((await run(binary, ['hook', 'enable'], env)).stderr, '');
   await flush();
   const policy = JSON.parse(await readFile(join(directory, 'policy.json'), 'utf8'));
@@ -114,7 +136,7 @@ test('read-only hooks stay silent and hook management presents the first configu
   assert.equal(policy.studioNoticeVersion, 0);
   assert(requests.flatMap(body => body.events).some(event => event.event_name === 'hook.updated'));
   assert(!requests.flatMap(body => body.events).some(event => event.event_name.startsWith('command.')));
-}));
+}, { existingEnabled: false }));
 
 test('rate limiting retains IDs and persists retry timing across Rust processes', () => fixture(async ({ directory, requests, seed, flush, queued, respond }) => {
   await seed();
@@ -164,7 +186,7 @@ test('native command exits before a slow upload and redirects retain the queue',
   let respondLater;
   respond((_body, response) => { respondLater = () => { response.writeHead(302, { Location: env.MH_TELEMETRY_ENDPOINT }); response.end(); }; });
   const result = await run(binary, ['--version'], { ...env, PATH: '/usr/bin:/bin' });
-  assert.equal(result.code, 0); assert.match(result.stderr, /^MotionHarness telemetry is enabled by default\..*stable random installation ID.*mh telemetry disable.*\n$/);
+  assert.equal(result.code, 0); assert.match(result.stderr, /^MotionHarness telemetry is enabled\..*stable random installation ID.*mh telemetry disable.*\n$/);
   await waitFor(() => Boolean(respondLater));
   respondLater();
   await waitFor(async () => { try { return JSON.parse(await readFile(join(env.MH_TELEMETRY_DATA_DIR, 'upload-state.json'))).next_attempt_ms > Date.now(); } catch { return false; } });

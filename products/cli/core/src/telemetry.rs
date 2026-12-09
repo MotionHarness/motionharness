@@ -2,7 +2,7 @@ mod outbox;
 mod policy;
 mod upload;
 
-pub(crate) use policy::{settings, set_enabled, mark_notice_presented, present_cli_notice, TelemetrySettings};
+pub(crate) use policy::{choose_initial_preference, settings, set_enabled, mark_notice_presented, present_cli_notice, TelemetrySettings};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -845,7 +845,7 @@ mod tests {
                 assert_eq!(settings().unwrap().notice.state, "presented");
                 assert!(!base.join("installation-id").exists());
             }
-            "deferred-cli-start" => begin_cli(),
+            "deferred-cli-start" => { set_enabled(true).unwrap(); begin_cli(); }
             "deferred-cli-result" => {
                 let entry = fs::read_dir(base.join("operation-scopes")).unwrap().next().unwrap().unwrap();
                 let parent = entry.path().file_stem().unwrap().to_str().unwrap().to_owned();
@@ -871,7 +871,7 @@ mod tests {
                 assert!(outbox::entries(&base).unwrap().is_empty());
             }
             "disabled" | "old-cli-scope" => {
-                if scenario == "disabled" { set_enabled(false).unwrap(); }
+                if scenario == "old-cli-scope" { set_enabled(true).unwrap(); }
                 begin_cli();
                 if scenario == "old-cli-scope" { set_enabled(false).unwrap(); set_enabled(true).unwrap(); }
                 record_first_run();
@@ -907,7 +907,7 @@ mod tests {
                 assert_eq!(outbox::entries(&base).unwrap().len(), 2);
             }
             "transient-retry" => {
-                settings().unwrap();
+                set_enabled(true).unwrap();
                 fs::write(base.join("outbox"), "blocked").unwrap();
                 record_system_once("software_update.failed", "retry-receipt", json!({"source":"system"}));
                 assert!(!base.join("observed-results").exists());
@@ -918,21 +918,22 @@ mod tests {
             }
             "ui-epoch" => {
                 fs::create_dir(&root).unwrap();
-                let event = json!({"event_name":"ui.click","policyEpoch":"0","target_id":"test"});
-                assert_eq!(record_ui(&root, "", &event).unwrap().epoch, policy::Epoch::parse("0").unwrap());
+                let initial = set_enabled(true).unwrap();
+                let event = json!({"event_name":"ui.click","policyEpoch":initial.epoch,"target_id":"test"});
+                assert_eq!(record_ui(&root, "", &event).unwrap().epoch, initial.epoch);
                 let identity = fs::read(base.join("installation-id")).unwrap();
                 set_enabled(false).unwrap(); set_enabled(true).unwrap();
-                for epoch in [json!(null), json!("0"), json!("02"), json!(2)] {
+                for epoch in [json!(null), json!(initial.epoch), json!("03"), json!(3)] {
                     let mut event = event.clone(); event["policyEpoch"] = epoch;
                     let response = record_ui(&root, "", &event).unwrap();
                     assert!(response.enabled);
-                    assert_eq!(response.epoch, policy::Epoch::parse("2").unwrap());
+                    assert_eq!(response.epoch, policy::Epoch::parse("3").unwrap());
                     assert!(outbox::entries(&base).unwrap().is_empty());
                 }
-                let mut fresh = event; fresh["policyEpoch"] = json!("2");
+                let mut fresh = event; fresh["policyEpoch"] = json!("3");
                 record_ui(&root, "", &fresh).unwrap();
                 let record = outbox::read(&outbox::entries(&base).unwrap().remove(0)).unwrap();
-                assert_eq!(record.policy_epoch, policy::Epoch::parse("2").unwrap());
+                assert_eq!(record.policy_epoch, policy::Epoch::parse("3").unwrap());
                 assert!(record.event.get("policyEpoch").is_none());
                 assert_eq!(fs::read(base.join("installation-id")).unwrap(), identity);
             }

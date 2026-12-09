@@ -125,6 +125,9 @@
  .studio-welcome-type{min-width:0;color:#f3efe6}
  .studio-quick-start-welcome .studio-welcome-slogan{margin:8px 0 0;min-height:1.4em;visibility:hidden;color:#ddd7cc;font:550 clamp(11px,2.65vw,20px)/1.4 var(--studio-sans);letter-spacing:.065em}
  .studio-welcome-slogan strong{color:inherit;font-weight:inherit}
+ .studio-welcome-telemetry{align-self:center;max-width:520px;max-height:100%;min-height:0;overflow:auto;margin-inline:auto;padding-block:12px;font:400 clamp(12px,2.4vw,15px)/1.65 var(--studio-sans)}
+ .studio-welcome-telemetry p{margin:0;color:inherit;font:inherit}
+ .studio-welcome-telemetry p+p{margin-top:10px;color:#ddd7cc}
  .studio-quick-start-welcome footer{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:12px;padding:10px clamp(15px,4vw,26px);border-top:1px solid #e0d8c82b;background:#19191a}
  .studio-quick-start-welcome footer::before{content:"";margin-right:auto;width:36px;height:6px;background:repeating-linear-gradient(90deg,#e0d8c866 0 1px,transparent 1px 7px)}
  .studio-quick-start-welcome footer>[data-slot="button"]{min-height:34px}

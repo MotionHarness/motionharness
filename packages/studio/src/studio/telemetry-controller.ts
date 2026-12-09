@@ -2,6 +2,7 @@ export type TelemetryEpoch = string & { readonly __brand: 'TelemetryEpoch' };
 export interface TelemetrySettings {
   enabled: boolean;
   configured: boolean;
+  choicePending: boolean;
   epoch: TelemetryEpoch;
   notice: { state: 'pending' | 'presented'; version: number };
 }
@@ -19,6 +20,7 @@ export interface StudioTelemetryController {
   subscribe(listener: () => void): () => void;
   refresh(): Promise<void>;
   setEnabled(enabled: boolean): Promise<void>;
+  chooseInitialPreference(enabled: boolean): Promise<void>;
   markNoticePresented(version: number): Promise<void>;
   acceptPolicy(value: unknown): void;
   dispose(): void;
@@ -35,19 +37,20 @@ function isEpoch(value: unknown): value is TelemetryEpoch {
 export function parseTelemetrySettings(value: unknown): TelemetrySettings {
   if (typeof value !== 'object' || value === null || !('enabled' in value) || typeof value.enabled !== 'boolean'
     || !('configured' in value) || typeof value.configured !== 'boolean' || !('epoch' in value) || !isEpoch(value.epoch)
+    || !('choicePending' in value) || typeof value.choicePending !== 'boolean'
     || !('notice' in value) || typeof value.notice !== 'object' || value.notice === null
     || !('state' in value.notice) || (value.notice.state !== 'pending' && value.notice.state !== 'presented')
     || !('version' in value.notice) || typeof value.notice.version !== 'number' || !Number.isSafeInteger(value.notice.version) || value.notice.version < 0) {
     throw new Error('Invalid telemetry settings');
   }
-  return { enabled: value.enabled, configured: value.configured, epoch: value.epoch, notice: { state: value.notice.state, version: value.notice.version } };
+  return { enabled: value.enabled, configured: value.configured, choicePending: value.choicePending, epoch: value.epoch, notice: { state: value.notice.state, version: value.notice.version } };
 }
 
 export function createStudioTelemetryController(api: string): StudioTelemetryController {
   if (isTelemetryPreview()) {
     const inactive: TelemetrySnapshot = { kind: 'disposed' };
     return { api, getSnapshot: () => inactive, subscribe: () => () => {}, refresh: async () => {},
-      setEnabled: async () => {}, markNoticePresented: async () => {}, acceptPolicy: () => {}, dispose: () => {} };
+      setEnabled: async () => {}, chooseInitialPreference: async () => {}, markNoticePresented: async () => {}, acceptPolicy: () => {}, dispose: () => {} };
   }
   let snapshot: TelemetrySnapshot = { kind: 'loading' };
   let settings: TelemetrySettings | null = null;
@@ -69,7 +72,7 @@ export function createStudioTelemetryController(api: string): StudioTelemetryCon
     settings = next;
     publish(suspended ? { kind: 'loading' } : { kind: 'ready', settings: next });
   };
-  const request = async (path: string, body?: { enabled: boolean } | { version: number }) => {
+  const request = async (path: string, body?: { enabled: boolean; initialChoice?: true } | { version: number }) => {
     const cancellation = new AbortController(); requests.add(cancellation);
     const timeout = setTimeout(() => cancellation.abort(), 15000);
     try {
@@ -102,27 +105,29 @@ export function createStudioTelemetryController(api: string): StudioTelemetryCon
   };
   const hide = () => { if (!disposed) { suspended = true; if (!changing) pause(); } };
   const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 2000);
+  const change = (enabled: boolean, initialChoice?: true) => {
+    if (disposed) return Promise.reject(new Error('Telemetry controller disposed'));
+    if (changing) return changing;
+    const version = ++generation;
+    publish({ kind: 'updating', enabled, settings });
+    changing = (async () => {
+      try {
+        const next = await request('settings', { enabled, initialChoice });
+        if (!disposed && version === generation) accept(next);
+      } catch (error) {
+        if (!disposed && version === generation) publish({ kind: 'unavailable', settings });
+        throw error;
+      } finally { changing = undefined; }
+    })();
+    return changing;
+  };
   const controller: StudioTelemetryController = {
     api,
     getSnapshot: () => snapshot,
     subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
-    setEnabled: enabled => {
-      if (disposed) return Promise.reject(new Error('Telemetry controller disposed'));
-      if (changing) return changing;
-      const version = ++generation;
-      publish({ kind: 'updating', enabled, settings });
-      changing = (async () => {
-        try {
-          const next = await request('settings', { enabled });
-          if (!disposed && version === generation) accept(next);
-        } catch (error) {
-          if (!disposed && version === generation) publish({ kind: 'unavailable', settings });
-          throw error;
-        } finally { changing = undefined; }
-      })();
-      return changing;
-    },
+    setEnabled: enabled => change(enabled),
+    chooseInitialPreference: enabled => change(enabled, true),
     markNoticePresented: async version => {
       if (disposed) return;
       const started = generation;
