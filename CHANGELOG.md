@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Build and audit release candidates on all five platforms before creating the release tag. The tagged release reuses the verified packages for npm publication and then creates the GitHub Release.
 
+### Fixed
+- On Linux with a systemd user session, the daemon starts in its own `motionharness-daemon-*.scope`. Stopping the cgroup of the command that started it, such as an agent session, no longer stops the daemon and disconnects open Studio pages. Without systemd, the daemon starts as before.
+
 ## [0.2.4] - 2026-12-07
 
 ### Added

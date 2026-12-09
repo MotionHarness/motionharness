@@ -292,6 +292,50 @@ fn stop_running_daemon(descriptor: &Descriptor, deadline: Instant) -> Result<()>
     }
 }
 
+#[cfg(target_os = "linux")]
+fn daemon_command(executable: PathBuf) -> Command {
+    if !systemd_user_scopes_available() {
+        return Command::new(executable);
+    }
+    let mut command = Command::new("systemd-run");
+    command
+        .args(["--user", "--scope", "--quiet", "--collect", "--description=MotionHarness daemon"])
+        .arg(format!("--unit=motionharness-daemon-{}", uuid::Uuid::new_v4().simple()))
+        .arg("--")
+        .arg(executable);
+    command
+}
+
+#[cfg(not(target_os = "linux"))]
+fn daemon_command(executable: PathBuf) -> Command {
+    Command::new(executable)
+}
+
+#[cfg(target_os = "linux")]
+fn systemd_user_scopes_available() -> bool {
+    let Ok(mut probe) = Command::new("systemd-run")
+        .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match probe.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = probe.kill();
+                let _ = probe.wait();
+                return false;
+            }
+        }
+    }
+}
+
 pub fn ensure() -> Result<Descriptor> {
     let directory = directory()?;
     let startup = lock_file_in_private_directory(&directory.join("startup.lock"))?;
@@ -328,7 +372,7 @@ pub fn ensure() -> Result<Descriptor> {
             .append(true)
             .open(directory.join("daemon.log"))?;
         let log_offset = log.metadata()?.len();
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = daemon_command(std::env::current_exe()?);
         command.env_remove("MH_WINDOWS_WRAPPER_PID");
         if state_directory()?.source == "fallback" { command.env("MH_DAEMON_DIR", &directory); }
         if crate::build_info::is_embedded() {

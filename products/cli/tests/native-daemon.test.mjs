@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
 const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const systemdUserScopes = process.platform === 'linux'
+  && spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '--', 'true'], { stdio: 'ignore' }).status === 0;
 async function fixture(t) {
   const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
   await mkdir(temporary, { recursive: true });
@@ -24,7 +26,7 @@ async function fixture(t) {
   const run = (...args) => invoke(binary, args);
   const restricted = (...args) => invoke('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', binary, ...args]);
   t.after(async () => { await run('daemon', 'stop'); await rm(root, { recursive: true, force: true }); });
-  return { root, run, restricted, descriptor: async () => JSON.parse(await readFile(join(root, 'daemon/daemon.json'), 'utf8')) };
+  return { root, invoke, run, restricted, descriptor: async () => JSON.parse(await readFile(join(root, 'daemon/daemon.json'), 'utf8')) };
 }
 
 test('concurrent starters reuse one detached Rust daemon and stop releases registration', { timeout: 45000 }, async t => {
@@ -39,6 +41,14 @@ test('concurrent starters reuse one detached Rust daemon and stop releases regis
   assert.deepEqual(await f.run('daemon', 'status'), { running: false });
   const restarted = await f.run('daemon', 'start');
   assert.notEqual(restarted.instanceId, first.instanceId);
+});
+
+test('a daemon started inside a systemd scope keeps running after that scope stops', { skip: !systemdUserScopes, timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const launcher = `mh-test-launcher-${process.pid}-${Date.now()}`;
+  const started = await f.invoke('systemd-run', ['--user', '--scope', '--quiet', '--collect', `--unit=${launcher}`, '--', binary, 'daemon', 'start']);
+  spawnSync('systemctl', ['--user', 'stop', `${launcher}.scope`], { stdio: 'ignore' });
+  assert.equal((await f.run('daemon', 'status')).pid, started.pid);
 });
 
 test('daemon management requires its credential and rejects cross-origin calls', { timeout: 15000 }, async t => {
