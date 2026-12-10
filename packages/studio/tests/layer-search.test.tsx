@@ -31,6 +31,7 @@ function fixture() {
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'])
     Object.defineProperty(HTMLElement.prototype, name, { configurable: true, value: vi.fn(() => false) });
 });
@@ -149,13 +150,22 @@ it('opens only matching property tracks and keeps keyframe selection while inter
   expect(screen.getByText('没有匹配的图层，试试其他关键词或清除筛选。')).toBeTruthy();
 });
 
-it('filters all layers, including unchecked ones, and follows current time and selection without editing data', () => {
+it('filters all layers, including unchecked ones, and follows current time and selection without editing data', async () => {
   const f = fixture(), display = vi.fn();
   const props = { document: f.document, schema: f.schema, seek: vi.fn(), move: vi.fn(async () => {}), hiddenInstances: [f.tail.id], onTimelineDisplay: display };
   const ui = render(<CompositionTimeline {...props} time={2} selectedInstances={[f.tail.id]}/>, { wrapper: StudioThemeProvider });
+  const choose = async (name: string, optionName: string) => {
+    fireEvent.keyDown(screen.getByRole('combobox', { name }), { key: 'ArrowDown' });
+    const option = await screen.findByRole('option', { name: optionName });
+    expect(preservesKeyframeSelection(option)).toBe(true);
+    fireEvent.click(option);
+  };
   fireEvent.click(screen.getByRole('button', { name: '筛选图层' }));
-  fireEvent.change(screen.getByRole('combobox', { name: '图层状态' }), { target: { value: 'selected' } });
-  fireEvent.change(screen.getByRole('combobox', { name: '关键帧' }), { target: { value: 'with' } });
+  await choose('筛选图层分组', '角色组');
+  expect(screen.getByRole('dialog', { name: '筛选图层' })).toBeTruthy();
+  await choose('筛选图层分组', '全部图层');
+  await choose('图层状态', '已选中');
+  await choose('关键帧', '有关键帧');
   fireEvent.click(screen.getByRole('checkbox', { name: '当前时间范围内' }));
   expect(screen.getByRole('button', { name: '将猫的尾巴加入时间线' })).toBeTruthy();
   ui.rerender(<CompositionTimeline {...props} time={4} selectedInstances={[f.tail.id]}/>);
