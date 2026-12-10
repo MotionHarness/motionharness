@@ -21,7 +21,7 @@ function LayerFilterSelect({ label, ariaLabel, telemetryId, value, options, onVa
     <Select value={value} onValueChange={onValueChange}>
       <SelectTrigger data-telemetry-id={telemetryId} aria-label={ariaLabel ?? label}><SelectValue/></SelectTrigger>
       <SelectContent position="popper" align="start" sideOffset={4} data-keyframe-interaction="">
-        {options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        {options.map(option => <SelectItem key={option.value} data-telemetry-id={`${telemetryId}.option`} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>
     </Select>
   </label>;
