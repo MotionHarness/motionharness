@@ -32,6 +32,7 @@ export interface CommunityViewCache {
   getFavorites(userId: string): CommunityFavoritesData | undefined;
   setFavorites(userId: string, data: CommunityFavoritesData): void;
   patchFavorite(templateId: string, saved: boolean, favoriteCount?: number): void;
+  subscribeFavorites?(listener: () => void): () => void;
   invalidateCatalog(): void;
   invalidateFavorites(): void;
   clear(): void;
@@ -98,6 +99,7 @@ export function createCommunityViewCache(): CommunityViewCache {
   let home: HomeCatalog | undefined;
   const catalog = new Map<string, CommunityCatalogData>();
   let favorites: CommunityFavoritesData | undefined;
+  const favoriteListeners = new Set<() => void>();
 
   return {
     getHome: () => home,
@@ -131,6 +133,13 @@ export function createCommunityViewCache(): CommunityViewCache {
         if (items !== entry.items) catalog.set(key, {...entry, items});
       }
       favorites = undefined;
+      for (const listener of favoriteListeners) listener();
+    },
+    subscribeFavorites(listener) {
+      favoriteListeners.add(listener);
+      return () => {
+        favoriteListeners.delete(listener);
+      };
     },
     invalidateCatalog() {
       home = undefined;

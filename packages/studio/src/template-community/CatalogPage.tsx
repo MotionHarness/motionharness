@@ -271,18 +271,25 @@ export function CatalogPage({
     }
     return {kind: 'loading', accountIdentity};
   });
-  const [favoriteCountOverrides, setFavoriteCountOverrides] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [favoriteCountOverrides, setFavoriteCountOverrides] = useState<ReadonlyMap<string, {count: number; gen: number}>>(() => new Map());
   const [pendingFavoriteIds, setPendingFavoriteIds] = useState<ReadonlySet<string>>(() => new Set());
   const [favoriteError, setFavoriteError] = useState<unknown | null>(null);
   const [homeOverride, setHomeOverride] = useState<{seq: number; value: HomeCatalog} | null>(null);
   const [catalogOverride, setCatalogOverride] = useState<{seq: number; key: string; data: CommunityCatalogData} | null>(null);
   const catalogRef = useRef<HTMLElement>(null);
+  const mountedRef = useRef(true);
   const jumpAbortRef = useRef<AbortController | null>(null);
   const revalidateControllerRef = useRef<AbortController | null>(null);
   const favoriteControllersRef = useRef<Map<string, AbortController>>(new Map());
   const favoriteOpKeysRef = useRef(new OperationKeys());
+  const favoriteOverrideGenRef = useRef(0);
+  const savedToggleGenRef = useRef<Map<string, number>>(new Map());
   const accountEpochRef = useRef(0);
   const prevAccountIdentityRef = useRef<string | undefined>(accountIdentity);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const accountIdentityRef = useRef(accountIdentity);
+  accountIdentityRef.current = accountIdentity;
   const homeReqSeqRef = useRef(0);
   const catalogReqSeqRef = useRef(0);
   const lastRevalidateAtRef = useRef(Date.now());
@@ -297,13 +304,15 @@ export function CatalogPage({
   const currentPage = previous.length + 1;
   const anyFiltered = Boolean(query.q || query.projectType || query.purpose || query.styles.length > 0 || query.featuredOnly);
 
-  useEffect(() => () => {
-    jumpAbortRef.current?.abort();
-    jumpAbortRef.current = null;
-    revalidateControllerRef.current?.abort();
-    revalidateControllerRef.current = null;
-    for (const controller of favoriteControllersRef.current.values()) controller.abort();
-    favoriteControllersRef.current.clear();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      jumpAbortRef.current?.abort();
+      jumpAbortRef.current = null;
+      revalidateControllerRef.current?.abort();
+      revalidateControllerRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -313,6 +322,7 @@ export function CatalogPage({
       for (const controller of favoriteControllersRef.current.values()) controller.abort();
       favoriteControllersRef.current.clear();
       favoriteOpKeysRef.current = new OperationKeys();
+      savedToggleGenRef.current.clear();
       setPendingFavoriteIds(new Set());
       setFavoriteError(null);
       setFavoriteCountOverrides(new Map());
@@ -374,6 +384,23 @@ export function CatalogPage({
     else if (renderLogin) setLoginReturnTo(returnTo);
   }, [renderLogin, requestLogin]);
 
+  const clearStaleCountOverrides = useCallback((items: readonly TemplateCard[], beforeGen: number) => {
+    if (!items.length) return;
+    const ids = new Set(items.map(item => item.id));
+    setFavoriteCountOverrides(current => {
+      let changed = false;
+      const next = new Map(current);
+      for (const id of ids) {
+        const entry = next.get(id);
+        if (entry && entry.gen < beforeGen && !favoriteControllersRef.current.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, []);
+
   const handleToggleFavorite = useCallback(async (template: TemplateCard) => {
     if (account === undefined) return;
     if (account === null) {
@@ -383,11 +410,12 @@ export function CatalogPage({
     if (!favoritesReady || favoriteControllersRef.current.has(template.id)) return;
     const currentlySaved = Boolean(savedFavoriteIds?.has(template.id));
     const nextSaved = !currentlySaved;
-    const baseCount = favoriteCountOverrides.get(template.id)
+    const baseCount = favoriteCountOverrides.get(template.id)?.count
       ?? (typeof template.favoriteCount === 'number' ? template.favoriteCount : 0);
     const epoch = accountEpochRef.current;
     const controller = new AbortController();
     favoriteControllersRef.current.set(template.id, controller);
+    viewCache?.invalidateFavorites();
     setFavoriteError(null);
     setPendingFavoriteIds(current => {
       const next = new Set(current);
@@ -402,28 +430,33 @@ export function CatalogPage({
       });
       if (controller.signal.aborted || accountEpochRef.current !== epoch) return;
       const nextCount = Math.max(0, baseCount + ((confirmed ? 1 : 0) - (currentlySaved ? 1 : 0)));
-      setFavoritesState(current => {
-        if (current.kind !== 'ready' || current.accountIdentity !== accountIdentity) return current;
-        const nextIds = new Set(current.savedIds);
-        if (confirmed) nextIds.add(template.id);
-        else nextIds.delete(template.id);
-        return {...current, savedIds: nextIds};
-      });
-      setFavoriteCountOverrides(current => {
-        const next = new Map(current);
-        next.set(template.id, nextCount);
-        return next;
-      });
-      onFavoriteChange?.(template.id, confirmed, nextCount);
+      const gen = ++favoriteOverrideGenRef.current;
+      savedToggleGenRef.current.set(template.id, gen);
+      if (mountedRef.current) {
+        setFavoritesState(current => {
+          if (current.kind !== 'ready' || current.accountIdentity !== accountIdentity) return current;
+          const nextIds = new Set(current.savedIds);
+          if (confirmed) nextIds.add(template.id);
+          else nextIds.delete(template.id);
+          return {...current, savedIds: nextIds};
+        });
+        setFavoriteCountOverrides(current => {
+          const next = new Map(current);
+          next.set(template.id, {count: nextCount, gen});
+          return next;
+        });
+      }
+      if (onFavoriteChange) onFavoriteChange(template.id, confirmed, nextCount);
+      else viewCache?.patchFavorite(template.id, confirmed, nextCount);
     } catch (error) {
-      if (!controller.signal.aborted && accountEpochRef.current === epoch) {
+      if (mountedRef.current && !controller.signal.aborted && accountEpochRef.current === epoch) {
         setFavoriteError(error);
       }
     } finally {
       if (favoriteControllersRef.current.get(template.id) === controller) {
         favoriteControllersRef.current.delete(template.id);
       }
-      if (!controller.signal.aborted && accountEpochRef.current === epoch) {
+      if (mountedRef.current && !controller.signal.aborted && accountEpochRef.current === epoch) {
         setPendingFavoriteIds(current => {
           if (!current.has(template.id)) return current;
           const next = new Set(current);
@@ -432,18 +465,20 @@ export function CatalogPage({
         });
       }
     }
-  }, [account, accountIdentity, client, favoriteCountOverrides, favoritesReady, onFavoriteChange, openLogin, savedFavoriteIds]);
+  }, [account, accountIdentity, client, favoriteCountOverrides, favoritesReady, onFavoriteChange, openLogin, savedFavoriteIds, viewCache]);
 
   const loadHome = useCallback(async (signal: AbortSignal) => {
     const seq = ++homeReqSeqRef.current;
+    const fetchGen = ++favoriteOverrideGenRef.current;
     const value = await client.home({signal});
     if (seq === homeReqSeqRef.current) {
       lastRevalidateAtRef.current = Date.now();
       viewCache?.setHome(value);
+      clearStaleCountOverrides([...value.weeklyHot, ...value.featured], fetchGen);
       setHomeOverride({seq, value});
     }
     return {seq, value};
-  }, [client, viewCache]);
+  }, [clearStaleCountOverrides, client, viewCache]);
 
   const loadCatalog = useCallback(async (signal: AbortSignal) => {
     const key = catalogCacheKey(query);
@@ -453,6 +488,7 @@ export function CatalogPage({
       setCatalogOverride(current => (current && current.seq > seq ? current : {seq, key, data: cached}));
       return {seq, key, data: cached};
     }
+    const fetchGen = ++favoriteOverrideGenRef.current;
     const data = await client.catalog({
       projectType: query.projectType,
       purpose: query.purpose,
@@ -466,10 +502,11 @@ export function CatalogPage({
     if (seq === catalogReqSeqRef.current) {
       lastRevalidateAtRef.current = Date.now();
       viewCache?.setCatalog(key, data);
+      clearStaleCountOverrides(data.items, fetchGen);
       setCatalogOverride({seq, key, data});
     }
     return {seq, key, data};
-  }, [client, query, viewCache]);
+  }, [clearStaleCountOverrides, client, query, viewCache]);
 
   const revalidateCatalog = useCallback(async (force: boolean) => {
     const now = Date.now();
@@ -484,6 +521,10 @@ export function CatalogPage({
     const key = catalogCacheKey(currentQuery);
     const homeSeq = ++homeReqSeqRef.current;
     const catalogSeq = isFirstPage ? ++catalogReqSeqRef.current : null;
+    const revalidateGen = ++favoriteOverrideGenRef.current;
+    const activeAccount = accountRef.current;
+    const activeAccountIdentity = accountIdentityRef.current;
+    const revalidateAccountEpoch = accountEpochRef.current;
     let freshHome: HomeCatalog | undefined;
     let freshCatalog: CommunityCatalogData | undefined;
 
@@ -493,6 +534,7 @@ export function CatalogPage({
         freshHome = value;
         lastRevalidateAtRef.current = Date.now();
         viewCache?.setHome(value);
+        clearStaleCountOverrides([...value.weeklyHot, ...value.featured], revalidateGen);
         setHomeOverride({seq: homeSeq, value});
       })
       .catch(() => {});
@@ -513,12 +555,47 @@ export function CatalogPage({
           freshCatalog = data;
           lastRevalidateAtRef.current = Date.now();
           viewCache?.setCatalog(key, data);
+          clearStaleCountOverrides(data.items, revalidateGen);
+          setPageIndex({
+            sig: querySignature(currentQuery),
+            cursors: data.nextCursor
+              ? [...previousRef.current, currentQuery.cursor, data.nextCursor]
+              : [...previousRef.current, currentQuery.cursor],
+            exactLastPage: data.nextCursor ? null : previousRef.current.length + 1,
+          });
           setCatalogOverride({seq: catalogSeq, key, data});
         })
         .catch(() => {})
       : Promise.resolve();
 
-    await Promise.all([homeTask, catalogTask]);
+    const favoritesTask = activeAccount && typeof client.favorites === 'function'
+      ? client.favorites({signal: controller.signal})
+        .then(rows => {
+          if (controller.signal.aborted || accountEpochRef.current !== revalidateAccountEpoch) return;
+          if (activeAccount.userId && rows.userId !== activeAccount.userId) return;
+          if (activeAccount.userId) viewCache?.setFavorites(activeAccount.userId, rows);
+          setFavoritesState(current => {
+            if (current.accountIdentity !== activeAccountIdentity) return current;
+            const nextIds = new Set(rows.items.map(item => item.id));
+            if (current.kind === 'ready') {
+              for (const [id, gen] of savedToggleGenRef.current) {
+                if (gen > revalidateGen) {
+                  if (current.savedIds.has(id)) nextIds.add(id);
+                  else nextIds.delete(id);
+                }
+              }
+              for (const pendingId of favoriteControllersRef.current.keys()) {
+                if (current.savedIds.has(pendingId)) nextIds.add(pendingId);
+                else nextIds.delete(pendingId);
+              }
+            }
+            return {kind: 'ready', accountIdentity: activeAccountIdentity, savedIds: nextIds};
+          });
+        })
+        .catch(() => {})
+      : Promise.resolve();
+
+    await Promise.all([homeTask, catalogTask, favoritesTask]);
     if (!controller.signal.aborted && (freshHome || freshCatalog)) {
       const keepHome = homeSeq === homeReqSeqRef.current ? (freshHome ?? viewCache?.getHome()) : viewCache?.getHome();
       const keepCatalog = catalogSeq !== null && catalogSeq === catalogReqSeqRef.current ? freshCatalog : undefined;
@@ -531,7 +608,7 @@ export function CatalogPage({
     if (revalidateControllerRef.current === controller) {
       revalidateControllerRef.current = null;
     }
-  }, [client, viewCache]);
+  }, [clearStaleCountOverrides, client, viewCache]);
 
   useEffect(() => {
     if (externalSyncSeq === prevExternalSyncSeqRef.current) return;
@@ -608,8 +685,15 @@ export function CatalogPage({
       baseCursors[currentPage - 1] = query.cursor;
       let exactLastPage = current.sig === currentSig ? current.exactLastPage : null;
       if (nextCursor) {
+        const previousNextCursor = current.sig === currentSig ? current.cursors[currentPage] : undefined;
+        const boundaryChanged = previousNextCursor !== undefined && previousNextCursor !== nextCursor;
         baseCursors[currentPage] = nextCursor;
-        if (exactLastPage !== null && exactLastPage <= currentPage) exactLastPage = null;
+        if (boundaryChanged) {
+          baseCursors.length = currentPage + 1;
+          exactLastPage = null;
+        } else if (exactLastPage !== null && exactLastPage <= currentPage) {
+          exactLastPage = null;
+        }
       } else {
         baseCursors.length = currentPage;
         exactLastPage = currentPage;
@@ -626,22 +710,36 @@ export function CatalogPage({
     });
   }, [currentPage, currentSig, previous, query.cursor, settledCatalog]);
 
+  const nextCursorChanged = Boolean(
+    settledCatalog
+    && pageIndex.sig === currentSig
+    && settledCatalog.nextCursor
+    && pageIndex.cursors[currentPage] !== undefined
+    && pageIndex.cursors[currentPage] !== settledCatalog.nextCursor,
+  );
+
   const effectiveCursors = useMemo(() => {
     const base = pageIndex.sig === currentSig ? [...pageIndex.cursors] : [...previous, query.cursor];
     for (let index = 0; index < previous.length; index += 1) base[index] = previous[index];
     base[currentPage - 1] = query.cursor;
     if (settledCatalog) {
-      if (settledCatalog.nextCursor) base[currentPage] = settledCatalog.nextCursor;
-      else base.length = currentPage;
+      if (settledCatalog.nextCursor) {
+        base[currentPage] = settledCatalog.nextCursor;
+        if (nextCursorChanged) base.length = currentPage + 1;
+      } else {
+        base.length = currentPage;
+      }
     }
     return base;
-  }, [currentPage, currentSig, pageIndex, previous, query.cursor, settledCatalog]);
+  }, [currentPage, currentSig, nextCursorChanged, pageIndex, previous, query.cursor, settledCatalog]);
 
   const effectiveExactLastPage = settledCatalog && !settledCatalog.nextCursor
     ? currentPage
-    : pageIndex.sig === currentSig
-      ? pageIndex.exactLastPage
-      : null;
+    : nextCursorChanged
+      ? null
+      : pageIndex.sig === currentSig
+        ? pageIndex.exactLastPage
+        : null;
 
   function cancelJump() {
     if (jumpAbortRef.current) {
@@ -809,14 +907,14 @@ export function CatalogPage({
 
   const spotlightItems = useMemo(
     () => (homeData?.weeklyHot ?? []).slice(0, 4).map(item => {
-      const override = favoriteCountOverrides.get(item.id);
+      const override = favoriteCountOverrides.get(item.id)?.count;
       return override === undefined ? item : {...item, favoriteCount: override};
     }),
     [favoriteCountOverrides, homeData?.weeklyHot],
   );
   const featuredItems = useMemo(
     () => (homeData?.featured ?? []).slice(0, 4).map(item => {
-      const override = favoriteCountOverrides.get(item.id);
+      const override = favoriteCountOverrides.get(item.id)?.count;
       return override === undefined ? item : {...item, favoriteCount: override};
     }),
     [favoriteCountOverrides, homeData?.featured],
@@ -937,7 +1035,7 @@ export function CatalogPage({
                     template={item}
                     rank={index + 1}
                     favoriteSaved={Boolean(savedFavoriteIds?.has(item.id))}
-                    favoriteCount={favoriteCountOverrides.get(item.id) ?? item.favoriteCount}
+                    favoriteCount={favoriteCountOverrides.get(item.id)?.count ?? item.favoriteCount}
                     favoritePending={pendingFavoriteIds.has(item.id)}
                     favoriteDisabled={favoriteDisabled}
                     onToggleFavorite={() => void handleToggleFavorite(item)}
@@ -1111,7 +1209,7 @@ export function CatalogPage({
                           key={item.versionId}
                           template={item}
                           favoriteSaved={Boolean(savedFavoriteIds?.has(item.id))}
-                          favoriteCount={favoriteCountOverrides.get(item.id) ?? item.favoriteCount}
+                          favoriteCount={favoriteCountOverrides.get(item.id)?.count ?? item.favoriteCount}
                           favoritePending={pendingFavoriteIds.has(item.id)}
                           favoriteDisabled={favoriteDisabled}
                           onToggleFavorite={() => void handleToggleFavorite(item)}

@@ -1,4 +1,4 @@
-import {useCallback, useLayoutEffect, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useState, type ReactNode} from 'react';
 import {Bookmark} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {useCommunity} from './context.js';
@@ -18,12 +18,13 @@ export function FavoritesPage({client, userId, heading, afterHeading}: {client: 
   useLayoutEffect(() => {
     if (resource.kind !== 'loading') onViewReady?.();
   }, [resource.kind, onViewReady]);
+  useEffect(() => viewCache?.subscribeFavorites?.(() => reload()), [viewCache, reload]);
   const operation = useOperation();
   async function remove(id: string) {
     const found = await operation.run(`favorite:${id}:false`, (signal, idempotencyKey) => client.favorite(id, false, {idempotencyKey, signal}));
     if (found === false) {
       viewCache?.patchFavorite(id, false);
-      reload();
+      if (!viewCache?.subscribeFavorites) reload();
     }
   }
   return <>{heading ?? <CommunityHeading/>}
