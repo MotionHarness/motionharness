@@ -1,5 +1,5 @@
 use crate::{
-    files,
+    files, platform,
     protocol::{
         BuildArtifactManifest, BuilderKind, ProjectType, SubprojectId, RUNTIME_ENTRY_VERSION,
     },
@@ -20,6 +20,7 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct BuildRequest {
     pub project_root: PathBuf,
+    pub diagnostics_root: Option<PathBuf>,
     pub output_directory: PathBuf,
     pub cache_key: String,
     pub source_hash: String,
@@ -231,6 +232,7 @@ impl BuildCoordinator {
 
         let request = BuildRequest {
             project_root: project_root.to_owned(),
+            diagnostics_root: None,
             output_directory: staged_files.clone(),
             cache_key: cache_key.clone(),
             source_hash: snapshot.hash.clone(),
@@ -250,7 +252,7 @@ impl BuildCoordinator {
                 }
             }
         }
-        manifest.directory = fs::canonicalize(&target_files).unwrap_or(target_files);
+        manifest.directory = platform::canonicalize(&target_files).unwrap_or(target_files);
         manifest.cache_key = cache_key.clone();
         manifest.source_hash = snapshot.hash.clone();
         manifest.runtime_entry_version = self.runtime_entry_version.clone();
@@ -270,7 +272,7 @@ static LOADED_DYLIBS: Mutex<Option<HashMap<PathBuf, &'static libloading::Library
     Mutex::new(None);
 
 fn load_shared_library(path: &Path) -> Result<&'static libloading::Library> {
-    let canonical = fs::canonicalize(path)
+    let canonical = platform::canonicalize(path)
         .with_context(|| format!("Cannot locate scene builder library {}", path.display()))?;
     let mut guard = LOADED_DYLIBS
         .lock()
@@ -351,13 +353,13 @@ pub struct RolldownDylibBackend {
 
 impl RolldownDylibBackend {
     pub fn new(library_path: impl AsRef<Path>, core_dist_dir: impl AsRef<Path>) -> Result<Self> {
-        let library_path = fs::canonicalize(library_path.as_ref()).with_context(|| {
+        let library_path = platform::canonicalize(library_path.as_ref()).with_context(|| {
             format!(
                 "Missing Rust scene builder library: {}",
                 library_path.as_ref().display()
             )
         })?;
-        let core_dist_dir = fs::canonicalize(core_dist_dir.as_ref()).with_context(|| {
+        let core_dist_dir = platform::canonicalize(core_dist_dir.as_ref()).with_context(|| {
             format!(
                 "Missing @motionharness/core dist directory: {}",
                 core_dist_dir.as_ref().display()
@@ -373,7 +375,7 @@ impl RolldownDylibBackend {
     }
 
     pub fn with_typechecker(mut self, typechecker_path: impl AsRef<Path>) -> Result<Self> {
-        let path = fs::canonicalize(typechecker_path.as_ref()).with_context(|| {
+        let path = platform::canonicalize(typechecker_path.as_ref()).with_context(|| {
             format!(
                 "Missing native TypeScript 7 typechecker binary: {}",
                 typechecker_path.as_ref().display()
@@ -446,6 +448,9 @@ impl SceneBuilderBackend for RolldownDylibBackend {
             "runtimeEntryVersion": request.runtime_entry_version,
             "performance": request.performance,
         });
+        if let Some(diagnostics_root) = &request.diagnostics_root {
+            payload["diagnosticsRoot"] = json!(diagnostics_root);
+        }
         if let Some(typechecker) = &self.typechecker_path {
             payload["typecheckerPath"] = json!(typechecker);
         }

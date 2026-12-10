@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use std::{
     fs::{self, File, OpenOptions},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub fn is_link(metadata: &fs::Metadata) -> bool {
@@ -126,6 +126,44 @@ pub fn link_directory(source: &Path, target: &Path) -> Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::symlink(source, target)?;
     Ok(())
+}
+
+pub fn simplified(path: &Path) -> PathBuf {
+    let simplified = dunce::simplified(path);
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = simplified.components().next() {
+        if matches!(prefix.kind(), std::path::Prefix::VerbatimUNC(_, _)) {
+            if let Some(text) = simplified.to_str() {
+                let unc = format!(r"\\{}", &text[8..]);
+                if unc.encode_utf16().count() < 248 {
+                    return PathBuf::from(unc);
+                }
+            }
+        }
+    }
+    simplified.to_path_buf()
+}
+
+pub fn canonicalize(path: &Path) -> std::io::Result<PathBuf> {
+    Ok(simplified(&dunce::canonicalize(path)?))
+}
+
+pub fn strip_within(path: &Path, root: &Path) -> Option<PathBuf> {
+    if let Ok(relative) = path.strip_prefix(root) {
+        return Some(relative.to_path_buf());
+    }
+    #[cfg(windows)]
+    if let (Ok(verbatim_path), Ok(verbatim_root)) = (fs::canonicalize(path), fs::canonicalize(root))
+    {
+        if let Ok(relative) = verbatim_path.strip_prefix(&verbatim_root) {
+            return Some(relative.to_path_buf());
+        }
+    }
+    None
+}
+
+pub fn is_within(path: &Path, root: &Path) -> bool {
+    strip_within(path, root).is_some()
 }
 
 pub fn portable_path(path: &Path) -> Result<String> {
@@ -306,4 +344,42 @@ pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
             .with_context(|| format!("Replace {}", target.display()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonicalize_and_is_within_resolve_nested_and_reject_outside() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = canonicalize(dir.path())?;
+        let nested = root.join("src").join("scene.ts");
+        fs::create_dir_all(nested.parent().unwrap())?;
+        fs::write(&nested, "export {};\n")?;
+        let resolved = canonicalize(&nested)?;
+        assert!(is_within(&resolved, &root));
+        assert_eq!(
+            portable_path(&strip_within(&resolved, &root).unwrap())?,
+            "src/scene.ts"
+        );
+        let outside = tempfile::tempdir()?;
+        assert!(!is_within(&canonicalize(outside.path())?, &root));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn simplified_strips_safe_verbatim_prefixes_and_preserves_long_paths() {
+        assert_eq!(
+            simplified(Path::new(r"\\?\C:\中文 space\scene.js")),
+            PathBuf::from(r"C:\中文 space\scene.js")
+        );
+        assert_eq!(
+            simplified(Path::new(r"\\?\UNC\server\share\scene.js")),
+            PathBuf::from(r"\\server\share\scene.js")
+        );
+        let long_path = format!(r"\\?\C:\{}", "a".repeat(260));
+        assert_eq!(simplified(Path::new(&long_path)), PathBuf::from(&long_path));
+    }
 }

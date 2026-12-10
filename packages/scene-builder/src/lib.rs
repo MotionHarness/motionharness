@@ -1,5 +1,6 @@
 pub mod diagnostics;
 pub mod sdk_reference;
+mod paths;
 mod platform;
 mod styles;
 mod vite_assets;
@@ -42,6 +43,8 @@ pub struct SceneBuildRequest {
     pub mode: Option<String>,
     pub project_root: PathBuf,
     #[serde(default)]
+    pub diagnostics_root: Option<PathBuf>,
+    #[serde(default)]
     pub directory: PathBuf,
     #[serde(default)]
     pub symbol: Option<String>,
@@ -69,22 +72,6 @@ pub struct SceneBuildRequest {
     pub skip_typecheck: bool,
     #[serde(default)]
     pub performance: bool,
-}
-
-fn module_path(path: &Path) -> Result<Cow<'_, str>> {
-    let text = path.to_str().context("Expected UTF-8 module path")?;
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        if let Some(Component::Prefix(prefix)) = path.components().next() {
-            match prefix.kind() {
-                Prefix::VerbatimDisk(_) => return Ok(Cow::Borrowed(&text[4..])),
-                Prefix::VerbatimUNC(_, _) => return Ok(Cow::Owned(format!(r"\\{}", &text[8..]))),
-                _ => {}
-            }
-        }
-    }
-    Ok(Cow::Borrowed(text))
 }
 
 fn identify_original(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
@@ -213,11 +200,10 @@ fn resolve_project_file(importer: Option<&str>, root: &Path, specifier: &str) ->
     } else {
         root.join(specifier)
     };
-    let canonical = candidate
-        .canonicalize()
+    let canonical = paths::canonicalize(&candidate)
         .with_context(|| format!("Resolving asset {specifier}"))?;
     ensure!(
-        canonical.starts_with(root) && canonical.is_file(),
+        paths::is_within(&canonical, root) && canonical.is_file(),
         "Asset outside project: {specifier}"
     );
     Ok(canonical)
@@ -397,14 +383,14 @@ impl Plugin for SceneImports {
                 let target = resolve_project_file(args.importer, &self.root, specifier)?;
                 return Ok(Some(HookResolveIdOutput::from_id(format!(
                     "\0scene-raw:{}",
-                    target.display()
+                    paths::module_path(&target)?
                 ))));
             }
             if query == "url" || query == "url&no-inline" {
                 let target = resolve_project_file(args.importer, &self.root, specifier)?;
                 return Ok(Some(HookResolveIdOutput::from_id(format!(
                     "\0scene-url:{}",
-                    target.display()
+                    paths::module_path(&target)?
                 ))));
             }
         }
@@ -476,8 +462,7 @@ impl Plugin for SceneImports {
             }));
         }
         let path = Path::new(args.id);
-        if path
-            .canonicalize()
+        if paths::canonicalize(path)
             .ok()
             .is_some_and(|canonical| canonical == self.config_path)
         {
@@ -503,9 +488,9 @@ impl Plugin for SceneImports {
             return Ok(None);
         }
         if self.pro_entry.is_none() {
-            let canonical = path.canonicalize()?;
+            let canonical = paths::canonicalize(path)?;
             ensure!(
-                canonical.starts_with(&self.root),
+                paths::is_within(&canonical, &self.root),
                 "Asset outside project: {}",
                 path.display()
             );
@@ -558,13 +543,13 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
     if request.mode.as_deref() == Some("platform") {
         return platform::build_platform(&request.project_root, &request.directory).await;
     }
-    let project = request.project_root.canonicalize()?;
+    let project = paths::canonicalize(&request.project_root)?;
     let config_path = if project.join("mh.json").is_file() {
         project.join("mh.json")
     } else {
         project.join("vmg.json")
     };
-    let config_path = config_path.canonicalize()?;
+    let config_path = paths::canonicalize(&config_path)?;
     let config: Value = serde_json::from_slice(&fs::read(&config_path)?)?;
     for file in fs::read_dir(&project)? {
         let name = file?.file_name();
@@ -579,10 +564,10 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         .as_str()
         .or_else(|| (config["version"] == 2).then_some("pro"))
         .context("Missing project type")?;
-    let entry = project
-        .join(config["entry"].as_str().context("Missing entry")?)
-        .canonicalize()?;
-    ensure!(entry.starts_with(&project), "Entry outside project");
+    let entry = paths::canonicalize(
+        &project.join(config["entry"].as_str().context("Missing entry")?),
+    )?;
+    ensure!(paths::is_within(&entry, &project), "Entry outside project");
 
     let parent = request
         .directory
@@ -623,8 +608,8 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
     });
     let build_id = cache_key.clone();
 
-    let author_entry = module_path(&entry)?;
-    let author = json!(author_entry.as_ref());
+    let author_entry = paths::module_path(&entry)?;
+    let author = json!(author_entry.as_str());
     let mut entries = Vec::new();
     let mut add = |name: &str, source: String| -> Result<()> {
         let path = inputs.path().join(format!("{name}.js"));
@@ -634,7 +619,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         fs::write(&path, source)?;
         entries.push(InputItem {
             name: Some(name.into()),
-            import: module_path(&path)?.into_owned().into(),
+            import: paths::module_path(&path)?.into(),
         });
         Ok(())
     };
@@ -678,7 +663,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     let host_spec = if request.prebuilt_hosts {
                         format!("\0mh-prebuilt:{target}")
                     } else {
-                        module_path(Path::new(target))?.into_owned()
+                        paths::module_path(Path::new(target))?
                     };
                     let audio_expr = format_audio(name);
                     let fields = format!(
@@ -701,11 +686,9 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                 }
                 Value::Object(map)
             } else {
-                let core = request
-                    .core_dist_dir
-                    .as_ref()
-                    .context("Missing coreDistDir")?
-                    .canonicalize()?;
+                let core = paths::canonicalize(
+                    request.core_dist_dir.as_ref().context("Missing coreDistDir")?,
+                )?;
                 let frame = core.join("standard/frame-entry.js");
                 let capture = core.join("standard/capture-host.js");
                 ensure!(frame.is_file(), "Missing Core standard/frame-entry.js");
@@ -719,14 +702,14 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     "frame",
                     format!(
                         "import factory from {author};import {{mountStandardHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardHost({{{fields},createScene:factory}}));",
-                        json!(module_path(&frame)?)
+                        json!(paths::module_path(&frame)?)
                     ),
                 )?;
                 add(
                     "capture",
                     format!(
                         "import {{mountStandardCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountStandardCaptureHost({{{fields}}}));",
-                        json!(module_path(&capture)?)
+                        json!(paths::module_path(&capture)?)
                     ),
                 )?;
                 json!({"frame": "frame.js", "capture": "capture.js"})
@@ -751,7 +734,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     let host_spec = if request.prebuilt_hosts {
                         format!("\0mh-prebuilt:{target}")
                     } else {
-                        module_path(Path::new(target))?.into_owned()
+                        paths::module_path(Path::new(target))?
                     };
                     let discovery_rel = asset_relative_to_entry(name, "./discovery.js");
                     add(
@@ -766,11 +749,9 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                 }
                 Value::Object(map)
             } else {
-                let core = request
-                    .core_dist_dir
-                    .as_ref()
-                    .context("Missing coreDistDir")?
-                    .canonicalize()?;
+                let core = paths::canonicalize(
+                    request.core_dist_dir.as_ref().context("Missing coreDistDir")?,
+                )?;
                 let frame = core.join("composition/frame-entry.js");
                 let capture = core.join("composition/capture-host.js");
                 ensure!(frame.is_file(), "Missing Core composition/frame-entry.js");
@@ -779,14 +760,14 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                     "frame",
                     format!(
                         "import {{composition,schema,buildId}} from './discovery.js';import {{mountCompositionHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionHost({{composition,schema,buildId}}));",
-                        json!(module_path(&frame)?)
+                        json!(paths::module_path(&frame)?)
                     ),
                 )?;
                 add(
                     "capture",
                     format!(
                         "import {{schema,buildId}} from './discovery.js';import {{mountCompositionCaptureHost}} from {};globalThis.__mhMount=Promise.resolve().then(()=>mountCompositionCaptureHost({{schema,buildId}}));",
-                        json!(module_path(&capture)?)
+                        json!(paths::module_path(&capture)?)
                     ),
                 )?;
                 json!({"frame": "frame.js", "capture": "capture.js", "discovery": "discovery.js"})
@@ -804,7 +785,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         .into_iter()
         .collect();
     let plugin = Arc::new(SceneImports {
-        pro_entry: (kind == "pro").then(|| author_entry.as_ref().to_owned()),
+        pro_entry: (kind == "pro").then(|| author_entry.clone()),
         originals: Mutex::default(),
         styles: Mutex::default(),
         style_dir,
@@ -812,20 +793,14 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         asset_dir,
         root: project.clone(),
         config_path,
-        author_entry: author_entry.as_ref().to_owned(),
+        author_entry,
         external_specs,
         static_assets,
         standard_audio_mutable: Mutex::new(true),
     });
     let options = BundlerOptions {
-        cwd: Some(PathBuf::from(module_path(&project)?.as_ref())),
-        dir: Some(
-            staging
-                .path()
-                .canonicalize()?
-                .to_string_lossy()
-                .into_owned(),
-        ),
+        cwd: Some(PathBuf::from(paths::module_path(&project)?)),
+        dir: Some(paths::module_path(&paths::canonicalize(staging.path())?)?),
         input: Some(entries),
         platform: Some(Platform::Browser),
         preserve_entry_signatures: Some(PreserveEntrySignatures::Strict),
@@ -851,7 +826,11 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))
         };
-        let typecheck_future = check_pro_types(&project, Some(typechecker));
+        let typecheck_future = check_pro_types_to(
+            &project,
+            request.diagnostics_root.as_deref(),
+            Some(typechecker),
+        );
         let (bundle_result, typecheck_result) = tokio::join!(bundle_future, typecheck_future);
         typecheck_result?;
         bundle_result?
@@ -885,7 +864,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         "builder": "rust-rolldown",
         "builderVersion": BUILDER_VERSION,
         "runtimeEntryVersion": runtime_entry_version,
-        "directory": request.directory.canonicalize()?,
+        "directory": paths::canonicalize(&request.directory)?,
         "config": config,
         "styles": styles,
         "assets": assets,
@@ -904,7 +883,7 @@ pub fn resolve_typechecker(typechecker_path: Option<&Path>) -> Result<PathBuf> {
         .context(
             "Missing native TypeScript 7 typechecker for Pro project; provide typecheckerPath or set MH_TYPECHECKER_PATH",
         )?;
-    let resolved = fs::canonicalize(&candidate).with_context(|| {
+    let resolved = paths::canonicalize(&candidate).with_context(|| {
         format!(
             "Cannot locate native TypeScript 7 typechecker at {}",
             candidate.display()
@@ -919,6 +898,14 @@ pub fn resolve_typechecker(typechecker_path: Option<&Path>) -> Result<PathBuf> {
 }
 
 pub async fn check_pro_types(project: &Path, typechecker_path: Option<&Path>) -> Result<()> {
+    check_pro_types_to(project, None, typechecker_path).await
+}
+
+pub async fn check_pro_types_to(
+    project: &Path,
+    diagnostics_root: Option<&Path>,
+    typechecker_path: Option<&Path>,
+) -> Result<()> {
     let executable = resolve_typechecker(typechecker_path)?;
     let output = tokio::process::Command::new(&executable)
         .arg("--noEmit")
@@ -948,7 +935,8 @@ pub async fn check_pro_types(project: &Path, typechecker_path: Option<&Path>) ->
             (true, false) => stderr,
             (true, true) => format!("exit status {}", output.status),
         };
-        let formatted = diagnostics::format_typecheck_diagnostics(project, &raw);
+        let formatted =
+            diagnostics::format_typecheck_diagnostics_to(project, diagnostics_root, &raw);
         bail!("Pro TypeScript validation failed:\n{formatted}");
     }
     Ok(())
@@ -984,7 +972,11 @@ pub unsafe extern "C" fn mh_scene_build_v1(
         } else if request.mode.as_deref() == Some("format-diagnostics") {
             match request.diagnostics.as_deref() {
                 Some(raw) => Ok(json!({
-                    "formatted": diagnostics::format_typecheck_diagnostics_to(&request.project_root, &request.directory, raw)
+                    "formatted": diagnostics::format_typecheck_diagnostics_to(
+                        &request.project_root,
+                        request.diagnostics_root.as_deref(),
+                        raw,
+                    )
                 })),
                 None => Err(anyhow::anyhow!("Missing diagnostics payload")),
             }
@@ -1023,19 +1015,6 @@ pub unsafe extern "C" fn mh_scene_build_v1(
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
-    #[test]
-    fn converts_windows_verbatim_module_paths() -> Result<()> {
-        for (input, expected) in [
-            (r"\\?\C:\中文 space\scene.js", r"C:\中文 space\scene.js"),
-            (r"\\?\UNC\server\share\scene.js", r"\\server\share\scene.js"),
-            (r"C:\project\scene.js", r"C:\project\scene.js"),
-        ] {
-            assert_eq!(module_path(Path::new(input))?, expected);
-        }
-        Ok(())
-    }
-
     #[test]
     fn rejects_outdated_sdk_with_upgrade_diagnostic() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -1072,6 +1051,7 @@ mod tests {
             version: 1,
             mode: None,
             project_root: project.clone(),
+            diagnostics_root: None,
             directory: out_ok.clone(),
             symbol: None,
             diagnostics: None,
@@ -1101,6 +1081,7 @@ mod tests {
             version: 1,
             mode: None,
             project_root: project,
+            diagnostics_root: None,
             directory: dir.path().join("out-compat"),
             symbol: None,
             diagnostics: None,
@@ -1163,6 +1144,7 @@ export default function() {
             version: 1,
             mode: None,
             project_root: project,
+            diagnostics_root: None,
             directory: out.clone(),
             symbol: None,
             diagnostics: None,
@@ -1210,6 +1192,7 @@ export default function() {
             version: 1,
             mode: None,
             project_root: project,
+            diagnostics_root: None,
             directory: out.clone(),
             symbol: None,
             diagnostics: None,
@@ -1249,12 +1232,12 @@ export default function() {
         let project = dir.path().join("pro-platform");
         let nm = project.join("node_modules");
         fs::create_dir_all(nm.join("@motionharness"))?;
-        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../..")
-            .canonicalize()?;
-        let sdk_pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../products/sdk")
-            .canonicalize()?;
+        let repo_root = paths::canonicalize(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."),
+        )?;
+        let sdk_pkg = paths::canonicalize(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../products/sdk"),
+        )?;
         if !repo_root.join("node_modules/react/package.json").is_file()
             || !sdk_pkg.join("dist/index.js").is_file()
         {
@@ -1269,9 +1252,14 @@ export default function() {
             )?;
             std::os::unix::fs::symlink(&sdk_pkg, nm.join("@motionharness/sdk"))?;
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            return Ok(());
+            junction::create(repo_root.join("node_modules/react"), nm.join("react"))?;
+            junction::create(
+                repo_root.join("node_modules/react-dom"),
+                nm.join("react-dom"),
+            )?;
+            junction::create(&sdk_pkg, nm.join("@motionharness/sdk"))?;
         }
         fs::write(project.join("package.json"), r#"{"name":"pro-platform"}"#)?;
         let out = dir.path().join("platform-out");
@@ -1279,6 +1267,7 @@ export default function() {
             version: 1,
             mode: Some("platform".into()),
             project_root: project,
+            diagnostics_root: None,
             directory: out.clone(),
             symbol: None,
             diagnostics: None,

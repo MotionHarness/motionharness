@@ -1,5 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
-use mh_project_store::build_cache::{invoke_scene_builder_dylib, query_scene_builder_version};
+use mh_project_store::{
+    build_cache::{invoke_scene_builder_dylib, query_scene_builder_version},
+    platform,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -54,7 +57,7 @@ pub fn scene_builder_library(runtime: &Path) -> Result<PathBuf> {
             "Configured MH_SCENE_BUILDER_DYLIB does not exist: {}",
             path.display()
         );
-        return Ok(fs::canonicalize(path)?);
+        return Ok(platform::canonicalize(&path)?);
     }
     let mut candidates = vec![runtime.join("native").join(SCENE_BUILDER_LIBRARY)];
     if let Ok(exe) = std::env::current_exe() {
@@ -83,7 +86,7 @@ pub fn scene_builder_library(runtime: &Path) -> Result<PathBuf> {
     }
     for candidate in candidates {
         if candidate.is_file() {
-            return Ok(fs::canonicalize(candidate)?);
+            return Ok(platform::canonicalize(&candidate)?);
         }
     }
     bail!(
@@ -95,7 +98,7 @@ pub fn typechecker_binary(runtime: &Path) -> Option<PathBuf> {
     if let Some(configured) = std::env::var_os("MH_TYPECHECKER_PATH") {
         let path = PathBuf::from(configured);
         if path.is_file() {
-            return fs::canonicalize(path).ok();
+            return platform::canonicalize(&path).ok();
         }
     }
     let mut candidates = vec![
@@ -110,7 +113,7 @@ pub fn typechecker_binary(runtime: &Path) -> Option<PathBuf> {
                 .join("lib")
                 .join(TYPECHECKER_NAME),
         );
-        if let Ok(canonical_runtime) = fs::canonicalize(runtime) {
+        if let Ok(canonical_runtime) = platform::canonicalize(runtime) {
             for ancestor in canonical_runtime.ancestors() {
                 candidates.push(
                     ancestor
@@ -124,7 +127,7 @@ pub fn typechecker_binary(runtime: &Path) -> Option<PathBuf> {
     }
     for candidate in candidates {
         if candidate.is_file() {
-            if let Ok(resolved) = fs::canonicalize(candidate) {
+            if let Ok(resolved) = platform::canonicalize(&candidate) {
                 return Some(resolved);
             }
         }
@@ -211,7 +214,7 @@ fn format_typecheck_diagnostics(runtime: &Path, project: &Path, diagnostics_root
         "version": 1,
         "mode": "format-diagnostics",
         "projectRoot": project,
-        "directory": diagnostics_root,
+        "diagnosticsRoot": diagnostics_root,
         "diagnostics": raw,
     });
     let result = invoke_scene_builder_dylib(&library, &payload, scratch.path())?;
@@ -303,6 +306,7 @@ pub async fn compile_session_scene(
     let mut payload = json!({
         "version": 1,
         "projectRoot": project_root,
+        "diagnosticsRoot": diagnostics_root,
         "directory": directory,
         "hostEntries": host_entries,
         "prebuiltHosts": true,
@@ -366,11 +370,11 @@ pub async fn compile_hub_scene(
             ensure!(studio_host.is_file(), "Missing prebuilt Hub standard-studio host");
             host_entries.insert(
                 "frame".to_owned(),
-                fs::canonicalize(scene_host)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&scene_host)?.to_string_lossy().into_owned(),
             );
             host_entries.insert(
                 "studio/runtime".to_owned(),
-                fs::canonicalize(studio_host)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&studio_host)?.to_string_lossy().into_owned(),
             );
             scene_entries = Some(vec!["frame", "studio/runtime"]);
         }
@@ -385,19 +389,19 @@ pub async fn compile_hub_scene(
             ensure!(studio_control.is_file(), "Missing prebuilt Hub pro-studio-control host");
             host_entries.insert(
                 "frame".to_owned(),
-                fs::canonicalize(pro_scene)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&pro_scene)?.to_string_lossy().into_owned(),
             );
             host_entries.insert(
                 "experience".to_owned(),
-                fs::canonicalize(pro_panel)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&pro_panel)?.to_string_lossy().into_owned(),
             );
             host_entries.insert(
                 "studio-runtime".to_owned(),
-                fs::canonicalize(studio_runtime)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&studio_runtime)?.to_string_lossy().into_owned(),
             );
             host_entries.insert(
                 "studio-control".to_owned(),
-                fs::canonicalize(studio_control)?.to_string_lossy().into_owned(),
+                platform::canonicalize(&studio_control)?.to_string_lossy().into_owned(),
             );
             scene_entries = None;
         }
@@ -406,6 +410,7 @@ pub async fn compile_hub_scene(
     let mut payload = json!({
         "version": 1,
         "projectRoot": project_root,
+        "diagnosticsRoot": project_root,
         "directory": directory,
         "hostEntries": host_entries,
         "prebuiltHosts": false,

@@ -20,6 +20,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 cap-std = "3"
+dunce = "1"
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor", "bundler"] }
 oxc = { version = "=0.146.0", features = ["ast_visit", "semantic"] }
 percent-encoding = "2"

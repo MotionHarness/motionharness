@@ -1,3 +1,4 @@
+use crate::paths;
 use anyhow::{Context, Result, bail};
 use oxc::{
     allocator::Allocator,
@@ -283,7 +284,7 @@ fn resolve_sdk_root(project: &Path) -> Option<PathBuf> {
     for ancestor in project.ancestors() {
         let candidate = ancestor.join("node_modules/@motionharness/sdk");
         if candidate.join("package.json").is_file() {
-            if let Ok(canonical) = fs::canonicalize(&candidate) {
+            if let Ok(canonical) = paths::canonicalize(&candidate) {
                 if let Ok(bytes) = fs::read(canonical.join("package.json")) {
                     if let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) {
                         if manifest["name"] == "@motionharness/sdk" {
@@ -321,8 +322,8 @@ fn resolve_relative_dts(from_file: &Path, specifier: &str, sdk_root: &Path) -> O
     }
     for candidate in candidates {
         if candidate.is_file() {
-            if let Ok(canonical) = fs::canonicalize(&candidate) {
-                if canonical.starts_with(sdk_root) && canonical.is_file() {
+            if let Ok(canonical) = paths::canonicalize(&candidate) {
+                if paths::is_within(&canonical, sdk_root) && canonical.is_file() {
                     return Some(canonical);
                 }
             }
@@ -1102,9 +1103,9 @@ pub fn inspect_symbol(project: &Path, query: &str) -> Result<Value> {
             let Some(types) = entry["types"].as_str() else {
                 continue;
             };
-            let path = fs::canonicalize(sdk_root.join(types))
+            let path = paths::canonicalize(&sdk_root.join(types))
                 .with_context(|| format!("SDK declaration missing: {name} -> {types}"))?;
-            if !path.starts_with(&sdk_root) {
+            if !paths::is_within(&path, &sdk_root) {
                 bail!("SDK declaration escapes its package: {name}");
             }
             let import_from = if name == "." {
@@ -1456,7 +1457,7 @@ mod tests {
         assert_eq!(result["sdk"]["version"], "9.8.7");
         assert_eq!(
             result["sdk"]["packagePath"],
-            json!(fs::canonicalize(&sdk).unwrap())
+            json!(paths::canonicalize(&sdk).unwrap())
         );
         assert!(result["signature"].as_str().unwrap().contains("ProjectOnly"));
         assert!(
