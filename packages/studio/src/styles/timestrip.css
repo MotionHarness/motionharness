@@ -105,9 +105,8 @@
  .studio-standard-clip:has(>[data-slot="audio-clip-move"]:disabled){opacity:.55;cursor:default}
  .studio-standard-clip[data-locked]>[data-slot="audio-clip-move"]{cursor:pointer}
  .studio-standard-timeline .studio-timeline-scrollbar{flex:none;margin-left:0;height:10px;min-height:10px}
- .studio-standard-silence{position:absolute;top:4px;bottom:2px;pointer-events:none}
- .studio-standard-silence::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:linear-gradient(90deg,rgb(var(--studio-neutral) / .2),rgb(var(--studio-neutral) / .12) 70%,rgb(var(--studio-neutral) / .05))}
- .studio-standard-silence-label{position:absolute;left:0;top:0;display:flex;align-items:baseline;gap:8px;max-width:100%;white-space:nowrap;overflow:hidden}
+ .studio-standard-silence{position:absolute;top:0;bottom:0;display:flex;align-items:center;pointer-events:none}
+ .studio-standard-silence-label{display:flex;align-items:baseline;gap:8px;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden}
  .studio-standard-silence-label>.studio-clip-annot{flex:none;padding-left:2px;font:500 9px/18px var(--studio-mono);letter-spacing:.18em;color:var(--studio-faint)}
  .studio-standard-silence-label>.studio-clip-annot:lang(zh-CN){font:400 10px/18px var(--studio-sans);letter-spacing:.2em}
  .studio-standard-silence-label>b{flex:none;font:500 10px/18px var(--studio-sans);letter-spacing:.04em;color:var(--studio-dim)}
@@ -172,8 +171,7 @@
  .studio-pro-audio-empty-heading>.studio-clip-annot:lang(zh-CN){font:400 10px/18px var(--studio-sans);letter-spacing:.2em}
  .studio-pro-audio-empty-heading>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11px/18px var(--studio-sans);letter-spacing:.04em;color:var(--studio-dim)}
  .studio-pro-audio-empty-lane{height:100%;min-height:0;overflow:hidden}
- .studio-pro-audio-silence{top:0;bottom:0}
- .studio-pro-audio-silence>.studio-standard-silence-label{left:10px;top:3px}
+ .studio-pro-audio-silence>.studio-standard-silence-label{padding-left:10px}
  .studio-pro-audio-row-note{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--studio-muted);font-size:10px;pointer-events:none}
  .studio-pro-audio-wave{position:absolute;left:calc(-1 * var(--audio-clip-left));top:0;height:100%;pointer-events:none}
  .studio-pro-audio-clip-tools{display:flex;gap:3px;align-items:flex-start;position:relative;height:18px;max-width:100%;padding:3px 7px 0;pointer-events:none}
