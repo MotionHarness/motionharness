@@ -3,7 +3,6 @@ import { parseBuildOptions } from './build-options.mjs';
 import { runtimeFiles } from './runtime-files.mjs';
 import { releasePlatform } from './platform.mjs';
 import { writeTar } from './tar.mjs';
-import { buildPrebuiltShells } from '../scripts/build-prebuilt-shells.mjs';
 import { cp, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,7 +89,20 @@ try {
     }));
   }
 
-  const prebuilt = await buildPrebuiltShells({ outDir: join(stage, 'prebuilt'), release: true });
+  let prebuilt;
+  const prebuiltSource = join(cliRoot, 'prebuilt');
+  const prebuiltManifestPath = join(prebuiltSource, 'manifest.json');
+  if (skipWorkspaceBuild && await stat(prebuiltManifestPath).then(() => true, () => false)) {
+    const manifest = JSON.parse(await readFile(prebuiltManifestPath, 'utf8'));
+    if (manifest.release !== true || typeof manifest.digest !== 'string' || !manifest.digest) {
+      throw new Error('Prebuilt shells must be built with --release when --skip-workspace-build is set');
+    }
+    await cp(prebuiltSource, join(stage, 'prebuilt'), { recursive: true });
+    prebuilt = manifest;
+  } else {
+    const { buildPrebuiltShells } = await import('../scripts/build-prebuilt-shells.mjs');
+    prebuilt = await buildPrebuiltShells({ outDir: join(stage, 'prebuilt'), release: true });
+  }
   await sceneBuilderBuildPromise;
   await mkdir(join(stage, 'native'), { recursive: true });
   const sceneBuilderPath = join(cargoTarget, platform.target, 'release', platform.sceneBuilderLibrary);

@@ -90,6 +90,7 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
           pnpm exec turbo run build --filter=@motionharness/cli^... --filter=!@motionharness/renderer
+          node products/cli/scripts/build-prebuilt-shells.mjs --release --out products/cli/prebuilt
       - name: Upload shared JS and WASM outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -102,6 +103,7 @@ jobs:
             packages/ui/dist
             packages/studio/dist
             packages/builder/dist
+            products/cli/prebuilt
           retention-days: 1
           compression-level: 1
           include-hidden-files: true

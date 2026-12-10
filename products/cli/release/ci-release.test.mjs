@@ -425,7 +425,12 @@ test('workflow builds candidates before a tag and publishes their pinned artifac
     assert.equal(job.permissions?.['id-token'], undefined);
     assert.notEqual(job.permissions?.contents, 'write');
   }
-  assert(workflow.jobs.preflight.steps.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'workspace-dist'));
+  const workspaceDistUpload = workflow.jobs.preflight.steps.find(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'workspace-dist');
+  assert(workspaceDistUpload);
+  assert(workspaceDistUpload.with.path.includes('products/cli/prebuilt'));
+  assert(workflow.jobs.preflight.steps.some(step => step.run?.includes('build-prebuilt-shells.mjs --release --out products/cli/prebuilt')));
+  const buildScriptSource = await readFile(new URL('./build.mjs', import.meta.url), 'utf8');
+  assert(!/^\s*import\b.*build-prebuilt-shells\.mjs/m.test(buildScriptSource));
   assert.equal(workflow.jobs.typecheck.needs, 'preflight');
   assert.equal(workflow.jobs.build.needs, 'preflight');
   assert.equal(workflow.jobs['build-darwin-x64'].needs, 'preflight');
