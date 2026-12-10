@@ -12,6 +12,7 @@ description = "Shared MotionHarness project storage, locking, recovery, assets, 
 mh-edit-kernel = { path = "../edit-kernel" }
 anyhow = "1"
 cap-std = "3"
+dunce = "1"
 flate2 = "1"
 fs2 = "0.4"
 icu_collator = "2.3.1"

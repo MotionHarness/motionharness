@@ -3,6 +3,7 @@ use anyhow::{bail, Context, Result};
 use chromiumoxide::cdp::browser_protocol::system_info::GetInfoParams;
 use chromiumoxide::{Browser, Page};
 use mh_frame_runtime::browser::{BrowserConnection, BrowserProfile, CaptureDiagnostics};
+use mh_project_store::platform;
 use serde_json::Value;
 use std::{
     ffi::OsStr,
@@ -71,7 +72,7 @@ pub fn discover() -> Result<Discovered> {
         mh_frame_runtime::managed_browser::resolve(cache_base.as_deref(), true)
     {
         return Ok(Discovered {
-            path: std::fs::canonicalize(path)?,
+            path: platform::canonicalize(&path)?,
             source: "managed",
         });
     }
@@ -147,7 +148,7 @@ fn resolve_executable(
     };
     let found = |path: PathBuf, source| {
         Ok(Discovered {
-            path: std::fs::canonicalize(path)?,
+            path: platform::canonicalize(&path)?,
             source,
         })
     };
@@ -412,7 +413,7 @@ mod tests {
         browser_file(&chromium, 0o755);
         assert_eq!(
             resolve_executable(None, Some(root.path().as_os_str()), &[], &[])?.path,
-            chromium.canonicalize()?
+            platform::canonicalize(&chromium)?
         );
         Ok(())
     }
@@ -426,12 +427,12 @@ mod tests {
         let search = Some(root.path().as_os_str());
         assert_eq!(
             resolve_executable(Some(custom.as_os_str()), search, &[], &[])?.path,
-            custom.canonicalize()?
+            platform::canonicalize(&custom)?
         );
         let named = resolve_executable(Some(OsStr::new("custom chrome")), search, &[], &[])?;
         assert_eq!(
             (named.path, named.source),
-            (custom.canonicalize()?, "MH_BROWSER_PATH")
+            (platform::canonicalize(&custom)?, "MH_BROWSER_PATH")
         );
         for invalid in [
             OsStr::new(""),
@@ -456,7 +457,7 @@ mod tests {
         let found = resolve_executable(None, None, &[application.clone()], &[])?;
         assert_eq!(
             (found.path, found.source),
-            (application.canonicalize()?, "installLocation")
+            (platform::canonicalize(&application)?, "installLocation")
         );
         let error = resolve_executable(None, None, &[], &[])
             .unwrap_err()
@@ -484,17 +485,17 @@ mod tests {
         let search = Some(bin.as_os_str());
         assert_eq!(
             resolve_executable(None, search, &[chrome.clone()], &[edge.clone()])?.path,
-            chrome.canonicalize()?
+            platform::canonicalize(&chrome)?
         );
         let found = resolve_executable(None, search, &[], &[edge.clone()])?;
         assert_eq!(
             (found.path, found.source),
-            (edge_on_path.canonicalize()?, "PATH")
+            (platform::canonicalize(&edge_on_path)?, "PATH")
         );
         let found = resolve_executable(None, None, &[], &[edge.clone()])?;
         assert_eq!(
             (found.path, found.source),
-            (edge.canonicalize()?, "installLocation")
+            (platform::canonicalize(&edge)?, "installLocation")
         );
         browser_file(&bin.join("msedge.exe"), 0o644);
         std::fs::remove_file(&edge_on_path)?;

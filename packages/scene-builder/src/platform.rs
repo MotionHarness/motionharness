@@ -1,4 +1,4 @@
-use crate::module_path;
+use crate::paths;
 use anyhow::{Context, Result, ensure};
 use oxc::{
     allocator::Allocator,
@@ -63,7 +63,7 @@ fn resolve_package_dir(project: &Path, package_name: &str) -> Result<PathBuf> {
     for ancestor in project.ancestors() {
         let candidate = ancestor.join("node_modules").join(package_name);
         if candidate.join("package.json").is_file() {
-            return Ok(candidate.canonicalize()?);
+            return Ok(paths::canonicalize(&candidate)?);
         }
     }
     anyhow::bail!(
@@ -85,13 +85,13 @@ fn resolve_cjs_production_file(package_dir: &Path, entry_file: &str) -> Result<P
                 if rel.contains("production") {
                     let candidate = entry.parent().unwrap_or(package_dir).join(rel);
                     if candidate.is_file() {
-                        return Ok(candidate.canonicalize()?);
+                        return Ok(paths::canonicalize(&candidate)?);
                     }
                 }
             }
         }
     }
-    Ok(entry.canonicalize()?)
+    Ok(paths::canonicalize(&entry)?)
 }
 
 fn package_installed(project: &Path, package_name: &str) -> bool {
@@ -189,7 +189,7 @@ impl Plugin for PlatformPlugin {
 }
 
 pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Value> {
-    let project = project_root.canonicalize()?;
+    let project = paths::canonicalize(project_root)?;
     let parent = directory
         .parent()
         .context("Missing platform output parent")?;
@@ -231,7 +231,7 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
     ] {
         let prod_file = resolve_cjs_production_file(dir, entry_file)?;
         let keys = extract_cjs_named_exports(&prod_file)?;
-        let target = module_path(&prod_file)?.into_owned();
+        let target = paths::module_path(&prod_file)?;
         pinned.insert(specifier.to_owned(), target.clone());
         let exports_clause = if keys.is_empty() {
             String::new()
@@ -270,9 +270,9 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
                 optional_modules.insert(peer.to_owned());
                 dedupe_pkgs.insert(peer.to_owned());
             }
-            let target = sdk_dir.join(import_rel).canonicalize()?;
+            let target = paths::canonicalize(&sdk_dir.join(import_rel))?;
             ensure!(
-                target.starts_with(&sdk_dir),
+                paths::is_within(&target, &sdk_dir),
                 "SDK runtime export escapes its package"
             );
             let name = format!("sdk-{index}");
@@ -282,7 +282,7 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
             } else {
                 format!("@motionharness/sdk{}", &subpath[1..])
             };
-            let target_str = module_path(&target)?.into_owned();
+            let target_str = paths::module_path(&target)?;
             pinned.insert(spec.clone(), target_str.clone());
             add(&name, format!("export * from {};", json!(target_str)));
             imports.insert(spec, format!("/platform/{name}.js"));
@@ -303,17 +303,11 @@ pub async fn build_platform(project_root: &Path, directory: &Path) -> Result<Val
         modules,
         pinned,
         dedupe_pkgs,
-        project_anchor: module_path(&project.join("package.json"))?.into_owned(),
+        project_anchor: paths::module_path(&project.join("package.json"))?,
     });
     let options = BundlerOptions {
-        cwd: Some(PathBuf::from(module_path(&project)?.as_ref())),
-        dir: Some(
-            staging
-                .path()
-                .canonicalize()?
-                .to_string_lossy()
-                .into_owned(),
-        ),
+        cwd: Some(PathBuf::from(paths::module_path(&project)?)),
+        dir: Some(paths::module_path(&paths::canonicalize(staging.path())?)?),
         input: Some(entries),
         entry_filenames: Some("[name].js".to_owned().into()),
         chunk_filenames: Some("chunks/[name]-[hash].js".to_owned().into()),

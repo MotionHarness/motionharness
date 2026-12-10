@@ -1,3 +1,4 @@
+use crate::paths;
 use anyhow::{Context, Result, bail, ensure};
 use lightningcss::{
     rules::CssRule,
@@ -23,7 +24,7 @@ pub struct Styles {
 
 impl Styles {
     pub fn load(&mut self, id: &str, root: &Path, out: &Path, inputs: &Path) -> Result<String> {
-        let path = Path::new(id).canonicalize()?;
+        let path = paths::canonicalize(Path::new(id))?;
         let (_, source) = self.compile(&path, root, out, inputs)?;
         self.roots.insert(id.to_owned(), path);
         Ok(source)
@@ -39,20 +40,18 @@ impl Styles {
         if let Some(sheet) = self.sheets.get(path) {
             return Ok(sheet.clone());
         }
-        let relative = path
-            .strip_prefix(root)
-            .context("Stylesheet outside project")?;
+        let relative = paths::portable_relative(path, root).context("Stylesheet outside project")?;
         ensure!(
             self.visiting.insert(path.to_owned()),
             "Circular CSS import at {}",
             path.display()
         );
         let source = fs::read_to_string(path)?;
-        let module = relative.to_string_lossy().ends_with(".module.css");
+        let module = relative.ends_with(".module.css");
         let mut sheet = StyleSheet::parse(
             &source,
             ParserOptions {
-                filename: relative.to_string_lossy().into_owned(),
+                filename: relative,
                 css_modules: module.then(Default::default),
                 ..Default::default()
             },
@@ -154,13 +153,10 @@ impl Resources<'_> {
             "Expected a local relative CSS URL: {url}"
         );
         let decoded = percent_encoding::percent_decode_str(url).decode_utf8()?;
-        let path = self
-            .path
-            .with_file_name(decoded.as_ref())
-            .canonicalize()
+        let path = paths::canonicalize(&self.path.with_file_name(decoded.as_ref()))
             .with_context(|| format!("Resolving CSS URL {url} in {}", self.path.display()))?;
         ensure!(
-            path.starts_with(self.root) && path.is_file(),
+            paths::is_within(&path, self.root) && path.is_file(),
             "CSS resource outside project: {url}"
         );
         Ok(path)
@@ -210,6 +206,40 @@ impl<'i> Visitor<'i> for Resources<'_> {
         let output = format!("{:x}.{ext}", Sha256::digest(&bytes));
         fs::write(self.out.join(&output), bytes)?;
         url.url = format!("{output}{suffix}").into();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_module_class_hash_uses_portable_relative_filename() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = paths::canonicalize(dir.path())?;
+        let out = root.join("out");
+        let inputs = root.join("inputs");
+        let sheet_path = root.join("src/styles/title.module.css");
+        fs::create_dir_all(sheet_path.parent().unwrap())?;
+        fs::create_dir_all(&out)?;
+        fs::create_dir_all(&inputs)?;
+        fs::write(&sheet_path, ".title { color: red; }\n")?;
+
+        let mut styles = Styles::default();
+        let js = styles.load(sheet_path.to_str().unwrap(), &root, &out, &inputs)?;
+        let expected_sheet = StyleSheet::parse(
+            ".title { color: red; }\n",
+            ParserOptions {
+                filename: "src/styles/title.module.css".into(),
+                css_modules: Some(Default::default()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let expected = expected_sheet.to_css(PrinterOptions::default()).unwrap();
+        let expected_name = &expected.exports.unwrap()["title"].name;
+        assert!(js.contains(expected_name), "got {js}, expected {expected_name}");
         Ok(())
     }
 }

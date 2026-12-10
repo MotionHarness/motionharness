@@ -1,3 +1,4 @@
+use crate::paths;
 use anyhow::{Context, Result, bail, ensure};
 use oxc::{
     allocator::Allocator,
@@ -304,8 +305,8 @@ fn collect_glob_files(
                 collect_glob_files(&path, base, root, true, out)?;
             }
         } else if meta.is_file() {
-            let canonical = path.canonicalize()?;
-            if !canonical.starts_with(root) {
+            let canonical = paths::canonicalize(&path)?;
+            if !paths::is_within(&canonical, root) {
                 continue;
             }
             let rel = path
@@ -333,9 +334,9 @@ fn expand_single_glob(importer_dir: &Path, root: &Path, pattern: &str) -> Result
         if !search_dir.is_dir() {
             continue;
         }
-        let canonical_dir = search_dir.canonicalize()?;
+        let canonical_dir = paths::canonicalize(&search_dir)?;
         ensure!(
-            canonical_dir.starts_with(root),
+            paths::is_within(&canonical_dir, root),
             "Glob directory outside project: {concrete}"
         );
         let recursive = tail.contains('/') || tail.contains("**");
@@ -375,10 +376,10 @@ pub fn transform(id: &str, code: &str, root: &Path) -> HookTransformReturn {
     if !code.contains("import.meta.url") && !code.contains("import.meta.glob") {
         return Ok(None);
     }
-    let Ok(path) = Path::new(id).canonicalize() else {
+    let Ok(path) = paths::canonicalize(Path::new(id)) else {
         return Ok(None);
     };
-    if !path.starts_with(root) {
+    if !paths::is_within(&path, root) {
         return Ok(None);
     }
     let Ok(source_type) = SourceType::from_path(&path) else {

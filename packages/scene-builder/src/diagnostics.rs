@@ -1,3 +1,4 @@
+use crate::paths;
 use cap_std::{ambient_authority, fs::{Dir, OpenOptions}};
 use oxc::{
     allocator::Allocator,
@@ -67,10 +68,10 @@ fn diagnostic_file(line: &str) -> Option<&str> {
 
 fn display_relative(project_root: &Path, path: &Path, fallback: &str) -> String {
     if let (Ok(canonical_root), Ok(canonical_path)) =
-        (fs::canonicalize(project_root), fs::canonicalize(path))
+        (paths::canonicalize(project_root), paths::canonicalize(path))
     {
-        if let Ok(rel) = canonical_path.strip_prefix(&canonical_root) {
-            return rel.to_string_lossy().replace('\\', "/");
+        if let Some(rel) = paths::portable_relative(&canonical_path, &canonical_root) {
+            return rel;
         }
     }
     fallback.replace('\\', "/")
@@ -120,10 +121,14 @@ fn group_diagnostics(raw: &str) -> Vec<(Option<String>, String)> {
 }
 
 pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
-    format_typecheck_diagnostics_to(project_root, project_root, raw)
+    format_typecheck_diagnostics_to(project_root, None, raw)
 }
 
-pub fn format_typecheck_diagnostics_to(project_root: &Path, log_root: &Path, raw: &str) -> String {
+pub fn format_typecheck_diagnostics_to(
+    project_root: &Path,
+    log_root: Option<&Path>,
+    raw: &str,
+) -> String {
     let entries = group_diagnostics(raw);
     let mut hints = BTreeMap::new();
     for (file, _) in &entries {
@@ -141,7 +146,9 @@ pub fn format_typecheck_diagnostics_to(project_root: &Path, log_root: &Path, raw
         return raw.to_owned();
     }
     let introduction = format!("{}\n", hints.values().cloned().collect::<Vec<_>>().join("\n"));
-    let log_root = if log_root.as_os_str().is_empty() { project_root } else { log_root };
+    let log_root = log_root
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(project_root);
     let Ok(project_dir) = Dir::open_ambient_dir(log_root, ambient_authority()) else {
         return format!("{introduction}{raw}");
     };
@@ -256,5 +263,28 @@ mod tests {
             formatted.contains("src/draw.ts(1,33): JSX requires a .tsx file. Rename src/draw.ts to src/draw.tsx."),
             "{formatted}"
         );
+    }
+
+    #[test]
+    fn writes_complete_diagnostics_log_to_explicit_log_root() {
+        let snapshot = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let src = snapshot.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("draw.ts"),
+            "export function Draw() { return <div />; }\n",
+        )
+        .unwrap();
+        let raw = "src/draw.ts(1,37): error TS1005: '>' expected.\n";
+        let formatted = format_typecheck_diagnostics_to(snapshot.path(), Some(workspace.path()), raw);
+        let log_line = formatted
+            .lines()
+            .find(|line| line.contains("Complete diagnostics: "))
+            .unwrap();
+        let log_path = log_line.split("Complete diagnostics: ").nth(1).unwrap();
+        assert!(log_path.starts_with(".tmp/build-diagnostics/"));
+        assert_eq!(fs::read_to_string(workspace.path().join(log_path)).unwrap(), raw);
+        assert!(!snapshot.path().join(".tmp").exists());
     }
 }

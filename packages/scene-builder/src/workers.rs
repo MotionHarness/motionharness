@@ -1,3 +1,4 @@
+use crate::paths;
 use anyhow::{Context, Result, ensure};
 use oxc::{
     allocator::Allocator,
@@ -76,10 +77,10 @@ pub fn transform(
     if !args.code.contains("Worker") {
         return Ok(None);
     }
-    let Ok(path) = Path::new(args.id).canonicalize() else {
+    let Ok(path) = paths::canonicalize(Path::new(args.id)) else {
         return Ok(None);
     };
-    if !path.starts_with(root) {
+    if !paths::is_within(&path, root) {
         return Ok(None);
     }
     let Ok(source_type) = SourceType::from_path(&path) else {
@@ -130,13 +131,11 @@ pub fn worker_entry(importer: &Path, root: &Path, specifier: &str) -> Result<Str
         specifier.starts_with("./") || specifier.starts_with("../"),
         "Expected a relative worker module path: {specifier}"
     );
-    let file = importer
-        .with_file_name(specifier)
-        .canonicalize()
+    let file = paths::canonicalize(&importer.with_file_name(specifier))
         .with_context(|| format!("Resolving worker {specifier}"))?;
     ensure!(
-        file.starts_with(root) && file.is_file(),
+        paths::is_within(&file, root) && file.is_file(),
         "Worker entry outside project"
     );
-    Ok(crate::module_path(&file)?.into_owned())
+    paths::module_path(&file)
 }

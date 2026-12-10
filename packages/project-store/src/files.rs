@@ -88,18 +88,14 @@ impl ContentStamp {
 }
 
 pub fn display_path(path: &Path) -> String {
-    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let canonical =
+        |path: &Path| platform::canonicalize(path).unwrap_or_else(|_| platform::simplified(path));
     std::env::current_dir()
         .ok()
-        .and_then(|cwd| {
-            canonical(path)
-                .strip_prefix(canonical(&cwd))
-                .ok()
-                .map(Path::to_path_buf)
-        })
+        .and_then(|cwd| platform::strip_within(&canonical(path), &canonical(&cwd)))
         .filter(|relative| !relative.as_os_str().is_empty())
         .map_or_else(
-            || path.display().to_string(),
+            || platform::simplified(path).display().to_string(),
             |relative| relative.display().to_string(),
         )
 }

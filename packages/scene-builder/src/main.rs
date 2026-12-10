@@ -12,6 +12,7 @@ async fn main() -> Result<()> {
         version: 1,
         mode: None,
         project_root: PathBuf::from(&args[0]),
+        diagnostics_root: None,
         directory: PathBuf::from(&args[1]),
         symbol: None,
         diagnostics: None,

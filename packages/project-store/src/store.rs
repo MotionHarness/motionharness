@@ -1,6 +1,7 @@
 use crate::{
     assets::{Assets, Original},
     files::{self, ProjectWriter},
+    platform,
     protocol::{EditOperation, EditReceipt, ProjectType, SubprojectId},
     recovery::{self, Recovery},
     workspace::Snapshot,
@@ -33,7 +34,7 @@ pub struct ProjectStore {
 
 impl ProjectStore {
     pub fn open(root: impl AsRef<Path>, subproject_id: SubprojectId) -> Result<Self> {
-        let root = fs::canonicalize(root.as_ref())
+        let root = platform::canonicalize(root.as_ref())
             .with_context(|| format!("Cannot resolve project root {}", root.as_ref().display()))?;
         let writer = ProjectWriter::acquire(&root)?;
         let recovery = Recovery::open(&root)?;

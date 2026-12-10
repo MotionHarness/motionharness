@@ -1,5 +1,6 @@
 use super::{files, process};
 use anyhow::{bail, Context, Result};
+use mh_project_store::platform;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -11,7 +12,7 @@ pub fn package_root(from: &Path, name: &str) -> Result<PathBuf> {
     for ancestor in from.ancestors() {
         let candidate = ancestor.join("node_modules").join(name);
         if candidate.join("package.json").is_file() {
-            let candidate = std::fs::canonicalize(candidate)?;
+            let candidate = platform::canonicalize(&candidate)?;
             if files::json(&candidate.join("package.json"))?["name"] == name {
                 return Ok(candidate);
             }
@@ -38,7 +39,7 @@ fn resolve_sdk_package(project: &Path) -> Result<PathBuf> {
     for ancestor in project.ancestors() {
         let candidate = ancestor.join("node_modules/@motionharness/sdk");
         if candidate.join("package.json").is_file() {
-            let directory = std::fs::canonicalize(&candidate)?;
+            let directory = platform::canonicalize(&candidate)?;
             if files::json(&directory.join("package.json"))?["name"] == "@motionharness/sdk" {
                 return Ok(directory);
             }
@@ -48,7 +49,7 @@ fn resolve_sdk_package(project: &Path) -> Result<PathBuf> {
 }
 
 fn project_sdk(project: &Path) -> Result<Value> {
-    let project = std::fs::canonicalize(project)?;
+    let project = platform::canonicalize(project)?;
     let config_path = if project.join("mh.json").exists() { project.join("mh.json") } else { project.join("vmg.json") };
     if config_path.exists() {
         let config = files::json(&config_path)?;
@@ -67,16 +68,16 @@ fn project_sdk(project: &Path) -> Result<Value> {
         .or_else(|| root_export["default"].as_str())
         .or_else(|| installed["main"].as_str())
         .context("Project SDK has no runtime entry; reinstall the SDK")?;
-    let runtime_entry = std::fs::canonicalize(directory.join(runtime_relative))
+    let runtime_entry = platform::canonicalize(&directory.join(runtime_relative))
         .with_context(|| format!("Project SDK runtime entry missing: {runtime_relative}; reinstall the SDK"))?;
-    if !runtime_entry.starts_with(&directory) || !runtime_entry.is_file() {
+    if !platform::is_within(&runtime_entry, &directory) || !runtime_entry.is_file() {
         bail!("Project SDK runtime entry escapes its package or is not a file: {runtime_relative}");
     }
     let mut declarations = serde_json::Map::new();
     for (name, entry) in exports {
         let types = entry["types"].as_str().with_context(|| format!("Project SDK export {name} has no types entry; reinstall the SDK"))?;
-        let path = std::fs::canonicalize(directory.join(types)).with_context(|| format!("Project SDK declaration missing: {name} -> {types}; reinstall the SDK"))?;
-        if !path.starts_with(&directory) || !path.is_file() { bail!("Project SDK declaration escapes its package or is not a file: {name}"); }
+        let path = platform::canonicalize(&directory.join(types)).with_context(|| format!("Project SDK declaration missing: {name} -> {types}; reinstall the SDK"))?;
+        if !platform::is_within(&path, &directory) || !path.is_file() { bail!("Project SDK declaration escapes its package or is not a file: {name}"); }
         declarations.insert(name.clone(),json!(path));
     }
     if !declarations.contains_key(".") { bail!("Project SDK has no root types entry; reinstall the SDK"); }
@@ -86,15 +87,29 @@ fn project_sdk(project: &Path) -> Result<Value> {
             "basis":"Resolved import entry and public type files exist. Matching versions are recommended; different version numbers alone do not establish incompatibility. Build and preview verify runtime behavior.","buildValidated":false}}))
 }
 
-async fn browser_version(path: &Path, timeout: Duration) -> Option<String> {
-    if cfg!(windows) { return None; }
-    let output = process::run(path.to_str()?, &["--version".into()], path.parent()?, None, &CancellationToken::new(), timeout).await.ok()?;
-    let version = String::from_utf8(output).ok()?.lines().next()?.trim().to_owned();
-    (!version.is_empty() && version.len() <= 128).then_some(version)
+fn managed_browser_version() -> String {
+    format!(
+        "Google Chrome for Testing {}",
+        mh_frame_runtime::managed_browser::HEADLESS_SHELL_VERSION
+    )
+}
+
+async fn browser_version(path: &Path, source: &str, timeout: Duration) -> Option<String> {
+    let fallback = || (source == "managed").then(managed_browser_version);
+    if cfg!(windows) {
+        return fallback();
+    }
+    let probed = async {
+        let output = process::run(path.to_str()?, &["--version".into()], path.parent()?, None, &CancellationToken::new(), timeout).await.ok()?;
+        let version = String::from_utf8(output).ok()?.lines().next()?.trim().to_owned();
+        (!version.is_empty() && version.len() <= 128).then_some(version)
+    }
+    .await;
+    probed.or_else(fallback)
 }
 async fn browser(found: Result<super::browser::Discovered>, timeout: Duration) -> Value {
     match found {
-        Ok(found) => json!({"executable":found.path,"source":found.source,"version":browser_version(&found.path,timeout).await}),
+        Ok(found) => json!({"executable":found.path,"source":found.source,"version":browser_version(&found.path,found.source,timeout).await}),
         Err(error) => json!({"executable":null,"error":format!("{error:#}")}),
     }
 }
@@ -431,7 +446,7 @@ mod tests {
         std::fs::write(package.join("dist/index.js"),"export {};").unwrap();std::fs::write(package.join("dist/index.d.ts"),"export {};").unwrap();
         std::os::unix::fs::symlink(&package,modules.join("sdk")).unwrap();
         let found=project_sdk(&root.join("project")).unwrap();
-        assert_eq!(found["sdk"]["packagePath"],json!(std::fs::canonicalize(&package).unwrap()));
+        assert_eq!(found["sdk"]["packagePath"],json!(platform::canonicalize(&package).unwrap()));
         assert_eq!(found["sdk"]["version"],"0.0.1");assert_eq!(found["compatibility"]["status"],"unverified");
         assert!(found["sdk"]["runtimeEntry"].as_str().unwrap().ends_with("/dist/index.js"));
         assert!(found["sdk"]["types"]["."].as_str().unwrap().ends_with("/dist/index.d.ts"));
@@ -564,5 +579,19 @@ mod tests {
         let (status, caps, _) = judge(&value, &crate::sandbox::Detection::default());
         assert_eq!(status, "ready");
         assert_eq!(caps["online"]["status"], "unconfigured");
+    }
+}
+
+#[cfg(test)]
+mod browser_version_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn managed_browser_reports_pinned_version_without_launching_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("nonexistent-headless-shell");
+        let version = browser_version(&fake, "managed", Duration::from_secs(1)).await;
+        assert_eq!(version, Some(managed_browser_version()));
+        assert!(version.unwrap().contains(mh_frame_runtime::managed_browser::HEADLESS_SHELL_VERSION));
     }
 }
