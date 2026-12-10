@@ -182,11 +182,12 @@ it('supports keyboard tree navigation and independent timeline display checkboxe
  fireEvent.click(screen.getByRole('checkbox',{name:'在时间线显示卡片 1'}));expect(display).toHaveBeenCalledWith(tree.children[0].id,true);
 });
 
-it('shows group sections independently of the tree collapse state and counts the filtered scope', () => {
+it('shows group sections independently of the tree collapse state and counts the filtered scope', async () => {
+  Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
   const Nested = defineComponent({id:'nested', parameters:{section:field.component({label:'内组',component:Root})},component:()=>null});
   const Grouped = defineComponent({id:'grouped',parameters:{a:field.component({label:'A组',component:Nested}),b:field.component({label:'B组',component:Root})},component:()=>null});
   const groupedSchema=discoverComposition(defineComposition({id:'gallery',component:Grouped,width:100,height:100,fps:30,duration:3}));
-  const document=createCompositionDocument(groupedSchema), tree=instanceTree(document,groupedSchema);
+  const document=createCompositionDocument(groupedSchema);
   render(<LayerTree document={document} schema={groupedSchema} selected={[]} select={vi.fn()} locked={false} commit={async()=>{}}/>);
   expect(screen.queryByRole('button',{name:'折叠gallery'})).toBeNull();fireEvent.click(screen.getByRole('button',{name:'折叠A组'}));
   fireEvent.click(screen.getByRole('button',{name:'预览图显示图层'}));
@@ -196,7 +197,8 @@ it('shows group sections independently of the tree collapse state and counts the
   expect(screen.queryByRole('tree')).toBeNull();
   expect(screen.getByRole('button',{name:'选择分组A组 / 内组'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name:'筛选图层'}));
-  fireEvent.change(screen.getByRole('combobox',{name:'筛选图层分组'}),{target:{value:tree.children[0].id}});
+  fireEvent.keyDown(screen.getByRole('combobox',{name:'筛选图层分组'}),{key:'ArrowDown'});
+  fireEvent.click(await screen.findByRole('option',{name:'A组'}));
   expect(gallery.querySelectorAll('.studio-layer-card')).toHaveLength(2);
   expect(screen.getAllByText('匹配 4 个图层').length).toBeGreaterThan(0);
   expect(gallery.textContent).toContain('A组 / 内组');

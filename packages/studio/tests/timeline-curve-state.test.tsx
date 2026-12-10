@@ -310,8 +310,10 @@ it('applies the same layer-state filter to rows, curves and navigation in both m
   const timeline=timelineOf(view.container);
   act(()=>ref.current!.dispatch({type:'select',instances:[f.ids[1]]}));
   fireEvent.click(within(timeline).getByRole('button',{name:'Filter layers'}));
-  const state=within(document.body).getByLabelText('Layer state');
-  fireEvent.change(state,{target:{value:'selected'}});fireEvent.keyDown(state,{key:'Escape'});
+  const state=within(document.body).getByRole('combobox',{name:'Layer state'});
+  fireEvent.keyDown(state,{key:'ArrowDown'});
+  fireEvent.click(await within(document.body).findByRole('option',{name:'Selected'}));
+  fireEvent.keyDown(state,{key:'Escape'});
   expect(rowsOf(timeline).filter(id=>f.ids.includes(id!))).toEqual([f.ids[1]]);
   const selection=ref.current!.getContext().selection;
   toggleCurve(view.container);
