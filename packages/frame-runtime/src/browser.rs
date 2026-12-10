@@ -10,6 +10,45 @@ use std::{
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+pub fn gpu_disabled_by_env() -> bool {
+    std::env::var("MH_DISABLE_GPU")
+        .ok()
+        .is_some_and(|value| {
+            let trimmed = value.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+}
+
+pub fn hardware_gpu_args() -> &'static [&'static str] {
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "--use-gl=angle",
+            "--use-angle=metal",
+            "--ignore-gpu-blocklist",
+            "--enable-gpu-rasterization",
+            "--enable-zero-copy",
+        ]
+    }
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            "--use-gl=angle",
+            "--ignore-gpu-blocklist",
+            "--enable-gpu-rasterization",
+            "--enable-zero-copy",
+        ]
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        &[
+            "--ignore-gpu-blocklist",
+            "--enable-gpu-rasterization",
+            "--enable-zero-copy",
+        ]
+    }
+}
+
 pub fn is_headless_shell(executable: &Path) -> bool {
     executable
         .file_name()
@@ -89,6 +128,14 @@ impl BrowserProfile {
         #[cfg(unix)]
         if let Some(temporary) = chrome_temporary_directory(&std::env::temp_dir()) {
             command.env("TMPDIR", temporary);
+        }
+        let explicit_gpu_override = extra.iter().any(|arg| {
+            arg == "--disable-gpu"
+                || arg.starts_with("--use-gl=")
+                || arg.starts_with("--use-angle=")
+        });
+        if !explicit_gpu_override && !gpu_disabled_by_env() {
+            command.args(hardware_gpu_args());
         }
         if capture {
             command.args([
@@ -333,6 +380,34 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert!(chrome_args.iter().any(|arg| arg == "--headless=new"));
+        Ok(())
+    }
+
+    #[test]
+    fn capture_mode_adds_gpu_flags_unless_disabled() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let profile = BrowserProfile::new(scratch.path())?;
+        let mut gpu_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
+        profile.configure(&mut gpu_cmd, true, true, &[])?;
+        let gpu_args: Vec<String> = gpu_cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if !gpu_disabled_by_env() {
+            assert!(gpu_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
+        }
+        assert!(gpu_args.iter().any(|arg| arg == "--disable-frame-rate-limit"));
+
+        let mut sw_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
+        profile.configure(&mut sw_cmd, true, true, &["--disable-gpu".to_owned()])?;
+        let sw_args: Vec<String> = sw_cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!sw_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
+        assert!(sw_args.iter().any(|arg| arg == "--disable-gpu"));
         Ok(())
     }
 

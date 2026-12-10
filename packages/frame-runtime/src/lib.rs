@@ -1,5 +1,6 @@
 pub mod browser;
 pub mod managed_browser;
+pub mod pool;
 pub mod server;
 pub mod session;
 
@@ -103,6 +104,15 @@ pub fn verify_png_dimensions(png: &[u8], width: u64, height: u64) -> Result<()> 
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptureFormat {
+    #[default]
+    Png,
+    Jpeg {
+        quality: u8,
+    },
+}
+
 pub struct CapturedFrame {
     pub png: Vec<u8>,
     pub metrics: Value,
@@ -124,6 +134,36 @@ pub async fn screenshot_png(page: &Page, width: u64, height: u64) -> Result<(Vec
     let png = base64::engine::general_purpose::STANDARD.decode(AsRef::<str>::as_ref(&shot.result.data))?;
     verify_png_dimensions(&png, width, height)?;
     Ok((png, capturing.elapsed().as_secs_f64() * 1000.0))
+}
+
+pub async fn screenshot_jpeg(page: &Page, quality: u8) -> Result<(Vec<u8>, f64)> {
+    let capturing = Instant::now();
+    let shot = page
+        .execute(
+            CaptureScreenshotParams::builder()
+                .format(CaptureScreenshotFormat::Jpeg)
+                .quality(i64::from(quality.clamp(1, 100)))
+                .capture_beyond_viewport(false)
+                .from_surface(true)
+                .optimize_for_speed(true)
+                .build(),
+        )
+        .await?;
+    let jpeg =
+        base64::engine::general_purpose::STANDARD.decode(AsRef::<str>::as_ref(&shot.result.data))?;
+    Ok((jpeg, capturing.elapsed().as_secs_f64() * 1000.0))
+}
+
+pub async fn screenshot_encoded(
+    page: &Page,
+    width: u64,
+    height: u64,
+    format: CaptureFormat,
+) -> Result<(Vec<u8>, f64)> {
+    match format {
+        CaptureFormat::Png => screenshot_png(page, width, height).await,
+        CaptureFormat::Jpeg { quality } => screenshot_jpeg(page, quality).await,
+    }
 }
 
 pub async fn capture_png(page: &Page, time: f64, width: u64, height: u64) -> Result<CapturedFrame> {
