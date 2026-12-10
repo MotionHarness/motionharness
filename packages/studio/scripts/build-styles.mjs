@@ -16,8 +16,9 @@ const read=name=>readFile(resolve(root,`src/styles/${name}.css`),'utf8');
 const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','project-type-info'];
 const surfaces=['shell','constructs','agent','notes','markers','timestrip','moments','export','recovery','pro-workflow','agent-hooks','detail'];
 const workspace=(await read('workspace')).replaceAll('.studio-workspace-shell',':scope');
-const [hubStyles,hubWordmark]=await Promise.all([
+const [hubStyles,hubCatalogStyles,hubWordmark]=await Promise.all([
  readFile(resolve(root,'src/template-community/templates.css'),'utf8'),
+ readFile(resolve(root,'src/template-community/catalog.css'),'utf8'),
  readFile(resolve(root,'branding/motion-hub-wordmark.svg')),
 ]);
 const hubWordmarkMask=`url("data:image/svg+xml;base64,${hubWordmark.toString('base64')}")`;
@@ -37,4 +38,4 @@ await writeFile(resolve(root,'dist/view.css'),uiStyles+'\n'+await read('view'));
 await rm(temporary);
 
 await writeFile(resolve(root,'dist/template-community.css'),
- `${hubStyles}\n.hub-wordmark { --hub-wordmark-mask: ${hubWordmarkMask}; }\n`);
+ `${hubStyles}\n${hubCatalogStyles}\n.hub-wordmark { --hub-wordmark-mask: ${hubWordmarkMask}; }\n`);

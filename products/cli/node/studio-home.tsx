@@ -223,6 +223,12 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const base=site||location.origin;
     const url=new URL(path,base);
     if(url.origin!==new URL(base).origin)return url.href;
+    if(/^\/templates\/favorites\/?$/.test(url.pathname)){
+      const local=new URL(location.pathname,location.origin);
+      local.searchParams.set('handoff',handoffId);
+      local.searchParams.set('tab','favorites');
+      return local.href;
+    }
     const detail=parseTemplateDetail(url);
     const view=detail?'detail':/^\/templates\/?$/.test(url.pathname)?'catalog':null;
     if(!view)return url.href;
@@ -411,7 +417,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
                 href={new URL(`/templates/${encodeURIComponent(template.id)}/studio`, site).href} target="_blank" rel="noopener noreferrer">
                 <Cloud size={16}/>{copy('云端Studio预览','Cloud Studio Preview')}<ArrowUpRight size={14} aria-hidden="true"/>
               </a></Button> : null}/>;
-            return <CatalogPage key={nav.entryKey} client={client} afterHeading={communityViews}/>;
+            return <CatalogPage key={nav.entryKey} client={client} account={account}/>;
           })()}
         </div></div>
       </CommunityProvider>}

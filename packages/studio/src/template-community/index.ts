@@ -6,6 +6,7 @@ export * from './taxonomy.js';
 export * from './hooks.js';
 export * from './handoff.js';
 export * from './shared.js';
+export * from './CatalogCards.js';
 export * from './CatalogPage.js';
 export * from './RelatedTemplates.js';
 export * from './CommunityNavigation.js';

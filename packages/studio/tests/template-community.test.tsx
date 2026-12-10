@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {useState} from 'react';
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
@@ -611,17 +612,23 @@ it('restores cached catalog pagination and scroll position on back navigation wi
   const card2: TemplateCard = {id: 'Lm4kP2qa', versionId: 'Zp8nW4kv', versionNumber: 2, title: 'Page Two Item', author: 'B', projectType: 'pro', coverUrl: 'https://example.com/2.png', favoriteCount: 5};
   const detail2: TemplateDetail = {...detail, id: card2.id, versionId: card2.versionId, versionNumber: card2.versionNumber, title: card2.title, favoriteCount: 5};
 
+  const savedCards = new Map<string, TemplateCard>();
   const client = {
     home: vi.fn(async () => ({weeklyHot: [], featured: [], hasMoreFeatured: false})),
     catalog: vi.fn(async (input: {cursor?: string}) => input.cursor === 'cursor-2'
       ? {items: [card2], nextCursor: null}
       : {items: [card1], nextCursor: 'cursor-2'}),
     template: vi.fn(async () => detail2),
-    favorites: vi.fn(async () => ({userId: 'u1', items: [], unavailableTemplateIds: []})),
-    favorite: vi.fn(async () => true),
+    favorites: vi.fn(async () => ({userId: 'u1', items: [...savedCards.values()], unavailableTemplateIds: []})),
+    favorite: vi.fn(async (id: string, saved: boolean) => {
+      if (saved) savedCards.set(id, id === card2.id ? card2 : card1);
+      else savedCards.delete(id);
+      return saved;
+    }),
   } as unknown as CommunityClient;
 
   const cache = createCommunityViewCache();
+  const account: DetailAccount = {userId: 'u1', identityKey: 'k1'};
   function Harness() {
     const nav = useSpaNavigation('test-community');
     const url = new URL(nav.href, location.origin);
@@ -631,8 +638,8 @@ it('restores cached catalog pagination and scroll position on back navigation wi
       viewCache={cache} paginationStore={nav.paginationStore} onViewReady={nav.notifyViewReady}
       onFavoriteChange={(id, saved, count) => cache.patchFavorite(id, saved, count)}>
       {parsed
-        ? <DetailPage key={parsed.templateId} client={client} templateId={parsed.templateId} versionId={parsed.versionId} account={{userId: 'u1', identityKey: 'k1'}}/>
-        : <CatalogPage key={nav.entryKey} client={client}/>}
+        ? <DetailPage key={parsed.templateId} client={client} templateId={parsed.templateId} versionId={parsed.versionId} account={account}/>
+        : <CatalogPage key={nav.entryKey} client={client} account={account}/>}
     </CommunityProvider>;
   }
 
@@ -664,11 +671,129 @@ it('restores cached catalog pagination and scroll position on back navigation wi
   fireEvent.click(screen.getByRole('link', {name: '返回'}));
   expect(backSpy).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Page Two Item')).toBeTruthy();
-  expect(screen.getByLabelText('收藏数 6')).toBeTruthy();
+  const syncedFavoriteButton = await screen.findByRole('button', {name: '取消收藏 (6)'});
+  expect(syncedFavoriteButton.getAttribute('aria-pressed')).toBe('true');
+  expect(syncedFavoriteButton.querySelector('.hub-web-grid-fav-count')?.textContent).toBe('6');
   expect(screen.getByRole('button', {name: '上一页'}).hasAttribute('disabled')).toBe(false);
   expect(client.home).toHaveBeenCalledTimes(1);
   expect(client.catalog).toHaveBeenCalledTimes(catalogCallsBeforeBack);
   expect(scrollToSpy).toHaveBeenLastCalledWith({top: 1280, behavior: 'instant'});
+});
+
+it('switches spotlight hero items, toggles card favorites, triggers login when signed out, jumps pages, and revalidates on externalSyncSeq', async () => {
+  const hot1: TemplateCard = {id: 'hot01', versionId: 'vh1', versionNumber: 1, title: 'Hot Alpha', author: 'A', projectType: 'pro', coverUrl: 'https://example.com/h1.png', favoriteCount: 10};
+  const hot2: TemplateCard = {id: 'hot02', versionId: 'vh2', versionNumber: 2, title: 'Hot Beta', author: 'B', projectType: 'standard', coverUrl: 'https://example.com/h2.png', favoriteCount: 8};
+  const page1Card: TemplateCard = {id: 'cat01', versionId: 'vc1', versionNumber: 1, title: 'Catalog One', author: 'C', projectType: 'standard', coverUrl: 'https://example.com/c1.png', favoriteCount: 3};
+  const page2Card: TemplateCard = {id: 'cat02', versionId: 'vc2', versionNumber: 1, title: 'Catalog Two', author: 'D', projectType: 'pro', coverUrl: 'https://example.com/c2.png', favoriteCount: 4};
+  const page3Card: TemplateCard = {id: 'cat03', versionId: 'vc3', versionNumber: 1, title: 'Catalog Three', author: 'E', projectType: 'standard', coverUrl: 'https://example.com/c3.png', favoriteCount: 1};
+
+  let syncGeneration = 0;
+  const savedIds = new Set<string>();
+  const client = {
+    home: vi.fn(async () => ({
+      weeklyHot: [hot1, hot2],
+      featured: [],
+      hasMoreFeatured: false,
+      facets: {purposes: {product_showcase: 72}, styles: {}},
+    })),
+    catalog: vi.fn(async (input: {cursor?: string}) => {
+      if (input.cursor === 'c2') return {items: [page2Card], nextCursor: 'c3'};
+      if (input.cursor === 'c3') return {items: [page3Card], nextCursor: null};
+      return {
+        items: [{...page1Card, title: syncGeneration > 0 ? 'Catalog One Synced' : page1Card.title}],
+        nextCursor: 'c2',
+      };
+    }),
+    favorites: vi.fn(async () => ({
+      userId: 'u1',
+      items: savedIds.has(page1Card.id) ? [page1Card] : [],
+      unavailableTemplateIds: [],
+    })),
+    favorite: vi.fn(async (id: string, saved: boolean) => {
+      if (saved) savedIds.add(id);
+      else savedIds.delete(id);
+      return saved;
+    }),
+  } as unknown as CommunityClient;
+
+  const onFavoriteChange = vi.fn();
+  const requestLogin = vi.fn();
+  const account: DetailAccount = {userId: 'u1', identityKey: 'k1'};
+  const {container, rerender} = render(
+    <UiProvider theme="dark">
+      <CommunityProvider
+        siteOrigin="https://motionharness.top"
+        locale="zh-CN"
+        onFavoriteChange={onFavoriteChange}
+        requestLogin={requestLogin}
+      >
+        <CatalogPage client={client} account={account} externalSyncSeq={0}/>
+      </CommunityProvider>
+    </UiProvider>,
+  );
+
+  await screen.findByText('Catalog One');
+  expect(container.querySelector('.hub-web-hero-title')?.textContent).toBe('Hot Alpha');
+
+  const railButtons = container.querySelectorAll<HTMLButtonElement>('[data-telemetry-id="website.catalog.spotlight.select"]');
+  expect(railButtons).toHaveLength(2);
+  expect(railButtons[0].getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(railButtons[1]);
+  expect(container.querySelector('.hub-web-hero-title')?.textContent).toBe('Hot Beta');
+  expect(railButtons[1].getAttribute('aria-pressed')).toBe('true');
+
+  const favBtn = await screen.findByRole('button', {name: '收藏模板 (3)'}) as HTMLButtonElement;
+  await vi.waitFor(() => expect(favBtn.disabled).toBe(false));
+  fireEvent.click(favBtn);
+  const savedBtn = await screen.findByRole('button', {name: '取消收藏 (4)'});
+  expect(savedBtn.getAttribute('aria-pressed')).toBe('true');
+  expect(onFavoriteChange).toHaveBeenCalledWith('cat01', true, 4);
+
+  fireEvent.click(savedBtn);
+  const unsavedBtn = await screen.findByRole('button', {name: '收藏模板 (3)'});
+  expect(unsavedBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(onFavoriteChange).toHaveBeenCalledWith('cat01', false, 3);
+
+  const jumpInput = screen.getByLabelText('跳转到指定页码');
+  fireEvent.change(jumpInput, {target: {value: '3'}});
+  fireEvent.click(screen.getByRole('button', {name: '跳转'}));
+  await screen.findByText('Catalog Three');
+
+  fireEvent.click(screen.getByRole('button', {name: '第 1 页'}));
+  await screen.findByText('Catalog One');
+
+  syncGeneration = 1;
+  const homeCallsBeforeSync = vi.mocked(client.home).mock.calls.length;
+  rerender(
+    <UiProvider theme="dark">
+      <CommunityProvider
+        siteOrigin="https://motionharness.top"
+        locale="zh-CN"
+        onFavoriteChange={onFavoriteChange}
+        requestLogin={requestLogin}
+      >
+        <CatalogPage client={client} account={account} externalSyncSeq={1}/>
+      </CommunityProvider>
+    </UiProvider>,
+  );
+  await screen.findByText('Catalog One Synced');
+  expect(vi.mocked(client.home).mock.calls.length).toBeGreaterThan(homeCallsBeforeSync);
+
+  rerender(
+    <UiProvider theme="dark">
+      <CommunityProvider
+        siteOrigin="https://motionharness.top"
+        locale="zh-CN"
+        onFavoriteChange={onFavoriteChange}
+        requestLogin={requestLogin}
+      >
+        <CatalogPage client={client} account={null} externalSyncSeq={1}/>
+      </CommunityProvider>
+    </UiProvider>,
+  );
+  const signedOutFavBtn = await screen.findByRole('button', {name: '收藏模板 (3)'});
+  fireEvent.click(signedOutFavBtn);
+  expect(requestLogin).toHaveBeenCalledTimes(1);
 });
 
 it('invalidates favorites cache after mutation and consumes cross-page handoff only for matching path', async () => {
@@ -702,4 +827,173 @@ it('invalidates favorites cache after mutation and consumes cross-page handoff o
   expect(consumeCrossPageHandoff('/templates/other/studio')).toBe(false);
   expect(consumeCrossPageHandoff('/templates/qXD96Wq4/studio')).toBe(true);
   expect(consumeCrossPageHandoff('/templates/qXD96Wq4/studio')).toBe(true);
+});
+
+it('keeps favorite mutation alive across quick navigation to FavoritesPage and notifies mounted FavoritesPage', async () => {
+  const card: TemplateCard = {id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 1, title: 'Quick Saved Item', author: 'A', projectType: 'standard', coverUrl: 'https://example.com/1.png', favoriteCount: 4};
+  const serverSaved = new Map<string, TemplateCard>();
+  let resolveFavorite!: (saved: boolean) => void;
+
+  const client = {
+    home: vi.fn(async () => ({weeklyHot: [], featured: [], hasMoreFeatured: false})),
+    catalog: vi.fn(async () => ({items: [card], nextCursor: null})),
+    favorites: vi.fn(async () => ({
+      userId: 'u1',
+      items: [...serverSaved.values()],
+      unavailableTemplateIds: [],
+    })),
+    favorite: vi.fn((id: string, saved: boolean) => new Promise<boolean>(resolve => {
+      resolveFavorite = result => {
+        if (result) serverSaved.set(id, card);
+        else serverSaved.delete(id);
+        resolve(result);
+      };
+    })),
+  } as unknown as CommunityClient;
+
+  const cache = createCommunityViewCache();
+  const account: DetailAccount = {userId: 'u1', identityKey: 'k1'};
+  function Harness() {
+    const [page, setPage] = useState<'catalog' | 'favorites'>('catalog');
+    return <CommunityProvider
+      siteOrigin="https://motionharness.top"
+      locale="zh-CN"
+      viewCache={cache}
+      navigate={path => setPage(path.includes('favorites') ? 'favorites' : 'catalog')}
+      onFavoriteChange={(id, saved, count) => cache.patchFavorite(id, saved, count)}
+    >
+      {page === 'catalog'
+        ? <CatalogPage client={client} account={account}/>
+        : <FavoritesPage client={client} userId="u1"/>}
+    </CommunityProvider>;
+  }
+
+  render(<Harness/>);
+  const favBtn = await screen.findByRole('button', {name: '收藏模板 (4)'}) as HTMLButtonElement;
+  await vi.waitFor(() => expect(favBtn.disabled).toBe(false));
+
+  fireEvent.click(favBtn);
+  fireEvent.click(screen.getByRole('link', {name: '我的收藏'}));
+  await screen.findByText('还没有收藏模板');
+
+  await act(async () => { resolveFavorite(true); });
+  await screen.findByText('Quick Saved Item');
+});
+
+it('clears stale pagination cursors and exact last page after catalog refresh so page jumps do not skip items', async () => {
+  const makeCard = (num: number): TemplateCard => ({
+    id: `tpl${String(num).padStart(5, '0')}`,
+    versionId: `ver${String(num).padStart(5, '0')}`,
+    versionNumber: 1,
+    title: `Template #${num}`,
+    author: 'Tester',
+    projectType: 'standard',
+    coverUrl: `https://example.com/${num}.png`,
+    favoriteCount: 0,
+  });
+  let dataset: TemplateCard[] = Array.from({length: 72}, (_, index) => makeCard(72 - index));
+
+  const client = {
+    home: vi.fn(async () => ({
+      weeklyHot: [],
+      featured: [],
+      hasMoreFeatured: false,
+      facets: {purposes: {product: dataset.length}, styles: {}},
+    })),
+    catalog: vi.fn(async (input: {cursor?: string}) => {
+      const startIdx = input.cursor ? dataset.findIndex(item => item.id === input.cursor) : 0;
+      const from = startIdx >= 0 ? startIdx : 0;
+      return {items: dataset.slice(from, from + 24), nextCursor: dataset[from + 24]?.id ?? null};
+    }),
+    favorites: vi.fn(async () => ({userId: 'u1', items: [], unavailableTemplateIds: []})),
+  } as unknown as CommunityClient;
+
+  const cache = createCommunityViewCache();
+  const {rerender} = render(
+    <CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" viewCache={cache}>
+      <CatalogPage client={client} externalSyncSeq={0}/>
+    </CommunityProvider>,
+  );
+
+  await screen.findByText('Template #72');
+  fireEvent.click(screen.getByRole('button', {name: '下一页'}));
+  await screen.findByText('Template #48');
+  fireEvent.click(screen.getByRole('button', {name: '下一页'}));
+  await screen.findByText('Template #24');
+  fireEvent.click(screen.getByRole('button', {name: '第 1 页'}));
+  await screen.findByText('Template #72');
+
+  dataset = [makeCard(73), ...dataset];
+  rerender(
+    <CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN" viewCache={cache}>
+      <CatalogPage client={client} externalSyncSeq={1}/>
+    </CommunityProvider>,
+  );
+  await screen.findByText('Template #73');
+  expect(screen.getByRole('button', {name: '第 4 页'})).toBeTruthy();
+  expect(screen.getByText('/ 4 页')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', {name: '第 3 页'}));
+  await screen.findByText('Template #25');
+});
+
+it('revalidates account favorites and drops stale local favoriteCount overrides when returning to catalog', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-11T00:00:00Z'));
+
+  let serverCount = 4;
+  let serverSaved = false;
+  const currentCard = (): TemplateCard => ({
+    id: 'qXD96Wq4', versionId: 'R9ipT3mn', versionNumber: 1, title: 'Synced Card', author: 'A',
+    projectType: 'standard', coverUrl: 'https://example.com/1.png', favoriteCount: serverCount,
+  });
+
+  const client = {
+    home: vi.fn(async () => ({weeklyHot: [], featured: [], hasMoreFeatured: false})),
+    catalog: vi.fn(async () => ({items: [currentCard()], nextCursor: null})),
+    favorites: vi.fn(async () => ({
+      userId: 'u1',
+      items: serverSaved ? [currentCard()] : [],
+      unavailableTemplateIds: [],
+    })),
+    favorite: vi.fn(async (_id: string, saved: boolean) => {
+      serverSaved = saved;
+      serverCount += saved ? 1 : -1;
+      return saved;
+    }),
+  } as unknown as CommunityClient;
+
+  const cache = createCommunityViewCache();
+  const account: DetailAccount = {userId: 'u1', identityKey: 'k1'};
+  render(
+    <CommunityProvider
+      siteOrigin="https://motionharness.top"
+      locale="zh-CN"
+      viewCache={cache}
+      onFavoriteChange={(id, saved, count) => cache.patchFavorite(id, saved, count)}
+    >
+      <CatalogPage client={client} account={account}/>
+    </CommunityProvider>,
+  );
+
+  await act(async () => { await vi.runAllTimersAsync(); });
+  const initialBtn = screen.getByRole('button', {name: '收藏模板 (4)'}) as HTMLButtonElement;
+  expect(initialBtn.disabled).toBe(false);
+
+  await act(async () => { fireEvent.click(initialBtn); });
+  expect(screen.getByRole('button', {name: '取消收藏 (5)'}).getAttribute('aria-pressed')).toBe('true');
+
+  serverSaved = false;
+  serverCount = 9;
+
+  vi.advanceTimersByTime(31_000);
+  Object.defineProperty(document, 'visibilityState', {value: 'visible', configurable: true});
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.runAllTimersAsync();
+  });
+
+  const refreshedBtn = screen.getByRole('button', {name: '收藏模板 (9)'});
+  expect(refreshedBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(client.favorites).toHaveBeenCalledTimes(2);
 });
