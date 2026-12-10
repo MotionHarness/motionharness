@@ -357,10 +357,11 @@ pub async fn compile_hub_scene(
     let scratch_parent = directory.parent().context("Missing Hub build output parent")?;
     let mut host_entries = BTreeMap::new();
     let scene_entries: Option<Vec<&str>>;
+    let hub_prebuilt = runtime.join("prebuilt").join("hub");
     match project_type {
         "standard" => {
-            let scene_host = runtime.join("prebuilt/hub/standard-scene.js");
-            let studio_host = runtime.join("prebuilt/hub/standard-studio.js");
+            let scene_host = hub_prebuilt.join("standard-scene.js");
+            let studio_host = hub_prebuilt.join("standard-studio.js");
             ensure!(scene_host.is_file(), "Missing prebuilt Hub standard-scene host");
             ensure!(studio_host.is_file(), "Missing prebuilt Hub standard-studio host");
             host_entries.insert(
@@ -374,11 +375,29 @@ pub async fn compile_hub_scene(
             scene_entries = Some(vec!["frame", "studio/runtime"]);
         }
         "pro" => {
-            let pro_host = runtime.join("prebuilt/hub/pro-scene.js");
-            ensure!(pro_host.is_file(), "Missing prebuilt Hub pro-scene host");
+            let pro_scene = hub_prebuilt.join("pro-scene.js");
+            let pro_panel = hub_prebuilt.join("pro-panel.js");
+            let studio_runtime = hub_prebuilt.join("pro-studio-runtime.js");
+            let studio_control = hub_prebuilt.join("pro-studio-control.js");
+            ensure!(pro_scene.is_file(), "Missing prebuilt Hub pro-scene host");
+            ensure!(pro_panel.is_file(), "Missing prebuilt Hub pro-panel host");
+            ensure!(studio_runtime.is_file(), "Missing prebuilt Hub pro-studio-runtime host");
+            ensure!(studio_control.is_file(), "Missing prebuilt Hub pro-studio-control host");
             host_entries.insert(
                 "frame".to_owned(),
-                fs::canonicalize(pro_host)?.to_string_lossy().into_owned(),
+                fs::canonicalize(pro_scene)?.to_string_lossy().into_owned(),
+            );
+            host_entries.insert(
+                "experience".to_owned(),
+                fs::canonicalize(pro_panel)?.to_string_lossy().into_owned(),
+            );
+            host_entries.insert(
+                "studio-runtime".to_owned(),
+                fs::canonicalize(studio_runtime)?.to_string_lossy().into_owned(),
+            );
+            host_entries.insert(
+                "studio-control".to_owned(),
+                fs::canonicalize(studio_control)?.to_string_lossy().into_owned(),
             );
             scene_entries = None;
         }

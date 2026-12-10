@@ -231,10 +231,10 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
 
   const hubDir = join(outDir, 'hub');
   await mkdir(hubDir, { recursive: true });
-  for (const [name, source, external] of [
-    ['standard-scene', join(nodeDir, 'hub/standard-scene.ts'), []],
-    ['standard-studio', join(nodeDir, 'hub/standard-studio.ts'), []],
-    ['pro-scene', join(nodeDir, 'hub/pro-scene.tsx'), PRO_EXTERNAL],
+  const resolveHubHost = name => fileURLToPath(import.meta.resolve(`@motionharness/studio/hub-hosts/${name}`));
+  for (const [name, hostName] of [
+    ['standard-scene', 'standard-scene'],
+    ['standard-studio', 'standard-studio'],
   ]) {
     await build({
       configFile: false,
@@ -250,8 +250,8 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
         target: 'es2022',
         rolldownOptions: {
           preserveEntrySignatures: 'strict',
-          external,
-          input: { [name]: source },
+          external: [],
+          input: { [name]: resolveHubHost(hostName) },
           output: {
             entryFileNames: '[name].js',
             codeSplitting: false,
@@ -260,6 +260,38 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
       },
     });
   }
+  await build({
+    configFile: false,
+    root: cliRoot,
+    base: './',
+    logLevel: 'error',
+    worker: { format: 'es' },
+    define,
+    resolve: { dedupe: ['react', 'react-dom'] },
+    build: {
+      outDir: hubDir,
+      emptyOutDir: false,
+      minify: true,
+      target: 'es2022',
+      rollupOptions: {
+        preserveEntrySignatures: 'strict',
+        external: PRO_EXTERNAL,
+        input: {
+          'pro-scene': resolveHubHost('pro-scene'),
+          'pro-panel': resolveHubHost('pro-panel'),
+          'pro-studio-runtime': resolveHubHost('studio-runtime'),
+          'pro-studio-control': resolveHubHost('studio-control'),
+        },
+        output: {
+          entryFileNames: '[name].js',
+          chunkFileNames: 'chunks/[name]-[hash].js',
+          assetFileNames: 'assets/[name]-[hash][extname]',
+        },
+      },
+    },
+  });
+  await copyFile(fileURLToPath(import.meta.resolve('@motionharness/ui/styles.css')), join(hubDir, 'ui.css'));
+  await copyFile(fileURLToPath(import.meta.resolve('@motionharness/studio/styles.css')), join(hubDir, 'studio.css'));
 
   const digest = await computeDigest(outDir);
   const manifest = {
@@ -269,7 +301,16 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
     entries: {
       standard: Object.keys(standardInput).sort(),
       pro: Object.keys(proInput).sort(),
-      hub: ['pro-scene', 'standard-scene', 'standard-studio'],
+      hub: [
+        'pro-panel',
+        'pro-scene',
+        'pro-studio-control',
+        'pro-studio-runtime',
+        'standard-scene',
+        'standard-studio',
+        'studio.css',
+        'ui.css',
+      ],
       shared: ['audio-tools.js', 'browser-assets.mjs', 'image-tools.js'],
     },
     hostStyles: {
