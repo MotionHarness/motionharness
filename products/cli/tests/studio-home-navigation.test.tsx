@@ -89,3 +89,49 @@ it('navigates between catalog and template detail in-place and restores scroll a
   expect(scrollToSpy).toHaveBeenLastCalledWith({top: 960, behavior: 'instant'});
   expect(catalogRequests).toHaveLength(2);
 });
+
+it('keeps favorites navigation local and opens device authorization dialog on signed-out card favorite', async () => {
+  const wireCard = {
+    id: 'qXD96Wq4', currentVersionId: 'R9ipT3mn', authorName: 'A', coverUrl: 'https://preview.example/1.png', favoriteCount: 2,
+    version: {id: 'R9ipT3mn', templateId: 'qXD96Wq4', version: 1, title: 'Local Catalog Card', projectType: 'standard', state: 'published'},
+  };
+
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({status: 'signed_out'}), {status: 200, headers: {'content-type': 'application/json'}})));
+
+  const request = (async (action: string, body: Record<string, unknown> = {}) => {
+    if (action === 'state') {
+      return {recent: [], defaultParent: '/workspace/projects', hubEnabled: true, hubUrl: 'https://motionharness.top', hubApiOrigin: 'https://api.motionharness.top', theme: 'dark', locale: 'zh-CN'};
+    }
+    if (action === 'account/status') return {status: 'signed_out'};
+    if (action === 'handoff/get') return null;
+    if (action === 'hub/home') return {weeklyHot: [], featured: [], hasMoreFeatured: false};
+    if (action === 'hub/catalog') {
+      if (body.limit !== undefined) return {items: [], nextCursor: null};
+      return {items: [wireCard], nextCursor: null};
+    }
+    return {};
+  }) as unknown as HomeRequest;
+
+  const initialOrigin = location.origin;
+  render(<StudioThemeProvider initialTheme="dark" persist={false}><StudioHome request={request}/></StudioThemeProvider>);
+  await screen.findByText('Local Catalog Card');
+
+  const favButton = await screen.findByRole('button', {name: '收藏模板 (2)'}) as HTMLButtonElement;
+  await waitFor(() => expect(favButton.disabled).toBe(false));
+  fireEvent.click(favButton);
+  await screen.findByText('MotionHarness 账户');
+  expect(screen.getByRole('button', {name: '在浏览器中登录 / 注册'})).toBeTruthy();
+
+  fireEvent.keyDown(document, {key: 'Escape'});
+  await waitFor(() => expect(screen.queryByText('MotionHarness 账户')).toBeNull());
+
+  const favoritesLink = screen.getByRole('link', {name: '我的收藏'}) as HTMLAnchorElement;
+  const resolvedFavUrl = new URL(favoritesLink.href);
+  expect(resolvedFavUrl.origin).toBe(initialOrigin);
+  expect(resolvedFavUrl.searchParams.get('tab')).toBe('favorites');
+
+  fireEvent.click(favoritesLink);
+  await screen.findByText('登录后查看收藏');
+  expect(location.origin).toBe(initialOrigin);
+  expect(new URLSearchParams(location.search).get('tab')).toBe('favorites');
+});

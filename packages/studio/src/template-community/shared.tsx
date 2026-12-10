@@ -71,16 +71,22 @@ export function PageHeading({title, description, action}: {title: ReactNode; des
   return <header className="hub-heading"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{action}</header>;
 }
 
-const HOVER_PREVIEW_DELAY_MS = 250;
+export const HOVER_PREVIEW_DELAY_MS = 250;
 
-const hoverPreviewCoordinator = (() => {
+export const hoverPreviewCoordinator = (() => {
   let active: {id: string; stop: () => void} | null = null;
   let globalBound = false;
+  const listeners = new Set<(busy: boolean) => void>();
 
+  const notify = () => {
+    const busy = active !== null;
+    for (const listener of listeners) listener(busy);
+  };
   const stopActive = () => {
     const current = active;
     active = null;
     unbindGlobal();
+    notify();
     current?.stop();
   };
   const onVisibilityChange = () => {
@@ -111,12 +117,23 @@ const hoverPreviewCoordinator = (() => {
       }
       active = {id, stop};
       bindGlobal();
+      notify();
     },
     release(id: string) {
       if (active?.id === id) {
         active = null;
         unbindGlobal();
+        notify();
       }
+    },
+    isBusy() {
+      return active !== null;
+    },
+    subscribe(listener: (busy: boolean) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 })();
@@ -127,11 +144,8 @@ export function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
-  const {t, href, navigate} = useCommunity();
-  const detailPath = templateLink(template.id, template.versionNumber);
+export function useTemplateHoverPreview(previewVideoUrl?: string) {
   const instanceId = useId();
-  const previewVideoUrl = template.previewVideoUrl;
   const [dwelling, setDwelling] = useState(false);
   const [dwellRun, setDwellRun] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -209,7 +223,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     stopPreview(true);
   }, [stopPreview]);
 
-  const onPointerDown = useCallback((event: PointerEvent<HTMLAnchorElement>) => {
+  const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'touch') {
       touchRef.current = true;
       stopPreview(true);
@@ -218,7 +232,7 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
     }
   }, [stopPreview]);
 
-  const onCoverPointerEnter = useCallback((event: PointerEvent<HTMLDivElement>) => {
+  const onCoverPointerEnter = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'touch') {
       touchRef.current = true;
       stopPreview(true);
@@ -320,6 +334,30 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
   const hoverState = videoReady ? 'playing' : playing ? 'loading' : dwelling ? 'dwelling' : undefined;
   const showDwellBar = Boolean(previewVideoUrl) && (dwelling || playing);
 
+  return {
+    videoRef,
+    playing,
+    videoReady,
+    dwellRun,
+    hoverState,
+    showDwellBar,
+    onTouchStart,
+    onPointerDown,
+    onCoverPointerEnter,
+    onCoverMouseEnter,
+    onCoverLeave,
+    markFrameReady,
+    markPlaying,
+    handleVideoError,
+  };
+}
+
+export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
+  const {t, href, navigate} = useCommunity();
+  const detailPath = templateLink(template.id, template.versionNumber);
+  const previewVideoUrl = template.previewVideoUrl;
+  const preview = useTemplateHoverPreview(previewVideoUrl);
+
   return <CornerFrame asChild tone="neutral">
     <article className="hub-template-tile">
       <a
@@ -331,22 +369,22 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
           event.preventDefault();
           navigate(detailPath);
         } : undefined}
-        onTouchStart={onTouchStart}
-        onPointerDown={onPointerDown}
+        onTouchStart={preview.onTouchStart}
+        onPointerDown={preview.onPointerDown}
       >
         <div
           className="hub-cover"
-          data-hover-preview={hoverState}
-          onPointerEnter={onCoverPointerEnter}
-          onPointerLeave={onCoverLeave}
-          onMouseEnter={onCoverMouseEnter}
-          onMouseLeave={onCoverLeave}
+          data-hover-preview={preview.hoverState}
+          onPointerEnter={preview.onCoverPointerEnter}
+          onPointerLeave={preview.onCoverLeave}
+          onMouseEnter={preview.onCoverMouseEnter}
+          onMouseLeave={preview.onCoverLeave}
         >
           <img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/>
-          {playing && previewVideoUrl && (
+          {preview.playing && previewVideoUrl && (
             <video
-              ref={videoRef}
-              className={videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
+              ref={preview.videoRef}
+              className={preview.videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
               src={previewVideoUrl}
               muted
               loop
@@ -357,17 +395,17 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
               tabIndex={-1}
               disablePictureInPicture
               controlsList="nodownload noplaybackrate noremoteplayback"
-              onLoadedData={markFrameReady}
-              onCanPlay={markFrameReady}
-              onPlaying={markPlaying}
-              onError={handleVideoError}
+              onLoadedData={preview.markFrameReady}
+              onCanPlay={preview.markFrameReady}
+              onPlaying={preview.markPlaying}
+              onError={preview.handleVideoError}
             />
           )}
-          {showDwellBar && (
+          {preview.showDwellBar && (
             <span
-              key={dwellRun}
-              className={videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
-              data-state={videoReady ? 'done' : playing ? 'waiting' : 'dwelling'}
+              key={preview.dwellRun}
+              className={preview.videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
+              data-state={preview.videoReady ? 'done' : preview.playing ? 'waiting' : 'dwelling'}
               style={{'--hub-dwell-duration': `${HOVER_PREVIEW_DELAY_MS}ms`} as CSSProperties}
               aria-hidden="true"
             >
