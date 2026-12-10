@@ -67,6 +67,42 @@
       "types": "./dist/work-runtime-sandbox.d.ts",
       "import": "./dist/work-runtime-sandbox.js"
     },
+    "./hub-hosts/audio": {
+      "types": "./dist/hub-hosts/audio.d.ts",
+      "import": "./dist/hub-hosts/audio.js"
+    },
+    "./hub-hosts/wire": {
+      "types": "./dist/hub-hosts/wire.d.ts",
+      "import": "./dist/hub-hosts/wire.js"
+    },
+    "./hub-hosts/studio-wire": {
+      "types": "./dist/hub-hosts/studio-wire.d.ts",
+      "import": "./dist/hub-hosts/studio-wire.js"
+    },
+    "./hub-hosts/standard-scene": {
+      "types": "./dist/hub-hosts/standard-scene.d.ts",
+      "import": "./dist/hub-hosts/standard-scene.js"
+    },
+    "./hub-hosts/standard-studio": {
+      "types": "./dist/hub-hosts/standard-studio.d.ts",
+      "import": "./dist/hub-hosts/standard-studio.js"
+    },
+    "./hub-hosts/pro-scene": {
+      "types": "./dist/hub-hosts/pro-scene.d.ts",
+      "import": "./dist/hub-hosts/pro-scene.js"
+    },
+    "./hub-hosts/pro-panel": {
+      "types": "./dist/hub-hosts/pro-panel.d.ts",
+      "import": "./dist/hub-hosts/pro-panel.js"
+    },
+    "./hub-hosts/studio-runtime": {
+      "types": "./dist/hub-hosts/studio-runtime.d.ts",
+      "import": "./dist/hub-hosts/studio-runtime.js"
+    },
+    "./hub-hosts/studio-control": {
+      "types": "./dist/hub-hosts/studio-control.d.ts",
+      "import": "./dist/hub-hosts/studio-control.js"
+    },
     "./template-community": {
       "types": "./dist/template-community/index.d.ts",
       "import": "./dist/template-community/index.js"

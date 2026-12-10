@@ -89,6 +89,8 @@ function cloudErrorText(cause: unknown, copy: CopyText) {
       return copy('网络连接异常，请检查网络后重试。', 'Network error. Check your connection and try again.');
     case 'studio_unavailable':
       return copy('该构建暂不支持在线 Studio，请重新本地构建并上传。', 'This build does not support online Studio yet. Rebuild locally and upload again.');
+    case 'studio_runtime_required':
+      return copy('服务端要求包含在线 Studio 运行时，请升级 MotionHarness 并重新本地构建后上传。', 'The server requires an online Studio runtime. Upgrade MotionHarness, rebuild locally, and upload again.');
     default:
       return localizeMessage(raw);
   }

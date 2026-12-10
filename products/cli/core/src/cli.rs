@@ -49,7 +49,7 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
-    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "featured" | "recommended" | "reset" | "revoke") { return true; }
+    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "no-preview-video" | "featured" | "recommended" | "reset" | "revoke") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 const SPECS: &[Spec] = &[
@@ -107,7 +107,7 @@ const SPECS: &[Spec] = &[
     #[cfg(feature = "auth")]
     Spec { path:"auth logout", command:"auth", prefix:"logout", fields:&["--server?"], about:"Revoke this CLI credential and cancel pending authorization" },
     #[cfg(feature = "auth")]
-    Spec { path:"hub build", command:"hub", prefix:"build", fields:&["input", "--output", "--toolchain-digest?"], about:"Build a packed VMG into a local Hub runtime directory" },
+    Spec { path:"hub build", command:"hub", prefix:"build", fields:&["input", "--output", "--toolchain-digest?", "--no-preview-video?"], about:"Build a packed VMG into a local Hub runtime directory" },
     #[cfg(feature = "auth")]
     Spec { path:"hub submit", command:"hub", prefix:"submit", fields:&["input", "--artifacts?", "--title", "--license?", "--description?", "--attribution?", "--purpose?", "--styles?", "--template?", "--server?", "--new-attempt?", "--no-wait?"], about:"Submit a local Hub build archive for human review. Use --artifacts with the runtime output directory. Requires mh auth login" },
     #[cfg(feature = "auth")]

@@ -138,6 +138,7 @@ const codedErrors: Record<string, [string, string]> = {
   cover_invalid: ['封面图片无效，请重新截取封面。', 'The cover image is invalid. Capture the cover again.'],
   preview_video_failed: ['卡片预览视频生成失败，已保留当前草稿。请检查本机浏览器与视频编码环境后重试。', 'Failed to generate the card preview video. Your draft is preserved; check your local browser/encoder and retry.'],
   preview_video_required: ['服务端要求新投稿包含卡片预览视频，请升级 MotionHarness 后重试。', 'The server requires a card preview video for new submissions. Upgrade MotionHarness and retry.'],
+  studio_runtime_required: ['服务端要求投稿包含在线 Studio 运行时，请升级 MotionHarness 并重新编译后重试。', 'The server requires an online Studio runtime for submissions. Upgrade MotionHarness, rebuild, and retry.'],
   preview_video_invalid: ['卡片预览视频校验失败，请重新编译后再提交。', 'The card preview video failed validation. Compile again and resubmit.'],
   invalid_build_manifest: ['本地编译信息不完整，请重新编译后再提交。', 'The local build details are incomplete. Compile again and resubmit.'],
   invalid_build_mode: ['本地编译信息不完整，请重新编译后再提交。', 'The local build details are incomplete. Compile again and resubmit.'],

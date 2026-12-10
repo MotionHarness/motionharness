@@ -13,7 +13,11 @@ export async function mountStandardHost(options: SceneOptions & {audio?: readonl
   const {port, locale} = await connectParent(identity);
   const cancellation = new AbortController();
   const tracks = options.audio?.map(track => ({...track, src: new URL(track.src, location.href).href})) ?? [];
-  const audio = createTemplateAudio({duration: options.config.duration, locale, create: async () => tracks.length ? createStandardAudio(tracks, cancellation.signal) : undefined});
+  const audio = createTemplateAudio({
+    duration: options.config.duration,
+    locale,
+    create: async () => tracks.length ? createStandardAudio(tracks, cancellation.signal) : undefined,
+  });
   const layout = () => {
     const scale = Math.min(1, document.documentElement.clientWidth / options.config.width);
     root.style.transform = `scale(${scale})`;
@@ -33,8 +37,14 @@ export async function mountStandardHost(options: SceneOptions & {audio?: readonl
   };
   port.onmessage = async event => {
     if (!matchesIdentity(event.data, identity)) return;
-    if (event.data.type === 'dispose') { await dispose(); return; }
-    if (event.data.type === 'playback' && event.data.playing === false) { audio.pause(); return; }
+    if (event.data.type === 'dispose') {
+      await dispose();
+      return;
+    }
+    if (event.data.type === 'playback' && event.data.playing === false) {
+      audio.pause();
+      return;
+    }
     if (event.data.type !== 'target') return;
     const target = readTarget(event.data.target);
     audio.update(target);
@@ -44,10 +54,25 @@ export async function mountStandardHost(options: SceneOptions & {audio?: readonl
       await scene.prepareFrame(target.time);
       if (disposed) return;
       root.style.visibility = 'visible';
-      port.postMessage(envelope(identity, {type: 'presented', epoch: target.epoch, requestId: target.requestId, revision: target.revision, time: target.time}));
+      port.postMessage(envelope(identity, {
+        type: 'presented',
+        epoch: target.epoch,
+        requestId: target.requestId,
+        revision: target.revision,
+        time: target.time,
+      }));
     } catch (error) {
-      port.postMessage(envelope(identity, {type: 'error', epoch: target.epoch, requestId: target.requestId, revision: target.revision, time: target.time, message: String(error)}));
+      port.postMessage(envelope(identity, {
+        type: 'error',
+        epoch: target.epoch,
+        requestId: target.requestId,
+        revision: target.revision,
+        time: target.time,
+        message: String(error),
+      }));
     }
   };
-  addEventListener('pagehide', () => { void dispose(); }, {once: true});
+  addEventListener('pagehide', () => {
+    void dispose();
+  }, {once: true});
 }

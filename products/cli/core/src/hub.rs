@@ -822,14 +822,83 @@ fn hub_mime(path: &Path) -> &'static str {
     }
 }
 
-fn hub_page_html(styles: &[String]) -> String {
+fn hub_html_document(styles: &[String], script: &str, body: &str, extra_css: &str) -> String {
     let links: String = styles
         .iter()
         .map(|path| format!(r#"<link rel="stylesheet" href="{path}">"#))
         .collect();
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{links}<style>html,body{{margin:0;padding:0;overflow:hidden}}</style></head><body><div id="root"></div><script type="module" src="frame.js"></script></body></html>"#
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{links}<style>html,body{{margin:0;padding:0}}body{{overflow:hidden}}{extra_css}</style></head><body>{body}<script type="module" src="{script}"></script></body></html>"#
     )
+}
+
+fn hub_page_html(styles: &[String]) -> String {
+    hub_html_document(styles, "frame.js", r#"<div id="root"></div>"#, "")
+}
+
+fn write_pro_hub_pages(
+    runtime_root: &Path,
+    compiled_root: &Path,
+    styles: &[String],
+) -> Result<()> {
+    let hub_prebuilt = runtime_root.join("prebuilt").join("hub");
+    let ui_css = hub_prebuilt.join("ui.css");
+    let studio_css = hub_prebuilt.join("studio.css");
+    ensure!(ui_css.is_file(), "Missing prebuilt Hub UI stylesheet");
+    ensure!(studio_css.is_file(), "Missing prebuilt Hub Studio stylesheet");
+    let studio_dir = compiled_root.join("studio");
+    fs::create_dir_all(&studio_dir)?;
+    fs::copy(&ui_css, studio_dir.join("ui.css"))?;
+    fs::copy(&studio_css, studio_dir.join("studio.css"))?;
+
+    let parent_styles: Vec<String> = styles
+        .iter()
+        .map(|path| if path.starts_with('/') { path.clone() } else { format!("../{path}") })
+        .collect();
+    let mut experience_styles = styles.to_vec();
+    experience_styles.push("studio/ui.css".to_owned());
+    experience_styles.push("studio/studio.css".to_owned());
+    let mut control_styles = parent_styles.clone();
+    control_styles.push("ui.css".to_owned());
+    control_styles.push("studio.css".to_owned());
+
+    fs::write(
+        compiled_root.join("frame.html"),
+        hub_html_document(
+            styles,
+            "frame.js",
+            r#"<div id="root"></div>"#,
+            "#root{width:100%;height:100%}",
+        ),
+    )?;
+    fs::write(
+        compiled_root.join("experience.html"),
+        hub_html_document(
+            &experience_styles,
+            "experience.js",
+            r#"<main><div id="scene-wrap"><iframe id="scene" title="Composition" sandbox="allow-scripts" allow="autoplay"></iframe></div><aside id="controls"></aside></main>"#,
+            "body{font:14px system-ui}main{display:grid;grid-template-columns:minmax(0,1fr)320px;align-items:start}#scene-wrap{overflow:hidden;position:relative}#scene{border:0;display:block;transform-origin:top left}#controls{padding:16px;box-sizing:border-box;max-height:900px;overflow:auto}[data-mh-pro-link]{display:none!important}@media(max-width:700px){main{grid-template-columns:1fr}#controls{max-height:none}}",
+        ),
+    )?;
+    fs::write(
+        studio_dir.join("runtime.html"),
+        hub_html_document(
+            &parent_styles,
+            "../studio-runtime.js",
+            r#"<div id="root"></div>"#,
+            "#root{width:100%;height:100%}body{user-select:none;-webkit-user-select:none}",
+        ),
+    )?;
+    fs::write(
+        studio_dir.join("control.html"),
+        hub_html_document(
+            &control_styles,
+            "../studio-control.js",
+            r#"<div id="control"></div><div id="portal"></div>"#,
+            "html,body{background:transparent!important;color-scheme:normal}body{font:13px system-ui}",
+        ),
+    )?;
+    Ok(())
 }
 
 fn collect_hub_inventory(
@@ -1039,7 +1108,7 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
                     .map(|path| format!(r#"<link rel="stylesheet" href="../{path}">"#))
                     .collect();
                 fs::write(
-                    compiled_root.join("studio/runtime.html"),
+                    compiled_root.join("studio").join("runtime.html"),
                     format!(
                         r#"<!doctype html><html><head><meta charset="utf-8">{studio_links}<style>html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}}</style></head><body><div id="root"></div><script type="module" src="runtime.js"></script></body></html>"#
                     ),
@@ -1130,9 +1199,13 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
-    let page = hub_page_html(&styles);
-    fs::write(compiled_root.join("experience.html"), &page)?;
-    fs::write(compiled_root.join("frame.html"), &page)?;
+    if project_type == "pro" {
+        write_pro_hub_pages(&location.root, &compiled_root, &styles)?;
+    } else {
+        let page = hub_page_html(&styles);
+        fs::write(compiled_root.join("experience.html"), &page)?;
+        fs::write(compiled_root.join("frame.html"), &page)?;
+    }
     let default_cover: &[u8] = &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
         0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
@@ -1145,7 +1218,7 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
     let toolchain = toolchain_digest.map(str::to_owned).unwrap_or_else(|| {
         format!(
             "sha256:{:x}",
-            Sha256::digest(b"motionharness-hub-local-builder-v2-native")
+            Sha256::digest(b"motionharness-hub-local-builder-v3-native")
         )
     });
     let mut entries = Vec::new();
@@ -1218,9 +1291,11 @@ fn build(matches: &ArgMatches) -> Result<()> {
         output,
         matches.get_one::<String>("toolchain-digest").map(String::as_str),
     )?;
-    let preview_video = crate::hub_preview_video::ensure_preview_video(output)?;
-    if let Some(fields) = result.as_object_mut() {
-        fields.insert("previewVideo".into(), serde_json::to_value(&preview_video)?);
+    if !matches.get_flag("no-preview-video") {
+        let preview_video = crate::hub_preview_video::ensure_preview_video(output)?;
+        if let Some(fields) = result.as_object_mut() {
+            fields.insert("previewVideo".into(), serde_json::to_value(&preview_video)?);
+        }
     }
     crate::cli::output(&result)
 }
@@ -1660,5 +1735,42 @@ mod tests {
         let (expected_bytes, expected_sha) = file_digest(&real_cover).unwrap();
         assert_eq!(cover_entry["bytes"].as_u64(), Some(expected_bytes));
         assert_eq!(cover_entry["sha256"].as_str(), Some(expected_sha.as_str()));
+    }
+
+    #[test]
+    fn pro_hub_pages_emit_experience_and_studio_pages_with_styles() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        let compiled = dir.path().join("compiled");
+        let hub_prebuilt = runtime.join("prebuilt").join("hub");
+        fs::create_dir_all(&hub_prebuilt).unwrap();
+        fs::create_dir_all(&compiled).unwrap();
+        fs::write(hub_prebuilt.join("ui.css"), b".ui{}").unwrap();
+        fs::write(hub_prebuilt.join("studio.css"), b".studio{}").unwrap();
+
+        let styles = vec!["styles/app.css".to_owned()];
+        write_pro_hub_pages(&runtime, &compiled, &styles).unwrap();
+
+        let frame = fs::read_to_string(compiled.join("frame.html")).unwrap();
+        let experience = fs::read_to_string(compiled.join("experience.html")).unwrap();
+        let studio_runtime = fs::read_to_string(compiled.join("studio").join("runtime.html")).unwrap();
+        let studio_control = fs::read_to_string(compiled.join("studio").join("control.html")).unwrap();
+
+        assert!(frame.contains(r#"<link rel="stylesheet" href="styles/app.css">"#));
+        assert!(frame.contains(r#"src="frame.js""#));
+        assert!(experience.contains(r#"<link rel="stylesheet" href="styles/app.css">"#));
+        assert!(experience.contains(r#"<link rel="stylesheet" href="studio/ui.css">"#));
+        assert!(experience.contains(r#"<link rel="stylesheet" href="studio/studio.css">"#));
+        assert!(experience.contains(r#"id="controls""#));
+        assert!(experience.contains(r#"src="experience.js""#));
+        assert!(studio_runtime.contains(r#"<link rel="stylesheet" href="../styles/app.css">"#));
+        assert!(studio_runtime.contains(r#"src="../studio-runtime.js""#));
+        assert!(studio_control.contains(r#"<link rel="stylesheet" href="../styles/app.css">"#));
+        assert!(studio_control.contains(r#"<link rel="stylesheet" href="ui.css">"#));
+        assert!(studio_control.contains(r#"<link rel="stylesheet" href="studio.css">"#));
+        assert!(studio_control.contains(r#"id="control""#));
+        assert!(studio_control.contains(r#"src="../studio-control.js""#));
+        assert_eq!(fs::read(compiled.join("studio").join("ui.css")).unwrap(), b".ui{}");
+        assert_eq!(fs::read(compiled.join("studio").join("studio.css")).unwrap(), b".studio{}");
     }
 }

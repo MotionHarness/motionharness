@@ -13,6 +13,11 @@ const implementations: Record<string, readonly string[]> = {
   'standard/runtime-isolated.ts': ['standard'],
   'standard/export-preview.tsx': ['standard'],
   'studio/work-runtime-isolated.tsx': ['frame'],
+  'hub-hosts/pro-panel.tsx': ['author', 'frame'],
+  'hub-hosts/pro-scene.tsx': ['author'],
+  'hub-hosts/standard-studio.ts': ['standard'],
+  'hub-hosts/studio-control.tsx': ['author'],
+  'hub-hosts/studio-runtime.tsx': ['author'],
 };
 const rules: { name: string; pattern: RegExp; hint: string }[] = [
   { name: 'scene', pattern: /viewport-dom|\bviewport(Parent|Contains|Elements|Bounds|Hits|PointerCapture)\b|\brelayViewportEvents\b/, hint: 'use WorkScene (useWorkScene / runtime.scene)' },

@@ -8,47 +8,94 @@ export function createTemplateAudio(options: {
 }) {
   const player = createCompositionAudioPlayer();
   const {host, button} = createSoundButton(options.locale === 'en' ? 'Enable sound' : '启用声音');
-  button.hidden = true; document.body.append(host);
+  button.hidden = true;
+  document.body.append(host);
   let latest: TemplateTarget | undefined, receivedAt = 0, serial = 0, disposed = false;
   let starting = false, active: {epoch: number; revision: number} | undefined;
   let prepared: {revision: number; audio: Promise<CompositionAudio | undefined>} | undefined;
   function prepare(target: TemplateTarget): Promise<CompositionAudio | undefined> {
-    if (!prepared || prepared.revision !== target.revision) prepared = {revision: target.revision, audio: options.create(target).then(async audio => {await audio?.prepare(); return audio;})};
+    if (!prepared || prepared.revision !== target.revision) {
+      prepared = {
+        revision: target.revision,
+        audio: options.create(target).then(async audio => {
+          await audio?.prepare();
+          return audio;
+        }),
+      };
+    }
     return prepared.audio;
   }
   const time = () => Math.min(options.duration, (latest?.time ?? 0) + (latest?.playing ? (performance.now() - receivedAt) / 1000 : 0));
-  const stop = () => {serial++; starting = false; active = undefined; player.stop();};
+  const stop = () => {
+    serial++;
+    starting = false;
+    active = undefined;
+    player.stop();
+  };
   async function start(activate: boolean) {
     const target = latest;
     if (disposed || !target?.playing || starting) return;
-    const token = ++serial; starting = true;
+    const token = ++serial;
+    starting = true;
     const current = () => !disposed && token === serial && latest?.playing;
-    const fail = () => {if (!current()) return; starting = false; active = undefined; button.hidden = false;};
+    const fail = () => {
+      if (!current()) return;
+      starting = false;
+      active = undefined;
+      button.hidden = false;
+    };
     try {
       if (activate) await player.activate();
       if (!current()) return;
       const audio = await prepare(target);
       if (!current()) return;
-      if (!audio) {starting = false; button.hidden = true; active = {epoch: target.epoch, revision: target.revision}; return;}
+      if (!audio) {
+        starting = false;
+        button.hidden = true;
+        active = {epoch: target.epoch, revision: target.revision};
+        return;
+      }
       await audio.prepare();
       if (!current()) return;
       await player.play(audio, time(), options.duration, fail, {once: true});
       if (!current()) return;
       starting = false;
-      if (player.running) {active = {epoch: target.epoch, revision: target.revision}; button.hidden = true;}
-    } catch {fail();}
+      if (player.running) {
+        active = {epoch: target.epoch, revision: target.revision};
+        button.hidden = true;
+      }
+    } catch {
+      fail();
+    }
   }
-  button.onclick = () => {void start(true);};
+  button.onclick = () => {
+    void start(true);
+  };
   return {
     prepare,
     update(target: TemplateTarget) {
-      latest = target; receivedAt = performance.now();
-      if (!target.playing) {stop(); button.hidden = true; return;}
+      latest = target;
+      receivedAt = performance.now();
+      if (!target.playing) {
+        stop();
+        button.hidden = true;
+        return;
+      }
       if (active && (active.epoch !== target.epoch || active.revision !== target.revision || player.running && Math.abs(player.time - target.time) > 0.25)) stop();
       if (!active && !starting && button.hidden) void start(false);
     },
-    pause() {if (latest) latest = {...latest, playing: false}; stop(); button.hidden = true;},
-    async dispose() {if (disposed) return; disposed = true; stop(); host.remove(); await player.dispose();},
+    pause() {
+      if (latest) latest = {...latest, playing: false};
+      stop();
+      button.hidden = true;
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      stop();
+      host.remove();
+      await player.dispose();
+    },
   };
 }
 
@@ -74,11 +121,13 @@ function createSoundButton(label: string) {
   host.setAttribute('data-mh-sound-unlock', '');
   const root = host.attachShadow({mode: 'open'});
   try {
-    const sheet = new CSSStyleSheet(); sheet.replaceSync(soundButtonStyle);
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(soundButtonStyle);
     root.adoptedStyleSheets = [sheet];
   } catch {
     const style = document.createElement('style');
-    style.textContent = soundButtonStyle; root.append(style);
+    style.textContent = soundButtonStyle;
+    root.append(style);
   }
   const button = document.createElement('button');
   button.type = 'button';
