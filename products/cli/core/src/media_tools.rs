@@ -1,42 +1,17 @@
 use anyhow::{bail, Context, Result};
-use mh_project_store::managed_tools::{
-    auto_download_enabled, download_base_urls, provision_archive, sha256_file, ArchiveFormat,
-    ArchiveSpec, Checksum,
+use mh_managed_assets::{
+    media::{
+        current_platform, has_media_binaries, resolve_media_root_with_platform, tool_filename,
+        verify_media_directory, MediaOptions,
+    },
+    StoragePolicy,
 };
-
-const DEFAULT_CDN_BASE_URL: &str = "https://downloads.motionharness.top/motionharness/media";
-use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
-    fs,
     path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
-
-#[derive(Deserialize)]
-struct MediaManifest {
-    format: String,
-    platform: String,
-    binaries: BTreeMap<String, String>,
-}
-
-fn current_platform() -> Option<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => Some("darwin-arm64"),
-        ("macos", "x86_64") => Some("darwin-x64"),
-        ("windows", "x86_64") => Some("win32-x64"),
-        _ => None,
-    }
-}
-
-fn tool_filename(name: &str) -> String {
-    if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    }
-}
 
 fn select(name: &str, configured: Option<OsString>, resources: Option<&Path>) -> Result<OsString> {
     if let Some(path) = configured {
@@ -59,84 +34,6 @@ fn select(name: &str, configured: Option<OsString>, resources: Option<&Path>) ->
     Ok(name.into())
 }
 
-fn verify_media_directory(root: &Path, expected_platform: &str) -> Result<()> {
-    let manifest_path = root.join("licenses/media/build.json");
-    let manifest: MediaManifest = serde_json::from_slice(
-        &fs::read(&manifest_path)
-            .with_context(|| format!("Missing media manifest at {}", manifest_path.display()))?,
-    )
-    .context("Invalid media manifest")?;
-    if manifest.format != "mh-media-build" || manifest.platform != expected_platform {
-        bail!(
-            "Media bundle platform mismatch: expected {expected_platform}, found {}",
-            manifest.platform
-        );
-    }
-    for tool in ["ffmpeg", "ffprobe"] {
-        let expected_hash = manifest
-            .binaries
-            .get(tool)
-            .with_context(|| format!("Media manifest missing {tool} digest"))?;
-        let binary = root.join("media").join(tool_filename(tool));
-        if !binary.is_file() {
-            bail!("Media binary missing at {}", binary.display());
-        }
-        if sha256_file(&binary)? != *expected_hash {
-            bail!("Media binary digest mismatch for {tool} at {}", binary.display());
-        }
-    }
-    Ok(())
-}
-
-fn has_media_binaries(root: &Path) -> bool {
-    root.join("media").join(tool_filename("ffmpeg")).is_file()
-        && root.join("media").join(tool_filename("ffprobe")).is_file()
-}
-
-fn provision_media_cache(
-    cache_base: &Path,
-    platform: &str,
-    media_version: &str,
-    base_url: &str,
-) -> Result<PathBuf> {
-    let deadline = Instant::now() + Duration::from_secs(300);
-    let entry_name = format!("{media_version}-{platform}");
-    let is_zip = platform.starts_with("win32-");
-    let ext = if is_zip { "zip" } else { "tar.gz" };
-    let stem = format!("motionharness-media-{media_version}-{platform}");
-    let filename = format!("{stem}.{ext}");
-    let trimmed_base = base_url.trim_end_matches('/');
-    let checksums_url = format!("{trimmed_base}/SHA256SUMS.txt");
-    let archive_url = format!("{trimmed_base}/{filename}");
-    let strip_prefix = format!("{stem}/");
-    let spec = ArchiveSpec {
-        category: "media",
-        entry_name: &entry_name,
-        url: &archive_url,
-        format: if is_zip {
-            ArchiveFormat::Zip
-        } else {
-            ArchiveFormat::TarGz
-        },
-        checksum: Checksum::ChecksumsFile {
-            url: &checksums_url,
-            filename: &filename,
-        },
-        strip_prefix: &strip_prefix,
-        max_bytes: 512 * 1024 * 1024,
-        timeout: Duration::from_secs(240),
-    };
-    provision_archive(
-        cache_base,
-        &spec,
-        deadline,
-        has_media_binaries,
-        |dir| verify_media_directory(dir, platform),
-        |relative, _| relative.starts_with("media/"),
-        || crate::check_cancel(deadline),
-    )
-}
-
 fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
     if !crate::build_info::is_embedded() {
         return Ok(None);
@@ -156,40 +53,40 @@ fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
     }
     let resources = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))
         .context("Cannot prepare bundled media tools")?;
-    if has_media_binaries(&resources.root) {
-        return Ok(Some(resources.root));
-    }
+    let mut bundled_roots = vec![resources.root];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
-            if has_media_binaries(exe_dir) {
-                return Ok(Some(exe_dir.to_path_buf()));
-            }
+            bundled_roots.push(exe_dir.to_path_buf());
+        }
+    }
+    for candidate in &bundled_roots {
+        if has_media_binaries(candidate) {
+            return Ok(Some(candidate.clone()));
         }
     }
     let info = crate::build_info::get();
     let cache_base = crate::runtime_resources::cache_base()?;
-    let cached = cache_base
-        .join("media")
-        .join(format!("{}-{platform}", info.media_package_version));
-    if has_media_binaries(&cached) {
-        verify_media_directory(&cached, platform)?;
-        return Ok(Some(cached));
-    }
-    if allow_download && auto_download_enabled("MH_MEDIA_AUTO_DOWNLOAD") {
-        let cdn_url = format!("{DEFAULT_CDN_BASE_URL}/v{}", info.media_package_version);
-        let upstream_url = format!(
-            "https://github.com/{}/releases/download/media-v{}",
-            info.repository, info.media_package_version
-        );
-        for base_url in
-            download_base_urls("MH_MEDIA_DOWNLOAD_BASE_URL", &[&cdn_url, &upstream_url])
-        {
-            if let Ok(provisioned) =
-                provision_media_cache(&cache_base, platform, info.media_package_version, &base_url)
-            {
-                return Ok(Some(provisioned));
-            }
-        }
+    let mut policy = StoragePolicy::strict_cache(cache_base);
+    policy.bundled_roots = bundled_roots;
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let options = MediaOptions {
+        policy,
+        version: info.media_package_version.to_owned(),
+        repository: info.repository.to_owned(),
+        allow_download,
+        auto_download_envs: vec!["MH_MEDIA_AUTO_DOWNLOAD".to_owned()],
+        download_base_url_env: "MH_MEDIA_DOWNLOAD_BASE_URL".to_owned(),
+        deadline: Some(deadline),
+    };
+    let cancel = AtomicBool::new(false);
+    if let Ok(resolved) = resolve_media_root_with_platform(
+        &options,
+        platform,
+        &cancel,
+        &|| crate::check_cancel(deadline),
+        &mut |_| {},
+    ) {
+        return Ok(Some(resolved.root));
     }
     bail!(
         "MotionHarness media tools are not installed for {platform}. Reinstall @motionharness/cli with optional dependencies (@motionharness/media-{platform}@{}), extract motionharness-media-{}-{platform} next to MotionHarness, or set MH_FFMPEG and MH_FFPROBE.",
@@ -231,9 +128,10 @@ pub fn sources_directory() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use flate2::{write::GzEncoder, Compression};
-    use mh_project_store::managed_tools::{extract_archive, parse_checksums};
+    use mh_managed_assets::{extract_archive, parse_checksums, ArchiveFormat};
     use serde_json::json;
     use sha2::{Digest, Sha256};
+    use std::fs;
 
     #[test]
     fn overrides_and_development_path_do_not_depend_on_bundled_files() -> Result<()> {

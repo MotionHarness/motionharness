@@ -760,6 +760,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -791,6 +797,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-content-range"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b83dbb9e1e211a7d9125b1d0ec3ae9971f8f0107f542d4f5529357f9df69be0e"
 
 [[package]]
 name = "httparse"
@@ -1228,6 +1240,7 @@ dependencies = [
  "log",
  "mh-edit-kernel",
  "mh-frame-runtime",
+ "mh-managed-assets",
  "mh-project-store",
  "notify",
  "objc2",
@@ -1246,7 +1259,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml_edit",
- "ureq",
+ "ureq 2.12.1",
  "url",
  "uuid",
  "windows-sys 0.61.2",
@@ -1272,6 +1285,7 @@ dependencies = [
  "chromiumoxide",
  "futures",
  "libc",
+ "mh-managed-assets",
  "mh-project-store",
  "serde",
  "serde_json",
@@ -1281,13 +1295,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mh-managed-assets"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cap-std",
+ "flate2",
+ "fs2",
+ "hex",
+ "http-content-range",
+ "libc",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "ureq 3.6.0",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "mh-project-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "cap-std",
  "dunce",
- "flate2",
  "fs2",
  "icu_collator",
  "icu_locale_core",
@@ -1295,16 +1330,14 @@ dependencies = [
  "libc",
  "libloading",
  "mh-edit-kernel",
+ "mh-managed-assets",
  "serde",
  "serde_json",
  "serde_yaml",
  "sha2",
- "tar",
  "tempfile",
- "ureq",
  "uuid",
  "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]
@@ -1750,9 +1783,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "log",
  "once_cell",
@@ -2290,6 +2323,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "ureq"
+version = "3.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+dependencies = [
+ "base64 0.23.1",
+ "flate2",
+ "log",
+ "percent-encoding",
+ "rustls",
+ "rustls-pki-types",
+ "ureq-proto",
+ "utf8-zero",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "ureq-proto"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
+dependencies = [
+ "base64 0.23.1",
+ "http",
+ "httparse",
+ "log",
+]
+
+[[package]]
 name = "url"
 version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2312,6 +2374,12 @@ name = "utf16_iter"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8232dd3cdaed5356e0f716d285e4b40b932ac434100fe9b7e0e8e935b9e6246"
+
+[[package]]
+name = "utf8-zero"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
 
 [[package]]
 name = "utf8_iter"
@@ -2448,14 +2516,14 @@ version = "0.26.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
 dependencies = [
- "webpki-roots 1.0.9",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]

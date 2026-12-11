@@ -1,0 +1,31 @@
+[package]
+name = "mh-managed-assets"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors = ["MotionHarness contributors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/MotionHarness/motionharness"
+description = "Shared managed asset downloads, verification, hardlink seed reuse, and atomic cache provisioning"
+
+[dependencies]
+anyhow = "1"
+cap-std = "3"
+flate2 = "1"
+fs2 = "0.4"
+hex = "0.4"
+http-content-range = "0.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+tar = "0.4"
+tempfile = "3"
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

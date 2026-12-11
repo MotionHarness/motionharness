@@ -11,5 +11,5 @@ Shared Rust library for host-agnostic MotionHarness project storage, workspace s
 - `assets`: Content-addressed `.mh/objects/` store and magic-byte media identification.
 - `store`: High-level `ProjectStore` unifying locking, document initialization, revision checks, `mh-edit-kernel` edits, and atomic commits.
 - `build_cache`: `BuildCoordinator`, native project validation (explicitly rejecting unsupported `vite.config.*`), persistent artifact cache with last-valid retention on failure, and `RolldownDylibBackend` (`mh_scene_build_v1` C ABI).
-- `managed_tools`: Shared managed external tool provisioning with exclusive file locks, HTTP downloads, SHA-256 verification, safe `.tar.gz`/`.zip` extraction, and atomic directory publish.
-- `managed_pnpm`: Pinned official native Rust `pnpm 12` (`v12.28.0`, zero Node.js) managed download, `MH_PNPM` override, and `PATH` fallback.
+- `managed_tools`: Compatibility re-exports of `mh-managed-assets` (streaming downloads, HTTP `Range` resume, SHA-256 verification, safe `.tar.gz`/`.zip` extraction, hardlink seed reuse, and atomic directory publish).
+- `managed_pnpm`: Compatibility re-exports of `mh-managed-assets::pnpm` for pinned official native Rust `pnpm 12` (`v12.28.0`, zero Node.js).

@@ -10,10 +10,10 @@ description = "Shared MotionHarness project storage, locking, recovery, assets, 
 
 [dependencies]
 mh-edit-kernel = { path = "../edit-kernel" }
+mh-managed-assets = { path = "../managed-assets" }
 anyhow = "1"
 cap-std = "3"
 dunce = "1"
-flate2 = "1"
 fs2 = "0.4"
 icu_collator = "2.3.1"
 icu_locale_core = "2.3"
@@ -22,11 +22,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 serde_yaml = "0.9"
 sha2 = "0.10.9"
-tar = "0.4"
 tempfile = "3"
-ureq = { version = "2.12", default-features = false, features = ["tls"] }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
