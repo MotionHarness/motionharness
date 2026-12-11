@@ -253,6 +253,7 @@ jobs:
           rustup default 1.99.0
           cargo check --locked --manifest-path products/cli/Cargo.toml
           cargo check --locked --no-default-features --manifest-path products/cli/Cargo.toml
+          cargo test --locked --manifest-path packages/managed-assets/Cargo.toml
           cargo test --locked --manifest-path packages/project-store/Cargo.toml -- platform::
           cargo test --locked --manifest-path packages/scene-builder/Cargo.toml --lib -- paths:: diagnostics:: styles:: sdk_reference::
           cargo test --locked --manifest-path products/cli/Cargo.toml -p mh-cli-core --lib -- host::doctor::browser_version_tests

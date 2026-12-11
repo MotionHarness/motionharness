@@ -218,9 +218,9 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
           restore-keys: |
-            cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
+            cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
             cargo-rel-v2-${{ matrix.platform }}-
       - name: Restore pnpm store cache
         id: pnpm_cache
@@ -319,7 +319,7 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
       - name: Save pnpm store cache
         if: steps.pnpm_cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -378,9 +378,9 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
           restore-keys: |
-            cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
+            cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
             cargo-rel-v2-darwin-x64-
       - name: Restore pnpm store cache
         id: pnpm_cache
@@ -424,7 +424,7 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v2-darwin-x64-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
       - name: Save pnpm store cache
         if: steps.pnpm_cache.outputs.cache-hit != 'true'
         continue-on-error: true
