@@ -19,6 +19,31 @@ pub fn gpu_disabled_by_env() -> bool {
         })
 }
 
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn linux_gpu_device_present_in(dri_dir: &Path, dev_dir: &Path) -> bool {
+    let has_dri_node = std::fs::read_dir(dri_dir).ok().is_some_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("renderD") || name.starts_with("card"))
+        })
+    });
+    has_dri_node || dev_dir.join("nvidia0").exists()
+}
+
+pub fn hardware_gpu_available() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        !gpu_disabled_by_env()
+            && linux_gpu_device_present_in(Path::new("/dev/dri"), Path::new("/dev"))
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        !gpu_disabled_by_env()
+    }
+}
+
 pub fn hardware_gpu_args() -> &'static [&'static str] {
     #[cfg(target_os = "macos")]
     {
@@ -134,7 +159,7 @@ impl BrowserProfile {
                 || arg.starts_with("--use-gl=")
                 || arg.starts_with("--use-angle=")
         });
-        if !explicit_gpu_override && !gpu_disabled_by_env() {
+        if !explicit_gpu_override && hardware_gpu_available() {
             command.args(hardware_gpu_args());
         }
         if capture {
@@ -394,8 +419,10 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        if !gpu_disabled_by_env() {
+        if hardware_gpu_available() {
             assert!(gpu_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
+        } else {
+            assert!(!gpu_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
         }
         assert!(gpu_args.iter().any(|arg| arg == "--disable-frame-rate-limit"));
 
@@ -408,6 +435,27 @@ mod tests {
             .collect();
         assert!(!sw_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
         assert!(sw_args.iter().any(|arg| arg == "--disable-gpu"));
+        Ok(())
+    }
+
+    #[test]
+    fn detects_linux_gpu_devices_from_dev_nodes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dev = root.path().join("dev");
+        let dri = dev.join("dri");
+        std::fs::create_dir_all(&dri)?;
+        assert!(!linux_gpu_device_present_in(&dri, &dev));
+
+        std::fs::write(dri.join("renderD128"), b"")?;
+        assert!(linux_gpu_device_present_in(&dri, &dev));
+        std::fs::remove_file(dri.join("renderD128"))?;
+
+        std::fs::write(dri.join("card0"), b"")?;
+        assert!(linux_gpu_device_present_in(&dri, &dev));
+        std::fs::remove_file(dri.join("card0"))?;
+
+        std::fs::write(dev.join("nvidia0"), b"")?;
+        assert!(linux_gpu_device_present_in(&dri, &dev));
         Ok(())
     }
 

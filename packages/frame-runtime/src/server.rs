@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use axum::{
     extract::{Path as AxumPath, State},
     http::{header, StatusCode},
@@ -31,6 +31,40 @@ pub struct ArtifactServer {
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
+pub fn browser_port_allowed(port: u16) -> bool {
+    port >= 1024
+        && !matches!(
+            port,
+            1719 | 1720
+                | 1723
+                | 2049
+                | 3659
+                | 4045
+                | 4190
+                | 5060
+                | 5061
+                | 6000
+                | 6566
+                | 6665..=6669
+                | 6697
+                | 10080
+        )
+}
+
+pub async fn bind_browser_listener() -> Result<tokio::net::TcpListener> {
+    let mut rejected = Vec::new();
+    for _ in 0..128 {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        if browser_port_allowed(listener.local_addr()?.port()) {
+            return Ok(listener);
+        }
+        rejected.push(listener);
+    }
+    bail!(
+        "Could not allocate a browser-compatible loopback port; check the system's TCP ephemeral port range"
+    )
+}
+
 impl ArtifactServer {
     pub async fn start() -> Result<Self> {
         let state = Arc::new(RwLock::new(MountedAssets::default()));
@@ -39,7 +73,7 @@ impl ArtifactServer {
             .route("/build/{build_id}/{*file}", get(serve_build_file))
             .route("/assets/{hash}", get(serve_original_asset))
             .with_state(state.clone());
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let listener = bind_browser_listener().await?;
         let port = listener.local_addr()?.port();
         let (tx, rx) = oneshot::channel();
         let task = tokio::spawn(async move {
@@ -226,4 +260,39 @@ async fn serve_original_asset(
         }
     }
     StatusCode::NOT_FOUND.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_chromium_restricted_ports() {
+        for port in [
+            0, 80, 443, 1023, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+            6665, 6666, 6667, 6668, 6669, 6697, 10080,
+        ] {
+            assert!(
+                !browser_port_allowed(port),
+                "port {port} should be rejected"
+            );
+        }
+        for port in [1024, 3000, 8080, 49152, 65535] {
+            assert!(browser_port_allowed(port), "port {port} should be allowed");
+        }
+    }
+
+    #[tokio::test]
+    async fn artifact_server_binds_browser_compatible_port() -> Result<()> {
+        let server = ArtifactServer::start().await?;
+        let port: u16 = server
+            .base_url()
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse()?;
+        assert!(browser_port_allowed(port));
+        server.close().await;
+        Ok(())
+    }
 }
