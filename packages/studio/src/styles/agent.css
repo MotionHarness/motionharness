@@ -150,6 +150,11 @@
   color:var(--studio-highlight);font:13.5px/20px var(--studio-sans);caret-color:var(--studio-accent-text);scrollbar-width:thin;transition:min-height .24s var(--studio-ease);
  }
  .studio-agent-text{height:24px}
+ .studio-agent-text::selection{
+  background-color:var(--studio-primary);
+  color:var(--studio-primary-foreground);
+  text-shadow:none;
+ }
  .studio-agent-text::placeholder{color:var(--studio-glass-caption);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .studio-agent-field[data-animated-ph] .studio-agent-text::placeholder{color:transparent}
  .studio-ph-overlay{
