@@ -30,7 +30,7 @@ import type {MarkerEditorTarget} from '../../studio/marker-occurrence.js';
 import {useStudioFeatures} from '../../studio/studio-features.js';
 import {CommentAuthor} from '../agent/AgentInput.js';
 
-type Filter='all'|'pending'|'done';
+type Filter='all'|'pending'|'done'|'agent';
 type Order='time'|'number';
 const markerPromptHintPreference='mh.studio.notes.marker-prompt-hint.dismissed';
 function noteWhere(marker:ListedTimeMarker,text:(source:string)=>string){
@@ -83,26 +83,67 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
   row?.querySelector<HTMLButtonElement>('button')?.focus();
  },[retryTarget]);
  useEffect(()=>details.current?registerSave?.(()=>details.current?.save(false)??Promise.resolve(true)):undefined,[registerSave,expanded,draft?.id]);
- const pending=useMemo(()=>new Set(markers.filter(marker=>!marker.completion).map(marker=>marker.id)),[markers]);
+ const isAgent=(marker:ListedTimeMarker)=>!comments&&marker.origin==='agent';
+ const pending=useMemo(()=>new Set(markers.filter(marker=>!isAgent(marker)&&!marker.completion).map(marker=>marker.id)),[markers,comments]);
  const [previousPending,setPreviousPending]=useState(pending);
+ const counts=useMemo(()=>({
+  all:markers.length,
+  pending:markers.filter(marker=>!isAgent(marker)&&!marker.completion).length,
+  done:markers.filter(marker=>!isAgent(marker)&&Boolean(marker.completion)).length,
+  agent:markers.filter(isAgent).length,
+ }),[markers,comments]);
+ const hasAgentMarkers=!comments&&counts.agent>0;
+ const activeFilter:Filter=filter==='agent'&&!hasAgentMarkers?'pending':filter;
+ useEffect(()=>{if(filter==='agent'&&!hasAgentMarkers)setFilter('pending');},[filter,hasAgentMarkers]);
+ const matchesFilter=(marker:ListedTimeMarker,target:Filter)=>
+  target==='all'
+   ||(target==='agent'?isAgent(marker)
+    :target==='done'?!isAgent(marker)&&Boolean(marker.completion)
+    :!isAgent(marker)&&(!marker.completion||previousPending.has(marker.id)));
+ const matchesQuery=(marker:ListedTimeMarker,textQuery:string)=>
+  !textQuery||[marker.notes,marker.label,types[markerColor(marker)],marker.number===undefined?'':`#${marker.number}`].filter(Boolean).join(' ').toLowerCase().includes(textQuery.toLowerCase());
+ const revealedExpanded=useRef<string|undefined>(undefined);
+ useEffect(()=>{
+  if(!expanded){revealedExpanded.current=undefined;return;}
+  if(comments||draft||revealedExpanded.current===expanded)return;
+  const target=markers.find(marker=>marker.id===expanded);
+  if(!target)return;
+  revealedExpanded.current=expanded;
+  if(!matchesFilter(target,activeFilter))setFilter(isAgent(target)?'agent':target.completion?'done':'pending');
+  if(query&&!matchesQuery(target,query))setQuery('');
+ },[expanded,markers,activeFilter,query,comments,draft,previousPending,types]);
  useLayoutEffect(()=>{
   if(pending.size===previousPending.size&&[...pending].every(id=>previousPending.has(id)))return;
   setPreviousPending(pending);
-  const root=list.current;if(!root||filter==='done')return;
+  const root=list.current;if(!root||activeFilter==='done'||activeFilter==='agent')return;
   const bounds=root.getBoundingClientRect();
   for(const marker of markers){
-   if(!marker.completion||!marker.anchor||!previousPending.has(marker.id))continue;
+   if(isAgent(marker)||!marker.completion||!marker.anchor||!previousPending.has(marker.id))continue;
    const row=Array.from(root.querySelectorAll<HTMLElement>('[data-note-id]')).find(node=>node.dataset.noteId===marker.id);
    const chip=row?.querySelector<HTMLElement>('.studio-mark-body');
    const at=chip?.getBoundingClientRect();
    if(chip&&at&&at.top>=bounds.top&&at.bottom<=bounds.bottom)confirmInto(chip,marker.id);
   }
- },[markers,pending,previousPending,filter]);
- const counts=useMemo(()=>({all:markers.length,pending:markers.filter(marker=>!marker.completion).length,done:markers.filter(marker=>marker.completion).length}),[markers]);
- const shown=useMemo(()=>markers.filter(marker=>(filter==='all'||(filter==='done'?Boolean(marker.completion):!marker.completion||previousPending.has(marker.id)))&&
-  (!query||[marker.notes,marker.label,types[markerColor(marker)],marker.number===undefined?'':`#${marker.number}`].filter(Boolean).join(' ').toLowerCase().includes(query.toLowerCase())))
+ },[markers,pending,previousPending,activeFilter,comments]);
+ const shown=useMemo(()=>markers.filter(marker=>(!comments&&!draft&&expanded===marker.id)||(matchesFilter(marker,activeFilter)&&matchesQuery(marker,query)))
   .sort((a,b)=>order==='number'?(a.number??Infinity)-(b.number??Infinity)||(firstTime(a)??Infinity)-(firstTime(b)??Infinity)
-   :(firstTime(a)??Infinity)-(firstTime(b)??Infinity)||(a.number??0)-(b.number??0)),[markers,previousPending,filter,order,query,types]);
+   :(firstTime(a)??Infinity)-(firstTime(b)??Infinity)||(a.number??0)-(b.number??0)),[markers,previousPending,activeFilter,order,query,types,comments,draft,expanded]);
+ const tabs:readonly (readonly [Filter,string])[]=comments
+  ?[['pending','待处理'],['done','已关闭'],['all','全部']]
+  :hasAgentMarkers
+   ?[['pending','待处理'],['done','已完成'],['agent','Agent'],['all','全部']]
+   :[['pending','待处理'],['done','已完成'],['all','全部']];
+ const selectFilter=async(next:Filter)=>{
+  if(next===activeFilter)return;
+  if(!comments&&!draft&&expanded){
+   const current=markers.find(marker=>marker.id===expanded);
+   if(current&&!matchesFilter(current,next)){
+    if(details.current&&!await details.current.save(false))return;
+    setExpanded(undefined);
+   }
+  }
+  setFilter(next);
+ };
  useEffect(()=>{if(!expanded)return;Array.from(list.current?.querySelectorAll<HTMLElement>('[data-note-id]')??[]).find(node=>node.dataset.noteId===expanded)?.scrollIntoView?.({block:'nearest',behavior:'smooth'});},[expanded]);
  const selectedIds=selected.map(ref=>ref.id).filter(id=>markers.some(marker=>marker.id===id));
  const selectedRequests=markers.filter(marker=>selectedIds.includes(marker.id));
@@ -160,7 +201,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
  return <section className="studio-notes" aria-label={text(comments?'评论':'修改单')}>
   <header className="studio-notes-head">
    <div className="studio-notes-filter" role="tablist" aria-label={text('按状态筛选')}>
-    {([['pending','待处理'],['done',comments?'已关闭':'已完成'],['all','全部']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={filter===id} data-telemetry-id={`notes.filter.${id}`} onClick={()=>setFilter(id)}>{text(label)}<small>{counts[id]}</small></button>)}
+    {tabs.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={activeFilter===id} data-telemetry-id={`notes.filter.${id}`} onClick={()=>void selectFilter(id)}>{text(label)}<small>{counts[id]}</small></button>)}
    </div>
    <Button type="button" variant="ghost" size="sm" className="studio-notes-order" data-telemetry-id="notes.order" aria-label={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')}
     title={text(order==='time'?'按时间排序，切换为按编号':'按编号排序，切换为按时间')} onClick={()=>setOrder(value=>value==='time'?'number':'time')}><ArrowDownWideNarrow/><span>{text(order==='time'?'时间':'编号')}</span></Button>
@@ -240,7 +281,7 @@ export function NotesPanel({markers:allMarkers,retryTarget,types,selected,expand
       if(comments&&!event.shiftKey&&!event.metaKey&&!event.ctrlKey&&comments.canEdit(marker.id)){startEditComment(marker);return;}
       void open(marker,event.shiftKey||event.metaKey||event.ctrlKey);
      }}>
-      <p>{marker.notes||<span className="studio-note-empty">{text('没有备注')}</span>}</p>
+      <p>{marker.notes||marker.label||<span className="studio-note-empty">{text('没有备注')}</span>}</p>
       <span className="studio-note-meta">
        {comments&&marker.completion?.summary?<span className="studio-comment-result">{text('处理说明：{0}',[marker.completion.summary])}</span>:<MarkerAgentComment marker={marker}/>}
        {!comments&&marker.attachments?.length?<span><Paperclip size={11}/>{marker.attachments.length}</span>:null}
