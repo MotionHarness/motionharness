@@ -38,6 +38,18 @@ pub struct WorkerWarmup {
     pub height: u32,
 }
 
+pub fn recommended_workers_for(available_cpus: usize, hardware_gpu: bool) -> usize {
+    let cap = if hardware_gpu { 4 } else { 2 };
+    (available_cpus / 2).clamp(1, cap)
+}
+
+pub fn recommended_workers() -> usize {
+    let cpus = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    recommended_workers_for(cpus, crate::browser::hardware_gpu_available())
+}
+
 pub struct RenderSessionPool {
     config: SessionConfig,
     max_workers: usize,
@@ -432,5 +444,26 @@ impl RenderSessionPool {
             server.close().await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recommended_workers_scales_with_cpus_and_gpu_availability() {
+        assert_eq!(recommended_workers_for(1, true), 1);
+        assert_eq!(recommended_workers_for(2, true), 1);
+        assert_eq!(recommended_workers_for(4, true), 2);
+        assert_eq!(recommended_workers_for(6, true), 3);
+        assert_eq!(recommended_workers_for(8, true), 4);
+        assert_eq!(recommended_workers_for(32, true), 4);
+
+        assert_eq!(recommended_workers_for(1, false), 1);
+        assert_eq!(recommended_workers_for(2, false), 1);
+        assert_eq!(recommended_workers_for(4, false), 2);
+        assert_eq!(recommended_workers_for(8, false), 2);
+        assert_eq!(recommended_workers_for(32, false), 2);
     }
 }
