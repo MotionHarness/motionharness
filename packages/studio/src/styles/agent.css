@@ -151,8 +151,8 @@
  }
  .studio-agent-text{height:24px}
  .studio-agent-text::selection{
-  background-color:var(--studio-primary);
-  color:var(--studio-primary-foreground);
+  background-color:light-dark(#303030,#e5e5e5);
+  color:light-dark(#fff,#171717);
   text-shadow:none;
  }
  .studio-agent-text::placeholder{color:var(--studio-glass-caption);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
