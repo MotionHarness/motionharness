@@ -88,6 +88,13 @@ pub struct BrowserProfile {
     profile: tempfile::TempDir,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrowserMode {
+    Standard,
+    Preview,
+    Capture,
+}
+
 impl BrowserProfile {
     pub fn new(scratch: &Path) -> Result<Self> {
         std::fs::create_dir_all(scratch)?;
@@ -118,6 +125,22 @@ impl BrowserProfile {
         executable: &Path,
         command: &mut tokio::process::Command,
         capture: bool,
+        unlimited_frames: bool,
+        extra: &[String],
+    ) -> Result<()> {
+        let mode = if capture {
+            BrowserMode::Capture
+        } else {
+            BrowserMode::Standard
+        };
+        self.configure_browser(executable, command, mode, unlimited_frames, extra)
+    }
+
+    pub(crate) fn configure_browser(
+        &self,
+        executable: &Path,
+        command: &mut tokio::process::Command,
+        mode: BrowserMode,
         unlimited_frames: bool,
         extra: &[String],
     ) -> Result<()> {
@@ -162,12 +185,11 @@ impl BrowserProfile {
         if !explicit_gpu_override && hardware_gpu_available() {
             command.args(hardware_gpu_args());
         }
-        if capture {
-            command.args([
-                "--force-gpu-mem-available-mb=2048",
-                "--run-all-compositor-stages-before-draw",
-                "--disable-checker-imaging",
-            ]);
+        if mode != BrowserMode::Standard {
+            command.args(["--force-gpu-mem-available-mb=2048", "--disable-checker-imaging"]);
+            if mode == BrowserMode::Capture {
+                command.arg("--run-all-compositor-stages-before-draw");
+            }
             if unlimited_frames {
                 command.arg("--disable-frame-rate-limit");
             }
@@ -409,6 +431,29 @@ mod tests {
     }
 
     #[test]
+    fn preview_keeps_raster_settings_without_forcing_compositor_stages() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let profile = BrowserProfile::new(scratch.path())?;
+        let executable = Path::new("chrome-headless-shell");
+        let mut command = tokio::process::Command::new(executable);
+        profile.configure_browser(
+            executable,
+            &mut command,
+            BrowserMode::Preview,
+            true,
+            &["--disable-gpu".to_owned()],
+        )?;
+        let has = |flag: &str| command.as_std().get_args().any(|arg| arg == flag);
+        assert!(has("--force-gpu-mem-available-mb=2048"));
+        assert!(has("--disable-checker-imaging"));
+        assert!(has("--disable-gpu"));
+        assert!(!has("--enable-gpu-rasterization"));
+        assert!(!has("--run-all-compositor-stages-before-draw"));
+        assert!(has("--disable-frame-rate-limit"));
+        Ok(())
+    }
+
+    #[test]
     fn capture_mode_adds_gpu_flags_unless_disabled() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let profile = BrowserProfile::new(scratch.path())?;
@@ -425,6 +470,9 @@ mod tests {
             assert!(!gpu_args.iter().any(|arg| arg == "--enable-gpu-rasterization"));
         }
         assert!(gpu_args.iter().any(|arg| arg == "--disable-frame-rate-limit"));
+        assert!(gpu_args
+            .iter()
+            .any(|arg| arg == "--run-all-compositor-stages-before-draw"));
 
         let mut sw_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
         profile.configure(&mut sw_cmd, true, true, &["--disable-gpu".to_owned()])?;

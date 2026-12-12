@@ -1,5 +1,5 @@
 use crate::{
-    browser::{BrowserConnection, BrowserProcess, BrowserProfile, CaptureDiagnostics},
+    browser::{BrowserConnection, BrowserMode, BrowserProcess, BrowserProfile, CaptureDiagnostics},
     new_render_window, page_error, raster_scale, screenshot_encoded,
     server::ArtifactServer,
     viewport, CaptureFormat,
@@ -33,6 +33,7 @@ pub struct SessionConfig {
     pub scratch_dir: PathBuf,
     pub extra_browser_args: Vec<String>,
     pub unlimited_frames: bool,
+    pub realtime_preview: bool,
 }
 
 impl SessionConfig {
@@ -42,6 +43,7 @@ impl SessionConfig {
             scratch_dir: scratch_dir.into(),
             extra_browser_args: Vec::new(),
             unlimited_frames: false,
+            realtime_preview: false,
         }
     }
 }
@@ -167,7 +169,18 @@ impl LiveBrowser {
         }
         let profile = BrowserProfile::new(&config.scratch_dir)?;
         let mut command = tokio::process::Command::new(&config.browser_executable);
-        profile.configure(&mut command, true, config.unlimited_frames, extra_args)?;
+        let mode = if config.realtime_preview {
+            BrowserMode::Preview
+        } else {
+            BrowserMode::Capture
+        };
+        profile.configure_browser(
+            &config.browser_executable,
+            &mut command,
+            mode,
+            config.unlimited_frames,
+            extra_args,
+        )?;
         let mut process = BrowserProcess::spawn(command)?;
         let connection = match profile.connect(cancel, || process.try_wait()).await {
             Ok(connection) => connection,
