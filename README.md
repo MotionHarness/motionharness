@@ -320,7 +320,6 @@ macOS and Windows release packages include standalone FFmpeg and ffprobe (**GPL-
 | `packages/builder` | TSX/Vite tooling and browser component declaration discovery |
 | `packages/project-format` | Editable project archive format and integrity validation |
 | `packages/bridge/davinci` | Optional DaVinci Resolve bridge |
-| `packages/renderer` | Browser renderer using Element Capture, Canvas, and WebCodecs, maintained separately from the native CLI |
 
 The SDK, CLI, platform packages, and DaVinci bridge share a release version. Version tags trigger cross-platform builds and npm publication. [Architecture and concepts](docs/ARCHITECTURE.md) · [Audio and shared time](docs/architecture/audio-and-time.md) · [Release CI](docs/release-ci.md)
 

@@ -320,7 +320,6 @@ macOS 和 Windows 发行包自带独立的 FFmpeg 和 ffprobe（**GPL-2.0-or-lat
 | `packages/builder` | TSX/Vite 构建与浏览器组件声明发现 |
 | `packages/project-format` | 可编辑工程包格式与完整性校验 |
 | `packages/bridge/davinci` | 可选 DaVinci Resolve 桥接组件 |
-| `packages/renderer` | 独立于原生 CLI 维护的浏览器渲染器，使用 Element Capture、Canvas 和 WebCodecs |
 
 SDK、CLI、平台安装包和 DaVinci 桥接组件采用统一版本号。版本标签触发跨平台构建和 npm 发布。 [架构与概念](docs/ARCHITECTURE.md) · [声音与共享时间](docs/architecture/audio-and-time.md) · [发布 CI](docs/release-ci.md)
 

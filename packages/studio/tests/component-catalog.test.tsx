@@ -1,10 +1,8 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {ComponentCatalog,componentDestinations} from '../src/components/components/ComponentCatalog.js';
-afterEach(cleanup);
 it('offers canvas text without a source component list and guards repeated clicks',async()=>{
  const Root=defineComponent({id:'empty',parameters:{},component:()=>null});
  const schema=discoverComposition(defineComposition({id:'empty',component:Root,width:100,height:100,fps:30,duration:2}));

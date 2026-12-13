@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {join} from 'node:path';
-import {readFile,writeFile} from 'node:fs/promises';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
-
-function tone(){const rate=48000,n=rate*4,b=Buffer.alloc(44+n*2);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*900),44+i*2);return b;}
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 test('Standard notes persist attachments, ranges, types and batch policy; export preview owns its clock and audio', {timeout:120000},async t=>{
- const f=await nativeFixture(t,'standard-dialog-contracts'),project=join(f.root,'project');await f.run('new',project);
- await writeFile(join(project,'tone.wav'),tone());const config=JSON.parse(await readFile(join(project,'mh.json'),'utf8'));config.audio=[{src:'tone.wav',duration:4}];await writeFile(join(project,'mh.json'),JSON.stringify(config));
- const session=await f.run('open',project),api=session.sessionUrl+'/api';
- const request=async(path,body)=>{const response=await fetch(api+'/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert(response.ok,JSON.stringify(value));return value;};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const f=await nativeFixture(t,'standard-dialog-contracts');
+ const session=await f.standardProject('project',{config:{audio:[{src:'tone.wav',duration:4}]},files:{'tone.wav':testTone({seconds:4,amplitude:900})}});
+ const api=sessionApi(session);
+ const request=(path,body)=>body===undefined?api.get(`/${path}`):api.post(`/${path}`,body);
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN',initScript:()=>{window.showSaveFilePicker=undefined;},url:session.url});
+ await page.waitForSelector('main[data-preview-current="true"]');
  const compose=page.locator('[data-telemetry-id="markers.compose"]');
  await compose.fill('Preserve this attachment and interval');
  await page.locator('.studio-agent-input [data-telemetry-id="markers.attachment.file"]').setInputFiles({name:'reference.txt',mimeType:'text/plain',buffer:Buffer.from('A real marker attachment')});
@@ -25,7 +20,7 @@ test('Standard notes persist attachments, ranges, types and batch policy; export
  await page.getByLabel('AI 标记时间',{exact:true}).fill('0.5');await page.getByLabel('AI 标记范围时长',{exact:true}).fill('0.75');
  await card.locator('[data-telemetry-id="markers.type.rename"]').click();await page.getByLabel('AI 标记类型名称',{exact:true}).fill('需要调整');await card.locator('[data-telemetry-id="markers.save"]').click();await card.locator('.studio-note-editor').waitFor({state:'detached'});
  let state=await request('state'),marker=Object.values(state.document.timeMarkers)[0];assert.equal(marker.start,.5);assert.equal(marker.end,1.25);assert.equal(marker.onResolve,'delete');assert.equal(marker.notes,'Preserve this attachment and interval');assert.equal(marker.number,1);assert.equal(state.document.markerTypes[marker.color],'需要调整');assert.equal(marker.attachments[0].name,'reference.txt');
- const attachment=await fetch(api+'/assets/'+marker.attachments[0].$asset);assert.equal(await attachment.text(),'A real marker attachment');
+ const attachment=await fetch(api.base+'/assets/'+marker.attachments[0].$asset);assert.equal(await attachment.text(),'A real marker attachment');
  assert.match(marker.screenshot.name,/^marked-frame-/,'manual attachments retain separate frame context');
  const flag=page.locator(`.studio-time-marker[data-time-marker-id="${marker.id}"]`);assert.equal(await flag.getAttribute('data-interval'),'true');await flag.click();
  await page.locator('[data-telemetry-id="markers.quick-edit"] .studio-point-note').waitFor();await page.keyboard.press('Escape');
@@ -43,7 +38,7 @@ test('Standard notes persist attachments, ranges, types and batch policy; export
  await compose.fill('Second request');await compose.press('Enter');await page.locator('.studio-note').nth(1).waitFor();
  const second=await f.until(async()=>Object.values((await request('state')).document.timeMarkers).find(item=>item.id!==marker.id),'second note saved');assert.equal(second.number,2);assert.equal(second.onResolve,'delete','each new note starts with auto-resolution');
  assert.equal(second.screenshot.name,`marked-frame-${Number(second.start.toFixed(3))}s.jpg`);assert.equal(second.attachments,undefined);
- const jpeg=new Uint8Array(await (await fetch(api+'/assets/'+second.screenshot.$asset)).arrayBuffer());assert.deepEqual([...jpeg.slice(0,2)],[0xff,0xd8]);
+ const jpeg=new Uint8Array(await (await fetch(api.base+'/assets/'+second.screenshot.$asset)).arrayBuffer());assert.deepEqual([...jpeg.slice(0,2)],[0xff,0xd8]);
  await page.locator(`.studio-note[data-note-id="${marker.id}"] [data-telemetry-id="markers.manager.edit"]`).click();
  await page.locator(`.studio-note[data-note-id="${second.id}"] [data-telemetry-id="markers.manager.edit"]`).click({modifiers:['Shift']});
  await page.locator('.studio-notes-batch [data-telemetry-id="markers.manager.keep"]').click();

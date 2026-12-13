@@ -1,35 +1,17 @@
 import { writeTestProject } from './test-project.mjs';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeEnvironment } from './fixtures/native-environment.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn } from './verification-process.mjs';
-import { access, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, readFile, writeFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
 import { processSnapshot, descendants } from './process-snapshot.mjs';
+import { execute, nativeFixture, openBrowserPage } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
 const sdk = process.env.MH_NATIVE_TEST_SDK || fileURLToPath(new URL('../../sdk', import.meta.url));
-function execute(program,args,env,cwd) {
-  return new Promise((resolve,reject)=>{
-    const child=spawn(program,args,{env,cwd,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';
-    child.stdout.on('data',bytes=>stdout+=bytes);child.stderr.on('data',bytes=>stderr+=bytes);
-    child.once('error',reject);child.once('exit',code=>code===0?resolve(stdout):reject(new Error(`${program} ${args.join(' ')} (${code}): ${stderr}\n${stdout}`)));
-  });
-}
 
 test('projects share a native daemon and port; canonical aliases reuse session and close is isolated', { timeout: 240000 }, async t=>{
-  const root=await mkdtemp(join(tmpdir(),'mh-native-sessions-'));
-  const dependencies=await nativeEnvironment(root);
-  const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
-  const run=async(...args)=>JSON.parse(await execute(binary,args,env));
-  t.after(async()=>{
-    try{await run('daemon','stop');}
-    finally{try{await dependencies.close();}finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}}
-  });
+  const f=await nativeFixture(t,'sessions');
+  const {root,env,run}=f;
   const a=join(root,'Project A'),b=join(root,'Project B');
   for(const project of [a,b]){
     await run("new", project, '--type', 'pro', '--sdk', `file:${sdk}`, "--no-install");
@@ -38,7 +20,7 @@ test('projects share a native daemon and port; canonical aliases reuse session a
   }
   await assert.rejects(access(join(b,'node_modules/@motionharness/sdk')));
   let sessions;
-  const open=async directory=>{const receipt=await run('open',directory,'--local-only');return {...receipt,url:receipt.urls[0]};};
+  const open=directory=>run('open',directory);
   try{sessions=await Promise.all([open(a),open(b),open(a)]);}
   catch(error){const log=await readFile(join(root,'daemon/daemon.log'),'utf8').catch(()=>'(no daemon log)');throw new Error(`${error.message}\n${log}`);}
   const [sa,sb,again]=sessions;
@@ -52,11 +34,8 @@ test('projects share a native daemon and port; canonical aliases reuse session a
   assert.equal((await run("daemon", "status")).sessions.length,2);
   const owned=descendants(await processSnapshot(),sa.pid);
   assert.deepEqual(owned.filter(row=>/(?:^|[\\/])node(?:\.exe)?(?:"|\s|$)/i.test(row.command)),[],'No resident Node under the daemon after compilation');
-  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
-  t.after(()=>browser.close());
-  const context=await browser.newContext();
-  const page=await context.newPage(),pageB=await context.newPage();const pageErrors=[],studioTraffic=[];
-  page.on('pageerror',error=>pageErrors.push(error.message));
+  const {context,page,errors:pageErrors}=await openBrowserPage(t,{formatError:error=>error.message});
+  const pageB=await context.newPage();const studioTraffic=[];
   pageB.on('pageerror',error=>pageErrors.push(error.message));
   page.on('response',async response=>{if(/\/(studio\/(report|sessions)|clients\/release)$/.test(response.url())){studioTraffic.push({path:new URL(response.url()).pathname.split('/').slice(3).join('/'),status:response.status(),body:await response.text().catch(()=>'(unavailable)')});}});
   await page.goto(sa.url+'/');

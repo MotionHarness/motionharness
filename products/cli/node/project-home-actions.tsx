@@ -133,7 +133,7 @@ export function ProjectHomeActions({prepare,navigate}:{
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const pending=useRef(false);
-  const [created,setCreated]=useState(()=>{
+  const [created]=useState(()=>{
     try {
       const raw=sessionStorage.getItem('mh-studio-template-created');
       const value=raw ? JSON.parse(raw) : null;

@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import {useRef} from 'react';
 import {StudioScopeProvider} from '../src/studio/scope.js';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {beforeEach,expect,it,vi} from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument,type CompositionDocument,type TimeRemapRetimeAction} from '@motionharness/core/composition';
 import {applyCompositionBatch} from '@motionharness/core/composition-commands';
@@ -20,14 +19,7 @@ function pointer(element:Element,type:string,x:number,y=20,button=0){
  const event=new MouseEvent(type,{bubbles:true,cancelable:true,button,buttons:type==='pointerup'?0:1,clientX:x,clientY:y});
  Object.defineProperties(event,{pointerId:{value:1},pointerType:{value:'mouse'}});fireEvent(element,event);
 }
-beforeEach(()=>{
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({x:30,left:30,y:0,top:0,right:430,bottom:42,width:400,height:42,toJSON:()=>({})});
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])Object.defineProperty(HTMLElement.prototype,name,{configurable:true,value:vi.fn(()=>false)});
-});
-afterEach(()=>{
- cleanup();vi.restoreAllMocks();
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as unknown as Record<string,unknown>)[name];
-});
+beforeEach(() => { vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({x:30,left:30,y:0,top:0,right:430,bottom:42,width:400,height:42,toJSON:()=>({})}); });
 
 it('shows an implicit original-speed strip without writing a curve and uses one atomic percentage edit',async()=>{
  const props=base(),before=structuredClone(props.document);render(ui(props));

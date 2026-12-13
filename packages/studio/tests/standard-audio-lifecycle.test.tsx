@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {Activity} from 'react';
-import {act,cleanup,render,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, render, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import {useStandardTimelineAudio} from '../src/standard/useTimelineAudio.js';
 import {StandardAudioWaveform} from '../src/standard/audio-waveform.js';
@@ -22,14 +21,7 @@ vi.mock('../src/standard/audio-data.js',async importOriginal=>{
 });
 
 const buffer=()=>({sampleRate:200,duration:1,length:200,numberOfChannels:1,getChannelData:()=>new Float32Array(200).fill(.5)}) as unknown as AudioBuffer;
-beforeEach(()=>{
- vi.clearAllMocks();mocks.decode.mockReset().mockResolvedValue(buffer());mocks.metadata.mockReset().mockResolvedValue(1);
- vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)})));
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
- vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke(){}} as unknown as CanvasRenderingContext2D);
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+beforeEach(() => { vi.clearAllMocks(); mocks.decode.mockReset().mockResolvedValue(buffer()); mocks.metadata.mockReset().mockResolvedValue(1); vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}))); vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0)); vi.stubGlobal('cancelAnimationFrame',clearTimeout); vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke(){}} as unknown as CanvasRenderingContext2D); });
 const view=createTimelineState({duration:4,fps:30,width:300,pixelsPerSecond:100});
 function Harness({tracks,generation='first',visible=true,audioKey}:{tracks:()=>Promise<readonly StandardAudioTrack[]>;generation?:string;visible?:boolean;audioKey?:string}){
  const audio=useStandardTimelineAudio(tracks,generation,audioKey);

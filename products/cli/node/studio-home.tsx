@@ -5,7 +5,7 @@ import { ArrowUpRight, Check, Cloud, Copy as CopyIcon, FolderCheck, FolderOpen, 
 import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribeLocale, t, type Locale } from '@motionharness/core/i18n';
 import { ProjectLaunchDialog, StudioChrome, StudioMark, StudioWordmark, StudioThemeProvider, rememberTutorialHandoff, useStudioTheme } from '@motionharness/studio/local';
 import { Button } from '@motionharness/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@motionharness/ui/dialog';
+import { Dialog, DialogContent } from '@motionharness/ui/dialog';
 import { DialogHeading } from '@motionharness/ui/dialog-heading';
 import { CornerFrame } from '@motionharness/ui/decoration';
 import { Textarea } from '@motionharness/ui/textarea';
@@ -14,13 +14,14 @@ import { PageBackground } from '@motionharness/ui/page-background';
 import '@motionharness/ui/styles.css';
 import '@motionharness/studio/styles.css';
 import '@motionharness/studio/template-community.css';
-import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, CommunityViews, DetailPage, Empty, FavoritesPage, Loading, createCommunityViewCache, fixedTemplateUrl, parseTemplateDetail, useSpaNavigation, type LocalTemplateIntent} from '@motionharness/studio/template-community';
+import {CatalogPage, CommunityHeading, CommunityNavigation, CommunityProvider, CommunityViews, DetailPage, Empty, FavoritesPage, Loading, createCommunityViewCache, parseTemplateDetail, useSpaNavigation, type LocalTemplateIntent} from '@motionharness/studio/template-community';
 import {createStudioCommunityClient} from './studio-community-client.js';
 import './studio-home.css';
 import {
-  authorizationEnded, createHomeRequest, emptyHandoff, errorMessage, errorText, localUrl, readStored, updateAccountScope, webUrl, writeStored,
-  type AccountScope, type Auth, type Copy, type Handoff, type HomeRequest, type HomeState, type RecentProject,
+  createHomeRequest, emptyHandoff, errorText, localUrl, readStored, writeStored,
+  type Auth, type Copy, type Handoff, type HomeRequest, type HomeState, type RecentProject,
 } from './studio-home-client.js';
+import { DeviceAuthDialog, useCliAccountAuth, useCopyWithFeedback } from './studio-home-shared.js';
 import { Publishing } from './studio-home-publish.js';
 import { RecentProjectsSection } from './studio-home-recent.js';
 import { StudioSubmissionsPage } from './studio-home-submissions.js';
@@ -81,42 +82,25 @@ export function StudioHome({request}: {request:HomeRequest}) {
   const [openError,setOpenError] = useState('');
   const [opening,setOpening] = useState('');
   const [latestVersions,setLatestVersions] = useState<Record<string,{versionId:string; versionNumber:number}>>({});
-  const [auth,setAuth] = useState<Auth>(signedOut);
-  const [authLoaded,setAuthLoaded] = useState(false);
   const [templateImport,setTemplateImport] = useState<LocalTemplateIntent>();
   const [pendingTemplateImport,setPendingTemplateImport] = useState<LocalTemplateIntent>();
   const [importRecovery,setImportRecovery] = useState<{directory:string;instructions:string;reason?:string}>();
-  const authLive = useRef<Auth>(signedOut);
-  const [scope,setScope] = useState<AccountScope>({generation:0});
-  const liveScope = useRef<AccountScope>(scope);
-  const scopeNow = useCallback(() => liveScope.current,[]);
+  const [accountOpen,setAccountOpen] = useState(false);
+  const {
+    auth = signedOut, authLoaded, scope, scopeNow, statusError: accountStatusError, actionError: accountActionError,
+    setActionError: setAccountActionError, busy: accountAction, applyAuth: publishAuth, changeAccount,
+  } = useCliAccountAuth({
+    request,
+    enabled: state?.hubEnabled === true,
+    pollIntervalMs: 8000,
+    initialAuth: signedOut,
+    onSignedIn: () => setAccountOpen(false),
+  });
   const site = state?.hubUrl ?? '';
   const siteOrigin = useMemo(() => { try { return site ? new URL(site).origin : ''; } catch { return ''; } }, [site]);
   const client = useMemo(() => createStudioCommunityClient({request,scopeNow,site,apiOrigin:state?.hubApiOrigin??undefined}), [request,scopeNow,site,state?.hubApiOrigin]);
-  const [accountOpen,setAccountOpen] = useState(false);
-  const [accountStatusError,setAccountStatusError] = useState('');
-  const [accountActionError,setAccountActionError] = useState('');
   const accountError = errorText(accountActionError || accountStatusError,locale);
-  const [accountAction,setAccountAction] = useState(false);
-  const authRequest = useRef(0), changingAccount = useRef(false);
 
-  const publishAuth = useCallback((next:Auth) => {
-    if (next.status==='signed_in' && !next.user?.id) throw new Error('The CLI authorization response did not include an account.');
-    const updated = updateAccountScope(liveScope.current, authLive.current, next);
-    if (updated !== liveScope.current) {liveScope.current=updated;setScope(updated);}
-    authLive.current=next;setAuth(next);setAuthLoaded(true);
-    if (next.status==='signed_in') {
-      setAccountStatusError('');setAccountActionError('');setAccountOpen(false);
-    }
-  },[]);
-  const refreshAuth = useCallback(async (signal?:AbortSignal) => {
-    if(changingAccount.current||authLive.current.status==='authorization_pending')return;
-    const id=++authRequest.current;
-    try {
-      const next=await request<Auth>('account/status',{},signal);
-      if(!signal?.aborted&&id===authRequest.current){publishAuth(next);setAccountStatusError('');}
-    } catch(cause) {if(!signal?.aborted&&id===authRequest.current){setAccountStatusError(errorMessage(cause));setAuthLoaded(true);}}
-  },[request,publishAuth]);
   useEffect(() => {
     const controller=new AbortController();
     void request<HomeState>('state',{},controller.signal).then(value=>{if(!controller.signal.aborted){if(value.theme==='dark'||value.theme==='light')setTheme(value.theme);applyHostLocale(value.locale);setState(value);setLoadError('');}},error=>{if(!controller.signal.aborted)setLoadError(errorText(error));});
@@ -133,41 +117,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
     const timer=window.setInterval(pulse,20000);pulse();
     return()=>{controller.abort();window.clearInterval(timer);};
   },[request,handoffId]);
-  useEffect(() => {
-    const controller=new AbortController();
-    const refresh=()=>{if(!document.hidden&&state?.hubEnabled===true)void refreshAuth(controller.signal);};
-    refresh();
-    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
-    const timer=window.setInterval(refresh,8000);
-    return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
-  },[refreshAuth,state?.hubEnabled]);
-  useEffect(() => {
-    if(auth.status!=='authorization_pending')return;
-    const controller=new AbortController();
-    let timeout:number|undefined;
-    const wait=async()=>{
-      if(changingAccount.current){schedule();return;}
-      const generation=authRequest.current;
-      try{
-        const next=await request<Auth>('account/wait',{},controller.signal);
-        if(controller.signal.aborted||generation!==authRequest.current)return;
-        setAccountActionError('');
-        if(next.status!=='authorization_pending'){publishAuth(next);return;}
-        publishAuth({...authLive.current,...next});schedule();
-      }catch(cause){
-        if(!controller.signal.aborted&&generation===authRequest.current){
-          setAccountActionError(errorMessage(cause));
-          if (authorizationEnded(cause) || (authLive.current.expiresAt && Date.now() >= authLive.current.expiresAt * (authLive.current.expiresAt < 1e12 ? 1000 : 1))) {
-            publishAuth(signedOut);return;
-          }
-          schedule();
-        }
-      }
-    };
-    const schedule=()=>{timeout=window.setTimeout(()=>void wait(),Math.max(1000,(authLive.current.interval??5)*1000));};
-    schedule();
-    return()=>{controller.abort();window.clearTimeout(timeout);};
-  },[auth.status,request,publishAuth]);
 
   useEffect(()=>{
     if(tab!=='home'||state?.hubEnabled===false)return;
@@ -280,19 +229,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
     writeStored('mh-studio-template-created',{path:next.pathname,instructions});
     return {url:next.href,directory:result.directory};
   };
-  const changeAccount=async(action:'login'|'logout')=>{
-    if(changingAccount.current)return;
-    changingAccount.current=true;setAccountAction(true);setAccountActionError('');
-    const id=++authRequest.current;
-    if(action==='logout'){
-      liveScope.current={generation:liveScope.current.generation+1};setScope(liveScope.current);
-    }
-    try{
-      const next=await request<Auth>('account/'+action);
-      if(id===authRequest.current){publishAuth(next);setAccountStatusError('');}
-    }catch(cause){if(id===authRequest.current){setAccountActionError(errorMessage(cause));if(action==='logout'){changingAccount.current=false;void refreshAuth();}}}
-    finally{changingAccount.current=false;setAccountAction(false);}
-  };
   const openRecent=async(directory:string)=>{
     if(opening)return;
     setOpening(directory);setOpenError('');
@@ -301,7 +237,6 @@ export function StudioHome({request}: {request:HomeRequest}) {
     finally{setOpening('');}
   };
   const enabled=state?.hubEnabled===true;
-  const authUrl=webUrl(auth.verificationUriComplete??auth.verificationUri);
   const showingCommunity=!!state&&enabled&&(tab==='community'||tab==='favorites');
   const showingPublish=!!state&&enabled&&(tab==='publish'||tab==='submissions');
   const activeNav: 'home'|'community'|'publish'|'cloud' =
@@ -435,7 +370,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
           requireAccount={accountClick}
           submissions={
             !authLoaded ? <Loading label={copy('正在检查登录状态…','Checking sign-in status…')}/>
-            : scope.accountId ? <StudioSubmissionsPage key={scope.generation} embedded client={client} copy={copy} openPublish={()=>switchTab('publish')}/>
+            : scope.accountId ? <StudioSubmissionsPage key={scope.generation} client={client} copy={copy} openPublish={()=>switchTab('publish')}/>
             : <section className="home-stack publish-submissions-section">
                 <div className="publish-submissions-head">
                   <div>
@@ -451,19 +386,20 @@ export function StudioHome({request}: {request:HomeRequest}) {
         />
       </CommunityProvider>}
     </main>
-    <Dialog open={enabled && accountOpen && auth.status!=='signed_in'} onOpenChange={open=>{setAccountOpen(open);if(!open)setPendingTemplateImport(undefined);}}>
-      <DialogContent className="home-account">
-        <DialogTitle>{copy('MotionHarness 账户','MotionHarness account')}</DialogTitle>
-        <DialogDescription>{copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。','Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}</DialogDescription>
-        {auth.status==='authorization_pending' ? <>
-          <p role="status">{copy('等待在浏览器确认授权…','Waiting for authorization in the browser…')}</p>
-          {auth.userCode && <p>{copy('设备代码','Device code')}: <code>{auth.userCode}</code></p>}
-          {authUrl && <a href={authUrl} target="_blank" rel="noopener noreferrer">{copy('打开授权页','Open authorization page')} <ArrowUpRight size={13}/></a>}
-          <Button data-telemetry-id="studio.home.cancel-authorization" variant="outline" disabled={accountAction} onClick={()=>void changeAccount('logout')}>{copy('取消授权','Cancel authorization')}</Button>
-        </> : <Button data-telemetry-id="studio.home.start-authorization" disabled={accountAction} onClick={()=>void changeAccount('login')}>{copy('在浏览器中登录 / 注册','Sign in or register in browser')}</Button>}
-        {accountError && <p role="alert">{accountError}</p>}
-      </DialogContent>
-    </Dialog>
+    <DeviceAuthDialog
+      open={enabled && accountOpen && auth.status !== 'signed_in'}
+      onOpenChange={open => { setAccountOpen(open); if (!open) setPendingTemplateImport(undefined); }}
+      contentClassName="home-account"
+      title={copy('MotionHarness 账户', 'MotionHarness account')}
+      description={copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。', 'Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}
+      auth={auth}
+      busy={accountAction}
+      error={accountError}
+      copy={copy}
+      onStart={() => void changeAccount('login')}
+      onCancel={() => void changeAccount('logout')}
+      telemetry={{ start: 'studio.home.start-authorization', cancel: 'studio.home.cancel-authorization' }}
+    />
     {templateImport && <ProjectLaunchDialog mode="create" returnFocusTo={launchOpener.current} close={()=>setTemplateImport(undefined)}
       pickPath={(kind,english)=>request('project/pick-path',{kind,english})}
       launch={launchTemplate} navigate={url=>{if(url)openLocal(url);}}
@@ -476,14 +412,7 @@ export function StudioHome({request}: {request:HomeRequest}) {
 }
 
 function ImportRecoveryDialog({recovery,copy,locale,close}:{recovery:{directory:string;instructions:string;reason?:string};copy:Copy;locale:Locale;close():void}) {
-  const [copied,setCopied] = useState<'idle'|'copied'|'failed'>('idle');
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(reset.current), []);
-  const copyInstructions = async () => {
-    clearTimeout(reset.current);
-    try { await navigator.clipboard.writeText(recovery.instructions); setCopied('copied'); reset.current = setTimeout(() => setCopied('idle'), 2000); }
-    catch { setCopied('failed'); }
-  };
+  const { status: copied, copyText } = useCopyWithFeedback(2000);
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
     <CornerFrame asChild tone="neutral" surface><DialogContent className="home-import-recovery" closeLabel={copy('关闭','Close')}>
       <DialogHeading icon={<FolderCheck size={20}/>} title={copy('工程已创建','Project created')}
@@ -492,7 +421,7 @@ function ImportRecoveryDialog({recovery,copy,locale,close}:{recovery:{directory:
       <Textarea data-telemetry-id="studio.home.template.recovery-instructions" readOnly rows={6} aria-label={copy('交给 Agent 的指令','Agent instructions')} value={recovery.instructions} onFocus={event=>event.target.select()}/>
       {copied==='failed' && <p role="alert">{copy('复制失败，请选择上方文字复制','Copy failed. Select and copy the text above.')}</p>}
       <div className="home-dialog-actions">
-        <Button data-telemetry-id="studio.home.template.copy-recovery" onClick={()=>void copyInstructions()}>
+        <Button data-telemetry-id="studio.home.template.copy-recovery" onClick={()=>void copyText(recovery.instructions)}>
           {copied==='copied'?<Check size={14} aria-hidden="true"/>:<CopyIcon size={14} aria-hidden="true"/>}
           <span aria-live="polite">{copied==='copied'?copy('已复制','Copied'):copy('复制已建工程的 Agent 指令','Copy Agent instructions for this project')}</span>
         </Button>
@@ -501,7 +430,7 @@ function ImportRecoveryDialog({recovery,copy,locale,close}:{recovery:{directory:
   </Dialog>;
 }
 
-export function mountStudioHome() {
+function mountStudioHome() {
   initializeBrowserI18n();
   const root = document.getElementById('root');
   const endpoint = document.querySelector<HTMLMetaElement>('meta[name="mh-home-api"]')?.content;

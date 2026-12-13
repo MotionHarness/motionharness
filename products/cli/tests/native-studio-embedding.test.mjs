@@ -1,10 +1,8 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, sessionApi } from './native-harness.mjs';
 import { selectGlobal } from './native-verification-ui.mjs';
 
 test('embedded React viewers register with the real host and survive shared-session remounts', { timeout: 120000 }, async t => {
@@ -23,21 +21,17 @@ export default defineComposition({id:'http-embedding',component:Poster,width:320
   });
   const js = result.outputFiles.find(file => file.path.endsWith('.js')).text;
   const css = result.outputFiles.find(file => file.path.endsWith('.css')).text;
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1940, height: 760 } });
-  page.setDefaultTimeout(15000);
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const { page, errors } = await openBrowserPage(t, { viewport: { width: 1940, height: 760 }, timeout: 15000, formatError: error => error.message });
   await page.route('**/embedding-proof.js', route => route.fulfill({ contentType: 'text/javascript', body: js }));
   await page.route('**/embedding-proof.css', route => route.fulfill({ contentType: 'text/css', body: css }));
   await page.route(url => url.href === project.url + '/embedded-proof', route => route.fulfill({
     contentType: 'text/html', body: `<!doctype html><html><head><script type="importmap">${JSON.stringify(importMap)}</script><link rel="stylesheet" href="/embedding-proof.css"></head><body style="margin:0"><div id="root"></div><script type="module" src="/embedding-proof.js"></script></body></html>`,
   }));
-  const sessions = async () => (await (await fetch(project.url + project.api + '/studio/sessions')).json()).sessions;
+  const api = sessionApi(project);
+  const sessions = async () => (await api.get('/studio/sessions')).sessions;
   const seek = async (clientId, time) => {
-    const response = await fetch(project.url + project.api + '/studio/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId, operation: { type: 'playback', operation: { type: 'seek', time } } }) });
-    assert.equal(response.status, 200, await response.clone().text());
+    const { status, body } = await api.control({ type: 'playback', operation: { type: 'seek', time } }, { clientId });
+    assert.equal(status, 200, JSON.stringify(body));
   };
   await page.goto(project.url + '/embedded-proof');
   await page.waitForFunction(() => window.httpStudioProof?.read().first?.preview.displayed && window.httpStudioProof.read().second?.preview.displayed);
@@ -60,11 +54,11 @@ export default defineComposition({id:'http-embedding',component:Poster,width:320
   await seek(remountedId, 1.5);
   assert.equal(await page.evaluate(() => window.httpStudioProof.read().first.playback.time), 1.5);
   assert.equal(await page.evaluate(() => window.httpStudioProof.read().second.playback.time), 1);
-  const state = await (await fetch(project.url + project.api + '/state')).json();
+  const state = await api.state();
   await selectGlobal(page, page.locator('[data-http-view="first"]'));
   const field = page.locator('[data-http-view="first"]').getByTestId(`field-${state.document.rootInstanceId}-caption`).locator('input,textarea').first();
   await field.fill('Shared saved edit'); await field.press('Enter');
-  await fixture.until(async () => { const value = await (await fetch(project.url + project.api + '/state')).json(); return value.document.instances[value.document.rootInstanceId].values.caption === 'Shared saved edit'; }, 'edit saved by real host');
+  await fixture.until(async () => { const value = await api.state(); return value.document.instances[value.document.rootInstanceId].values.caption === 'Shared saved edit'; }, 'edit saved by real host');
   await page.locator('[data-http-view="second"]').frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"]').getByText('Shared saved edit').waitFor();
   assert.deepEqual(errors, []);
 });

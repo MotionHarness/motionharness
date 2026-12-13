@@ -302,69 +302,56 @@ function applyInstantScroll(top: number): void {
   }
 }
 
-export function useSpaNavigation(scope: string) {
-  const [state, setState] = useState<{href: string; meta: NavEntryMeta}>(() => ({
-    href: currentHref(),
-    meta: ensureNavEntry(scope),
-  }));
-  const metaRef = useRef(state.meta);
-  metaRef.current = state.meta;
+function cancelRaf(ref: {current: number | undefined}) {
+  if (ref.current !== undefined && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(ref.current);
+    ref.current = undefined;
+  }
+}
 
+function useScrollPersistence(keyRef: {current: string}, initialKey: string, onPopState?: () => void) {
   const pendingRestoreRef = useRef<{key: string; y: number} | null>(null);
   const initializedRef = useRef(false);
   if (!initializedRef.current) {
     initializedRef.current = true;
-    const saved = readNavSnapshot(state.meta.key);
-    if (saved && saved.scrollY > 0) {
-      pendingRestoreRef.current = {key: state.meta.key, y: saved.scrollY};
-    }
+    const saved = readNavSnapshot(initialKey);
+    if (saved && saved.scrollY > 0) pendingRestoreRef.current = {key: initialKey, y: saved.scrollY};
   }
-
   const userInteractedRef = useRef(false);
   const restoreRafRef = useRef<number | undefined>(undefined);
   const scrollRafRef = useRef<number | undefined>(undefined);
 
-  const cancelScrollRaf = useCallback(() => {
-    if (scrollRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(scrollRafRef.current);
-      scrollRafRef.current = undefined;
-    }
-  }, []);
-
+  const cancelScrollRaf = useCallback(() => cancelRaf(scrollRafRef), []);
   const cancelPendingRestore = useCallback(() => {
     pendingRestoreRef.current = null;
     userInteractedRef.current = true;
-    if (restoreRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(restoreRafRef.current);
-      restoreRafRef.current = undefined;
-    }
+    cancelRaf(restoreRafRef);
   }, []);
-
   const persistCurrentScroll = useCallback(() => {
-    const activeKey = metaRef.current.key;
-    if (pendingRestoreRef.current && pendingRestoreRef.current.key === activeKey) return;
+    const activeKey = keyRef.current;
+    if (pendingRestoreRef.current?.key === activeKey) return;
     writeNavSnapshot(activeKey, {scrollY: readWindowScrollY()});
-  }, []);
-
-  const notifyViewReady = useCallback(() => {
+  }, [keyRef]);
+  const restoreNow = useCallback(() => {
     const pending = pendingRestoreRef.current;
-    if (!pending || pending.key !== metaRef.current.key) return;
+    if (!pending || pending.key !== keyRef.current) return;
     pendingRestoreRef.current = null;
     userInteractedRef.current = false;
     applyInstantScroll(pending.y);
     if (typeof requestAnimationFrame === 'function') {
-      if (restoreRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(restoreRafRef.current);
-      }
-      const targetKey = pending.key;
-      const targetY = pending.y;
+      cancelRaf(restoreRafRef);
+      const {key: targetKey, y: targetY} = pending;
       restoreRafRef.current = requestAnimationFrame(() => {
         restoreRafRef.current = undefined;
-        if (metaRef.current.key === targetKey && !userInteractedRef.current && Math.abs(readWindowScrollY() - targetY) > 2) {
+        if (keyRef.current === targetKey && !userInteractedRef.current && Math.abs(readWindowScrollY() - targetY) > 2) {
           applyInstantScroll(targetY);
         }
       });
     }
+  }, [keyRef]);
+  const queueRestore = useCallback((key: string, y: number) => {
+    userInteractedRef.current = false;
+    pendingRestoreRef.current = {key, y};
   }, []);
 
   useEffect(() => {
@@ -375,10 +362,8 @@ export function useSpaNavigation(scope: string) {
       history.scrollRestoration = 'manual';
     } catch {
     }
-
     const onScroll = () => {
-      if (pendingRestoreRef.current && pendingRestoreRef.current.key === metaRef.current.key) return;
-      if (scrollRafRef.current !== undefined) return;
+      if (pendingRestoreRef.current?.key === keyRef.current || scrollRafRef.current !== undefined) return;
       if (typeof requestAnimationFrame === 'function') {
         scrollRafRef.current = requestAnimationFrame(() => {
           scrollRafRef.current = undefined;
@@ -388,51 +373,29 @@ export function useSpaNavigation(scope: string) {
         persistCurrentScroll();
       }
     };
-    const onUserScrollIntent = () => {
+    const onUserIntent = () => {
       if (pendingRestoreRef.current || restoreRafRef.current !== undefined) cancelPendingRestore();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key) && (pendingRestoreRef.current || restoreRafRef.current !== undefined)) {
-        cancelPendingRestore();
-      }
+      if (SCROLL_KEYS.has(event.key)) onUserIntent();
     };
-    const onPageHide = () => {
-      persistCurrentScroll();
-    };
-    const onPopState = () => {
-      cancelScrollRaf();
-      const nextMeta = ensureNavEntry(scope);
-      const nextHref = currentHref();
-      const saved = readNavSnapshot(nextMeta.key);
-      userInteractedRef.current = false;
-      pendingRestoreRef.current = {key: nextMeta.key, y: saved?.scrollY ?? 0};
-      metaRef.current = nextMeta;
-      setState({href: nextHref, meta: nextMeta});
-    };
-
     window.addEventListener('scroll', onScroll, {passive: true});
-    window.addEventListener('wheel', onUserScrollIntent, {passive: true});
-    window.addEventListener('touchmove', onUserScrollIntent, {passive: true});
-    window.addEventListener('pointerdown', onUserScrollIntent, {passive: true});
+    window.addEventListener('wheel', onUserIntent, {passive: true});
+    window.addEventListener('touchmove', onUserIntent, {passive: true});
+    window.addEventListener('pointerdown', onUserIntent, {passive: true});
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('popstate', onPopState);
+    window.addEventListener('pagehide', persistCurrentScroll);
+    if (onPopState) window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', onUserScrollIntent);
-      window.removeEventListener('touchmove', onUserScrollIntent);
-      window.removeEventListener('pointerdown', onUserScrollIntent);
+      window.removeEventListener('wheel', onUserIntent);
+      window.removeEventListener('touchmove', onUserIntent);
+      window.removeEventListener('pointerdown', onUserIntent);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('popstate', onPopState);
-      if (scrollRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = undefined;
-      }
-      if (restoreRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(restoreRafRef.current);
-        restoreRafRef.current = undefined;
-      }
+      window.removeEventListener('pagehide', persistCurrentScroll);
+      if (onPopState) window.removeEventListener('popstate', onPopState);
+      cancelRaf(scrollRafRef);
+      cancelRaf(restoreRafRef);
       if (previousRestoration !== undefined) {
         try {
           history.scrollRestoration = previousRestoration;
@@ -440,19 +403,43 @@ export function useSpaNavigation(scope: string) {
         }
       }
     };
-  }, [scope, persistCurrentScroll, cancelPendingRestore, cancelScrollRaf]);
+  }, [keyRef, onPopState, persistCurrentScroll, cancelPendingRestore]);
+
+  return {cancelScrollRaf, cancelPendingRestore, persistCurrentScroll, restoreNow, queueRestore};
+}
+
+export function useSpaNavigation(scope: string) {
+  const [state, setState] = useState<{href: string; meta: NavEntryMeta}>(() => ({
+    href: currentHref(),
+    meta: ensureNavEntry(scope),
+  }));
+  const metaRef = useRef(state.meta);
+  metaRef.current = state.meta;
+  const keyRef = useRef(state.meta.key);
+  keyRef.current = state.meta.key;
+  const onPopStateRef = useRef<() => void>(() => {});
+  const onPopState = useCallback(() => onPopStateRef.current(), []);
+  const persistence = useScrollPersistence(keyRef, state.meta.key, onPopState);
+  onPopStateRef.current = () => {
+    persistence.cancelScrollRaf();
+    const nextMeta = ensureNavEntry(scope);
+    const saved = readNavSnapshot(nextMeta.key);
+    persistence.queueRestore(nextMeta.key, saved?.scrollY ?? 0);
+    metaRef.current = nextMeta;
+    keyRef.current = nextMeta.key;
+    setState({href: currentHref(), meta: nextMeta});
+  };
 
   const push = useCallback((target: string) => {
     if (typeof location === 'undefined' || typeof history === 'undefined') return;
-    cancelScrollRaf();
+    persistence.cancelScrollRaf();
     const resolved = new URL(target, location.href);
     const nextHref = resolved.pathname + resolved.search + resolved.hash;
     const active = metaRef.current;
-    const sameUrl = nextHref === currentHref();
 
-    if (sameUrl) {
+    if (nextHref === currentHref()) {
       const saved = readNavSnapshot(active.key);
-      cancelPendingRestore();
+      persistence.cancelPendingRestore();
       if (saved?.pagination?.cursor) {
         const freshMeta: NavEntryMeta = {key: randomUuid(), index: active.index, scope};
         try {
@@ -460,6 +447,7 @@ export function useSpaNavigation(scope: string) {
         } catch {
         }
         metaRef.current = freshMeta;
+        keyRef.current = freshMeta.key;
         setState({href: nextHref, meta: freshMeta});
       } else {
         writeNavSnapshot(active.key, {scrollY: 0, pagination: null});
@@ -468,25 +456,26 @@ export function useSpaNavigation(scope: string) {
       return;
     }
 
-    persistCurrentScroll();
-    cancelPendingRestore();
+    persistence.persistCurrentScroll();
+    persistence.cancelPendingRestore();
     const nextMeta: NavEntryMeta = {key: randomUuid(), index: active.index + 1, scope};
     history.pushState(withNavEntryState(null, nextMeta), '', nextHref);
     metaRef.current = nextMeta;
+    keyRef.current = nextMeta.key;
     setState({href: nextHref, meta: nextMeta});
     applyInstantScroll(0);
-  }, [scope, persistCurrentScroll, cancelPendingRestore, cancelScrollRaf]);
+  }, [scope, persistence.cancelScrollRaf, persistence.cancelPendingRestore, persistence.persistCurrentScroll]);
 
   const goBack = useCallback(() => {
-    cancelScrollRaf();
-    persistCurrentScroll();
+    persistence.cancelScrollRaf();
+    persistence.persistCurrentScroll();
     if (typeof history !== 'undefined') history.back();
-  }, [persistCurrentScroll, cancelScrollRaf]);
+  }, [persistence.cancelScrollRaf, persistence.persistCurrentScroll]);
 
   const prepareCrossPageExit = useCallback((targetPath: string) => {
-    persistCurrentScroll();
+    persistence.persistCurrentScroll();
     markCrossPageHandoff(targetPath, metaRef.current.key);
-  }, [persistCurrentScroll]);
+  }, [persistence.persistCurrentScroll]);
 
   const paginationStore = useMemo<CommunityPaginationStore>(() => ({
     read(querySignature) {
@@ -505,116 +494,26 @@ export function useSpaNavigation(scope: string) {
     canGoBack: state.meta.index > 0,
     push,
     goBack,
-    notifyViewReady,
+    notifyViewReady: persistence.restoreNow,
     prepareCrossPageExit,
     paginationStore,
   };
 }
 
 export function useMpaListScrollRestore(scope: string, ready: boolean) {
-  const entryRef = useRef<NavEntryMeta | null>(null);
-  if (!entryRef.current) entryRef.current = ensureNavEntry(scope);
-  const pendingYRef = useRef<number | null>(null);
-  const initializedRef = useRef(false);
-  if (!initializedRef.current) {
-    initializedRef.current = true;
-    const saved = readNavSnapshot(entryRef.current.key);
-    if (saved && saved.scrollY > 0) pendingYRef.current = saved.scrollY;
-  }
-  const userInteractedRef = useRef(false);
-  const restoreRafRef = useRef<number | undefined>(undefined);
-  const scrollRafRef = useRef<number | undefined>(undefined);
-
-  const persistCurrentScroll = useCallback(() => {
-    if (!entryRef.current || pendingYRef.current !== null) return;
-    writeNavSnapshot(entryRef.current.key, {scrollY: readWindowScrollY()});
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof history === 'undefined') return;
-    let previousRestoration: ScrollRestoration | undefined;
-    try {
-      previousRestoration = history.scrollRestoration;
-      history.scrollRestoration = 'manual';
-    } catch {
-    }
-    const cancel = () => {
-      pendingYRef.current = null;
-      userInteractedRef.current = true;
-      if (restoreRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(restoreRafRef.current);
-        restoreRafRef.current = undefined;
-      }
-    };
-    const onScroll = () => {
-      if (pendingYRef.current !== null) return;
-      if (scrollRafRef.current !== undefined) return;
-      if (typeof requestAnimationFrame === 'function') {
-        scrollRafRef.current = requestAnimationFrame(() => {
-          scrollRafRef.current = undefined;
-          persistCurrentScroll();
-        });
-      } else {
-        persistCurrentScroll();
-      }
-    };
-    const onUserIntent = () => {
-      if (pendingYRef.current !== null || restoreRafRef.current !== undefined) cancel();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key) && (pendingYRef.current !== null || restoreRafRef.current !== undefined)) cancel();
-    };
-    const onPageHide = () => persistCurrentScroll();
-
-    window.addEventListener('scroll', onScroll, {passive: true});
-    window.addEventListener('wheel', onUserIntent, {passive: true});
-    window.addEventListener('touchmove', onUserIntent, {passive: true});
-    window.addEventListener('pointerdown', onUserIntent, {passive: true});
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pagehide', onPageHide);
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', onUserIntent);
-      window.removeEventListener('touchmove', onUserIntent);
-      window.removeEventListener('pointerdown', onUserIntent);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pagehide', onPageHide);
-      if (scrollRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(scrollRafRef.current);
-      }
-      if (restoreRafRef.current !== undefined && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(restoreRafRef.current);
-      }
-      if (previousRestoration !== undefined) {
-        try {
-          history.scrollRestoration = previousRestoration;
-        } catch {
-        }
-      }
-    };
-  }, [persistCurrentScroll]);
+  const keyRef = useRef<string>('');
+  if (!keyRef.current) keyRef.current = ensureNavEntry(scope).key;
+  const persistence = useScrollPersistence(keyRef, keyRef.current);
 
   useLayoutEffect(() => {
-    if (!ready || pendingYRef.current === null) return;
-    const targetY = pendingYRef.current;
-    pendingYRef.current = null;
-    userInteractedRef.current = false;
-    applyInstantScroll(targetY);
-    if (typeof requestAnimationFrame === 'function') {
-      restoreRafRef.current = requestAnimationFrame(() => {
-        restoreRafRef.current = undefined;
-        if (!userInteractedRef.current && Math.abs(readWindowScrollY() - targetY) > 2) {
-          applyInstantScroll(targetY);
-        }
-      });
-    }
-  }, [ready]);
+    if (ready) persistence.restoreNow();
+  }, [ready, persistence.restoreNow]);
 
   const prepareExit = useCallback((targetPath: string) => {
-    if (!entryRef.current) return;
-    persistCurrentScroll();
-    markCrossPageHandoff(targetPath, entryRef.current.key);
-  }, [persistCurrentScroll]);
+    if (!keyRef.current) return;
+    persistence.persistCurrentScroll();
+    markCrossPageHandoff(targetPath, keyRef.current);
+  }, [persistence.persistCurrentScroll]);
 
   return {prepareExit};
 }

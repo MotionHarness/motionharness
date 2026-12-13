@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
 import {StudioI18nProvider} from '../src/lib/i18n.js';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { parseExportPerformance, exportReportIssues, type ExportPerformanceReport } from '@motionharness/core/export-performance';
 import { ExportPerformancePanel, chartFrames } from '../src/components/performance/ExportPerformancePanel.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import type { StudioRequest } from '../src/studio/transport.js';
-afterEach(cleanup);
 const report:ExportPerformanceReport={format:'MH_EXPORT_PERFORMANCE_V1',id:'test',createdAt:'2026-10-03',status:'completed',context:{project:'Fixture',sourceHash:'s',documentHash:'d',assetsHash:'a',lockfileHash:'l'},environment:{cli:'0.0.15',cliBuild:'abc',os:'macos',architecture:'arm',machine:'m',browser:'c',sdk:'s'},request:{format:'mp4',width:320,height:180,fps:10,start:0,duration:.2,quality:'high'},expectedFrames:2,totalMs:1000,stages:{firstCaptureMs:100},frames:[{index:0,time:0,totalMs:20,encodedAtMs:30},{index:1,time:.1,totalMs:25,encodedAtMs:50}]};
 it('rejects duplicate, negative and inconsistent frame data',()=>{
  expect(parseExportPerformance(report)).toEqual(report);

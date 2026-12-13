@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PNG } from 'pngjs';
-import { nativeFixture } from './native-harness.mjs';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
+import { nativeFixture, openBrowserPage, readPng } from './native-harness.mjs';
 import { seekTime } from './native-verification-ui.mjs';
 
 const source = `import {defineComponent,defineComposition,Canvas} from '@motionharness/sdk';
@@ -37,16 +34,13 @@ test('higher-resolution export resolves subpixel DOM, SVG, Canvas, WebGL and per
   const render = async (name, width, height) => {
     const path = join(f.root, name);
     await f.run('render', path, '--json', JSON.stringify({ width, height, start: 0 }), '--project', project.directory);
-    return PNG.sync.read(await readFile(path));
+    return readPng(path);
   };
   const low = await render('logical.png', 960, 540);
   const high = await render('physical.png', 3840, 2160);
   assert.deepEqual([high.width, high.height], [3840, 2160]);
   const assertLayers = (png, scale) => {
-    const pixel = (x, y) => {
-      const offset = (Math.floor(y * scale) * png.width + Math.floor(x * scale)) * 4;
-      return [...png.data.subarray(offset, offset + 4)];
-    };
+    const pixel = (x, y) => png.pixel(Math.floor(x * scale), Math.floor(y * scale));
     assert.deepEqual(pixel(320, 60), [255, 0, 0, 255], 'Negative z-index remains above the composition backdrop');
     assert.deepEqual(pixel(350, 90), [0, 255, 0, 255], 'Normal layers remain above negative z-index layers');
     assert.deepEqual(pixel(600, 60), [0, 0, 255, 255], 'Media queries use the logical viewport');
@@ -54,14 +48,11 @@ test('higher-resolution export resolves subpixel DOM, SVG, Canvas, WebGL and per
   };
   assertLayers(low, 1);
   assertLayers(high, 4);
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
-  await page.goto(project.url + '/?lang=en');
+  const { page } = await openBrowserPage(t, { viewport: { width: 1600, height: 1100 }, url: project.url + '/?lang=en' });
   const composition = page.frameLocator('iframe[data-mh-composition-viewport]');
   await composition.locator('[data-mh-preview-buffer="visible"]').waitFor();
   await seekTime(page, project, 0);
-  const preview = PNG.sync.read(await page.locator('iframe[data-mh-composition-viewport]').screenshot());
+  const preview = await readPng(await page.locator('iframe[data-mh-composition-viewport]').screenshot());
   assertLayers(preview, preview.width / 960);
   for (const viewport of [{width:1200,height:900}, {width:1900,height:1200}]) {
     await page.setViewportSize(viewport);
@@ -107,11 +98,7 @@ test('Studio and export wait for the same async media frame across seeks and pac
   ].map(async ([name, path]) => [name, await readFile(path)])));
   files['src/assets/picture.png'] = testImage();
   const project = await f.project('media', source, files);
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 });
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto(project.url + '/?lang=en');
+  const { page, errors } = await openBrowserPage(t, { viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1, formatError: error => error.message, url: project.url + '/?lang=en' });
   await page.getByRole('heading', { name: 'MotionHarness Studio', exact: true }).waitFor();
   const frames = [];
   for (const time of [.8, .2, .8]) {
@@ -135,10 +122,9 @@ test('Studio and export wait for the same async media frame across seeks and pac
     assert(displayed.media.every(item => item.time === time));
     const path = join(f.root, `seek-${frames.length}.png`);
     await f.run('render', path, '--json', JSON.stringify({ start: time, width: 1600, height: 900 }), '--project', project.directory);
-    const png = PNG.sync.read(await readFile(path));
+    const png = await readPng(path);
     for (const item of displayed.media) {
-      const offset = (Math.floor(item.y * 2) * png.width + Math.floor(item.x * 2)) * 4;
-      const actual = [...png.data.subarray(offset, offset + 4)];
+      const actual = png.pixel(Math.floor(item.x * 2), Math.floor(item.y * 2));
       assert(actual.every((value, channel) => Math.abs(value - item.pixel[channel]) <= 3), `Frame ${time}: ${actual} != ${item.pixel}`);
     }
     frames.push(png);
@@ -150,6 +136,6 @@ test('Studio and export wait for the same async media frame across seeks and pac
   await f.run('unpack', packed, reopened); await f.run('open', reopened);
   const path = join(f.root, 'reopened.png');
   await f.run('render', path, '--json', '{"start":0.8,"width":1600,"height":900}', '--project', reopened);
-  assert(frames[0].data.equals(PNG.sync.read(await readFile(path)).data), 'Pack/reopen must preserve frame pixels');
+  assert(frames[0].data.equals((await readPng(path)).data), 'Pack/reopen must preserve frame pixels');
   assert.deepEqual(errors, []);
 });

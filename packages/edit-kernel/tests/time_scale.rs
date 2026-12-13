@@ -1,12 +1,9 @@
+mod common;
 use serde_json::{json, Value};
 use mh_edit_kernel::{animation, commands, document, selection};
 
 fn fixture() -> (Value, Value, String) {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../products/cli/tests/fixtures/domain-contract.json"
-    ))
-    .unwrap();
-    let mut schema = vectors["schema"].clone();
+    let mut schema = common::schema();
     schema["settings"]["duration"] = json!(8);
     schema["components"]["child"]["parameters"]["x"]["defaultAnimation"] = json!({"keyframes":[
         {"time":0,"value":0,"easing":"ease-in"},{"time":2.7,"value":30,"easing":"linear"},{"time":5.4,"value":100,"easing":"ease-out"}]});

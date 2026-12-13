@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { PNG } from 'pngjs';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture, execute } from './native-harness.mjs';
+import { nativeBinary, nativeFixture, execute, openBrowserPage, readPng } from './native-harness.mjs';
+import { createMockNpmRegistry, packCliPackages } from '../release/test-helpers.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = nativeBinary;
 const candidate = process.env.MH_UPDATE_CANDIDATE_BINARY;
 const source = `import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Scene=defineComponent({id:'update-scene',parameters:{color:field.color({label:'Color',default:'#41b58a'})},component:({color})=><div style={{width:'100%',height:'100%',background:color}}>MotionHarness update</div>});
@@ -26,62 +20,43 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
   const newVersion = (await execute(candidate, ['--version'], f.env)).trim().slice(3);
   assert.notEqual(newVersion, oldVersion);
   const prefix = join(f.root, 'npm-prefix'), upstream = f.env.npm_config_registry;
-  const packages = new Map();
-  const registry = createServer(async (req, res) => {
-    try {
-      const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
-      for (const [name, versions] of packages) {
-        const archive = versions.find(item => path === '/' + item.filename);
-        if (archive) { res.setHeader('Content-Length', archive.size); createReadStream(archive.path).pipe(res); return; }
-        if (path === '/' + name) {
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ name, 'dist-tags': { latest: newVersion }, versions: Object.fromEntries(versions.map(item => [item.manifest.version,
-            { ...item.manifest, dist: { tarball: `http://127.0.0.1:${registry.address().port}/${item.filename}`, integrity: item.integrity } }])) })); return;
-        }
-      }
-      const response = await fetch(upstream + req.url.replace(/^\//, ''));
-      res.writeHead(response.status, { 'Content-Type': response.headers.get('content-type') ?? 'application/octet-stream' });
-      res.end(Buffer.from(await response.arrayBuffer()));
-    } catch (error) { res.writeHead(500).end(String(error)); }
-  });
-  registry.listen(0, '127.0.0.1'); await once(registry, 'listening');
-  t.after(() => new Promise(resolve => { registry.closeAllConnections(); registry.close(resolve); }));
-  const registryUrl = `http://127.0.0.1:${registry.address().port}/`;
+  const { url: registryUrl, packages } = await createMockNpmRegistry(t, { latestTag: newVersion, fallbackRegistry: upstream });
   Object.assign(f.env, { npm_config_registry: registryUrl, NPM_CONFIG_REGISTRY: registryUrl, npm_config_prefix: prefix, NPM_CONFIG_PREFIX: prefix,
     npm_config_cache: join(f.root, 'npm-cache'), NPM_CONFIG_CACHE: join(f.root, 'npm-cache'), CI: 'true', MH_EXPORT_WORKERS: '1',
     MH_NODE_EXEC_PATH: process.execPath, MH_CLI_RUNTIME: fileURLToPath(new URL('../', import.meta.url)),
     MH_BRIDGE_DIR: join(f.root, 'bridge'), MH_SOFTWARE_UPDATE_DIR: join(f.root, 'updates') });
   const entryName = '@motionharness/cli', platformName = '@motionharness/cli-darwin-arm64';
-  for (const [version, native] of [[oldVersion, binary], [newVersion, candidate]]) for (const name of [entryName, platformName]) {
-    const folder = join(f.root, `${name.replaceAll('/', '-')}-${version}`); await mkdir(join(folder, 'bin'), { recursive: true });
-    const manifest = { name, version, type: 'module', ...(name === entryName ? { bin: { mh: 'bin/mh' }, engines: { node: '>=22.15.0' }, optionalDependencies: { [platformName]: version } } : { os: ['darwin'], cpu: ['arm64'] }) };
-    await writeFile(join(folder, 'package.json'), JSON.stringify(manifest));
-    if (name === platformName) await cp(native, join(folder, 'bin/MotionHarness'));
-    else for (const [from, to] of [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs'], ['windows-update.mjs', 'windows-update.mjs']]) await cp(new URL('../release/' + from, import.meta.url), join(folder, 'bin', to));
-    const [packed] = JSON.parse(await execute('npm', ['pack', '--ignore-scripts', '--json', folder, '--pack-destination', f.root], f.env, f.root));
-    const archive = join(f.root, packed.filename), hash = createHash('sha512');
-    for await (const chunk of createReadStream(archive)) hash.update(chunk);
-    packages.set(name, [...packages.get(name) ?? [], { manifest, path: archive, filename: packed.filename, size: packed.size, integrity: 'sha512-' + hash.digest('base64') }]);
-  }
+  const binaries = { [oldVersion]: binary, [newVersion]: candidate };
+  await packCliPackages({
+    root: f.root,
+    versions: [oldVersion, newVersion],
+    packages,
+    os: 'darwin',
+    cpu: 'arm64',
+    platformName,
+    stream: true,
+    run: (program, args) => execute(program, args, f.env, f.root),
+    writeBinary: (folder, version) => cp(binaries[version], join(folder, 'bin/MotionHarness')),
+  });
   await execute('npm', ['install', '--global', `${entryName}@${oldVersion}`, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund'], f.env, f.root);
   f.env.MH_NPM_PACKAGE_JSON = join(prefix, 'lib/node_modules', entryName, 'package.json');
   const launcher = join(prefix, 'bin/mh');
   const runInstalled = async (...args) => JSON.parse(await execute(launcher, args, f.env));
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
+  const { browser, context, page: firstPage, errors } = await openBrowserPage(null, {
+    viewport: { width: 1440, height: 960 },
+    initScript: () => localStorage.setItem('mh.ui.locale', 'zh-CN'),
+    formatError: error => error.message,
+  });
   const reportBase = process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR
     ? join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR, 'software-update-browser')
     : fileURLToPath(new URL('../../../.tmp/software-update/browser/', import.meta.url));
   const report = join(reportBase, basename(f.root)); await mkdir(report, { recursive: true });
   try {
     const a = await f.project('A', source);
-    const standard = join(f.root, 'B');
-    await f.run('new', standard);
-    const b = { directory: standard, ...await f.run('open', standard) };
+    const b = await f.standardProject('B');
     const packageBefore = await readFile(join(a.directory, 'package.json')), lockBefore = await readFile(join(a.directory, 'pnpm-lock.yaml'));
-    const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
-    await context.addInitScript(() => localStorage.setItem('mh.ui.locale', 'zh-CN'));
-    const pages = await Promise.all([context.newPage(), context.newPage(), context.newPage()]);
-    const projects = [a, a, b], times = [1.25, 2.5, 0.5], errors = [];
+    const pages = [firstPage, ...(await Promise.all([context.newPage(), context.newPage()]))];
+    const projects = [a, a, b], times = [1.25, 2.5, 0.5];
     const reportingClients = new WeakMap();
     const liveClient = async (target, project) => {
       await target.bringToFront();
@@ -93,7 +68,7 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
       }, 'the active tab is ready to receive a control command');
     };
     for (let i = 0; i < pages.length; i++) {
-      pages[i].on('pageerror', error => errors.push(error.message));
+      if (i > 0) pages[i].on('pageerror', error => errors.push(error.message));
       pages[i].on('request', request => {
         if (request.url().endsWith('/studio/report')) reportingClients.set(pages[i], request.postDataJSON().clientId);
       });
@@ -270,7 +245,7 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     await runInstalled('project', 'rename', 'Editable after update', '--project', a.directory);
     const frame = join(report, 'after-update.png'), movie = join(report, 'after-update.mp4'), archive = join(f.root, 'updated.vmg');
     await runInstalled('preview', '--time', '1.25', '--output', frame, '--project', a.directory);
-    assert.deepEqual(PNG.sync.read(await readFile(frame)).data, PNG.sync.read(await readFile(beforeFrame)).data, 'the update preserves actual rendered pixels');
+    assert.deepEqual((await readPng(frame)).data, (await readPng(beforeFrame)).data, 'the update preserves actual rendered pixels');
     await runInstalled('render', movie, '--owner', 'bridge-davinci:update-qa', '--json', '{"duration":0.2}', '--project', a.directory);
     assert.equal((await readFile(movie)).subarray(4, 8).toString(), 'ftyp');
     await runInstalled('pack', archive, '--project', a.directory);
@@ -278,7 +253,7 @@ test('installed Studio updates from Standard and reopens both Standard and Pro v
     assert.equal((await runInstalled('inspect', '--view', 'full', '--project', unpacked)).document.title, 'Editable after update');
     const reopenedFrame = join(report, 'after-package-reopen.png');
     await runInstalled('preview', '--time', '1.25', '--output', reopenedFrame, '--project', unpacked);
-    assert.deepEqual(PNG.sync.read(await readFile(reopenedFrame)).data, PNG.sync.read(await readFile(frame)).data, 'package reopening preserves actual rendered pixels');
+    assert.deepEqual((await readPng(reopenedFrame)).data, (await readPng(frame)).data, 'package reopening preserves actual rendered pixels');
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(report, 'updated-studio.png') });
     await writeFile(join(reportBase, 'latest.json'), JSON.stringify({ directory: report }));

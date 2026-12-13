@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chmod,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {nativeFixture,execute} from './native-harness.mjs';
-import {PNG} from 'pngjs';
+import {nativeFixture,execute,readPngPixel} from './native-harness.mjs';
 import {grayAv1} from './fixtures/gray-av1.mjs';
 
 const ffmpeg=process.env.MH_BUNDLED_FFMPEG;
@@ -19,8 +18,7 @@ test('bundled media tools decode AV1 in software and inspect a saved file withou
   await writeFile(input,grayAv1);f.env.MH_FFMPEG=ffmpeg;f.env.MH_FFPROBE=ffprobe;
   const info=await f.run('preview','--file',input,'--time','0','--output',output);
   assert.equal(info.videoCodec,'av1');assert.equal(info.width,64);assert.equal(info.height,48);
-  const frame=PNG.sync.read(await readFile(output));
-  assert([...frame.data.subarray(0,3)].every(v=>Math.abs(v-128)<=3));
+  assert((await readPngPixel(output,0,0)).slice(0,3).every(v=>Math.abs(v-128)<=3));
 });
 
 test('bundled GPL native MP4 retries hardware failures with libx264/libx265 and preserves even dimensions',{

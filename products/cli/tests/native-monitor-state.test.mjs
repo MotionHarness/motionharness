@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPngPixel} from './native-harness.mjs';
 
 function scene(version){return `export default ({root})=>{
  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;root.append(canvas);
@@ -24,18 +21,22 @@ function composition(version){return `import {useLayoutEffect,useRef} from 'reac
  export default defineComposition({id:'monitor',component:C,width:320,height:180,duration:3,fps:30});`;}
 
 for(const type of ['standard','pro'])test(`${type} shares monitor feedback, releases live GPU scenes before rebuilding and keeps ordinary seeks unobscured`,{timeout:150000},async t=>{
- const f=await nativeFixture(t,'monitor-'+type);let project,opened,entry;
- if(type==='standard'){
-  project=join(f.root,'project');await f.run('new',project);
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:3,fps:30}));
-  entry=join(project,'src/scene.js');await writeFile(entry,scene(1));opened=await f.run('open',project);
- }else{opened=await f.project('project',composition(1));project=opened.directory;entry=join(project,'src/project.tsx');}
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:process.env.MH_MONITOR_HEADED!=='1'});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900},deviceScaleFactor:2,locale:'zh-CN'}),errors=[];
- page.on('pageerror',error=>errors.push(error.message));
- await page.addInitScript(()=>{window.monitorWorkers=[];window.monitorDocument=crypto.randomUUID();addEventListener('message',event=>{if(event.data?.kind==='monitor-worker')window.monitorWorkers.push({...event.data,at:performance.now()});});});
+ const f=await nativeFixture(t,'monitor-'+type);
+ const opened=type==='standard'
+  ? await f.standardProject('project',{config:{width:320,height:180,duration:3,fps:30},scene:scene(1)})
+  : await f.project('project',composition(1));
+ const project=opened.directory,entry=join(project,type==='standard'?'src/scene.js':'src/project.tsx');
+ const {page,errors}=await openBrowserPage(t,{
+  headless:process.env.MH_MONITOR_HEADED!=='1',
+  viewport:{width:1360,height:900},
+  deviceScaleFactor:2,
+  locale:'zh-CN',
+  formatError:error=>error.message,
+  initScript:()=>{window.monitorWorkers=[];window.monitorDocument=crypto.randomUUID();addEventListener('message',event=>{if(event.data?.kind==='monitor-worker')window.monitorWorkers.push({...event.data,at:performance.now()});});},
+  url:opened.url,
+ });
  const ready=()=>page.waitForSelector('main[data-preview-current="true"]');
- await page.goto(opened.url);await ready();
+ await ready();
  const checkpoint=(await f.run('checkpoint','create','Original scene','--project',project)).checkpoint;
  const documentId=await page.evaluate(()=>window.monitorDocument);
  await f.run('studio','seek','1','--project',project);await f.run('studio','seek','2.5','--project',project);
@@ -114,7 +115,7 @@ for(const type of ['standard','pro'])test(`${type} shares monitor feedback, rele
   assert.equal(await page.locator(type==='standard'?'iframe[data-mh-preview]':'iframe[data-mh-composition-viewport]').count(),1);
  }
  const png=join(f.root,'preview.png');await f.run('preview','--time','1.25','--output',png,'--project',project);
- const picture=PNG.sync.read(await readFile(png)),at=(Math.floor(picture.height/2)*picture.width+Math.floor(picture.width/2))*4;
- for(const [i,channel] of [51,77,128,255].entries())assert(Math.abs(picture.data[at+i]-channel)<=2,'restored native preview retains the authored GPU pixels');
+ const center=await readPngPixel(png);
+ for(const [i,channel] of [51,77,128,255].entries())assert(Math.abs(center[i]-channel)<=2,'restored native preview retains the authored GPU pixels');
  assert.deepEqual(errors,[]);
 });

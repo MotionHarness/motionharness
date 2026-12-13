@@ -675,12 +675,8 @@ fn resolve_endpoint(runtime: Option<&str>, default: &str, disabled: bool) -> Opt
         return None;
     }
     let url = url::Url::parse(configured).ok()?;
-    let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"));
-    if url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || !(url.scheme() == "https" || url.scheme() == "http" && local)
+    if url.fragment().is_some()
+        || !crate::platform::is_https_or_http_hosts(&url, &["127.0.0.1", "[::1]"])
     {
         return None;
     }
@@ -754,16 +750,7 @@ mod tests {
     use serde_json::json;
 
     fn isolated_directory() -> tempfile::TempDir {
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/telemetry-controls/rust-owner/unit");
-        fs::create_dir_all(&base).unwrap();
-        let directory = tempfile::tempdir_in(base).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        crate::platform::private_directory(directory.path()).unwrap();
-        directory
+        crate::test_support::private_tmp_dir("telemetry-controls/rust-owner/unit")
     }
 
     fn producer_process(directory: &Path, scenario: &str) {
@@ -991,9 +978,10 @@ mod tests {
     }
     #[test]
     fn project_identity_never_recreates_a_missing_project() {
-        let base=std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/telemetry-controls/rust-owner/unit");fs::create_dir_all(&base).unwrap();
-        let temporary=tempfile::tempdir_in(base).unwrap();let root=temporary.path().join("removed-project");
-        assert!(project_identity(&root).is_err());assert!(!root.exists());
+        let temporary = crate::test_support::tmp_dir("telemetry-controls/rust-owner/unit").unwrap();
+        let root = temporary.path().join("removed-project");
+        assert!(project_identity(&root).is_err());
+        assert!(!root.exists());
     }
     fn contract() -> serde_json::Value {
         serde_json::from_str(include_str!("../../tests/fixtures/telemetry-contract.json")).unwrap()

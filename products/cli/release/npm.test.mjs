@@ -2,22 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { resolveBinary, resolveMediaRoot, platforms, mediaPlatforms } from './npm-launcher.mjs';
 import { packNpmRelease } from './npm-pack.mjs';
 import { sourceLock } from './media/build.mjs';
 import { sha256 } from './dependencies.mjs';
 import { repositoryUrl } from './platform.mjs';
+import { tempDir } from './test-helpers.mjs';
 
 const platformName = platforms['darwin-arm64'];
 async function fixture(t, name = platformName) {
-  const base = fileURLToPath(new URL('../../../.tmp/npm-release-tests/', import.meta.url));
-  await mkdir(base, { recursive: true });
-  const root = await realpath(await mkdtemp(join(base, 'mh-npm-test-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await tempDir(t, 'npm-release-tests', 'mh-npm-test-', { real: true });
   const entry = join(root, 'package.json'), platform = join(root, 'node_modules', name);
   await mkdir(join(root, 'bin'), { recursive: true }); await mkdir(join(platform, 'bin'), { recursive: true });
   await writeFile(entry, JSON.stringify({ name: '@motionharness/cli', version: '1.0.0', type: 'module', optionalDependencies: { [name]: '1.0.0' } }));

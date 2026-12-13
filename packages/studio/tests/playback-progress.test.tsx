@@ -1,15 +1,12 @@
-// @vitest-environment jsdom
 import {useState} from 'react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import {TimeMarkerLane} from '../src/components/timeline/TimeMarkerLane.js';
 import {PlaybackProgress} from '../src/components/timeline/PlaybackProgress.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {applyPlaybackOperation,createPlaybackState,type PlaybackOperation} from '../src/studio/playback.js';
 import {createTimelineState} from '../src/studio/timeline.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
-beforeEach(()=>{vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('PointerEvent',MouseEvent);});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 it('shares play, pause, time entry and keyboard seeking through one clock',()=>{
  function Player(){

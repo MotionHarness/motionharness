@@ -68,10 +68,6 @@ export function MarkerNoteSurface(props: HTMLAttributes<HTMLDivElement> & {ref?:
  return <div {...props} data-slot="marker-note-surface" data-mh-ui-glass="dense"/>;
 }
 
-export function MarkerNoteNumber({number, ...props}: HTMLAttributes<HTMLElement> & {number?: number}) {
- return <b {...props} data-slot="marker-note-number" data-mh-ui-marker-edge="">{markerNumberLabel(number)}</b>;
-}
-
 export function MarkerNoteLeader(props: HTMLAttributes<HTMLElement>) {
  return <i {...props} data-slot="marker-note-leader" aria-hidden="true"/>;
 }

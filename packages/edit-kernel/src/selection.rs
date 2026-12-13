@@ -352,6 +352,43 @@ pub fn list(document: &Value, schema: &Value) -> Result<Value> {
     super::normalize_numbers(&mut result);
     Ok(result)
 }
+fn keyframe_order(document: &Value, schema: &Value, items: &[Value]) -> Result<Vec<usize>> {
+    let owners = commands::owners(document, schema)?;
+    let depth = |id: &str| {
+        let mut count = 0;
+        let mut current = id;
+        while let Some(parent) = owners.get(current) {
+            count += 1;
+            current = parent;
+        }
+        count
+    };
+    let mut order = (0..items.len()).collect::<Vec<_>>();
+    order.sort_by_key(|&index| {
+        let item = &items[index];
+        let id = item["instanceId"].as_str().unwrap();
+        (item["channel"] != "time-remap", depth(id), id)
+    });
+    Ok(order)
+}
+
+fn parse_local_space(request: &Value, items: &[Value]) -> Result<bool> {
+    let local = match request["timeSpace"].as_str().unwrap_or("project") {
+        "project" => false,
+        "local" => true,
+        _ => bail!("timeSpace must be project or local"),
+    };
+    if local
+        && items.iter().any(|item| {
+            item["instanceId"] != items[0]["instanceId"]
+                || (item["channel"] == "time-remap") != (items[0]["channel"] == "time-remap")
+        })
+    {
+        bail!("Local keyframe editing requires one instance and one clock domain");
+    }
+    Ok(local)
+}
+
 fn transform_keys(
     before: &Value,
     candidate: &mut Value,
@@ -362,25 +399,7 @@ fn transform_keys(
     copy: bool,
     occurrences: &mut Vec<Value>,
 ) -> Result<()> {
-    let owners = commands::owners(before, schema)?;
-    let depth = |id: &str| {
-        let mut count = 0;
-        let mut current = id;
-        while let Some(parent) = owners.get(current) {
-            count += 1;
-            current = parent;
-        }
-        count
-    };
-    let mut order = (0..selected.len()).collect::<Vec<_>>();
-    order.sort_by_key(|&index| {
-        let r = &selected[index];
-        (
-            r["channel"] != "time-remap",
-            depth(r["instanceId"].as_str().unwrap()),
-            r["instanceId"].as_str().unwrap(),
-        )
-    });
+    let order = keyframe_order(before, schema, selected)?;
     for (at, &index) in order.iter().enumerate() {
         let reference = &selected[index];
         let target = targets[index];
@@ -538,19 +557,7 @@ fn ensure_paste_track(document: &mut Value, schema: &Value, target: &Value) -> R
 fn paste(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
     let targets = paste_targets(request)?;
     let snapshots = request["keyframes"].as_array().unwrap();
-    let local = match request["timeSpace"].as_str().unwrap_or("project") {
-        "project" => false,
-        "local" => true,
-        _ => bail!("timeSpace must be project or local"),
-    };
-    if local
-        && targets.iter().any(|target| {
-            target["instanceId"] != targets[0]["instanceId"]
-                || (target["channel"] == "time-remap") != (targets[0]["channel"] == "time-remap")
-        })
-    {
-        bail!("Local keyframe editing requires one instance and one clock domain");
-    }
+    let local = parse_local_space(request, &targets)?;
     let offsets = snapshots
         .iter()
         .map(|key| number(&key["offset"]))
@@ -568,25 +575,7 @@ fn paste(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
         }
         anchor = anchor.clamp(lower, upper);
     }
-    let owners = commands::owners(document, schema)?;
-    let depth = |id: &str| {
-        let mut depth = 0;
-        let mut current = id;
-        while let Some(parent) = owners.get(current) {
-            depth += 1;
-            current = parent;
-        }
-        depth
-    };
-    let mut order = (0..targets.len()).collect::<Vec<_>>();
-    order.sort_by_key(|&index| {
-        let target = &targets[index];
-        (
-            target["channel"] != "time-remap",
-            depth(target["instanceId"].as_str().unwrap()),
-            target["instanceId"].as_str().unwrap(),
-        )
-    });
+    let order = keyframe_order(document, schema, &targets)?;
     let mut candidate = document.clone();
     let mut created_tracks = HashSet::new();
     let mut affected = serde_json::Map::new();
@@ -678,19 +667,7 @@ pub(crate) fn edit_with_occurrences(document: &mut Value, schema: &Value, reques
         }
     }
     let before = document.clone();
-    let local = match request["timeSpace"].as_str().unwrap_or("project") {
-        "local" => true,
-        "project" => false,
-        _ => bail!("timeSpace must be project or local"),
-    };
-    if local
-        && selected.iter().any(|r| {
-            r["instanceId"] != selected[0]["instanceId"]
-                || (r["channel"] == "time-remap") != (selected[0]["channel"] == "time-remap")
-        })
-    {
-        bail!("Local keyframe editing requires one instance and one clock domain");
-    }
+    let local = parse_local_space(request, &selected)?;
     match crate::string_field(request, "operation")? {
         "scale" => {
             let anchor = crate::number_field(request, "anchor")?;

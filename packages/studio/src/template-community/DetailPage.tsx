@@ -2,7 +2,6 @@ import {useCallback, useLayoutEffect, useRef, useState, type MouseEvent as React
 import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
 import {Textarea} from '@motionharness/ui/textarea';
 import {useCommunity} from './context.js';
 import {Experience} from './Experience.js';
@@ -11,7 +10,7 @@ import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail
 import {shouldHandleClientNavigation} from './navigation.js';
 import {templateLink} from './routes.js';
 import {fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
-import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
+import {CommunityLink, CommunityLoginDialog, ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
 import {purposeLabel, styleLabel} from './taxonomy.js';
 import {RelatedTemplates} from './RelatedTemplates.js';
 
@@ -102,11 +101,6 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     if (canGoBack && goBack) goBack();
     else navigate?.('/templates/');
   } : undefined;
-  const linkClick = (path: string) => navigate ? (event: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (!shouldHandleClientNavigation(event)) return;
-    event.preventDefault();
-    navigate(path);
-  } : undefined;
 
   return <><a className="hub-text-link hub-back" data-telemetry-id="hub.detail.back" href={href('/templates/')} onClick={onBackClick}><ArrowLeft size={14}/>{backLabel}</a>
     <div className="hub-detail-layout">
@@ -130,8 +124,8 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
         </div>
         <h1 className="hub-detail-title">{template.title}</h1>
         <div className="hub-detail-meta">
-          {template.purpose && <a className="hub-detail-category-link" data-telemetry-id="hub.detail.purpose-link" href={href(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)} onClick={linkClick(`/templates/?purpose=${encodeURIComponent(template.purpose)}`)}>{t(purposeLabel(template.purpose))}</a>}
-          {template.styles?.map(style => <a key={style} className="hub-detail-category-link hub-detail-style-link" data-telemetry-id="hub.detail.style-link" href={href(`/templates/?styles=${encodeURIComponent(style)}`)} onClick={linkClick(`/templates/?styles=${encodeURIComponent(style)}`)}>{t(styleLabel(style))}</a>)}
+          {template.purpose && <CommunityLink className="hub-detail-category-link" data-telemetry-id="hub.detail.purpose-link" to={`/templates/?purpose=${encodeURIComponent(template.purpose)}`}>{t(purposeLabel(template.purpose))}</CommunityLink>}
+          {template.styles?.map(style => <CommunityLink key={style} className="hub-detail-category-link hub-detail-style-link" data-telemetry-id="hub.detail.style-link" to={`/templates/?styles=${encodeURIComponent(style)}`}>{t(styleLabel(style))}</CommunityLink>)}
           {renderMeta?.(template, refresh, loginHook)}
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
@@ -144,7 +138,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           {distinctAttribution && <p className="hub-muted">{t(template.author ? '素材署名' : '署名')}：{distinctAttribution}</p>}
           {template.externalSourceUrl && <p className="hub-muted">{t('外部来源链接')}：<a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></p>}
         </div>}
-        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <a data-telemetry-id="studio.community.detail.view-latest" href={href(templateLink(template.id))} onClick={linkClick(templateLink(template.id))}>{t('查看最新版本')}</a></p>}
+        {template.latestVersionId && template.latestVersionId !== template.versionId && <p className="hub-muted">{t('此模板已有新版本。')} <CommunityLink data-telemetry-id="studio.community.detail.view-latest" to={templateLink(template.id)}>{t('查看最新版本')}</CommunityLink></p>}
         <div className="hub-detail-actions">
           <Button data-telemetry-id="studio.community.detail.copy-style" className="hub-button hub-detail-primary" onClick={() => void copy('style', stylePrompt)}>
             {copied === 'style' ? <Check size={16}/> : <Sparkles size={16}/>}{t(copied === 'style' ? '已复制风格提示词' : '以该风格继续创作')}
@@ -194,13 +188,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
     </div>
     <RelatedTemplates client={client} currentId={template.id} purpose={template.purpose} styles={template.styles}/>
     {renderFooter?.(template, refresh, loginHook)}
-    {renderLogin && <Dialog open={loginOpen} onOpenChange={open => { if (!open) setLoginReturnTo(null); }}>
-      <CornerFrame asChild tone="neutral" surface><DialogContent className="hub-login-dialog" closeLabel={t('关闭')}>
-        <DialogTitle className="sr-only">{t('登录后继续')}</DialogTitle>
-        <DialogDescription className="sr-only">{t('登录你的 MotionHarness 账户以继续操作。')}</DialogDescription>
-        {loginReturnTo && renderLogin(loginReturnTo)}
-      </DialogContent></CornerFrame>
-    </Dialog>}</>;
+    <CommunityLoginDialog open={loginOpen} returnTo={loginReturnTo} onClose={() => setLoginReturnTo(null)}/></>;
 }
 
 export function DetailPage({client, templateId, versionId, account, renderMeta, renderSecondary, renderExtra, renderFooter}: {

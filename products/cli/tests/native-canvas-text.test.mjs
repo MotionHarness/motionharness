@@ -3,10 +3,7 @@ import {test} from 'node:test';
 import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng,sessionApi} from './native-harness.mjs';
 
 const source=`import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{label:field.text({label:'Source label',default:'Original'})},component:()=> <div style={{position:'relative',width:480,height:270,background:'#132238'}}/>});
@@ -17,15 +14,13 @@ test('canvas text can be added and edited in Studio, exported and reopened witho
   f.env.MH_SOFTWARE_UPDATE_DIR=join(f.root,'software-updates');
   const project=await f.project('project',source),run=(...args)=>f.run(...args,'--project',project.directory);
   const inspect=()=>run('inspect','--view','full');
+  const api=sessionApi(project);
   const edit=async(route,input)=>{
     const state=await inspect();
-    const response=await fetch(project.url+project.api+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,origin:'studio',expectedRevision:state.document.revision,expectedBuildId:state.buildId})});
-    assert.equal(response.status,200,await response.clone().text());return response.json();
+    return api.post('/'+route,{...input,origin:'studio',expectedRevision:state.document.revision,expectedBuildId:state.buildId});
   };
-  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable(),env:f.env});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1500,height:1000}});page.setDefaultTimeout(15000);
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
+  const {browser,page,errors}=await openBrowserPage(t,{env:f.env,viewport:{width:1500,height:1000},timeout:15000,formatError:error=>error.message,url:project.url+'/?lang=en'});
+  await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
   await page.locator('[data-telemetry-id="mode.pro"]').click();
   await page.locator('[data-telemetry-id="toolrail.components"]').click();
   await page.locator('[data-telemetry-id="components.text.add"]').click();
@@ -60,8 +55,8 @@ test('canvas text can be added and edited in Studio, exported and reopened witho
   await edit('batch',{operations:[{type:'keyframe/set',instanceId:id,parameter:'opacity',time:.1,value:1},{type:'keyframe/set',instanceId:id,parameter:'opacity',time:.6,value:.5}]});
   const before=join(f.root,'before.png'),visible=join(f.root,'text.png');
   await run('render',before,'--json','{"start":0}');await run('render',visible,'--json','{"start":0.3}');
-  const bright=bytes=>{const {data}=PNG.sync.read(bytes);let count=0;for(let i=0;i<data.length;i+=4)if(data[i]>140&&data[i+1]>140&&data[i+2]>140)count++;return count;};
-  assert.equal(bright(await readFile(before)),0);assert(bright(await readFile(visible))>100);
+  const bright=async file=>{const {data}=await readPng(file);let count=0;for(let i=0;i<data.length;i+=4)if(data[i]>140&&data[i+1]>140&&data[i+2]>140)count++;return count;};
+  assert.equal(await bright(before),0);assert(await bright(visible)>100);
   const movie=join(f.root,'text.mp4');await run('render',movie);
   const mediaPage=await browser.newPage();
   const decoded=await mediaPage.evaluate(async bytes=>{
@@ -88,7 +83,7 @@ test('canvas text can be added and edited in Studio, exported and reopened witho
   const reopened=(await f.run('inspect','--view','full','--project',restored)).document;
   assert.deepEqual(reopened.instances[id],originalText);assert.equal(reopened.version,4);
   const reopenedPng=join(f.root,'reopened.png');await f.run('render',reopenedPng,'--json','{"start":0.3}','--project',restored);
-  assert.deepEqual(PNG.sync.read(await readFile(reopenedPng)).data,PNG.sync.read(await readFile(visible)).data);
+  assert.deepEqual((await readPng(reopenedPng)).data,(await readPng(visible)).data);
   assert.equal(await readFile(join(project.directory,'src/project.tsx'),'utf8'),changed);
   assert.deepEqual(errors,[]);
 });

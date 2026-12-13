@@ -2,15 +2,9 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
-function tone(){
- const rate=48000,bytes=Buffer.alloc(44+rate*2);bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
- bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(rate*2,40);
- for(let i=0;i<rate;i++)bytes.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*1200),44+i*2);return bytes;
-}
 const standard=`export default({root,width,height,pixelRatio})=>{
  const canvas=document.createElement('canvas');canvas.width=Math.ceil(width*pixelRatio);canvas.height=Math.ceil(height*pixelRatio);canvas.style.width=width+'px';canvas.style.height=height+'px';canvas.dataset.probePreview='';root.append(canvas);const ctx=canvas.getContext('2d');
  return {async prepareFrame(time){if(globalThis.__testPreviewDelay)await new Promise(resolve=>setTimeout(resolve,globalThis.__testPreviewDelay));canvas.dataset.time=String(time);ctx.fillStyle='#176280';ctx.fillRect(0,0,canvas.width,canvas.height);},dispose(){canvas.remove();}};
@@ -19,27 +13,19 @@ const pro=`import {Canvas,defineComponent,defineComposition} from '@motionharnes
  const Scene=defineComponent({id:'scene',parameters:{},component(){return <Canvas width={320} height={180} draw={({context,output,time,width,height})=>{const until=performance.now()+(globalThis.__testPreviewDelay||0);while(performance.now()<until){}output.dataset.probePreview='';output.dataset.time=String(time);context.fillStyle='#176280';context.fillRect(0,0,width,height);}}/>;}});
  export default defineComposition({id:'preview-settings',component:Scene,width:320,height:180,duration:1.05,fps:30});`;
 
-async function openStandard(f,name){
- const directory=join(f.root,name);
- await f.run('new',directory);await mkdir(join(directory,'assets'));
- await writeFile(join(directory,'assets/tone.wav'),tone());
- await writeFile(join(directory,'src/scene.js'),standard);
- await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:1.05,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:1.05}]}));
- return {directory,...await f.run('open',directory)};
-}
+const openStandard=(f,name)=>f.standardProject(name,{scene:standard,config:{width:320,height:180,duration:1.05,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:1.05}]},files:{'assets/tone.wav':testTone({seconds:1,amplitude:1200})}});
 
 for(const type of ['standard','pro'])test(`${type} shares preview quality and slow playback without changing authored inputs`,{timeout:180000},async t=>{
  const f=await nativeFixture(t,'preview-settings-'+type);let project,opened;
  if(type==='standard'){
   opened=await openStandard(f,'project');project=opened.directory;
  }else{
-  opened=await f.project('project',pro,{'tone.wav':tone()});project=opened.directory;
+  opened=await f.project('project',pro,{'tone.wav':testTone({seconds:1,amplitude:1200})});project=opened.directory;
   const state=await f.run('inspect','--view','full','--project',project),asset=await f.run('asset','import',join(project,'tone.wav'),'--project',project);
   await f.run('audio','edit','--json',JSON.stringify({operation:'add',ownerId:state.document.rootInstanceId,asset:asset.reference.$asset,duration:1.05}),'--project',project);
  }
  const api=opened.sessionUrl+'/api',before=await(await fetch(api+'/state')).json(),config=await readFile(join(project,'mh.json'),'utf8'),entry=join(project,type==='standard'?'src/scene.js':'src/project.tsx'),source=await readFile(entry,'utf8');
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true,args:['--mute-audio']});
- const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:2,locale:'zh-CN'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const {browser,page,errors}=await openBrowserPage(null,{args:['--mute-audio'],viewport:{width:1440,height:1000},deviceScaleFactor:2,locale:'zh-CN'});
  t.after(async()=>{try{if(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR){await mkdir(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,{recursive:true});await writeFile(join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-settings-state.json'),JSON.stringify(await page.evaluate(()=>({menu:document.querySelector('.studio-preview-settings')?.textContent,settings:localStorage.getItem('mh.studio.preview-settings'),sequential:localStorage.getItem('mh.studio.frame-playback'),preview:document.querySelector('main')?.dataset})),null,2));await page.screenshot({path:join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,type+'-settings-final.png'),timeout:5000});}}finally{await browser.close();}});
  await page.goto(opened.url);const ready=()=>page.waitForSelector('main[data-preview-current="true"]');await ready();
  if(type==='pro'){

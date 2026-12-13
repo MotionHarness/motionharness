@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage } from './native-harness.mjs';
 const source=`import {defineComponent,defineComposition} from '@motionharness/sdk';const Scene=defineComponent({id:'perf',parameters:{},component(){return <div style={{width:320,height:180,background:'#79abdc'}}>Performance</div>;}});export default defineComposition({id:'perf',component:Scene,width:320,height:180,fps:10,duration:10});`;
 test('ordinary exports collect complete frame timings, leave disabled jobs untouched, retain partial cancellation and reopen reports',{timeout:180000},async t=>{
  const f=await nativeFixture(t,'export-performance');f.env.MH_PERF='0';const p=await f.project('project',source);
@@ -52,8 +50,7 @@ test('normal hosts hide diagnostics until the shortcut and record only explicitl
  const f=await nativeFixture(t,'performance-shortcut');f.env.MH_PERF='0';
  const p=await f.project('project',source);
  assert.equal(Boolean((await f.run('inspect','--view','full','--project',p.directory)).export?.locked),false);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable(),env:f.env});t.after(()=>browser.close());
- const page=await browser.newPage();await page.goto(p.url);await page.locator('[data-telemetry-id="toolbar.export"]').waitFor();
+ const {page}=await openBrowserPage(t,{env:f.env,url:p.url});await page.locator('[data-telemetry-id="toolbar.export"]').waitFor();
  assert.equal(await page.locator('[data-telemetry-id="performance.open"]').count(),0);
  await page.locator('[data-telemetry-id="toolbar.export"]').click();
  assert.equal(await page.getByText('性能报告',{exact:true}).count(),0);

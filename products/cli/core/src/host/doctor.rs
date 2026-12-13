@@ -8,17 +8,22 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-pub fn package_root(from: &Path, name: &str) -> Result<PathBuf> {
+fn find_package_root(from: &Path, name: &str) -> Result<Option<PathBuf>> {
     for ancestor in from.ancestors() {
         let candidate = ancestor.join("node_modules").join(name);
         if candidate.join("package.json").is_file() {
             let candidate = platform::canonicalize(&candidate)?;
             if files::json(&candidate.join("package.json"))?["name"] == name {
-                return Ok(candidate);
+                return Ok(Some(candidate));
             }
         }
     }
-    bail!("Missing installed host dependency: {name}")
+    Ok(None)
+}
+
+pub fn package_root(from: &Path, name: &str) -> Result<PathBuf> {
+    find_package_root(from, name)?
+        .with_context(|| format!("Missing installed host dependency: {name}"))
 }
 fn toolchain(root: &Path) -> Result<Value> {
     let manifest = super::build::prebuilt_manifest(root)?;
@@ -36,16 +41,8 @@ fn toolchain(root: &Path) -> Result<Value> {
     }))
 }
 fn resolve_sdk_package(project: &Path) -> Result<PathBuf> {
-    for ancestor in project.ancestors() {
-        let candidate = ancestor.join("node_modules/@motionharness/sdk");
-        if candidate.join("package.json").is_file() {
-            let directory = platform::canonicalize(&candidate)?;
-            if files::json(&directory.join("package.json"))?["name"] == "@motionharness/sdk" {
-                return Ok(directory);
-            }
-        }
-    }
-    bail!("Cannot resolve the project's @motionharness/sdk; run pnpm install --ignore-workspace --ignore-scripts in the project and retry mh doctor --project <directory>")
+    find_package_root(project, "@motionharness/sdk")?
+        .context("Cannot resolve the project's @motionharness/sdk; run pnpm install --ignore-workspace --ignore-scripts in the project and retry mh doctor --project <directory>")
 }
 
 fn project_sdk(project: &Path) -> Result<Value> {

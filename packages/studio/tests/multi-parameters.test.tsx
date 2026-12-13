@@ -1,13 +1,5 @@
-// @vitest-environment jsdom
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import {
   defineComponent,
   defineComposition,
@@ -24,7 +16,6 @@ import {
   resolveParameterDraft,
   type ParameterDraft,
 } from "../src/studio/parameter-draft.js";
-afterEach(cleanup);
 const Child = defineComponent({
   id: "child",
   parameters: {

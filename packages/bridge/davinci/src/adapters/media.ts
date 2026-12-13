@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { createRequire } from 'node:module';
 import { assert } from '../core/errors.js';
 import type { MediaInfo, OutputSpec } from '../core/model.js';
-import { parseJson, run, runBytes } from './process.js';
-import { fileDigest } from '../core/hash.js';
+import { parseJson, run } from './process.js';
 
 const streamSchema = z.object({ codec_type: z.string(), codec_name: z.string().optional(), width: z.number().optional(), height: z.number().optional(), avg_frame_rate: z.string().optional(), r_frame_rate: z.string().optional(), nb_read_frames: z.string().optional() }).passthrough();
 export function parseProbe(raw: unknown): MediaInfo {
@@ -55,28 +54,6 @@ export class MediaAdapter {
     return { ...media, validation: { fullDecode: true as const, constantFrameRate: true as const, alpha: spec.alpha, firstTimestamp: first, lastTimestamp: timestamps.at(-1)!, pixelFormat } };
   }
   async finalCapabilities() { return { frameDecoder: (await run(this.decoder, ['-version'])).stdout.split('\n')[0] }; }
-  async verifyFrames(path: string, references: { frame: number; index: number; filePath: string }[]) {
-    assert(references.length >= 1, 'OUTPUT_PIXEL_UNVERIFIED', '缺少 Resolve 合成画面参考。');
-    const decode = async (input: string, index: number) => {
-      const result = await runBytes(this.decoder, ['-nostdin', '-v', 'error', '-threads', '1', '-i', input, '-vf', `select=eq(n\\,${index}),scale=64:36:flags=area,format=rgb24`, '-frames:v', '1', '-vsync', '0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { timeoutMs: 180000, maxBytes: 1024 * 1024 });
-      assert(result.stdout.length === 64 * 36 * 3 && !result.stderr.trim(), 'OUTPUT_PIXEL_UNVERIFIED', '无法解码所需的实际输出帧。', { diagnostic: result.stderr });
-      return result.stdout;
-    };
-    const samples = [];
-    for (const reference of references) {
-      const hash = await fileDigest(reference.filePath);
-      const [actual, expected] = await Promise.all([decode(path, reference.index), decode(reference.filePath, 0)]);
-      let total = 0, squared = 0;
-      const tiles = new Array<number>(16 * 9).fill(0);
-      for (let i = 0; i < actual.length; i++) { const diff = Math.abs(actual[i]! - expected[i]!); total += diff; squared += diff * diff; const pixel = Math.floor(i / 3), tile = Math.floor((pixel % 64) / 4) + Math.floor(Math.floor(pixel / 64) / 4) * 16; tiles[tile]! += diff; }
-      const mean = total / actual.length, rms = Math.sqrt(squared / actual.length), maxTileMean = Math.max(...tiles) / (4 * 4 * 3);
-      assert(await fileDigest(reference.filePath) === hash, 'VERSION_CONFLICT', '输出核对期间参考图片被修改。');
-      const sample = { frame: reference.frame, outputIndex: reference.index, referenceSha256: hash, meanAbsoluteRgbError: mean, rmsRgbError: rms, maxTileMeanRgbError: maxTileMean };
-      assert(mean <= 6 && rms <= 12 && maxTileMean <= 22, 'OUTPUT_PIXEL_MISMATCH', '实际输出与同帧 Resolve 原始媒体合成画面不同，输出未通过画面核对。', sample);
-      samples.push(sample);
-    }
-    return { method: 'resolve-composite-vs-decoded-rgb-grid', width: 64, height: 36, samples, scope: 'first/middle/last frames; SDR 8-bit H.264; bounded compression tolerance' };
-  }
 }
 
 export function defaultFfprobe() {

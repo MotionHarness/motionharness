@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TelemetryControls } from '../src/studio/TelemetryControls.js';
@@ -11,13 +10,8 @@ import { deferred, enabledPolicy, json, telemetryHost } from './telemetry-fixtur
 
 vi.mock('../src/components/moments/OpeningBall.js', () => ({ OpeningBall: () => <canvas/> }));
 const controllers: StudioTelemetryController[] = [];
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
-});
-afterEach(() => { cleanup(); for (const controller of controllers.splice(0)) controller.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); localStorage.clear(); });
+beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800); });
+afterEach(() => { for (const controller of controllers.splice(0)) controller.dispose(); history.replaceState(null, '', '/'); });
 const create = () => { const controller = createStudioTelemetryController('/api'); controllers.push(controller); return controller; };
 const control = (id: string) => { const element = document.querySelector(`[data-telemetry-id="${id}"]`); if (!(element instanceof HTMLElement)) throw Error(id); return element; };
 async function mount(options: { locale?: 'zh-CN' | 'en'; mode?: 'standard' | 'pro'; tutorial?: boolean; welcome?: () => Promise<void> } = {}) {

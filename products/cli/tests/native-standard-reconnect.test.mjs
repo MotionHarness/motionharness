@@ -1,31 +1,29 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 
 test('Standard reopens lost sessions, protects unsent notes and reconnects after the daemon returns', {timeout:180000}, async t=>{
-  const f=await nativeFixture(t,'standard-reconnect'),project=join(f.root,'project');
-  await f.run('new',project);
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:4,fps:30}));
-  await writeFile(join(project,'src/scene.js'),`export default function({root}){root.style.background='#163044';return {prepareFrame(time){root.textContent=String(time);},dispose(){root.replaceChildren();}};}`);
-  const original=await f.run('open',project);
-  const state=async opened=>{const response=await fetch(opened.url+opened.api+'/state');assert(response.ok);return response.json();};
+  const f=await nativeFixture(t,'standard-reconnect');
+  const original=await f.standardProject('project',{
+    config:{width:320,height:180,duration:4,fps:30},
+    scene:`export default function({root}){root.style.background='#163044';return {prepareFrame(time){root.textContent=String(time);},dispose(){root.replaceChildren();}};}`,
+  });
+  const project=original.directory,state=opened=>sessionApi(opened).state();
   const closeProject=()=>f.until(async()=>{
     try{await f.run('close',project);return true;}
     catch(error){if(/Project is (?:active|busy)/.test(error.message))return false;throw error;}
   },'close after an in-flight heartbeat or screenshot releases its lease');
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:900},locale:'en-US'});
-  await page.addInitScript(()=>{
-    localStorage.setItem('mh.ui.locale','en');window.documentIdentity=crypto.randomUUID();
-    const timeout=window.setTimeout,interval=window.setInterval;
-    window.setTimeout=(callback,delay,...args)=>timeout(callback,[1500,5000,15000].includes(delay)?100:delay,...args);
-    window.setInterval=(callback,delay,...args)=>interval(callback,delay===30000?500:delay,...args);
+  const {page,errors}=await openBrowserPage(t,{
+    viewport:{width:1280,height:900},
+    locale:'en-US',
+    formatError:error=>error.message,
+    initScript:()=>{
+      localStorage.setItem('mh.ui.locale','en');window.documentIdentity=crypto.randomUUID();
+      const timeout=window.setTimeout,interval=window.setInterval;
+      window.setTimeout=(callback,delay,...args)=>timeout(callback,[1500,5000,15000].includes(delay)?100:delay,...args);
+      window.setInterval=(callback,delay,...args)=>interval(callback,delay===30000?500:delay,...args);
+    },
   });
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
   let openRequests=0;page.on('request',request=>{if(request.url().endsWith('/open'))openRequests++;});
   const ready=()=>page.waitForSelector('main[data-preview-current="true"]');
   await page.goto(original.url);await ready();

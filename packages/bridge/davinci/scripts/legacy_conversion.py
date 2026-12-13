@@ -10,15 +10,12 @@ import copy
 import json
 import math
 import os
-import tempfile
-import uuid
 
 import intrinsic_runtime as intrinsic
-from runtime_io import atomic_json, file_digest
+from runtime_io import INTERPRETATION_PROPERTIES, atomic_json, export_otio, file_digest, item_common, node_tools, otio_track_matches, scratch_dir
 
 _MEDIA_PROPERTIES = ("File Path", "FPS", "Frames", "Resolution", "Start", "Audio Ch", "Proxy Media Path",
-                     "Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance", "Clip Name")
-_INTERPRETATION = ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance")
+                     *INTERPRETATION_PROPERTIES, "Clip Name")
 _STATIC_EFFECTS = {"Transform", "Cropping", "Composite", "Lens Correction", "Retime and Scaling", "Video Faders"}
 _EMPTY_EFFECTS = {"Source Transform", "Source Cropping", "Source Looks", "Immersive Transform", "Immersive Output Transform"}
 _VIDEO_DEFAULTS = {"Distortion": 0, "RetimeProcess": 0, "MotionEstimation": 0, "Scaling": 0, "ResizeFilter": 0,
@@ -32,12 +29,6 @@ _LIMITS = ["仅转换完整识别的自有旧生成器、原速、同帧率、�
 def _json(value):
     return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
 
-def _scratch(api):
-    path = os.environ.get("MH_BRIDGE_SCRATCH", "")
-    api["require"](os.path.isabs(path), "INVALID_REQUEST", "缺少桥接原生操作目录。")
-    os.makedirs(path, mode=0o700, exist_ok=True)
-    return os.path.realpath(path)
-
 def _media(media):
     properties = media.GetClipProperty() or {}
     return {"mediaPoolItemId": media.GetUniqueId(), "path": properties.get("File Path", ""),
@@ -45,22 +36,14 @@ def _media(media):
             "metadata": media.GetThirdPartyMetadata() or {}}
 
 def _native(item, kind, track):
-    media = item.GetMediaPoolItem()
-    video = kind == "video"
-    result = {"id": item.GetUniqueId(), "trackType": kind, "track": track, "kind": item.GetType(), "name": item.GetName(),
-              "mediaPoolItemId": media.GetUniqueId() if media else None,
-              "startFrame": item.GetStart(True), "endFrame": item.GetEnd(True), "duration": item.GetDuration(True),
-              "sourceStart": item.GetSourceStartFrame(), "sourceEnd": item.GetSourceEndFrame(),
-              "sourceStartTime": item.GetSourceStartTime(), "sourceEndTime": item.GetSourceEndTime(),
-              "properties": item.GetProperties(), "speed": item.GetSpeed(), "fades": item.GetFades(),
-              "enabled": item.GetClipEnabled(), "markers": item.GetMarkers(),
+    base, media_id, linked = item_common(item)
+    result = {**base, "trackType": kind, "track": track, "mediaPoolItemId": media_id,
+              "startFrame": item.GetStart(True), "endFrame": item.GetEnd(True),
               "flags": sorted(item.GetFlagList() or []), "clipColor": item.GetClipColor(),
-              "fusionCount": item.GetFusionCompCount(), "takes": item.GetTakesCount(),
-              "linked": [other.GetUniqueId() for other in item.GetLinkedItems() or []]}
-    if video and result["kind"] != "transition":
-        graph = item.GetNodeGraph()
+              "takes": item.GetTakesCount(), "linked": linked}
+    if kind == "video" and result["kind"] != "transition":
         group = item.GetColorGroup()
-        result.update(gradeTools=[graph.GetToolsInNode(index) or [] for index in range(1, graph.GetNumNodes() + 1)] if graph else [],
+        result.update(gradeTools=node_tools(item.GetNodeGraph()),
                       colorGroup=group.GetName() if group else None, version=item.GetCurrentVersion(),
                       versions={"local": item.GetVersionNameList(0), "remote": item.GetVersionNameList(1)},
                       outputBlanking=item.GetOutputBlanking(), timelineBlanking=item.GetUseTimelineForOutputBlanking(),
@@ -68,11 +51,7 @@ def _native(item, kind, track):
     return _json(result)
 
 def _otio(resolve, timeline, api):
-    with tempfile.TemporaryDirectory(prefix="legacy-otio-", dir=_scratch(api)) as directory:
-        path = os.path.join(directory, "timeline.otio")
-        api["require"](timeline.Export(path, resolve.EXPORT_OTIO), "CAPABILITY_UNAVAILABLE", "无法读取完整时间线效果，未转换旧片段。")
-        with open(path, encoding="utf-8") as stream:
-            document = json.load(stream)
+    document = export_otio(resolve, timeline, scratch_dir(api["require"]), "legacy-otio-", api["require"], "无法读取完整时间线效果，未转换旧片段。")
     api["require"](str(document.get("OTIO_SCHEMA", "")).startswith("Timeline.")
                    and str(document.get("tracks", {}).get("OTIO_SCHEMA", "")).startswith("Stack."),
                    "CAPABILITY_UNAVAILABLE", "时间线交换结构不完整，未转换旧片段。")
@@ -131,28 +110,9 @@ def _semantic(state):
 
 def _clip(state, native, api):
     rate = api["fps_value"](state["settings"]["timelineFrameRate"])
-    fps = rate["num"] / rate["den"]
-    video_track, found = 0, []
-    for track in state["otio"]["tracks"].get("children", []):
-        if track.get("kind") != "Video":
-            continue
-        video_track += 1
-        if video_track != native["track"]:
-            continue
-        cursor, children = state["startFrame"], track.get("children", [])
-        for index, child in enumerate(children):
-            kind = str(child.get("OTIO_SCHEMA", "")).split(".")[0]
-            duration = (child.get("source_range") or {}).get("duration")
-            frames = duration["value"] / duration["rate"] * fps if duration and duration.get("rate") else None
-            if kind == "Clip" and frames is not None and abs(cursor - native["startFrame"]) < .001 and abs(frames - native["duration"]) < .001:
-                adjacent = any(str(children[neighbor].get("OTIO_SCHEMA", "")).startswith("Transition.")
-                               for neighbor in (index - 1, index + 1) if 0 <= neighbor < len(children))
-                found.append({"value": child, "track": track, "index": index, "adjacentTransition": adjacent})
-            if kind != "Transition":
-                if frames is None or not math.isfinite(frames):
-                    return None
-                cursor += frames
-    return found[0] if len(found) == 1 else None
+    found = otio_track_matches(state["otio"], native["track"], native["startFrame"], native["duration"],
+                               state["startFrame"], rate["num"] / rate["den"], clips_only=True)
+    return found[0] if found and len(found) == 1 else None
 
 def _effects_reasons(clip, source_in=0):
     reasons = []
@@ -311,7 +271,7 @@ def preview(resolve, project, scope, params, api):
     return _plan(resolve, project, scope, params, api)[0]
 
 def _journal_path(params, api):
-    scratch = _scratch(api)
+    scratch = scratch_dir(api["require"])
     path = os.path.realpath(params.get("nativeJournal", ""))
     api["require"](os.path.dirname(path) == scratch and isinstance(params.get("nativeToken"), str) and params["nativeToken"],
                    "INVALID_REQUEST", "原生迁移记录必须位于当前桥接工作目录。")
@@ -434,7 +394,7 @@ def convert(resolve, project, scope, params, api):
             atomic_json(path, record, allow_nan=False)
             old_props = media_index[replacement["oldMediaPoolItemId"]].GetClipProperty()
             def identify():
-                for key in _INTERPRETATION:
+                for key in INTERPRETATION_PROPERTIES:
                     value = old_props.get(key)
                     if value is not None and (media.GetClipProperty() or {}).get(key) != value:
                         require(media.SetClipProperty(key, value) and (media.GetClipProperty() or {}).get(key) == value,

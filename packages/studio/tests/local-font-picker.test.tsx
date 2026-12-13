@@ -1,9 +1,7 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { LocalFontPicker, type LocalFont } from "../src/components/assets/LocalFontPicker.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-afterEach(cleanup);
 const font = (blob: () => Promise<Blob>): LocalFont => ({ fullName: "Example Regular", postscriptName: "Example-Regular", family: "Example", style: "Regular", blob });
 it("requests fonts only on click and imports the selected original rather than a family string", async () => {
   const query = vi.fn(async () => [font(async () => new Blob(["OTTO-original-font"]))]);

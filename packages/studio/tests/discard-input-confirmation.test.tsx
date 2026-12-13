@@ -1,11 +1,8 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it} from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it } from 'vitest';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
 import {createDiscardInputConfirmation,DiscardInputDialog} from '../src/studio/discard-input-confirmation.js';
-
-afterEach(cleanup);
 
 function mount(locale:'zh-CN'|'en'='zh-CN'){
  const confirmation=createDiscardInputConfirmation();

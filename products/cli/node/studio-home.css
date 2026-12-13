@@ -51,8 +51,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .home-top-actions [data-slot="button"] span { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-top-actions .studio-hub-account { position: relative; color: var(--hub-ink); }
 .home-top-actions .studio-hub-trigger--home { gap: 8px; padding-inline: 12px; border-radius: 0; background: rgb(255 255 255 / .03); }
-.home-top-actions .studio-hub-account-avatar { width: 17px; height: 17px; border-radius: 50%; object-fit: cover; }
-.home-top-actions .studio-hub-account-menu[data-slot="dropdown-menu-content"] { width: min(294px, calc(100vw - 16px)); max-height: min(420px, 75dvh, var(--radix-dropdown-menu-content-available-height, 75dvh)); overflow-y: auto; }
 .home-main {
   width: min(var(--home-width), 100%);
   margin-inline: auto;
@@ -127,22 +125,25 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   background: var(--hub-panel);
   border-color: var(--hub-line);
 }
-.home-search-clear {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: grid;
+.home-search-clear, .home-notice-dismiss, .home-path-copy, .cloud-icon-btn {
+  display: inline-grid;
   place-items: center;
+  flex: none;
   width: 24px;
   height: 24px;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--hub-quiet);
   cursor: pointer;
 }
-.home-search-clear:hover { color: var(--hub-ink); background: #ffffff12; }
+.home-search-clear:hover, .home-notice-dismiss:hover, .home-path-copy:hover, .cloud-icon-btn:hover {
+  color: var(--hub-ink);
+  background: #ffffff14;
+}
+.home-search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+.home-path-copy { width: 22px; height: 22px; }
 .home-toolbar-controls {
   display: flex;
   align-items: center;
@@ -214,18 +215,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   font-size: 13px;
   color: var(--hub-ink);
 }
-.home-notice-dismiss {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--hub-quiet);
-  cursor: pointer;
-}
-.home-notice-dismiss:hover { color: var(--hub-ink); background: #ffffff12; }
 .home-project-tile {
   position: relative;
 }
@@ -537,13 +526,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   gap: 10px;
   width: 100%;
 }
-.publish-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
 .home-project-path-bar {
   display: flex;
   align-items: center;
@@ -568,22 +550,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   white-space: nowrap;
   font: 11px/1.4 var(--hub-mono);
   color: var(--hub-quiet);
-}
-.home-path-copy {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--hub-quiet);
-  cursor: pointer;
-}
-.home-path-copy:hover {
-  color: var(--hub-ink);
-  background: #ffffff14;
 }
 .cloud-review-detail {
   width: min(740px, 100%);
@@ -725,23 +691,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   flex: 1;
   min-width: 180px;
 }
-.cloud-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--hub-quiet);
-  cursor: pointer;
-}
-.cloud-icon-btn:hover {
-  color: var(--hub-ink);
-  background: color-mix(in srgb, var(--hub-ink) 8%, transparent);
-}
 .cloud-step-head-row {
   display: flex;
   align-items: flex-start;
@@ -769,54 +718,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
   font-weight: 600;
   margin-bottom: 4px;
 }
-.cloud-review-share {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.cloud-review-share input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--hub-line);
-  border-radius: var(--mh-ui-frame-radius);
-  background: var(--hub-well);
-  color: var(--hub-ink);
-  font: 12px/1.4 var(--hub-mono);
-}
-.cloud-review-empty {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px;
-  border: 1px dashed var(--hub-line);
-  border-radius: var(--mh-ui-frame-radius);
-  color: var(--hub-quiet);
-  font-size: 13px;
-}
-.cloud-review-markers {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.cloud-review-markers li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 9px 12px;
-  border: 1px solid var(--hub-line);
-  border-radius: var(--mh-ui-frame-radius);
-  background: var(--hub-well);
-  font-size: 13px;
-}
-.cloud-review-markers strong {
-  color: var(--hub-accent-hot);
-  font-family: var(--hub-mono);
-  flex: none;
-}
 .home-project-open {
   width: 100%; border: 0; padding: 0; background: transparent; color: inherit;
   font: inherit; text-align: start; cursor: pointer;
@@ -843,11 +744,6 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 }
 .home-project-thumbnail { color: var(--hub-quiet); }
 .home-path { overflow-wrap: anywhere; font: 12px/1.55 var(--hub-mono); }
-.cloud-review-grid { align-items: start; }
-.cloud-review-facts { display: grid; gap: 8px; margin: 0; padding-top: 4px; border-top: 1px solid var(--hub-line); }
-.cloud-review-facts div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--hub-quiet); font-size: 12px; }
-.cloud-review-facts dt { display: flex; align-items: center; gap: 6px; }
-.cloud-review-facts dd { margin: 0; color: var(--hub-ink); font-family: var(--hub-mono); }
 .cloud-review-share { display: flex; align-items: center; gap: 8px; }
 .cloud-review-share input { min-width: 0; flex: 1; height: 34px; padding: 0 10px; border: 1px solid var(--hub-line); border-radius: var(--mh-ui-control-radius); background: var(--hub-well); color: var(--hub-ink); font: 11px/1 var(--hub-mono); }
 .cloud-review-markers { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
@@ -942,4 +838,3 @@ body:has(.mh-home) { margin: 0; background: #121315; }
 .hub-withdraw-confirm p { font-size: 12px; line-height: 1.9; margin: 0 0 14px; color: var(--hub-quiet); }
 .hub-withdraw-confirm .hub-button + .hub-button { margin-left: 10px; }
 .hub-withdrawn { font-size: 12px; line-height: 1.9; margin-top: 20px; color: var(--hub-quiet); }
-.hub-withdrawal { margin-top: 18px; }

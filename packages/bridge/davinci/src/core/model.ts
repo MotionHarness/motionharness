@@ -75,19 +75,16 @@ export type Timeline = {
 export type JobPhase = 'queued' | 'preparing' | 'rendering' | 'validating' | 'applying' | 'completed' | 'failed' | 'cancelled' | 'outcome-unknown';
 export const terminalPhases: JobPhase[] = ['completed', 'failed', 'cancelled', 'outcome-unknown'];
 export type Job = {
-  id: string; operation: 'send' | 'update' | 'restore' | 'sync' | 'insert' | 'adopt' | 'apply' | 'render' | 'export' | 'duplicate' | 'prepare' | 'legacy-convert'; request: Record<string, unknown>; phase: JobPhase;
+  id: string; operation: 'send' | 'update' | 'restore' | 'sync' | 'insert' | 'adopt' | 'apply' | 'render' | 'duplicate' | 'legacy-convert'; request: Record<string, unknown>; phase: JobPhase;
   createdAt: string; updatedAt: string; workerPid?: number; cancelRequested: boolean;
   progress: { completed: number; total: number; stage: string }; results: Record<string, unknown>[];
   error?: ReturnType<typeof import('./errors.js').errorResult>;
   journal?: Record<string, unknown>; resolveJobId?: string;
 };
-export type PreflightReceipt = { id: string; createdAt: string; request: z.infer<typeof preflightSchema>; fingerprint: string; timelineFingerprint: string;
-  playbackPolicy?: Record<string, unknown>; bindings: { bindingId: string; revision: number; sourceId: string; contentVersion: string; artifactId: string; sha256: string; state: BindingState }[] };
 export type Catalog = {
   schemaVersion: 1; revision: number; sources: Record<string, Source>; bindings: Record<string, Binding>;
   artifacts: Record<string, Artifact>; jobs: Record<string, Job>;
   idempotency: Record<string, { hash: string; result: Record<string, unknown>; selectionHash?: string }>;
-  receipts?: Record<string, PreflightReceipt>;
 };
 export const idempotencySchema = z.string().min(1).max(200).refine(key => !['__proto__', 'constructor', 'prototype'].includes(key), '不支持保留的对象属性名。');
 export const bindSchema = z.strictObject({
@@ -100,8 +97,6 @@ export const syncSchema = z.strictObject({
   preserveSourceRange: z.boolean().default(false),
 });
 export const renderSchema = z.strictObject({ sourceId: z.string().min(1), expectedContentVersion: z.string().min(1), outputSpec: outputSpecSchema, purpose: z.enum(['preview', 'final']).default('final'), idempotencyKey: idempotencySchema });
-export const prepareSchema = z.strictObject({ targets: z.array(syncSchema.shape.targets.element.extend({ outputSpec: outputSpecSchema })).min(1).max(100),
-  purpose: z.enum(['preview', 'final']).default('final'), preserveSourceRange: z.boolean().default(false), idempotencyKey: idempotencySchema });
 export const adoptSchema = z.strictObject({
   sourceId: z.string().min(1), filePath: z.string().min(1), outputSpec: outputSpecSchema,
   policy: z.enum(['unverified', 'manual-pinned', 'verify-recorded']), recordedArtifactId: z.string().min(1).optional(), idempotencyKey: idempotencySchema,
@@ -122,16 +117,7 @@ export const duplicateSchema = z.union([
   z.strictObject({ ...duplicateDestination, sourceId: z.string().min(1).optional(), bindingId: z.string().min(1), expectedRevision: z.number().int().positive(),
     timelineId: z.string().min(1), itemId: z.string().min(1), expectedTimelineFingerprint: z.string().min(1), expectedMediaFingerprint: z.string().min(1) }),
 ]);
-export const exportOutputSchema = z.strictObject({ filePath: z.string().min(1), width: z.number().int().positive().max(8192), height: z.number().int().positive().max(8192), fps: fpsSchema,
-  format: z.literal('mp4').default('mp4'), codec: z.literal('H264').default('H264'), quality: z.enum(['High', 'Best']).default('Best'), color: z.literal('sdr-rec709').default('sdr-rec709'), mediaPolicy: z.literal('originals').default('originals') });
-export const preflightSchema = z.strictObject({ scope: scopeSchema, timelineId: z.string().min(1), range: z.strictObject({ startFrame: z.number().int().nonnegative().safe(), endFrame: z.number().int().positive().safe() }), output: exportOutputSchema,
-  manualPolicy: z.enum(['latest-only', 'allow-pinned']).default('latest-only') });
-export const exportSchema = z.strictObject({ receiptId: z.string().min(1), idempotencyKey: idempotencySchema });
 export const reconcileSchema = z.strictObject({ taskId: z.string().min(1), action: z.enum(['check', 'resume', 'keep-original']).default('check') });
-export const previewSchema = z.union([
-  z.strictObject({ sourceId: z.string().min(1), timeSeconds: z.number().nonnegative(), expectedContentVersion: z.string().min(1) }),
-  z.strictObject({ scope: scopeSchema, timelineId: z.string().min(1), frame: z.number().int().nonnegative().safe(), expectedTimelineFingerprint: z.string().min(1) }),
-]);
 
 export const bridgeExportSchema = z.strictObject({
   format: z.enum(['mp4', 'mov']).optional(), codec: z.enum(['h264', 'prores-4444', 'prores-4444-xq']).optional(),

@@ -3,7 +3,6 @@ import {createPortal} from 'react-dom';
 import {Button} from '@motionharness/ui/button';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {StudioDiagnosticNotice} from '../workspace/DiagnosticNotice.js';
-import {PreviewLoading} from '../moments/PreviewLoading.js';
 import {OpeningBall} from '../moments/OpeningBall.js';
 import {AssetCenterNavigation} from '../assets/AssetCenterNavigation.js';
 import type {MonitorProblem,MonitorState} from '../../studio/monitor-state.js';
@@ -132,7 +131,7 @@ export function MonitorStatus({state,retry,busy=false,presentedGeneration,pictur
    {compactFailure?text(previousPictureTitle(state.problem.kind)):null}
   </span>
   {!hideBall&&surface&&createPortal(<OpeningBall phase={state.phase} notice={notice} firstFrame={presentedGeneration!==undefined}/>,surface)}
-  {state.phase==='loading'&&<PreviewLoading/>}
+  {state.phase==='loading'&&<div className="studio-preview-loading" data-studio-canvas-overlay=""/>}
   {state.phase==='empty'?<div className="studio-monitor-empty" data-monitor-state="empty" role="status">{text('暂无预览')}</div>
   :state.phase==='normal'&&!showUpdated?<span hidden data-monitor-state="normal"/>
   :<div ref={notice} className="studio-monitor-feedback" data-monitor-state={state.phase}

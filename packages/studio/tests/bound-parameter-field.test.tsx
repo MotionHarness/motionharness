@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, expect, it, vi} from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {defineComponent, defineComposition, discoverComposition, field} from '@motionharness/sdk';
 import {BoundParameterField} from '../src/components/parameters/BoundParameterField.js';
 import {NumericEditor} from '../src/components/parameters/NumericEditor.js';
@@ -10,7 +9,6 @@ function parameter(kind:'number'|'text'='number', extra={}) {
  const component=defineComponent({id:'field',parameters:{value:kind==='number'?field.number({label:'Value',default:7,...extra}):field.text({label:'Value',default:'initial'})},component:()=>null});
  return discoverComposition(defineComposition({id:'field',component,width:10,height:10,fps:30,duration:3})).components.field.parameters.value;
 }
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('observes an explicit editing identity without an inherited provider',async()=>{
  const identity=createEditContext('frame:0'),commit=vi.fn(async()=>{});

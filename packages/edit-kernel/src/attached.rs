@@ -35,16 +35,7 @@ pub fn detach(document: &mut Value, parent: &str, id: &str, field: &str) {
 pub fn remove(document: &mut Value, schema: &Value, id: &str) -> Result<()> {
     let (parent, field) = owner(document, id)?;
     detach(document, &parent, id, field);
-    let mut pending = vec![id.to_owned()];
-    while let Some(id) = pending.pop() {
-        pending.extend(commands::children(document, schema, &id)?);
-        document["instances"].as_object_mut().unwrap().shift_remove(&id);
-    }
-    let retained: std::collections::HashSet<_> = object(&document["instances"])?.keys().cloned().collect();
-    if let Some(order) = document.get_mut("layerOrder").and_then(Value::as_array_mut) {
-        order.retain(|entry| retained.contains(entry.as_str().unwrap()));
-    }
-    Ok(())
+    commands::remove_subtrees(document, schema, vec![id.to_owned()])
 }
 
 pub fn duplicate(document: &mut Value, schema: &Value, id: &str) -> Result<()> {

@@ -1,41 +1,220 @@
 use crate::host::{browser, domain, files};
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use axum::{response::Html, routing::get, Router};
 use base64::Engine;
-use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, CaptureScreenshotParams};
+use chromiumoxide::cdp::browser_protocol::page::{
+    CaptureScreenshotFormat, CaptureScreenshotParams, Viewport,
+};
+use mh_frame_runtime::server::bind_browser_listener;
 use serde_json::{json, Value};
 use std::{
-    net::Ipv4Addr,
     path::{Path, PathBuf},
     time::Duration,
 };
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-const PROTOCOL: &str = "mh-template-preview-v1";
+pub(crate) const PROTOCOL: &str = "mh-template-preview-v1";
 const MAX_TIMES: usize = 32;
-const MAX_CANVAS_PIXELS: i64 = 16_777_216;
+pub(crate) const MAX_CANVAS_PIXELS: i64 = 16_777_216;
 const MAX_SHEET_HEIGHT: i64 = 16_384;
 const DEFAULT_FRACTIONS: [f64; 5] = [0.15, 0.35, 0.55, 0.75, 0.90];
 
-fn browser_port_allowed(port: u16) -> bool {
-    port >= 1024
-        && !matches!(
-            port,
-            1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6697 | 10080
-        )
+pub(crate) struct ManifestCanvas<'a> {
+    pub build_id: &'a str,
+    pub project_type: &'a str,
+    pub frame_entry: &'a str,
+    pub width: i64,
+    pub height: i64,
+    pub duration: f64,
+    pub document: Option<&'a Value>,
 }
 
-async fn bind_browser_listener() -> Result<TcpListener> {
-    for _ in 0..128 {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .context("Bind local preview host for Hub runtime")?;
-        if browser_port_allowed(listener.local_addr()?.port()) {
-            return Ok(listener);
+pub(crate) fn parse_manifest_canvas<'a>(
+    manifest: &'a Value,
+    missing_build_id: &'static str,
+    missing_project_type: &'static str,
+) -> Result<ManifestCanvas<'a>> {
+    let build_id = manifest["buildId"].as_str().context(missing_build_id)?;
+    let project_type = manifest["projectType"]
+        .as_str()
+        .context(missing_project_type)?;
+    let frame_entry = manifest["frame"].as_str().unwrap_or("frame.html");
+    ensure!(
+        frame_entry == "frame.html",
+        "Unsupported runtime frame entry {frame_entry:?}"
+    );
+    let settings = &manifest["settings"];
+    let raw_w = domain::number(&settings["width"])?;
+    let raw_h = domain::number(&settings["height"])?;
+    ensure!(
+        raw_w.fract() == 0.0 && raw_h.fract() == 0.0,
+        "Template canvas dimensions must be integers"
+    );
+    let width = raw_w as i64;
+    let height = raw_h as i64;
+    let duration = domain::number(&settings["duration"])?;
+    ensure!(
+        width > 0
+            && height > 0
+            && width <= 8192
+            && height <= 8192
+            && width.saturating_mul(height) <= MAX_CANVAS_PIXELS,
+        "Invalid template canvas dimensions ({width}x{height})"
+    );
+    let document = if project_type == "pro" {
+        ensure!(
+            manifest["document"].is_object(),
+            "Pro template runtime manifest is missing its document"
+        );
+        Some(&manifest["document"])
+    } else {
+        None
+    };
+    Ok(ManifestCanvas {
+        build_id,
+        project_type,
+        frame_entry,
+        width,
+        height,
+        duration,
+        document,
+    })
+}
+
+pub(crate) fn build_frame_identity_and_url(
+    base_url: &url::Url,
+    frame_entry: &str,
+    session_id: &str,
+    version_id: &str,
+    manifest_sha256: &str,
+    build_id: &str,
+) -> Result<(Value, url::Url)> {
+    let identity = json!({
+        "protocol": PROTOCOL,
+        "session": session_id,
+        "versionId": version_id,
+        "manifestSha256": manifest_sha256,
+        "buildId": build_id,
+    });
+    let mut frame_url = base_url.join(frame_entry)?;
+    ensure!(
+        frame_url.origin() == base_url.origin(),
+        "Template frame URL must stay on the runtime origin"
+    );
+    frame_url
+        .query_pairs_mut()
+        .append_pair("protocol", PROTOCOL)
+        .append_pair("session", session_id)
+        .append_pair("versionId", version_id)
+        .append_pair("manifestSha256", manifest_sha256)
+        .append_pair("buildId", build_id);
+    Ok((identity, frame_url))
+}
+
+pub(crate) struct PreviewHost {
+    chrome: browser::Chrome,
+    pub(crate) page: chromiumoxide::Page,
+    shutdown_tx: tokio::sync::oneshot::Sender<()>,
+    server_task: tokio::task::JoinHandle<()>,
+}
+
+impl PreviewHost {
+    pub(crate) async fn start(
+        listener: TcpListener,
+        origin: &str,
+        html: String,
+        width: i64,
+        height: i64,
+        scratch: &Path,
+        cancel: &CancellationToken,
+        open_timeout_error: &'static str,
+    ) -> Result<Self> {
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let app = Router::new().route("/", get(move || async move { Html(html) }));
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = shutdown_rx.await;
+                })
+                .await;
+        });
+        let chrome = match browser::Chrome::launch_export(scratch, cancel, false).await {
+            Ok(chrome) => chrome,
+            Err(error) => {
+                let _ = shutdown_tx.send(());
+                let _ = server_task.await;
+                return Err(error);
+            }
+        };
+        let setup: Result<chromiumoxide::Page> = async {
+            let page = chrome.new_render_window().await?;
+            browser::viewport(&page, width, height).await?;
+            tokio::time::timeout(Duration::from_secs(30), page.goto(origin))
+                .await
+                .context(open_timeout_error)??;
+            browser::evaluate(
+                &page,
+                "globalThis.__mhRuntimeReady".into(),
+                cancel,
+                Duration::from_secs(30),
+            )
+            .await?;
+            Ok(page)
+        }
+        .await;
+        match setup {
+            Ok(page) => Ok(Self {
+                chrome,
+                page,
+                shutdown_tx,
+                server_task,
+            }),
+            Err(error) => {
+                let _ = chrome.close().await;
+                let _ = shutdown_tx.send(());
+                let _ = server_task.await;
+                Err(error)
+            }
         }
     }
-    bail!("Could not allocate a browser-compatible loopback port for Hub preview");
+
+    pub(crate) async fn capture_frame(
+        &self,
+        time_expr: &str,
+        clip: Option<Viewport>,
+        cancel: &CancellationToken,
+    ) -> Result<(String, Vec<u8>)> {
+        browser::evaluate(
+            &self.page,
+            format!("globalThis.__mhCaptureHubFrame({time_expr})"),
+            cancel,
+            Duration::from_secs(30),
+        )
+        .await?;
+        let mut params = CaptureScreenshotParams::builder()
+            .format(CaptureScreenshotFormat::Png)
+            .capture_beyond_viewport(false)
+            .from_surface(true);
+        if let Some(clip) = clip {
+            params = params.clip(clip);
+        }
+        let shot = tokio::time::timeout(Duration::from_secs(30), self.page.execute(params.build()))
+            .await
+            .context("Timed out capturing template frame screenshot")??;
+        let encoded = String::from(shot.result.data);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&encoded)
+            .context("Decode captured frame PNG")?;
+        Ok((encoded, bytes))
+    }
+
+    pub(crate) async fn close(self) {
+        let _ = self.page.close().await;
+        let _ = self.chrome.close().await;
+        let _ = self.shutdown_tx.send(());
+        let _ = self.server_task.await;
+    }
 }
 
 pub(crate) fn default_times(duration: f64) -> Result<Vec<f64>> {
@@ -84,7 +263,7 @@ fn safe_inline_json(value: &Value) -> Result<String> {
     Ok(serde_json::to_string(value)?.replace('<', "\\u003c"))
 }
 
-fn host_html(
+pub(crate) fn host_html(
     frame_url: &str,
     width: i64,
     height: i64,
@@ -193,23 +372,8 @@ where
         (1..=8).contains(&request.columns),
         "--columns must be an integer from 1 to 8"
     );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    runtime.block_on(async {
-        let cancel = CancellationToken::new();
-        let work = run_async(request, fetch_runtime, &cancel);
-        tokio::pin!(work);
-        tokio::select! {
-            biased;
-            signal = crate::platform::termination() => {
-                signal?;
-                cancel.cancel();
-                let _ = work.await;
-                bail!("Hub template preview cancelled");
-            },
-            result = &mut work => result,
-        }
+    crate::platform::run_cancellable("Hub template preview cancelled", |cancel| async move {
+        run_async(request, fetch_runtime, &cancel).await
     })
 }
 
@@ -234,45 +398,12 @@ where
     let manifest_sha256 = runtime_info["manifestSha256"]
         .as_str()
         .context("Hub runtime manifestSha256 missing")?;
-    let build_id = manifest["buildId"]
-        .as_str()
-        .context("Hub runtime manifest.buildId missing")?;
-    let project_type = manifest["projectType"]
-        .as_str()
-        .context("Hub runtime manifest.projectType missing")?;
-    let frame_entry = manifest["frame"].as_str().unwrap_or("frame.html");
-    ensure!(
-        frame_entry == "frame.html",
-        "Unsupported Hub runtime frame entry {frame_entry:?}"
-    );
-    let settings = &manifest["settings"];
-    let raw_w = domain::number(&settings["width"])?;
-    let raw_h = domain::number(&settings["height"])?;
-    ensure!(
-        raw_w.fract() == 0.0 && raw_h.fract() == 0.0,
-        "Template canvas dimensions must be integers"
-    );
-    let width = raw_w as i64;
-    let height = raw_h as i64;
-    let duration = domain::number(&settings["duration"])?;
-    ensure!(
-        width > 0
-            && height > 0
-            && width <= 8192
-            && height <= 8192
-            && width.saturating_mul(height) <= MAX_CANVAS_PIXELS,
-        "Invalid template canvas dimensions ({width}x{height})"
-    );
-
-    let document = if project_type == "pro" {
-        ensure!(
-            manifest["document"].is_object(),
-            "Pro template runtime manifest is missing its document"
-        );
-        Some(&manifest["document"])
-    } else {
-        None
-    };
+    let canvas = parse_manifest_canvas(
+        manifest,
+        "Hub runtime manifest.buildId missing",
+        "Hub runtime manifest.projectType missing",
+    )?;
+    let (width, height, duration) = (canvas.width, canvas.height, canvas.duration);
 
     let times = parse_times(request.raw_times, duration)?;
     let columns = request.columns.min(times.len() as u64).max(1);
@@ -303,27 +434,15 @@ where
     }
 
     let session_id = format!("cli-{port}-{}", std::process::id());
-    let identity = json!({
-        "protocol": PROTOCOL,
-        "session": session_id,
-        "versionId": request.version_id,
-        "manifestSha256": manifest_sha256,
-        "buildId": build_id,
-    });
-    let mut frame_url = base_url.join(frame_entry)?;
-    ensure!(
-        frame_url.origin() == base_url.origin(),
-        "Template frame URL must stay on the runtime origin"
-    );
-    frame_url
-        .query_pairs_mut()
-        .append_pair("protocol", PROTOCOL)
-        .append_pair("session", &session_id)
-        .append_pair("versionId", request.version_id)
-        .append_pair("manifestSha256", manifest_sha256)
-        .append_pair("buildId", build_id);
-
-    let html = host_html(frame_url.as_str(), width, height, &identity, document)?;
+    let (identity, frame_url) = build_frame_identity_and_url(
+        &base_url,
+        canvas.frame_entry,
+        &session_id,
+        request.version_id,
+        manifest_sha256,
+        canvas.build_id,
+    )?;
+    let html = host_html(frame_url.as_str(), width, height, &identity, canvas.document)?;
 
     std::fs::create_dir_all(request.output_dir).with_context(|| {
         format!(
@@ -332,44 +451,24 @@ where
         )
     })?;
     let scratch = tempfile::tempdir()?;
+    let host = PreviewHost::start(
+        listener,
+        &studio_origin,
+        html,
+        width,
+        height,
+        scratch.path(),
+        cancel,
+        "Timed out opening local Hub preview host",
+    )
+    .await?;
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let app = Router::new().route("/", get(move || async move { Html(html) }));
-    let server_task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = shutdown_rx.await;
-            })
-            .await;
-    });
-
-    let chrome = match browser::Chrome::launch_export(scratch.path(), cancel, false).await {
-        Ok(chrome) => chrome,
-        Err(error) => {
-            let _ = shutdown_tx.send(());
-            let _ = server_task.await;
-            return Err(error);
-        }
-    };
     let mut written_files: Vec<PathBuf> = Vec::new();
     let capture_result: Result<Value> = async {
-        let page = chrome.new_render_window().await?;
-        browser::viewport(&page, width, height).await?;
-        tokio::time::timeout(Duration::from_secs(30), page.goto(&studio_origin))
-            .await
-            .context("Timed out opening local Hub preview host")??;
-        browser::evaluate(
-            &page,
-            "globalThis.__mhRuntimeReady".into(),
-            cancel,
-            Duration::from_secs(30),
-        )
-        .await?;
-
         if request.contact_sheet {
             let rows = times.len().div_ceil(columns as usize);
             browser::evaluate(
-                &page,
+                &host.page,
                 format!(
                     "(() => {{ const canvas = document.createElement('canvas'); canvas.width = {columns} * 480; canvas.height = {rows} * (Math.round(480 * {height} / {width}) + 32); const ctx = canvas.getContext('2d'); ctx.fillStyle = '#eee'; ctx.fillRect(0,0,canvas.width,canvas.height); globalThis.__mhContactSheet = canvas; return true; }})()"
                 ),
@@ -382,27 +481,7 @@ where
         let mut frames = Vec::with_capacity(times.len());
         for (index, time) in times.iter().copied().enumerate() {
             ensure!(!cancel.is_cancelled(), "Hub template preview cancelled");
-            browser::evaluate(
-                &page,
-                format!("globalThis.__mhCaptureHubFrame({time})"),
-                cancel,
-                Duration::from_secs(30),
-            )
-            .await?;
-            let shot = tokio::time::timeout(
-                Duration::from_secs(30),
-                page.execute(
-                    CaptureScreenshotParams::builder()
-                        .format(CaptureScreenshotFormat::Png)
-                        .capture_beyond_viewport(false)
-                        .from_surface(true)
-                        .build(),
-                ),
-            )
-            .await
-            .context("Timed out capturing template frame screenshot")??;
-            let encoded = String::from(shot.result.data);
-            let bytes = base64::engine::general_purpose::STANDARD.decode(&encoded)?;
+            let (encoded, bytes) = host.capture_frame(&time.to_string(), None, cancel).await?;
             let file_name = format!("frame-{:02}.png", index + 1);
             let path: PathBuf = request.output_dir.join(&file_name);
             files::atomic_write(&path, &bytes)?;
@@ -411,7 +490,7 @@ where
             if request.contact_sheet {
                 let label = serde_json::to_string(&format!("{} · {time} s", index + 1))?;
                 browser::evaluate(
-                    &page,
+                    &host.page,
                     format!(
                         "(async () => {{ const image = new Image(); image.src = 'data:image/png;base64,{encoded}'; await image.decode(); const canvas = globalThis.__mhContactSheet, ctx = canvas.getContext('2d'), h = Math.round(480 * image.height / image.width), x = ({index} % {columns}) * 480, y = Math.floor({index} / {columns}) * (h + 32); ctx.fillStyle = '#fff'; ctx.fillRect(x,y,480,32); ctx.fillStyle = '#111'; ctx.font = '18px Arial'; ctx.fillText({label},x + 10,y + 23); ctx.drawImage(image,x,y + 32,480,h); return true; }})()"
                     ),
@@ -426,7 +505,7 @@ where
         let mut receipt = json!({
             "templateId": request.template_id,
             "versionId": request.version_id,
-            "projectType": project_type,
+            "projectType": canvas.project_type,
             "width": width,
             "height": height,
             "duration": duration,
@@ -436,7 +515,7 @@ where
         });
         if request.contact_sheet {
             let sheet = browser::evaluate(
-                &page,
+                &host.page,
                 "(() => { const canvas = globalThis.__mhContactSheet; return canvas.toDataURL('image/png').split(',')[1]; })()".into(),
                 cancel,
                 Duration::from_secs(15),
@@ -450,7 +529,6 @@ where
             written_files.push(sheet_path);
             receipt["contactSheet"] = json!(sheet_name);
         }
-        let _ = page.close().await;
         Ok(receipt)
     }
     .await;
@@ -460,9 +538,7 @@ where
             let _ = std::fs::remove_file(path);
         }
     }
-    let _ = chrome.close().await;
-    let _ = shutdown_tx.send(());
-    let _ = server_task.await;
+    host.close().await;
     capture_result
 }
 
@@ -505,6 +581,7 @@ mod tests {
 
     #[test]
     fn browser_port_filter_blocks_unsafe_ports() {
+        use mh_frame_runtime::server::browser_port_allowed;
         assert!(!browser_port_allowed(80));
         assert!(!browser_port_allowed(6000));
         assert!(!browser_port_allowed(10080));

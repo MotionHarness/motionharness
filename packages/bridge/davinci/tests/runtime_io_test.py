@@ -4,21 +4,17 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import temp_root
 from runtime_io import atomic_json, file_digest
 
 
 class RuntimeIoTests(unittest.TestCase):
     def setUp(self):
-        scratch = Path(__file__).resolve().parents[4] / ".tmp/bridge-davinci/runtime-io-tests"
-        scratch.mkdir(parents=True, exist_ok=True)
-        self.directory = tempfile.TemporaryDirectory(dir=scratch)
-        self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
+        self.root = temp_root(self, "runtime-io-tests")
         self.path = self.root / "journal.json"
         self.path.write_text('{"stage":"before"}', encoding="utf-8")
 

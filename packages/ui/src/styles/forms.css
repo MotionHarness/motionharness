@@ -2,10 +2,7 @@
  [data-slot="badge"][data-size="sm"]{padding:2px 6px;border-radius:4px;font-size:10px;line-height:1.5}
  [data-slot="badge"][data-tone="accent"]{color:var(--mh-ui-focus)}
  [data-slot="action-bar"]{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0}
- [data-slot="popover-content"]{max-width:calc(100vw - 24px);padding:12px}
- [data-slot="button-group"][data-variant="segmented"]{gap:2px;padding:3px;border:1px solid var(--mh-ui-control-edge);border-radius:var(--mh-ui-control-radius);background:var(--mh-ui-recess);box-shadow:inset 0 1px 2px var(--mh-ui-recess-shadow)}
- [data-slot="button-group"][data-variant="segmented"]>[data-slot="button"]{border:0;border-radius:3px;background:transparent;box-shadow:none;color:var(--mh-ui-muted)}
- [data-slot="button-group"][data-variant="segmented"]>[data-slot="button"][aria-pressed="true"]{background:var(--mh-ui-segment);color:var(--mh-ui-segment-text);box-shadow:inset 0 1px var(--mh-ui-control-highlight),0 1px 2px var(--mh-ui-control-shadow)}
+ [data-slot="popover-content"]{max-width:calc(100vw - 24px)}
  [data-slot="field-group"]{container:mh-fields/inline-size;min-width:0}
  [data-slot="field-group"][data-variant="inset"]{--mh-ui-inset-fill:light-dark(var(--mh-ui-field),rgb(0 0 0 / .28))}
  [data-slot="field-group"][data-variant="inset"] :is([data-slot="input"],[data-slot="textarea"],[data-slot="select-trigger"],[data-slot="native-select"]){

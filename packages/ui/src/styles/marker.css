@@ -146,7 +146,6 @@
   min-height:46px;padding:10px;overflow:hidden;transition:box-shadow .38s var(--mh-ui-ease);
  }
  [data-mh-ui-marker-note][data-tip-hidden]>[data-slot="marker-note-leader"]{display:none}
- [data-slot="marker-note-number"]{--lit:var(--mark);--lit-ring:1px;position:relative;align-self:center;display:grid;place-items:center;min-width:24px;height:22px;padding:0 4px;border-radius:6px;background:rgb(var(--mh-ui-neutral) / .06);color:color-mix(in oklab,var(--mark) var(--mh-ui-marker-tint),var(--mh-ui-marker-ink));font:650 11px/1 var(--mh-ui-mono)}
  [data-slot="marker-note-leader"]{position:absolute;left:calc(50% - var(--shift,0px));top:100%;width:0;height:var(--leader)}
  [data-slot="marker-note-leader"]::before{content:"";position:absolute;left:-.5px;top:0;bottom:2.5px;width:1px;background:var(--mh-ui-thread)}
  [data-slot="marker-note-leader"]::after{content:"";position:absolute;left:-2.5px;bottom:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 0 8px color-mix(in oklab,var(--mark) 70%,transparent)}

@@ -253,16 +253,7 @@ mod tests {
     use super::*;
 
     fn directory() -> tempfile::TempDir {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/telemetry-controls/rust-owner/unit");
-        fs::create_dir_all(&root).unwrap();
-        let directory = tempfile::tempdir_in(root).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        crate::platform::private_directory(directory.path()).unwrap();
-        directory
+        crate::test_support::private_tmp_dir("telemetry-controls/rust-owner/unit")
     }
 
     #[test]

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {chmod, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {assertAuditedConfiguration, assertWindowsLibraries, sourceLock} from './media/build.mjs';
 import {mediaPackageFilename, mediaPackageVersion, mediaStandaloneFilename, packMediaRelease} from './media/pack.mjs';
 import {inspectTarGzArchive} from './github-release-assets.mjs';
+import {tempDir} from './test-helpers.mjs';
 
 const configuration='configuration: --enable-gpl --disable-nonfree --disable-version3 --disable-autodetect --enable-libwebp --enable-libx264 --enable-libx265 --enable-libdav1d';
 test('native codec audit enforces the audited GPL configuration and rejects nonfree/version3 flags',()=>{
@@ -51,10 +51,7 @@ test('media package version and deterministic packMediaRelease naming stay consi
 });
 
 test('packMediaRelease rejects unaudited media and validates platform arguments', async t => {
-  const base = fileURLToPath(new URL('../../../.tmp/media-pack-tests/', import.meta.url));
-  await mkdir(base, { recursive: true });
-  const root = await mkdtemp(join(base, 'case-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await tempDir(t, 'media-pack-tests');
   await assert.rejects(packMediaRelease({ mediaDir: root, platform: 'linux-x64', output: join(root, 'out') }), /Unsupported media package platform/);
   await assert.rejects(packMediaRelease({ mediaDir: root, platform: 'darwin-arm64', output: join(root, 'out') }));
   assert.equal(typeof inspectTarGzArchive, 'function');

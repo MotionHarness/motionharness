@@ -50,7 +50,7 @@ struct Spec {
 }
 fn is_flag(name: &str) -> bool {
     if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "no-preview-video" | "featured" | "recommended" | "reset" | "revoke") { return true; }
-    matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
+    matches!(name, "browser" | "local-only" | "no-install" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 const SPECS: &[Spec] = &[
     Spec {path:"telemetry status",command:"telemetry",prefix:"status",fields:&[],about:"Read the installation-wide telemetry preference"},
@@ -163,7 +163,7 @@ const SPECS: &[Spec] = &[
         path: "open",
         command: "open",
         prefix: "",
-        fields: &["directory?", "--browser?", "--local-only?", "--capture-probe?"],
+        fields: &["directory?", "--browser?", "--local-only?"],
         about: "Open/reuse a project and return Studio URLs (network access enabled unless --local-only)",
     },
     Spec {
@@ -804,9 +804,6 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
             let mut arg = Arg::new(name).long(name).required(!optional);
             if is_flag(name) {
                 arg = arg.action(ArgAction::SetTrue);
-                if name == "capture-probe" {
-                    arg = arg.hide(true);
-                }
             } else {
                 arg = arg.allow_hyphen_values(true);
             }
@@ -1170,6 +1167,43 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         let project = explicit_project.or_else(|| matches!(spec.prefix, "send"|"bind").then(|| std::path::Path::new(project)));
         return output(&crate::bridge::request(spec.prefix, project, input)?);
     }
+    if matches!(spec.command, "skill" | "doctor" | "update") {
+        match spec.command {
+            "skill" => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+                if let Some(symbol) = matches.get_one::<String>("symbol") {
+                    return output(&crate::skill::symbol(std::path::Path::new(project), symbol, deadline)?);
+                }
+                let reference = matches.get_one::<crate::skill::Reference>("reference").copied();
+                return output(&crate::skill::read(
+                    std::path::Path::new(project),
+                    matches.get_one::<String>("name").map(String::as_str),
+                    reference,
+                    matches.get_one::<String>("section").map(String::as_str), matches.get_flag("list"), deadline,
+                )?);
+            }
+            "doctor" => return crate::host::doctor::run(if parsed.get_one::<String>("project").is_some() || std::path::Path::new(project).join("mh.json").is_file() { Some(std::path::Path::new(project)) } else { None }),
+            "update" => {
+                let json_output = !TEXT_OUTPUT.load(Ordering::Relaxed);
+                return match path.as_str() {
+                    "update channel" => crate::host::updates::channel_command("show", None, None, json_output),
+                    "update channel set" => crate::host::updates::channel_command(
+                        "set",
+                        matches.get_one::<String>("registry").map(String::as_str),
+                        matches.get_one::<String>("tag").map(String::as_str),
+                        json_output,
+                    ),
+                    "update channel reset" => crate::host::updates::channel_command("reset", None, None, json_output),
+                    _ => crate::host::updates::command(
+                        matches.get_flag("check"),
+                        json_output,
+                        matches.get_one::<String>("timeout-seconds").map(String::as_str),
+                    ),
+                };
+            }
+            _ => unreachable!(),
+        }
+    }
     let mut values = Vec::new();
     if !spec.prefix.is_empty() {
         values.push(spec.prefix.to_owned());
@@ -1190,7 +1224,7 @@ pub fn run(raw: &[OsString]) -> Result<()> {
                 }
             } else if name == "reference" {
             } else if let Some(value) = matches.get_one::<String>(name) {
-                if matches!(name, "sdk" | "preset" | "timeout-seconds") || path == "new" && name == "type" || path == "render" && name == "owner" {
+                if matches!(name, "sdk" | "preset") || path == "new" && name == "type" || path == "render" && name == "owner" {
                     values.push(format!("--{name}"));
                 }
                 values.push(value.clone());
@@ -1260,45 +1294,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         }
         values = if path == "keyframe list" || path == "marker list" { vec!["list".into()] } else { vec![] };
         values.push(serde_json::to_string(&options)?);
-    }
-    if matches!(spec.command, "skill" | "doctor" | "update") {
-        match spec.command {
-            "skill" => {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-                if let Some(symbol) = matches.get_one::<String>("symbol") {
-                    return output(&crate::skill::symbol(std::path::Path::new(project), symbol, deadline)?);
-                }
-                let reference = matches.get_one::<crate::skill::Reference>("reference").copied();
-                return output(&crate::skill::read(
-                    std::path::Path::new(project),
-                    matches.get_one::<String>("name").map(String::as_str),
-                    reference,
-                    matches.get_one::<String>("section").map(String::as_str), matches.get_flag("list"), deadline,
-                )?);
-            }
-            "doctor" => return crate::host::doctor::run(if parsed.get_one::<String>("project").is_some() || std::path::Path::new(project).join("mh.json").is_file() { Some(std::path::Path::new(project)) } else { None }),
-            "update" => {
-                let json_output = !TEXT_OUTPUT.load(Ordering::Relaxed);
-                return match path.as_str() {
-                    "update channel" => crate::host::updates::channel_command("show", None, None, json_output),
-                    "update channel set" => crate::host::updates::channel_command(
-                        "set",
-                        matches.get_one::<String>("registry").map(String::as_str),
-                        matches.get_one::<String>("tag").map(String::as_str),
-                        json_output,
-                    ),
-                    "update channel reset" => crate::host::updates::channel_command("reset", None, None, json_output),
-                    _ => {
-                        values.insert(0, "update".into());
-                        if json_output {
-                            values.push("--json".into());
-                        }
-                        crate::host::updates::command(&values)
-                    }
-                };
-            }
-            _ => unreachable!(),
-        }
     }
     let mut args = vec![OsString::from("mh"), OsString::from(spec.command)];
     if matches!(spec.command, "open" | "close") {
@@ -1451,9 +1446,6 @@ pub fn syntax_for(operation: &str) -> String {
                     "--json <JSON> | --file <PATH> | --stdin".into()
                 } else if let Some(name) = field.strip_prefix("--") {
                     if is_flag(name) {
-                        if name == "capture-probe" {
-                            continue;
-                        }
                         field.into()
                     } else {
                         format!("--{name} <value>")

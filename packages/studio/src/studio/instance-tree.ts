@@ -1,6 +1,6 @@
 import type { CompositionSchema, InstanceReference } from "@motionharness/sdk";
 import { compositionInstanceNames, type CompositionDocument } from "@motionharness/core/composition";
-import { animationDocument } from './animation-document.js';
+import { animationDocument } from '@motionharness/core/composition-surface';
 export interface InstanceNode {
   id: string;
   label: string;

@@ -544,17 +544,6 @@ pub fn validate_private_handle(file: &File) -> Result<()> {
     }
 }
 
-pub fn process_alive(pid: u32) -> bool {
-    unsafe {
-        let handle = OpenProcess(0x00100000, 0, pid);
-        if handle.is_null() {
-            return GetLastError() != ERROR_INVALID_PARAMETER;
-        }
-        let handle = Handle(handle);
-        WaitForSingleObject(handle.0, 0) != WAIT_OBJECT_0
-    }
-}
-
 pub fn open_url(url: &str) -> Result<()> {
     unsafe {
         if ShellExecuteW(

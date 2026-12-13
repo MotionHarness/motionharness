@@ -1,9 +1,9 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StandardState } from '@motionharness/core/standard-viewport';
 import type { StandardPlaybackRuntime } from '../src/view/source.js';
 import { StudioViewer } from '../src/view/StudioViewer.js';
+import { installAudioContextStub, installRafClock } from './helpers/raf-clock.js';
 
 const audioMocks = vi.hoisted(() => ({ createStandardAudio: vi.fn() }));
 vi.mock('@motionharness/core/standard-audio', async importOriginal => {
@@ -43,7 +43,7 @@ const state: StandardState = {
   document: { revision: 7, settings, audio: [] },
 };
 
-afterEach(() => { cleanup(); audioMocks.createStandardAudio.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { audioMocks.createStandardAudio.mockClear(); });
 
 it('acknowledges only the latest seek and disposes its scene and resize observer', () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
@@ -93,8 +93,7 @@ it('exposes five real-time playback speeds in StudioViewer, advances at the chos
   vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360);
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  type Create = StandardPlaybackRuntime['createPreview'];
+    type Create = StandardPlaybackRuntime['createPreview'];
   type Preview = ReturnType<Create>;
   const setTarget = vi.fn<Preview['setTarget']>();
   const createPreview = vi.fn<Create>(element => ({ element, setTarget, dispose: vi.fn(async () => {}), invalidate() {} }));
@@ -139,38 +138,11 @@ it('exposes five real-time playback speeds in StudioViewer, advances at the chos
 });
 
 it('reuses decoded Standard audio across speed changes in StudioViewer without refetching', async () => {
-  let now = 0, rafId = 0;
-  const rafs = new Map<number, FrameRequestCallback>();
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { rafs.set(++rafId, fn); return rafId; });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id));
+  const clock = installRafClock();
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(360);
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const startedRates: number[] = [];
-  class StubAudioContext {
-    state: AudioContextState = 'running';
-    currentTime = 0;
-    resume = async () => {};
-    suspend = async () => {};
-    close = async () => { this.state = 'closed'; };
-    createGain = () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} });
-    createBuffer = (_ch: number, length: number, sampleRate: number) => ({
-      length, sampleRate, getChannelData: () => new Float32Array(length),
-    });
-    createBufferSource = () => {
-      const node = {
-        buffer: null as unknown, playbackRate: { value: 1 },
-        onended: null as (() => void) | null,
-        connect() {}, disconnect() {}, stop() {},
-        start() { startedRates.push(node.playbackRate.value); },
-      };
-      return node;
-    };
-    addEventListener() {}
-    removeEventListener() {}
-  }
-  vi.stubGlobal('AudioContext', StubAudioContext);
+  installAudioContextStub({ initialState: 'running', onStart: rate => startedRates.push(rate) });
   const fetchSpy = vi.fn(async () => new Response(new Uint8Array([1])));
   vi.stubGlobal('fetch', fetchSpy);
 
@@ -192,12 +164,7 @@ it('reuses decoded Standard audio across speed changes in StudioViewer without r
     report.presented({ ...target, id: 1, buildId: audioState.buildId, generation: audioState.generation });
   });
   const tick = async (ms: number) => {
-    await act(async () => {
-      now = ms;
-      const work = [...rafs.values()];
-      rafs.clear();
-      work.forEach(fn => fn(now));
-    });
+    await clock.tick(ms);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   };
 

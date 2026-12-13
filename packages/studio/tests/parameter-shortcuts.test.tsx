@@ -1,14 +1,12 @@
-// @vitest-environment jsdom
 import {useRef,useState,type ReactNode} from 'react';
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {NumericEditor} from '../src/components/parameters/NumericEditor.js';
 import {TextEditor} from '../src/components/parameters/TextEditor.js';
 import {ColorEditor} from '../src/components/parameters/ColorEditor.js';
 import {StudioScopeProvider} from '../src/studio/scope.js';
 import {useStudioShortcuts,type StudioShortcuts} from '../src/studio/useStudioShortcuts.js';
 
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function Scoped({children}:{children:ReactNode}){
  const root=useRef<HTMLDivElement>(null);
  return <div ref={root} data-mh-studio=""><StudioScopeProvider root={root}>{children}</StudioScopeProvider></div>;

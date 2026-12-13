@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng} from './native-harness.mjs';
 
 const source=`import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{title:field.text({label:'Title',default:'Before'})},component:({title})=><div data-marker-scene style={{width:'100%',height:'100%',background:'#173044',color:'white'}}>{title}</div>});
@@ -25,7 +21,7 @@ test('AI annotations survive browser creation, explicit completion, undo and pac
  assert.equal(keep.start,undefined);assert.deepEqual(keep.occurrences,[]);assert.equal(keep.context.value,'Before');
  assert.equal(listed.markers.find(marker=>marker.id==='delete').origin,'agent');
  await run('preview','--time','.5','--output',annotated);
- const beforeFrame=PNG.sync.read(await readFile(before)),annotatedFrame=PNG.sync.read(await readFile(annotated));
+ const beforeFrame=await readPng(before),annotatedFrame=await readPng(annotated);
  assert.deepEqual([annotatedFrame.width,annotatedFrame.height],[beforeFrame.width,beforeFrame.height]);
  assert.equal(Buffer.compare(annotatedFrame.data,beforeFrame.data),0,'annotations must not enter authored pixels');
  await run('param','set',instanceId,'title','--value',JSON.stringify('After'));
@@ -49,11 +45,8 @@ test('AI annotations survive browser creation, explicit completion, undo and pac
  await run('marker','edit','--json',JSON.stringify({operation:'remove',ids:['manual']}));
  assert.deepEqual((await run('inspect','--view','full')).editHistory,history,'ordinary deletion must not claim Agent confirmation');
 
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
+ const {browser,page,errors}=await openBrowserPage(null,{viewport:{width:1440,height:1050},formatError:error=>error.message,url:project.url+'/?lang=en'});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(project.url+'/?lang=en');
   await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('[data-testid="composition-stage"]')?.hasAttribute('data-ai-marker-time'));
   const scene=page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-marker-scene]');

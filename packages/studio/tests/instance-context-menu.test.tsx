@@ -1,16 +1,13 @@
-// @vitest-environment jsdom
 import {audioMuteState} from '../src/studio/audio-state.js';
 import {useState} from 'react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument,editCompositionAudio} from '@motionharness/core/composition';
 import type {CompositionOperation} from '@motionharness/core/composition-commands';
 import {InstanceContextMenu,type InstanceMenuTarget} from '../src/components/layers/InstanceContextMenu.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 function fixture(computed=false){
  const Sound=defineAudioComponent({id:'sound-base',asset:{$asset:'a'.repeat(64),kind:'audio',name:'voice.wav'}});
  const Audio=defineComponent({id:'sound',parameters:{...Sound.definition.parameters,silenced:field.boolean({label:'Muted',default:false,animatable:true})},audio:{...Sound.definition.audio!,muted:'silenced'},...(computed?{computed:{muting:{parameter:'silenced',evaluate:()=>true}}}:{}),component:()=>null});

@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { PNG } from 'pngjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, readPng } from './native-harness.mjs';
 
 const failure = promise => promise.then(() => assert.fail('the preview should fail'), error => error.message);
 
 test('Standard failures name source locations and browser animations follow project time', { timeout: 120000 }, async t => {
   const f = await nativeFixture(t, 'standard-feedback');
-  const project = join(f.root, 'project'), args = ['--project', project], scene = join(project, 'src/scene.js');
   f.env.TMPDIR = join(f.root, 'tmp'); await mkdir(f.env.TMPDIR);
-  await f.run('new', project);
-  await writeFile(join(project, 'mh.json'), JSON.stringify({ version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'src/scene.js', width: 64, height: 48, duration: 2, fps: 10 }));
+  const { directory: project } = await f.standardProject('project', { config: { width: 64, height: 48, duration: 2, fps: 10 }, open: false });
+  const args = ['--project', project], scene = join(project, 'src/scene.js');
 
   await writeFile(scene, 'export default function ({ root }) {\n  return {\n    prepareFrame(time) { root.style.opacity = String(Math.min(1, time); },\n    dispose() {},\n  };\n}\n');
   const syntax = await failure(f.run('preview', '--times', '[0]', ...args));
@@ -26,7 +24,7 @@ test('Standard failures name source locations and browser animations follow proj
 
   await writeFile(scene, "export default function ({ root }) {\n  const style = document.createElement('style');\n  style.textContent = '@keyframes slide { from { transform: translateX(0) } to { transform: translateX(48px) } } .box { position: absolute; left: 0; top: 16px; width: 16px; height: 16px; background: #ff0000; animation: slide 2s linear both; }';\n  const box = document.createElement('div');\n  box.className = 'box';\n  root.style.background = '#000000';\n  root.append(style, box);\n  return { prepareFrame() {}, dispose() { root.replaceChildren(); } };\n}\n");
   const receipt = await f.run('preview', '--times', '[1,0,1]', '--output-dir', join(f.root, 'css'), ...args);
-  const images = await Promise.all(receipt.frames.map(async frame => PNG.sync.read(await readFile(join(resolve(receipt.directory), frame.file)))));
+  const images = await Promise.all(receipt.frames.map(frame => readPng(join(resolve(receipt.directory), frame.file))));
   const center = png => {
     const row = Math.floor(24 * png.height / 48);
     let sum = 0, count = 0;

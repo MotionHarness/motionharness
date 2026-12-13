@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[derive(Clone, Serialize)]
@@ -152,18 +152,13 @@ fn private_directory(path: &Path) -> Result<()> {
 }
 
 fn acquire_lock(path: &Path, deadline: Instant) -> Result<File> {
-    use fs2::FileExt;
-    let file = crate::platform::lock_file_in_private_directory(path)
-        .with_context(|| format!("Open runtime lock {}", path.display()))?;
-    loop {
-        crate::check_cancel(deadline)?;
-        match file.try_lock_exclusive() {
-            Ok(()) => return Ok(file),
-            Err(error) if crate::platform::lock_contended(&error) || error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error.into()),
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+    crate::platform::acquire_private_lock(
+        path,
+        deadline,
+        "Timed out waiting for runtime lock",
+        || crate::check_cancel(deadline),
+    )
+    .with_context(|| format!("Open runtime lock {}", path.display()))
 }
 
 fn digest(reader: &mut impl Read, deadline: Instant) -> Result<(u64, String)> {
@@ -473,6 +468,7 @@ mod tests {
     use super::*;
     use flate2::{write::GzEncoder, Compression};
     use serde_json::json;
+    use std::time::Duration;
     #[cfg(unix)]
     use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 

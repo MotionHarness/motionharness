@@ -1,9 +1,7 @@
-// @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { AssetCenter } from "../src/components/assets/AssetCenter.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-afterEach(cleanup);
 it("reports partial multi-file import truthfully and keeps a rejected file out of the successful count", async () => {
   const command = vi.fn(async (_route: string, body: Record<string, unknown>) => {
     if (body.name === "bad.gif") throw new Error("Invalid GIF");

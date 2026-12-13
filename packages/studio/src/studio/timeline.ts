@@ -105,3 +105,8 @@ export function createTimelineController(options: TimelineOptions, onObserverErr
     dispose() { closed = true; observers.clear(); },
   };
 }
+export function timelineAxis(view: TimelineState) {
+  const spacing = timelineTickSpacing(view, 90) * view.pixelsPerSecond;
+  const ticks = timelineTicks(view, 90);
+  return { ticks, spacing, minorSpacing: ticks[0]?.frame === undefined ? spacing / 5 : spacing };
+}

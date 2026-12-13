@@ -3,11 +3,10 @@ import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { nativeFixture, execute } from './native-harness.mjs';
+import { nativeBinary, nativeFixture, execute, readPngPixel, sessionApi } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = nativeBinary;
 
 test('Standard guide commands read the intended reference and recover path and command-name mistakes', { timeout: 60000 }, async t => {
   const f = await nativeFixture(t, 'standard-guidance');
@@ -207,10 +206,10 @@ test('agent guidance recovers SDK lookup, JSX preview and flat export payloads',
   const repaired = await f.run('preview', '--time', '0.2', '--output', join(f.root, 'repaired.png'), '--project', project);
   assert.equal(repaired.currentSource, true);
   assert.notEqual(repaired.buildId, initial.buildId);
-  const pixel = image => Array.from(image.data.subarray((20 * image.width + 20) * 4, (20 * image.width + 20) * 4 + 3));
-  const blue = image => pixel(image).forEach((channel, index) => assert(Math.abs(channel - [0, 0, 255][index]) <= 2));
-  assert.deepEqual(pixel(PNG.sync.read(await readFile(initial.output))), [255, 0, 0]);
-  assert.deepEqual(pixel(PNG.sync.read(await readFile(repaired.output))), [0, 0, 255]);
+  const pixel = async file => (await readPngPixel(file, 20, 20)).slice(0, 3);
+  const blue = async file => (await pixel(file)).forEach((channel, index) => assert(Math.abs(channel - [0, 0, 255][index]) <= 2));
+  assert.deepEqual(await pixel(initial.output), [255, 0, 0]);
+  assert.deepEqual(await pixel(repaired.output), [0, 0, 255]);
 
   const run = (args, input) => new Promise((resolve, reject) => {
     const child = spawn(binary, [...args, '--project', project], { env: f.env, cwd: project, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -228,7 +227,7 @@ test('agent guidance recovers SDK lookup, JSX preview and flat export payloads',
     const output = join(f.root, `${name}.png`);
     const exported = await run(['render', output, ...transport], input);
     assert.equal(exported.saved, true);
-    blue(PNG.sync.read(await readFile(output)));
+    await blue(output);
   }
   const before = await readFile(join(project, 'document.json'));
   await assert.rejects(run(['render', join(f.root, 'wrapped.mp4'), '--json', JSON.stringify({ request: { format: 'mp4', fps: 30 } })]), /without a request wrapper/);
@@ -253,18 +252,12 @@ test('the linked shared Canvas example honors opacity keys, layer visibility, lo
   const source = await readFile(join(dirname(sourcePath), example), 'utf8');
   const project = await f.project('shared-canvas', source);
   const run = (...args) => f.run(...args, '--project', project.directory);
-  const request = async (path, body) => {
-    const response = await fetch(project.url + project.api + '/' + path, body ? {
-      method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body),
-    } : {});
-    assert.equal(response.status, 200, await response.clone().text());
-    return response.json();
-  };
-  const initial = await request('state');
+  const api = sessionApi(project);
+  const initial = await api.state();
   const title = initial.document.instances[initial.document.rootInstanceId].values.title.$instance;
   const mutate = async (path, body) => {
-    const state = await request('state');
-    return request(path, {...body, instanceId: title, expectedRevision: state.document.revision, expectedBuildId: state.buildId});
+    const state = await api.state();
+    return api.post('/' + path, {...body, instanceId: title, expectedRevision: state.document.revision, expectedBuildId: state.buildId});
   };
   const render = async (name, time) => {
     const output = join(f.root, name + '.png');

@@ -100,15 +100,3 @@ def read_entry(item, media_index):
         return {**receipt, 'graphFingerprint': current}
     except (AttributeError, TypeError, KeyError, ValueError, RuntimeError):
         return None
-
-def refresh_media(item, media):
-    """Refresh only our MediaIn reference, never the controller/macro."""
-    comp = item.GetFusionCompByIndex(1)
-    image = comp.FindTool('HotionHarnessMedia')
-    mapping = {key: image.GetInput(key) for key in TIME_INPUTS}
-    loop = image.GetInput('Loop')
-    image.SetInput('MediaID', '')
-    image.SetInput('MediaID', media.GetMediaId())
-    image.SetInput('Loop', loop)
-    for key, value in mapping.items():
-        image.SetInput(key, value)

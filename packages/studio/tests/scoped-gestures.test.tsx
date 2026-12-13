@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
 import { useRef, type ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
@@ -24,21 +23,10 @@ function Scoped({ children }: { children: ReactNode }) {
   return <><textarea aria-label="Chat" /><div ref={root} data-mh-studio=""><StudioScopeProvider root={root}><StudioThemeProvider persist={false}>{children}</StudioThemeProvider></StudioScopeProvider></div></>;
 }
 const pointer = { button: 0, pointerId: 1 };
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
-  const rect = { x: 0, y: 0, left: 0, top: 0, right: 700, bottom: 220, width: 700, height: 220, toJSON: () => ({}) };
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect);
-  vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(rect);
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect] as unknown as DOMRectList);
-  for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) {
+beforeEach(() => { const rect = { x: 0, y: 0, left: 0, top: 0, right: 700, bottom: 220, width: 700, height: 220, toJSON: () => ({}) }; vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect); vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(rect); vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect] as unknown as DOMRectList); for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) {
     Object.defineProperty(prototype, name, { configurable: true, value: vi.fn(() => false) });
-  }
-});
-afterEach(() => {
-  cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
-  for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) delete (prototype as any)[name];
-});
+  } });
+afterEach(() => { for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) delete (prototype as any)[name]; });
 function focusChat() { screen.getByRole('textbox', { name: 'Chat' }).focus(); }
 function pressEscape() { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); }
 

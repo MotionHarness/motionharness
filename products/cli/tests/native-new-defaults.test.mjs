@@ -3,8 +3,7 @@ import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PNG } from 'pngjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, readPng } from './native-harness.mjs';
 
 const defaults = {
   standard: {
@@ -99,7 +98,7 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
     assert.equal(receipt.displayed, true);
     assert.equal(receipt.currentSource, true);
     assert.equal(receipt.currentData, true);
-    const frame = PNG.sync.read(await readFile(path));
+    const frame = await readPng(path);
     assert(frame.width > 0 && frame.height > 0);
     assert(Math.abs(frame.height - frame.width * expected.settings.height / expected.settings.width) <= 1, 'preview preserves the authored aspect ratio');
     return frame;
@@ -120,7 +119,7 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
     const exported = join(f.root, `${name}-export.png`);
     const rendered = await f.run('render', exported, '--json', JSON.stringify({ start: exportTime }), '--project', directory);
     assert.equal(rendered.saved, true);
-    const exportedFrame = PNG.sync.read(await readFile(exported));
+    const exportedFrame = await readPng(exported);
     assert.equal(exportedFrame.width, expected.settings.width);
     assert.equal(exportedFrame.height, expected.settings.height);
     const archive = join(f.root, `${name}.vmg`), reopened = join(f.root, `${name}-reopened`);
@@ -133,7 +132,7 @@ for (const [type, expected] of Object.entries(defaults)) test(`new ${type} prese
     }
     const reexported = join(f.root, `${name}-reopened-export.png`);
     await f.run('render', reexported, '--json', JSON.stringify({ start: exportTime }), '--project', reopened);
-    assertSameFrame(PNG.sync.read(await readFile(reexported)), exportedFrame, `${name} preserves exported PNG pixels`);
+    assertSameFrame(await readPng(reexported), exportedFrame, `${name} preserves exported PNG pixels`);
   };
   await roundTrip('default', [.3, 0, 2.37]);
   if (type === 'pro') {

@@ -1,14 +1,10 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { access, mkdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { PNG } from 'pngjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { execute, nativeFixture } from './native-harness.mjs';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { execute, nativeBinary, nativeFixture, openBrowserPage, readPng } from './native-harness.mjs';
 import { decodeVideo } from './fixtures/decode-render.mjs';
 
 const sdkManifest=JSON.parse(await readFile(new URL('../../sdk/package.json',import.meta.url),'utf8'));
@@ -24,7 +20,7 @@ const Scene=defineComponent({id:'scene',parameters:{background:field.color({labe
 }});export default defineComposition({id:'composition',component:Scene,width:64,height:48,fps:10,duration:4});`;
 
 function assertColor(actual,expected){assert(actual.every((v,i)=>Math.abs(v-expected[i])<=1),`${actual} != ${expected}`);}
-function pixel(png,x,y){x=Math.floor(x*png.width/64);y=Math.floor(y*png.height/48);const offset=(y*png.width+x)*4;return [...png.data.subarray(offset,offset+4)];}
+function pixel(png,x,y){return png.pixel(Math.floor(x*png.width/64),Math.floor(y*png.height/48));}
 async function previewManifest(result){
  assert.equal(result.userMarkers,undefined,'an empty marker snapshot stays out of ordinary receipts');
  for(const key of ['buildId','revision','manifest','studioUrl'])assert.equal(result[key],undefined);
@@ -62,7 +58,7 @@ test('focused public queries discover and scale keys, then capture a consistent 
  const poses=join(f.root,'poses');const manifest=await previewManifest(await f.run('preview','--times','[0.2,1.2,0.2]','--output-dir',poses,...args));
  assert.equal(manifest.complete,true);assert.equal(manifest.frames.length,3);assert.equal(new Set(manifest.frames.map(frame=>frame.buildId+':'+frame.revision)).size,1);
  assert.equal(manifest.manifest,join(poses,'manifest.json'));
- const images=await Promise.all(manifest.frames.map(async frame=>PNG.sync.read(await readFile(frame.output))));
+ const images=await Promise.all(manifest.frames.map(frame=>readPng(frame.output)));
  const deltas=[...images[0].data].map((v,i)=>Math.abs(v-images[2].data[i]));assert(Math.max(...new Set(deltas))<=1,'reverse seek reproduces the frame within browser screenshot rounding');
  for(const image of images)assertColor(pixel(image,1,1),[0,255,0,255]);
  assertColor(pixel(images[0],7,8),[0,0,255,255]);assertColor(pixel(images[1],17,8),[0,0,255,255]);
@@ -74,16 +70,16 @@ test('focused public queries discover and scale keys, then capture a consistent 
  await writeFile(join(project.directory,'src/project.tsx'),changed);
  const immediate=await f.run('preview','--time','.2','--output',join(f.root,'immediate.png'),...args);
  assert.equal(immediate.currentSource,true);assert.notEqual(immediate.buildId,manifest.buildId);
- const immediatePixels=PNG.sync.read(await readFile(immediate.output));
+ const immediatePixels=await readPng(immediate.output);
  assertColor(pixel(immediatePixels,1,1),[255,0,0,255]);assertColor(pixel(immediatePixels,32,24),[255,0,0,255]);
  await mkdir(join(project.directory,'.tmp'),{recursive:true});await writeFile(join(project.directory,'.tmp','scratch.ts'),'deliberately invalid scratch file');
  const grid=await previewManifest(await f.run('preview','--times','[0.2,1.2,0.2]','--contact-sheet','--columns','2',...args));
  assert.equal(grid.complete,true);assert.equal(grid.buildId,immediate.buildId);assert.equal(grid.frames.length,3);
  assert(grid.manifest.startsWith(join(project.directory,'.tmp','previews')));
- const sheet=PNG.sync.read(await readFile(grid.contactSheet.output));assert.equal(sheet.width,960);assert.equal(sheet.height,784);
- assertColor([...sheet.data.subarray(((32+180)*sheet.width+240)*4,((32+180)*sheet.width+240)*4+4)],[255,0,0,255]);
+ const sheet=await readPng(grid.contactSheet.output);assert.equal(sheet.width,960);assert.equal(sheet.height,784);
+ assertColor(sheet.pixel(240,32+180),[255,0,0,255]);
  const another=await previewManifest(await f.run('preview','--times','[0.2]','--contact-sheet',...args));assert.notEqual(another.manifest,grid.manifest);assert.equal(another.buildId,grid.buildId);
- const singleSheet=PNG.sync.read(await readFile(another.contactSheet.output));assert.equal(singleSheet.width,480);assert.equal(singleSheet.height,392);
+ const singleSheet=await readPng(another.contactSheet.output);assert.equal(singleSheet.width,480);assert.equal(singleSheet.height,392);
  const packed=join(f.root,'with-previews.vmg');await f.run('pack',packed,...args);
  const restored=join(f.root,'without-previews');await f.run('unpack',packed,restored);await assert.rejects(access(join(restored,'.tmp')));
  await writeFile(join(project.directory,'src/project.tsx'),'invalid source syntax');
@@ -105,8 +101,7 @@ test('oversized preview offers executable independent batches without losing tim
  const jsonLine=failure.message.split('\n').find(line=>line.startsWith('{"error"'));
  const report=JSON.parse(jsonLine);assert.equal(report.manifest,null);assert.equal(report.retry.split(' && ').length,2);
  await assert.rejects(access(out));
- const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
- const result=await execute('sh',['-c','mh() { "$MH_NATIVE_TEST_BINARY" "$@"; }; '+report.retry],{...f.env,MH_NATIVE_TEST_BINARY:binary});
+ const result=await execute('sh',['-c','mh() { "$MH_NATIVE_TEST_BINARY" "$@"; }; '+report.retry],{...f.env,MH_NATIVE_TEST_BINARY:nativeBinary});
  const receipts=result.trim().split('\n').map(line=>JSON.parse(line));assert.equal(receipts.length,2);
  const manifests=await Promise.all(receipts.map(previewManifest));
  assert.deepEqual(manifests.flatMap(manifest=>manifest.requestedTimes),times);
@@ -121,7 +116,7 @@ test('multi-frame failure preserves a marked partial manifest and rejects invali
  await assert.rejects(f.run('preview','--times','[0.2,1.2,0.2]','--contact-sheet','--output-dir',out,...args),/test frame failure[\s\S]*manifest[\s\S]*retry/);
  const manifest=JSON.parse(await readFile(join(out,'manifest.json'),'utf8'));assert.equal(manifest.complete,false);assert.equal(manifest.status,'failed');assert.equal(manifest.frames.length,1);assert.match(manifest.error,/test frame failure/);
  const firstFrame=await readFile(manifest.frames[0].output), manifestBefore=await readFile(join(out,'manifest.json'));
- assertColor(pixel(PNG.sync.read(firstFrame),7,8),[0,0,255,255]);
+ assertColor(pixel(await readPng(firstFrame),7,8),[0,0,255,255]);
  await assert.rejects(f.run('preview','--times','[0.2,1.2,0.2]','--contact-sheet','--output-dir',out,...args),/preview_output_exists[\s\S]*retry/);
  assert.deepEqual(await readFile(join(out,'manifest.json')),manifestBefore);
  assert.deepEqual(await readFile(manifest.frames[0].output),firstFrame);
@@ -188,10 +183,10 @@ test('stored row bounds reject edits while legacy timing and geometry validators
   assert.equal(await readFile(join(project.directory,'document.json'),'utf8'),before,'invalid table edits preserve saved work');
  }
  const preview=await f.run('preview','--time','0','--output',join(f.root,'before-table.png'),...args);
- assertColor(pixel(PNG.sync.read(await readFile(preview.output)),29,12),[0,255,0,255]);
+ assertColor(pixel(await readPng(preview.output),29,12),[0,255,0,255]);
  await f.run('table','import','--json',JSON.stringify({instanceId:id,parameter:'eras',rows:rows.map((row,index)=>index===0?{...row,screenWidth:22}:row)}),...args);
  const after=await f.run('preview','--time','0','--output',join(f.root,'after-table.png'),...args);
- assertColor(pixel(PNG.sync.read(await readFile(after.output)),29,12),[0,0,255,255]);
+ assertColor(pixel(await readPng(after.output),29,12),[0,0,255,255]);
  await f.run('project','settings','--json','{"duration":60}',...args);
  await f.run('param','set',id,'step','--value','5',...args);
  const extended=await f.run('inspect','--view','full',...args);assert.equal(extended.document.settings.duration,60);assert.equal(extended.document.instances[id].values.step,5);
@@ -218,21 +213,20 @@ test('saved duration edits reach CLI, Studio writes, previews and exports withou
  assert.equal(accepted.status,200,await accepted.text());
  const edited=await inspect();assert.equal(edited.document.settings.duration,40);assert.equal(edited.document.instances[id].values.needed,37.1);
  const preview=await f.run('preview','--time','0','--output',join(f.root,'preview.png'),...args);
- assertColor(pixel(PNG.sync.read(await readFile(preview.output)),1,1),[0,255,0,255]);
+ assertColor(pixel(await readPng(preview.output),1,1),[0,255,0,255]);
  const output=join(f.root,'export.png');
  await f.run('render',output,'--json','{"start":0,"width":128,"height":96}',...args);
- const png=PNG.sync.read(await readFile(output));assert.equal(png.width,128);assert.equal(png.height,96);
+ const png=await readPng(output);assert.equal(png.width,128);assert.equal(png.height,96);
  assertColor(pixel(png,1,1),[0,255,0,255]);
  const video=join(f.root,'export.mp4');
  await f.run('render',video,'--json','{"start":0,"duration":0.2,"fps":24,"width":128,"height":96}',...args);
  const bytes=await readFile(video);assert(bytes.length>0);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
+ const {browser,page}=await openBrowserPage(null,{url:project.url});
  try{
-  const page=await browser.newPage();await page.goto(project.url);
   const frames=await decodeVideo(page,bytes,{preview:true});
   assert.equal(frames.length,5);assert(frames.every(frame=>frame.width===128&&frame.height===96));
   assert.equal(frames[0].timestamp,0);assert(frames.at(-1).timestamp<200000);
-  const decoded=PNG.sync.read(Buffer.from(frames[0].png.split(',')[1],'base64'));
+  const decoded=await readPng(Buffer.from(frames[0].png.split(',')[1],'base64'));
   const color=pixel(decoded,32,24);
   assert(color[1]>230&&color[0]<40&&color[2]<40&&color[3]===255,`Decoded duration-dependent color: ${color}`);
  }finally{await browser.close();}

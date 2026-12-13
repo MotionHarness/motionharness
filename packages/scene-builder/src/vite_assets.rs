@@ -4,6 +4,7 @@ use oxc::{
     allocator::Allocator,
     ast::ast::{
         Argument, CallExpression, Expression, NewExpression, ObjectExpression, ObjectPropertyKind,
+        Program,
     },
     ast_visit::{Visit, walk},
     parser::Parser,
@@ -35,6 +36,44 @@ struct AssetVisitor<'s> {
     scope: &'s Scoping,
     sites: Vec<AssetSite>,
     unsupported: Option<String>,
+}
+
+pub(crate) fn import_meta_url<'a>(expr: &'a NewExpression<'_>, scope: &Scoping) -> Option<&'a str> {
+    if !expr.callee.is_specific_id("URL") || !expr.callee.is_global_reference(scope) {
+        return None;
+    }
+    let [
+        Argument::StringLiteral(file),
+        Argument::StaticMemberExpression(base),
+    ] = expr.arguments.as_slice()
+    else {
+        return None;
+    };
+    (base.property.name == "url" && matches!(&base.object, Expression::ImportMeta(_)))
+        .then_some(file.value.as_str())
+}
+
+pub(crate) fn with_parsed_module<T>(
+    id: &str,
+    code: &str,
+    root: &Path,
+    error_context: &str,
+    visit: impl for<'a> FnOnce(&Path, &Program<'a>, &Scoping) -> Result<T>,
+) -> Result<Option<T>> {
+    let Ok(path) = paths::canonicalize(Path::new(id)) else {
+        return Ok(None);
+    };
+    if !paths::is_within(&path, root) {
+        return Ok(None);
+    }
+    let Ok(source_type) = SourceType::from_path(&path) else {
+        return Ok(None);
+    };
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, code, source_type).parse();
+    ensure!(parsed.diagnostics.is_empty(), "{error_context} {id}");
+    let semantic = SemanticBuilder::new().build(&parsed.program).semantic;
+    Ok(Some(visit(&path, &parsed.program, semantic.scoping())?))
 }
 
 fn is_import_meta_prop(expr: &Expression<'_>, prop: &str) -> bool {
@@ -102,22 +141,13 @@ fn parse_glob_options(
 
 impl<'a> Visit<'a> for AssetVisitor<'_> {
     fn visit_new_expression(&mut self, expr: &NewExpression<'a>) {
-        if expr.callee.is_specific_id("URL") && expr.callee.is_global_reference(self.scope) {
-            if let [
-                Argument::StringLiteral(file),
-                Argument::StaticMemberExpression(base),
-            ] = expr.arguments.as_slice()
-            {
-                if base.property.name == "url"
-                    && matches!(&base.object, Expression::ImportMeta(_))
-                    && (file.value.starts_with("./") || file.value.starts_with("../"))
-                {
-                    self.sites.push(AssetSite {
-                        span: expr.span,
-                        kind: SiteKind::StaticUrl(file.value.as_str().to_owned()),
-                    });
-                    return;
-                }
+        if let Some(file) = import_meta_url(expr, self.scope) {
+            if file.starts_with("./") || file.starts_with("../") {
+                self.sites.push(AssetSite {
+                    span: expr.span,
+                    kind: SiteKind::StaticUrl(file.to_owned()),
+                });
+                return;
             }
         }
         walk::walk_new_expression(self, expr);
@@ -376,39 +406,35 @@ pub fn transform(id: &str, code: &str, root: &Path) -> HookTransformReturn {
     if !code.contains("import.meta.url") && !code.contains("import.meta.glob") {
         return Ok(None);
     }
-    let Ok(path) = paths::canonicalize(Path::new(id)) else {
+    let Some((path, mut sites)) = with_parsed_module(
+        id,
+        code,
+        root,
+        "Cannot parse module for asset transform",
+        |path, program, scope| {
+            let mut visitor = AssetVisitor {
+                scope,
+                sites: Vec::new(),
+                unsupported: None,
+            };
+            visitor.visit_program(program);
+            if let Some(reason) = visitor.unsupported {
+                bail!("{reason} in {id}");
+            }
+            Ok((path.to_path_buf(), visitor.sites))
+        },
+    )?
+    else {
         return Ok(None);
     };
-    if !paths::is_within(&path, root) {
+    if sites.is_empty() {
         return Ok(None);
     }
-    let Ok(source_type) = SourceType::from_path(&path) else {
-        return Ok(None);
-    };
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, code, source_type).parse();
-    ensure!(
-        parsed.diagnostics.is_empty(),
-        "Cannot parse module for asset transform {id}"
-    );
-    let semantic = SemanticBuilder::new().build(&parsed.program).semantic;
-    let mut visitor = AssetVisitor {
-        scope: semantic.scoping(),
-        sites: Vec::new(),
-        unsupported: None,
-    };
-    visitor.visit_program(&parsed.program);
-    if let Some(reason) = visitor.unsupported {
-        bail!("{reason} in {id}");
-    }
-    if visitor.sites.is_empty() {
-        return Ok(None);
-    }
-    visitor.sites.sort_by_key(|site| site.span.start);
+    sites.sort_by_key(|site| site.span.start);
     let mut imports = Vec::new();
     let mut replacements = Vec::new();
     let mut counter = 0usize;
-    for site in visitor.sites {
+    for site in sites {
         match site.kind {
             SiteKind::StaticUrl(specifier) => {
                 let ident = format!("__mh_asset_url_{counter}");

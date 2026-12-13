@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {extname,join} from 'node:path';
 import {build} from 'esbuild';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {openBrowserPage,tempTestDir} from './native-harness.mjs';
 
 test('Standard waits for visible images, tolerates unused DOM placeholders, and reports decode failures', {timeout:30000}, async t=>{
   const built=await build({entryPoints:[fileURLToPath(new URL('../../../packages/core/src/standard/scene.ts',import.meta.url))],bundle:true,format:'iife',globalName:'sceneRuntime',write:false,platform:'browser'});
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage();await page.setContent('<div id="root"></div>');await page.addScriptTag({content:built.outputFiles[0].text});
+  const {page}=await openBrowserPage(t);await page.setContent('<div id="root"></div>');await page.addScriptTag({content:built.outputFiles[0].text});
   await page.evaluate(async()=>{
     const root=document.querySelector('#root');
     root.innerHTML='<h1>Title</h1><img hidden><img><div style="display:none"><img src="data:image/png,invalid"></div><img style="visibility:hidden" src="data:image/png,invalid">';
@@ -45,9 +43,8 @@ test('Standard waits for visible images, tolerates unused DOM placeholders, and 
 });
 
 test('Standard module initialization waits for top-level await and disposes cancelled setup', {timeout:90000},async t=>{
-  const repo=fileURLToPath(new URL('../../../',import.meta.url)),temporary=join(repo,'.tmp');
-  await mkdir(temporary,{recursive:true});
-  const directory=await mkdtemp(join(temporary,'mh-standard-module-ready-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+  const repo=fileURLToPath(new URL('../../../',import.meta.url));
+  const directory=await tempTestDir(t,'mh-standard-module-ready-','');
   const builder=await build({entryPoints:[join(repo,'packages/builder/src/standard.ts')],bundle:true,format:'esm',platform:'node',external:['vite','typescript'],write:false});
   const builderEntry=join(directory,'builder.mjs');await writeFile(builderEntry,builder.outputFiles[0].text);
   const {buildStandardProject}=await import(pathToFileURL(builderEntry).href);
@@ -70,8 +67,7 @@ export default async ({root})=>{
     frame:join(repo,'products/cli/node/standard/frame.ts'),execution:join(repo,'products/cli/node/standard/execution.ts'),
   }});
   const viewport=await build({entryPoints:[join(repo,'packages/core/src/standard/viewport.ts')],bundle:true,format:'iife',globalName:'viewportRuntime',platform:'browser',write:false});
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const context=await browser.newContext(),gates=new Map();
+  const {context}=await openBrowserPage(t),gates=new Map();
   await context.route('http://mh.test/**',async route=>{
     const path=new URL(route.request().url()).pathname;
     if(path.startsWith('/gate/')){

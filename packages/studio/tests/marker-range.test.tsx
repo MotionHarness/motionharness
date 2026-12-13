@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {useState,useSyncExternalStore} from 'react';
-import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers,listCompositionMarkers} from '@motionharness/core/composition-markers';
@@ -15,12 +14,7 @@ import {useTimeMarkers} from '../src/studio/useTimeMarkers.js';
 import {createStudioSession} from '../src/studio/session.js';
 import {createPlaybackController} from '../src/studio/playback.js';
 
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('matchMedia',()=>({matches:true}));
- vi.stubGlobal('CSS',{escape:(value:string)=>value});
-});
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
+beforeEach(() => { vi.stubGlobal('matchMedia',()=>({matches:true})); vi.stubGlobal('CSS',{escape:(value:string)=>value}); });
 
 function setup({duration=30,start=1,end,creating=false,width=900,pixelsPerSecond=100}:{duration?:number;start?:number;end?:number;creating?:boolean;width?:number;pixelsPerSecond?:number}={}){
  const schema=discoverComposition(defineComposition({id:'range',width:100,height:100,duration,fps:30,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
@@ -88,8 +82,7 @@ it('reveals the full initial range near the visible right edge without shortenin
 
 it('extends a draft under a stationary pointer at the zoomed edge and stops scrolling on cancellation',()=>{
  vi.useFakeTimers();
- vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
- const f=setup({creating:true,width:400});
+  const f=setup({creating:true,width:400});
  const lane=f.container.querySelector('[data-time-markers]')!;
  lane.getBoundingClientRect=()=>({left:0,width:400} as DOMRect);
  fireEvent.click(f.range());

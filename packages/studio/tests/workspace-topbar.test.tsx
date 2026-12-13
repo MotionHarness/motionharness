@@ -1,15 +1,12 @@
-// @vitest-environment jsdom
-import { cleanup,fireEvent,render,screen,within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {Button} from '@motionharness/ui/button';
-import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { WorkspaceTopbar } from '../src/components/workspace/WorkspaceTopbar.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import { StudioI18nProvider } from '../src/lib/i18n.js';
 import { PerformancePanel } from '../src/components/performance/PerformancePanel.js';
 import { AgentHookProvider } from '../src/components/workspace/agent-hooks.js';
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it.each([
  {projectType:'standard',locale:'zh-CN',platform:'MacIntel',shortcut:'⌘⌥⇧P'},
  {projectType:'pro',locale:'zh-CN',platform:'Win32',shortcut:'Ctrl+Alt+Shift+P'},

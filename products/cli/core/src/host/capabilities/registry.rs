@@ -158,23 +158,6 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    fn canonical(value: Value) -> Value {
-        match value {
-            Value::Object(object) => {
-                let mut entries = object.into_iter().collect::<Vec<_>>();
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
-                Value::Object(
-                    entries
-                        .into_iter()
-                        .map(|(key, value)| (key, canonical(value)))
-                        .collect(),
-                )
-            }
-            Value::Array(values) => Value::Array(values.into_iter().map(canonical).collect()),
-            _ => value,
-        }
-    }
-
     #[test]
     fn export_cli_payloads_share_http_options_without_the_envelope() {
         let generated = build();
@@ -269,7 +252,9 @@ mod tests {
         let outputs=&generated["definitions"]["render"]["requestSchema"]["properties"]["request"]["properties"];
         assert_eq!(outputs["format"]["enum"],json!(["png","mp4","mov","gif","webp","apng","png-sequence","wav"]));
         assert_eq!(outputs["codec"]["enum"],json!(["h264","hevc","prores-422","prores-422-hq","prores-4444","prores-4444-xq"]));
-        let bytes = serde_json::to_vec(&canonical(generated["definitions"].clone())).unwrap();
+        let mut definitions = generated["definitions"].clone();
+        definitions.sort_all_objects();
+        let bytes = serde_json::to_vec(&definitions).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),
             "7b75f644040896427de3e0242e7dffa9debbc5f8ef46b555470f36921ddde37a"

@@ -7,7 +7,7 @@ import { loadCompositionGeneration } from '../src/studio/source-update.js';
 const schema = { id: 'loader-test' } as CompositionSchema;
 const state = { buildId: 'a', generation: '1', schema, styles: ['one.css', 'two.css'] };
 const base = `data:text/javascript,${encodeURIComponent(`export const buildId='a';export const schema=${JSON.stringify(schema)};export const composition={}; //`)}`;
-afterEach(() => { document.head.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { document.head.replaceChildren(); });
 
 it('keeps old and unrelated styles until activation, and disposes only its own links', async () => {
   const previous = document.createElement('link'); previous.dataset.mhStyle = '0'; document.head.append(previous);

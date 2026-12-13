@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,renderHook,waitFor} from '@testing-library/react';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import {useState,useSyncExternalStore} from 'react';
 import {UiProvider} from '@motionharness/ui/provider';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers} from '@motionharness/core/composition-markers';
@@ -11,9 +10,6 @@ import {useRetimeControls} from '../src/studio/useRetimeControls.js';
 import {createStudioSession} from '../src/studio/session.js';
 import {createPlaybackController} from '../src/studio/playback.js';
 import {TimeMarkerEditor} from '../src/components/timeline/TimeMarkerEditor.js';
-import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 const Child=defineComponent({id:'child',parameters:{},component:()=>null});
 const Root=defineComponent({id:'root',parameters:{child:field.component({label:'Child',component:Child})},component:()=>null});
 const schema=discoverComposition(defineComposition({id:'hooks',component:Root,width:100,height:100,duration:4,fps:30}));
@@ -79,7 +75,7 @@ it('opens settings from the transport and commits a type draft before its gear e
  function Harness(){const [doc,setDoc]=useState(document);const view=useSyncExternalStore(session.subscribe,session.read,session.read);
   const mutate=async(body:Record<string,unknown>)=>{document=editCompositionMarkers(document,schema,body as any);setDoc(document);session.sync(document,schema,'build');command(body);return {document};};
   const markers=useTimeMarkers({document:doc,schema,session,selected:view.selection.markers,locked:false,label:'AI 标记',pause:vi.fn(),seek:vi.fn(),error:vi.fn(),command:mutate});
-  return <UiProvider><TimeEditingToolbar pointActive={false} onPointActiveChange={()=>{}} locked={false} addingMarker={false} creationColor={markers.creationColor} retimeOpen={false} hasRetimeTarget={false} addMarker={()=>{}} closeRetime={()=>{}} addSpeedPoint={()=>{}} openMarkerSettings={(anchor,anchorElement)=>markers.setMarkerEditor({view:'settings',anchor,anchorElement})}/>
+  return <UiProvider><button type="button" onClick={event=>markers.setMarkerEditor({view:'settings',anchor:event.currentTarget.getBoundingClientRect(),anchorElement:event.currentTarget})}>AI 标记设置</button>
    {markers.markerEditor&&<TimeMarkerEditor key={markers.markerEditor.id??markers.markerEditor.view} target={markers.markerEditor} navigate={markers.setMarkerEditor} creationColor={markers.creationColor} onCreationColorChange={markers.setCreationColor} document={doc} schema={schema} composition={composition} close={markers.closeMarkerEditor} registerSave={markers.registerMarkerSave} locked={false} time={1} select={markers.selectMarker} resources={{} as any} preview={vi.fn()} command={(_,body)=>mutate(body)}/>}
   </UiProvider>;
  }

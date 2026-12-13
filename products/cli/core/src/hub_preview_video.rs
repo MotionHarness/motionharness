@@ -1,28 +1,26 @@
 use crate::{
-    host::{browser, domain, encoders, files},
+    host::{domain, encoders, files, session},
     hub,
+    hub_preview::{self, PreviewHost, MAX_CANVAS_PIXELS},
     media_tools,
 };
 use anyhow::{bail, ensure, Context, Result};
 use axum::{
     body::Body,
     extract::{Path as AxumPath, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Html, IntoResponse, Response},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
-use base64::Engine;
-use chromiumoxide::cdp::browser_protocol::page::{
-    CaptureScreenshotFormat, CaptureScreenshotParams, Viewport,
-};
+use chromiumoxide::cdp::browser_protocol::page::Viewport;
+use mh_frame_runtime::server::{bind_browser_listener, mime_type_for};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs,
     io::ErrorKind,
-    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
@@ -30,12 +28,10 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
-    net::TcpListener,
     process::Command,
 };
 use tokio_util::sync::CancellationToken;
 
-const PROTOCOL: &str = "mh-template-preview-v1";
 pub(crate) const PREVIEW_VIDEO_FILE: &str = "preview.mp4";
 const PREVIEW_FPS: u32 = 24;
 const PREVIEW_MAX_SECONDS: f64 = 5.0;
@@ -45,7 +41,6 @@ const PREVIEW_SPEC_VERSION: u32 = 2;
 const PREVIEW_HW_BASE_BITRATE_BPS: f64 = 3_500_000.0;
 const PREVIEW_HW_MIN_BITRATE_BPS: u64 = 1_000_000;
 const PREVIEW_HW_MAX_BITRATE_BPS: u64 = 4_000_000;
-const MAX_CANVAS_PIXELS: i64 = 16_777_216;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PreviewVideoPlan {
@@ -307,32 +302,16 @@ fn render_preview_video(
         "{}",
         json!({"status": "rendering_preview_video", "buildId": build_id})
     );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    runtime
-        .block_on(async {
-            let cancel = CancellationToken::new();
-            let work = render_async(artifacts, manifest, manifest_bytes, &cancel);
-            tokio::pin!(work);
-            tokio::select! {
-                biased;
-                signal = crate::platform::termination() => {
-                    signal?;
-                    cancel.cancel();
-                    let _ = work.await;
-                    bail!("Preview video rendering cancelled");
-                }
-                result = &mut work => result,
-            }
-        })
-        .map_err(|error| {
-            hub::failure(
-                "preview_video_failed",
-                &format!("Failed to generate the template card preview video: {error:#}"),
-                0,
-            )
-        })
+    crate::platform::run_cancellable("Preview video rendering cancelled", |cancel| async move {
+        render_async(artifacts, manifest, manifest_bytes, &cancel).await
+    })
+    .map_err(|error| {
+        hub::failure(
+            "preview_video_failed",
+            &format!("Failed to generate the template card preview video: {error:#}"),
+            0,
+        )
+    })
 }
 
 fn ensure_preview_video_with<F>(artifacts: &Path, render: F) -> Result<PreviewVideoReceipt>
@@ -408,121 +387,6 @@ pub(crate) fn ensure_preview_video(artifacts: &Path) -> Result<PreviewVideoRecei
     ensure_preview_video_with(artifacts, render_preview_video)
 }
 
-fn browser_port_allowed(port: u16) -> bool {
-    port >= 1024
-        && !matches!(
-            port,
-            1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6697 | 10080
-        )
-}
-
-async fn bind_browser_listener() -> Result<TcpListener> {
-    for _ in 0..128 {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .context("Bind local preview video server")?;
-        if browser_port_allowed(listener.local_addr()?.port()) {
-            return Ok(listener);
-        }
-    }
-    bail!("Could not allocate a browser-compatible loopback port");
-}
-
-fn safe_inline_json(value: &Value) -> Result<String> {
-    Ok(serde_json::to_string(value)?.replace('<', "\\u003c"))
-}
-
-fn host_html(
-    frame_url: &str,
-    width: i64,
-    height: i64,
-    identity: &Value,
-    document: Option<&Value>,
-) -> Result<String> {
-    let iframe_src = safe_inline_json(&json!(frame_url))?;
-    let identity_json = safe_inline_json(identity)?;
-    let document_json = match document {
-        Some(doc) => safe_inline_json(doc)?,
-        None => "null".to_owned(),
-    };
-    Ok(format!(
-        r#"<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-html, body {{ margin: 0; padding: 0; width: {width}px; height: {height}px; overflow: hidden; background: #000; }}
-#mh-frame {{ border: 0; display: block; width: {width}px; height: {height}px; }}
-</style>
-</head>
-<body>
-<iframe id="mh-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="autoplay"></iframe>
-<script>
-(() => {{
-  const identity = {identity_json};
-  const proDocument = {document_json};
-  const iframe = document.getElementById('mh-frame');
-  let port = null;
-  let serial = 0;
-  let pending = null;
-
-  const matchesIdentity = data => (
-    !!data && typeof data === 'object' &&
-    data.protocol === identity.protocol &&
-    data.session === identity.session &&
-    data.versionId === identity.versionId &&
-    data.manifestSha256 === identity.manifestSha256 &&
-    data.buildId === identity.buildId
-  );
-
-  const readyPromise = new Promise((resolve, reject) => {{
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for template runtime handshake')), 30000);
-    window.addEventListener('message', event => {{
-      if (event.source !== iframe.contentWindow) return;
-      const data = event.data;
-      if (!matchesIdentity(data) || data.type !== 'ready' || port) return;
-      const channel = new MessageChannel();
-      port = channel.port1;
-      port.onmessage = msg => {{
-        const reply = msg.data;
-        if (!matchesIdentity(reply) || !pending) return;
-        if (reply.epoch !== 1 || reply.revision !== 0 || reply.requestId !== pending.requestId) return;
-        if (reply.type === 'presented') {{
-          if (Math.abs(Number(reply.time) - pending.time) >= 1e-6) return;
-          const current = pending; pending = null;
-          current.resolve({{ time: reply.time, requestId: reply.requestId }});
-        }} else if (reply.type === 'error') {{
-          const current = pending; pending = null;
-          current.reject(new Error(reply.message || 'Template frame render failed'));
-        }}
-      }};
-      port.start();
-      iframe.contentWindow.postMessage({{ ...identity, type: 'connect', locale: 'en' }}, '*', [channel.port2]);
-      clearTimeout(timer);
-      resolve(true);
-    }});
-  }});
-
-  iframe.src = {iframe_src};
-
-  globalThis.__mhRuntimeReady = readyPromise;
-  globalThis.__mhCaptureHubFrame = async time => {{
-    await readyPromise;
-    return new Promise((resolve, reject) => {{
-      const requestId = ++serial;
-      pending = {{ requestId, time, resolve, reject }};
-      const target = {{ epoch: 1, requestId, revision: 0, time, playing: false }};
-      if (proDocument !== null) target.document = proDocument;
-      port.postMessage({{ ...identity, type: 'target', target }});
-    }});
-  }};
-}})();
-</script>
-</body>
-</html>"#
-    ))
-}
-
 struct RuntimeServerState {
     artifacts: PathBuf,
     manifest_bytes: Vec<u8>,
@@ -530,49 +394,10 @@ struct RuntimeServerState {
 }
 
 fn mime_for_path(path: &str, mimes: &BTreeMap<String, String>) -> String {
-    if let Some(found) = mimes.get(path) {
-        return found.clone();
-    }
-    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    match ext.as_str() {
-        "html" => "text/html; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" | "map" => "application/json",
-        "wasm" => "application/wasm",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
-        "otf" => "font/otf",
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
-        "m4a" => "audio/mp4",
-        _ => "application/octet-stream",
-    }
-    .to_owned()
-}
-
-fn parse_range(headers: &HeaderMap, total: u64) -> Option<(u64, u64)> {
-    let raw = headers.get(header::RANGE)?.to_str().ok()?.strip_prefix("bytes=")?;
-    let (start, end) = raw.split_once('-')?;
-    if total == 0 || start.is_empty() {
-        return None;
-    }
-    let start: u64 = start.parse().ok()?;
-    let end: u64 = if end.is_empty() {
-        total - 1
-    } else {
-        end.parse::<u64>().ok()?.min(total - 1)
-    };
-    (start <= end && start < total).then_some((start, end - start + 1))
+    mimes
+        .get(path)
+        .cloned()
+        .unwrap_or_else(|| mime_type_for(Path::new(path), &[]).to_owned())
 }
 
 async fn serve_runtime_file(
@@ -610,7 +435,10 @@ async fn serve_runtime_file(
     }
     let total = meta.len();
     let content_type = mime_for_path(&path, &state.mimes);
-    let range = parse_range(&headers, total);
+    let range = session::byte_range(&Method::GET, &headers, total)
+        .ok()
+        .flatten()
+        .map(|r| (r.start, r.end - r.start));
     let bytes = if let Some((start, len)) = range {
         if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -653,39 +481,14 @@ async fn render_async(
         .as_str()
         .context("Runtime manifest missing sourceSha256")?
         .to_owned();
-    let build_id = manifest["buildId"]
-        .as_str()
-        .context("Runtime manifest missing buildId")?
-        .to_owned();
-    let project_type = manifest["projectType"]
-        .as_str()
-        .context("Runtime manifest missing projectType")?;
-    let frame_entry = manifest["frame"].as_str().unwrap_or("frame.html");
-    ensure!(
-        frame_entry == "frame.html",
-        "Unsupported runtime frame entry {frame_entry:?}"
-    );
-    let settings = &manifest["settings"];
-    let raw_w = domain::number(&settings["width"])?;
-    let raw_h = domain::number(&settings["height"])?;
-    ensure!(
-        raw_w.fract() == 0.0 && raw_h.fract() == 0.0,
-        "Template canvas dimensions must be integers"
-    );
-    let width = raw_w as i64;
-    let height = raw_h as i64;
-    let duration = domain::number(&settings["duration"])?;
+    let canvas = hub_preview::parse_manifest_canvas(
+        manifest,
+        "Runtime manifest missing buildId",
+        "Runtime manifest missing projectType",
+    )?;
+    let build_id = canvas.build_id.to_owned();
+    let (width, height, duration) = (canvas.width, canvas.height, canvas.duration);
     let planned = plan(width, height, duration)?;
-
-    let document = if project_type == "pro" {
-        ensure!(
-            manifest["document"].is_object(),
-            "Pro template runtime manifest is missing its document"
-        );
-        Some(&manifest["document"])
-    } else {
-        None
-    };
 
     let mut mimes = BTreeMap::new();
     if let Some(entries) = manifest["files"].as_array() {
@@ -704,23 +507,16 @@ async fn render_async(
     let host_origin = format!("http://127.0.0.1:{host_port}");
 
     let session_id = format!("preview-video-{host_port}-{}", std::process::id());
-    let identity = json!({
-        "protocol": PROTOCOL,
-        "session": session_id,
-        "versionId": "local-preview",
-        "manifestSha256": manifest_sha256,
-        "buildId": build_id,
-    });
-    let mut frame_url = url::Url::parse(&format!("http://127.0.0.1:{runtime_port}/{frame_entry}"))?;
-    frame_url
-        .query_pairs_mut()
-        .append_pair("protocol", PROTOCOL)
-        .append_pair("session", &session_id)
-        .append_pair("versionId", "local-preview")
-        .append_pair("manifestSha256", &manifest_sha256)
-        .append_pair("buildId", &build_id);
-
-    let html = host_html(frame_url.as_str(), width, height, &identity, document)?;
+    let runtime_base = url::Url::parse(&format!("http://127.0.0.1:{runtime_port}/"))?;
+    let (identity, frame_url) = hub_preview::build_frame_identity_and_url(
+        &runtime_base,
+        canvas.frame_entry,
+        &session_id,
+        "local-preview",
+        &manifest_sha256,
+        &build_id,
+    )?;
+    let html = hub_preview::host_html(frame_url.as_str(), width, height, &identity, canvas.document)?;
 
     let (rt_tx, rt_rx) = tokio::sync::oneshot::channel::<()>();
     let rt_state = Arc::new(RuntimeServerState {
@@ -739,16 +535,6 @@ async fn render_async(
             .await;
     });
 
-    let (host_tx, host_rx) = tokio::sync::oneshot::channel::<()>();
-    let host_app = Router::new().route("/", get(move || async move { Html(html) }));
-    let host_task = tokio::spawn(async move {
-        let _ = axum::serve(host_listener, host_app)
-            .with_graceful_shutdown(async {
-                let _ = host_rx.await;
-            })
-            .await;
-    });
-
     let scratch = tempfile::tempdir()?;
     let ffmpeg = media_tools::executable("ffmpeg")?;
     let available = encoders::mp4_encoders(false, scratch.path(), cancel).await?;
@@ -759,12 +545,21 @@ async fn render_async(
         .cloned()
         .context("No working H.264 encoder found in FFmpeg")?;
 
-    let chrome = match browser::Chrome::launch_export(scratch.path(), cancel, false).await {
-        Ok(chrome) => chrome,
+    let host = match PreviewHost::start(
+        host_listener,
+        &host_origin,
+        html,
+        width,
+        height,
+        scratch.path(),
+        cancel,
+        "Timed out opening local preview video host",
+    )
+    .await
+    {
+        Ok(host) => host,
         Err(error) => {
-            let _ = host_tx.send(());
             let _ = rt_tx.send(());
-            let _ = host_task.await;
             let _ = rt_task.await;
             return Err(error);
         }
@@ -777,19 +572,6 @@ async fn render_async(
     let temp_mp4_path = temp_mp4.path().to_owned();
 
     let render_result: Result<PreviewVideoReceipt> = async {
-        let page = chrome.new_render_window().await?;
-        browser::viewport(&page, width, height).await?;
-        tokio::time::timeout(Duration::from_secs(30), page.goto(&host_origin))
-            .await
-            .context("Timed out opening local preview video host")??;
-        browser::evaluate(
-            &page,
-            "globalThis.__mhRuntimeReady".into(),
-            cancel,
-            Duration::from_secs(30),
-        )
-        .await?;
-
         let vf = format!(
             "scale={}:{}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709",
             planned.width, planned.height
@@ -856,38 +638,19 @@ async fn render_async(
         let mut stdin = child.stdin.take().context("FFmpeg stdin unavailable")?;
 
         let capture_result: Result<()> = async {
+            let clip = Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: width as f64,
+                height: height as f64,
+                scale: planned.capture_scale,
+            };
             for frame in 0..planned.frame_count {
                 ensure!(!cancel.is_cancelled(), "Preview video rendering cancelled");
                 let time = ((frame as f64) / f64::from(planned.fps)).min(duration);
-                browser::evaluate(
-                    &page,
-                    format!("globalThis.__mhCaptureHubFrame({time:.6})"),
-                    cancel,
-                    Duration::from_secs(30),
-                )
-                .await?;
-                let shot = tokio::time::timeout(
-                    Duration::from_secs(30),
-                    page.execute(
-                        CaptureScreenshotParams::builder()
-                            .format(CaptureScreenshotFormat::Png)
-                            .capture_beyond_viewport(false)
-                            .from_surface(true)
-                            .clip(Viewport {
-                                x: 0.0,
-                                y: 0.0,
-                                width: width as f64,
-                                height: height as f64,
-                                scale: planned.capture_scale,
-                            })
-                            .build(),
-                    ),
-                )
-                .await
-                .context("Timed out capturing preview video frame")??;
-                let png = base64::engine::general_purpose::STANDARD
-                    .decode(String::from(shot.result.data))
-                    .context("Decode captured frame PNG")?;
+                let (_, png) = host
+                    .capture_frame(&format!("{time:.6}"), Some(clip.clone()), cancel)
+                    .await?;
                 stdin.write_all(&png).await.context("Write frame to FFmpeg")?;
             }
             stdin.shutdown().await.context("Close FFmpeg stdin")?;
@@ -899,14 +662,12 @@ async fn render_async(
         if let Err(error) = capture_result {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            let _ = page.close().await;
             return Err(error);
         }
 
         let output = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
             .await
             .context("Timed out waiting for FFmpeg to finish encoding preview video")??;
-        let _ = page.close().await;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             bail!(
@@ -937,10 +698,8 @@ async fn render_async(
     }
     .await;
 
-    let _ = chrome.close().await;
-    let _ = host_tx.send(());
+    host.close().await;
     let _ = rt_tx.send(());
-    let _ = host_task.await;
     let _ = rt_task.await;
     render_result
 }

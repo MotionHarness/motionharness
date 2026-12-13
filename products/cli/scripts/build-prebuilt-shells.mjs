@@ -98,61 +98,81 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
 
-  await build({
+  const bundleEntries = ({
+    dir,
+    input,
+    lib,
+    emptyOutDir = true,
+    worker = false,
+    dedupeReact = false,
+    cssCodeSplit = false,
+    external,
+    singleChunk = false,
+  }) => build({
     configFile: false,
     root: cliRoot,
     base: './',
     logLevel: 'error',
-    worker: { format: 'es' },
+    ...(worker ? { worker: { format: 'es' } } : {}),
     define,
-    resolve: { dedupe: ['react', 'react-dom'] },
+    ...(dedupeReact ? { resolve: { dedupe: ['react', 'react-dom'] } } : {}),
     build: {
-      outDir: join(outDir, 'studio-home'),
-      emptyOutDir: true,
+      outDir: dir,
+      emptyOutDir,
       minify: true,
       target: 'es2022',
-      rollupOptions: {
-        output: { chunkFileNames: 'chunks/[name]-[hash].js' },
-      },
-      lib: {
-        entry: join(nodeDir, 'studio-home.tsx'),
-        formats: ['es'],
-        fileName: () => 'studio-home.js',
-        cssFileName: 'studio-home',
-      },
+      ...(cssCodeSplit ? { cssCodeSplit: true } : {}),
+      ...(lib
+        ? {
+            rollupOptions: { output: { chunkFileNames: 'chunks/[name]-[hash].js' } },
+            lib,
+          }
+        : singleChunk
+          ? {
+              rolldownOptions: {
+                preserveEntrySignatures: 'strict',
+                ...(external ? { external } : {}),
+                input,
+                output: { entryFileNames: '[name].js', codeSplitting: false },
+              },
+            }
+          : {
+              rollupOptions: {
+                preserveEntrySignatures: 'strict',
+                ...(external ? { external } : {}),
+                input,
+                output: {
+                  entryFileNames: '[name].js',
+                  chunkFileNames: 'chunks/[name]-[hash].js',
+                  assetFileNames: 'assets/[name]-[hash][extname]',
+                },
+              },
+            }),
+    },
+  });
+
+  await bundleEntries({
+    dir: join(outDir, 'studio-home'),
+    worker: true,
+    dedupeReact: true,
+    lib: {
+      entry: join(nodeDir, 'studio-home.tsx'),
+      formats: ['es'],
+      fileName: () => 'studio-home.js',
+      cssFileName: 'studio-home',
     },
   });
 
   const sharedDir = join(outDir, 'shared');
   await mkdir(sharedDir, { recursive: true });
   const audioMediaEntry = fileURLToPath(import.meta.resolve('@motionharness/core/composition-audio-media'));
-  await build({
-    configFile: false,
-    root: cliRoot,
-    base: './',
-    logLevel: 'error',
-    define,
-    build: {
-      outDir: sharedDir,
-      emptyOutDir: false,
-      minify: true,
-      target: 'es2022',
-      rolldownOptions: {
-        preserveEntrySignatures: 'strict',
-        input: {
-          'audio-tools': audioMediaEntry,
-        },
-        output: {
-          entryFileNames: '[name].js',
-          codeSplitting: false,
-        },
-      },
-    },
+  await bundleEntries({
+    dir: sharedDir,
+    emptyOutDir: false,
+    singleChunk: true,
+    input: { 'audio-tools': audioMediaEntry },
   });
-  await copyFile(
-    join(dirname(audioMediaEntry), 'image-original.js'),
-    join(sharedDir, 'image-tools.js'),
-  );
+  await copyFile(join(dirname(audioMediaEntry), 'image-original.js'), join(sharedDir, 'image-tools.js'));
   await copyFile(join(nodeDir, 'browser-assets.mjs'), join(sharedDir, 'browser-assets.mjs'));
 
   const standardInput = {
@@ -163,30 +183,12 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
     preview: join(nodeDir, 'standard/preview.ts'),
     view: join(nodeDir, 'publication-player.tsx'),
   };
-  const standardOutput = await build({
-    configFile: false,
-    root: cliRoot,
-    base: './',
-    logLevel: 'error',
-    worker: { format: 'es' },
-    define,
-    resolve: { dedupe: ['react', 'react-dom'] },
-    build: {
-      outDir: join(outDir, 'standard'),
-      emptyOutDir: true,
-      minify: true,
-      target: 'es2022',
-      cssCodeSplit: true,
-      rollupOptions: {
-        preserveEntrySignatures: 'strict',
-        input: standardInput,
-        output: {
-          entryFileNames: '[name].js',
-          chunkFileNames: 'chunks/[name]-[hash].js',
-          assetFileNames: 'assets/[name]-[hash][extname]',
-        },
-      },
-    },
+  const standardOutput = await bundleEntries({
+    dir: join(outDir, 'standard'),
+    worker: true,
+    dedupeReact: true,
+    cssCodeSplit: true,
+    input: standardInput,
   });
   const standardHostStyles = collectHostStyles(standardOutput, Object.keys(standardInput), 'prebuilt/standard');
 
@@ -198,96 +200,39 @@ export async function buildPrebuiltShells({ outDir, release = false, performance
     execution: join(nodeDir, 'composition-execution.tsx'),
     export: join(nodeDir, 'composition-export.tsx'),
   };
-  const captureFixture = join(cliRoot, 'tests/fixtures/composition-capture.tsx');
-  if (!release && existsSync(captureFixture)) {
-    proInput.capture = captureFixture;
-  }
-  const proOutput = await build({
-    configFile: false,
-    root: cliRoot,
-    base: './',
-    logLevel: 'error',
-    worker: { format: 'es' },
-    define,
-    build: {
-      outDir: join(outDir, 'pro'),
-      emptyOutDir: true,
-      minify: true,
-      target: 'es2022',
-      cssCodeSplit: true,
-      rollupOptions: {
-        preserveEntrySignatures: 'strict',
-        external: PRO_EXTERNAL,
-        input: proInput,
-        output: {
-          entryFileNames: '[name].js',
-          chunkFileNames: 'chunks/[name]-[hash].js',
-          assetFileNames: 'assets/[name]-[hash][extname]',
-        },
-      },
-    },
+  const proOutput = await bundleEntries({
+    dir: join(outDir, 'pro'),
+    worker: true,
+    cssCodeSplit: true,
+    external: PRO_EXTERNAL,
+    input: proInput,
   });
   const proHostStyles = collectHostStyles(proOutput, Object.keys(proInput), 'prebuilt/pro');
 
   const hubDir = join(outDir, 'hub');
   await mkdir(hubDir, { recursive: true });
   const resolveHubHost = name => fileURLToPath(import.meta.resolve(`@motionharness/studio/hub-hosts/${name}`));
-  for (const [name, hostName] of [
-    ['standard-scene', 'standard-scene'],
-    ['standard-studio', 'standard-studio'],
-  ]) {
-    await build({
-      configFile: false,
-      root: cliRoot,
-      base: './',
-      logLevel: 'error',
-      define,
-      resolve: { dedupe: ['react', 'react-dom'] },
-      build: {
-        outDir: hubDir,
-        emptyOutDir: false,
-        minify: true,
-        target: 'es2022',
-        rolldownOptions: {
-          preserveEntrySignatures: 'strict',
-          external: [],
-          input: { [name]: resolveHubHost(hostName) },
-          output: {
-            entryFileNames: '[name].js',
-            codeSplitting: false,
-          },
-        },
-      },
+  for (const name of ['standard-scene', 'standard-studio']) {
+    await bundleEntries({
+      dir: hubDir,
+      emptyOutDir: false,
+      dedupeReact: true,
+      singleChunk: true,
+      external: [],
+      input: { [name]: resolveHubHost(name) },
     });
   }
-  await build({
-    configFile: false,
-    root: cliRoot,
-    base: './',
-    logLevel: 'error',
-    worker: { format: 'es' },
-    define,
-    resolve: { dedupe: ['react', 'react-dom'] },
-    build: {
-      outDir: hubDir,
-      emptyOutDir: false,
-      minify: true,
-      target: 'es2022',
-      rollupOptions: {
-        preserveEntrySignatures: 'strict',
-        external: PRO_EXTERNAL,
-        input: {
-          'pro-scene': resolveHubHost('pro-scene'),
-          'pro-panel': resolveHubHost('pro-panel'),
-          'pro-studio-runtime': resolveHubHost('studio-runtime'),
-          'pro-studio-control': resolveHubHost('studio-control'),
-        },
-        output: {
-          entryFileNames: '[name].js',
-          chunkFileNames: 'chunks/[name]-[hash].js',
-          assetFileNames: 'assets/[name]-[hash][extname]',
-        },
-      },
+  await bundleEntries({
+    dir: hubDir,
+    emptyOutDir: false,
+    worker: true,
+    dedupeReact: true,
+    external: PRO_EXTERNAL,
+    input: {
+      'pro-scene': resolveHubHost('pro-scene'),
+      'pro-panel': resolveHubHost('pro-panel'),
+      'pro-studio-runtime': resolveHubHost('studio-runtime'),
+      'pro-studio-control': resolveHubHost('studio-control'),
     },
   });
   await copyFile(fileURLToPath(import.meta.resolve('@motionharness/ui/styles.css')), join(hubDir, 'ui.css'));

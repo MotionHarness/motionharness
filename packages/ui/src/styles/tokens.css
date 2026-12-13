@@ -7,7 +7,6 @@
  --mh-ui-title:#f2f2f0;--mh-ui-shadow:0 22px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08);
  --mh-ui-line:rgba(255,255,255,.075);--mh-ui-line-strong:rgba(255,255,255,.16);--mh-ui-faint:#5f6065;
  --mh-ui-field:rgba(255,255,255,.045);--mh-ui-ok:#4fd18b;--mh-ui-warn:#f2b84b;
- --mh-ui-primary-shadow:0 0 12px rgb(255 106 26 / .14);--mh-ui-primary-hover-shadow:0 0 18px rgb(255 106 26 / .26);
 }
 [data-mh-ui-theme] {
  --mh-ui-sans:"PingFang SC",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI","Microsoft YaHei",sans-serif;
@@ -36,27 +35,20 @@
  --mh-ui-shadow:0 12px 32px #24282e26;--mh-ui-field:#f4f4f3;
  --mh-ui-line:rgb(var(--mh-ui-neutral) / .13);--mh-ui-line-strong:rgb(var(--mh-ui-neutral) / .3);
  --mh-ui-ok:#247044;--mh-ui-warn:#855800;
- --mh-ui-primary-shadow:none;--mh-ui-primary-hover-shadow:none;
 }
 [data-mh-ui-theme="dark"] {
  --mh-ui-control-top:rgba(255,255,255,.035);--mh-ui-control-bottom:rgba(255,255,255,.035);--mh-ui-control-edge:rgba(255,255,255,.1);
- --mh-ui-control-hover-top:rgba(255,255,255,.07);--mh-ui-control-hover-bottom:rgba(255,255,255,.07);--mh-ui-control-hover-edge:rgba(255,255,255,.18);
  --mh-ui-control-highlight:transparent;--mh-ui-control-shadow:transparent;
  --mh-ui-action-top:#ff6a1a;--mh-ui-action-bottom:#ff6a1a;--mh-ui-action-edge:#ff6a1a;
  --mh-ui-action-highlight:transparent;
  --mh-ui-recess:rgba(255,255,255,.04);--mh-ui-recess-shadow:transparent;--mh-ui-recess-edge:rgba(255,255,255,.08);
- --mh-ui-knob-top:#e9ebef;--mh-ui-knob-bottom:#e9ebef;--mh-ui-knob-edge:rgba(0,0,0,.45);
- --mh-ui-segment:rgba(255,255,255,.1);--mh-ui-segment-text:#fff;
 }
 [data-mh-ui-theme="light"] {
  --mh-ui-control-top:var(--mh-ui-field);--mh-ui-control-bottom:var(--mh-ui-field);--mh-ui-control-edge:var(--mh-ui-border);
- --mh-ui-control-hover-top:var(--mh-ui-hover);--mh-ui-control-hover-bottom:var(--mh-ui-hover);--mh-ui-control-hover-edge:var(--mh-ui-line-strong);
  --mh-ui-control-highlight:transparent;--mh-ui-control-shadow:transparent;
  --mh-ui-action-top:var(--mh-ui-primary);--mh-ui-action-bottom:var(--mh-ui-primary);--mh-ui-action-edge:var(--mh-ui-primary);
  --mh-ui-action-highlight:transparent;
  --mh-ui-recess:var(--mh-ui-field);--mh-ui-recess-edge:var(--mh-ui-border);--mh-ui-recess-shadow:transparent;
- --mh-ui-knob-top:#fff;--mh-ui-knob-bottom:#fff;--mh-ui-knob-edge:var(--mh-ui-line-strong);
- --mh-ui-segment:#dfe1e3;--mh-ui-segment-text:var(--mh-ui-foreground);
 }
 [data-mh-ui-theme="dark"] {
  --mh-ui-notice-shadow:0 14px 36px rgba(0,0,0,.5);
@@ -66,7 +58,7 @@
  --mh-ui-adjust-accent:#ff6a1a;--mh-ui-adjust-glow:rgba(255,106,26,.35);
 }
 [data-mh-ui-theme="dark"] {
- --mh-ui-dial-ring:#ff6a1a;--mh-ui-dial-top:#1b1c21;--mh-ui-dial-bottom:#121317;--mh-ui-dial-edge:rgba(255,255,255,.12);--mh-ui-dial-mark:#e9ebef;--mh-ui-dial-ticks:#4a4d54;--mh-ui-dial-highlight:transparent;--mh-ui-dial-shadow:rgba(0,0,0,.4);
+ --mh-ui-dial-ring:#ff6a1a;--mh-ui-dial-top:#1b1c21;--mh-ui-dial-edge:rgba(255,255,255,.12);--mh-ui-dial-mark:#e9ebef;--mh-ui-dial-ticks:#4a4d54;--mh-ui-dial-highlight:transparent;--mh-ui-dial-shadow:transparent;
  --mh-ui-meter-safe:#4fd18b;--mh-ui-meter-warning:#f2b84b;--mh-ui-meter-clip:var(--mh-ui-danger);
 }
 [data-mh-ui-theme="light"] {
@@ -75,11 +67,8 @@
  --mh-ui-fader-top:#fff;--mh-ui-fader-bottom:#fff;--mh-ui-fader-edge:var(--mh-ui-line-strong);--mh-ui-fader-groove:var(--mh-ui-muted);--mh-ui-fader-shadow:#24282e26;
  --mh-ui-slider-well:#e7e8e9;--mh-ui-fader-readout:var(--mh-ui-muted);
  --mh-ui-adjust-accent:var(--mh-ui-primary);--mh-ui-adjust-glow:#e8621d30;
- --mh-ui-dial-ring:var(--mh-ui-focus);--mh-ui-dial-top:#eff0f1;--mh-ui-dial-bottom:#eff0f1;--mh-ui-dial-edge:var(--mh-ui-border);--mh-ui-dial-mark:var(--mh-ui-foreground);--mh-ui-dial-ticks:#94989e;--mh-ui-dial-highlight:transparent;--mh-ui-dial-shadow:transparent;
+ --mh-ui-dial-ring:var(--mh-ui-focus);--mh-ui-dial-top:#eff0f1;--mh-ui-dial-edge:var(--mh-ui-border);--mh-ui-dial-mark:var(--mh-ui-foreground);--mh-ui-dial-ticks:#94989e;--mh-ui-dial-highlight:transparent;--mh-ui-dial-shadow:transparent;
  --mh-ui-meter-safe:var(--mh-ui-ok);--mh-ui-meter-warning:var(--mh-ui-warn);--mh-ui-meter-clip:var(--mh-ui-danger);
-}
-[data-mh-ui-theme="dark"] {
- --mh-ui-dial-bottom:var(--mh-ui-dial-top);--mh-ui-dial-shadow:transparent;
 }
 [data-mh-ui] {
  --mh-ui-radius-control:6px;--mh-ui-radius-control-xs:5px;--mh-ui-radius-float:12px;

@@ -1,69 +1,38 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { tmpdir } from 'node:os';
 import { packSdk } from './sdk-package-fixture.mjs';
 import {writeLegacyTestProject,legacyTitleSource} from './legacy-title-fixture.mjs';
+import { createVerifier } from './verification-harness.mjs';
+import { nativeBinary, openBrowserPage } from './native-harness.mjs';
 import assert from 'node:assert/strict';
-import { spawn } from './verification-process.mjs';
 import { mkdir, mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
 
 const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
 await mkdir(temporary, { recursive: true });
 const root = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(temporary, 'mh-update-proof-'));
 await mkdir(root, { recursive: true });
-const project = join(root, 'project'), cli = resolve('products/cli/tests/native-verification-driver.mjs');
+const project = join(root, 'project');
 const report = { status: 'running', root, steps: [], errors: [], timingsMs: {} };
-let child, browser, page;
-async function command(program, args, cwd = process.cwd(), env = process.env) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '';
-    child.stdout.on('data', data => output += data); child.stderr.on('data', data => output += data);
-    child.once('error', reject); child.once('exit', code => code === 0 ? resolve(output) : reject(new Error(output)));
-  });
-}
-async function waitFor(check, label, timeout = 30000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
-  throw new Error(`Timed out: ${label}`);
-}
-async function launch() {
-  child = spawn(process.execPath, [cli, "open", project], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '', errors = '', ready;
-  child.stdout.on('data', data => output += data); child.stderr.on('data', data => errors += data);
-  await waitFor(() => {
-    if (child.exitCode !== null) throw new Error(errors || output);
-    const line = output.split('\n').find(value => value.startsWith('{') && value.includes('project-opened'));
-    if (line) ready = JSON.parse(line); return ready;
-  }, 'CLI ready', 60000);
-  return ready;
-}
-async function stop() {
-  if (!child || child.exitCode !== null) return;
-  const process = child;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { process.kill('SIGKILL'); reject(new Error('CLI failed to close')); }, 20000);
-    process.once('exit', () => { clearTimeout(timer); resolve(); }); process.kill('SIGTERM');
-  });
-}
+const verifier = createVerifier();
+const { command, run, stop } = verifier;
+const waitFor = (check, label, timeout = 30000) => verifier.until(check, label, timeout);
+const launch = () => verifier.launch(project);
+let browser, page;
 try {
   const sdkTarball = await packSdk(root);
-  await command(process.execPath, [cli, "new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
+  await run(["new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
   await writeLegacyTestProject(project);
   await writeFile(join(project, 'src/Title.tsx'), legacyTitleSource);
   await command('pnpm', ['install', '--ignore-workspace', '--offline'], project);
   let session = await launch();
   const state = async () => (await fetch(session.url + session.api + '/state')).json();
   const edit = async (baseline, value) => fetch(session.url + session.api + '/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instanceId: main, parameter: 'text', value, expectedRevision: baseline.document.revision, expectedBuildId: baseline.buildId }) });
-  const reused = JSON.parse(await command(resolve('products/cli/target/debug/MotionHarness'), ['open', project], process.cwd(), {...process.env, MH_DAEMON_DIR:join(tmpdir(),`mh-verifier-${process.pid}`,'daemon')}));
+  const reused = JSON.parse(await command(nativeBinary, ['open', project]));
   assert.equal(reused.sessionId, session.sessionId);
   assert.equal(reused.pid, session.pid);
   report.steps.push('a second open reused the same daemon/session instead of creating a second workspace writer');
-  browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  page = await browser.newPage({ viewport: { width: 1440, height: 1050 } }); page.setDefaultTimeout(30000);
-  page.on('pageerror', error => report.errors.push(error.message));
-  await page.goto(session.url + '/?lang=zh-CN'); await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor();
+  ({ browser, page, errors: report.errors } = await openBrowserPage(null, { viewport: { width: 1440, height: 1050 }, timeout: 30000, formatError: error => error.message, url: session.url + '/?lang=zh-CN' }));
+  await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor();
   const initial = await state(), main = initial.document.instances[initial.document.rootInstanceId].values.main.$instance;
   await page.locator(`[data-effect-drop-instance="${main}"]`).first().locator('button.studio-timeline-heading').click();
   await page.locator('[data-telemetry-id="dock.properties"]').click();
@@ -100,13 +69,13 @@ try {
   await writeFile(sourcePath, withSpeed);
   await waitFor(async () => (await state()).document.instances[main].values.speed === 18, 'new field initialized');
   assert.equal((await state()).document.instances[main].values.text, '秋季发布会');
-  await command(process.execPath, [cli, "param", "set", main, 'reveal', "--value", '0.7', "--time", '0.5', "--project", project]);
+  await run(["param", "set", main, 'reveal', "--value", '0.7', "--time", '0.5', "--project", project]);
   const beforeRename = await state();
   const renamed = withSpeed.replaceAll('reveal', 'progress');
   await writeFile(sourcePath, renamed);
   await waitFor(async () => Boolean((await state()).migration), 'rename requires explicit intent');
   assert.equal((await state()).buildId, beforeRename.buildId);
-  await command(process.execPath, [cli, "project", "migrate", 'rename', 'title', 'reveal', 'progress', "--project", project]);
+  await run(["project", "migrate", 'rename', 'title', 'reveal', 'progress', "--project", project]);
   const afterRename = await state();
   assert.deepEqual(afterRename.document.instances[main].tracks.progress, beforeRename.document.instances[main].tracks.reveal);
   assert.equal(afterRename.document.instances[main].values.reveal, undefined);
@@ -117,7 +86,7 @@ try {
   const textProgress = (renamed.slice(0, from) + "    progress: field.text({ label: 'Progress text', default: '1', animatable: true })," + renamed.slice(to)).replace('(1 - progress)', '(1 - Number(progress))');
   await writeFile(sourcePath, textProgress);
   await waitFor(async () => Boolean((await state()).migration), 'type change requires migration');
-  await command(process.execPath, [cli, "project", "migrate", 'convert', 'title', 'progress', 'text', "--project", project]);
+  await run(["project", "migrate", 'convert', 'title', 'progress', 'text', "--project", project]);
   const afterConversion = await state();
   assert(afterConversion.document.instances[main].tracks.progress.keyframes.every(frame => typeof frame.value === 'string'));
   assert.deepEqual(afterConversion.document.instances[main].tracks.progress.keyframes.map(frame => frame.id), afterRename.document.instances[main].tracks.progress.keyframes.map(frame => frame.id));
@@ -162,7 +131,7 @@ try {
     const current = await state();
     return current.displayed?.time === .8 && current.displayed?.revision === current.document.revision && current.displayed?.buildId === current.buildId;
   }, 'recovered Studio frame acknowledged');
-  await assert.rejects(command(process.execPath, [cli, "preview", "--time", '0.8', "--output", join(root, 'recovery.png'), "--project", project]), /Current source cannot be previewed|preview_source_error/);
+  await assert.rejects(run(["preview", "--time", '0.8', "--output", join(root, 'recovery.png'), "--project", project]), /Current source cannot be previewed|preview_source_error/);
   await assert.rejects(stat(join(root, 'recovery.png')), { code: 'ENOENT' });
   report.steps.push('after a real SIGKILL with invalid source, Studio retained a marked recovery preview; synchronous CLI capture diagnosed current source instead of saving the recovery frame, preserving source and latest data');
 
@@ -179,7 +148,7 @@ try {
   await waitFor(async () => Boolean((await state()).documentConflict), 'external document conflict detected');
   assert.equal((await edit(await state(), 'Must not overwrite')).status, 409);
   assert.equal(await readFile(join(project, 'document.json'), 'utf8'), disk);
-  await command(process.execPath, [cli, "project", "reload", "--project", project]);
+  await run(["project", "reload", "--project", project]);
   assert.equal((await state()).document.instances[main].values.text, 'External file edit');
   assert.equal((await state()).documentConflict, undefined);
   report.steps.push('same-revision writes conflict; unmanaged data changes are preserved and adopted only by explicit reload');

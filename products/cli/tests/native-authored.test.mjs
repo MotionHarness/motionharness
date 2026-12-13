@@ -1,25 +1,11 @@
-import { nativeEnvironment } from './fixtures/native-environment.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn } from './verification-process.mjs';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { nativeFixture, sessionApi } from './native-harness.mjs';
 
-const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url)),sdk=fileURLToPath(new URL('../../sdk',import.meta.url));
-function execute(program,args,env,cwd){return new Promise((resolve,reject)=>{
-  const child=spawn(program,args,{env,cwd,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';
-  child.stdout.on('data',bytes=>stdout+=bytes);child.stderr.on('data',bytes=>stderr+=bytes);
-  child.once('error',reject);child.once('exit',code=>code===0?resolve(stdout):reject(new Error(stderr||stdout)));
-});}
 test('native actions, scoped controls and bake use Chrome callbacks and preserve atomicity', {timeout:180000},async t=>{
-  const root=await mkdtemp(join(tmpdir(),'mh-native-authored-')),project=join(root,'project');
-  const dependencies=await nativeEnvironment(root);
-  const env={...dependencies.env,MH_DAEMON_DIR:join(root,'daemon'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
-  const run=async(...args)=>JSON.parse(await execute(binary,args,env));
-  t.after(async()=>{try{await run('daemon','stop');}finally{try{await dependencies.close();}finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}}});
-  await run("new", project, '--type', 'pro', '--sdk', `file:${sdk}`, "--no-install");
+  const f=await nativeFixture(t,'authored'),{root,run}=f;
   const source=`import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Poster=defineComponent({id:'poster',parameters:{
 lower:field.number({label:'Lower',default:0}),upper:field.number({label:'Upper',default:100}),
@@ -32,11 +18,8 @@ actions:{arrange:{label:'Arrange',run:()=>[{type:'edit',parameter:'lower',value:
 controls:{range:{label:'Range',parameters:['lower','upper'],component(){return null;}}},
 component({x}){return <div data-testid="sample" data-x={x} style={{width:200,height:100,background:'#000'}}/>;}});
 export default defineComposition({id:'authored',component:Poster,width:200,height:100,fps:30,duration:2});`;
-  const sourcePath=join(project,'src/project.tsx');await writeFile(sourcePath,source);
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:2,entry:'src/project.tsx'}));
-  await execute('pnpm',['install','--ignore-workspace','--ignore-scripts'],env,project);
-  const session=await run("open", project, "--local-only");
-  const url=session.urls[0];
+  const session=await f.project('project',source),project=session.directory,sourcePath=join(project,'src/project.tsx');
+  const url=session.url,api=sessionApi(session);
   const state=()=>run("inspect", "--view", "full", "--project", project);const id=(await state()).document.rootInstanceId;
   await run("component", "action", id, 'arrange', "--time", '.5', "--project", project);assert.equal((await state()).document.instances[id].values.lower,20);
   await run("component", "action", id, 'invalid', "--time", '.5', "--project", project);assert.equal((await state()).document.instances[id].values.lower,200);
@@ -59,7 +42,7 @@ export default defineComposition({id:'authored',component:Poster,width:200,heigh
   await run("param", "set", id, 'fail', "--value", 'false', "--project", project);await run("param", "set", id, 'busy', "--value", 'true', "--project", project);
   const oldBuild=(await state()).buildId;before=await readFile(join(project,'document.json'),'utf8');
   const changing=run("keyframe", "bake", "--file", bake, "--project", project);changing.catch(()=>{});
-  async function until(predicate){const deadline=Date.now()+30000;while(Date.now()<deadline){const response=await fetch(url+session.api+'/state');assert(response.ok);const value=await response.json();if(predicate(value))return value;await new Promise(resolve=>setTimeout(resolve,30));}throw new Error('Timed out waiting for native state');}
+  const until=predicate=>f.until(async()=>{const value=await api.state();return predicate(value)&&value;},'native state');
   await until(state=>Boolean(state.bakeOperation));await writeFile(sourcePath,source+'\n// changed during sampling\n');
   await assert.rejects(changing,/changed during baking/);assert.equal(await readFile(join(project,'document.json'),'utf8'),before);
   await until(state=>state.sourceCurrent&&state.buildId!==oldBuild);

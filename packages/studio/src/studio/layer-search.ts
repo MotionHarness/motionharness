@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from '@motionharness/core/composition';
-import { animationDocument } from './animation-document.js';
+import { animationDocument } from '@motionharness/core/composition-surface';
 import { instanceTree, type InstanceNode } from './instance-tree.js';
 import { layerGalleryModel } from './layer-gallery.js';
 import { studioKeyframeIndex, keyframeTrackIdentity } from './keyframe-index.js';

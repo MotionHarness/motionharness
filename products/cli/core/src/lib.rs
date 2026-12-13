@@ -25,6 +25,8 @@ mod marker_policy;
 mod pro_handoff;
 mod agent_hooks;
 mod telemetry;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use anyhow::{bail, Result};
 use std::{

@@ -113,6 +113,20 @@ pub fn available_name(base: &str, used: &[String], numbered: bool) -> String {
         index += 1;
     }
 }
+pub(crate) fn create_component(
+    schema: &Value,
+    settings: Option<&Value>,
+    component: &str,
+    initial: &Value,
+) -> Result<Value> {
+    let mut sub = schema.clone();
+    sub["rootComponentId"] = json!(component);
+    if let Some(settings) = settings {
+        sub["settings"] = settings.clone();
+    }
+    create(&sub, initial)
+}
+
 pub fn create(schema: &Value, initial: &Value) -> Result<Value> {
     if crate::standard::is_standard(schema) { return crate::standard::create(schema); }
     fn instantiate(
@@ -340,13 +354,8 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
                 .get(name)
                 .with_context(|| format!("Missing parameter: {id}.{name}"))?;
             values::parameter(field, value, &format!("{id}.{name}"))?;
-            if field["kind"] == "component" {
-                stack.push((string(&value["$instance"])?, string(&field["componentId"])?));
-            }
-            if field["kind"] == "component-list" {
-                for child in value.as_array().unwrap() {
-                    stack.push((string(&child["$instance"])?, string(&field["componentId"])?));
-                }
+            for child in crate::commands::field_children(field, value)? {
+                stack.push((child, string(&field["componentId"])?));
             }
         }
         if instance

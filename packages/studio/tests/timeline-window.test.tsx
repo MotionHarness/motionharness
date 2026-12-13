@@ -1,11 +1,9 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { useVirtualTimelineRows } from '../src/studio/useVirtualTimelineRows.js';
 import { timelineIntervalIndex, visibleTimelineKeys } from '../src/studio/timeline-window.js';
 import type { TimelineRow } from '../src/studio/timeline-rows.js';
 
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('includes visible boundary keys and keys dragged in from outside the window',()=>{
  const markers=Array.from({length:1000},(_,time)=>({time,members:[{keyframeId:String(time)}]})) as TimelineRow['markers'];
  const view={scroll:500,width:10,pixelsPerSecond:1};
@@ -23,8 +21,7 @@ it('retains fractional boundary points when pixel-to-time division rounds upward
  expect(timelineIntervalIndex([{start:.1,end:.1}])(.1*3/3,10)).toHaveLength(1);
 });
 it('keeps logical scroll space, mounts nearby rows, and preserves a focused offscreen row',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(140);
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(140);
  const rows=Array.from({length:200},(_,index)=>({id:`row-${index}`,instanceId:`row-${index}`,property:index%3===0})) as TimelineRow[];
  const retime=new Set(['row-1']);
  function Harness(){
@@ -46,8 +43,7 @@ it('keeps logical scroll space, mounts nearby rows, and preserves a focused offs
  expect(screen.getByText('row-199')).toBeTruthy();expect(screen.getByTestId('height').textContent).toBe(height);
 });
 it('uses the enclosing timeline scroll panel rather than the full height of its row list',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockImplementation(function(this:HTMLElement){return this.dataset.testid==='outer'?140:8000;});
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockImplementation(function(this:HTMLElement){return this.dataset.testid==='outer'?140:8000;});
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
   const outer=this.dataset.testid==='outer',top=outer?40:60-(this.parentElement?.scrollTop??0),height=outer?140:8000;
   return {x:0,y:top,left:0,right:300,width:300,top,bottom:top+height,height,toJSON(){}};
@@ -60,8 +56,7 @@ it('uses the enclosing timeline scroll panel rather than the full height of its 
 });
 
 function scrollHarness(height=400) {
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(height);
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(height);
  const rows=Array.from({length:1000},(_,index)=>({id:`scroll-${index}`,instanceId:`scroll-${index}`,property:false})) as TimelineRow[];
  vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockReturnValue(rows.length*46);
  const rendered:Array<readonly number[]>=[];

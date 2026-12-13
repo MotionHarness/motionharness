@@ -9,18 +9,15 @@ import copy
 import json
 import math
 import os
-import tempfile
 import uuid
 
-from runtime_io import atomic_json, file_digest
+from runtime_io import INTERPRETATION_PROPERTIES, all_media, atomic_json, export_otio, file_digest, item_common, otio_track_matches, scratch_dir
 
-_INTERPRETATION = ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance")
 _TARGET_VARIABLE = {"mediaId", "name", "speed", "sourceStart", "sourceEnd", "sourceStartTime", "sourceEndTime",
                     "leftOffset", "rightOffset", "takes", "selectedTake"}
 
 def _native(item):
-    media = item.GetMediaPoolItem()
-    media_id = media.GetUniqueId() if media else None
+    base, media_id, linked = item_common(item)
     takes = []
     for index in range(1, item.GetTakesCount() + 1):
         take = item.GetTakeByIndex(index)
@@ -30,25 +27,13 @@ def _native(item):
     matching_takes = [index + 1 for index, take in enumerate(takes) if take["mediaId"] == media_id]
     if selected == 0 and len(matching_takes) == 1:
         selected = matching_takes[0]
-    return {"id": item.GetUniqueId(), "kind": item.GetType(), "name": item.GetName(),
-            "mediaId": media_id,
-            "start": item.GetStart(True), "end": item.GetEnd(True), "duration": item.GetDuration(True),
-            "sourceStart": item.GetSourceStartFrame(), "sourceEnd": item.GetSourceEndFrame(),
-            "sourceStartTime": item.GetSourceStartTime(), "sourceEndTime": item.GetSourceEndTime(),
-            "speed": item.GetSpeed(), "properties": item.GetProperties(), "fades": item.GetFades(),
+    return {**base, "mediaId": media_id, "start": item.GetStart(True), "end": item.GetEnd(True),
             "leftOffset": item.GetLeftOffset(True), "rightOffset": item.GetRightOffset(True),
-            "markers": item.GetMarkers(), "enabled": item.GetClipEnabled(),
-            "fusionCount": item.GetFusionCompCount(), "linkedIds": sorted(link.GetUniqueId() for link in item.GetLinkedItems() or []),
-            "takes": takes, "selectedTake": selected}
+            "linkedIds": sorted(linked), "takes": takes, "selectedTake": selected}
 
 def _media_native(media):
     return {"id": media.GetUniqueId(), "properties": media.GetClipProperty() or {},
             "metadata": media.GetThirdPartyMetadata() or {}}
-
-def _all_media(folder):
-    yield from folder.GetClipList() or []
-    for child in folder.GetSubFolderList() or []:
-        yield from _all_media(child)
 
 def _file_state(path):
     stat = os.stat(path)
@@ -68,9 +53,7 @@ class _Transaction:
         self.old_media = api["media_for"](project, params["oldMediaPoolItemId"])
         self.new_media = None
         self.path = os.path.realpath(params["newFilePath"])
-        scratch = os.environ.get("MH_BRIDGE_SCRATCH", "")
-        self.require(os.path.isabs(scratch), "INVALID_REQUEST", "缺少桥接原生操作工作目录。")
-        self.scratch = os.path.realpath(scratch)
+        self.scratch = scratch_dir(self.require, "缺少桥接原生操作工作目录。", create=False)
         self.journal_path = params["nativeJournal"]
         self.require(os.path.isabs(self.journal_path) and not os.path.islink(self.journal_path)
                      and os.path.dirname(os.path.realpath(self.journal_path)) == self.scratch
@@ -95,34 +78,13 @@ class _Transaction:
         self.require(not self.project.IsRenderingInProgress(), "RESOLVE_BUSY", "达芬奇正在导出，未修改实例。")
 
     def _otio(self, target):
-        with tempfile.TemporaryDirectory(prefix="native-instance-otio-", dir=self.scratch) as directory:
-            path = os.path.join(directory, "timeline.otio")
-            self.require(self.timeline.Export(path, self.resolve.EXPORT_OTIO), "CAPABILITY_UNAVAILABLE", "无法完整检查时间线效果。")
-            with open(path, encoding="utf-8") as stream:
-                value = json.load(stream)
-        shadow = copy.deepcopy(value)
-        matches, video_track = [], 0
-        for track in shadow.get("tracks", {}).get("children", []):
-            if track.get("kind") != "Video":
-                continue
-            video_track += 1
-            if video_track != self.track:
-                continue
-            cursor = 0.0
-            for index, child in enumerate(track.get("children", [])):
-                duration = (child.get("source_range") or {}).get("duration")
-                frames = duration["value"] / duration["rate"] * 30 if duration and duration.get("rate") else None
-                kind = str(child.get("OTIO_SCHEMA", "")).split(".")[0]
-                if (kind not in ("Gap", "Transition") and frames is not None
-                        and abs(cursor + self.timeline.GetStartFrame() - target["start"]) < .001
-                        and abs(frames - target["duration"]) < .001):
-                    matches.append(copy.deepcopy(child))
-                    track["children"][index] = {"HotionHarnessOwnedTarget": self.item.GetUniqueId()}
-                if kind != "Transition":
-                    self.require(frames is not None and math.isfinite(frames), "CAPABILITY_UNAVAILABLE", "时间线区间无法完整读回。")
-                    cursor += frames
+        shadow = export_otio(self.resolve, self.timeline, self.scratch, "native-instance-otio-", self.require, "无法完整检查时间线效果。")
+        matches = otio_track_matches(shadow, self.track, target["start"], target["duration"], self.timeline.GetStartFrame(), 30, require=self.require)
         self.require(len(matches) == 1, "CAPABILITY_UNAVAILABLE", "不能将原生实例唯一对应到时间线结构。")
-        return {"others": shadow, "target": matches[0]}
+        match = matches[0]
+        clipped = copy.deepcopy(match["value"])
+        match["track"]["children"][match["index"]] = {"HotionHarnessOwnedTarget": self.item.GetUniqueId()}
+        return {"others": shadow, "target": clipped}
 
     def capture(self):
         self._active()
@@ -132,7 +94,7 @@ class _Transaction:
                   "oldMediaNative": _media_native(self.old_media),
                   "target": native, "otio": self._otio(native), "playhead": self.timeline.GetCurrentTimecode(),
                   "newFile": _file_state(self.path), "oldFile": _file_state(self.old_media.GetClipProperty("File Path")),
-                  "fileCandidates": sorted(media.GetUniqueId() for media in _all_media(self.pool.GetRootFolder())
+                  "fileCandidates": sorted(media.GetUniqueId() for media in all_media(self.pool.GetRootFolder())
                                            if os.path.realpath(media.GetClipProperty("File Path") or "") == self.path),
                   "newMedia": _media_native(self.new_media) if self.new_media else None}
         self._active()
@@ -385,7 +347,7 @@ class _Transaction:
             old_link = None
         self.require(isinstance(old_link, dict) and all(link[key] != old_link.get(key) for key in ("sourceId", "bindingId", "artifactId")),
                      "INVALID_REQUEST", "副本必须使用独立的源工程、素材和绑定身份。")
-        matches = [media for media in _all_media(self.pool.GetRootFolder()) if os.path.realpath(media.GetClipProperty("File Path") or "") == self.path]
+        matches = [media for media in all_media(self.pool.GetRootFolder()) if os.path.realpath(media.GetClipProperty("File Path") or "") == self.path]
         self.require(os.path.realpath(original["oldMedia"]["path"]) != self.path and len(matches) <= 1,
                      "TARGET_OCCUPIED", "副本视频存在多个媒体对象或仍指向原文件，请先核对操作记录。")
         if matches:
@@ -416,7 +378,7 @@ class _Transaction:
                            lambda state: all(state["newMedia"]["metadata"].get(k) == v for k, v in metadata.items()))
             for key in ("FPS", "Frames", "Resolution", "Audio Ch"):
                 self.require(self.new_media.GetClipProperty().get(key) == properties.get(key), "ARTIFACT_CHANGED", "新媒体规格读回不同。", property=key)
-            for key in _INTERPRETATION:
+            for key in INTERPRETATION_PROPERTIES:
                 expected = properties.get(key)
                 if expected is not None and self.new_media.GetClipProperty().get(key) != expected:
                     self.stage("interpretation-" + key, lambda key=key, value=expected: self.new_media.SetClipProperty(key, value),

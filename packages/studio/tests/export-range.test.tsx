@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@motionharness/ui/dialog';
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import { ExportSettingsDialog, type ExportOptions, type ExportSettingsDraft } from '../src/components/history/ExportSettingsDialog.js';
@@ -18,11 +17,7 @@ function edit(name:string,value:string){const element=field(name);fireEvent.focu
 function mount(props: Partial<Parameters<typeof ExportSettingsDialog>[0]> = {}) {
   return render(<ExportSettingsDialog format="mp4" settings={settings} time={1} close={() => {}} plan={plan} start={async () => {}} {...props} />, { wrapper: Wrapper });
 }
-beforeEach(() => {
-  vi.stubGlobal('PointerEvent', MouseEvent);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ x: 100, y: 0, left: 100, top: 0, width: 500, height: 48, right: 600, bottom: 48, toJSON() {} }));
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); setLocale('zh-CN'); });
+beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ x: 100, y: 0, left: 100, top: 0, width: 500, height: 48, right: 600, bottom: 48, toJSON() {} })); });
 
 it('links confirmed range inputs and pointer handles without moving the opposite endpoint',async()=>{
  const start=vi.fn(async()=>{});mount({start});edit('导出起点（秒）','2');edit('导出终点（秒）','7');
@@ -75,15 +70,8 @@ it('retains the independent cursor on remount and links PNG time in both directi
  const draft:{current:ExportSettingsDraft|undefined}={current:undefined};const ui=mount({draft});
  edit('导出起点（秒）','2');edit('导出终点（秒）','5');fireEvent.keyDown(slider('导出预览位置'),{key:'Home'});ui.unmount();mount({draft});
  expect(value('导出预览位置')).toBe(0);expect(value('导出起点')).toBe(2);expect(value('导出终点')).toBe(5);
- const scrollIntoView=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollIntoView');
- Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
- try{
-  fireEvent.keyDown(screen.getByRole('combobox',{name:'输出格式'}),{key:'ArrowDown'});
-  fireEvent.keyDown(await screen.findByRole('option',{name:'PNG · 单帧'}),{key:'Enter'});
- }finally{
-  if(scrollIntoView)Object.defineProperty(HTMLElement.prototype,'scrollIntoView',scrollIntoView);
-  else Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
- }
+ fireEvent.keyDown(screen.getByRole('combobox',{name:'输出格式'}),{key:'ArrowDown'});
+ fireEvent.keyDown(await screen.findByRole('option',{name:'PNG · 单帧'}),{key:'Enter'});
  expect(screen.queryByRole('slider',{name:'导出起点'})).toBeNull();
  fireEvent.keyDown(slider('导出预览位置'),{key:'End'});expect(field('画面时间（秒）').value).toBe('10');
  edit('画面时间（秒）','6.75');expect(value('导出预览位置')).toBe(6.75);

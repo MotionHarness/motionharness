@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -17,8 +16,6 @@ import {ParameterKeyframeNavigation,ParameterKeyframeNavigationProvider} from '.
 
 const schema=discoverComposition(defineComposition({id:'marker-layer-navigation',width:100,height:100,duration:3,fps:30,
  component:defineComponent({id:'root',parameters:{title:field.text({label:'Title',default:'Title'}),x:field.number({label:'X',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:10}]}})},component:()=>null})}));
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 function fixture(){
  const initial=createCompositionDocument(schema);initial.instances[initial.rootInstanceId].name='Opening title';
  const document=editCompositionMarkers(initial,schema,{operation:'upsert',expectedRevision:initial.revision,markers:[{id:'note',timeSpace:'project',start:1,label:'Change title',target:{kind:'instance',instanceId:initial.rootInstanceId}}]});

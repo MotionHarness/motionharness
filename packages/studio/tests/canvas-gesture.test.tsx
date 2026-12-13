@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {beforeEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {defineComponent,defineComposition,discoverComposition,field,type TransformValue} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 vi.mock('../src/studio/canvas-geometry.js',async importOriginal=>({...await importOriginal<object>(),parentLinear:()=>({a:1,b:0,c:0,d:1}),parentInverse:()=>({a:1,b:0,c:0,d:1}),assertLayerGeometry:()=>{}}));
@@ -9,17 +8,11 @@ import {StudioThemeProvider} from '../src/lib/theme.js';
 import {MonitorNotice,MonitorNotices} from '../src/components/canvas/MonitorNotice.js';
 import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
 const schema=discoverComposition(defineComposition({id:'gesture',width:200,height:100,fps:30,duration:3,component:defineComponent({id:'box',parameters:{placement:field.transform({label:'Position',animatable:true})},component:()=>null})}));
-beforeEach(()=>{
- vi.spyOn(HTMLElement.prototype,'getClientRects').mockImplementation(function(this:HTMLElement){return [this.getBoundingClientRect()] as unknown as DOMRectList;});
- vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])Object.defineProperty(HTMLElement.prototype,name,{configurable:true,value:vi.fn(()=>false)});
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as any)[name];});
+beforeEach(() => { vi.spyOn(HTMLElement.prototype,'getClientRects').mockImplementation(function(this:HTMLElement){return [this.getBoundingClientRect()] as unknown as DOMRectList;}); });
 function fixture(){const document=createCompositionDocument(schema),commit=vi.fn(async(_edit:unknown)=>{}),reportError=vi.fn();const props={document,schema,time:0,buildId:'b',pause:vi.fn(),commit,reportError,children:(doc:typeof document)=><div data-testid="target" data-mh-layer={doc.rootInstanceId} data-mh-parameter="placement">{(doc.instances[doc.rootInstanceId].values.placement as TransformValue).x}</div>};return {document,commit,reportError,props};}
 function start(){fireEvent.pointerDown(screen.getByTestId('target'),{button:0,pointerId:1,clientX:10,clientY:10});fireEvent.pointerMove(screen.getByTestId('composition-stage'),{pointerId:1,clientX:50,clientY:30});}
 it('keeps portalled notice actions usable with active canvas annotation and hand gestures',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
- const {props,commit}=fixture(),action=vi.fn(),select=vi.fn(),viewport=vi.fn(),add=vi.fn();
+  const {props,commit}=fixture(),action=vi.fn(),select=vi.fn(),viewport=vi.fn(),add=vi.fn();
  const markers:AiMarkerServices={active:true,locked:false,markers:[],selected:[],showCanvas:false,showTimeline:false,setShowCanvas:()=>{},setShowTimeline:()=>{},add,select:()=>{},open:()=>{},leave:()=>{},commit:async()=>{},error:()=>{},manage:()=>{}};
  render(<StudioThemeProvider persist={false}><AiMarkerProvider value={markers}><MonitorNotices>
   <CanvasStage {...props} viewport={{x:0,y:0,scale:1}} onSelect={select} onViewportChange={viewport}>{doc=><>{props.children(doc)}<MonitorNotice tone="error"><p>选择这段诊断</p><button onClick={action}>重试此任务</button></MonitorNotice></>}</CanvasStage>

@@ -2,7 +2,7 @@ import { useStudioScope, inStudioScope } from '../../studio/scope.js';
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, GripVertical, RotateCcw, Trash2 } from "lucide-react";
-import { EFFECT_DEFINITIONS, effectParameter, type EffectTrack, type EffectInstance, type EffectType, type EffectValue } from "@motionharness/sdk/effects";
+import { EFFECT_DEFINITIONS, effectParameter, type EffectTrack, type EffectInstance, type EffectValue } from "@motionharness/sdk/effects";
 import { Button } from "@motionharness/ui/button";
 import { CornerFrame } from "@motionharness/ui/decoration";
 import { EffectCatalog, effectNames } from "./EffectCatalog.js";

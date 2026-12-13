@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use mh_frame_runtime::session::{FrameOutcome, RenderSession, SessionConfig};
+use mh_frame_runtime::session::{FrameOutcome, FrameReceipt, RenderSession, SessionConfig};
 use mh_project_store::{
     build_cache::{BuildCoordinator, RolldownDylibBackend},
     files,
@@ -86,6 +86,43 @@ fn diff_pixels(left: &[u8], right: &[u8]) -> (usize, u8) {
     (diff, max_delta)
 }
 
+fn frame_request(
+    subproject_id: &SubprojectId,
+    build_id: &str,
+    revision: u64,
+    request_id: u64,
+    playhead_id: &str,
+    time: f64,
+    size: (u32, u32),
+    alpha: AlphaMode,
+) -> FrameRequest {
+    FrameRequest {
+        subproject_id: subproject_id.clone(),
+        build_id: build_id.to_owned(),
+        revision,
+        request_id,
+        playhead_id: playhead_id.into(),
+        time,
+        width: size.0,
+        height: size.1,
+        alpha,
+    }
+}
+
+async fn render_ok(
+    session: &RenderSession,
+    document: &serde_json::Value,
+    request: FrameRequest,
+    cancel: &CancellationToken,
+    label: &str,
+) -> Result<FrameReceipt> {
+    let FrameOutcome::Rendered(frame) = session.render_frame(document, request, cancel).await?
+    else {
+        panic!("expected {label}");
+    };
+    Ok(frame)
+}
+
 #[tokio::test]
 #[ignore = "requires Headless Shell and built scene-builder; run explicitly"]
 async fn transparent_canvas_renders_straight_and_opaque_alpha() -> Result<()> {
@@ -134,46 +171,22 @@ async fn transparent_canvas_renders_straight_and_opaque_alpha() -> Result<()> {
     session
         .mount_artifact(subproject.clone(), &rust_build.manifest, None, &cancel)
         .await?;
-    let FrameOutcome::Rendered(rust_straight) = session
-        .render_frame(
-            &document,
-            FrameRequest {
-                subproject_id: subproject.clone(),
-                build_id: rust_build.manifest.build_id.clone(),
-                revision: 0,
-                request_id: 1,
-                playhead_id: "motion".into(),
-                time: 0.0,
-                width: 64,
-                height: 64,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected rendered frame");
-    };
-    let FrameOutcome::Rendered(rust_opaque) = session
-        .render_frame(
-            &document,
-            FrameRequest {
-                subproject_id: subproject.clone(),
-                build_id: rust_build.manifest.build_id.clone(),
-                revision: 0,
-                request_id: 2,
-                playhead_id: "motion".into(),
-                time: 0.0,
-                width: 64,
-                height: 64,
-                alpha: AlphaMode::None,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected opaque frame");
-    };
+    let rust_straight = render_ok(
+        &session,
+        &document,
+        frame_request(&subproject, &rust_build.manifest.build_id, 0, 1, "motion", 0.0, (64, 64), AlphaMode::Straight),
+        &cancel,
+        "rendered frame",
+    )
+    .await?;
+    let rust_opaque = render_ok(
+        &session,
+        &document,
+        frame_request(&subproject, &rust_build.manifest.build_id, 0, 2, "motion", 0.0, (64, 64), AlphaMode::None),
+        &cancel,
+        "opaque frame",
+    )
+    .await?;
 
     session.close().await?;
 
@@ -225,26 +238,14 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
         .await?;
     let std_doc_0 = std_store.ensure_document(&std_mounted.schema)?;
 
-    let FrameOutcome::Rendered(std_first) = session
-        .render_frame(
-            &std_doc_0.document,
-            FrameRequest {
-                subproject_id: std_id.clone(),
-                build_id: std_build_1.manifest.build_id.clone(),
-                revision: std_doc_0.revision,
-                request_id: 1,
-                playhead_id: "motion".into(),
-                time: 0.6,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected first standard frame");
-    };
+    let std_first = render_ok(
+        &session,
+        &std_doc_0.document,
+        frame_request(&std_id, &std_build_1.manifest.build_id, std_doc_0.revision, 1, "motion", 0.6, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "first standard frame",
+    )
+    .await?;
     assert!(!std_first.metadata.session_reused);
     assert!(!std_first.metadata.scene_reused);
 
@@ -264,49 +265,25 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     assert!(std_build_2.cache_hit, "marker edit must reuse build artifact");
     assert_eq!(std_build_2.manifest.build_id, std_build_1.manifest.build_id);
 
-    let FrameOutcome::Rendered(std_forward) = session
-        .render_frame(
-            &std_edit.document,
-            FrameRequest {
-                subproject_id: std_id.clone(),
-                build_id: std_build_2.manifest.build_id.clone(),
-                revision: std_edit.revision,
-                request_id: 2,
-                playhead_id: "motion".into(),
-                time: 1.5,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected forward standard frame");
-    };
+    let std_forward = render_ok(
+        &session,
+        &std_edit.document,
+        frame_request(&std_id, &std_build_2.manifest.build_id, std_edit.revision, 2, "motion", 1.5, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "forward standard frame",
+    )
+    .await?;
     assert!(std_forward.metadata.session_reused);
     assert!(std_forward.metadata.scene_reused);
 
-    let FrameOutcome::Rendered(std_reverse) = session
-        .render_frame(
-            &std_edit.document,
-            FrameRequest {
-                subproject_id: std_id.clone(),
-                build_id: std_build_2.manifest.build_id.clone(),
-                revision: std_edit.revision,
-                request_id: 3,
-                playhead_id: "motion".into(),
-                time: 0.6,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected reverse-seek standard frame");
-    };
+    let std_reverse = render_ok(
+        &session,
+        &std_edit.document,
+        frame_request(&std_id, &std_build_2.manifest.build_id, std_edit.revision, 3, "motion", 0.6, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "reverse-seek standard frame",
+    )
+    .await?;
     assert!(std_reverse.metadata.scene_reused);
     assert_eq!(
         diff_pixels(&decode_rgba(&std_first.png)?.2, &decode_rgba(&std_reverse.png)?.2),
@@ -314,26 +291,14 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
         "reverse seek must produce identical frame"
     );
 
-    let FrameOutcome::Rendered(timeline_frame) = session
-        .render_frame(
-            &std_edit.document,
-            FrameRequest {
-                subproject_id: std_id.clone(),
-                build_id: std_build_2.manifest.build_id.clone(),
-                revision: std_edit.revision,
-                request_id: 1,
-                playhead_id: "timeline".into(),
-                time: 1.5,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected timeline playhead frame");
-    };
+    let timeline_frame = render_ok(
+        &session,
+        &std_edit.document,
+        frame_request(&std_id, &std_build_2.manifest.build_id, std_edit.revision, 1, "timeline", 1.5, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "timeline playhead frame",
+    )
+    .await?;
     assert_eq!(
         diff_pixels(
             &decode_rgba(&std_forward.png)?.2,
@@ -347,17 +312,7 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     for (req_id, time) in [(10u64, 0.2), (11, 0.8), (12, 1.2)] {
         let s = session.clone();
         let doc = std_edit.document.clone();
-        let req = FrameRequest {
-            subproject_id: std_id.clone(),
-            build_id: std_build_2.manifest.build_id.clone(),
-            revision: std_edit.revision,
-            request_id: req_id,
-            playhead_id: "motion".into(),
-            time,
-            width: 480,
-            height: 270,
-            alpha: AlphaMode::Straight,
-        };
+        let req = frame_request(&std_id, &std_build_2.manifest.build_id, std_edit.revision, req_id, "motion", time, (480, 270), AlphaMode::Straight);
         let c = cancel.clone();
         handles.push(tokio::spawn(async move { (req_id, s.render_frame(&doc, req, &c).await) }));
     }
@@ -382,17 +337,7 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     let cancelled = session
         .render_frame(
             &std_edit.document,
-            FrameRequest {
-                subproject_id: std_id.clone(),
-                build_id: std_build_2.manifest.build_id.clone(),
-                revision: std_edit.revision,
-                request_id: 20,
-                playhead_id: "motion".into(),
-                time: 0.6,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
+            frame_request(&std_id, &std_build_2.manifest.build_id, std_edit.revision, 20, "motion", 0.6, (480, 270), AlphaMode::Straight),
             &pre_cancelled,
         )
         .await?;
@@ -417,26 +362,14 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
         .map(|(id, _)| id.clone())
         .context("Missing MAKE IT MOVE instance")?;
 
-    let FrameOutcome::Rendered(pro_before) = session
-        .render_frame(
-            &pro_doc_0.document,
-            FrameRequest {
-                subproject_id: pro_id.clone(),
-                build_id: pro_build.manifest.build_id.clone(),
-                revision: pro_doc_0.revision,
-                request_id: 1,
-                playhead_id: "motion".into(),
-                time: 0.6,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected initial pro frame");
-    };
+    let pro_before = render_ok(
+        &session,
+        &pro_doc_0.document,
+        frame_request(&pro_id, &pro_build.manifest.build_id, pro_doc_0.revision, 1, "motion", 0.6, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "initial pro frame",
+    )
+    .await?;
 
     let pro_edited = pro_store.apply_edit(
         &pro_mounted.schema,
@@ -455,26 +388,14 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     let pro_build_cached = pro_coord.ensure_build(pro_store.root(), pro_store.snapshot(), pro_store.config())?;
     assert!(pro_build_cached.cache_hit, "Pro parameter edit must reuse build");
 
-    let FrameOutcome::Rendered(pro_after) = session
-        .render_frame(
-            &pro_edited.document,
-            FrameRequest {
-                subproject_id: pro_id.clone(),
-                build_id: pro_build.manifest.build_id.clone(),
-                revision: pro_edited.revision,
-                request_id: 2,
-                playhead_id: "motion".into(),
-                time: 0.6,
-                width: 480,
-                height: 270,
-                alpha: AlphaMode::Straight,
-            },
-            &cancel,
-        )
-        .await?
-    else {
-        panic!("expected updated pro frame");
-    };
+    let pro_after = render_ok(
+        &session,
+        &pro_edited.document,
+        frame_request(&pro_id, &pro_build.manifest.build_id, pro_edited.revision, 2, "motion", 0.6, (480, 270), AlphaMode::Straight),
+        &cancel,
+        "updated pro frame",
+    )
+    .await?;
     assert!(pro_after.metadata.scene_reused, "Pro revision update must reuse mounted scene");
     assert_eq!(pro_after.metadata.revision, pro_edited.revision);
     let (changed_pixels, _) = diff_pixels(

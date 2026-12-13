@@ -213,5 +213,4 @@ export class MhAdapter {
   async pack(path: string, output: string) { return this.json(['pack', output], await this.projectPath(path)); }
   async unpack(input: string, directory: string, signal?: AbortSignal) { return this.json(['unpack', input, directory], undefined, signal, 600000); }
   async renderStatus(path: string) { const raw = await this.json(['render', 'status'], path) as Record<string, unknown>; const { preview: _preview, owner: _owner, ...status } = raw ?? {}; return status; }
-  async preview(path: string, time: number, output: string) { return this.json(['preview', '--time', String(time), '--output', output], await this.projectPath(path), undefined, 180000); }
 }

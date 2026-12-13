@@ -2,26 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PNG } from 'pngjs';
-import { execute, nativeFixture } from './native-harness.mjs';
+import { execute, nativeFixture, readPngPixel } from './native-harness.mjs';
+import { testTone } from './synthetic-media.mjs';
 
-function pulseAudio() {
-  const rate = 48000, length = rate * 2, bytes = Buffer.alloc(44 + length * 2);
-  bytes.write('RIFF'); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28);
-  bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
-  bytes.write('data', 36); bytes.writeUInt32LE(length * 2, 40);
-  for (let sample = 0; sample < length; sample++) {
-    const time = sample / rate, audible = time >= .5 && time < .7 || time >= 1.5 && time < 1.7;
-    bytes.writeInt16LE(audible ? Math.round(Math.sin(sample * 700 * 2 * Math.PI / rate) * 12000) : 0, 44 + sample * 2);
-  }
-  return bytes;
-}
+const pulseAudio = () => testTone({
+  seconds: 2,
+  sample: (sample, rate) => {
+    const time = sample / rate;
+    return time >= .5 && time < .7 || time >= 1.5 && time < 1.7
+      ? Math.round(Math.sin(sample * 700 * 2 * Math.PI / rate) * 12000)
+      : 0;
+  },
+});
 
-function assertPicture(bytes, red) {
-  const image = PNG.sync.read(bytes), pixel = (60 * image.width + 80) * 4;
-  const rgb = [...image.data.subarray(pixel, pixel + 3)];
+async function assertPicture(fileOrBuffer, red) {
+  const rgb = (await readPngPixel(fileOrBuffer, 80, 60)).slice(0, 3);
   assert(red ? rgb[0] > 180 && rgb[1] < 45 && rgb[2] < 45 : rgb.every(value => value < 15),
     `Expected ${red ? 'red pulse' : 'black'}, received ${rgb}`);
 }
@@ -66,7 +61,7 @@ test('Standard scenes reuse mh.json timing through ordinary JSON imports for pre
     const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
     assert.equal(manifest.complete, true); assert.equal(manifest.frames.length, 4);
     const frames = await Promise.all(manifest.frames.map(frame => readFile(frame.output)));
-    frames.forEach((bytes, index) => assertPicture(bytes, expected[index]));
+    await Promise.all(frames.map((bytes, index) => assertPicture(bytes, expected[index])));
     assert.deepEqual(frames[0], frames[3], 'A backward seek must produce the same actual frame');
   }
 
@@ -85,7 +80,7 @@ test('Standard scenes reuse mh.json timing through ordinary JSON imports for pre
     for (const time of [1.1, 1.6, 2.1, 2.6]) {
       const audible = pulseTimes.includes(time), frame = join(f.root, `${label}-${time}.png`);
       await execute('ffmpeg', ['-v', 'error', '-ss', String(time), '-i', output, '-frames:v', '1', frame], f.env);
-      assertPicture(await readFile(frame), audible);
+      await assertPicture(frame, audible);
       let squares = 0, count = 0;
       for (let sample = Math.round((time - .025) * 48000); sample < Math.round((time + .025) * 48000); sample++) {
         squares += pcm.readFloatLE(sample * 4) ** 2; count++;

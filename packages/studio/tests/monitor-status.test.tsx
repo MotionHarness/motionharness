@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {MonitorStatus} from '../src/components/canvas/MonitorStatus.js';
 import {monitorState} from '../src/studio/monitor-state.js';
 import {SaveIndicator} from '../src/components/workspace/WorkspaceActions.js';
@@ -9,7 +8,6 @@ import {AssetCenterNavigation} from '../src/components/assets/AssetCenterNavigat
 import {createStudioTransport,projectFailure} from '../src/studio/transport.js';
 import {setLocale} from '@motionharness/core/i18n';
 vi.mock('../src/components/moments/OpeningBall.js',()=>({OpeningBall:()=> <canvas/>}));
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();setLocale('zh-CN');});
 
 it('announces a source update only after the new picture is presented, then clears it',()=>{
  vi.useFakeTimers();

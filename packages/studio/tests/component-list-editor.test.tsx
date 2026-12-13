@@ -1,8 +1,6 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {ComponentListEditor} from '../src/components/parameters/ComponentListEditor.js';
-afterEach(cleanup);
 const items=[{id:'stable-a',label:'Card A'},{id:'stable-b',label:'Card B'}];
 it('submits stable identity, prevents repeat writes while pending and displays failures',async()=>{
  let reject!:(error:Error)=>void;

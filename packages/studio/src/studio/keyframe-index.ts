@@ -1,5 +1,5 @@
 import {representativeTime} from './project-time-interval.js';
-import {animationDocument} from './animation-document.js';
+import {animationDocument} from '@motionharness/core/composition-surface';
 import type { CompositionSchema } from '@motionharness/sdk';
 import type { CompositionDocument } from '@motionharness/core/composition';
 import { listCompositionKeyframeData, type ListedKeyframe,type KeyframeReference } from '@motionharness/core/composition-keyframes';
@@ -39,10 +39,6 @@ export function studioKeyframeIndex(document: CompositionDocument, schema: Compo
   return index;
 }
 export function studioKeyframes(document:CompositionDocument,schema:CompositionSchema){return studioKeyframeIndex(document,schema).keys;}
-
-export function localKeyframes(document:CompositionDocument,schema:CompositionSchema,instanceId:string,input=false):DisplayKeyframe[]{
- return studioKeyframeIndex(document,schema).sourceKeys.filter(key=>key.instanceId===instanceId&&(key.channel==='time-remap')===input).map(key=>({...key,time:key.localTime,occurrenceTime:undefined,occurrenceId:key.keyframeId}));
-}
 
 export function keyframeIdentity(key:KeyframeReference):string{return JSON.stringify([key.instanceId,key.channel??'parameter',key.parameter,key.effectId,key.name,key.keyframeId]);}
 export function sameKeyframe(a:KeyframeReference,b:KeyframeReference):boolean{return keyframeIdentity(a)===keyframeIdentity(b);}

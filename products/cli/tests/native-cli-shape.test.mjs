@@ -6,12 +6,11 @@ import {access, mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {execute, nativeFixture} from './native-harness.mjs';
+import {execute, nativeBinary, nativeFixture} from './native-harness.mjs';
 
-const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
 const sdk=process.env.MH_NATIVE_TEST_SDK||fileURLToPath(new URL('../../sdk',import.meta.url));
 function command(args,env,cwd,input){return new Promise((resolve,reject)=>{
-  const child=spawn(binary,args,{env,cwd,stdio:['pipe','pipe','pipe']});let stdout='',stderr='';
+  const child=spawn(nativeBinary,args,{env,cwd,stdio:['pipe','pipe','pipe']});let stdout='',stderr='';
   child.stdout.on('data',value=>stdout+=value);child.stderr.on('data',value=>stderr+=value);
   child.on('error',reject);child.on('close',code=>code===0?resolve(stdout):reject(new Error(stderr)));
   child.stdin.end(input);

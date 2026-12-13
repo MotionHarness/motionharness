@@ -1,64 +1,25 @@
 """Read-only current-selection entry; no native Resolve calls."""
-import importlib.util
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-SPEC = importlib.util.spec_from_file_location('selection_rpc', Path(__file__).parent.parent / 'scripts/resolve_rpc.py')
-rpc = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(rpc)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import FakeItem, FakeMedia, FakeProject, FakeResolve, FakeTimeline
+import resolve_rpc as rpc
 
-
-class Media:
-    def __init__(self, identity='media', path='/bridge/render.mov'):
-        self.identity, self.path, self.timeline = identity, path, None
-        self.metadata = {'motionharness.bridge': '{"bindingId":"binding"}'}
-    def GetUniqueId(self): return self.identity
-    def GetClipProperty(self): return {'File Path': self.path}
-    def GetThirdPartyMetadata(self): return self.metadata
-    def GetTimeline(self): return self.timeline
-
-
-class Item:
-    def __init__(self, media, identity='item', kind='video'):
-        self.media, self.identity, self.kind = media, identity, kind
-    def GetMediaPoolItem(self): return self.media
-    def GetUniqueId(self): return self.identity
-    def GetType(self): return self.kind
-    def GetName(self): return 'Plain video'
-
-
-class Timeline:
-    def __init__(self, selected): self.selected = selected
-    def GetSelectedClips(self): return self.selected
-    def GetUniqueId(self): return 'timeline'
-
-
-class Project:
-    def __init__(self, timeline): self.timeline = timeline
-    def GetCurrentTimeline(self): return self.timeline
-    def GetUniqueId(self): return 'project'
-    def IsRenderingInProgress(self): return False
-
-
-class Resolve:
-    def __init__(self, project): self.project = project; self.database = {'DbName': 'fixture'}
-    def GetVersion(self): return [21, 1, 0, 14, '']
-    def GetVersionString(self): return '21.1.0.14'
-    def GetProjectManager(self): return self
-    def GetCurrentProject(self): return self.project
-    def GetCurrentDatabase(self): return self.database
+Media = lambda identity='media', path='/bridge/render.mov': FakeMedia(identity, path, metadata={'motionharness.bridge': '{"bindingId":"binding"}'})
+Item = lambda media, identity='item', kind='video': FakeItem(media, identity, kind=kind)
 
 
 class PlainSelectionTests(unittest.TestCase):
     def setUp(self):
         self.media = Media()
         self.item = Item(self.media)
-        self.timeline = Timeline([self.item])
-        self.project = Project(self.timeline)
-        self.resolve = Resolve(self.project)
+        self.timeline = FakeTimeline(selected=[self.item])
+        self.project = FakeProject(current=self.timeline)
+        self.resolve = FakeResolve(self.project)
         self.scope = rpc.scope_for(self.resolve, self.project)
 
     def call(self, plain=True):
@@ -137,17 +98,17 @@ class PlainSelectionTests(unittest.TestCase):
     def test_project_database_or_timeline_changed_during_read_rejected(self):
         for target in ['project', 'database', 'timeline']:
             with self.subTest(target=target):
-                self.resolve.project = self.project; self.resolve.database = {'DbName': 'fixture'}; self.project.timeline = self.timeline
+                self.resolve.project = self.project; self.resolve.database = {'DbName': 'fixture'}; self.project.current = self.timeline
                 def read():
                     if target == 'project': self.resolve.project = None
                     elif target == 'database': self.resolve.database = {'DbName': 'other'}
-                    else: self.project.timeline = None
+                    else: self.project.current = None
                     return self.media.metadata
                 with patch.object(self.media, 'GetThirdPartyMetadata', side_effect=read):
                     self.rejected('VERSION_CONFLICT')
 
     def test_absent_project_or_timeline_stable_snapshot(self):
-        self.project.timeline = None
+        self.project.current = None
         self.assertEqual(self.call()['scope'], self.scope)
         self.resolve.project = None
         self.assertIsNone(self.call()['scope'])

@@ -51,14 +51,11 @@ pub fn apply(
             {
                 continue;
             }
-            if field["kind"] == "component" {
-                pending.push(string(&instance["values"][name]["$instance"])?.into());
-            }
-            if field["kind"] == "component-list" {
-                for reference in instance["values"][name].as_array().unwrap() {
-                    pending.push(string(&reference["$instance"])?.into());
-                }
-            }
+            pending.extend(
+                commands::field_children(field, &instance["values"][name])?
+                    .into_iter()
+                    .map(str::to_owned),
+            );
         }
     }
     let check = |id: &Value, parameter: Option<&Value>| -> Result<()> {

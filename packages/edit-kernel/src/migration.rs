@@ -1,28 +1,8 @@
-use super::{document, number, object, string, uuid};
+use super::{commands, document, number, object, string, uuid};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
-fn children(document: &Value, schema: &Value, id: &str) -> Result<Vec<String>> {
-    let instance = &document["instances"][id];
-    let mut ids = Vec::new();
-    for (name, field) in
-        object(&schema["components"][string(&instance["componentId"])?]["parameters"])?
-    {
-        if let Some(value) = instance["values"].get(name) {
-            if field["kind"] == "component" {
-                ids.push(string(&value["$instance"])?.into());
-            }
-            if field["kind"] == "component-list" {
-                for child in value.as_array().context("Invalid component list")? {
-                    ids.push(string(&child["$instance"])?.into());
-                }
-            }
-        }
-    }
-    for child in crate::attached::references(instance){ids.push(string(&child["$instance"])?.into());}
-    Ok(ids)
-}
 fn remove_field(
     result: &mut Value,
     previous: &Value,
@@ -37,26 +17,11 @@ fn remove_field(
         .map(String::as_str)
         .unwrap_or(name);
     let field = &previous["components"][component]["parameters"][old];
-    let value = &instance["values"][name];
-    let mut remove = Vec::new();
-    if field["kind"] == "component" && !value.is_null() {
-        remove.push(string(&value["$instance"])?.to_owned());
-    }
-    if field["kind"] == "component-list" {
-        for child in value.as_array().into_iter().flatten() {
-            remove.push(string(&child["$instance"])?.to_owned());
-        }
-    }
-    while let Some(child) = remove.pop() {
-        remove.extend(children(result, previous, &child)?);
-        result["instances"]
-            .as_object_mut()
-            .unwrap()
-            .shift_remove(&child);
-        if let Some(order) = result.get_mut("layerOrder").and_then(Value::as_array_mut) {
-            order.retain(|item| item != &child);
-        }
-    }
+    let remove = commands::field_children(field, &instance["values"][name])?
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    commands::remove_subtrees(result, previous, remove)?;
     let instance = &mut result["instances"][id];
     instance["values"]
         .as_object_mut()
@@ -87,27 +52,20 @@ pub fn initialize_field(result: &mut Value, schema: &Value, id: &str, name: &str
         if let Some(default)=field.get("default"){result["instances"][id]["values"][name]=default.clone();}
         clear_driver(&mut result["instances"][id],name);return Ok(());
     }
-    let mut local_schema = schema.clone();
-    local_schema["rootComponentId"] = json!(component);
-    local_schema["settings"] = result["settings"].clone();
-    let defaults = document::create(&local_schema, &json!({}))?;
+    let defaults =
+        document::create_component(schema, Some(&result["settings"]), &component, &json!({}))?;
     let root = string(&defaults["rootInstanceId"])?;
     let source = &defaults["instances"][root];
-    let mut retain = Vec::new();
-    if field["kind"] == "component" {
-        retain.push(string(&source["values"][name]["$instance"])?.to_owned());
-    }
-    if field["kind"] == "component-list" {
-        for child in source["values"][name].as_array().unwrap() {
-            retain.push(string(&child["$instance"])?.to_owned());
-        }
-    }
+    let mut retain: Vec<String> = commands::field_children(field, &source["values"][name])?
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     retain.reverse();
     while let Some(child) = retain.pop() {
         if result["instances"].get(&child).is_some() {
             bail!("Instance identity collision during migration");
         }
-        retain.extend(children(&defaults, schema, &child)?.into_iter().rev());
+        retain.extend(commands::children(&defaults, schema, &child)?.into_iter().rev());
         result["instances"][&child] = defaults["instances"][&child].clone();
     }
     let instance = &mut result["instances"][id];

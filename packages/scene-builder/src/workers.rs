@@ -1,12 +1,10 @@
-use crate::paths;
+use crate::{paths, vite_assets};
 use anyhow::{Context, Result, ensure};
 use oxc::{
-    allocator::Allocator,
-    ast::ast::{Argument, Expression, NewExpression, ObjectPropertyKind},
+    ast::ast::{Argument, NewExpression, ObjectPropertyKind},
     ast_visit::{Visit, walk},
-    parser::Parser,
-    semantic::{IsGlobalReference, Scoping, SemanticBuilder},
-    span::{SourceType, Span},
+    semantic::{IsGlobalReference, Scoping},
+    span::Span,
 };
 use rolldown::plugin::{
     HookTransformArgs, HookTransformOutput, HookTransformReturn, SharedTransformPluginContext,
@@ -28,19 +26,7 @@ fn module_path<'a>(expr: &'a NewExpression<'_>, scope: &Scoping) -> Option<(Span
     else {
         return None;
     };
-    if !url.callee.is_specific_id("URL") || !url.callee.is_global_reference(scope) {
-        return None;
-    }
-    let [
-        Argument::StringLiteral(file),
-        Argument::StaticMemberExpression(base),
-    ] = url.arguments.as_slice()
-    else {
-        return None;
-    };
-    if base.property.name != "url" || !matches!(&base.object, Expression::ImportMeta(_)) {
-        return None;
-    }
+    let file = vite_assets::import_meta_url(url, scope)?;
     let mut module = false;
     for field in &options.properties {
         let ObjectPropertyKind::ObjectProperty(item) = field else {
@@ -53,7 +39,7 @@ fn module_path<'a>(expr: &'a NewExpression<'_>, scope: &Scoping) -> Option<(Span
             module = item.value.is_specific_string_literal("module");
         }
     }
-    module.then_some((url.span, file.value.as_str()))
+    module.then_some((url.span, file))
 }
 
 impl<'a> Visit<'a> for Workers<'_> {
@@ -77,39 +63,34 @@ pub fn transform(
     if !args.code.contains("Worker") {
         return Ok(None);
     }
-    let Ok(path) = paths::canonicalize(Path::new(args.id)) else {
+    let Some((path, sites)) = vite_assets::with_parsed_module(
+        args.id,
+        args.code,
+        root,
+        "Cannot parse worker caller",
+        |path, program, scope| {
+            let mut workers = Workers {
+                scope,
+                sites: Vec::new(),
+                unsupported: false,
+            };
+            workers.visit_program(program);
+            ensure!(
+                !workers.unsupported,
+                "Expected a static module Worker URL and literal options in {}",
+                args.id
+            );
+            Ok((path.to_path_buf(), workers.sites))
+        },
+    )?
+    else {
         return Ok(None);
     };
-    if !paths::is_within(&path, root) {
-        return Ok(None);
-    }
-    let Ok(source_type) = SourceType::from_path(&path) else {
-        return Ok(None);
-    };
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, args.code, source_type).parse();
-    ensure!(
-        parsed.diagnostics.is_empty(),
-        "Cannot parse worker caller {}",
-        args.id
-    );
-    let semantic = SemanticBuilder::new().build(&parsed.program).semantic;
-    let mut workers = Workers {
-        scope: semantic.scoping(),
-        sites: Vec::new(),
-        unsupported: false,
-    };
-    workers.visit_program(&parsed.program);
-    ensure!(
-        !workers.unsupported,
-        "Expected a static module Worker URL and literal options in {}",
-        args.id
-    );
-    if workers.sites.is_empty() {
+    if sites.is_empty() {
         return Ok(None);
     }
     let mut code = args.code.to_string();
-    for (span, specifier) in workers.sites.into_iter().rev() {
+    for (span, specifier) in sites.into_iter().rev() {
         let entry = worker_entry(&path, root, &specifier)?;
         let reference = ctx.emit_chunk(EmittedChunk {
             id: entry,

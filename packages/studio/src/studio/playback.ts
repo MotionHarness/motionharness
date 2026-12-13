@@ -1,4 +1,13 @@
-import {createPlaybackDiagnostics, type PlaybackDiagnostics} from './playback-diagnostics.js';
+export interface PlaybackFailure {readonly operation:'play';readonly time:number;readonly occurredAt:number;readonly message:string}
+export interface PlaybackDiagnostics {readonly starting?:true;readonly error?:string;readonly lastFailure?:PlaybackFailure}
+function createPlaybackDiagnostics(){
+ let lastFailure:PlaybackFailure|undefined,error:string|undefined;
+ return {
+  fail(cause:unknown,time:number){error=cause instanceof Error?cause.message:String(cause);lastFailure=Object.freeze({operation:'play',time,occurredAt:Date.now(),message:error});},
+  started(){error=undefined;},
+  read(starting=false):PlaybackDiagnostics{return {...(starting?{starting:true as const}:{}),...(error?{error}:{}),...(lastFailure?{lastFailure}:{})};},
+ };
+}
 export interface PlaybackState extends Partial<PlaybackDiagnostics> {readonly duration:number;readonly time:number;readonly playing:boolean}
 export interface PlaybackOptions {duration:number;time?:number;playing?:boolean}
 const finite=(...values:number[])=>{if(!values.every(Number.isFinite))throw new Error('Playback values must be finite');};

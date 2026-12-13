@@ -1,34 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { spawn } from './verification-process.mjs';
+import { randomUUID, createHash } from 'node:crypto';
+import { nativeBinary, runProcess, tempTestDir, waitUntil } from './native-harness.mjs';
 import { privateTestDirectory } from './fixtures/private-directory.mjs';
 import { acceptTelemetryBatch } from './fixtures/telemetry-receiver.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
-import { randomUUID, createHash } from 'node:crypto';
-async function run(program, args, env) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', data => stdout += data);
-    child.stderr.on('data', data => stderr += data);
-    child.once('error', reject);
-    child.once('exit', code => resolve({ code, stdout, stderr }));
-  });
-}
-async function waitFor(check) {
-  const deadline = Date.now() + 8000;
-  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error('Telemetry condition timed out');
-}
+const binary = nativeBinary;
+const run = (program, args, env) => runProcess(program, args, { env: { ...process.env, ...env } });
+const waitFor = check => waitUntil(check, 'Telemetry condition', 8000, 20);
 async function fixture(callback, { existingEnabled = true } = {}) {
-  const temporary = fileURLToPath(new URL('../../../.tmp/telemetry-controls/cli-tests/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const directory = await mkdtemp(join(temporary, 'mh-native-telemetry-test-'));
+  const directory = await tempTestDir(null, 'mh-native-telemetry-test-', 'telemetry-controls/cli-tests');
   await privateTestDirectory(directory);
   const requests = [];
   let clientEnv;

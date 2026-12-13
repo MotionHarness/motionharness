@@ -35,5 +35,3 @@ export function sampleCompositionOutputs(composition:Composition<any>,schema:Com
   })};
  });
 }
-/** Host checks the complete sample envelope and commits keys plus driver switch
- * as one candidate. Never modify source or infer a JSX expression. */

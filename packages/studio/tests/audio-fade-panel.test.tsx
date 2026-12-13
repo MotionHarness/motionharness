@@ -1,11 +1,8 @@
-// @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument,editCompositionAudio} from '@motionharness/core/composition';
 import {AudioFadePanel} from '../src/components/timeline/AudioFadePanel.js';
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 const asset={$asset:'a'.repeat(64),kind:'audio' as const,name:'voice.wav'};
 function fixture(computed=false){
  const base=defineAudioComponent({id:'sound',asset});

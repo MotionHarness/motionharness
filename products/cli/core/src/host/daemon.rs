@@ -338,17 +338,13 @@ fn systemd_user_scopes_available() -> bool {
 
 pub fn ensure() -> Result<Descriptor> {
     let directory = directory()?;
-    let startup = lock_file_in_private_directory(&directory.join("startup.lock"))?;
     let deadline = Instant::now() + Duration::from_secs(30);
-    while let Err(error) = startup.try_lock_exclusive() {
-        if !crate::platform::lock_contended(&error) {
-            return Err(error.into());
-        }
-        if Instant::now() >= deadline {
-            bail!("Timed out waiting for daemon startup");
-        }
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    let _startup = crate::platform::acquire_private_lock(
+        &directory.join("startup.lock"),
+        deadline,
+        "Timed out waiting for daemon startup",
+        || Ok(()),
+    )?;
     if let Some(descriptor) = read_descriptor()? {
         match probe_raw(&descriptor)? {
             ProbeResult::Compatible => return Ok(descriptor),
@@ -697,8 +693,8 @@ async fn control_route(State(daemon): State<Arc<Daemon>>, request: Request<Body>
                     let network = input["network"].as_bool();
                     if let Some(enabled) = network { daemon.set_network(enabled).await?; }
                     let session = if input["browser"] == true {
-                        daemon.sessions.open_browser(directory, input["captureProbe"] == true).await?
-                    } else { daemon.sessions.open_with_options(directory, input["captureProbe"] == true, input["autoBrowser"] != false, input["announce"] == true).await? };
+                        daemon.sessions.open_browser(directory).await?
+                    } else { daemon.sessions.open_with_options(directory, input["autoBrowser"] != false, input["announce"] == true).await? };
                     match network {
                         Some(enabled) => daemon.open_receipt(session, enabled).await,
                         None => Ok(session),
@@ -845,9 +841,7 @@ pub async fn serve() -> Result<()> {
     Ok(())
 }
 
-fn browser_port_allowed(port: u16) -> bool {
-    port >= 1024 && !matches!(port, 1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6697 | 10080)
-}
+use mh_frame_runtime::server::{bind_browser_listener, browser_port_allowed};
 
 async fn browser_listener_in(directory: Option<&std::path::Path>) -> Result<TcpListener> {
     let record = directory.map(|directory| directory.join("port.json"));
@@ -863,15 +857,12 @@ async fn browser_listener_in(directory: Option<&std::path::Path>) -> Result<TcpL
             Err(error) => return Err(error.into()),
         }
     }
-    for _ in 0..128 {
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await
-            .map_err(|error| listener_failure(error, 0))?;
-        if browser_port_allowed(listener.local_addr()?.port()) {
-            if let Some(path) = &record { files::atomic_json(path, &listener.local_addr()?.port())?; }
-            return Ok(listener);
-        }
-    }
-    bail!("Could not allocate a browser-compatible loopback port; check the system's TCP ephemeral port range")
+    let listener = bind_browser_listener().await.map_err(|error| match error.downcast::<std::io::Error>() {
+        Ok(io_error) => listener_failure(io_error, 0),
+        Err(other) => other,
+    })?;
+    if let Some(path) = &record { files::atomic_json(path, &listener.local_addr()?.port())?; }
+    Ok(listener)
 }
 
 #[cfg(test)]
@@ -959,9 +950,7 @@ mod connection_diagnostic_tests {
 
     #[test]
     fn startup_failure_returns_only_this_attempt_and_bounds_the_tail() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp");
-        fs::create_dir_all(&temporary)?;
-        let directory = tempfile::tempdir_in(temporary)?;
+        let directory = crate::test_support::tmp_dir("")?;
         let path = directory.path().join("daemon.log");
         let old = "unrelated old startup failure\n";
         fs::write(&path, format!("{old}current startup failure\n"))?;

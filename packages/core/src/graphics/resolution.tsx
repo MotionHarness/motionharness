@@ -12,7 +12,3 @@ export function MhRenderResolutionProvider({ pixelRatio, children }: {
 }
 
 export const useMhRenderPixelRatio = () => useContext(RenderPixelRatio);
-
-export function mhOutputPixelRatio(output: { width: number; height: number }, logical: { width: number; height: number }) {
-  return Math.max(output.width / logical.width, output.height / logical.height);
-}

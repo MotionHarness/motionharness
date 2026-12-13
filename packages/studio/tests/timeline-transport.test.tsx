@@ -1,28 +1,21 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {useState} from 'react';
 import {Dialog,DialogContent,DialogTitle} from '@motionharness/ui/dialog';
 import {ToolbarOverflow} from '../src/components/common/ToolbarOverflow.js';
 import { PlaybackProgress } from '../src/components/timeline/PlaybackProgress.js';
 import { TimelineTransport } from '../src/components/timeline/TimelineTransport.js';
-import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import { setLocale } from '@motionharness/core/i18n';
 import type { PreviewPlaybackMode } from '../src/studio/preview-settings.js';
 import { applyPlaybackOperation, createPlaybackState, type PlaybackOperation } from '../src/studio/playback.js';
 import { createTimelineState } from '../src/studio/timeline.js';
-const originalScrollIntoView=Element.prototype.scrollIntoView;
-beforeEach(()=>{
- vi.stubGlobal("ResizeObserver",class {observe(){}unobserve(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'scrollWidth','get').mockImplementation(function(this:HTMLElement){
+beforeEach(() => { vi.spyOn(HTMLElement.prototype,'scrollWidth','get').mockImplementation(function(this:HTMLElement){
   if(!this.classList.contains('studio-transport'))return 0;
   const items=[...this.children].filter((node):node is HTMLElement=>node instanceof HTMLElement&&!node.hidden&&!node.classList.contains('studio-transport-hint'));
   const style=getComputedStyle(this),needed=items.reduce((sum,node)=>sum+node.offsetWidth,0)+(parseFloat(style.columnGap)||0)*Math.max(0,items.length-1)+(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0);
   return Math.max(this.clientWidth,Math.ceil(needed));
- });
-});
-afterEach(()=>{cleanup();setLocale('zh-CN');vi.restoreAllMocks();vi.unstubAllGlobals();Element.prototype.scrollIntoView=originalScrollIntoView;});
+ }); });
 it('retains play, seek, keyframe and curve actions without preview range, loop or step buttons',()=>{
  const playback=vi.fn(),operation=vi.fn(),onAddKeyframe=vi.fn(async()=>{}),onCurveToggle=vi.fn();
  render(<TimelineTransport state={createPlaybackState({duration:3})} timeline={createTimelineState({duration:3,fps:30,width:400})}
@@ -42,8 +35,7 @@ it('switches units without seeking, converts frame edits using current FPS, and 
   fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
   fireEvent.click(await screen.findByRole('option',{name}));
  };
- Element.prototype.scrollIntoView=vi.fn();
- await changeUnit('帧');
+  await changeUnit('帧');
  expect((screen.getByRole('spinbutton',{name:'时间（帧）'}) as HTMLInputElement).value).toBe('30');
  expect(playback).not.toHaveBeenCalled();
  view.rerender(<TimelineTransport {...props} fps={60}/>);
@@ -58,8 +50,7 @@ it('switches units without seeking, converts frame edits using current FPS, and 
 });
 
 it.each(['seconds','frames'])('moves the playhead during a %s input drag and restores the exact time on Escape',async unit=>{
- vi.stubGlobal('PointerEvent',MouseEvent);
- const start=1.01234,fps=24,seeks:number[]=[];
+  const start=1.01234,fps=24,seeks:number[]=[];
  function Player(){
   const [state,setState]=useState(()=>createPlaybackState({duration:4,time:start,playing:true}));
   const playback=(op:PlaybackOperation)=>{if(op.type==='seek')seeks.push(op.time);setState(current=>applyPlaybackOperation(current,op));};
@@ -68,8 +59,7 @@ it.each(['seconds','frames'])('moves the playhead during a %s input drag and res
  }
  render(<Player/>,{wrapper:StudioThemeProvider});
  if(unit==='frames'){
-  Element.prototype.scrollIntoView=vi.fn();
-  fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
+    fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
   fireEvent.click(await screen.findByRole('option',{name:'帧'}));
  }
  const input=screen.getByRole('spinbutton',{name:unit==='frames'?'时间（帧）':'Time (seconds)'});
@@ -90,8 +80,7 @@ it.each(['seconds','frames'] as const)('restricts %s time entry to numbers witho
  render(<TimelineTransport state={createPlaybackState({duration:4,time:1.25})} timeline={createTimelineState({duration:4,fps:30,width:400})}
   fps={30} locked={false} playback={playback} operation={vi.fn()}/>,{wrapper:StudioThemeProvider});
  if(unit==='frames'){
-  Element.prototype.scrollIntoView=vi.fn();
-  fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
+    fireEvent.keyDown(screen.getByRole('combobox',{name:'时间显示单位'}),{key:'ArrowDown'});
   fireEvent.click(await screen.findByRole('option',{name:'帧'}));
  }
  const input=screen.getByRole('spinbutton',{name:unit==='frames'?'时间（帧）':'Time (seconds)'}) as HTMLInputElement;
@@ -181,6 +170,7 @@ it('shows keyframe and motion-curve help tooltips after a 250ms hover without in
   vi.useRealTimers();
  }
 });
+const markerButtons=(addMarker:()=>void,point:(active:boolean)=>void)=>(presentation:'all'|'primary'|'secondary')=><>{presentation!=='secondary'&&<button type="button" aria-keyshortcuts="M" onClick={()=>{point(false);addMarker();}}>AI 标记</button>}{presentation!=='primary'&&<button type="button" onClick={()=>point(false)}>点选标记</button>}</>;
 it('keeps AI marker creation on the narrowest bar and moves time and secondary tools into More',()=>{
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(240);
  vi.spyOn(HTMLElement.prototype,'offsetWidth','get').mockImplementation(function(this:HTMLElement){
@@ -193,7 +183,7 @@ it('keeps AI marker creation on the narrowest bar and moves time and secondary t
  });
  const addMarker=vi.fn(),point=vi.fn();
  render(<StudioThemeProvider><div className="studio-transport"><TimelineTransport state={createPlaybackState({duration:3})} timeline={createTimelineState({duration:3,fps:30,width:400})} fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
-  markers={presentation=><TimeEditingToolbar presentation={presentation} locked={false} addingMarker={false} creationColor="#169cff" pointActive onPointActiveChange={point} retimeOpen={false} hasRetimeTarget={false} addMarker={addMarker} openMarkerSettings={()=>{}} closeRetime={()=>{}} addSpeedPoint={()=>{}}/>}/><button>Timeline toggle</button></div></StudioThemeProvider>);
+  markers={markerButtons(addMarker,point)}/><button>Timeline toggle</button></div></StudioThemeProvider>);
  const marker=screen.getByRole('button',{name:/^AI 标记$/});
  expect(marker.closest('.studio-transport')).toBeTruthy();expect(marker.getAttribute('aria-keyshortcuts')).toBe('M');
  expect(screen.queryByRole('button',{name:'点选标记'})).toBeNull();
@@ -406,7 +396,7 @@ it('keeps 240px narrow bar within clientWidth when playback speed is enabled whi
    state={createPlaybackState({ duration: 3 })} timeline={createTimelineState({ duration: 3, fps: 30, width: 400 })}
    fps={30} locked={false} playback={vi.fn()} operation={vi.fn()}
    playbackMode={mode} onPlaybackModeChange={next => { changes.push(next); setMode(next); }}
-   markers={presentation => <TimeEditingToolbar presentation={presentation} locked={false} addingMarker={false} creationColor="#169cff" pointActive onPointActiveChange={vi.fn()} retimeOpen={false} hasRetimeTarget={false} addMarker={vi.fn()} openMarkerSettings={() => {}} closeRetime={() => {}} addSpeedPoint={() => {}} />}
+   markers={markerButtons(vi.fn(),vi.fn())}
   /><button>Timeline toggle</button></div>;
  }
  const view = render(<StudioThemeProvider><Harness /></StudioThemeProvider>);

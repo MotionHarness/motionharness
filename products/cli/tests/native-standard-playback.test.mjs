@@ -1,40 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, sessionApi } from './native-harness.mjs';
+import { testTone } from './synthetic-media.mjs';
 
-function tone() {
-  const rate=48000,length=rate,bytes=Buffer.alloc(44+length*2);
-  bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
-  bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);
-  bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);
-  bytes.write('data',36);bytes.writeUInt32LE(length*2,40);
-  for(let i=0;i<length;i++)bytes.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*1200),44+i*2);
-  return bytes;
-}
+const tone = () => testTone({ seconds: 1, amplitude: 1200 });
 
 async function realAudioFixture(t,name) {
-  const f=await nativeFixture(t,name),project=join(f.root,'project');
-  await f.run('new',project);await mkdir(join(project,'assets'));
-  await writeFile(join(project,'assets/tone.wav'),tone());
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:30,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:30}]}));
-  const session=await f.run('open',project),api=session.sessionUrl+'/api';
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];
-  page.on('pageerror',error=>errors.push(String(error)));
+  const f=await nativeFixture(t,name);
+  const session=await f.standardProject('project',{
+    config:{width:320,height:180,duration:30,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:30}]},
+    files:{'assets/tone.wav':tone()},
+  });
+  const project=session.directory,api=sessionApi(session);
+  const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN'});
   const cdp=await page.context().newCDPSession(page);
   const observe=async expression=>{
     const result=await cdp.send('Runtime.evaluate',{expression,returnByValue:true,userGesture:false});
     assert.equal(result.exceptionDetails,undefined,'Non-activating browser observation must succeed');
     return result.result.value;
   };
-  const view=async()=>{
-    const response=await fetch(api+'/studio/sessions');assert.equal(response.status,200);
-    const result=await response.json();return result.sessions.find(value=>value.purpose==='interactive');
-  };
+  const view=async()=>(await api.get('/studio/sessions')).sessions.find(value=>value.purpose==='interactive');
   const ready=()=>f.until(async()=>{const current=await view();return current?.state?.preview?.displayed&&current;},'Complete interactive preview without browser input');
   const meter=()=>observe('[...document.querySelectorAll(".studio-monitor-meters [role=meter]")].map(node=>Number(node.getAttribute("aria-valuenow")))');
   return {f,project,session,page,observe,view,ready,meter,errors};
@@ -128,22 +115,21 @@ for(const sequential of [false,true])test(`Standard activates the same audio con
 });
 
 test('Standard keeps reporting during blocked audio, acknowledges failure, cancels stale starts and recovers with monitor Retry', {timeout:120000}, async t=>{
-  const f=await nativeFixture(t,'standard-playback'),project=join(f.root,'project');
-  await f.run('new',project);await mkdir(join(project,'assets'));
-  await writeFile(join(project,'assets/tone.wav'),tone());
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:3,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:3}]}));
-  const session=await f.run('open',project),api=session.sessionUrl+'/api';
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(String(error)));
-  await page.addInitScript(()=>{
+  const f=await nativeFixture(t,'standard-playback');
+  const session=await f.standardProject('project',{
+    config:{width:320,height:180,duration:3,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:3}]},
+    files:{'assets/tone.wav':tone()},
+  });
+  const project=session.directory,api=sessionApi(session);
+  const {page,errors}=await openBrowserPage(t,{initScript:()=>{
     const resume=AudioContext.prototype.resume;window.resumeMode='blocked';window.resumeCalls=0;window.resumeReleases=[];
     AudioContext.prototype.resume=function(){window.resumeCalls++;if(window.resumeMode==='blocked')return new Promise(resolve=>window.resumeReleases.push(resolve));return resume.call(this);};
-  });
+  }});
   let reports=0;page.on('request',request=>{if(request.url().endsWith('/studio/report'))reports++;});
   await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
-  const sessions=async()=>await(await fetch(api+'/studio/sessions')).json();
+  const sessions=()=>api.get('/studio/sessions');
   await f.until(async()=> (await sessions()).sessions.some(view=>view.state?.playback),'Studio report');
-  const control=async (type,extra={})=>{const response=await fetch(api+'/studio/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:{type:'playback',operation:{type,...extra}}})});return {status:response.status,body:await response.json()};};
+  const control=(type,extra={})=>api.control({type:'playback',operation:{type,...extra}});
   const before=reports;
   await assert.rejects(f.run('studio','play','--project',project),error=>{assert.match(error.message,/点击/);assert.doesNotMatch(error.message,/acknowledgement timed out/);return true;});
   assert(reports-before>=3,'Audio startup must not hold the heartbeat');
@@ -194,15 +180,16 @@ test('Standard keeps reporting during blocked audio, acknowledges failure, cance
 });
 
 test('Standard cold-load audio starts from an actual Play click without audio-policy overrides', {timeout:120000}, async t=>{
-  const f=await nativeFixture(t,'standard-cold-audio'),project=join(f.root,'project');
-  await f.run('new',project);await mkdir(join(project,'assets'));
-  await writeFile(join(project,'assets/tone.wav'),tone());
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:10,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:10}]}));
-  const session=await f.run('open',project),api=session.sessionUrl+'/api';
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'});await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
-  const state=async()=>await(await fetch(api+'/state')).json();
-  const playback=async()=>{const views=await(await fetch(api+'/studio/sessions')).json();return views.sessions[0]?.state?.playback;};
+  const f=await nativeFixture(t,'standard-cold-audio');
+  const session=await f.standardProject('project',{
+    config:{width:320,height:180,duration:10,fps:30,audio:[{src:'assets/tone.wav',loop:true,duration:10}]},
+    files:{'assets/tone.wav':tone()},
+  });
+  const project=session.directory,api=sessionApi(session);
+  const {page}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN',url:session.url});
+  await page.waitForSelector('main[data-preview-current="true"]');
+  const state=api.state;
+  const playback=async()=>(await api.get('/studio/sessions')).sessions[0]?.state?.playback;
   const original=await state(),config=await readFile(join(project,'mh.json'),'utf8'),source=await readFile(join(project,'src/scene.js'),'utf8');
   const monitor=page.locator('[data-telemetry-id="timeline.audio.monitor-mute"]');
   assert(await monitor.isVisible());assert.equal(await monitor.getAttribute('aria-pressed'),'false');

@@ -1,15 +1,15 @@
-import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {
   ArrowUpRight, Bell, Check, CircleAlert, Cloud, CloudUpload, FolderOpen, LayoutGrid, Upload, UserRound, X, LogIn, LogOut
 } from 'lucide-react';
 import {getLocale, subscribeLocale} from '@motionharness/core/i18n';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
 import {Popover, PopoverContent, PopoverTrigger} from '@motionharness/ui/popover';
 import {openTemplateCommunity} from './open-template-community.js';
 import {createStudioCommunityClient, type ReviewReceipt} from './studio-community-client.js';
-import {authorizationEnded, createHomeRequest, errorMessage, errorText, updateAccountScope, webUrl, type AccountScope, type Auth, type HomeState} from './studio-home-client.js';
+import {createHomeRequest, errorMessage, errorText, webUrl, type Auth, type Copy, type HomeState} from './studio-home-client.js';
+import {DeviceAuthDialog, useCliAccountAuth} from './studio-home-shared.js';
 import panelStyle from './studio-hub-panel.css?inline';
 
 type PendingIntent = 'publish' | 'cloud' | null;
@@ -39,26 +39,51 @@ export function StudioHubAccount({
 }) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const en = locale === 'en';
+  const copy: Copy = (zh, english) => en ? english : zh;
   const request = useMemo(() => createHomeRequest(new URL('api', home).href), [home]);
   const [open, setOpen] = useState(false);
   const [site, setSite] = useState('');
-  const [auth, setAuth] = useState<Auth>();
   const [receipts, setReceipts] = useState<ReviewReceipt[]>([]);
   const [error, setError] = useState<'account' | 'receipts'>();
   const [failedAvatar, setFailedAvatar] = useState<string>();
   const [actionBusy, setActionBusy] = useState<'cloud' | 'publish' | null>(null);
   const [actionError, setActionError] = useState('');
   const [loginOpen, setLoginOpen] = useState(false);
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState('');
-  const actionErrorMessage = errorText(actionError, locale);
-  const loginErrorMessage = errorText(loginError, locale);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [pendingIntent, setPendingIntent] = useState<PendingIntent>(null);
-  const scope = useRef<AccountScope>({generation: 0});
-  const liveAuth = useRef<Auth>(undefined);
-  const scopeNow = useCallback(() => scope.current, []);
+
+  const {
+    auth, scopeNow, actionError: loginError, setActionError: setLoginError, busy: loginBusy, changeAccount: runAccountChange,
+  } = useCliAccountAuth({
+    request,
+    pollIntervalMs: 30000,
+    waitActive: loginOpen,
+    resetOnStatusError: true,
+    onAuthChange,
+    onStatusUpdated: async (updated, changed, signal) => {
+      if (changed) setReceipts([]);
+      setError(undefined);
+      if (!updated.accountId || !updated.credentialId) return;
+      try {
+        const result = await client.reviewReceipts({signal});
+        if (!signal.aborted) {
+          setReceipts(previous => {
+            const read = new Set(previous.filter(item => item.read).map(item => item.id));
+            return result.map(item => read.has(item.id) ? {...item, read: true} : item);
+          });
+        }
+      } catch {
+        if (!signal.aborted) setError('receipts');
+      }
+    },
+    onStatusFailed: () => {
+      setReceipts([]);
+      setError('account');
+    },
+  });
   const client = useMemo(() => createStudioCommunityClient({request, scopeNow, site}), [request, scopeNow, site]);
+  const actionErrorMessage = errorText(actionError, locale);
+  const loginErrorMessage = errorText(loginError, locale);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,95 +93,6 @@ export function StudioHubAccount({
     }).catch(() => {});
     return () => controller.abort();
   }, [request]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const {signal} = controller;
-    let checking = false;
-    async function refresh() {
-      if (checking || document.hidden) return;
-      checking = true;
-      try {
-        const next = await request<Auth>('account/status', {}, signal);
-        if (signal.aborted) return;
-        if (next.status === 'signed_in' && !next.user?.id) throw new Error('The CLI authorization response did not include an account.');
-        const updated = updateAccountScope(scope.current, liveAuth.current, next);
-        if (updated !== scope.current) {
-          scope.current = updated;
-          setReceipts([]);
-        }
-        liveAuth.current = next;
-        setAuth(next);
-        setError(undefined);
-        if (!updated.accountId || !updated.credentialId) return;
-        try {
-          const result = await client.reviewReceipts({signal});
-          if (!signal.aborted) {
-            setReceipts(previous => {
-              const read = new Set(previous.filter(item => item.read).map(item => item.id));
-              return result.map(item => read.has(item.id) ? {...item, read: true} : item);
-            });
-          }
-        } catch {
-          if (!signal.aborted) setError('receipts');
-        }
-      } catch {
-        if (!signal.aborted) {
-          scope.current = updateAccountScope(scope.current, liveAuth.current, undefined);
-          liveAuth.current = undefined;
-          setAuth(undefined);
-          setReceipts([]);
-          setError('account');
-        }
-      } finally { checking = false; }
-    }
-    const check = () => void refresh();
-    check();
-    window.addEventListener('focus', check);
-    document.addEventListener('visibilitychange', check);
-    const interval = window.setInterval(check, 30000);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-      window.removeEventListener('focus', check);
-      document.removeEventListener('visibilitychange', check);
-    };
-  }, [client, request]);
-
-  useEffect(() => {
-    if (!loginOpen || auth?.status !== 'authorization_pending') return;
-    const controller = new AbortController();
-    let timeout: number | undefined;
-    const wait = async () => {
-      try {
-        const next = await request<Auth>('account/wait', {}, controller.signal);
-        if (controller.signal.aborted) return;
-        const updated = updateAccountScope(scope.current, liveAuth.current, next);
-        if (updated !== scope.current) scope.current = updated;
-        liveAuth.current = next;
-        setAuth(next);
-        setLoginError('');
-        if (next.status !== 'authorization_pending') return;
-        schedule();
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          setLoginError(errorMessage(cause));
-          if (authorizationEnded(cause) || (liveAuth.current?.expiresAt && Date.now() >= liveAuth.current.expiresAt * (liveAuth.current.expiresAt < 1e12 ? 1000 : 1))) {
-            const signedOut: Auth = {status: 'signed_out'};
-            liveAuth.current = signedOut;
-            setAuth(signedOut);
-            return;
-          }
-          schedule();
-        }
-      }
-    };
-    const schedule = () => {
-      timeout = window.setTimeout(() => void wait(), Math.max(1000, (liveAuth.current?.interval ?? 5) * 1000));
-    };
-    schedule();
-    return () => { controller.abort(); window.clearTimeout(timeout); };
-  }, [loginOpen, auth?.status, request]);
 
   function openLoginPrompt(intent: PendingIntent = null) {
     setOpen(false);
@@ -170,27 +106,9 @@ export function StudioHubAccount({
   }
 
   async function changeAccount(action: 'login' | 'logout') {
-    if (loginBusy) return;
-    setLoginBusy(true);
-    setLoginError('');
     setActionError('');
-    try {
-      const next = await request<Auth>('account/' + action);
-      const updated = updateAccountScope(scope.current, liveAuth.current, next);
-      if (updated !== scope.current) {
-        scope.current = updated;
-        if (action === 'logout') setReceipts([]);
-      }
-      liveAuth.current = next;
-      setAuth(next);
-      onAuthChange?.(next);
-    } catch (cause) {
-      const message = errorMessage(cause);
-      if (loginOpen) setLoginError(message);
-      else setActionError(message);
-    } finally {
-      setLoginBusy(false);
-    }
+    if (action === 'logout') setReceipts([]);
+    await runAccountChange(action, loginOpen ? undefined : setActionError);
   }
 
   function manageAccount() {
@@ -202,38 +120,22 @@ export function StudioHubAccount({
     if (site) openTemplateCommunity(new URL('/account/', site));
   }
 
-  function openCloudProjects() {
+  function openHomeTab(tab: string, handler?: () => void) {
     setOpen(false);
-    if (onOpenCloud) {
-      onOpenCloud();
-      return;
-    }
+    if (handler) { handler(); return; }
     const url = new URL(home);
-    url.searchParams.set('tab', 'cloud');
+    url.searchParams.set('tab', tab);
     openTemplateCommunity(url);
   }
 
-  async function triggerCloudUpload() {
+  async function runProjectAction(kind: 'cloud' | 'publish', action: (() => Promise<void>) | undefined, fallbackHandler?: () => void) {
     if (busy || actionBusy) return;
-    if (auth?.status !== 'signed_in' || !auth.user?.id) {
-      openLoginPrompt('cloud');
-      return;
-    }
-    if (!cloudReview) {
-      setOpen(false);
-      if (onOpenCloud) {
-        onOpenCloud();
-        return;
-      }
-      const url = new URL(home);
-      url.searchParams.set('tab', 'cloud');
-      openTemplateCommunity(url);
-      return;
-    }
-    setActionBusy('cloud');
+    if (auth?.status !== 'signed_in' || !auth.user?.id) { openLoginPrompt(kind); return; }
+    if (!action) { openHomeTab(kind, fallbackHandler); return; }
+    setActionBusy(kind);
     setActionError('');
     try {
-      await cloudReview();
+      await action();
       setOpen(false);
     } catch (cause) {
       setActionError(errorMessage(cause));
@@ -242,60 +144,25 @@ export function StudioHubAccount({
     }
   }
 
-  async function triggerPublishTemplate() {
-    if (busy || actionBusy) return;
-    if (auth?.status !== 'signed_in' || !auth.user?.id) {
-      openLoginPrompt('publish');
-      return;
-    }
-    if (publishProject) {
-      setActionBusy('publish');
-      setActionError('');
-      try {
-        await publishProject();
-        setOpen(false);
-      } catch (cause) {
-        setActionError(errorMessage(cause));
-      } finally {
-        setActionBusy(null);
-      }
-      return;
-    }
-    setOpen(false);
-    if (onOpenPublish) {
-      onOpenPublish();
-      return;
-    }
-    const url = new URL(home);
-    url.searchParams.set('tab', 'publish');
-    openTemplateCommunity(url);
-  }
-
-  function openCommunity() {
-    setOpen(false);
-    if (onOpenCommunity) {
-      onOpenCommunity();
-      return;
-    }
-    const url = new URL(home);
-    url.searchParams.set('tab', 'community');
-    openTemplateCommunity(url);
-  }
+  const openCloudProjects = () => openHomeTab('cloud', onOpenCloud);
+  const triggerCloudUpload = () => runProjectAction('cloud', cloudReview, onOpenCloud);
+  const triggerPublishTemplate = () => runProjectAction('publish', publishProject, onOpenPublish);
+  const openCommunity = () => openHomeTab('community', onOpenCommunity);
 
   async function markAllRead() {
     if (markingAllRead) return;
     const unreadItems = receipts.filter(item => !item.read);
     if (!unreadItems.length) return;
     setMarkingAllRead(true);
-    const generation = scope.current.generation;
+    const generation = scopeNow().generation;
     const ids = new Set(unreadItems.map(item => item.id));
     setReceipts(previous => previous.map(item => ids.has(item.id) ? {...item, read: true} : item));
     try {
       await Promise.allSettled(unreadItems.map(item => client.markReviewRead(item.id)));
     } catch {
-      if (scope.current.generation === generation) setError('receipts');
+      if (scopeNow().generation === generation) setError('receipts');
     } finally {
-      if (scope.current.generation === generation) setMarkingAllRead(false);
+      if (scopeNow().generation === generation) setMarkingAllRead(false);
     }
   }
 
@@ -316,12 +183,12 @@ export function StudioHubAccount({
     }
     openTemplateCommunity(url);
     if (item.read) return;
-    const generation = scope.current.generation;
+    const generation = scopeNow().generation;
     void client.markReviewRead(item.id).then(() => {
-      if (scope.current.generation === generation) {
+      if (scopeNow().generation === generation) {
         setReceipts(previous => previous.map(receipt => receipt.id === item.id ? {...receipt, read: true} : receipt));
       }
-    }).catch(() => { if (scope.current.generation === generation) setError('receipts'); });
+    }).catch(() => { if (scopeNow().generation === generation) setError('receipts'); });
   }
 
   const user = auth?.status === 'signed_in' ? auth.user : undefined;
@@ -561,55 +428,42 @@ export function StudioHubAccount({
 
       {actionErrorMessage && <p className="studio-hub-panel-error" role="alert">{actionErrorMessage}</p>}
     </PopoverContent>
-    {!onOpenAccount && <Dialog open={loginOpen} onOpenChange={next => { setLoginOpen(next); if (!next) { setPendingIntent(null); setLoginError(''); } }}>
-      <DialogContent className="studio-hub-login-dialog">
-        <DialogTitle>
-          {pendingIntent === 'publish'
-            ? (en ? 'Sign in to submit a template' : '登录以投稿模板')
-            : pendingIntent === 'cloud'
-              ? (en ? 'Sign in to use cloud review' : '登录以使用云端审阅')
-              : (en ? 'Sign in to MotionHarness' : '登录 MotionHarness 账户')}
-        </DialogTitle>
-        <DialogDescription>
-          {pendingIntent === 'publish'
-            ? (en ? 'Sign in or register your MotionHarness account first to compile and submit this project to the template community.' : '请先登录或注册 MotionHarness 账户，再将当前工程投稿至模板社区。')
-            : pendingIntent === 'cloud'
-              ? (en ? 'Sign in or register your MotionHarness account first to upload this project to the cloud and share it for review.' : '请先登录或注册 MotionHarness 账户，再将工程上传至云端并云端审阅。')
-              : (en ? 'Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.' : 'Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。')}
-        </DialogDescription>
-        {user ? (
-          <div className="studio-hub-login-actions">
-            <p className="studio-hub-login-status">{en ? `Signed in as ${user.displayName || user.username || user.id}` : `已登录：${user.displayName || user.username || user.id}`}</p>
-            <div className="studio-hub-login-buttons">
-              {pendingIntent === 'publish' && <Button data-telemetry-id="studio.hub.login.continue-publish" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
-              {pendingIntent === 'cloud' && <Button data-telemetry-id="studio.hub.login.continue-cloud" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to cloud review' : '继续云端审阅'}</Button>}
-              {!pendingIntent && <Button data-telemetry-id="studio.hub.login.done" variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
-            </div>
-          </div>
-        ) : authorizing ? (
-          <div className="studio-hub-login-actions">
-            <p className="studio-hub-login-status" role="status">{en ? 'Waiting for authorization in the browser…' : '等待在浏览器确认授权…'}</p>
-            {auth?.userCode && <p className="studio-hub-login-code">{en ? 'Device code' : '设备代码'}: <code>{auth.userCode}</code></p>}
-            <div className="studio-hub-login-buttons">
-              {webUrl(auth?.verificationUriComplete ?? auth?.verificationUri) && (
-                <Button data-telemetry-id="studio.hub.login.open-authorization" asChild variant="outline">
-                  <a href={webUrl(auth?.verificationUriComplete ?? auth?.verificationUri)} target="_blank" rel="noopener noreferrer">
-                    {en ? 'Open authorization page' : '打开授权页'}<ArrowUpRight size={14} aria-hidden="true"/>
-                  </a>
-                </Button>
-              )}
-              <Button data-telemetry-id="studio.hub.login.cancel-authorization" variant="ghost" disabled={loginBusy} onClick={() => void changeAccount('logout')}>{en ? 'Cancel' : '取消授权'}</Button>
-            </div>
-          </div>
-        ) : (
+    {!onOpenAccount && <DeviceAuthDialog
+      open={loginOpen}
+      onOpenChange={next => { setLoginOpen(next); if (!next) { setPendingIntent(null); setLoginError(''); } }}
+      contentClassName="studio-hub-login-dialog"
+      title={pendingIntent === 'publish'
+        ? copy('登录以投稿模板', 'Sign in to submit a template')
+        : pendingIntent === 'cloud'
+          ? copy('登录以使用云端审阅', 'Sign in to use cloud review')
+          : copy('登录 MotionHarness 账户', 'Sign in to MotionHarness')}
+      description={pendingIntent === 'publish'
+        ? copy('请先登录或注册 MotionHarness 账户，再将当前工程投稿至模板社区。', 'Sign in or register your MotionHarness account first to compile and submit this project to the template community.')
+        : pendingIntent === 'cloud'
+          ? copy('请先登录或注册 MotionHarness 账户，再将工程上传至云端并云端审阅。', 'Sign in or register your MotionHarness account first to upload this project to the cloud and share it for review.')
+          : copy('Studio 使用 CLI 设备授权。即使已登录官网，也请在浏览器里确认此安装的授权。', 'Studio uses CLI device authorization. Confirm this installation in your browser even if you already signed in on the website.')}
+      auth={auth}
+      busy={loginBusy}
+      error={loginErrorMessage}
+      copy={copy}
+      onStart={() => void changeAccount('login')}
+      onCancel={() => void changeAccount('logout')}
+      pendingButtonLayout="grouped"
+      telemetry={{
+        start: 'studio.hub.login.start',
+        cancel: 'studio.hub.login.cancel-authorization',
+        openPage: 'studio.hub.login.open-authorization',
+      }}
+      signedInContent={user ? (
+        <div className="studio-hub-login-actions">
+          <p className="studio-hub-login-status">{en ? `Signed in as ${user.displayName || user.username || user.id}` : `已登录：${user.displayName || user.username || user.id}`}</p>
           <div className="studio-hub-login-buttons">
-            <Button data-telemetry-id="studio.hub.login.start" disabled={loginBusy} onClick={() => void changeAccount('login')}>
-              {loginBusy ? (en ? 'Opening browser…' : '正在打开浏览器…') : (en ? 'Sign in or register in browser' : '在浏览器中登录 / 注册')}
-            </Button>
+            {pendingIntent === 'publish' && <Button data-telemetry-id="studio.hub.login.continue-publish" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerPublishTemplate(); }}>{en ? 'Continue to submit template' : '继续投稿模板'}</Button>}
+            {pendingIntent === 'cloud' && <Button data-telemetry-id="studio.hub.login.continue-cloud" onClick={() => { setLoginOpen(false); setPendingIntent(null); void triggerCloudUpload(); }}>{en ? 'Continue to cloud review' : '继续云端审阅'}</Button>}
+            {!pendingIntent && <Button data-telemetry-id="studio.hub.login.done" variant="outline" onClick={() => setLoginOpen(false)}>{en ? 'Done' : '完成'}</Button>}
           </div>
-        )}
-        {loginErrorMessage && <p className="studio-hub-login-error" role="alert">{loginErrorMessage}</p>}
-      </DialogContent>
-    </Dialog>}
+        </div>
+      ) : undefined}
+    />}
   </Popover>;
 }

@@ -1,4 +1,5 @@
-use serde_json::{json,Value};
+mod common;
+use serde_json::json;
 use mh_edit_kernel::{animation,color,document,migration,values};
 
 #[test]
@@ -24,8 +25,7 @@ fn portable_colors_and_premultiplied_alpha() {
 }
 #[test]
 fn mixed_media_order_is_not_a_schema_change() {
-    let vectors:Value=serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
-    let mut schema=vectors["schema"].clone();
+    let mut schema=common::schema();
     schema["components"]["root"]["parameters"]["image"]["accept"]=json!(["video","image"]);
     let doc=document::create(&schema,&json!({})).unwrap();
     let mut reordered=schema.clone();reordered["components"]["root"]["parameters"]["image"]["accept"]=json!(["image","video"]);

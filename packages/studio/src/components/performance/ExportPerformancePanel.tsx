@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Upload, Download, Trash2, ArrowUpRight } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Activity, Upload, Download, Trash2, ArrowUpRight } from 'lucide-react';
+import { EmptyState } from '@motionharness/ui/empty-state';
 import { Switch } from '@motionharness/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@motionharness/ui/select';
-import { MetricCard, PerformanceEmpty } from './PerformanceUI.js';
 import { Button } from '@motionharness/ui/button';
+
+export function MetricCard({label,value,unit,detail}:{label:string;value:ReactNode;unit?:string;detail?:ReactNode}) {
+  return <div className="studio-perf-metric"><span>{label}</span><strong>{value}{unit&&<small> {unit}</small>}</strong>{detail&&<small>{detail}</small>}</div>;
+}
+export function PerformanceEmpty({title,children}:{title:string;children:ReactNode}) {
+  return <EmptyState className="studio-perf-empty" icon={<Activity size={22}/>} title={title} description={children}/>;
+}
 import { parseExportPerformance, exportReportIssues, type ExportFrameMetrics, type ExportPerformanceReport } from '@motionharness/core/export-performance';
 import { summarizeSamples } from '@motionharness/core/performance';
 import { chooseExportFile, supportsExportFilePicker } from '../../studio/export-file.js';

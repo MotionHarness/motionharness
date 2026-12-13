@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import { TimelineRowView, type TimelineRowActions } from '../src/components/timeline/TimelineRow.js';
@@ -36,8 +35,6 @@ function rowView(row: TimelineRow, scroll = 0, width = 500, selectedKeys = new S
     rangeSelectionDisabled rangeDragging={false} keysDisabled={false} />, { wrapper: StudioThemeProvider });
   return { ...ui, actions };
 }
-
-afterEach(cleanup);
 
 it('keeps linear keyframe diamonds while showing a held content-time interval only on the time-remap track', () => {
   const { document, rows } = fixture(), before = JSON.stringify(document), tracks = rows();

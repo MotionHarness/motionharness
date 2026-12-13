@@ -2,7 +2,7 @@ import {memo,useEffect,useMemo,useState} from 'react';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import {standardAudioPlayback} from '@motionharness/core/standard-audio';
 import type {TimelineState} from '../studio/timeline.js';
-import {WaveformCanvas,type WaveformReader} from '../components/timeline/WaveformCanvas.js';
+import {WaveformCanvas,type WaveformReader} from '@motionharness/ui/waveform';
 import {standardPeakRate as RATE,type StandardAudioCache,type StandardAudioPeaks} from './audio-data.js';
 
 export function standardWaveformReader(track:StandardAudioTrack,data:StandardAudioPeaks):WaveformReader {

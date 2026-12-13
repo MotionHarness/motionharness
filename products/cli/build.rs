@@ -5,9 +5,11 @@ fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let manifest_path = root.join("../../package.json");
     let worker_path = root.join("release/software-update.mjs");
+    let network_ball_path = root.join("../../packages/ui/src/lib/network-ball.js");
     let media_sources_path = root.join("release/media/sources.json");
     println!("cargo:rerun-if-changed={}", manifest_path.display());
     println!("cargo:rerun-if-changed={}", worker_path.display());
+    println!("cargo:rerun-if-changed={}", network_ball_path.display());
     println!("cargo:rerun-if-changed={}", media_sources_path.display());
     let manifest: serde_json::Value = serde_json::from_slice(&fs::read(manifest_path).expect("Cannot read root package.json")).expect("Invalid root package.json");
     let repository = manifest["repository"]["url"].as_str()
@@ -24,6 +26,12 @@ fn main() {
     let marker = "'__MH_RELEASE_REPOSITORY__'";
     assert_eq!(worker.matches(marker).count(), 1, "Update worker repository placeholder drifted");
     let worker = worker.replace(marker, &serde_json::to_string(repository).unwrap());
+    let network_ball = fs::read_to_string(network_ball_path).expect("Cannot read network-ball.js");
+    let ball_start = network_ball.find("export function createNetworkBall(").expect("network-ball.js must export createNetworkBall");
+    let ball_fn = network_ball[ball_start + "export ".len()..].trim_end();
+    let ball_marker = "'__MH_NETWORK_BALL__'";
+    assert_eq!(worker.matches(ball_marker).count(), 1, "Update worker network ball placeholder drifted");
+    let worker = worker.replace(ball_marker, &serde_json::to_string(ball_fn).unwrap());
     fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("software-update.mjs"), worker).expect("Cannot generate standalone update worker");
     println!("cargo:rerun-if-env-changed=MH_RELEASE_CHANNEL");
     let channel = env::var("MH_RELEASE_CHANNEL").unwrap_or_else(|_| "development".into());

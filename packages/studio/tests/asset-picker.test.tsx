@@ -1,10 +1,7 @@
-// @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { AssetPicker } from "../src/components/assets/AssetPicker.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-beforeEach(() => vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const original = { $asset: "original", kind: "image" as const, name: "image.png" };
 const common = {
   value: original, label: "图片", disabled: false, contextKey: "revision1",

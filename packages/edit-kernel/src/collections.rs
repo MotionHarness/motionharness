@@ -12,14 +12,9 @@ fn timings(document: &Value, schema: &Value) -> Result<HashMap<String, Value>> {
             if field["editableTiming"] == false {
                 continue;
             }
-            let value = &instance["values"][name];
             let timing = field.get("timing").cloned().unwrap_or(json!({"start":0}));
-            if field["kind"] == "component" {
-                targets.insert(string(&value["$instance"])?.to_owned(), timing);
-            } else if field["kind"] == "component-list" {
-                for reference in value.as_array().unwrap() {
-                    targets.insert(string(&reference["$instance"])?.to_owned(), timing.clone());
-                }
+            for child in commands::field_children(field, &instance["values"][name])? {
+                targets.insert(child.to_owned(), timing.clone());
             }
         }
     }
@@ -86,16 +81,11 @@ pub fn reset(document: &mut Value, schema: &Value, request: &Value) -> Result<()
             string(&target["parameter"])?,
         );
         let field = commands::field(document, schema, id, name)?;
-        let value = &document["instances"][id]["values"][name];
-        let mut pending = Vec::new();
-        if field["kind"] == "component" {
-            pending.push(string(&value["$instance"])?.to_owned());
-        }
-        if field["kind"] == "component-list" {
-            for child in value.as_array().unwrap() {
-                pending.push(string(&child["$instance"])?.to_owned());
-            }
-        }
+        let mut pending: Vec<String> =
+            commands::field_children(field, &document["instances"][id]["values"][name])?
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
         while let Some(id) = pending.pop() {
             if removed.insert(id.clone()) {
                 pending.extend(commands::children(document, schema, &id)?);
@@ -120,15 +110,7 @@ pub fn reset(document: &mut Value, schema: &Value, request: &Value) -> Result<()
         }
         document["settings"][name] = schema["settings"][name].clone();
     }
-    for id in &removed {
-        document["instances"]
-            .as_object_mut()
-            .unwrap()
-            .shift_remove(id);
-    }
-    if let Some(order) = document.get_mut("layerOrder").and_then(Value::as_array_mut) {
-        order.retain(|id| !id.as_str().is_some_and(|id| removed.contains(id)));
-    }
+    commands::remove_instances(document, &removed);
     for target in parameters {
         let (id, name) = (
             string(&target["instanceId"])?,

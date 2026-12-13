@@ -425,9 +425,7 @@ mod tests {
         Ok(definitions(agent, source, known)?.iter().any(|entry| known.contains(&entry.command.as_str())))
     }
     fn temporary() -> tempfile::TempDir {
-        let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/agent-sync");
-        fs::create_dir_all(&root).unwrap();
-        tempfile::tempdir_in(root).unwrap()
+        crate::test_support::tmp_dir("agent-sync").unwrap()
     }
     #[test]
     fn per_agent_pause_is_independent_and_legacy_commands_cannot_bypass_it() {

@@ -1,13 +1,5 @@
-// @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render as renderComponent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, render as renderComponent, screen, waitFor, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import {
   defineComponent,
   defineComposition,
@@ -25,7 +17,6 @@ import { UiProvider } from "@motionharness/ui/provider";
 import { useState, type ReactNode } from "react";
 import { timelineRows } from '../src/studio/timeline-rows.js';
 const render = (ui: ReactNode) => renderComponent(ui, { wrapper: UiProvider });
-afterEach(cleanup);
 it('rejects text dropped into a source group and only reorders other canvas text',async()=>{
  let document=createCompositionDocument(schema);
  for(const name of ['First text','Second text'])document=editCompositionElements(document,schema,{operation:'add',name,expectedRevision:document.revision});

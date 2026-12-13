@@ -1,4 +1,4 @@
-import {MarkerNoteCard} from '@motionharness/ui/marker';
+import {MarkerCard,MarkerNoteCard,markerNumberLabel} from '@motionharness/ui/marker';
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
@@ -17,10 +17,7 @@ import {MarkerSettings} from '../timeline/MarkerSettings.js';
 import {CopyMarkerPrompt} from '../timeline/CopyMarkerPrompt.js';
 import {markerColor} from '../timeline/TimeMarkerLane.js';
 import type {MarkerAttachmentAccess} from '../timeline/MarkerAttachments.js';
-import {MarkerCard} from '../markers/MarkerCard.js';
-import {markerNumberLabel} from '../markers/MarkerToken.js';
-import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
-import {MarkerAgentComment} from '../markers/MarkerAgentComment.js';
+import {MarkerAgentComment,MarkerKeepSwitch} from '../markers/marker-fields.js';
 import {useAiMarkers} from '../../studio/ai-markers.js';
 import {timecode as clock} from '../../lib/timecode.js';
 import {EmptyPoster} from '../common/Constructs.js';

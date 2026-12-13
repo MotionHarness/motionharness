@@ -1,13 +1,11 @@
-// @vitest-environment jsdom
 import {useRef} from 'react';
-import {act,cleanup,fireEvent,render} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {useTimelineMarquee} from '../src/studio/useTimelineMarquee.js';
 import {emptyTimelineSelection,hitTimelineSelection,isTimelineSelectionInput,mergeTimelineSelection,type TimelineSelectable,type TimelineSelection} from '../src/studio/timeline-selection.js';
 import {timelineRangeBounds,timelineMarkerItems} from '../src/studio/timeline-selection-geometry.js';
 
-beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>setTimeout(()=>fn(0),16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);});
-afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();});
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>setTimeout(()=>fn(0),16)); vi.stubGlobal('cancelAnimationFrame',clearTimeout); });
 const items:TimelineSelectable[]=[{kind:'instance',id:'clip',bounds:{x:40,y:45,width:90,height:30}},{kind:'marker',marker:{id:'note',occurrenceTime:1},bounds:{x:50,y:20,width:14,height:18}},{kind:'instance',id:'elsewhere',bounds:{x:160,y:45,width:30,height:30}}];
 function fixture(base=emptyTimelineSelection()){
  const commit=vi.fn(),click=vi.fn(),hit=vi.fn(box=>hitTimelineSelection(box,items));

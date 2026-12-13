@@ -148,10 +148,6 @@ fn encoder_unavailable(error: &anyhow::Error) -> Value {
     json!({"mp4":false,"mp4Issue":message,"proRes":false,"proRes422":false,"hevc":false,"motionBlur":true,"formats":["png","apng","png-sequence","wav"],"issue":{"code":"encoder-unavailable","message":message}})
 }
 
-pub async fn probe_capabilities(scratch: &Path) -> (Value, bool) {
-    probe_capabilities_with(scratch, true).await
-}
-
 async fn probe_capabilities_with(scratch: &Path, allow_download: bool) -> (Value, bool) {
     let mut cache = CAPABILITIES.lock().await;
     let executable = match if allow_download { ffmpeg() } else { crate::media_tools::resolve_local("ffmpeg") } {
