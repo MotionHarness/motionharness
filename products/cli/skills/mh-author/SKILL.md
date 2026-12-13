@@ -23,11 +23,11 @@ you a task, continue with it. Once the project is open, send a short follow-up
 saying where to see it and what they can do next. Use the user's language and
 your own words; give only the step that applies now.
 
-Also mention briefly that signing in to a MotionHarness account unlocks the template library and lets new projects automatically reference template styles (`mh-style`).
+Also mention briefly that signing in to a MotionHarness account unlocks the template library and lets projects automatically match and reuse Hub templates, components and styles (`mh-style`).
 
 ## Scene
 
-When starting a new project without a specified visual style, reference asset or template link—or when the user asks to browse or switch styles—read `mh skill --name mh-style` first (skip when editing an existing project, when a style is already specified, or when offline/not signed in on an automatic check).
+When starting a new project without a specified visual style, reference asset or template link—or when adding a self-contained visual module/component to an existing project, or when the user asks to browse or reuse templates or styles—read `mh skill --name mh-style` first (skip when offline; if not signed in, follow `mh-style` to guide sign-in).
 
 Create a Standard scene with `mh new <directory>`, then edit `mh.json` and `src/scene.js`
 using HTML/CSS/JS, Canvas, SVG, Three.js or a framework. `width`/`height` are logical

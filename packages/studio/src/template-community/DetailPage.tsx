@@ -1,5 +1,5 @@
 import {useCallback, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode} from 'react';
-import {ArrowLeft, Check, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
+import {ArrowLeft, Check, Component, Copy, Download, FolderPlus, Heart, Share2, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
@@ -10,7 +10,7 @@ import {useOperation, useResource} from './hooks.js';
 import {HubError, type CommunityClient, type RuntimePreview, type TemplateDetail} from './model.js';
 import {shouldHandleClientNavigation} from './navigation.js';
 import {templateLink} from './routes.js';
-import {fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
+import {componentAgentPrompt, fixedTemplateUrl, installAgentPrompt, styleAgentPrompt, templateAgentPrompt} from './handoff.js';
 import {ErrorNotice, Loading, saveDownload, TypeBadge} from './shared.js';
 import {purposeLabel, styleLabel} from './taxonomy.js';
 import {RelatedTemplates} from './RelatedTemplates.js';
@@ -32,7 +32,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   const {t, siteOrigin, href, navigate, canGoBack, goBack, onFavoriteChange, renderLogin, requestLogin, createLocal} = useCommunity();
   const fixedUrl = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
   const detailPath = templateLink(template.id, template.versionNumber);
-  const [copied, setCopied] = useState<'style' | 'agent' | 'install' | 'share' | null>(null);
+  const [copied, setCopied] = useState<'style' | 'agent' | 'component' | 'install' | 'share' | null>(null);
   const [clipboardFallback, setClipboardFallback] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [loginReturnTo, setLoginReturnTo] = useState<string | null>(() => new URLSearchParams(location.search).has('error') ? detailPath : null);
@@ -79,7 +79,7 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
       onFavoriteChange?.(template.id, next, nextCount);
     }
   }
-  async function copy(kind: 'style' | 'agent' | 'install' | 'share', content: string) {
+  async function copy(kind: 'style' | 'agent' | 'component' | 'install' | 'share', content: string) {
     setCopied(null); setClipboardFallback(null);
     try { await navigator.clipboard.writeText(content); setCopied(kind); }
     catch { setClipboardFallback(content); }
@@ -87,7 +87,14 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
   const coverUrl = template.coverUrl || (runtime ? new URL(runtime.context.cover, runtime.runtimeBase).href : undefined);
   const stylePrompt = styleAgentPrompt(fixedUrl, t);
   const agentPrompt = templateAgentPrompt(fixedUrl, t);
+  const componentPrompt = componentAgentPrompt(fixedUrl, t);
   const installPrompt = installAgentPrompt(t);
+  const specWidth = runtime?.context.settings.width ?? template.reusable?.width;
+  const specHeight = runtime?.context.settings.height ?? template.reusable?.height;
+  const specDuration = runtime?.context.settings.duration ?? template.reusable?.duration;
+  const specFps = runtime?.context.settings.fps ?? template.reusable?.fps;
+  const editableParams = template.reusable?.editableParams ?? [];
+  const reusableComponents = template.reusable?.components ?? [];
   const distinctAttribution = template.attribution && template.attribution !== template.author ? template.attribution : '';
   const favoriteLabel = t(saved ? '取消收藏' : '收藏模板');
   const favoriteAriaLabel = favoriteCount ? `${favoriteLabel} (${favoriteCount})` : favoriteLabel;
@@ -136,10 +143,24 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
           {template.author && <span>{template.author}</span>}
           <span>{template.license}</span>
           <code>{template.versionId}</code>
-          {runtime && <><span>{runtime.context.settings.width} × {runtime.context.settings.height}</span>
-            <span>{t('{0} 秒 · {1} fps', [runtime.context.settings.duration, runtime.context.settings.fps])}</span></>}
+          {specWidth && specHeight && <span>{specWidth} × {specHeight}</span>}
+          {specDuration && specFps && <span>{t('{0} 秒 · {1} fps', [specDuration, specFps])}</span>}
         </div>
         {template.description && <p className="hub-description">{template.description}</p>}
+        {(editableParams.length > 0 || reusableComponents.length > 0) && <div className="hub-detail-reusable">
+          {editableParams.length > 0 && <div className="hub-detail-reusable-group">
+            <span className="hub-detail-reusable-label">{t('可编辑项')}</span>
+            <ul className="hub-detail-reusable-tags">
+              {editableParams.map(param => <li key={param} className="hub-detail-reusable-tag">{param}</li>)}
+            </ul>
+          </div>}
+          {reusableComponents.length > 0 && <div className="hub-detail-reusable-group">
+            <span className="hub-detail-reusable-label">{t('包含组件')}</span>
+            <ul className="hub-detail-reusable-tags">
+              {reusableComponents.map(name => <li key={name} className="hub-detail-reusable-tag">{name}</li>)}
+            </ul>
+          </div>}
+        </div>}
         {(distinctAttribution || template.externalSourceUrl) && <div className="hub-detail-credits">
           {distinctAttribution && <p className="hub-muted">{t(template.author ? '素材署名' : '署名')}：{distinctAttribution}</p>}
           {template.externalSourceUrl && <p className="hub-muted">{t('外部来源链接')}：<a href={template.externalSourceUrl} target="_blank" rel="noopener noreferrer">{template.externalSourceUrl}</a></p>}
@@ -165,8 +186,11 @@ function Detail({client, template, account, renderMeta, renderSecondary, renderE
                 </CornerFrame>
               </div>
             </div>
+            <Button variant="outline" data-telemetry-id="studio.community.detail.copy-component" className="hub-button" onClick={() => void copy('component', componentPrompt)}>
+              {copied === 'component' ? <Check size={16}/> : <Component size={16}/>}{t(copied === 'component' ? '已复制组件提示词' : '复用其中组件')}
+            </Button>
           </div>
-          {!createLocal && (copied === 'style' || copied === 'agent' || copied === 'install') && <p className="hub-detail-install-hint" role="status">
+          {!createLocal && (copied === 'style' || copied === 'agent' || copied === 'component' || copied === 'install') && <p className="hub-detail-install-hint" role="status">
             <span>{t('已复制，粘贴到 Claude Code / Codex 即可开始。尚未安装 MotionHarness？')}</span>
             <span className="hub-detail-install-links">
               <button type="button" data-telemetry-id="studio.community.detail.copy-install" className="hub-detail-inline-action" onClick={() => void copy('install', installPrompt)}>

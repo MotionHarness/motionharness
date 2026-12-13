@@ -954,7 +954,14 @@ impl Session {
                 if !preview {
                     if let Some(manager) = self.manager.upgrade() {
                         welcome.push_str(&format!("<meta name=\"mh-studio-home\" content=\"{}\">", manager.home_url_at(origin)));
-                        if cfg!(feature = "auth") { welcome.push_str("<meta name=\"mh-hub\" content=\"enabled\">"); }
+                        if cfg!(feature = "auth") {
+                            welcome.push_str("<meta name=\"mh-hub\" content=\"enabled\">");
+                            #[cfg(feature = "auth")]
+                            if let Ok(Some(site)) = crate::hub::configured_site() {
+                                let escaped = site.as_str().replace('&', "&amp;").replace('"', "&quot;");
+                                welcome.push_str(&format!("<meta name=\"mh-hub-site\" content=\"{escaped}\">"));
+                            }
+                        }
                     }
                     if self.is_publication_preview() {
                         welcome.push_str("<meta name=\"mh-studio-publication-preview\" content=\"true\">");

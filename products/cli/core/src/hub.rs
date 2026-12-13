@@ -32,11 +32,17 @@ impl std::fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 pub(crate) fn failure(code: &str, message: &str, status: u16) -> anyhow::Error {
+    let next = match code {
+        "login_required" | "invalid_token" => Some(
+            "Run mh auth login --no-wait, give the user its verificationUriComplete link to confirm in the browser, run mh auth wait, then retry this command.".into(),
+        ),
+        _ => None,
+    };
     Failure {
         code: code.into(),
         message: message.into(),
         status,
-        next: None,
+        next,
     }
     .into()
 }
@@ -1384,6 +1390,37 @@ fn download_cover(url: &str, dir: &Path, stem: &str) -> Result<PathBuf> {
     Ok(destination)
 }
 
+fn extract_browse_reusable(item: &Value) -> Option<Value> {
+    let raw = item.get("reusable")?.as_object()?;
+    let mut out = serde_json::Map::new();
+    for key in ["width", "height"] {
+        if let Some(value) = raw.get(key).and_then(Value::as_u64).filter(|n| *n > 0) {
+            out.insert(key.into(), json!(value));
+        }
+    }
+    for key in ["duration", "fps"] {
+        if let Some(value) = raw.get(key).and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0) {
+            out.insert(key.into(), json!(value));
+        }
+    }
+    for key in ["editableParams", "components"] {
+        let labels: Vec<String> = raw
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !labels.is_empty() {
+            out.insert(key.into(), json!(labels));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
 fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
     let limit = match matches.get_one::<String>("limit") {
         Some(raw) => {
@@ -1472,6 +1509,9 @@ fn browse(hub: &Hub, matches: &ArgMatches) -> Result<()> {
         });
         if let Some(preview_video_url) = item["previewVideoUrl"].as_str().filter(|s| !s.is_empty()) {
             entry["previewVideoUrl"] = json!(preview_video_url);
+        }
+        if let Some(reusable) = extract_browse_reusable(item) {
+            entry["reusable"] = reusable;
         }
         if let (Some(dir), false) = (&covers_dir, cover_url.is_empty()) {
             let stem = format!("{:02}-{id}", index + 1);
@@ -1772,5 +1812,48 @@ mod tests {
         assert!(studio_control.contains(r#"src="../studio-control.js""#));
         assert_eq!(fs::read(compiled.join("studio").join("ui.css")).unwrap(), b".ui{}");
         assert_eq!(fs::read(compiled.join("studio").join("studio.css")).unwrap(), b".studio{}");
+    }
+
+    #[test]
+    fn login_failures_carry_sign_in_next_hint() {
+        for code in ["login_required", "invalid_token"] {
+            let err = failure(code, "Sign in", 401);
+            let inner = err.downcast_ref::<Failure>().unwrap();
+            let next = inner.next.as_deref().unwrap();
+            assert!(next.contains("mh auth login --no-wait"));
+            assert!(next.contains("mh auth wait"));
+        }
+        let other = failure("rate_limited", "Slow down", 429);
+        assert!(other.downcast_ref::<Failure>().unwrap().next.is_none());
+    }
+
+    #[test]
+    fn extract_browse_reusable_keeps_valid_fields_and_skips_empty() {
+        let pro = json!({
+            "reusable": {
+                "width": 1920,
+                "height": 1080,
+                "duration": 8.0,
+                "fps": 30.0,
+                "editableParams": ["主标题", " ", "主题色"],
+                "components": ["线索卡片"]
+            }
+        });
+        assert_eq!(
+            extract_browse_reusable(&pro),
+            Some(json!({
+                "width": 1920,
+                "height": 1080,
+                "duration": 8.0,
+                "fps": 30.0,
+                "editableParams": ["主标题", "主题色"],
+                "components": ["线索卡片"]
+            }))
+        );
+        assert_eq!(extract_browse_reusable(&json!({})), None);
+        assert_eq!(
+            extract_browse_reusable(&json!({"reusable": {"editableParams": [], "components": []}})),
+            None
+        );
     }
 }

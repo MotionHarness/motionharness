@@ -7,7 +7,7 @@ import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, 
 import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, createDiscardInputConfirmation, DiscardInputDialog, sessionExportDismissal } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
 import { SoftwareUpdateButton } from './software-update.js';
-import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, isDemo, localHome } from './project-home-actions.js';
+import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, hubEnabled, hubTemplatesUrl, isDemo, localHome } from './project-home-actions.js';
 import { StudioProjectTopbar, publicationPreviewFeatures } from './studio-project-topbar.js';
 import type { StudioContext } from '@motionharness/studio';
 
@@ -110,6 +110,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
     }):undefined;
     return <>
       <Studio features={publication?publicationPreviewFeatures:undefined} notice={publication?'发布副本预览 · 只读':undefined} theme={theme} onThemeChange={saveTheme} ref={handle => { studio.current = handle; activeStudio = handle; }} project={project} hostVersion={meta('mh-version')} locale={locale} onLocaleChange={saveLocale}
+        browseTemplatesUrl={!demo&&!publication&&hubEnabled()?hubTemplatesUrl():undefined}
         acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} openingAnimation={openingAnimation} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
         topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}
           cloudReview={cloudReviewer ? () => cloudReviewer(async()=>{await studio.current?.prepareProjectArchive();}) : undefined}/>}

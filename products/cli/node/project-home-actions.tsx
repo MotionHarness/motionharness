@@ -14,6 +14,18 @@ export function localHome(page?:'community'|'publish'|'tutorial') {
   return url.href;
 }
 export function hubEnabled() {return document.querySelector<HTMLMetaElement>('meta[name="mh-hub"]')?.content==='enabled';}
+export function hubTemplatesUrl() {
+  const raw = document.querySelector<HTMLMetaElement>('meta[name="mh-hub-site"]')?.content?.trim();
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    const loopback = parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    if ((parsed.protocol !== 'https:' && !loopback) || parsed.username || parsed.password) return undefined;
+    return new URL('/templates/', parsed.origin).href;
+  } catch {
+    return undefined;
+  }
+}
 export function isDemo() {return Boolean(document.querySelector('meta[name="mh-studio-tutorial"][content="demo"]'));}
 const placeholderStyle = `
 :root{color-scheme:light dark;--bg:light-dark(#f3f3f2,#121315);--card:light-dark(#fff,#1d1e21);--ink:light-dark(#24262a,#e8e8e6);

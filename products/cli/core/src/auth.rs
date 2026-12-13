@@ -28,6 +28,7 @@ fn after_interval(interval: u64) -> u64 {
 pub struct Failure {
     pub code: &'static str,
     pub message: &'static str,
+    pub next: Option<&'static str>,
     status: u16,
 }
 impl std::fmt::Display for Failure {
@@ -99,9 +100,16 @@ fn failure(code: &str, status: u16) -> Failure {
             "MotionHarness authorization is temporarily unavailable. Please retry.",
         ),
     };
+    let next = match code {
+        "login_required" | "invalid_token" => Some(
+            "Run mh auth login --no-wait, give the user its verificationUriComplete link to confirm in the browser, run mh auth wait, then retry this command.",
+        ),
+        _ => None,
+    };
     Failure {
         code,
         message,
+        next,
         status,
     }
 }
@@ -770,6 +778,17 @@ mod tests {
                 "message": "Authorization was refused. Start sign-in again in Studio."
             })
         );
+    }
+
+    #[test]
+    fn login_required_and_invalid_token_include_next_guidance() {
+        for code in ["login_required", "invalid_token"] {
+            let error = failure(code, 401);
+            let next = error.next.expect("auth next hint");
+            assert!(next.contains("mh auth login --no-wait"));
+            assert!(next.contains("mh auth wait"));
+        }
+        assert!(failure("rate_limited", 429).next.is_none());
     }
 
     #[test]

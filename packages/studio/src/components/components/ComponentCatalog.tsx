@@ -10,7 +10,7 @@ import {Input} from "@motionharness/ui/input";
 import {CornerFrame} from "@motionharness/ui/decoration";
 import {Button} from "@motionharness/ui/button";
 import {ReadonlyNotice} from "../parameters/ReadonlyNotice.js";
-import {Component,Type} from "lucide-react";
+import {ArrowUpRight,Component,Type} from "lucide-react";
 import {AiMarkerTarget} from "../timeline/AiMarkerTarget.js";
 export function componentDestinations(document:CompositionDocument,schema:CompositionSchema){
  const result:Array<{ownerId:string;parameter:string;preset?:string;label:string;path:string;count:number;max:number}>=[];
@@ -27,7 +27,7 @@ export function componentDestinations(document:CompositionDocument,schema:Compos
  };
  const root=instanceTree(document,schema);visit(root,root.label);return result;
 }
-export function ComponentCatalog({document,schema,locked,create,createText,readAssets}:{document:CompositionDocument;schema:CompositionSchema;locked:boolean;create(ownerId:string,parameter:string,preset?:string,initialProps?:Record<string,unknown>):Promise<void>;createText?():Promise<void>;readAssets?():Promise<AssetCatalogItem[]>}){
+export function ComponentCatalog({document,schema,locked,create,createText,readAssets,browseTemplatesUrl}:{document:CompositionDocument;schema:CompositionSchema;locked:boolean;create(ownerId:string,parameter:string,preset?:string,initialProps?:Record<string,unknown>):Promise<void>;createText?():Promise<void>;readAssets?():Promise<AssetCatalogItem[]>;browseTemplatesUrl?:string}){
  const {text}=useStudioI18n();const [query,setQuery]=useState(''),[pending,setPending]=useState(false),[error,setError]=useState('');const gate=useRef(false);
  const destinations=componentDestinations(document,schema),filtered=destinations.filter(item=>`${item.label} ${item.path}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
  return <section className="studio-component-catalog" aria-label={text("组件")}>
@@ -51,6 +51,7 @@ export function ComponentCatalog({document,schema,locked,create,createText,readA
     void create(item.ownerId,item.parameter,item.preset).catch(cause=>setError(cause instanceof Error?cause.message:String(cause))).finally(()=>{gate.current=false;setPending(false);});
    }}><span className="studio-creation-symbol"><Component size={22}/></span><span className="studio-creation-copy"><b>{item.label}</b><small>{item.path}</small><small>{Number.isFinite(item.max)?text("{0} / {1} 项",[item.count,item.max]):text("{0} 项",[item.count])}</small></span></Button></CornerFrame></AiMarkerTarget>
   </li>)}</ul>}
+  {browseTemplatesUrl&&<CornerFrame asChild tone="neutral" surface><Button data-telemetry-id="components.hub.browse-templates" className="studio-component-card studio-component-hub-link" variant="outline" asChild><a data-telemetry-id="components.hub.browse-templates" href={browseTemplatesUrl} target="_blank" rel="noopener noreferrer"><span className="studio-creation-symbol"><ArrowUpRight size={20}/></span><span className="studio-creation-copy"><b>{text('前往 Motion Hub 模板库')}</b><small>{text('浏览更多可复用模板与组件')}</small></span></a></Button></CornerFrame>}
   {error&&<p role="alert" className="studio-field-error">{text(error)}</p>}
  </section>;
 }

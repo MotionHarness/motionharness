@@ -203,8 +203,16 @@ export function CatalogGridCard({
   const isPro = template.projectType === 'pro';
   const count = typeof favoriteCount === 'number' ? Math.max(0, favoriteCount) : (template.favoriteCount ?? 0);
   const isFeatured = Boolean(template.featured);
+  const editableCount = template.reusable?.editableParams?.length ?? 0;
+  const componentCount = template.reusable?.components?.length ?? 0;
+  const reusableTag = editableCount > 0
+    ? t('{0} 项可调', [editableCount])
+    : componentCount > 0
+      ? t('{0} 个组件', [componentCount])
+      : '';
   const subtitle = [
     template.purpose ? t(purposeLabel(template.purpose)) : '',
+    reusableTag,
     template.author ?? '',
   ].filter(Boolean).join(' · ');
   const favoriteLabel = t(favoriteSaved ? '取消收藏' : '收藏模板');

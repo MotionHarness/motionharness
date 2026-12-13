@@ -47,6 +47,7 @@
  .studio-component-catalog>ul>li{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:0;border:0;min-width:0}
  .studio-component-card[data-slot="button"]{order:0;min-width:0;width:100%;min-height:120.96px;height:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10.8px;padding:12.96px;white-space:normal;text-align:left}
  .studio-component-card[data-slot="button"]:hover:not(:disabled){border-color:var(--studio-focus);background:var(--studio-hover)}
+ .studio-component-hub-link[data-slot="button"]{min-height:0;flex-direction:row;align-items:center;text-decoration:none}
  .studio-creation-symbol{display:grid;place-items:center;flex:none;width:36.72px;height:36.72px;border:1px solid var(--studio-border);border-radius:var(--studio-radius);background:var(--studio-raised);color:var(--studio-focus)}
  .studio-creation-copy{display:flex;flex-direction:column;min-width:0;gap:3.24px}
  .studio-creation-copy b{font-size:12.96px;font-weight:600;line-height:1.4;color:var(--studio-foreground)}

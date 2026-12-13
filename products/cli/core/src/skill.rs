@@ -249,6 +249,7 @@ mod tests {
         for title in [
             "When to use and when to skip",
             "1. Browse and shortlist (cover 3-to-1)",
+            "Reuse modes: template, component, or style",
             "2. Capture style frames from the online runtime",
             "3. Optional deep inspection (complex motion or text-only fallback)",
         ] {

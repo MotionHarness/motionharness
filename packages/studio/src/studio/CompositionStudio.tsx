@@ -217,6 +217,7 @@ export interface StudioProps {
   openingAnimation?: boolean;
   onStartQuickStart?(): void;
   topbarActions?: StudioTopbarActions;
+  browseTemplatesUrl?: string;
   theme?: StudioTheme;
   locale?: Locale;
   onThemeChange?(theme: StudioTheme): void | Promise<void>;
@@ -2163,7 +2164,7 @@ function StudioView({
         </div>
       }
       toolPanels={{
-        components: <ComponentCatalog key={buildId} createText={async()=>{
+        components: <ComponentCatalog key={buildId} browseTemplatesUrl={props.browseTemplatesUrl} createText={async()=>{
           setPlaying(false);
           const start=Math.max(0,Math.min(time,state.document.settings.duration-1/state.document.settings.fps));
           const next=await commands.mutate('elements',{operation:'add',start,timeSpace:'project',name:text('文本'),initialProps:{text:text('文本')},expectedRevision:state.document.revision,expectedBuildId:buildId});

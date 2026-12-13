@@ -997,3 +997,37 @@ it('revalidates account favorites and drops stale local favoriteCount overrides 
   expect(refreshedBtn.getAttribute('aria-pressed')).toBe('false');
   expect(client.favorites).toHaveBeenCalledTimes(2);
 });
+
+it('displays reusable parameters, components and copies the partial component reuse prompt', async () => {
+  const {parseReusableSummary, CatalogGridCard} = await import('../src/template-community/index.js');
+  expect(parseReusableSummary(null)).toBeUndefined();
+  expect(parseReusableSummary({width: 1920, height: 1080, duration: 8, fps: 30, editableParams: ['主标题', ' '], components: ['线索卡片']})).toEqual({
+    width: 1920, height: 1080, duration: 8, fps: 30, editableParams: ['主标题'], components: ['线索卡片'],
+  });
+  const proDetail: TemplateDetail = {
+    ...detail,
+    projectType: 'pro',
+    purpose: 'explainer',
+    author: 'Tester',
+    reusable: {width: 1920, height: 1080, duration: 8, fps: 30, editableParams: ['主标题', '主题色'], components: ['线索卡片']},
+  };
+  const writeText = vi.fn<Clipboard['writeText']>(async () => {});
+  Object.assign(navigator, {clipboard: {writeText}});
+  const client = {template: async () => proDetail, favorites: async () => ({userId: 'same', items: [], unavailableTemplateIds: []})} as unknown as CommunityClient;
+  const {unmount} = render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
+    <CatalogGridCard template={proDetail}/>
+  </CommunityProvider>);
+  expect(screen.getByText('讲解说明 · 2 项可调 · Tester')).toBeTruthy();
+  unmount();
+
+  render(<CommunityProvider siteOrigin="https://motionharness.top" locale="zh-CN">
+    <DetailPage client={client} templateId={proDetail.id} account={null}/>
+  </CommunityProvider>);
+  expect(await screen.findByText('1920 × 1080')).toBeTruthy();
+  expect(screen.getByText('8 秒 · 30 fps')).toBeTruthy();
+  expect(screen.getByText('主标题')).toBeTruthy();
+  expect(screen.getByText('线索卡片')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: '复用其中组件'}));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  expect(writeText.mock.lastCall?.[0]).toContain('mh hub import "https://motionharness.top/templates/t/qXD96Wq4/?version=2" --directory ".tmp/hub-ref-component" --no-open');
+});

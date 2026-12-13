@@ -1,5 +1,5 @@
 import {readTemplateRuntime} from '@motionharness/project-format';
-import {fixedTemplateUrl, HubError, isTemplatePurpose, isTemplateStyle, isTemplateId, matchesVersion, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard, type TemplateFacets, type TemplatePurpose, type TemplateStyle} from '@motionharness/studio/template-community';
+import {fixedTemplateUrl, HubError, isTemplatePurpose, isTemplateStyle, isTemplateId, matchesVersion, parseReusableSummary, type CommunityClient, type HomeCatalog, type MutationOptions, type ProjectType, type RequestOptions, type RuntimePreview, type SubmissionState, type TemplateCard, type TemplateFacets, type TemplatePurpose, type TemplateStyle} from '@motionharness/studio/template-community';
 import {HomeRequestError, type AccountScope, type HomeRequest} from './studio-home-client.js';
 
 export type ReviewReceipt = {
@@ -101,9 +101,11 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
   function card(row: Record<string, unknown>): TemplateCard {
     const selected = version(row.version), templateId = publicId(row.id), versionId = publicId(row.currentVersionId);
     if (templateId !== selected.templateId || versionId !== selected.id) return invalid();
+    const reusable = parseReusableSummary(row.reusable);
     return {id:templateId, versionId, versionNumber:selected.versionNumber, title:selected.title,
       author:row.authorName == null ? '' : text(row.authorName,200), projectType:selected.projectType, coverUrl:url(row.coverUrl),
       ...(row.previewVideoUrl == null ? {} : {previewVideoUrl:url(row.previewVideoUrl)}),
+      ...(reusable ? {reusable} : {}),
       ...curation(row)};
   }
   function curation(row: Record<string, unknown>): Pick<TemplateCard, 'purpose' | 'styles' | 'featured' | 'favoriteCount'> {
@@ -153,10 +155,13 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       }
       const historical = await get('hub/template-version', {templateId,versionId}, signal), selected = version(historical);
       if (!matchesVersion(versionId, {versionId:selected.id, versionNumber:selected.versionNumber}) || selected.templateId !== templateId) return invalid();
-      return {...latest, ...details(historical), latestVersionId:latest.versionId, studioAvailable,
+      const historicalReusable = parseReusableSummary(historical.reusable);
+      const {reusable: _latestReusable, ...baseLatest} = latest;
+      return {...baseLatest, ...details(historical), latestVersionId:latest.versionId, studioAvailable,
         author:historical.authorName == null ? '' : text(historical.authorName,200),
         versionId:selected.id, versionNumber:selected.versionNumber, title:selected.title, projectType:selected.projectType,
         coverUrl:historical.coverUrl == null ? '' : url(historical.coverUrl),
+        ...(historicalReusable ? {reusable:historicalReusable} : {}),
         ...(historical.previewVideoUrl == null ? {} : {previewVideoUrl:url(historical.previewVideoUrl)})};
     },
     async experienceRuntime({templateId, versionId, sourceSha256, manifestSha256, signal}): Promise<RuntimePreview> {
